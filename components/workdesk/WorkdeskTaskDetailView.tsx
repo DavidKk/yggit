@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuArrowLeft, LuBot, LuFolderArchive, LuX } from 'react-icons/lu'
 
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
-import { Button, Tooltip } from '@/components/sk'
+import { Button, ScrollArea, Tooltip } from '@/components/sk'
 import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import { setWorkdeskContext } from '@/lib/agent/workdesk-context'
 import { useModeHref } from '@/lib/git/driver'
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
+import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
 import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
 
@@ -34,11 +35,12 @@ interface WorkdeskTaskDetailViewProps {
   initialItemId?: string
   initialCard?: WorkCard
   initialItems?: WorkItem[]
+  enableWebMcp?: boolean
   onCollapse?: () => void
   cardWidth?: number
 }
 
-export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, initialItems = [], onCollapse, cardWidth }: WorkdeskTaskDetailViewProps) {
+export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, initialItems = [], enableWebMcp = true, onCollapse, cardWidth }: WorkdeskTaskDetailViewProps) {
   const t = useT()
   const { locale } = useLocale()
   const router = useRouter()
@@ -123,7 +125,12 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
     return card.itemIds.map((id) => itemsMap[id]).filter(Boolean)
   }, [card, itemsMap])
 
-  const isMultiple = Boolean((card && card.itemIds && card.itemIds.length > 1) || taskItems.length > 1 || (card?.projectCount ?? 1) > 1)
+  const isMultiple = Boolean((card && card.itemIds && card.itemIds.length > 1) || taskItems.length > 1)
+
+  // Sync explicit initial item changes when controlled by WorkdeskBoard / deep links
+  useEffect(() => {
+    if (initialItemId) setActiveItemId(initialItemId)
+  }, [initialItemId])
 
   // Ensure an active item is selected
   useEffect(() => {
@@ -160,9 +167,7 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
   }, [card, activeItem])
 
   // Cascade card dealing animation on initial open
-  const isInitialMultiple = Boolean(
-    (initialCard && initialCard.itemIds && initialCard.itemIds.length > 1) || (initialItems && initialItems.length > 1) || (initialCard?.projectCount ?? 1) > 1
-  )
+  const isInitialMultiple = Boolean((initialCard && initialCard.itemIds && initialCard.itemIds.length > 1) || (initialItems && initialItems.length > 1))
   const [isDealing, setIsDealing] = useState<boolean>(isInitialMultiple)
   const [isGathering, setIsGathering] = useState(false)
   const [draggingItemId, setDraggingItemId] = useState<string | null>(null)
@@ -193,93 +198,14 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
     return taskItems.slice(0, visibleLimit)
   }, [taskItems, visibleLimit])
 
-  // Custom scrollbar tracking for task list
-  const [scrollRatio, setScrollRatio] = useState<{ offset: number; size: number; visible: boolean }>({ offset: 0, size: 0, visible: false })
-  const [isHoveringList, setIsHoveringList] = useState(false)
-  const [isScrollingList, setIsScrollingList] = useState(false)
-  const [isDraggingThumb, setIsDraggingThumb] = useState(false)
-  const scrollIdleTimerRef = useRef<number | null>(null)
-  const dragStartYRef = useRef(0)
-  const dragStartScrollTopRef = useRef(0)
-
-  const updateScrollbar = useCallback(() => {
-    const el = listContainerRef.current
-    if (!el) return
-    const { scrollTop, scrollHeight, clientHeight } = el
-    if (scrollHeight <= clientHeight + 1) {
-      setScrollRatio((prev) => (prev.visible ? { offset: 0, size: 0, visible: false } : prev))
-      return
-    }
-    const minThumb = 24
-    const size = Math.max(minThumb, Math.round((clientHeight / scrollHeight) * clientHeight))
-    const maxScroll = scrollHeight - clientHeight
-    const offset = maxScroll <= 0 ? 0 : Math.round((scrollTop / maxScroll) * Math.max(0, clientHeight - size))
-    setScrollRatio({ offset, size, visible: true })
-  }, [])
-
-  useEffect(() => {
-    updateScrollbar()
-    const el = listContainerRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => updateScrollbar())
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [renderedItems.length, updateScrollbar])
-
-  // Infinite scroll trigger via scroll listener and IntersectionObserver
+  // Infinite scroll trigger when nearing bottom of left task list
   const handleListScroll = useCallback(() => {
     const el = listContainerRef.current
     if (!el) return
-    updateScrollbar()
-    setIsScrollingList(true)
-    if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current)
-    scrollIdleTimerRef.current = window.setTimeout(() => {
-      setIsScrollingList(false)
-    }, 700)
-
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 250) {
       setVisibleLimit((prev) => (prev < taskItems.length ? Math.min(prev + PAGE_SIZE, taskItems.length) : prev))
     }
-  }, [taskItems.length, updateScrollbar])
-
-  const handleThumbMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setIsDraggingThumb(true)
-    dragStartYRef.current = e.clientY
-    dragStartScrollTopRef.current = listContainerRef.current?.scrollTop || 0
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      const el = listContainerRef.current
-      if (!el) return
-      const deltaY = moveEvent.clientY - dragStartYRef.current
-      const maxScroll = el.scrollHeight - el.clientHeight
-      const trackAvailable = el.clientHeight - scrollRatio.size
-      if (trackAvailable > 0) {
-        const scrollDelta = (deltaY / trackAvailable) * maxScroll
-        el.scrollTop = dragStartScrollTopRef.current + scrollDelta
-      }
-    }
-
-    const handleMouseUp = () => {
-      setIsDraggingThumb(false)
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-    }
-
-    window.addEventListener('mousemove', handleMouseMove)
-    window.addEventListener('mouseup', handleMouseUp)
-  }
-
-  const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget) return
-    const el = listContainerRef.current
-    if (!el) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    const clickY = e.clientY - rect.top
-    const ratio = clickY / rect.height
-    el.scrollTop = ratio * (el.scrollHeight - el.clientHeight)
-  }
+  }, [taskItems.length])
 
   useEffect(() => {
     const sentinel = sentinelRef.current
@@ -420,6 +346,25 @@ ${cr.solution}
     }, 240)
   }, [isGathering, modeHref, onCollapse, router])
 
+  useWorkdeskWebMcp({
+    enabled: enableWebMcp,
+    scopeKey: `detail:${taskId}`,
+    locale,
+    cards: card ? [card] : [],
+    itemsMap,
+    activeTaskId: card?.id || taskId,
+    activeItemId: activeItem?.id || activeItemId || null,
+    openTask: (cardId, itemId) => {
+      if (cardId === (card?.id || taskId) && itemId) {
+        handleSelectItem(itemId)
+        return
+      }
+      router.push(modeHref(`/workdesk/tasks/${encodeURIComponent(cardId)}${itemId ? `/items/${encodeURIComponent(itemId)}` : ''}`))
+    },
+    closeTask: handleCollapse,
+    navigateGitRepo: (url) => router.push(url),
+  })
+
   if (!card) {
     if (isLoading) {
       return (
@@ -472,8 +417,6 @@ ${cr.solution}
         <div
           style={{ width: cardWidth ? Math.min(cardWidth, 300) + 24 : undefined }}
           className={cn('relative flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel-2/30', !cardWidth && 'w-64 sm:w-72 lg:w-80')}
-          onMouseEnter={() => setIsHoveringList(true)}
-          onMouseLeave={() => setIsHoveringList(false)}
         >
           {/* Top-Left Task Set Bar (Clean non-card header so first task item is the real card) */}
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3 bg-panel-2/60 select-none animate-in fade-in duration-200">
@@ -528,7 +471,13 @@ ${cr.solution}
           `}</style>
 
           {/* Dealing Cards List with Progressive Infinite Scrolling */}
-          <div ref={listContainerRef} onScroll={handleListScroll} className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 pb-20 overscroll-contain">
+          <ScrollArea
+            className="min-h-0 flex-1"
+            scrollClassName="flex flex-col gap-3 p-3 pb-20 overscroll-contain"
+            scrollRef={listContainerRef}
+            scrollProps={{ onScroll: handleListScroll }}
+            indicator="vertical"
+          >
             {renderedItems.map((item, itemIndex) => {
               const isSelected = item.id === activeItem?.id
               const isItemDragging = draggingItemId === item.id
@@ -670,28 +619,7 @@ ${cr.solution}
                 <span>{t('common.loading') || 'Loading more…'}</span>
               </div>
             )}
-          </div>
-
-          {/* Custom Sleek Scrollbar Overlay */}
-          {scrollRatio.visible && (
-            <div
-              onClick={handleTrackClick}
-              className={cn(
-                'absolute top-11 right-0.5 bottom-0 z-20 w-2.5 transition-opacity duration-200 cursor-pointer select-none',
-                isHoveringList || isScrollingList || isDraggingThumb ? 'opacity-100' : 'opacity-0'
-              )}
-              aria-hidden="true"
-            >
-              <div
-                onMouseDown={handleThumbMouseDown}
-                style={{
-                  transform: `translateY(${scrollRatio.offset}px)`,
-                  height: `${scrollRatio.size}px`,
-                }}
-                className="w-1.5 mx-auto rounded-full bg-ink-soft/40 hover:bg-ink-soft/70 active:bg-ink-soft/90 transition-colors cursor-grab active:cursor-grabbing"
-              />
-            </div>
-          )}
+          </ScrollArea>
         </div>
 
         {/* Right Column: Evidence Details (Single Unified Block) */}

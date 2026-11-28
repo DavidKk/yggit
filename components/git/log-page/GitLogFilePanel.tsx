@@ -6,10 +6,14 @@ import { LuFileClock, LuFingerprint, LuFolderGit2, LuX } from 'react-icons/lu'
 
 import { CreateBranchModal, RenameBranchModal } from '@/components/git/GitBranchModal'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
+import { GitFileDiff } from '@/components/git/GitFileDiff'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
+import type { useGitFileViewState } from '@/components/git/hooks/useGitFileViewState'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { Button, EmptyState, Spinner, Tooltip } from '@/components/sk'
+import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { useModeHref } from '@/lib/git/driver'
+import type { GitCommit } from '@/lib/git/types'
 
 export function GitLogFilePanel({
   repo,
@@ -71,6 +75,107 @@ export function GitLogFilePanel({
         )}
       </div>
     </section>
+  )
+}
+
+export function GitLogActiveFileViewer({
+  repo,
+  selected,
+  commits,
+  conflicts,
+  fileView,
+  stepFile,
+  closeFileDiff,
+  toggleConflictView,
+  onOpenConflictView,
+  onLocateCommit,
+  t,
+}: {
+  repo: string
+  selected: GitCommit
+  commits: GitCommit[]
+  conflicts: Record<string, MergeConflictRecord>
+  fileView: ReturnType<typeof useGitFileViewState>
+  stepFile: (delta: number, conflictRecord?: MergeConflictRecord) => void
+  closeFileDiff: () => void
+  toggleConflictView: (active: boolean) => void
+  onOpenConflictView: (hash?: string, file?: string) => void
+  onLocateCommit: (hash: string) => void
+  t: ReturnType<typeof useT>
+}) {
+  const {
+    filePanel,
+    setFilePanel,
+    selectedFile,
+    setSelectedFile,
+    selectedStatus,
+    conflictViewActive,
+    conflictViewMode,
+    setConflictViewMode,
+    fileViewMode,
+    setFileViewMode,
+    stickyConflictCheck,
+    resolveStickyConflict,
+    currentFileIndex,
+    commitFiles,
+    fileDetailTab,
+    setFileDetailTab,
+  } = fileView
+
+  if (filePanel) {
+    return (
+      <GitLogFilePanel
+        repo={repo}
+        filePanel={filePanel}
+        selectedHash={selected.hash}
+        onToggleType={() => setFilePanel((prev) => (prev ? { ...prev, type: prev.type === 'history' ? 'blame' : 'history' } : null))}
+        onClose={() => setFilePanel(null)}
+        onLocateCommit={onLocateCommit}
+        t={t}
+      />
+    )
+  }
+
+  return (
+    <GitFileDiff
+      repo={repo}
+      hash={selected.hash}
+      path={selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || ''}
+      status={selectedStatus}
+      commit={selected}
+      commits={commits}
+      conflict={conflicts[selected.hash]}
+      isConflictActive={conflictViewActive}
+      onToggleConflict={toggleConflictView}
+      conflictViewMode={conflictViewMode}
+      onConflictViewModeChange={setConflictViewMode}
+      initialFileMode={fileViewMode}
+      onFileModeChange={setFileViewMode}
+      suppressAutoConflict={Boolean(fileViewMode || fileDetailTab !== 'diff')}
+      stickyConflictCheck={stickyConflictCheck}
+      onStickyConflictResolved={resolveStickyConflict}
+      fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
+      fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
+      onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, conflicts[selected.hash]) : undefined}
+      onNextFile={commitFiles.length > 1 ? () => stepFile(1, conflicts[selected.hash]) : undefined}
+      hasConflict={Boolean(
+        conflicts[selected.hash]?.hasConflict &&
+        (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))
+      )}
+      onOpenConflictView={() => onOpenConflictView(selected.hash, selectedFile)}
+      initialTab={fileDetailTab}
+      onTabChange={setFileDetailTab}
+      onOpenFileHistory={(path) => {
+        setSelectedFile(path)
+        setFilePanel({ type: 'history', path, hash: selected.hash })
+      }}
+      onOpenFileBlame={(path) => {
+        setSelectedFile(path)
+        setFilePanel({ type: 'blame', path, hash: selected.hash })
+      }}
+      onLocateCommit={onLocateCommit}
+      onClose={closeFileDiff}
+    />
   )
 }
 

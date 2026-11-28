@@ -4,8 +4,9 @@ import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuCircleCheck, LuFlag, LuFolderGit2, LuGitBranch, LuGitFork, LuGitMerge, LuTrash2, LuUndo2 } from 'react-icons/lu'
 
-import { useT } from '@/components/i18n/LocaleProvider'
+import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Tooltip } from '@/components/sk'
+import { useWorkdeskWebMcp } from '@/components/workdesk/useWorkdeskWebMcp'
 import { useModeHref } from '@/lib/git/driver'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
@@ -45,6 +46,7 @@ interface TransitionState {
 
 export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: WorkdeskBoardProps) {
   const t = useT()
+  const { locale } = useLocale()
   const router = useRouter()
   const modeHref = useModeHref()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -54,6 +56,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   const [itemsMap, setItemsMap] = useState<Record<string, WorkItem>>({})
   const [undoToast, setUndoToast] = useState<{ cardId: string; cardTitle: string } | null>(null)
   const [activeTaskId, setActiveTaskId] = useState<string | null>(initialActiveTaskId || null)
+  const [selectedItemId, setSelectedItemId] = useState<string | undefined>(undefined)
   const [boardCardWidth, setBoardCardWidth] = useState<number | null>(null)
   const [transition, setTransition] = useState<TransitionState | null>(null)
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null)
@@ -354,6 +357,29 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
 
   const activeCard = activeTaskId ? cards.find((c) => c.id === activeTaskId) : undefined
 
+  useWorkdeskWebMcp({
+    scopeKey: 'board',
+    locale,
+    cards: visibleCards,
+    itemsMap,
+    activeTaskId,
+    activeItemId: selectedItemId ?? (activeCard?.itemIds[0] || null),
+    openTask: (cardId, itemId) => {
+      setSelectedItemId(itemId)
+      if (cardId !== activeTaskId) handleSelectCard(cardId)
+    },
+    closeTask: () => {
+      setSelectedItemId(undefined)
+      if (activeTaskId) handleCollapseCard()
+    },
+    dismissCard: handleDismissCard,
+    undoDismissCard: handleUndoDismiss,
+    moveCardLane: (cardId, laneId) => {
+      setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, categoryId: laneId, updatedAt: Date.now() } : c)))
+    },
+    navigateGitRepo: (url) => router.push(url),
+  })
+
   return (
     <div ref={containerRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper select-text">
       {/* Hero Proxy Floating Card during transition */}
@@ -366,7 +392,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           const title = rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : c.title
           const isAtDetail = transition.phase === 'moving' || transition.phase === 'collapsing-start'
           const targetWidth = Math.min(boardCardWidth ?? transition.startRect.width, 300)
-          const isMultiple = Boolean(c.itemIds && c.itemIds.length > 1) || (c.projectCount ?? 1) > 1
+          const isMultiple = Boolean(c.itemIds && c.itemIds.length > 1)
 
           const parsedCount = parseInt(c.scope.match(/(\d+)\s*个项目/)?.[1] || c.scope.match(/(\d+)/)?.[1] || '1', 10)
           const projectCount = c.projectCount !== undefined ? c.projectCount : parsedCount
@@ -578,8 +604,10 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
         >
           <WorkdeskTaskDetailView
             taskId={activeTaskId}
+            initialItemId={selectedItemId}
             initialCard={activeCard}
             initialItems={Object.values(itemsMap)}
+            enableWebMcp={false}
             onCollapse={handleCollapseCard}
             cardWidth={boardCardWidth ?? undefined}
           />

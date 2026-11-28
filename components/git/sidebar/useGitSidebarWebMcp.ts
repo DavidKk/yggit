@@ -1,7 +1,7 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -15,7 +15,7 @@ import { usePageWebMcp } from '@/lib/mcp/usePageWebMcp'
 import type { WebMcpToolDefinition } from '@/lib/mcp/webmcp'
 
 import { buildGitStashTools, type StashToolContext } from './stash-webmcp-tools'
-import { buildGitSidebarTools, type GitSidebarControls, type GitSidebarToolContext, sidebarToolSource } from './webmcp-tools'
+import { buildGitSidebarTools, type GitSidebarControls, type GitSidebarToolContext, type SidebarToolSource, sidebarToolSource } from './webmcp-tools'
 
 type Options = Pick<GitSidebarToolContext, 'selection' | 'select' | 'openRepo' | 'historyBranches' | 'setBranchFilter'> & {
   view: GitLogView | null
@@ -43,14 +43,21 @@ function isGitPage(pathname: string) {
   return path === '/git' || path.startsWith('/git/')
 }
 
-export function useGitSidebarWebMcp({ view, selection, select, openRepo, historyBranches, setBranchFilter, cancelLocate, refreshAfterStash }: Options) {
+export function useGitSidebarWebMcp({ view, selection, select, openRepo, historyBranches, setBranchFilter, cancelLocate, refreshAfterStash }: Options): {
+  sidebarControls: MutableRefObject<GitSidebarControls | null>
+  onLoadStart: (repo: string) => boolean
+  onViewLoaded: () => void
+  webMcpScope: string | null
+  webMcpSource: SidebarToolSource | null
+  webMcpWritable: boolean
+} {
   const pathname = usePathname()
   const mode = driverModeFromPathname(pathname)
   const t = useT()
   const confirm = useOptionalConfirm()
   const [load, setLoad] = useState(() => ({ pending: false, revision: 0, mode }))
   const sidebarControls = useRef<GitSidebarControls | null>(null)
-  const source = view ? sidebarToolSource(view, mode) : null
+  const source: ReturnType<typeof sidebarToolSource> | null = view ? sidebarToolSource(view, mode) : null
   const scope = view && !load.pending && load.mode === mode && isGitPage(pathname) ? JSON.stringify([mode, view.repo, source, load.revision]) : null
   const current = useRef<{ scope: string; context: Omit<GitSidebarToolContext, 'sidebar'>; refreshAfterStash: Options['refreshAfterStash'] } | null>(null)
   const projectSession = useRef<{ stop: () => void; tools: WebMcpToolDefinition[] } | null>(null)
@@ -173,5 +180,5 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, history
     setLoad((previous) => (previous.pending || previous.mode !== loadedMode ? { ...previous, pending: false, mode: loadedMode } : previous))
   }
 
-  return { sidebarControls, onLoadStart, onViewLoaded }
+  return { sidebarControls, onLoadStart, onViewLoaded, webMcpScope: scope, webMcpSource: source, webMcpWritable: writable }
 }

@@ -98,19 +98,21 @@ async function idbGet<T>(key: string): Promise<T | null> {
   }
 }
 
+function isValidWorkdeskStore(data: unknown): data is WorkdeskStoreData {
+  if (!data || typeof data !== 'object') return false
+  const candidate = data as Partial<WorkdeskStoreData>
+  return Array.isArray(candidate.findings) || Array.isArray(candidate.cards)
+}
+
 async function idbSet<T>(key: string, value: T): Promise<void> {
-  try {
-    const db = await openIndexedDB()
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      const store = tx.objectStore(STORE_NAME)
-      const req = store.put(value, key)
-      req.onsuccess = () => resolve()
-      req.onerror = () => reject(req.error)
-    })
-  } catch {
-    // ignore
-  }
+  const db = await openIndexedDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const store = tx.objectStore(STORE_NAME)
+    const req = store.put(value, key)
+    req.onsuccess = () => resolve()
+    req.onerror = () => reject(req.error)
+  })
 }
 
 async function idbClear(): Promise<void> {
@@ -176,8 +178,8 @@ export async function loadWorkdeskStore(repo?: string): Promise<WorkdeskStoreDat
       if (res.ok) {
         const json = await res.json()
         const store = json?.data || json
-        if (store && typeof store === 'object' && Array.isArray(store.cards)) {
-          return store as WorkdeskStoreData
+        if (isValidWorkdeskStore(store)) {
+          return store
         }
       }
     } catch {
@@ -187,7 +189,7 @@ export async function loadWorkdeskStore(repo?: string): Promise<WorkdeskStoreDat
 
   // Edge mode or fallback
   const idbData = await idbGet<WorkdeskStoreData>(KEY_NAME)
-  if (idbData && Array.isArray(idbData.cards)) {
+  if (isValidWorkdeskStore(idbData)) {
     return idbData
   }
 
@@ -195,7 +197,8 @@ export async function loadWorkdeskStore(repo?: string): Promise<WorkdeskStoreDat
     if (typeof window !== 'undefined') {
       const raw = window.localStorage.getItem(LOCAL_STORAGE_FALLBACK_KEY)
       if (raw) {
-        return JSON.parse(raw) as WorkdeskStoreData
+        const parsed = JSON.parse(raw)
+        if (isValidWorkdeskStore(parsed)) return parsed
       }
     }
   } catch {

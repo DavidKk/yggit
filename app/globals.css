@@ -369,6 +369,10 @@
 }
 
 @keyframes git-sidebar-focus-flash {
+  0%,
+  100% {
+    background-color: transparent;
+  }
   30%,
   66% {
     background-color: color-mix(in oklab, var(--accent) 74%, var(--panel));
@@ -377,23 +381,8 @@
 }
 
 .git-sidebar-focus-flash {
-  animation: git-sidebar-focus-flash 0.64s ease-in-out 3;
-}
-
-@keyframes git-sidebar-focus-wash {
-  30%,
-  66% {
-    background-color: color-mix(in oklab, var(--accent) 24%, transparent);
-  }
-}
-
-[data-git-sidebar]:has(.git-sidebar-focus-flash)::after {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  content: '';
-  animation: git-sidebar-focus-wash 0.64s ease-in-out 3;
+  background-color: transparent;
+  animation: git-sidebar-focus-flash 0.24s ease-in-out 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -401,10 +390,6 @@
     animation: none;
     background-color: color-mix(in oklab, var(--accent) 44%, var(--panel));
     color: var(--ink);
-  }
-
-  [data-git-sidebar]:has(.git-sidebar-focus-flash)::after {
-    display: none;
   }
 }
 

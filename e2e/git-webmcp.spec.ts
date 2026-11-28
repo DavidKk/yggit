@@ -93,7 +93,7 @@ test.describe('Native Git WebMCP', () => {
     await page.goto(`/local/git?repo=${encodeURIComponent(realpathSync(repo.repoDir))}`)
     await expect(page).toHaveURL(/\/local\/git\/[^/?]+/)
     await expect(commitRow(page, repo.mergeHash)).toBeVisible()
-    await expect.poll(() => toolNames(page)).toHaveLength(22)
+    await expect.poll(() => toolNames(page)).toHaveLength(51)
   })
 
   test('focuses local and remote branches even when the sidebar filter hides the target', async ({ page }) => {
@@ -118,8 +118,11 @@ test.describe('Native Git WebMCP', () => {
     await expect(executeTool(page, 'yggit_locate_current_branch')).resolves.toMatchObject({ ok: true, branch: 'main' })
     await expect(branchRow('main')).toBeInViewport()
     await expect(branchRow('main')).toHaveCSS('animation-iteration-count', '3')
+    await expect(branchRow('main')).toHaveCSS('animation-duration', '0.24s')
     await expect(branchRow('main')).toHaveCSS('box-shadow', 'none')
-    await expect.poll(() => page.locator('[data-git-sidebar]').evaluate((element) => getComputedStyle(element, '::after').animationIterationCount)).toBe('3')
+    await expect.poll(() => page.locator('[data-git-sidebar]').evaluate((element) => getComputedStyle(element, '::after').animationName)).toBe('none')
+    await expect(branchRow('main')).not.toHaveClass(/git-sidebar-focus-flash/)
+    await expect.poll(() => branchRow('main').evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     expect(runGit(repo.repoDir, ['branch', '--show-current'])).toBe('main')
     expect(runGit(repo.repoDir, ['rev-parse', 'HEAD'])).toBe(repo.mergeHash)
   })
@@ -170,7 +173,7 @@ test.describe('Native Git WebMCP', () => {
     await page.keyboard.press('Escape')
     await expect(executeTool(page, 'yggit_switch_project', { id: result.projects[0].id })).resolves.toMatchObject({ status: 'accepted' })
     await expect(commitRow(page, otherHead)).toBeVisible()
-    await expect.poll(() => toolNames(page)).toHaveLength(22)
+    await expect.poll(() => toolNames(page)).toHaveLength(51)
     await expect(executeTool(page, 'yggit_get_project_context')).resolves.toMatchObject({
       ok: true,
       project: {
@@ -203,14 +206,16 @@ test.describe('Native Git WebMCP', () => {
 
     await expect(executeTool(page, 'yggit_open_workdesk')).resolves.toMatchObject({ status: 'accepted' })
     await expect(page).toHaveURL(/\/local\/workdesk$/, { timeout: 20_000 })
-    await expect.poll(() => toolNames(page)).toHaveLength(9)
+    await expect.poll(() => toolNames(page)).toHaveLength(18)
     expect(await toolNames(page)).not.toContain('yggit_focus_branch')
     expect(await toolNames(page)).not.toContain('yggit_drop_stash')
     await expect(executeTool(page, 'yggit_switch_project', { id: result.projects[0].id })).resolves.toMatchObject({ error: { code: 'project_not_found' } })
 
     await page.locator('a[href="/local/settings/models"]').click()
     await expect(page).toHaveURL(/\/local\/settings\/models$/, { timeout: 20_000 })
-    await expect.poll(() => toolNames(page)).toEqual([])
+    await expect
+      .poll(async () => (await toolNames(page)).sort())
+      .toEqual(['yggit_export_diagnostic_report', 'yggit_get_agent_traces', 'yggit_get_service_logs', 'yggit_open_diagnostic_logs'])
     expect(await page.evaluate(() => 'webMcpTestDocument' in document)).toBe(true)
   })
 

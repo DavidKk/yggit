@@ -723,6 +723,21 @@ export type GitMessages = {
     confirmAgentUnstage: string
     confirmAgentCommit: string
     confirmEditStash: string
+    confirmCenterAction: string
+    confirmMergeBranch: string
+    confirmRebaseBranch: string
+    confirmRebaseContinue: string
+    confirmRebaseAbort: string
+    confirmCherryPick: string
+    confirmCherryPickContinue: string
+    confirmCherryPickAbort: string
+    confirmRevertCommit: string
+    confirmResetBranch: string
+    confirmCreateTag: string
+    confirmPushBranch: string
+    confirmPullBranch: string
+    confirmRenameBranch: string
+    confirmDeleteBranch: string
     hide: string
     unhide: string
     solo: string

@@ -43,6 +43,11 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({
 jest.mock('@/components/sk', () => ({
   Button: (props: React.ComponentProps<'button'>) => <button type="button" {...props} />,
   Badge: ({ children, dot: _d, tone: _t, size: _s, loading: _l, ...rest }: any) => <span {...rest}>{children}</span>,
+  ScrollArea: ({ children, scrollClassName, scrollRef, scrollProps }: any) => (
+    <div ref={scrollRef} data-testid="workdesk-detail-scroll-area" className={scrollClassName} {...scrollProps}>
+      {children}
+    </div>
+  ),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
 
@@ -75,7 +80,7 @@ describe('Workdesk Components', () => {
     categoryId: 'branch',
     categorySource: 'rule',
     state: 'prepared',
-    itemIds: ['item1'],
+    itemIds: ['item1', 'item2'],
     createdAt: 1000,
     updatedAt: 1000,
   }
@@ -129,21 +134,39 @@ describe('Workdesk Components', () => {
     expect(host.textContent).toContain('99+')
   })
 
-  it('renders WorkdeskCard as a single flat card when only 1 project is affected', () => {
-    const singleProjectCard: WorkCard = {
+  it('renders WorkdeskCard as a stacked deck for single project with multiple tasks, and flat when only 1 task exists across multiple projects', () => {
+    const singleProjectMultiTaskCard: WorkCard = {
       ...sampleCard,
-      id: 'single-repo-task',
+      id: 'merge-diverged-branches',
       scope: '1 个项目',
       projectCount: 1,
+      itemIds: ['item1', 'item2', 'item3'],
     }
 
     act(() => {
-      root.render(<WorkdeskCard card={singleProjectCard} />)
+      root.render(<WorkdeskCard card={singleProjectMultiTaskCard} />)
+    })
+
+    const stackedWrapper = host.querySelector('[data-testid="workdesk-card-wrapper-merge-diverged-branches"]')
+    expect(stackedWrapper?.getAttribute('data-stacked')).toBe('true')
+    expect(host.querySelector('[data-testid="card-stack-layer-bottom"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="card-stack-layer-middle"]')).not.toBeNull()
+
+    const multiProjectSingleTaskCard: WorkCard = {
+      ...sampleCard,
+      id: 'multi-repo-single-task',
+      scope: '5 个项目',
+      projectCount: 5,
+      itemIds: ['item1'],
+    }
+
+    act(() => {
+      root.render(<WorkdeskCard card={multiProjectSingleTaskCard} />)
     })
 
     expect(host.textContent).toContain('workdesk.scope.projects')
-    const wrapper = host.querySelector('[data-testid="workdesk-card-wrapper-single-repo-task"]')
-    expect(wrapper?.getAttribute('data-stacked')).toBe('false')
+    const flatWrapper = host.querySelector('[data-testid="workdesk-card-wrapper-multi-repo-single-task"]')
+    expect(flatWrapper?.getAttribute('data-stacked')).toBe('false')
     expect(host.querySelector('[data-testid="card-stack-layer-bottom"]')).toBeNull()
     expect(host.querySelector('[data-testid="card-stack-layer-middle"]')).toBeNull()
   })
@@ -186,6 +209,9 @@ describe('Workdesk Components', () => {
 
     // Middle strip removed: no redundant "taskList" header strip
     expect(host.textContent).not.toContain('workdesk.detail.taskList')
+
+    // Uses shared ScrollArea for the left task list
+    expect(host.querySelector('[data-testid="workdesk-detail-scroll-area"]')).not.toBeNull()
 
     // Left List
     expect(host.textContent).toContain('Main App')

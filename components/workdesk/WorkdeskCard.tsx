@@ -37,7 +37,8 @@ export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelec
   const parsedCount = parseInt(card.scope.match(/(\d+)\s*个项目/)?.[1] || card.scope.match(/(\d+)/)?.[1] || '1', 10)
   const projectCount = card.projectCount !== undefined ? card.projectCount : parsedCount
   const displayProjectCount = projectCount > 99 ? '99+' : projectCount
-  const isMultiple = projectCount > 1
+  const taskCount = card.itemIds?.length ?? 0
+  const isMultiple = taskCount > 1
 
   const extraMeta = useMemo(() => {
     const worktreeMatch = card.scope.match(/(\d+)\s*Worktrees/i)

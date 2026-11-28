@@ -39,7 +39,9 @@ function findBranch(view: GitLogView, input: unknown): GitHistoryBranch | null {
   return (kind === 'local' ? view.branches : view.remotes).some((branch) => branch.name === name) ? { kind, name } : null
 }
 
-export function sidebarToolSource(view: GitLogView, mode: GitDriverMode) {
+export type SidebarToolSource = 'github-remote' | 'local' | 'edge-mounted'
+
+export function sidebarToolSource(view: GitLogView, mode: GitDriverMode): SidebarToolSource {
   if (view.repo.startsWith('https://github.com/')) return 'github-remote'
   if (mode === 'local') return 'local'
   return 'edge-mounted'

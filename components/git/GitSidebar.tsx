@@ -332,19 +332,26 @@ export function GitSidebar({
     if (!branchFocus || !ready) return
     const aside = asideRef.current
     let timeout: number | undefined
+    let flashedEl: HTMLElement | undefined
+    const clearFlash = () => {
+      flashedEl?.classList.remove('git-sidebar-focus-flash')
+    }
     const frame = window.requestAnimationFrame(() => {
       const row = [...(aside?.querySelectorAll<HTMLElement>('[data-navigation-id]') ?? [])].find((el) => el.dataset.navigationId === branchFocus.rowId)
       const el = row?.querySelector<HTMLElement>('[data-git-sidebar-branch]')
       if (el) {
+        flashedEl = el
         el.classList.remove('git-sidebar-focus-flash')
         void el.offsetWidth
         el.classList.add('git-sidebar-focus-flash')
-        timeout = window.setTimeout(() => el.classList.remove('git-sidebar-focus-flash'), 2050)
+        el.addEventListener('animationend', clearFlash, { once: true })
+        timeout = window.setTimeout(clearFlash, 800)
       }
     })
     return () => {
       window.cancelAnimationFrame(frame)
       window.clearTimeout(timeout)
+      flashedEl?.removeEventListener('animationend', clearFlash)
       aside?.querySelector('.git-sidebar-focus-flash')?.classList.remove('git-sidebar-focus-flash')
     }
   }, [branchFocus, ready])

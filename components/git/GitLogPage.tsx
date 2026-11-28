@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAgentQuoteGlobalShortcut } from '@/components/git/agent/agentQuoteShortcut'
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitDebug } from '@/components/git/GitDebug'
-import { GitFileDiff } from '@/components/git/GitFileDiff'
 import { GIT_FIND_EVENT, useGitFindShortcut } from '@/components/git/gitFind'
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
@@ -17,10 +16,11 @@ import { useGitLogAutoSync } from '@/components/git/hooks/useGitLogAutoSync'
 import { useGitLogNavigation } from '@/components/git/hooks/useGitLogNavigation'
 import { useGitLogPanelLayout } from '@/components/git/hooks/useGitLogPanelLayout'
 import { useGitLogRepoLoader } from '@/components/git/hooks/useGitLogRepoLoader'
+import { useGitLogWebMcpBridge } from '@/components/git/hooks/useGitLogWebMcpBridge'
 import { useGitProjectActions } from '@/components/git/hooks/useGitProjectActions'
 import { useOptimisticGitActions } from '@/components/git/hooks/useOptimisticGitActions'
 import { useSegmentedHistory } from '@/components/git/hooks/useSegmentedHistory'
-import { GitLogBlockingOverlay, GitLogBranchModals, GitLogFilePanel, GitLogNoRepoState } from '@/components/git/log-page/GitLogFilePanel'
+import { GitLogActiveFileViewer, GitLogBlockingOverlay, GitLogBranchModals, GitLogNoRepoState } from '@/components/git/log-page/GitLogFilePanel'
 import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
 import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
 import { type GitLogPageProps, highlightOf, isError, isGitSelection, selectionFor, SIDEBAR_MIN, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
@@ -90,6 +90,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   commitsRef.current = baseHistory.commits
   const startIndexRef = useRef<number>(baseHistory.startIndex)
   startIndexRef.current = baseHistory.startIndex
+  const fileView = useGitFileViewState({ initialCommitHash, initialFilePath, initialFileView })
   const {
     focusRequest,
     setFocusRequest,
@@ -99,28 +100,19 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedFile,
     selectedStatus,
     setSelectedStatus,
-    fileDetailTab,
     setFileDetailTab,
-    commitFiles,
     setCommitFiles,
     conflictViewActive,
     setConflictViewActive,
-    conflictViewMode,
-    setConflictViewMode,
-    fileViewMode,
-    setFileViewMode,
     filePanel,
     setFilePanel,
-    currentFileIndex,
     selectCommitFile,
     stepFile,
     closeFileDiff,
     toggleConflictView,
     openConflictView,
-    stickyConflictCheck,
-    resolveStickyConflict,
     shareView,
-  } = useGitFileViewState({ initialCommitHash, initialFilePath, initialFileView })
+  } = fileView
   const [lineageHashes, setLineageHashes] = useState<string[] | null>(null)
   const lineageSet = useMemo(() => (lineageHashes && lineageHashes.length > 0 ? new Set(lineageHashes) : null), [lineageHashes])
   const [sidebarWidth, setSidebarWidth] = useGitUiPref('layout.sidebarWidth', 256, isPositiveNumber)
@@ -313,7 +305,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedHash,
     setSelection,
   })
-  const { sidebarControls, onLoadStart, onViewLoaded } = useGitSidebarWebMcp({
+  const { sidebarControls, onLoadStart, onViewLoaded, webMcpScope, webMcpSource, webMcpWritable } = useGitSidebarWebMcp({
     view,
     selection,
     historyBranches: historyFilter.filter?.branches ?? [],
@@ -525,6 +517,31 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const highlight = view ? highlightOf(view, selection) : ''
   const scopeMiss = Boolean(view && commits.length === 0)
 
+  useGitLogWebMcpBridge({
+    webMcpScope,
+    webMcpSource,
+    webMcpWritable,
+    view,
+    scope,
+    selected,
+    history: activeHistory,
+    fileView,
+    lineageHashes,
+    conflicts,
+    filterBranches: historyFilter.filter?.branches ?? [],
+    soloRemote,
+    locateStatus,
+    isCurrentHistory,
+    select,
+    handleLocateCommit,
+    jumpToTop,
+    onPage,
+    handleOpenConflictView,
+    setBranchFilter,
+    setLineageHashes,
+    refresh: refreshAfterMutation,
+  })
+
   return (
     <div
       ref={worldRef}
@@ -574,56 +591,22 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           <GitLogNoRepoState error={error} onChooseFolder={() => void chooseFolder()} onOpenMenu={() => setMenuOpen(true)} t={t} />
         ) : (
           <div ref={frameRef} className="relative flex min-h-0 flex-1 overflow-hidden" style={frameStyle}>
-            {filePanel ? (
-              <GitLogFilePanel
-                repo={view.repo}
-                filePanel={filePanel}
-                selectedHash={selected?.hash}
-                onToggleType={() => setFilePanel((prev) => (prev ? { ...prev, type: prev.type === 'history' ? 'blame' : 'history' } : null))}
-                onClose={() => setFilePanel(null)}
-                onLocateCommit={handleLocateCommit}
-                t={t}
-              />
-            ) : selected && (selectedFile || (conflictViewActive && conflicts[selected.hash])) ? (
-              <GitFileDiff
-                repo={view.repo}
-                hash={selected.hash}
-                path={selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || ''}
-                status={selectedStatus}
-                commit={selected}
-                commits={commits}
-                conflict={conflicts[selected.hash]}
-                isConflictActive={conflictViewActive}
-                onToggleConflict={toggleConflictView}
-                conflictViewMode={conflictViewMode}
-                onConflictViewModeChange={setConflictViewMode}
-                initialFileMode={fileViewMode}
-                onFileModeChange={setFileViewMode}
-                suppressAutoConflict={Boolean(fileViewMode || fileDetailTab !== 'diff')}
-                stickyConflictCheck={stickyConflictCheck}
-                onStickyConflictResolved={resolveStickyConflict}
-                fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
-                fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
-                onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, conflicts[selected.hash]) : undefined}
-                onNextFile={commitFiles.length > 1 ? () => stepFile(1, conflicts[selected.hash]) : undefined}
-                hasConflict={Boolean(
-                  conflicts[selected.hash]?.hasConflict &&
-                  (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))
-                )}
-                onOpenConflictView={() => handleOpenConflictView(selected.hash, selectedFile)}
-                initialTab={fileDetailTab}
-                onTabChange={setFileDetailTab}
-                onOpenFileHistory={(path) => {
-                  setSelectedFile(path)
-                  setFilePanel({ type: 'history', path, hash: selected?.hash })
-                }}
-                onOpenFileBlame={(path) => {
-                  setSelectedFile(path)
-                  setFilePanel({ type: 'blame', path, hash: selected?.hash })
-                }}
-                onLocateCommit={handleLocateCommit}
-                onClose={closeFileDiff}
-              />
+            {filePanel || (selected && (selectedFile || (conflictViewActive && conflicts[selected.hash]))) ? (
+              selected ? (
+                <GitLogActiveFileViewer
+                  repo={view.repo}
+                  selected={selected}
+                  commits={commits}
+                  conflicts={conflicts}
+                  fileView={fileView}
+                  stepFile={stepFile}
+                  closeFileDiff={closeFileDiff}
+                  toggleConflictView={toggleConflictView}
+                  onOpenConflictView={handleOpenConflictView}
+                  onLocateCommit={handleLocateCommit}
+                  t={t}
+                />
+              ) : null
             ) : (
               <>
                 <GitSidebar

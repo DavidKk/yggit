@@ -30,11 +30,12 @@ function matchesRepoFilter(entry: { repoId?: string; repoAlias?: string }, repo:
 
 function filterStoreByRepo(store: WorkdeskStoreData, repo: string): WorkdeskStoreData {
   const findings = Array.isArray(store.findings) ? store.findings.filter((f) => matchesRepoFilter(f, repo)) : []
+  if (!Array.isArray(store.cards)) {
+    return { ...store, findings }
+  }
   const items = Array.isArray(store.items) ? store.items.filter((item) => matchesRepoFilter(item, repo)) : []
   const allowedItemIds = new Set(items.map((item) => item.id))
-  const cards = Array.isArray(store.cards)
-    ? store.cards.map((card) => ({ ...card, itemIds: card.itemIds.filter((id) => allowedItemIds.has(id)) })).filter((card) => card.itemIds.length > 0)
-    : []
+  const cards = store.cards.map((card) => ({ ...card, itemIds: card.itemIds.filter((id) => allowedItemIds.has(id)) })).filter((card) => card.itemIds.length > 0)
   return { ...store, findings, items, cards }
 }
 
