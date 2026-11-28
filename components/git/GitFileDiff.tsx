@@ -33,12 +33,12 @@ import {
   isPane,
   isViewport,
   type Mode,
-  parseHunks,
   PlainRows,
   SplitRows,
   type Viewport,
 } from '@/components/git/diff/DiffViewHelpers'
 import { useGitConflictComparison } from '@/components/git/diff/useGitConflictComparison'
+import { useGitFileChanges } from '@/components/git/diff/useGitFileChanges'
 import { gitFileKind } from '@/components/git/fileKind'
 import { GitCodePane } from '@/components/git/GitCodePane'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
@@ -50,8 +50,7 @@ import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, EmptyState, ScrollArea, SegmentedNav, Tooltip } from '@/components/sk'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
-import { getGitDriver } from '@/lib/git/driver'
-import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges } from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommit } from '@/lib/git/types'
 import { useGitUiPref } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
 
@@ -103,6 +102,7 @@ export function GitFileDiff({
   const t = useT()
   const [tabInternal, setTabInternal] = useState<'diff' | 'history' | 'blame'>(initialTab || 'diff')
   const activeTab = initialTab ?? tabInternal
+  const { changes, hunks, error, loading } = useGitFileChanges(repo, hash, path)
 
   useEffect(() => {
     if (initialTab) setTabInternal(initialTab)
@@ -128,7 +128,16 @@ export function GitFileDiff({
     remergeFiles,
     remergeRecord,
     stepConflict,
-  } = useGitConflictComparison({ repo, hash, path, commit, commits, hasConflict, isConflictActive, onToggleConflict })
+  } = useGitConflictComparison({
+    repo,
+    hash,
+    path,
+    commit,
+    commits,
+    isConflictActive,
+    onToggleConflict,
+    preferConflict: activeTab === 'diff' && Boolean(changes) && !hunks.length,
+  })
 
   const p1BlameMap = useGitBlame(repo, path, p1Hash)
   const p2BlameMap = useGitBlame(repo, path, p2Hash)
@@ -144,9 +153,6 @@ export function GitFileDiff({
   const [viewport, setViewport] = useGitUiPref('diff.viewport', 'group' as Viewport, isViewport)
   const paneKey = kind === 'svg' ? 'preview.svgPane' : 'preview.markdownPane'
   const [pane, setPane] = useGitUiPref(paneKey, 'preview' as GitFilePane, isPane)
-  const [changes, setChanges] = useState<GitCommitChanges | null>(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
   const mark = fileStatus(status, t)
   const StatusIcon = mark.Icon
 
@@ -208,37 +214,6 @@ export function GitFileDiff({
   const showDiffViewports = resolvedKind === 'text' || resolvedKind === 'markdown' || resolvedKind === 'svg'
   const showFilePane = currentView === 'file' && (resolvedKind === 'svg' || resolvedKind === 'markdown')
 
-  const tRef = useRef(t)
-  tRef.current = t
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError('')
-    setChanges(null)
-    const driver = getGitDriver()
-    driver
-      .readCommitDiff({ repo, hash, file: path })
-      .then((body) => {
-        if (cancelled) return
-        if (!body || typeof body.patch !== 'string') {
-          setError(tRef.current('git.errors.readChanges'))
-          return
-        }
-        setChanges(body)
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : tRef.current('git.errors.readChanges'))
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [repo, hash, path])
-
-  const hunks = useMemo(() => parseHunks(changes?.patch || ''), [changes])
   const counts = useMemo(() => countChanges(hunks), [hunks])
   const aligned = useMemo(() => alignFile(changes?.content, changes?.contentMissing === true, hunks), [changes, hunks])
 

@@ -24,9 +24,9 @@ export interface EdgeRefsSnapshot {
 export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promise<EdgeRefsSnapshot> {
   const { fs, cache } = reader
 
-  let currentBranch = 'main'
+  let currentBranch = ''
   try {
-    currentBranch = (await git.currentBranch({ fs, dir: '/' })) || 'main'
+    currentBranch = (await git.currentBranch({ fs, dir: '/' })) || ''
   } catch {
     // Empty/unborn repos fallback to main
   }
@@ -35,9 +35,9 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promis
   try {
     branchNames = await git.listBranches({ fs, dir: '/' })
   } catch {
-    branchNames = [currentBranch]
+    branchNames = []
   }
-  if (!branchNames.includes(currentBranch)) {
+  if (currentBranch && !branchNames.includes(currentBranch)) {
     branchNames.unshift(currentBranch)
   }
 

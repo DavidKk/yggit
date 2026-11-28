@@ -88,7 +88,8 @@ export function edgeHandleInitScript(params: { handleId: string; tree: Serialize
       kind: 'directory' as const,
       name: node.name,
       isSameEntry: async (other: FileSystemHandle) => other === handle,
-      queryPermission: async () => 'granted' as PermissionState,
+      queryPermission: async (options?: { mode?: string }): Promise<PermissionState> =>
+        options?.mode === 'readwrite' && sessionStorage.getItem('e2e-edge-write-denied') ? 'denied' : 'granted',
       requestPermission: async () => 'granted' as PermissionState,
       getDirectoryHandle: async (name: string, options?: { create?: boolean }) => {
         const existing = map.get(name)

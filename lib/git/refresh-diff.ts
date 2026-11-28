@@ -10,7 +10,7 @@ function areStringArraysEqual(a: string[], b: string[]): boolean {
 
 export function isCommitEquivalent(a: GitCommit, b: GitCommit): boolean {
   if (a === b) return true
-  if (a.hash !== b.hash || a.subject !== b.subject) return false
+  if (a.hash !== b.hash || a.subject !== b.subject || a.authorAvatarUrl !== b.authorAvatarUrl) return false
   return areStringArraysEqual(a.refs, b.refs)
 }
 
@@ -47,7 +47,9 @@ export function reconcileCommitsPreservingRefs(prev: GitCommit[], next: GitCommi
 }
 
 export function hasGitLogViewMetadataChanged(prev: GitLogView, next: GitLogView): boolean {
-  if (prev.head !== next.head || prev.branch !== next.branch) return true
+  if (prev.head !== next.head || prev.headOid !== next.headOid || prev.branch !== next.branch) return true
+  if (prev.remoteUrl !== next.remoteUrl || prev.remoteKey !== next.remoteKey) return true
+  if (JSON.stringify(prev.remoteSources ?? []) !== JSON.stringify(next.remoteSources ?? [])) return true
   if (JSON.stringify(prev.worktree ?? null) !== JSON.stringify(next.worktree ?? null)) return true
   if (JSON.stringify(prev.branches) !== JSON.stringify(next.branches)) return true
   if (JSON.stringify(prev.remotes) !== JSON.stringify(next.remotes)) return true

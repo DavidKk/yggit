@@ -177,7 +177,10 @@ export async function runCliCompletion(options: {
   const prompt = formatMessagesPrompt(options.messages)
   const args = buildCliInvocation(adapter, prompt, options.model)
   const env = buildCliEnv(adapter, options.apiKey)
-  const cwd = options.cwd && existsSync(options.cwd) ? options.cwd : process.cwd()
+  if (options.cwd !== undefined && (!path.isAbsolute(options.cwd) || !existsSync(options.cwd))) {
+    throw new Error('The selected Git working directory is unavailable.')
+  }
+  const cwd = options.cwd ?? process.cwd()
 
   const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(command, args, {

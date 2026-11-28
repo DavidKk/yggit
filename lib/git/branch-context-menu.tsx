@@ -38,7 +38,7 @@ export interface BuildBranchMenuOptions {
   isReadOnly?: boolean
   isRemote?: boolean
   hasWorktrees?: boolean
-  soloBranch?: string | null
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   config: ContextMenuUserConfig
   t?: (key: any, vars?: any) => string
   onNotify?: (type: 'success' | 'error', message: string) => void
@@ -53,7 +53,7 @@ export interface BuildBranchMenuOptions {
   onCherryPick?: (hash: string) => void
   onUndoCommit?: () => void
   onStashAction?: (action: 'apply' | 'pop' | 'drop' | 'save', index?: number) => void
-  onSoloBranch?: (branch: string | null) => void
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   onSetUpstream?: (branchName: string) => void
   onPinBranch?: (branchName: string) => void
   isPinned?: boolean

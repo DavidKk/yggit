@@ -2,27 +2,27 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { AiOutlineCloudSync } from 'react-icons/ai'
-import { LuCheck, LuChevronDown, LuChevronRight, LuFlag, LuFolder, LuFolderGit2, LuGlobe, LuHardDrive, LuPencil, LuTrash2 } from 'react-icons/lu'
-import { TbFolderPlus } from 'react-icons/tb'
+import { LuCheck, LuChevronDown, LuChevronRight, LuFlag, LuFolder, LuGlobe, LuPencil, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { GIT_FIND_EVENT } from '@/components/git/gitFind'
-import { GIT_SEARCH_DROPDOWN_ATTR, GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { GIT_SEARCH_DROPDOWN_ATTR } from '@/components/git/GitSearchDropdown'
 import { buildFolderContextItems, buildProjectContextItems } from '@/components/git/project-menu/projectMenuContextItems'
 import { ProjectMenuModals, RemotesListPopover, type RemotesMenuAnchor } from '@/components/git/project-menu/ProjectMenuDialogs'
 import { ProjectMenuItemRow } from '@/components/git/project-menu/ProjectMenuItemRow'
+import { ProjectMenuToolbar } from '@/components/git/project-menu/ProjectMenuToolbar'
 import { TemporaryReposSection } from '@/components/git/project-menu/TemporaryReposSection'
 import { type GitProjectMenuProps } from '@/components/git/project-menu/types'
 import { useProjectDragDrop } from '@/components/git/project-menu/useProjectDragDrop'
+import { useProjectMenuWebMcp } from '@/components/git/project-menu/useProjectMenuWebMcp'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, EmptyState, ScrollArea } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
-import { hasSavedRemote, projectOpenTarget, projectSource, remoteIdentity } from '@/lib/git/project-access'
-import { addTemporaryRepo, parseRemoteUrl, removeTemporaryRepo, type TemporaryRepo, useTemporaryRepos } from '@/lib/git/temporary-store'
+import { hasSavedRemote, matchesProjectQuery, projectOpenTarget, remoteIdentity } from '@/lib/git/project-access'
+import { addTemporaryRepo, matchesTemporaryRepoQuery, parseRemoteUrl, removeTemporaryRepo, type TemporaryRepo, useTemporaryRepos } from '@/lib/git/temporary-store'
 import type { GitProjectView } from '@/lib/git/types'
 import { isRecordBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
@@ -40,6 +40,7 @@ export function GitProjectMenu({
   folders,
   busy,
   onClose,
+  onShow,
   onOpen,
   onAddLocal,
   onAddRemote,
@@ -94,6 +95,10 @@ export function GitProjectMenu({
   const [editingLabelProjectId, setEditingLabelProjectId] = useState<string | null>(null)
   const [projectLabelDraft, setProjectLabelDraft] = useState('')
   const panelRef = useRef<HTMLDivElement>(null)
+  const localButton = useRef<HTMLButtonElement>(null)
+  const [localFocusRequest, setLocalFocusRequest] = useState(0)
+  const [toolSearchRequest, setToolSearchRequest] = useState(0)
+  const handledSearchRequest = useRef({ shortcut: 0, tool: 0 })
   const listScrollRef = useRef<HTMLDivElement>(null)
   const urlRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
@@ -263,20 +268,24 @@ export function GitProjectMenu({
   }, [open])
 
   useEffect(() => {
-    if (!open || !searchRequest) return
+    const shortcut = searchRequest ?? 0
+    const handled = handledSearchRequest.current
+    if (!open || (handled.shortcut === shortcut && handled.tool === toolSearchRequest)) return
     const panel = panelRef.current
     if (!panel) return
     const frame = window.requestAnimationFrame(() => {
+      handledSearchRequest.current = { shortcut, tool: toolSearchRequest }
       panel.dispatchEvent(new CustomEvent(GIT_FIND_EVENT, { bubbles: false }))
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [open, searchRequest])
+  }, [open, searchRequest, toolSearchRequest])
+
+  useEffect(() => {
+    if (localFocusRequest) localButton.current?.focus()
+  }, [localFocusRequest])
 
   const needle = query.trim().toLowerCase()
-  const listed = useMemo(() => {
-    if (!needle) return projects
-    return projects.filter((project) => `${project.name} ${projectSource(project)}`.toLowerCase().includes(needle))
-  }, [needle, projects])
+  const listed = useMemo(() => projects.filter((project) => matchesProjectQuery(project, needle)), [needle, projects])
 
   const visibleFolders = useMemo(() => {
     if (!needle) return folders
@@ -288,9 +297,8 @@ export function GitProjectMenu({
   const [favoriteLoadingId, setFavoriteLoadingId] = useState<string | null>(null)
   const [temporaryExpanded, setTemporaryExpanded] = useState(true)
 
-  const listedTemporary = useMemo(() => {
-    return temporaryRepos.filter((repo) => !hasSavedRemote(projects, repo.remoteUrl) && (!needle || `${repo.name} ${repo.remoteUrl}`.toLowerCase().includes(needle)))
-  }, [needle, projects, temporaryRepos])
+  const availableTemporary = useMemo(() => temporaryRepos.filter((repo) => !hasSavedRemote(projects, repo.remoteUrl)), [projects, temporaryRepos])
+  const listedTemporary = useMemo(() => availableTemporary.filter((repo) => matchesTemporaryRepoQuery(repo, needle)), [availableTemporary, needle])
 
   const handleFavoriteTemporary = async (temp: TemporaryRepo) => {
     setFavoriteLoadingId(temp.id)
@@ -338,6 +346,40 @@ export function GitProjectMenu({
     handleOpenTarget(temp.remoteUrl)
     onClose()
   }
+
+  const openRemoteForm = (group: boolean) => {
+    setImportGroup(group)
+    if (group) {
+      setRemoteUrl('')
+      setTargetFolder(folders[0] || '')
+      setFormError('')
+    }
+    setRemoteOpen(true)
+  }
+  useProjectMenuWebMcp(activeWorkdesk, {
+    projects,
+    temporaryRepos: availableTemporary,
+    currentPath,
+    blocked: busy || remoteOpen || folderOpen || Boolean(cloneTarget || bindingRemoteProject) || folderDeleting,
+    open: onShow,
+    close: onClose,
+    search(value) {
+      onShow()
+      setQuery(value)
+      setToolSearchRequest((request) => request + 1)
+    },
+    openProject: handleOpenTarget,
+    openForm(action) {
+      onShow()
+      if (action === 'local') {
+        setLocalFocusRequest((request) => request + 1)
+      } else if (action === 'folder') {
+        setFolderOpen(true)
+      } else {
+        openRemoteForm(action === 'group')
+      }
+    },
+  })
 
   const closeRemoteModal = useCallback(() => {
     setRemoteOpen(false)
@@ -486,72 +528,17 @@ export function GitProjectMenu({
       data-git-find="project-menu"
       className="absolute top-full left-0 z-[70] mt-2 flex min-h-[20rem] max-h-[32rem] w-[24rem] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-lg"
     >
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line px-2">
-        <h2 className="m-0 min-w-0 flex-1 truncate px-1 text-xs font-medium whitespace-nowrap text-ink">{t('git.project.switcher')}</h2>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="plain"
-            size="icon"
-            className="size-7 shrink-0"
-            aria-label={t('git.project.addLocal')}
-            tooltip={t('git.project.addLocalTip')}
-            disabled={busy}
-            onClick={onAddLocal}
-          >
-            <LuHardDrive className="size-3.5" aria-hidden />
-          </Button>
-          <Button
-            variant="plain"
-            size="icon"
-            className="size-7 shrink-0"
-            aria-label={t('git.project.addRemote')}
-            tooltip={t('git.project.addRemoteTip')}
-            disabled={busy}
-            onClick={() => {
-              setImportGroup(false)
-              setRemoteOpen(true)
-            }}
-          >
-            <AiOutlineCloudSync className="size-3.5" aria-hidden />
-          </Button>
-          <Button
-            variant="plain"
-            size="icon"
-            className="size-7 shrink-0"
-            aria-label={t('git.project.addRemoteGroup')}
-            tooltip={t('git.project.addRemoteGroup')}
-            disabled={busy}
-            onClick={() => {
-              setImportGroup(true)
-              setRemoteUrl('')
-              setTargetFolder(folders[0] || '')
-              setFormError('')
-              setRemoteOpen(true)
-            }}
-          >
-            <LuFolderGit2 className="size-3.5" aria-hidden />
-          </Button>
-          <Button
-            variant="plain"
-            size="icon"
-            className="size-7 shrink-0"
-            aria-label={t('git.project.newFolder')}
-            tooltip={t('git.project.newFolderTip')}
-            disabled={busy}
-            onClick={() => setFolderOpen(true)}
-          >
-            <TbFolderPlus className="size-3.5" aria-hidden />
-          </Button>
-          <GitSearchDropdown
-            className="mr-0 size-7"
-            label={t('git.project.searchProjects')}
-            placeholder={t('git.project.searchName')}
-            value={query}
-            onChange={setQuery}
-            onOpenChange={setSearchMenuOpen}
-          />
-        </div>
-      </div>
+      <ProjectMenuToolbar
+        busy={busy}
+        localButton={localButton}
+        onAddLocal={onAddLocal}
+        onAddRemote={() => openRemoteForm(false)}
+        onImportGroup={() => openRemoteForm(true)}
+        onCreateFolder={() => setFolderOpen(true)}
+        query={query}
+        onQueryChange={setQuery}
+        onSearchOpenChange={setSearchMenuOpen}
+      />
       {/* 工作台入口 (Workdesk Entry) */}
       {!query && (
         <div className="border-b border-line p-1">

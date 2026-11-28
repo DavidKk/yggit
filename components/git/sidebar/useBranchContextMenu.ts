@@ -17,7 +17,7 @@ import type { BranchItem } from './sidebarUtils'
 export interface UseBranchContextMenuOptions {
   view: GitLogView
   isEdge: boolean
-  soloBranch?: string | null
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   contextConfig: ContextMenuUserConfig
   notify: {
     success: (msg: string) => void
@@ -33,7 +33,7 @@ export interface UseBranchContextMenuOptions {
   onRebaseBranch?: (branch: string) => void
   onPushBranch?: (branch: string) => void
   onPullBranch?: (branch: string) => void
-  onSoloBranch?: (branch: string | null) => void
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   onRefresh?: () => Promise<void> | void
   setSetUpstreamBranch: (b: string | null) => void
   setPinnedBranches: React.Dispatch<React.SetStateAction<string[]>>
@@ -153,7 +153,7 @@ export function useBranchContextMenu({
         }
       },
       onSetUpstream: (b) => setSetUpstreamBranch(b),
-      onSoloBranch: (b) => void onSoloBranch?.(b),
+      onSoloBranch,
       onPinBranch: (b) => {
         setPinnedBranches((prev) => (prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]))
         notify.success(`Toggled pin for branch ${b}`)

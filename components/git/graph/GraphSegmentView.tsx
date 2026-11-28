@@ -36,7 +36,7 @@ export interface GraphSegmentViewProps {
   remoteNames: string[]
   hiddenRemotes?: string[]
   soloRemote?: string | null
-  soloBranch?: string | null
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   checkedOut: Set<string>
   currentBranch?: string
   conflicts?: Record<string, MergeConflictRecord>
@@ -59,7 +59,7 @@ export interface GraphSegmentViewProps {
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
   onDeleteBranch?: (branch: string) => Promise<void> | void
   onRenameBranch?: (oldName: string) => Promise<void> | void
-  onSoloBranch?: (branch: string | null) => void
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   onBranchPointerEnter: (branchName: string) => void
   onBranchPointerLeave: () => void
   onClearBranchHover: () => void

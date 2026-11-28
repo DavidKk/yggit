@@ -33,12 +33,12 @@ export function remergeHeaderPath(line: string): string | undefined {
 }
 
 export function fileRemergePatch(diff: string, path: string): string {
-  return diff.split(/(?=^diff --git )/m).find((part) => part.split('\n').some((line) => remergeHeaderPath(line) === path)) ?? ''
+  return diff.split(/(?=^diff --git )/m).find((part) => part.split(/\r?\n/).some((line) => remergeHeaderPath(line) === path)) ?? ''
 }
 
 /** Locate the removed conflict markers in the remerge preimage, then map each side to its original blob. */
 export function conflictRegions(patch: string, parentContents: [string, string]): ConflictRegion[] {
-  const parents = parentContents.map((content) => content.replace(/\n$/, '').split('\n'))
+  const parents = parentContents.map((content) => content.replace(/\r?\n$/, '').split(/\r?\n/))
   const cursors = [0, 0]
   const result: ConflictRegion[] = []
   let newLine = 0
@@ -55,6 +55,15 @@ export function conflictRegions(patch: string, parentContents: [string, string])
 
   const locate = (side: number, lines: string[], beforeContext: string[]): number => {
     const source = parents[side]
+    for (let length = Math.min(beforeContext.length, 3); length > 0; length--) {
+      const match = findSequence(source, [...beforeContext.slice(-length), ...lines], Math.max(0, cursors[side] - length))
+      if (match >= 0) {
+        const index = match + length
+        cursors[side] = index + (lines.length > 0 ? 1 : 0)
+        return index
+      }
+    }
+
     if (lines.length > 0) {
       // 1. Try full match from cursor then from 0
       let idx = findSequence(source, lines, cursors[side])
@@ -92,7 +101,7 @@ export function conflictRegions(patch: string, parentContents: [string, string])
     return Math.min(cursors[side], Math.max(0, source.length - 1))
   }
 
-  patch.split('\n').forEach((line, index) => {
+  patch.split(/\r?\n/).forEach((line, index) => {
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line)
     if (hunk) {
       newLine = Math.max(0, Number(hunk[1]) - 1)

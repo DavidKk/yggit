@@ -58,8 +58,8 @@ type Props = {
   onMergeSegment?: (commits: GitCommit[], hasMore: boolean, startIndex: number) => void
   onRefresh?: () => Promise<void> | void
   currentBranch?: string
-  soloBranch?: string | null
-  onSoloBranch?: (branch: string | null) => void
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   soloRemote?: string | null
   hiddenRemotes?: string[]
 }
@@ -525,7 +525,8 @@ export function GitHistory({
             take: 50,
           })
           .then((body) => {
-            if (!body || !body.commits || body.commits.length === 0) return
+            if (stateRef.current.repo !== repo || stateRef.current.scope !== scope) return
+            if (!body?.commits?.some((entry) => entry.hash === commit.hash)) return
             if (onMergeSegment) {
               onMergeSegment(body.commits, body.hasMore === true, body.startIndex ?? 0)
             } else {

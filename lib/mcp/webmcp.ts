@@ -1,14 +1,22 @@
 import type { WebMcpSupportReport } from './types'
 
+export interface WebMcpToolAnnotations {
+  readOnlyHint: boolean
+  untrustedContentHint?: boolean
+  consequentialHint: boolean
+}
+
 export interface WebMcpToolDefinition {
   name: string
   description: string
   inputSchema: Record<string, unknown>
   execute: (input: Record<string, unknown>) => Promise<unknown> | unknown
+  annotations: WebMcpToolAnnotations
 }
 
 interface DocumentModelContext {
   registerTool: (definition: WebMcpToolDefinition, options?: { signal?: AbortSignal }) => Promise<unknown> | unknown
+  unregisterTool?: (name: string) => void
   getTools?: () => Promise<Array<{ name: string; description?: string }>>
 }
 

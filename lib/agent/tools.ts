@@ -1,4 +1,4 @@
-import { getGitDriver } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { GitProjectView } from '@/lib/git/types'
 import { callMcpTool } from '@/lib/mcp/client'
@@ -690,6 +690,8 @@ export async function executeAgentTool(toolName: string, args: Record<string, un
       }
     }
   }
+
+  if (getDriverMode() !== 'local') return { ok: false, result: 'This Git tool requires the local runtime.' }
 
   // Otherwise, call backend tool dispatcher
   try {

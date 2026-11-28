@@ -11,9 +11,13 @@ import { cn } from '@/lib/utils'
 
 import { BranchTree } from './BranchTree'
 import { SidebarRow } from './SidebarRow'
-import { type BranchItem, type BranchNode, type SectionId, type SidebarRowType, visibleBranchRows } from './sidebarUtils'
+import { type BranchItem, type BranchNode, type BranchRow, type SectionId, type SidebarRowType, visibleBranchRows } from './sidebarUtils'
 
 const MAX_SIDEBAR_BRANCHES = 300
+
+function limitRows(rows: BranchRow[], prefix: string, focusRowId: string | undefined) {
+  return rows.filter(({ node }, index) => index < MAX_SIDEBAR_BRANCHES || focusRowId === `${prefix}:${node.id}` || focusRowId?.startsWith(`${prefix}:${node.id}/`))
+}
 
 export interface SidebarSectionItem {
   id: SectionId
@@ -38,11 +42,12 @@ export interface UseSidebarSectionsOptions {
   toggleFolder: (id: string) => void
   setFolderOpen: (id: string, next: boolean) => void
   onSelect: (selection: GitSelection) => void
+  focusRowId?: string
   handleBranchContextMenu: (e: React.MouseEvent, item: BranchItem, kind: 'local' | 'remote') => void
   handleFolderContextMenu: (e: React.MouseEvent, node: BranchNode, kind: 'local' | 'remote', folderId: string, expanded: boolean) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   setSetUpstreamBranch: (branch: string | null) => void
-  soloBranch?: string | null
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   onBranchHoverStart?: (branchName: string) => void
   onBranchHoverEnd?: () => void
   remoteMatchCount: number
@@ -82,6 +87,7 @@ export function useSidebarSections({
   toggleFolder,
   setFolderOpen,
   onSelect,
+  focusRowId,
   handleBranchContextMenu,
   handleFolderContextMenu,
   onCheckoutBranch,
@@ -128,7 +134,7 @@ export function useSidebarSections({
         expand: { allOpen: localAllOpen, disabled: localFolderIds.length === 0, onToggle: toggleLocalAll },
         rows: (() => {
           const allRows = visibleBranchRows(localTree, 'local', folderOpen, 0, 'section:local')
-          const visibleRows = allRows.slice(0, MAX_SIDEBAR_BRANCHES)
+          const visibleRows = limitRows(allRows, 'local', focusRowId)
           const rows: SidebarRowType[] = visibleRows.map((row) => ({
             id: `local:${row.node.id}`,
             render: () => (
@@ -145,7 +151,7 @@ export function useSidebarSections({
                 onFolderContextMenu={handleFolderContextMenu}
                 onCheckoutBranch={onCheckoutBranch}
                 onSetUpstream={(b) => setSetUpstreamBranch(b)}
-                soloBranch={soloBranch}
+                soloBranch={soloBranch?.kind === 'local' ? soloBranch.name : null}
                 parentId={row.parentId}
                 repo={view.repo}
                 onBranchHoverStart={onBranchHoverStart}
@@ -242,7 +248,7 @@ export function useSidebarSections({
             ...(expanded
               ? (() => {
                   const allRows = visibleBranchRows(group.tree, `remote:${group.source}`, folderOpen, 1, sourceId)
-                  const visibleRows = allRows.slice(0, MAX_SIDEBAR_BRANCHES)
+                  const visibleRows = limitRows(allRows, `remote:${group.source}`, focusRowId)
                   const branchRows = visibleRows.map((row) => ({
                     id: `remote:${group.source}:${row.node.id}`,
                     render: () => (
@@ -258,7 +264,7 @@ export function useSidebarSections({
                         onContextMenu={handleBranchContextMenu}
                         onFolderContextMenu={handleFolderContextMenu}
                         onCheckoutBranch={onCheckoutBranch}
-                        soloBranch={soloBranch}
+                        soloBranch={soloBranch?.kind === 'remote' ? soloBranch.name : null}
                         idPrefix={`remote:${group.source}`}
                         parentId={row.parentId}
                         repo={view.repo}
@@ -384,6 +390,8 @@ export function useSidebarSections({
       setFolderOpen,
       active,
       onSelect,
+      focusRowId,
+      soloBranch,
       remoteMatchCount,
       remoteAllOpen,
       remoteTrees,

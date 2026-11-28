@@ -252,7 +252,7 @@ describe('branch context menu & config', () => {
       expect(soloItem?.checked).toBe(false)
 
       soloItem?.onSelect?.()
-      expect(onSoloBranch).toHaveBeenCalledWith('feature/solo-test')
+      expect(onSoloBranch).toHaveBeenCalledWith('feature/solo-test', false)
 
       // Active solo mode on same branch
       const activeItems = buildBranchContextMenu({
@@ -260,7 +260,7 @@ describe('branch context menu & config', () => {
         commit: mockCommit,
         repo: 'owner/repo',
         config: DEFAULT_CONTEXT_MENU_CONFIG,
-        soloBranch: 'feature/solo-test',
+        soloBranch: { kind: 'local', name: 'feature/solo-test' },
         onSoloBranch,
       })
 
@@ -270,7 +270,7 @@ describe('branch context menu & config', () => {
       expect(activeSoloItem?.checked).toBe(true)
 
       activeSoloItem?.onSelect?.()
-      expect(onSoloBranch).toHaveBeenCalledWith(null)
+      expect(onSoloBranch).toHaveBeenCalledWith(null, false)
     })
 
     describe('branch name copying & remote prefix handling', () => {

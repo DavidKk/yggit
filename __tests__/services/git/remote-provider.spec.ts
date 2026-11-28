@@ -37,6 +37,7 @@ describe('remote history and changes', () => {
     sha: String(index).padStart(40, '0'),
     parents: index + 1 < commitCount ? [{ sha: String(index + 1).padStart(40, '0') }] : [],
     commit: { author: { name: 'Author', date: '2026-11-15T00:00:00Z' }, message: `Commit ${index}` },
+    author: index === 100 ? { avatar_url: 'https://avatars.githubusercontent.com/u/100?v=4' } : null,
   })
 
   beforeEach(() => {
@@ -77,11 +78,29 @@ describe('remote history and changes', () => {
     const view = await driver.readLog({ repo, ref: commit(0).sha, skip: 80 })
     expect(view.commits).toHaveLength(40)
     expect(view.commits[0].hash).toBe(commit(80).sha)
+    expect(view.commits[19].authorAvatarUrl).toBeUndefined()
+    expect(view.commits[20]).toMatchObject({ author: 'Author', authorAvatarUrl: 'https://avatars.githubusercontent.com/u/100?v=4&s=32' })
     expect(view.commits[39].hash).toBe(commit(119).sha)
     expect(view.hasMore).toBe(true)
     const last = await driver.readLog({ repo, ref: commit(0).sha, skip: 120 })
     expect(last.commits).toHaveLength(5)
     expect(last.hasMore).toBe(false)
+  })
+
+  it('ignores untrusted avatar URLs and keeps the original commit author name', async () => {
+    const metadataFetch = global.fetch
+    global.fetch = jest.fn(async (input) => {
+      if (!String(input).includes('/commits?')) return metadataFetch(input)
+      return Response.json([
+        { ...commit(0), author: { login: 'other-name', avatar_url: 'https://example.com/avatar.png' } },
+        { ...commit(1), author: { login: 'different-name', avatar_url: 'https://github.com/images/error/octocat_happy.gif' } },
+        { ...commit(2), author: { avatar_url: 'http://avatars.githubusercontent.com/u/2' } },
+      ])
+    }) as typeof fetch
+    const { readRemoteGitLog } = await import('@/services/git/remote-provider')
+    const view = await readRemoteGitLog(repo)
+    expect(view.commits.map((entry) => entry.author)).toEqual(['Author', 'Author', 'Author'])
+    expect(view.commits.map((entry) => entry.authorAvatarUrl)).toEqual([undefined, 'https://github.com/images/error/octocat_happy.gif', undefined])
   })
 
   it('ends pagination exactly at the final full window', async () => {
@@ -90,6 +109,25 @@ describe('remote history and changes', () => {
     const view = await readRemoteGitLog(repo)
     expect(view.commits).toHaveLength(40)
     expect(view.hasMore).toBe(false)
+  })
+
+  it('reads a requested branch tip without changing default branch metadata', async () => {
+    const fetchMetadata = global.fetch
+    const featureTip = commit(90).sha
+    global.fetch = jest.fn(async (input) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/commits') && url.searchParams.get('sha') === featureTip) {
+        return Response.json([commit(90), commit(91)])
+      }
+      return fetchMetadata(input)
+    }) as typeof fetch
+    const { readRemoteGitLog } = await import('@/services/git/remote-provider')
+    const view = await readRemoteGitLog(repo, featureTip, 0, 1)
+    expect(view.commits.map((entry) => entry.hash)).toEqual([featureTip])
+    expect(view.hasMore).toBe(true)
+    expect(view.branch).toBe('trunk')
+    expect(view.head).toBe(commit(0).sha)
+    expect(view.branches[0]).toMatchObject({ current: true, name: 'trunk' })
   })
 
   it.each([404, 403, 429])('propagates HTTP %s instead of presenting an empty repository', async (status) => {

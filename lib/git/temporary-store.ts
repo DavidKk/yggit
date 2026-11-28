@@ -107,6 +107,10 @@ export function removeTemporaryRepo(idOrFingerprint: string): void {
   }
 }
 
+export function matchesTemporaryRepoQuery(repo: TemporaryRepo, needle: string): boolean {
+  return !needle || `${repo.name} ${repo.remoteUrl}`.toLowerCase().includes(needle)
+}
+
 export function findTemporaryRepo(idOrUrl: string): TemporaryRepo | null {
   const current = getTemporaryRepos()
   return current.find((r) => r.id === idOrUrl || r.remoteUrl === idOrUrl || r.fingerprint === idOrUrl) || null

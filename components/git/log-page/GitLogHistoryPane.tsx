@@ -1,13 +1,16 @@
 'use client'
 
 import type { Dispatch, RefObject, SetStateAction } from 'react'
+import { LuX } from 'react-icons/lu'
 
 import { GitHistory } from '@/components/git/GitHistory'
 import type { LocateStatusState } from '@/components/git/GitLocateBanner'
 import { GitMergePanel } from '@/components/git/GitMergePanel'
+import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState } from '@/components/sk'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
+import type { GitHistoryBranch } from '@/lib/git/scope'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView } from '@/lib/git/types'
 
 interface GitLogHistoryPaneProps {
@@ -19,6 +22,8 @@ interface GitLogHistoryPaneProps {
   error: string
   view: GitLogView
   scope: string
+  filterBranches: GitHistoryBranch[]
+  onClearBranchFilter: () => void
   commits: GitCommit[]
   segments: GitHistorySegment[]
   hasMore: boolean
@@ -34,7 +39,7 @@ interface GitLogHistoryPaneProps {
   focusRequest: { hash: string } | null
   locateStatus: LocateStatusState | null
   activeHoverBranch: string | null
-  soloBranch: string | null
+  soloBranch: GitHistoryBranch | null
   soloRemote: string | null
   hiddenRemotes: string[]
   onJumpToLocated: (hash: string) => void
@@ -45,7 +50,7 @@ interface GitLogHistoryPaneProps {
   onBranchHoverStart: (branchName: string) => void
   onBranchHoverEnd: () => void
   onOpenConflictView: (hash?: string, file?: string) => void
-  onSoloBranch: Dispatch<SetStateAction<string | null>>
+  onSoloBranch: (branch: string | null, isRemote?: boolean) => void
   onCheckoutBranch: (branch: string, isRemote?: boolean) => Promise<void> | void
   onCreateBranch: (branch: string, startPoint?: string) => Promise<void> | void
   onDeleteBranch: (branch: string) => Promise<void> | void
@@ -78,6 +83,8 @@ export function GitLogHistoryPane({
   error,
   view,
   scope,
+  filterBranches,
+  onClearBranchFilter,
   commits,
   segments,
   hasMore,
@@ -124,9 +131,23 @@ export function GitLogHistoryPane({
   onSetSelectedStatus,
   onSetConflictViewActive,
 }: GitLogHistoryPaneProps) {
+  const t = useT()
+  const filtered = filterBranches.length > 0
+  const filterLabel = filterBranches.map((branch) => branch.name).join(', ')
   return (
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-line" aria-label={sectionLabel}>
       {error ? <p className="m-0 px-3 py-2 text-xs text-fail">{error}</p> : null}
+      {filtered ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-1 text-xs">
+          <span className="truncate text-ink" title={filterLabel}>
+            {filterLabel}
+          </span>
+          <button type="button" className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-accent hover:bg-panel-2" onClick={onClearBranchFilter}>
+            <LuX aria-hidden="true" className="size-3" />
+            {t('git.operations.exitSolo')}
+          </button>
+        </div>
+      ) : null}
       {scopeMiss ? (
         <EmptyState title={emptyTitle} message={emptyMessage} hint={emptyHint} density="panel" />
       ) : (
@@ -139,8 +160,8 @@ export function GitLogHistoryPane({
           hasMore={hasMore}
           hasPrev={hasPrev}
           startIndex={startIndex}
-          worktree={view.worktree}
-          stashes={view.stashes}
+          worktree={filtered ? null : view.worktree}
+          stashes={filtered ? undefined : view.stashes}
           highlight={highlight}
           lineageHashes={lineageSet}
           remoteNames={[...new Set(view.remotes.map((item) => item.remote))]}

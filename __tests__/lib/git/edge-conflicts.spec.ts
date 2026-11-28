@@ -90,6 +90,35 @@ describe('edge-conflicts', () => {
     const res = detectThreeWayConflicts(base, same, same)
     expect(res.count).toBe(0)
   })
+
+  it('keeps one conflict when repeated lines straddle a virtual merge base', () => {
+    const repeatedLines = (before: number, anchor: string, after: number) => `${'repeat\n'.repeat(before)}${anchor}\n${'repeat\n'.repeat(after)}`
+    const ancestor = repeatedLines(9, 'anchor', 5)
+    const leftBase = repeatedLines(11, 'anchor', 5)
+    const rightBase = 'repeat\n'.repeat(21)
+    const ours = repeatedLines(9, 'shared', 12)
+    const theirs = repeatedLines(8, 'shared', 12)
+
+    for (const [left, right] of [
+      [leftBase, rightBase],
+      [rightBase, leftBase],
+    ]) {
+      const { mergedText } = detectThreeWayConflicts(ancestor, left, right)
+      expect(detectThreeWayConflicts(mergedText, ours, theirs).count).toBe(1)
+    }
+  })
+
+  it('preserves CRLF and a missing final newline when merging independent edits', () => {
+    expect(detectThreeWayConflicts('before\r\nmiddle\r\nafter', 'ours\r\nmiddle\r\nafter', 'before\r\nmiddle\r\ntheirs')).toMatchObject({
+      count: 0,
+      mergedText: 'ours\r\nmiddle\r\ntheirs',
+    })
+  })
+
+  it('locates conflict marker lines and their parent spans in a CRLF patch', () => {
+    const patch = ['@@ -4,5 +4,1 @@', '-<<<<<<< ours', '-ours', '-=======', '-theirs', '->>>>>>> theirs', '+resolved'].join('\r\n')
+    expect(conflictRegions(patch, ['a\r\nb\r\nc\r\nours\r\n', 'a\r\nb\r\nc\r\ntheirs\r\n'])).toEqual([{ parents: [3, 3], result: 3, patch: 1 }])
+  })
 })
 
 describe('edge-conflicts parity with Local git merge-tree', () => {
@@ -117,6 +146,62 @@ describe('edge-conflicts parity with Local git merge-tree', () => {
     if (repoDir) {
       await fs.rm(repoDir, { recursive: true, force: true })
     }
+  })
+
+  it('locates a repeated blank line using the context around the conflict', () => {
+    const patch = ['@@ -5,6 +5,2 @@', ' preceding line', '-<<<<<<< ours', ' ', '-=======', '-incoming line', '->>>>>>> theirs'].join('\n')
+    const ours = 'header\n\nother content\n\npreceding line\n\nnext line\n'
+    const theirs = 'header\nincoming line\nother content\n\npreceding line\nincoming line\nnext line\n'
+
+    expect(conflictRegions(patch, [ours, theirs])).toEqual([expect.objectContaining({ parents: [5, 5], result: 5 })])
+  })
+
+  it('finds conflicts in a first-parent-identical merge with criss-cross bases', async () => {
+    const tracked = path.join(repoDir, 'conflict.txt')
+    const removed = path.join(repoDir, 'removed.txt')
+    await fs.writeFile(tracked, 'original\n')
+    gitCmd('add', '.')
+    gitCmd('commit', '-m', 'base')
+    const original = gitCmd('rev-parse', 'HEAD')
+
+    await fs.writeFile(tracked, 'ours\n')
+    gitCmd('add', '.')
+    gitCmd('commit', '-m', 'ours base')
+    const oursBase = gitCmd('rev-parse', 'HEAD')
+    const oursTree = gitCmd('rev-parse', 'HEAD^{tree}')
+
+    gitCmd('checkout', '--detach', original)
+    await fs.writeFile(tracked, 'theirs\n')
+    await fs.writeFile(removed, 'added in the second base\n')
+    gitCmd('add', '.')
+    gitCmd('commit', '-m', 'theirs base')
+    const theirsBase = gitCmd('rev-parse', 'HEAD')
+    const theirsTree = gitCmd('rev-parse', 'HEAD^{tree}')
+
+    const parent1 = gitCmd('commit-tree', oursTree, '-p', oursBase, '-p', theirsBase, '-m', 'first merge')
+    const parent2 = gitCmd('commit-tree', theirsTree, '-p', theirsBase, '-p', oursBase, '-m', 'second merge')
+    const hash = gitCmd('commit-tree', oursTree, '-p', parent1, '-p', parent2, '-m', 'resolved merge')
+    const parents = [parent1, parent2]
+    const reader = new EdgeRepositoryReader(createHandle(repoDir))
+
+    expect(
+      gitCmd('merge-base', '--all', ...parents)
+        .split('\n')
+        .sort()
+    ).toEqual([oursBase, theirsBase].sort())
+    expect((await reader.readChanges({ repo: repoDir, hash, tree: true })).files).toEqual([])
+    expect((await detectMergeConflict(repoDir, hash, parents)).conflictFiles).toEqual(['conflict.txt'])
+    expect(await detectEdgeMergeConflict(reader, hash, parents)).toMatchObject({
+      status: 'conflicted',
+      conflictFiles: ['conflict.txt'],
+      conflictFileCounts: { 'conflict.txt': 1 },
+    })
+
+    const remerge = await buildEdgeRemergeDiff(reader, hash, 'conflict.txt')
+    const patch = fileRemergePatch(remerge.diff, 'conflict.txt')
+    expect(patch).toContain('-<<<<<<<')
+    expect(conflictRegions(patch, ['ours\n', 'theirs\n'])).toEqual([expect.objectContaining({ parents: [0, 0], result: 0 })])
+    expect((await buildEdgeRemergeDiff(reader, hash, 'removed.txt')).files).toEqual([])
   })
 
   it('matches Local merge-tree on criss-cross multi-merge-base, adjacent, tree/file, empty add/add, and rename conflicts', async () => {

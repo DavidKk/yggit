@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { getCachedConflictsBatch, type MergeConflictRecord, queryConflictsBatch } from '@/lib/git/conflict-cache'
+import { getDriverMode } from '@/lib/git/driver'
 import type { GitCommit } from '@/lib/git/types'
 import { markForegroundActivity, runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
@@ -55,6 +56,11 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
   useEffect(() => {
     setConflicts({})
     errorAttemptsRef.current.clear()
+    return () => {
+      abortControllerRef.current?.abort()
+      abortControllerRef.current = null
+      inFlightRef.current = false
+    }
   }, [repo, driverModeVersion])
 
   // 1. Immediately hydrate any already-cached conflict records from IndexedDB/L1 memory (0ms)
@@ -77,7 +83,7 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
     return () => {
       cancelled = true
     }
-  }, [repo, commits])
+  }, [repo, commits, driverModeVersion])
 
   // 2. Idle detection function (triggered strictly when stable and not scrolling/loading)
   const triggerIdleDetection = useCallback(() => {
@@ -119,8 +125,8 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
     const uncachedMerges = [...freshUncached, ...errorRetries]
     if (uncachedMerges.length === 0) return
 
-    // Limit to at most 5 per idle cycle to keep load virtually invisible
-    const batch = uncachedMerges.slice(0, 5)
+    const batchSize = getDriverMode() === 'edge' && uncachedMerges[0].hash === selected?.hash ? 1 : 5
+    const batch = uncachedMerges.slice(0, batchSize)
     for (const item of batch) {
       if (currentConflicts[item.hash]?.status === 'error') {
         errorAttemptsRef.current.set(item.hash, (errorAttemptsRef.current.get(item.hash) ?? 0) + 1)

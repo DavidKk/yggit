@@ -11,6 +11,7 @@ export type GitProjectMenuProps = {
   folders: string[]
   busy: boolean
   onClose: () => void
+  onShow: () => void
   onOpen: (path: string) => void
   onAddLocal: () => void
   onAddRemote: (input: AddRemoteProjectOptions) => Promise<string>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuCrosshair, LuPlus } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
@@ -24,6 +24,7 @@ import {
 import { useBranchContextMenu } from '@/components/git/sidebar/useBranchContextMenu'
 import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarContextMenus'
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
+import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -31,11 +32,14 @@ import { Badge, Button, EmptyState, VirtualList } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
+import type { GitHistoryBranch } from '@/lib/git/scope'
+import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { isBoolean, isRecordBoolean, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
 
 type Props = {
+  controlsRef?: Ref<GitSidebarControls>
   view: GitLogView
   selection: GitSelection
   width: number
@@ -53,8 +57,8 @@ type Props = {
   onPushBranch?: (branch: string) => void
   onPullBranch?: (branch: string) => void
   onStashAction?: (action: 'apply' | 'pop' | 'drop', index: number) => void
-  soloBranch?: string | null
-  onSoloBranch?: (branch: string | null) => void
+  soloBranch?: GitHistoryBranch | null
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   soloRemote?: string | null
   onSoloRemote?: (remote: string | null) => void
   hiddenRemotes?: string[]
@@ -67,6 +71,7 @@ type Props = {
 }
 
 export function GitSidebar({
+  controlsRef,
   view,
   selection,
   width,
@@ -114,10 +119,12 @@ export function GitSidebar({
   const [remoteDefault, setRemoteDefault] = useGitUiPref(repoPrefKey(view.repo, 'remoteDefault'), true, isBoolean)
   const [queries, setQueries] = useGitUiPref(repoPrefKey(view.repo, 'sectionQueries'), {} as Partial<Record<SectionId, string>>, isSectionQueries)
   const [searchMenuOpen, setSearchMenuOpen] = useState<Partial<Record<SectionId, boolean>>>({})
+  const [branchFocus, setBranchFocus] = useState<{ branch: GitHistoryBranch; rowId: string } | null>(null)
   const active = selectionKey(selection)
 
   useEffect(() => {
     function onClearSearches() {
+      setBranchFocus(null)
       setQueries({})
       setSearchMenuOpen({})
     }
@@ -165,7 +172,7 @@ export function GitSidebar({
     () =>
       buildBranchTree(
         view.branches
-          .filter((branch) => nameMatch(branch.name, localNeedle))
+          .filter((branch) => (branchFocus?.branch.kind === 'local' && branchFocus.branch.name === branch.name) || nameMatch(branch.name, localNeedle))
           .map((branch) => ({
             name: branch.name,
             path: branch.name,
@@ -176,7 +183,7 @@ export function GitSidebar({
             upstream: branch.upstream,
           }))
       ),
-    [localNeedle, view.branches]
+    [branchFocus, localNeedle, view.branches]
   )
 
   const remoteGroups = useMemo(() => groupRemotes(view.remotes), [view.remotes])
@@ -185,7 +192,11 @@ export function GitSidebar({
       remoteGroups
         .map((group) => {
           const branches = group.branches.filter(
-            (remote) => nameMatch(remote.name, remoteNeedle) || nameMatch(remote.branch || '', remoteNeedle) || nameMatch(remote.remote, remoteNeedle)
+            (remote) =>
+              (branchFocus?.branch.kind === 'remote' && branchFocus.branch.name === remote.name) ||
+              nameMatch(remote.name, remoteNeedle) ||
+              nameMatch(remote.branch || '', remoteNeedle) ||
+              nameMatch(remote.remote, remoteNeedle)
           )
           return {
             source: group.source,
@@ -202,7 +213,7 @@ export function GitSidebar({
           }
         })
         .filter((group) => !remoteNeedle || group.count > 0),
-    [remoteGroups, remoteNeedle]
+    [branchFocus, remoteGroups, remoteNeedle]
   )
 
   const [hiddenStashes, setHiddenStashes] = useGitUiPref(repoPrefKey(view.repo, 'hiddenStashes'), [] as string[], Array.isArray)
@@ -211,7 +222,7 @@ export function GitSidebar({
   const [pinnedBranches, setPinnedBranches] = useGitUiPref(repoPrefKey(view.repo, 'pinnedBranches'), [] as string[], Array.isArray)
 
   const filteredStashes = useMemo(
-    () => view.stashes.filter((stash) => !hiddenStashes.includes(stash.name)).filter((stash) => nameMatch(stash.name, stashNeedle) || nameMatch(stash.subject || '', stashNeedle)),
+    () => view.stashes.filter((stash) => !isStashHidden(hiddenStashes, stash) && (nameMatch(stash.name, stashNeedle) || nameMatch(stash.subject, stashNeedle))),
     [stashNeedle, view.stashes, hiddenStashes]
   )
   const filteredTags = useMemo(() => view.tags.filter((tag) => !hiddenTags.includes(tag.name)).filter((tag) => nameMatch(tag.name, tagNeedle)), [tagNeedle, view.tags, hiddenTags])
@@ -295,39 +306,62 @@ export function GitSidebar({
   const [contextConfig] = useContextMenuConfig()
   const asideRef = useRef<HTMLElement>(null)
 
-  const focusCurrentBranch = useCallback(() => {
-    const currentBranch = view.branch || view.head
-    if (!currentBranch) return
-
-    setOpen((prev) => ({ ...prev, local: true }))
-
-    const parts = currentBranch.split('/')
-    if (parts.length > 1) {
+  const focusBranch = useCallback(
+    (branch: GitHistoryBranch) => {
+      const remote = branch.kind === 'remote' ? view.remotes.find((entry) => entry.name === branch.name) : undefined
+      if (branch.kind === 'remote' ? !remote : !view.branches.some((entry) => entry.name === branch.name)) return
+      const path = remote?.branch || branch.name
+      const prefix = remote ? `remote:${remote.remote}` : 'local'
+      setOpen((prev) => ({ ...prev, [branch.kind]: true }))
+      if (remote) setOpenRemotes((prev) => ({ ...prev, [remote.remote]: true }))
+      const parts = path.split('/')
       setOpenFolders((prev) => {
         const next = { ...prev }
-        let accum = ''
-        for (let i = 0; i < parts.length - 1; i++) {
-          accum = accum ? `${accum}/${parts[i]}` : parts[i]
-          next[`local:${accum}`] = true
+        for (let depth = 1; depth < parts.length; depth += 1) {
+          next[`${prefix}:${parts.slice(0, depth).join('/')}`] = true
         }
         return next
       })
-    }
+      setBranchFocus({ branch, rowId: `${prefix}:${path}` })
+    },
+    [setOpen, setOpenFolders, setOpenRemotes, view.branches, view.remotes]
+  )
+  const focusCurrentBranch = useCallback(() => focusBranch({ kind: 'local', name: view.branch || view.head }), [focusBranch, view.branch, view.head])
 
-    setTimeout(() => {
-      const safeBranch = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(currentBranch) : currentBranch.replace(/["\\]/g, '\\$&')
-      const el = asideRef.current?.querySelector(`[data-git-sidebar-branch="${safeBranch}"]`) as HTMLElement | null
+  useEffect(() => {
+    if (!branchFocus || !ready) return
+    const aside = asideRef.current
+    let timeout: number | undefined
+    const frame = window.requestAnimationFrame(() => {
+      const row = [...(aside?.querySelectorAll<HTMLElement>('[data-navigation-id]') ?? [])].find((el) => el.dataset.navigationId === branchFocus.rowId)
+      const el = row?.querySelector<HTMLElement>('[data-git-sidebar-branch]')
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         el.classList.remove('git-sidebar-focus-flash')
         void el.offsetWidth
         el.classList.add('git-sidebar-focus-flash')
-        window.setTimeout(() => {
-          el.classList.remove('git-sidebar-focus-flash')
-        }, 1450)
+        timeout = window.setTimeout(() => el.classList.remove('git-sidebar-focus-flash'), 2050)
       }
-    }, 60)
-  }, [view.branch, view.head, setOpen, setOpenFolders])
+    })
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(timeout)
+      aside?.querySelector('.git-sidebar-focus-flash')?.classList.remove('git-sidebar-focus-flash')
+    }
+  }, [branchFocus, ready])
+
+  const filterSection = useCallback(
+    (section: SectionId, query: string, expand = Boolean(query.trim())) => {
+      if (section === 'local' || section === 'remote') setBranchFocus(null)
+      setQueries((prev) => ({ ...prev, [section]: query }))
+      if (expand) setOpen((prev) => ({ ...prev, [section]: true }))
+    },
+    [setOpen, setQueries]
+  )
+  useImperativeHandle(controlsRef, () => ({ focusBranch, focusCurrentBranch, filterSection: (section, query) => filterSection(section, query, true) }), [
+    filterSection,
+    focusBranch,
+    focusCurrentBranch,
+  ])
 
   const handleBranchContextMenu = useBranchContextMenu({
     view,
@@ -387,6 +421,7 @@ export function GitSidebar({
     toggleFolder,
     setFolderOpen,
     onSelect,
+    focusRowId: branchFocus?.rowId,
     handleBranchContextMenu,
     handleFolderContextMenu,
     onCheckoutBranch,
@@ -431,7 +466,7 @@ export function GitSidebar({
       ref={asideRef}
       data-git-sidebar
       data-git-tree-root
-      className="flex h-full min-h-0 shrink-0 flex-col overflow-hidden select-text"
+      className="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden select-text"
       style={{ width: `var(--git-sidebar-w, ${width}px)` }}
       onPointerLeave={() => onBranchHoverEnd?.()}
     >
@@ -443,7 +478,8 @@ export function GitSidebar({
           const rawNeedle = needleOf(section.id)
           const needle = section.id === 'local' ? localNeedle : section.id === 'remote' ? remoteNeedle : rawNeedle
           const empty = section.total === 0
-          const noMatch = !empty && Boolean(needle) && section.matchCount === 0
+          const focusIndex = branchFocus?.branch.kind === section.id ? section.rows.findIndex((row) => row.id === branchFocus.rowId) : -1
+          const noMatch = !empty && Boolean(needle) && section.matchCount === 0 && focusIndex < 0
           const badgeCount = ready && needle ? section.matchCount : section.total
           const toolsPinned = Boolean(needle) || Boolean(searchMenuOpen[section.id])
           return (
@@ -549,10 +585,7 @@ export function GitSidebar({
                       setSearchMenuOpen((prev) => ({ ...prev, [section.id]: next }))
                       if (next) setOpen((prev) => ({ ...prev, [section.id]: true }))
                     }}
-                    onChange={(next) => {
-                      setQueries((prev) => ({ ...prev, [section.id]: next }))
-                      if (next.trim()) setOpen((prev) => ({ ...prev, [section.id]: true }))
-                    }}
+                    onChange={(next) => filterSection(section.id, next)}
                   />
                 </div>
               </div>
@@ -570,6 +603,8 @@ export function GitSidebar({
                     className="px-2"
                     count={section.rows.length}
                     rowHeight={32}
+                    revealIndex={focusIndex}
+                    revealRequest={branchFocus ?? undefined}
                     getRowId={(index) => section.rows[index].id}
                     renderRow={(index) => section.rows[index].render()}
                     aria-label={section.title}

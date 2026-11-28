@@ -57,6 +57,7 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
     all?: unknown
     stashAction?: unknown
     stashIndex?: unknown
+    stashExpectedHash?: unknown
     path?: unknown
     pattern?: unknown
     relativePath?: unknown
@@ -184,10 +185,12 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
 
     if (action === 'stash') {
       const stashAction = String(body?.stashAction || 'save') as 'save' | 'pop' | 'apply' | 'drop' | 'edit'
+      if (body?.stashExpectedHash !== undefined && typeof body.stashExpectedHash !== 'string') return apiBadRequest('Invalid expected stash hash.')
       return await gitStash(repo, {
         action: stashAction,
         message: typeof body?.message === 'string' ? body.message : undefined,
         index: typeof body?.stashIndex === 'number' ? body.stashIndex : undefined,
+        expectedHash: body?.stashExpectedHash,
         paths: files,
       })
     }

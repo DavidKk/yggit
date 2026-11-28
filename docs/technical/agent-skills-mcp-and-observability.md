@@ -64,11 +64,33 @@ Yggit Agent 采用**双模驱动架构（Dual-Mode Architecture）**，使同一
    - 纯前端无服务化架构，零安装门槛。
    - 所有状态（Skills, MCP Servers, Tasks, Logs）持久化于浏览器 IndexedDB。
    - 遵循浏览器同源策略（SOP）与 CORS 规范；外部 HTTP MCP 服务需支持跨域请求。
-   - 通过 WebMCP（`navigator.modelContext` / `window.modelContext`）探测浏览器原生大模型上下文注入能力。
+   - 通过 `document.modelContext` 检测并注册浏览器原生 WebMCP 工具，兼容旧版 `navigator.modelContext` 入口。
 2. **LOCAL 模式 (Companion)**：
    - 本地守护进程环境，直连本地 Git CLI 与文件系统。
    - 可直接监听本地磁盘目录（如 `~/.yggit/skills/`）实现 `SKILL.md` 的热重载更新。
    - 支持本地私有 HTTP MCP 服务直连（绕过浏览器 CORS 限制），后续可扩展 STDIO 进程级传输。
+
+---
+
+### 1.2 页面 WebMCP 注册
+
+`usePageWebMcp` 统一管理注册与撤销。Git 页在仓库可用时注册七个侧栏工具，覆盖侧栏状态、列表、选择、当前分支定位、分组搜索、精确分支聚焦和提交历史筛选。离开 Git 页或开始切换仓库时会撤销旧的侧栏工具。提交定位、筛选和规范 URL 更新沿用同一组注册。浏览器支持原生 WebMCP 时，可在 Chrome DevTools 的 **Application → WebMCP → Available tools** 查看当前页面的工具。
+
+- `yggit_focus_branch` 展开并滚动到指定本地或远程分支，选中并高亮对应行，保持当前 checkout。远程分支使用 `origin/main` 这样的完整名称。
+- `yggit_set_branch_history_filter` 展示从指定分支 tip 可达的提交，共有祖先只显示一次。传空数组恢复完整提交图。侧栏与提交图的 **Solo branch** 使用同一筛选逻辑。本机仓库与浏览器挂载仓库最多支持 16 个分支，直接打开的 GitHub URL 支持一个不同的 tip。
+- 本机仓库提供 `yggit_apply_stash`、`yggit_pop_stash`、`yggit_drop_stash` 和 `yggit_edit_stash_message`，均通过页面确认。应用保留条目，弹出在应用成功后移除条目，编辑说明会将条目移到栈顶。操作使用 `yggit_list_sidebar_items({ section: 'stash' })` 返回的 `id` 和 `hash`，服务端校验暂存索引仍然指向该对象。
+- 本机仓库和浏览器挂载仓库提供 `yggit_set_stash_hidden`。传入 `hidden: true` 隐藏侧栏和提交图上的条目，传入 `hidden: false` 恢复显示。Stash 列表工具始终返回条目和 `hidden` 状态。
+- Git 页和工作台各自注册九个项目切换器工具，覆盖打开菜单、进入工作台、列出和搜索保存及临时项目、切换项目、添加本地项目、添加远程项目、导入远程组、新建文件夹。项目 ID 以当前注册为作用域。添加本地项目后由用户点击目录选择按钮，远程、组导入与新建文件夹通过对应表单提交。
+
+每个工具必须显式声明 `readOnlyHint` 和 `consequentialHint`。删除分支或标签、删除 Stash、移除 Remote、RESET 等破坏性操作接入时，原生 WebMCP 必须声明 `readOnlyHint: false` 和 `consequentialHint: true`，HTTP MCP 必须声明 `readOnlyHint: false` 和 `destructiveHint: true`。执行端还需通过页面交互取得用户确认，并绑定当前仓库、操作及目标。模型传入的 `confirm: true` 无法完成用户确认。
+
+### 1.3 Agent 的仓库上下文与 Git 授权
+
+- `yggit_get_project_context` 提供当前项目名、模式、分支、HEAD、脱敏 Remote、工作树和工作区状态。LOCAL 同时提供仓库绝对路径，内置 CLI Agent 以该路径作为工作目录。EDGE 无法读取的字段可以省略。
+- EDGE 在浏览器中读取挂载目录或受支持的远程仓库。`yggit_list_git_branches`、`yggit_read_git_file` 和 `yggit_read_git_diff` 可直接执行。挂载目录支持用 `WORKTREE` 查询待提交变更。
+- 浏览器授予目录写权限后，EDGE 注册切换分支、创建分支、暂存、取消暂存和提交工具。每次调用都需要用户确认，执行前复查仓库、授权、HEAD、目标引用和相关文件或索引。切换分支需要干净的工作区。
+- LOCAL Git 数据由本地服务读取。EDGE 的 Git 操作由浏览器处理，并可直连用户配置的模型提供商或 HTTP MCP 服务。仓库数据的处理无需经过 Yggit 官方服务器。
+- 已挂载的 EDGE 仓库可从 Git 对象重建合并冲突区域。合并结果与第一父提交相同时，文件详情也可打开三方视图，显示两个父提交和合并结果。
 
 ---
 
@@ -339,7 +361,8 @@ apps/yggdrasil/
 │   ├── mcp/                          # MCP 客户端
 │   │   ├── types.ts                  # MCP 协议数据模型与 Schema 接口
 │   │   ├── client.ts                 # Streamable HTTP JSON-RPC 2.0 客户端
-│   │   ├── webmcp.ts                 # 浏览器原生 WebMCP 探测器
+│   │   ├── webmcp.ts                 # 浏览器原生 WebMCP 检测与类型
+│   │   ├── usePageWebMcp.ts            # 按页面作用域注册并撤销 WebMCP 工具
 │   │   └── storage.ts                # IndexedDB 服务配置存储 (yggit_mcp_store)
 │   ├── agent/
 │   │   ├── tasks/                    # 任务生命周期与步骤追踪

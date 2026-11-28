@@ -9,6 +9,7 @@ export function useGitCommitSelection({
   view,
   viewRef,
   scope,
+  isCurrentHistory,
   commits,
   selectedIsWorktree,
   selectedFile,
@@ -31,6 +32,7 @@ export function useGitCommitSelection({
   view: GitLogView | null
   viewRef: MutableRefObject<GitLogView | null>
   scope: string
+  isCurrentHistory: () => boolean
   commits: GitCommit[]
   selectedIsWorktree: boolean
   selectedFile: string
@@ -68,7 +70,7 @@ export function useGitCommitSelection({
       if (!inWindow) {
         try {
           const driver = getGitDriver()
-          let res = await driver
+          const res = await driver
             .readLog({
               repo: view.repo,
               ref: scope,
@@ -77,17 +79,8 @@ export function useGitCommitSelection({
             })
             .catch(() => null)
 
-          if (!res || !res.commits || res.commits.length === 0) {
-            res = await driver
-              .readLog({
-                repo: view.repo,
-                locate: commitHash,
-                take: 50,
-              })
-              .catch(() => null)
-          }
-
-          if (res && res.commits && res.commits.length > 0) {
+          if (!isCurrentHistory() || viewRef.current?.repo !== view.repo) return
+          if (res?.commits.some((commit) => commit.hash.toLowerCase().startsWith(clean))) {
             if (onMergeSegment) {
               onMergeSegment(res.commits, Boolean(res.hasMore), res.startIndex ?? 0)
             } else {
@@ -104,6 +97,7 @@ export function useGitCommitSelection({
     },
     [
       commits,
+      isCurrentHistory,
       scope,
       setCommits,
       setConflictViewActive,
@@ -118,6 +112,7 @@ export function useGitCommitSelection({
       setSelectedStatus,
       setStartIndex,
       view,
+      viewRef,
     ]
   )
 

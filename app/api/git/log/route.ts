@@ -17,7 +17,7 @@ export const GET = defineApiRoute('get:/api/git/log', async ({ request }) => {
 
   try {
     if (repo && parseGitHubRepo(repo)) {
-      return await readRemoteGitLog(repo, branch || ref, skip)
+      return await readRemoteGitLog(repo, branch || ref, skip, take)
     }
 
     if (search) {

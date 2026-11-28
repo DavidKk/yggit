@@ -49,6 +49,10 @@ export function projectSource(project: GitProjectView): string {
   return project.localPath || normalizeRemote(project.httpsUrl)?.key || project.httpsUrl || project.id
 }
 
+export function matchesProjectQuery(project: GitProjectView, needle: string): boolean {
+  return !needle || `${project.name} ${project.label || ''} ${project.group} ${projectSource(project)}`.toLowerCase().includes(needle)
+}
+
 export interface ResolvedRemoteSource {
   name: string
   url: string

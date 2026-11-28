@@ -18,6 +18,7 @@ export type GitCommit = {
   short: string
   parents: string[]
   author: string
+  authorAvatarUrl?: string
   date: string
   refs: string[]
   subject: string
@@ -124,6 +125,7 @@ export type GitLogView = {
   remoteUrl?: string
   remoteKey?: string
   head: string
+  headOid?: string
   branch: string
   branches: GitBranch[]
   remotes: GitRemoteBranch[]

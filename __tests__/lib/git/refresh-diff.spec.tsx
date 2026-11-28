@@ -67,6 +67,23 @@ describe('git refresh diff & render stability', () => {
     expect(reconciled[2]).toBe(c2)
   })
 
+  it('replaces an existing commit when its avatar changes during refresh', () => {
+    const previous = makeCommit('aaa1111')
+    const unchanged = makeCommit('bbb2222')
+    const updated = { ...previous, authorAvatarUrl: 'https://avatars.githubusercontent.com/u/123?v=4&s=32' }
+    const reconciled = reconcileCommitsPreservingRefs([previous, unchanged], [updated, { ...unchanged }])
+    expect(reconciled[0]).toBe(updated)
+    expect(reconciled[1]).toBe(unchanged)
+  })
+
+  it('detects project context changes while the graph stays the same', () => {
+    const previous = { ...makeView([]), headOid: 'aaa1111', remoteSources: [{ name: 'upstream', url: 'https://example.com/first.git' }] }
+
+    expect(hasGitLogViewMetadataChanged(previous, { ...previous, headOid: 'bbb2222' })).toBe(true)
+    expect(hasGitLogViewMetadataChanged(previous, { ...previous, remoteSources: [{ name: 'upstream', url: 'https://example.com/second.git' }] })).toBe(true)
+    expect(hasGitLogViewMetadataChanged(previous, { ...previous, remoteSources: previous.remoteSources.map((remote) => ({ ...remote })) })).toBe(false)
+  })
+
   it('does not re-render GitCommitPanel when parent re-renders with new callback identities for the same commit', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const host = document.createElement('div')

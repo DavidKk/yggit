@@ -11,6 +11,7 @@ import { GIT_FIND_EVENT, useGitFindShortcut } from '@/components/git/gitFind'
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
 import { useGitCommitSelection } from '@/components/git/hooks/useGitCommitSelection'
+import { useGitHistoryFilter } from '@/components/git/hooks/useGitHistoryFilter'
 import { useGitLogAutoSync } from '@/components/git/hooks/useGitLogAutoSync'
 import { useGitLogNavigation } from '@/components/git/hooks/useGitLogNavigation'
 import { useGitLogPanelLayout } from '@/components/git/hooks/useGitLogPanelLayout'
@@ -23,6 +24,7 @@ import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
 import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
 import { type GitLogPageProps, highlightOf, isError, isGitSelection, selectionFor, SIDEBAR_MIN, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
+import { useGitSidebarWebMcp } from '@/components/git/sidebar/useGitSidebarWebMcp'
 import { useMergeConflicts } from '@/components/git/useMergeConflicts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useInWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
@@ -32,6 +34,7 @@ import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { getDriverMode, getGitDriver, type GitDriverMode } from '@/lib/git/driver'
 import { buildPendingCommitPlaceholder } from '@/lib/git/history-segments'
 import { makeShareUrl } from '@/lib/git/resolver'
+import { type GitHistoryBranch, gitSelectionHash } from '@/lib/git/scope'
 import {
   GIT_WORKTREE_COMMIT,
   GIT_WORKTREE_HASH,
@@ -66,46 +69,56 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   projectsRef.current = projects
   const foldersRef = useRef<string[]>(folders)
   foldersRef.current = folders
-  const { segments, commits, hasMore, hasPrev, startIndex, setCommits, setHasMore, setHasPrev, setStartIndex, resetHistory, mergeSegment, appendSegment, prependSegment } =
-    useSegmentedHistory(failed ? null : initial)
-  const commitsRef = useRef<GitCommit[]>(commits)
-  commitsRef.current = commits
-  const startIndexRef = useRef<number>(startIndex)
-  startIndexRef.current = startIndex
+  const baseHistory = useSegmentedHistory(failed ? null : initial)
+  const historyFilter = useGitHistoryFilter(view)
+  const { isCurrent: isCurrentHistory } = historyFilter
+  const activeHistory = historyFilter.filter ? historyFilter.history : baseHistory
+  const {
+    segments,
+    commits,
+    hasMore,
+    hasPrev,
+    startIndex,
+    mergeSegment,
+    appendSegment,
+    prependSegment,
+    resetHistory: activeResetHistory,
+    setHasPrev: activeSetHasPrev,
+  } = activeHistory
+  const { setCommits, setHasMore, setHasPrev, setStartIndex, resetHistory } = baseHistory
+  const commitsRef = useRef<GitCommit[]>(baseHistory.commits)
+  commitsRef.current = baseHistory.commits
+  const startIndexRef = useRef<number>(baseHistory.startIndex)
+  startIndexRef.current = baseHistory.startIndex
   const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommitHash ? { hash: initialCommitHash } : null)
   const [selectedHash, setSelectedHash] = useState(initialCommitHash || '')
   const [selectedFile, setSelectedFile] = useState(() => initialFilePath || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('file') || '' : ''))
   const [selectedStatus, setSelectedStatus] = useState('')
   const [fileDetailTab, setFileDetailTab] = useState<'diff' | 'history' | 'blame'>('diff')
   const [commitFiles, setCommitFiles] = useState<GitFileChange[]>([])
+  const [conflictViewActive, setConflictViewActive] = useState(false)
 
   const currentFileIndex = useMemo(() => {
     if (!commitFiles.length || !selectedFile) return -1
     return commitFiles.findIndex((f) => f.path === selectedFile)
   }, [commitFiles, selectedFile])
 
-  const handlePrevFile = useCallback(() => {
-    if (commitFiles.length <= 1 || currentFileIndex === -1) return
-    const prevIdx = (currentFileIndex - 1 + commitFiles.length) % commitFiles.length
-    const file = commitFiles[prevIdx]
-    setSelectedFile(file.path)
-    setSelectedStatus(file.status)
-  }, [commitFiles, currentFileIndex])
-
-  const handleNextFile = useCallback(() => {
-    if (commitFiles.length <= 1 || currentFileIndex === -1) return
-    const nextIdx = (currentFileIndex + 1) % commitFiles.length
-    const file = commitFiles[nextIdx]
-    setSelectedFile(file.path)
-    setSelectedStatus(file.status)
-  }, [commitFiles, currentFileIndex])
+  const stepFile = useCallback(
+    (delta: number) => {
+      if (commitFiles.length <= 1 || currentFileIndex === -1) return
+      const file = commitFiles[(currentFileIndex + delta + commitFiles.length) % commitFiles.length]
+      setConflictViewActive(false)
+      setSelectedFile(file.path)
+      setSelectedStatus(file.status)
+    },
+    [commitFiles, currentFileIndex]
+  )
   const [lineageHashes, setLineageHashes] = useState<string[] | null>(null)
   const lineageSet = useMemo(() => (lineageHashes && lineageHashes.length > 0 ? new Set(lineageHashes) : null), [lineageHashes])
   const [sidebarWidth, setSidebarWidth] = useGitUiPref('layout.sidebarWidth', 256, isPositiveNumber)
   const [treeWidth, setTreeWidth] = useGitUiPref('layout.treeWidth', 320, isPositiveNumber)
   const [filePanel, setFilePanel] = useState<{ type: 'history' | 'blame'; path: string; hash?: string } | null>(null)
   const [remoteCheck] = useState<GitRemoteCheck | null>(null)
-  const [soloBranch, setSoloBranch] = useState<string | null>(null)
   const [soloRemote, setSoloRemote] = useState<string | null>(null)
   const [hiddenRemotes, setHiddenRemotes] = useState<string[]>([])
   const [renameModal, setRenameModal] = useState<{ open: boolean; oldName: string }>({ open: false, oldName: '' })
@@ -125,8 +138,6 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     loading: busy,
     scrollRef: historyScrollRef,
   })
-
-  const [conflictViewActive, setConflictViewActive] = useState(false)
 
   const handleOpenConflictView = useCallback(
     (hash?: string, file?: string) => {
@@ -174,17 +185,20 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
         setFocusRequest({ hash: ann.commitHash })
       }
       if (ann.file && ann.file !== selectedFile) {
+        setConflictViewActive(false)
         setSelectedFile(ann.file)
       }
     }
   }, [spotlight?.codeAnnotation, selectedHash, selectedFile])
 
   // 3-second hover timer for branch spotlight
-  const scope = view ? '*' : ''
+  const scope = historyFilter.filter?.scope ?? (view ? '*' : '')
+  const soloBranch = historyFilter.filter?.branches.length === 1 ? historyFilter.filter.branches[0] : null
   const { activeHoverBranch, handleBranchHoverStart, handleBranchHoverEnd, select, locateStatus, cancelLocate, dismissLocate, jumpToLocated, jumpToTop, markHistoryInteraction } =
     useGitLogNavigation({
       view,
       scope,
+      isCurrentHistory: historyFilter.isCurrent,
       commits,
       segments,
       startIndex,
@@ -198,7 +212,26 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       setConflictViewActive,
       setFocusRequest,
     })
-
+  function setBranchFilter(branches: GitHistoryBranch[]) {
+    return historyFilter.setBranchFilter(branches, () => {
+      cancelLocate()
+      const first = branches[0]
+      if (first) setSelection(first)
+      setSelectedHash(first && view ? gitSelectionHash(view, first) : '')
+      setFocusRequest(null)
+      setSelectedFile('')
+      setSelectedStatus('')
+      setLineageHashes(null)
+      setConflictViewActive(false)
+      setFilePanel(null)
+    })
+  }
+  async function setSoloBranch(name: string | null, isRemote?: boolean) {
+    const remote = isRemote ?? (!view?.branches.some((branch) => branch.name === name) && view?.remotes.some((branch) => branch.name === name))
+    const kind = remote ? 'remote' : 'local'
+    const result = await setBranchFilter(name ? [{ kind, name }] : [])
+    if (!result.ok && result.error?.code !== 'context_stale') notification.error(t('git.page.noCommitsInRef'))
+  }
   useEffect(() => {
     const host = projectFindRef.current
     if (!host) return
@@ -213,24 +246,24 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const scopeRef = useRef('')
   const onPage = useCallback(
     (pageScope: string, next: GitCommit[], more: boolean, nextHasPrev?: boolean, nextStartIndex?: number) => {
-      if (pageScope !== scopeRef.current) return
+      if (pageScope !== scope || !isCurrentHistory()) return
       if (nextStartIndex !== undefined) {
         mergeSegment(next, more, nextStartIndex)
         return
       }
-      resetHistory(next, more, 0)
-      if (nextHasPrev !== undefined) setHasPrev(nextHasPrev)
+      activeResetHistory(next, more, 0)
+      if (nextHasPrev !== undefined) activeSetHasPrev(nextHasPrev)
     },
-    [mergeSegment, resetHistory, setHasPrev]
+    [mergeSegment, activeResetHistory, activeSetHasPrev, scope, isCurrentHistory]
   )
 
   const handlePagePrepend = useCallback(
     (newCommits: GitCommit[], _nextHasPrev: boolean, nextStartIndex: number) => {
-      if (segments[0]) {
+      if (isCurrentHistory() && segments[0]) {
         prependSegment(segments[0].id, newCommits, nextStartIndex)
       }
     },
-    [prependSegment, segments]
+    [prependSegment, segments, isCurrentHistory]
   )
 
   const applyCatalog = useCallback((body: { projects?: GitProjectView[]; folders?: string[] }) => {
@@ -263,7 +296,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   filePanelRef.current = filePanel
 
   const isMainOverview = !selectedFile && !filePanel && !conflictViewActive
-  const { silentRefresh } = useGitLogAutoSync({
+  const { silentRefresh, refreshAfterMutation } = useGitLogAutoSync({
     busy,
     view,
     viewRef,
@@ -284,21 +317,37 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedHash,
     setSelection,
   })
+  const { sidebarControls, onLoadStart, onViewLoaded } = useGitSidebarWebMcp({
+    view,
+    selection,
+    historyBranches: historyFilter.filter?.branches ?? [],
+    setBranchFilter,
+    select: (next) => {
+      setFilePanel(null)
+      select(next)
+    },
+    openRepo: (repo): void => {
+      void load(repo)
+    },
+    cancelLocate,
+    refreshAfterStash: refreshAfterMutation,
+  })
 
   function applyView(next: GitLogView) {
+    onViewLoaded()
     const prevRepo = viewRef.current?.repo
     const isRepoSwitch = Boolean(prevRepo && prevRepo !== next.repo && !prevRepo.includes(next.repo) && !next.repo.includes(prevRepo))
     const nextSelection = readGitUiPref(repoPrefKey(next.repo, 'selection'), isGitSelection) || selectionFor(next)
     setView(next)
-    setSelection(nextSelection)
+    if (!historyFilter.applied.current) setSelection(nextSelection)
     resetHistory(next.commits, next.hasMore, next.startIndex ?? 0)
     if (isRepoSwitch) {
+      setConflictViewActive(false)
       setSelectedHash('')
       setSelectedFile('')
       setSelectedStatus('')
       setFocusRequest(null)
     }
-    setSoloBranch(null)
     setSoloRemote(null)
     writeGitUiPref(repoPrefKey(next.repo, 'sectionQueries'), {})
     if (typeof window !== 'undefined') {
@@ -329,6 +378,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     view,
     viewRef,
     scope,
+    isCurrentHistory: historyFilter.isCurrent,
     commits,
     selectedIsWorktree,
     selectedFile,
@@ -385,6 +435,9 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     selectedHash,
     selectedFile,
     applyView,
+    onLoadStart: (repo) => {
+      if (onLoadStart(repo)) historyFilter.clear()
+    },
     setView,
     setCommits,
     setHasMore,
@@ -403,17 +456,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   useEffect(() => {
     void refreshProjects()
-    async function onDriverModeChanged(e: Event) {
+    function onDriverModeChanged(e: Event) {
       const customEvent = e as CustomEvent<GitDriverMode | { mode: GitDriverMode; targetRepo?: string; targetUrl?: string }>
       const detail = customEvent.detail
       const targetRepo = typeof detail === 'object' && detail !== null ? detail.targetRepo : undefined
       const repoToReload = targetRepo || viewRef.current?.repo || ''
-
-      await refreshProjects()
-
-      if (repoToReload) {
-        await loadRef.current(repoToReload)
-      }
+      if (repoToReload) void loadRef.current(repoToReload)
+      void refreshProjects()
     }
     window.addEventListener('yggit:driver_mode_changed', onDriverModeChanged)
     return () => window.removeEventListener('yggit:driver_mode_changed', onDriverModeChanged)
@@ -546,8 +595,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                 onToggleConflict={(active) => setConflictViewActive(active)}
                 fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
                 fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
-                onPrevFile={commitFiles.length > 1 ? handlePrevFile : undefined}
-                onNextFile={commitFiles.length > 1 ? handleNextFile : undefined}
+                onPrevFile={commitFiles.length > 1 ? () => stepFile(-1) : undefined}
+                onNextFile={commitFiles.length > 1 ? () => stepFile(1) : undefined}
                 hasConflict={Boolean(
                   conflicts[selected.hash]?.hasConflict &&
                   (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))
@@ -575,6 +624,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
               <>
                 <GitSidebar
                   key={view.repo}
+                  controlsRef={sidebarControls}
                   view={view}
                   selection={selection}
                   width={sidebarWidth}
@@ -610,6 +660,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onAutoFit={fitSidebar}
                 />
                 <GitLogHistoryPane
+                  key={historyFilter.revision}
                   sectionLabel={t('git.section.history')}
                   emptyTitle={view.branches.length === 0 ? t('git.page.noBranch') : t('git.page.noCommits')}
                   emptyMessage={view.branches.length === 0 ? t('git.page.noBranchMessage') : t('git.page.noCommitsInRef')}
@@ -618,6 +669,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   error={error}
                   view={view}
                   scope={scope}
+                  filterBranches={historyFilter.filter?.branches ?? []}
+                  onClearBranchFilter={() => void setBranchFilter([])}
                   commits={commits}
                   segments={segments}
                   hasMore={hasMore}
@@ -653,9 +706,15 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onPullBranch={handlePullBranch}
                   onPage={onPage}
                   onPagePrepend={handlePagePrepend}
-                  onAppendSegment={appendSegment}
-                  onPrependSegment={prependSegment}
-                  onMergeSegment={mergeSegment}
+                  onAppendSegment={(...args) => {
+                    if (historyFilter.isCurrent()) appendSegment(...args)
+                  }}
+                  onPrependSegment={(...args) => {
+                    if (historyFilter.isCurrent()) prependSegment(...args)
+                  }}
+                  onMergeSegment={(...args) => {
+                    if (historyFilter.isCurrent()) mergeSegment(...args)
+                  }}
                   onRefresh={silentRefresh}
                   onSetLineageHashes={setLineageHashes}
                   onLocateCommit={handleLocateCommit}
@@ -691,6 +750,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onCommitSuccess={handleCommitSuccess}
                   onRefresh={silentRefresh}
                   onSelect={(path, status) => {
+                    if (path !== selectedFile) setConflictViewActive(false)
                     setSelectedFile(path)
                     setSelectedStatus(status)
                     setFileDetailTab('diff')

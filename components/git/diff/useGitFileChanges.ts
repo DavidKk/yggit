@@ -1,0 +1,38 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+
+import { useT } from '@/components/i18n/LocaleProvider'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
+import type { GitCommitChanges } from '@/lib/git/types'
+
+import { parseHunks } from './DiffViewHelpers'
+
+export function useGitFileChanges(repo: string, hash: string, path: string) {
+  const t = useT()
+  const mode = getDriverMode()
+  const key = JSON.stringify([mode, repo, hash, path])
+  const [loaded, setLoaded] = useState<{ key: string; changes?: GitCommitChanges; error?: string }>()
+  const current = loaded?.key === key ? loaded : undefined
+  const changes = current?.changes
+  const hunks = useMemo(() => parseHunks(changes?.patch ?? ''), [changes])
+
+  useEffect(() => {
+    let cancelled = false
+    const driver = getGitDriver(mode)
+    void driver.readCommitDiff({ repo, hash, file: path }).then(
+      (body) => {
+        if (cancelled) return
+        setLoaded(body && typeof body.patch === 'string' ? { key, changes: body } : { key })
+      },
+      (error) => {
+        if (!cancelled) setLoaded({ key, error: error instanceof Error ? error.message : undefined })
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [repo, hash, path, mode, key])
+
+  return { changes, hunks, loading: !current, error: current && !changes ? current.error || t('git.errors.readChanges') : '' }
+}

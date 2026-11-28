@@ -66,3 +66,19 @@ it('reuses singleton Edge driver and passes AbortSignal in edge mode', async () 
   expect(detectConflictsBatch).toHaveBeenCalledWith('edge_repo_singleton_test', [{ hash: 'edge-merge-1', parents }], controller.signal)
   expect(result['edge-merge-1'].hasConflict).toBe(true)
 })
+
+it('keeps conflict records isolated between LOCAL and EDGE for the same repository', async () => {
+  const repo = 'shared-repo-mode-switch'
+  const local = { ...legacy, conflictFileCounts: { 'file.txt': 1 }, unresolvedConflictFiles: [] }
+  const edge = { ...local, conflictFileCounts: { 'file.txt': 2 } }
+  await saveConflictToCache(repo, local)
+  jest.mocked(driverModule.getDriverMode).mockReturnValue('edge')
+  const detectConflictsBatch = jest.fn().mockResolvedValue({ merge: edge })
+  jest.spyOn(driverModule, 'getGitDriver').mockReturnValue({ mode: 'edge', detectConflictsBatch } as unknown as driverModule.IGitDriver)
+  const batch = [{ hash: 'merge', parents }]
+
+  expect(await queryConflictsBatch(repo, batch)).toEqual({ merge: edge })
+  expect(detectConflictsBatch).toHaveBeenCalledTimes(1)
+  jest.mocked(driverModule.getDriverMode).mockReturnValue('local')
+  expect(await queryConflictsBatch(repo, batch)).toEqual({ merge: local })
+})

@@ -95,7 +95,24 @@ export interface GitStashOptions {
   action: 'save' | 'pop' | 'apply' | 'drop' | 'edit'
   message?: string
   index?: number
+  expectedHash?: string
   paths?: string[]
+}
+
+export type ProjectGitAction = 'checkout' | 'branch' | 'stage' | 'unstage' | 'commit'
+
+export type GitWriteTarget = {
+  action: ProjectGitAction
+  paths: string[]
+  branch?: string
+  oid?: string
+}
+
+export type GitWriteSnapshot = {
+  head: string
+  available: boolean
+  staged: string[]
+  fingerprint: string
 }
 
 export interface IGitDriver {
@@ -130,6 +147,7 @@ export interface IGitDriver {
    * Read commit file diffs / patch / status
    */
   readCommitDiff(options: ReadCommitDiffOptions): Promise<GitCommitChanges>
+  readWriteSnapshot?(repo: string, target: GitWriteTarget): Promise<GitWriteSnapshot>
 
   /**
    * Read single file blob content at a specific commit hash
@@ -374,7 +392,7 @@ export interface IGitDriver {
   /**
    * Build or read the remerge diff with conflict resolution markers for a merge commit
    */
-  readRemergeDiff?(repo: string, hash: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }>
+  readRemergeDiff?(repo: string, hash: string, path?: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }>
 }
 
 export interface GitBlameLine {

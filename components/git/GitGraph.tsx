@@ -21,6 +21,7 @@ import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
 import { COL, graphScene, PAD } from '@/lib/git/graph-scene'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
+import { isStashHidden, setStashHidden } from '@/lib/git/stash-visibility'
 import { getBranchCommitHashes } from '@/lib/git/topology'
 import { type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import { isPositiveNumber, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
@@ -204,11 +205,11 @@ function GitGraphComponent({
       t,
       copyValue,
       onStashAction: handleStashAction,
-      onHideStash: (name) => setHiddenStashes((prev) => (prev.includes(name) ? prev.filter((s) => s !== name) : [...prev, name])),
+      onHideStash: () => setHiddenStashes((prev) => setStashHidden(prev, stash, true)),
     })
 
   const [hiddenStashes, setHiddenStashes] = useGitUiPref(repo ? repoPrefKey(repo, 'hiddenStashes') : 'git.hiddenStashes.none', [] as string[], Array.isArray)
-  const visibleStashes = useMemo(() => stashes.filter((s) => !hiddenStashes.includes(s.name)), [stashes, hiddenStashes])
+  const visibleStashes = useMemo(() => stashes.filter((stash) => !isStashHidden(hiddenStashes, stash)), [stashes, hiddenStashes])
   const debugGapPreview = useGitUiDebugPreviewGapStrip()
   const debugGapLoading = useGitUiDebugHoldGapLoading()
 

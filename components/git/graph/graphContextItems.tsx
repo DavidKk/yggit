@@ -52,7 +52,7 @@ export function buildStashContextItems(params: {
   t: TFn
   copyValue: (text: string) => Promise<void> | void
   onStashAction: (action: 'apply' | 'pop' | 'drop' | 'edit', index: number, message?: string) => Promise<void> | void
-  onHideStash: (name: string) => void
+  onHideStash: () => void
 }): FloatingMenuItem[] {
   const { stash, repo, t, copyValue, onStashAction, onHideStash } = params
   const idx = Number(stash.name.match(/\d+/)?.[0] ?? 0)
@@ -97,7 +97,7 @@ export function buildStashContextItems(params: {
       label: t('git.operations.hideStashAction') || 'Hide Stash',
       icon: <LuEyeOff className="size-3.5 shrink-0 text-ink-soft" aria-hidden />,
       dividerBefore: true,
-      onSelect: () => onHideStash(stash.name),
+      onSelect: onHideStash,
     },
     {
       key: 'copy-stash-group',
@@ -137,8 +137,8 @@ export function buildCommitContextItems(params: {
   remoteNames: string[]
   worktreeBranches: string[]
   worktree?: GitWorktree | null
-  soloBranch?: string | null
-  onSoloBranch?: (name: string | null) => void
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  onSoloBranch?: (name: string | null, isRemote?: boolean) => void
   contextConfig: Parameters<typeof buildBranchContextMenu>[0]['config']
   t: TFn
   notify: { success: (msg: string) => void; error: (msg: string) => void }

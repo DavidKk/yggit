@@ -16,7 +16,7 @@ import { gitSyncBranch } from '@/services/git/operations'
 export const runtime = 'nodejs'
 
 export const POST = defineApiRoute('post:/api/git/agent/tools', async ({ request }) => {
-  const denied = assertAgentRequestAllowed(request)
+  const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
   try {
     const payload = await request.json()

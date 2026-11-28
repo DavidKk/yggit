@@ -1,4 +1,4 @@
-import { structuredPatch } from 'diff'
+import { diffArrays, structuredPatch } from 'diff'
 import git, { TREE } from 'isomorphic-git'
 
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
@@ -11,45 +11,87 @@ interface HunkRange {
   left: number
   /** 0-indexed boundary after the last touched line (equals `left` for pure insertions). */
   right: number
-  /** 1-based line start in base for header display. */
-  start: number
-  /** 1-based line end in base for slice display. */
-  end: number
-  removed: string[]
   added: string[]
 }
 
-function extractHunkRanges(baseText: string, targetText: string): HunkRange[] {
-  const patch = structuredPatch('file', 'file', baseText, targetText, '', '', { context: 0 })
-  return patch.hunks.map((hunk) => {
-    const left = Math.max(0, hunk.oldStart - 1)
-    const right = left + hunk.oldLines
-    const start = hunk.oldStart
-    const end = hunk.oldLines === 0 ? hunk.oldStart : hunk.oldStart + hunk.oldLines - 1
-    const removed: string[] = []
-    const added: string[] = []
-    for (const line of hunk.lines) {
-      if (line.startsWith('-')) removed.push(line.slice(1))
-      else if (line.startsWith('+')) added.push(line.slice(1))
+function textLines(text: string): string[] {
+  return text.match(/[^\n]*\n|[^\n]+$/g) ?? []
+}
+
+function findCommonRegion(base: string[], target: string[]) {
+  const positions = new Map<string, number[]>()
+  for (const [index, line] of base.entries()) {
+    const matches = positions.get(line) ?? []
+    if (matches.length <= 64) matches.push(index)
+    positions.set(line, matches)
+  }
+
+  let best = { left: 0, right: 0, length: 0, frequency: 64 }
+  for (let index = 0; index < target.length;) {
+    const matches = positions.get(target[index])
+    let next = index + 1
+    if (matches && matches.length <= best.frequency) {
+      for (const position of matches) {
+        let left = position
+        let right = index
+        let length = 1
+        let frequency = matches.length
+        while (left > 0 && right > 0 && base[left - 1] === target[right - 1]) {
+          left--
+          right--
+          length++
+          frequency = Math.min(frequency, positions.get(base[left])!.length)
+        }
+        while (left + length < base.length && right + length < target.length && base[left + length] === target[right + length]) {
+          frequency = Math.min(frequency, positions.get(base[left + length])!.length)
+          length++
+        }
+        if (length > best.length || frequency < best.frequency) best = { left, right, length, frequency }
+        next = Math.max(next, right + length)
+      }
     }
-    return { left, right, start, end, removed, added }
-  })
+    index = next
+  }
+  return best
 }
 
-/**
- * Checks Git xdiff 3-way conflict boundary intersection: edits that touch or share
- * an intervening boundary line (including adjacent line edits and boundary insertions) conflict.
- */
-function hunksOverlap(a: HunkRange, b: HunkRange): boolean {
-  return a.left <= b.right && b.left <= a.right
-}
-
-function sameLines(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((line, i) => line === b[i])
+function extractHunkRanges(baseLines: string[], targetLines: string[]): HunkRange[] {
+  const hunks: HunkRange[] = []
+  function collect(base: string[], target: string[], offset: number, depth: number) {
+    if (!base.length || !target.length) {
+      if (base.length || target.length) hunks.push({ left: offset, right: offset + base.length, added: target })
+      return
+    }
+    const region = depth < 32 && findCommonRegion(base, target)
+    if (region && region.length) {
+      collect(base.slice(0, region.left), target.slice(0, region.right), offset, depth + 1)
+      const next = region.left + region.length
+      collect(base.slice(next), target.slice(region.right + region.length), offset + next, depth + 1)
+      return
+    }
+    let cursor = offset
+    let pending: HunkRange | undefined
+    for (const change of diffArrays(base, target)) {
+      if (change.added || change.removed) {
+        if (!pending) {
+          pending = { left: cursor, right: cursor, added: [] }
+          hunks.push(pending)
+        }
+        if (change.added) pending.added = change.value
+        else pending.right = cursor + change.count
+      } else {
+        pending = undefined
+      }
+      if (!change.added) cursor += change.count
+    }
+  }
+  collect(baseLines, targetLines, 0, 0)
+  return hunks
 }
 
 function buildConflictBlockLines(oursLabel: string, oursLines: string[], theirsLabel: string, theirsLines: string[]): string[] {
-  return [`<<<<<<< ${oursLabel}`, ...oursLines, '=======', ...theirsLines, `>>>>>>> ${theirsLabel}`]
+  const terminated = (lines: string[]) => lines.map((line) => (line.endsWith('\n') ? line : `${line}\n`))
+  return [`<<<<<<< ${oursLabel}\n`, ...terminated(oursLines), '=======\n', ...terminated(theirsLines), `>>>>>>> ${theirsLabel}\n`]
 }
 
 /**
@@ -63,97 +105,71 @@ function mergeThreeWayText(
   oursLabel = 'ours',
   theirsLabel = 'theirs'
 ): { count: number; conflictBlocks: string[]; mergedText: string } {
-  if (oursText === theirsText) return { count: 0, conflictBlocks: [], mergedText: oursText }
+  if (oursText === theirsText || theirsText === baseText) return { count: 0, conflictBlocks: [], mergedText: oursText }
+  if (oursText === baseText) return { count: 0, conflictBlocks: [], mergedText: theirsText }
 
-  const baseLines = baseText ? baseText.split('\n') : []
-  const oursHunks = extractHunkRanges(baseText, oursText)
-  const theirsHunks = extractHunkRanges(baseText, theirsText)
-
-  if (oursHunks.length === 0) return { count: 0, conflictBlocks: [], mergedText: theirsText }
-  if (theirsHunks.length === 0) return { count: 0, conflictBlocks: [], mergedText: oursText }
+  const baseLines = textLines(baseText)
+  const changes = [
+    ...extractHunkRanges(baseLines, textLines(oursText)).map((hunk) => ({ ...hunk, side: 'ours' as const })),
+    ...extractHunkRanges(baseLines, textLines(theirsText)).map((hunk) => ({ ...hunk, side: 'theirs' as const })),
+  ].sort((first, second) => first.left - second.left || first.right - second.right)
 
   const conflictBlocks: string[] = []
-  const usedTheirs = new Set<number>()
-  const regions: Array<{ left: number; right: number; replacement: string[] }> = []
-
-  for (const ours of oursHunks) {
-    const matchingIndices: number[] = []
-    for (let j = 0; j < theirsHunks.length; j++) {
-      if (usedTheirs.has(j)) continue
-      if (hunksOverlap(ours, theirsHunks[j])) {
-        matchingIndices.push(j)
-      }
-    }
-
-    if (matchingIndices.length === 0) {
-      regions.push({ left: ours.left, right: ours.right, replacement: ours.added })
-      continue
-    }
-
-    const firstTheirs = theirsHunks[matchingIndices[0]]
-    const singleExactMatch =
-      matchingIndices.length === 1 &&
-      ours.left === firstTheirs.left &&
-      ours.right === firstTheirs.right &&
-      sameLines(ours.added, firstTheirs.added) &&
-      sameLines(ours.removed, firstTheirs.removed)
-
-    for (const j of matchingIndices) usedTheirs.add(j)
-
-    if (singleExactMatch) {
-      regions.push({ left: ours.left, right: ours.right, replacement: ours.added })
-      continue
-    }
-
-    const unionLeft = Math.min(ours.left, ...matchingIndices.map((j) => theirsHunks[j].left))
-    const unionRight = Math.max(ours.right, ...matchingIndices.map((j) => theirsHunks[j].right))
-    const minStart = Math.max(1, unionLeft + 1)
-    const baseSlice = unionRight > unionLeft ? baseLines.slice(unionLeft, unionRight) : []
-
-    const oursDisplay = applyHunksToSlice(baseLines, unionLeft, unionRight, [ours])
-    const theirsDisplay = applyHunksToSlice(
-      baseLines,
-      unionLeft,
-      unionRight,
-      matchingIndices.map((j) => theirsHunks[j])
-    )
-
-    if (sameLines(oursDisplay, theirsDisplay)) {
-      regions.push({ left: unionLeft, right: unionRight, replacement: oursDisplay })
-      continue
-    }
-
-    const markerLines = buildConflictBlockLines(oursLabel, oursDisplay, theirsLabel, theirsDisplay)
-    regions.push({ left: unionLeft, right: unionRight, replacement: markerLines })
-
-    const block = [`@@ -${minStart},${Math.max(1, baseSlice.length)} +${minStart},${markerLines.length} @@`, ...markerLines.map((l) => `-${l}`)].join('\n')
-    conflictBlocks.push(block)
-  }
-
-  for (let j = 0; j < theirsHunks.length; j++) {
-    if (usedTheirs.has(j)) continue
-    const theirs = theirsHunks[j]
-    regions.push({ left: theirs.left, right: theirs.right, replacement: theirs.added })
-  }
-
-  regions.sort((a, b) => a.left - b.left || a.right - b.right)
   const mergedLines: string[] = []
   let cursor = 0
-  for (const reg of regions) {
-    if (reg.left > cursor) {
-      mergedLines.push(...baseLines.slice(cursor, reg.left))
+  for (let index = 0; index < changes.length;) {
+    const first = changes[index]
+    const { left } = first
+    let right = first.right
+    let end = index + 1
+    while (end < changes.length && changes[end].left <= right) {
+      right = Math.max(right, changes[end].right)
+      end++
     }
-    mergedLines.push(...reg.replacement)
-    cursor = Math.max(cursor, reg.right)
+    const group = changes.slice(index, end)
+    const ours = group.filter((hunk) => hunk.side === 'ours')
+    const theirs = group.filter((hunk) => hunk.side === 'theirs')
+    mergedLines.push(...baseLines.slice(cursor, left))
+    if (ours.length && theirs.length) {
+      const oursDisplay = applyHunksToSlice(baseLines, left, right, ours)
+      const theirsDisplay = applyHunksToSlice(baseLines, left, right, theirs)
+      const parts = diffArrays(oursDisplay, theirsDisplay)
+      let oursConflict: string[] = []
+      let theirsConflict: string[] = []
+      const flushConflict = () => {
+        if (!oursConflict.length && !theirsConflict.length) return
+        const markerLines = buildConflictBlockLines(oursLabel, oursConflict, theirsLabel, theirsConflict)
+        mergedLines.push(...markerLines)
+        conflictBlocks.push(
+          [`@@ -${left + 1},${Math.max(1, right - left)} +${left + 1},${markerLines.length} @@`, ...markerLines.map((line) => `-${line.slice(0, -1)}`)].join('\n')
+        )
+        oursConflict = []
+        theirsConflict = []
+      }
+      for (const [partIndex, part] of parts.entries()) {
+        if (part.removed) oursConflict.push(...part.value)
+        else if (part.added) theirsConflict.push(...part.value)
+        else if (partIndex > 0 && partIndex < parts.length - 1 && part.count <= 3) {
+          oursConflict.push(...part.value)
+          theirsConflict.push(...part.value)
+        } else {
+          flushConflict()
+          mergedLines.push(...part.value)
+        }
+      }
+      flushConflict()
+    } else {
+      mergedLines.push(...applyHunksToSlice(baseLines, left, right, group))
+    }
+    index = end
+    cursor = right
   }
-  if (cursor < baseLines.length) {
-    mergedLines.push(...baseLines.slice(cursor))
-  }
+  mergedLines.push(...baseLines.slice(cursor))
 
   return {
     count: conflictBlocks.length,
     conflictBlocks,
-    mergedText: mergedLines.join('\n'),
+    mergedText: mergedLines.join(''),
   }
 }
 
@@ -200,82 +216,85 @@ function buildRemergeFileDiff(filepath: string, preimageText: string, postimageT
   return ''
 }
 
-async function readBlobText(reader: EdgeRepositoryReader, oid: string | null): Promise<{ text: string; binary: boolean }> {
-  if (!oid) return { text: '', binary: false }
-  try {
-    const { blob } = await git.readBlob({ fs: reader.fs, dir: '/', oid, cache: reader.cache })
-    const binary = blob.slice(0, 8000).includes(0)
-    return { text: binary ? '' : new TextDecoder().decode(blob), binary }
-  } catch {
-    return { text: '', binary: false }
+type ConflictBlob = { oid?: string; text: string; binary: boolean }
+
+function decodeConflictBlob(oid: string, blob: Uint8Array): ConflictBlob {
+  const binary = blob.subarray(0, 8000).includes(0)
+  return { oid, text: binary ? '' : new TextDecoder().decode(blob), binary }
+}
+
+function createConflictReads(reader: EdgeRepositoryReader) {
+  const { fs, cache } = reader
+  const mergeBases = new Map<string, Promise<string[]>>()
+  return {
+    findBases(first: string, second: string) {
+      const key = `${first}:${second}`
+      const cached = mergeBases.get(key)
+      if (cached) return cached
+      const pending = git.findMergeBase({ fs, dir: '/', oids: [first, second], cache })
+      mergeBases.set(key, pending)
+      return pending
+    },
+    async readBlob(oid: string | null): Promise<ConflictBlob | null> {
+      if (!oid) return null
+      const { blob } = await git.readBlob({ fs, dir: '/', oid, cache })
+      return decodeConflictBlob(oid, blob)
+    },
+    async readBlobAtCommit(commit: string, filepath: string): Promise<ConflictBlob | null> {
+      const result = await reader.readCommitBlob(commit, filepath)
+      return result && decodeConflictBlob(result.oid, result.blob)
+    },
   }
 }
 
-async function readBlobAtCommit(reader: EdgeRepositoryReader, commitOid: string, filepath: string): Promise<{ oid: string | null; text: string; binary: boolean }> {
-  try {
-    const { oid } = await git.readBlob({ fs: reader.fs, dir: '/', oid: commitOid, filepath, cache: reader.cache })
-    const textRes = await readBlobText(reader, oid)
-    return { oid, ...textRes }
-  } catch {
-    return { oid: null, text: '', binary: false }
-  }
+type ConflictReads = ReturnType<typeof createConflictReads>
+
+function sameConflictBlob(first: ConflictBlob | null, second: ConflictBlob | null): boolean {
+  if (!first || !second) return first === second
+  if (first.oid && first.oid === second.oid) return true
+  return !first.binary && !second.binary && first.text === second.text
 }
 
 /**
  * Recursively synthesize a virtual base file text across multiple criss-cross merge bases,
  * matching Git ORT / recursive merge behavior when `git.findMergeBase` returns >1 LCAs.
  */
-async function resolveVirtualBaseText(
-  reader: EdgeRepositoryReader,
-  filepath: string,
-  baseCommits: string[],
-  baseOids: Array<string | null>,
-  depth = 0
-): Promise<{ text: string; binary: boolean; hasBase: boolean }> {
-  const present = baseOids.filter((id): id is string => Boolean(id))
-  if (present.length === 0) {
-    return { text: '', binary: false, hasBase: false }
-  }
-  const unique = new Set(baseOids)
-  if (unique.size === 1 && present[0]) {
-    const blob = await readBlobText(reader, present[0])
-    return { ...blob, hasBase: true }
-  }
-
+async function resolveVirtualBaseText(reads: ConflictReads, filepath: string, baseCommits: string[], bases: Array<ConflictBlob | null>, depth = 0): Promise<ConflictBlob | null> {
   let accCommit = baseCommits[0]
-  let accBlob = await readBlobText(reader, baseOids[0])
-  if (accBlob.binary) return { text: '', binary: true, hasBase: true }
+  let accBlob = bases[0] ?? null
 
   for (let i = 1; i < baseCommits.length; i++) {
     const nextCommit = baseCommits[i]
-    const nextBlob = await readBlobText(reader, baseOids[i])
-    if (nextBlob.binary) return { text: '', binary: true, hasBase: true }
-    if (accBlob.text === nextBlob.text) {
+    const nextBlob = bases[i]
+    if (sameConflictBlob(accBlob, nextBlob)) {
       accCommit = nextCommit
       continue
     }
 
-    let ancestorText = ''
+    let ancestor: ConflictBlob | null = null
     if (depth < 2) {
-      const subBases = await git.findMergeBase({ fs: reader.fs, dir: '/', oids: [accCommit, nextCommit], cache: reader.cache }).catch(() => [])
-      if (subBases.length === 1) {
-        const sub = await readBlobAtCommit(reader, subBases[0], filepath)
-        if (sub.binary) return { text: '', binary: true, hasBase: true }
-        ancestorText = sub.text
-      } else if (subBases.length > 1) {
-        const subOids = await Promise.all(subBases.slice(0, 3).map(async (b) => (await readBlobAtCommit(reader, b, filepath)).oid))
-        const nested = await resolveVirtualBaseText(reader, filepath, subBases.slice(0, 3), subOids, depth + 1)
-        if (nested.binary) return { text: '', binary: true, hasBase: true }
-        ancestorText = nested.text
+      const subBases = (await reads.findBases(accCommit, nextCommit)).slice(0, 3)
+      const subBlobs = await Promise.all(subBases.map((base) => reads.readBlobAtCommit(base, filepath)))
+      ancestor = await resolveVirtualBaseText(reads, filepath, subBases, subBlobs, depth + 1)
+    }
+
+    if (sameConflictBlob(accBlob, ancestor)) {
+      accBlob = nextBlob
+    } else if (!sameConflictBlob(nextBlob, ancestor)) {
+      if (!accBlob || !nextBlob) {
+        accBlob = accBlob ?? nextBlob
+      } else if (ancestor?.binary || accBlob.binary || nextBlob.binary) {
+        accBlob = { text: '', binary: true }
+      } else {
+        const merged = mergeThreeWayText(ancestor?.text ?? '', accBlob.text, nextBlob.text, accCommit.slice(0, 7), nextCommit.slice(0, 7))
+        accBlob = { text: merged.mergedText, binary: false }
       }
     }
 
-    const merged = mergeThreeWayText(ancestorText, accBlob.text, nextBlob.text, accCommit.slice(0, 7), nextCommit.slice(0, 7))
-    accBlob = { text: merged.mergedText, binary: false }
     accCommit = nextCommit
   }
 
-  return { text: accBlob.text, binary: false, hasBase: true }
+  return accBlob
 }
 
 interface CandidateConflictFile {
@@ -288,15 +307,14 @@ interface CandidateConflictFile {
   structuralConflict?: boolean
 }
 
-async function findCandidateConflictFiles(reader: EdgeRepositoryReader, hash: string, p1: string, p2: string): Promise<CandidateConflictFile[]> {
-  let bases: string[] = []
-  try {
-    bases = await git.findMergeBase({ fs: reader.fs, dir: '/', oids: [p1, p2], cache: reader.cache })
-  } catch {
-    bases = []
-  }
-
-  const baseCommits = bases.slice(0, 4)
+async function findCandidateConflictFiles(
+  reader: EdgeRepositoryReader,
+  hash: string,
+  p1: string,
+  p2: string,
+  baseCommits: string[],
+  path?: string
+): Promise<CandidateConflictFile[]> {
   const trees = [TREE({ ref: p1 }), TREE({ ref: p2 }), TREE({ ref: hash }), ...baseCommits.map((b) => TREE({ ref: b }))]
   const candidates: CandidateConflictFile[] = []
   const deletedInBoth: Array<{ path: string; baseOid: string; mergedOid: string | null }> = []
@@ -309,6 +327,7 @@ async function findCandidateConflictFiles(reader: EdgeRepositoryReader, hash: st
     cache: reader.cache,
     map: async (filepath, entries) => {
       if (filepath === '.') return undefined
+      if (path && filepath !== path && !path.startsWith(`${filepath}/`)) return null
       const [oursEntry, theirsEntry, mergedEntry, ...baseEntries] = entries || []
       const [oursType, theirsType, mergedType, ...baseTypes] = await Promise.all([
         oursEntry?.type().catch(() => null),
@@ -443,9 +462,12 @@ async function analyzeEdgeConflictCandidates(
   hash: string,
   p1: string,
   p2: string,
-  includeDiff: boolean
+  includeDiff: boolean,
+  path?: string
 ): Promise<{ diff: string; record: MergeConflictRecord }> {
-  const candidates = await findCandidateConflictFiles(reader, hash, p1, p2)
+  const reads = createConflictReads(reader)
+  const bases = (await reads.findBases(p1, p2)).slice(0, 4)
+  const candidates = await findCandidateConflictFiles(reader, hash, p1, p2, bases, path)
   const conflictFiles: string[] = []
   const conflictFileCounts: Record<string, number | null> = {}
   const unresolvedFiles: string[] = []
@@ -458,33 +480,34 @@ async function analyzeEdgeConflictCandidates(
       continue
     }
 
+    const baseOids = new Set(item.baseOids)
     const [baseResolved, oursBlob, theirsBlob, mergedBlob] = await Promise.all([
-      resolveVirtualBaseText(reader, item.path, item.baseCommits, item.baseOids),
-      readBlobText(reader, item.oursOid),
-      readBlobText(reader, item.theirsOid),
-      readBlobText(reader, item.mergedOid),
+      baseOids.size <= 1
+        ? reads.readBlob(item.baseOids[0] ?? null)
+        : Promise.all(item.baseOids.map(reads.readBlob)).then((blobs) => resolveVirtualBaseText(reads, item.path, item.baseCommits, blobs)),
+      reads.readBlob(item.oursOid),
+      reads.readBlob(item.theirsOid),
+      reads.readBlob(item.mergedOid),
     ])
+    const mergedText = mergedBlob?.text ?? ''
 
-    if (mergedBlob.text && containsConflictMarkers(mergedBlob.text)) {
+    if (containsConflictMarkers(mergedText)) {
       unresolvedFiles.push(item.path)
     }
 
-    if (baseResolved.binary || oursBlob.binary || theirsBlob.binary || !item.oursOid || !item.theirsOid) {
+    if (sameConflictBlob(oursBlob, baseResolved) || sameConflictBlob(theirsBlob, baseResolved)) continue
+
+    if (baseResolved?.binary || oursBlob?.binary || theirsBlob?.binary || !oursBlob || !theirsBlob) {
       conflictFiles.push(item.path)
       conflictFileCounts[item.path] = 1
       continue
     }
 
-    if (!baseResolved.hasBase && item.oursOid !== item.theirsOid && (!oursBlob.text || !theirsBlob.text)) {
+    if (!baseResolved && (!oursBlob.text || !theirsBlob.text)) {
       if (includeDiff) {
-        const markerLines = buildConflictBlockLines(
-          p1.slice(0, 7),
-          oursBlob.text ? oursBlob.text.split('\n') : [],
-          p2.slice(0, 7),
-          theirsBlob.text ? theirsBlob.text.split('\n') : []
-        )
-        const fallback = [`@@ -1,${markerLines.length} +1,1 @@`, ...markerLines.map((l) => `-${l}`)]
-        const fileDiff = buildRemergeFileDiff(item.path, markerLines.join('\n'), mergedBlob.text, fallback)
+        const markerLines = buildConflictBlockLines(p1.slice(0, 7), textLines(oursBlob.text), p2.slice(0, 7), textLines(theirsBlob.text))
+        const fallback = [`@@ -1,${markerLines.length} +1,1 @@`, ...markerLines.map((line) => `-${line.slice(0, -1)}`)].join('\n')
+        const fileDiff = buildRemergeFileDiff(item.path, markerLines.join(''), mergedText, [fallback])
         if (fileDiff) diffParts.push(fileDiff)
       }
       conflictFiles.push(item.path)
@@ -492,12 +515,12 @@ async function analyzeEdgeConflictCandidates(
       continue
     }
 
-    const { count, conflictBlocks, mergedText } = detectThreeWayConflicts(baseResolved.text, oursBlob.text, theirsBlob.text, p1.slice(0, 7), p2.slice(0, 7))
+    const { count, conflictBlocks, mergedText: preimageText } = detectThreeWayConflicts(baseResolved?.text ?? '', oursBlob.text, theirsBlob.text, p1.slice(0, 7), p2.slice(0, 7))
     if (count > 0) {
       conflictFiles.push(item.path)
       conflictFileCounts[item.path] = count
       if (includeDiff) {
-        const fileDiff = buildRemergeFileDiff(item.path, mergedText, mergedBlob.text, conflictBlocks)
+        const fileDiff = buildRemergeFileDiff(item.path, preimageText, mergedText, conflictBlocks)
         if (fileDiff) diffParts.push(fileDiff)
       }
     }
@@ -541,14 +564,18 @@ export async function detectEdgeMergeConflict(reader: EdgeRepositoryReader, hash
 /**
  * Build a pure-browser remerge diff with conflict markers for Edge directory handles.
  */
-export async function buildEdgeRemergeDiff(reader: EdgeRepositoryReader, hash: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }> {
+export async function buildEdgeRemergeDiff(
+  reader: EdgeRepositoryReader,
+  hash: string,
+  path?: string
+): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }> {
   try {
     const { commit } = await git.readCommit({ fs: reader.fs, dir: '/', oid: hash, cache: reader.cache })
     const parents = commit.parent || []
     if (parents.length < 2) return { diff: '', files: [], record: null }
 
     const [p1, p2] = parents
-    const { diff, record } = await analyzeEdgeConflictCandidates(reader, hash, p1, p2, true)
+    const { diff, record } = await analyzeEdgeConflictCandidates(reader, hash, p1, p2, true, path)
     return { diff, files: record.conflictFiles || [], record }
   } catch {
     return { diff: '', files: [], record: null }

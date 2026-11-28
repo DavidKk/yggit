@@ -7,7 +7,24 @@ interface GitHubCommitItem {
     author: { name: string; date: string }
     message: string
   }
+  author?: { avatar_url?: string } | null
   parents: Array<{ sha: string }>
+}
+
+function githubAvatarUrl(value: string | undefined): string | undefined {
+  if (!value) return
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return
+  }
+  if (url.username || url.password) return
+  if (url.origin === 'https://avatars.githubusercontent.com') {
+    url.searchParams.set('s', '32')
+    return url.href
+  }
+  if (url.origin === 'https://github.com' && url.pathname.startsWith('/images/')) return url.href
 }
 
 interface GitHubBranchItem {
@@ -79,7 +96,7 @@ async function fetchGitHubApi<T>(endpoint: string): Promise<T> {
   return json
 }
 
-export async function readRemoteGitLog(urlOrPath: string, branchName?: string, skip = 0): Promise<GitLogView> {
+export async function readRemoteGitLog(urlOrPath: string, branchName?: string, skip = 0, take = GIT_LOG_PAGE_SIZE): Promise<GitLogView> {
   const gh = parseGitHubRepo(urlOrPath)
   if (!gh) {
     throw new Error(`Unsupported remote repository URL: ${urlOrPath}`)
@@ -95,21 +112,23 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
   ])
 
   const requestedRef = branchName?.trim()
-  const defaultBranch = requestedRef && requestedRef !== '*' ? requestedRef : repoInfo.default_branch || 'main'
+  const defaultBranch = repoInfo.default_branch || 'main'
+  const historyRef = requestedRef && requestedRef !== '*' ? requestedRef : defaultBranch
 
   // Read a window with one lookahead commit, including windows crossing API pages.
   const offset = Number.isFinite(skip) ? Math.max(0, Math.floor(skip)) : 0
+  const limit = Number.isFinite(take) && take > 0 ? Math.max(1, Math.min(100, Math.floor(take))) : GIT_LOG_PAGE_SIZE
   let page = Math.floor(offset / 100) + 1
   let pageOffset = offset % 100
   const window: GitHubCommitItem[] = []
-  while (window.length <= GIT_LOG_PAGE_SIZE) {
-    const batch = await fetchGitHubApi<GitHubCommitItem[]>(`/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(defaultBranch)}&per_page=100&page=${page}`)
+  while (window.length <= limit) {
+    const batch = await fetchGitHubApi<GitHubCommitItem[]>(`/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(historyRef)}&per_page=100&page=${page}`)
     window.push(...batch.slice(pageOffset))
     if (batch.length < 100) break
     pageOffset = 0
     page += 1
   }
-  const commitsData = window.slice(0, GIT_LOG_PAGE_SIZE)
+  const commitsData = window.slice(0, limit)
 
   // Map to GitBranch and GitRemoteBranch
   const branches: GitBranch[] = branchesData.map((b) => ({
@@ -145,13 +164,14 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
       short: c.sha.slice(0, 7),
       parents: c.parents.map((p) => p.sha),
       author: c.commit.author?.name || 'Unknown',
+      authorAvatarUrl: githubAvatarUrl(c.author?.avatar_url),
       date: c.commit.author?.date || new Date().toISOString(),
       refs,
       subject: c.commit.message?.split('\n')[0] || '',
     }
   })
 
-  const head = commits[0]?.hash || ''
+  const head = branches.find((branch) => branch.current)?.tip || (historyRef === defaultBranch && offset === 0 ? commits[0]?.hash : '') || ''
 
   return {
     repo: `https://github.com/${repoFullName}`,
@@ -167,7 +187,9 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
     worktrees: [],
     submodules: [],
     commits,
-    hasMore: window.length > GIT_LOG_PAGE_SIZE,
+    hasMore: window.length > limit,
+    startIndex: offset,
+    hasPrev: offset > 0,
     marks: {},
     worktree: null,
   }

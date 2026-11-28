@@ -43,12 +43,11 @@ test.describe('Git Advanced & Edge Flows E2E (P1: Merge Lineage, Solo, Folders, 
     await expect(featLeaf).toBeVisible()
     await featLeaf.click({ button: 'right', position: { x: 20, y: 10 } })
 
-    const soloItem = page.getByRole('menuitemcheckbox', { name: /Focus Branch|Solo|仅看|聚焦/i }).first()
+    const soloItem = page.getByRole('menuitemcheckbox', { name: /^(Show Only This Branch|只看此分支)$/i })
     await expect(soloItem).toBeVisible()
-    await soloItem.click({ force: true })
+    await soloItem.click()
 
-    // Solo / Focus badge should appear in sidebar and feat/ui commit remains visible
-    await expect(branchNav.getByText(/Focus|Solo|聚焦/i).first()).toBeVisible()
+    await expect(page.getByText('merge: conflicted feat/ui into main').first()).toBeHidden()
     await expect(page.getByText('feat(ui): add sub helper and ui mode').first()).toBeVisible()
   })
 

@@ -55,12 +55,15 @@ All write tests run against isolated temporary Git repositories + local bare `or
 
 ## 6. Running & Maintaining E2E
 
+`e2e/git-webmcp.spec.ts` enables Chromium's native WebMCP testing API. It covers FOCUS without checkout, SOLO and multi-branch commit filtering, project search and switching, user-driven project forms, stash visibility and confirmed stash writes, and tool registration across in-document route changes.
+
 ```bash
 # Run full E2E suite (auto-reuses localhost:3001 or starts pnpm dev)
 pnpm test:e2e
 
 # Run a specific spec file
 pnpm test:e2e e2e/agent-crud-and-injection.spec.ts
+pnpm test:e2e e2e/git-webmcp.spec.ts
 ```
 
 - Always clean up temporary test data (temp Git repos via `cleanupTestRepo`, created Model/Skill/MCP records via UI delete).

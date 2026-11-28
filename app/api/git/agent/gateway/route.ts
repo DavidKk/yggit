@@ -11,7 +11,7 @@ export const runtime = 'nodejs'
  * when interacting with AI Gateways (e.g., Vercel AI Gateway) or external LLMs.
  */
 export const POST = defineApiRoute('post:/api/git/agent/gateway', async ({ request }) => {
-  const denied = assertAgentRequestAllowed(request)
+  const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
   try {
     const payload = await request.json()

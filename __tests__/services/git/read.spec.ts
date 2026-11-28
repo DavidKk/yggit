@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
+import { decodeHistoryTips, encodeHistoryTips } from '@/lib/git/scope'
 import { readFileHistory, readGitHistory, readGitLog, searchGitCommits } from '@/services/git/read'
 
 jest.mock('@/services/git/projects', () => ({
@@ -100,6 +101,32 @@ describe('git stash history', () => {
     const view = await readGitLog({ repo })
     expect(view.commits.map((commit) => commit.hash)).toEqual(branchHistory.slice(0, GIT_LOG_PAGE_SIZE))
     expect(view.commits.some((commit) => commit.hash === sideTip)).toBe(true)
+  })
+
+  it('isolates a branch and rejects locating or searching an unrelated commit while filtered', async () => {
+    const view = await readGitLog({ repo, ref: sideTip })
+    expect(view.branch).toBe('main')
+    expect(view.commits[0].hash).toBe(sideTip)
+    expect(view.commits.map((commit) => commit.hash)).not.toContain(head)
+    expect(view.commits.map((commit) => commit.hash)).not.toContain(base)
+    const locate = await readGitHistory({ repo, ref: sideTip, locate: head })
+    expect(locate.locatedIndex).toBeUndefined()
+    const search = await searchGitCommits({ repo, ref: sideTip, query: head })
+    expect(search.commits).toEqual([])
+    expect(git('symbolic-ref', '--short', 'HEAD')).toBe('main')
+  })
+
+  it('combines selected histories with each shared ancestor appearing once across pages', async () => {
+    const ref = encodeHistoryTips([head, sideTip])!
+    const first = await readGitHistory({ repo, ref, take: 10 })
+    const second = await readGitHistory({ repo, ref, skip: first.commits.length, take: 100 })
+    const hashes = [...first.commits, ...second.commits].map((commit) => commit.hash)
+    expect(hashes).toEqual(git('log', ...decodeHistoryTips(ref)!, '--date-order', '--format=%H').split('\n'))
+    expect(new Set(hashes).size).toBe(hashes.length)
+    expect(first.hasMore).toBe(true)
+    expect(second.hasMore).toBe(false)
+    const located = await readGitHistory({ repo, ref, locate: sideTip, take: 10 })
+    expect(located.commits.map((commit) => commit.hash)).toContain(sideTip)
   })
 
   it('locates commit and returns a windowed slice centered around it', async () => {

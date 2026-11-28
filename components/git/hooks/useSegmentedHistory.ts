@@ -1,6 +1,6 @@
 'use client'
 
-import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from 'react'
+import { type Dispatch, type SetStateAction, useCallback, useId, useMemo, useState } from 'react'
 
 import {
   appendCommitsToSegment,
@@ -17,8 +17,9 @@ import type { GitCommit, GitLogView } from '@/lib/git/types'
  * flat `commits` / `hasMore` / `hasPrev` / `startIndex` setters for repository refresh & optimistic hooks.
  */
 export function useSegmentedHistory(initialView: GitLogView | null) {
+  const initialSegmentId = useId()
   const [segments, setSegments] = useState<GitHistorySegment[]>(() =>
-    initialView ? [createHistorySegment(initialView.commits, initialView.hasMore, initialView.startIndex ?? 0)] : []
+    initialView ? [createHistorySegment(initialView.commits, initialView.hasMore, initialView.startIndex ?? 0, initialSegmentId)] : []
   )
 
   const commits = useMemo(() => flattenSegmentsCommits(segments), [segments])

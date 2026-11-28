@@ -131,6 +131,7 @@ export function WorkdeskHeaderSwitcher() {
         busy={busy || picking}
         searchRequest={searchRequest}
         onClose={closeMenu}
+        onShow={() => setMenuOpen(true)}
         onOpen={(path) => {
           closeMenu()
           void navigateToProject(path)

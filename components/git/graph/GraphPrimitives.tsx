@@ -43,8 +43,8 @@ export type GitGraphProps = {
   onRenameBranch?: (oldName: string) => Promise<void> | void
   onRefresh?: () => Promise<void> | void
   currentBranch?: string
-  soloBranch?: string | null
-  onSoloBranch?: (branch: string | null) => void
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   soloRemote?: string | null
   hiddenRemotes?: string[]
 }

@@ -149,6 +149,10 @@ export class EdgeRepositoryReader {
   }
 
   private async blob(hash: string, path: string): Promise<Uint8Array | null> {
+    return (await this.readCommitBlob(hash, path))?.blob ?? null
+  }
+
+  async readCommitBlob(hash: string, path: string): Promise<{ oid: string; blob: Uint8Array } | null> {
     let oid = hash
     const parts = path.split('/').filter(Boolean)
     for (let index = 0; index < parts.length; index++) {
@@ -159,7 +163,7 @@ export class EdgeRepositoryReader {
       if (index === parts.length - 1 && entry.type !== 'blob') return null
       oid = entry.oid
     }
-    return (await git.readBlob({ fs: this.fs, dir: '/', oid, cache: this.cache })).blob
+    return git.readBlob({ fs: this.fs, dir: '/', oid, cache: this.cache })
   }
 
   private async diskBlob(path: string): Promise<Uint8Array | null> {

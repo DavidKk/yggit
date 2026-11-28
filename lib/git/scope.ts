@@ -1,5 +1,24 @@
 import type { GitCommit, GitLogView, GitSelection } from '@/lib/git/types'
 
+export type GitHistoryBranch = Extract<GitSelection, { kind: 'local' | 'remote' }>
+
+export const MAX_HISTORY_BRANCHES = 16
+const HISTORY_TIPS_PREFIX = 'yggit-tips:'
+const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i
+
+export function encodeHistoryTips(values: string[]): string | null {
+  if (values.length === 0 || values.length > MAX_HISTORY_BRANCHES || values.some((value) => !commitId.test(value))) return null
+  const tips = [...new Set(values.map((value) => value.toLowerCase()))].sort()
+  return tips.length === 1 ? tips[0] : `${HISTORY_TIPS_PREFIX}${tips.join(',')}`
+}
+
+export function decodeHistoryTips(ref: string): string[] | null {
+  if (!ref.startsWith(HISTORY_TIPS_PREFIX)) return null
+  const tips = ref.slice(HISTORY_TIPS_PREFIX.length).split(',')
+  if (tips.length > MAX_HISTORY_BRANCHES || tips.some((tip) => !commitId.test(tip))) throw new Error('Invalid Git history tips.')
+  return tips
+}
+
 /** Sidebar navigation resolves a node without changing the history scope. */
 export function gitSelectionHash(view: GitLogView, selection: GitSelection): string {
   switch (selection.kind) {

@@ -88,7 +88,7 @@ export function parseGitTags(raw: string): GitTag[] {
     })
 }
 
-/** `git stash list --format=%gd%x1f%H%x1f%P%x1f%cI%x1f%s` */
+/** `git stash list --format=%gd%x1f%H%x1f%P%x1f%cI%x1f%gs` */
 export function parseGitStashes(raw: string): GitStash[] {
   return raw
     .split('\n')

@@ -115,6 +115,7 @@ export function GitLogHeader({
         busy={busy || picking}
         searchRequest={projectSearchRequest}
         onClose={closeMenu}
+        onShow={() => setMenuOpen(true)}
         onOpen={(path) => {
           closeMenu()
           if (typeof window !== 'undefined') {
@@ -122,8 +123,8 @@ export function GitLogHeader({
           }
           if (!path) {
             void load('')
-            if (typeof window !== 'undefined' && window.location.pathname !== '/git') {
-              routerPush('/git')
+            if (typeof window !== 'undefined' && window.location.pathname !== modeHref('/git')) {
+              routerPush(modeHref('/git'))
             }
           } else {
             void load(path)

@@ -17,6 +17,24 @@ describe('agent-request-guard', () => {
     expect(isAllowedAgentPath('/github')).toBe(false)
   })
 
+  it.each([
+    ['/git/my-repo', 403],
+    ['/settings/models', 403],
+    ['/local/git/my-repo', null],
+    ['/local/settings/models', null],
+  ])('checks the workspace mode for local-only endpoints from %s', (path, status) => {
+    const request = new Request('http://localhost:3001/api/git/agent/tools', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3001',
+        origin: 'http://localhost:3001',
+        referer: `http://localhost:3001${path}`,
+        'sec-fetch-site': 'same-origin',
+      },
+    })
+    expect(assertAgentRequestAllowed(request, 'local')?.status ?? null).toBe(status)
+  })
+
   it('rejects cross-origin, missing referer, and disallowed referer paths with 403', () => {
     // Homepage referer rejected
     const fromHome = new Request('http://localhost:3001/api/git/agent/profiles', {

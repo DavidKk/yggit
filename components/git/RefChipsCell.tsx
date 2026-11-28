@@ -81,8 +81,8 @@ export function RefChipsCell({
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
   onDeleteBranch?: (branch: string) => Promise<void> | void
   onRenameBranch?: (oldName: string) => Promise<void> | void
-  soloBranch?: string | null
-  onSoloBranch?: (branch: string | null) => void
+  soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
 }) {
   const t = useT()
   const notify = useNotification()

@@ -1,0 +1,271 @@
+import type { GitDriverMode } from '@/lib/git/driver/types'
+import { type GitHistoryBranch, MAX_HISTORY_BRANCHES } from '@/lib/git/scope'
+import { isStashHidden } from '@/lib/git/stash-visibility'
+import type { GitLogView, GitSelection } from '@/lib/git/types'
+import { readGitUiPref, repoPrefKey } from '@/lib/git/ui-prefs'
+import { webMcpError } from '@/lib/mcp/register-page-tools'
+import type { WebMcpToolDefinition } from '@/lib/mcp/webmcp'
+
+import { isSectionQueries, nameMatch, SECTION_DEFAULT, type SectionId } from './sidebarUtils'
+
+const sections = Object.keys(SECTION_DEFAULT) as SectionId[]
+const sectionSchema = { type: 'string', enum: sections }
+const querySchema = { type: 'string', maxLength: 256 }
+const branchProperties = { kind: { type: 'string', enum: ['local', 'remote'] }, name: { type: 'string', minLength: 1 } }
+const readOnly = { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false }
+const navigation = { readOnlyHint: false, untrustedContentHint: true, consequentialHint: false }
+
+export type GitSidebarControls = {
+  focusCurrentBranch: () => void
+  focusBranch: (branch: GitHistoryBranch) => void
+  filterSection: (section: SectionId, query: string) => void
+}
+
+export type GitSidebarToolContext = {
+  view: GitLogView
+  mode: GitDriverMode
+  selection: GitSelection
+  sidebar: GitSidebarControls | null
+  select: (selection: GitSelection) => void
+  openRepo: (repo: string) => void
+  historyBranches: GitHistoryBranch[]
+  setBranchFilter: (branches: GitHistoryBranch[]) => Promise<unknown>
+}
+
+function findBranch(view: GitLogView, input: unknown): GitHistoryBranch | null {
+  if (!input || typeof input !== 'object' || !('kind' in input) || !('name' in input)) return null
+  const { kind, name } = input
+  if ((kind !== 'local' && kind !== 'remote') || typeof name !== 'string') return null
+  return (kind === 'local' ? view.branches : view.remotes).some((branch) => branch.name === name) ? { kind, name } : null
+}
+
+export function sidebarToolSource(view: GitLogView, mode: GitDriverMode) {
+  if (view.repo.startsWith('https://github.com/')) return 'github-remote'
+  if (mode === 'local') return 'local'
+  return 'edge-mounted'
+}
+
+function supportsSection(source: ReturnType<typeof sidebarToolSource>, section: SectionId) {
+  if (source === 'local') return true
+  if (section === 'submodule') return false
+  return source === 'edge-mounted' || section === 'local' || section === 'remote'
+}
+
+function readQueries(repo: string): Partial<Record<SectionId, string>> {
+  return readGitUiPref(repoPrefKey(repo, 'sectionQueries'), isSectionQueries) ?? {}
+}
+
+export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | null): WebMcpToolDefinition[] {
+  const worktreeIds = new Map<string, string>()
+  function worktreeId(path: string) {
+    let id = worktreeIds.get(path)
+    if (!id) {
+      id = `worktree-${worktreeIds.size + 1}`
+      worktreeIds.set(path, id)
+    }
+    return id
+  }
+
+  function define(
+    name: string,
+    description: string,
+    annotations: WebMcpToolDefinition['annotations'],
+    properties: Record<string, unknown>,
+    required: string[],
+    run: (context: GitSidebarToolContext, input: Record<string, unknown>) => unknown
+  ): WebMcpToolDefinition {
+    return {
+      name,
+      description,
+      annotations,
+      inputSchema: { type: 'object', properties, required, additionalProperties: false },
+      execute(input) {
+        const context = getContext()
+        if (!context) return webMcpError('context_stale', 'The active Git repository has changed.')
+        return run(context, input ?? {})
+      },
+    }
+  }
+
+  function withSection(context: GitSidebarToolContext, value: unknown, run: (section: SectionId) => unknown) {
+    const section = sections.find((candidate) => candidate === value)
+    if (!section) return webMcpError('invalid_input', 'Specify a valid sidebar section.')
+    if (!supportsSection(sidebarToolSource(context.view, context.mode), section)) {
+      return webMcpError('unsupported_section', 'This repository source does not provide the requested section.')
+    }
+    return run(section)
+  }
+
+  function itemsFor(view: GitLogView, section: SectionId) {
+    switch (section) {
+      case 'local': {
+        const pinned = new Set(readGitUiPref(repoPrefKey(view.repo, 'pinnedBranches'), Array.isArray) ?? [])
+        const hidden = new Set(readGitUiPref(repoPrefKey(view.repo, 'hiddenBranches'), Array.isArray) ?? [])
+        return view.branches.map((item) => ({ ...item, id: item.name, pinned: pinned.has(item.name), hidden: hidden.has(item.name) }))
+      }
+      case 'remote':
+        return view.remotes.map((item) => ({ ...item, id: item.name }))
+      case 'stash': {
+        const hidden = readGitUiPref(repoPrefKey(view.repo, 'hiddenStashes'), Array.isArray) ?? []
+        return view.stashes.map((item) => ({ ...item, id: item.name, hidden: isStashHidden(hidden, item) }))
+      }
+      case 'tag':
+        return view.tags.map((item) => ({ ...item, id: item.name }))
+      case 'worktree':
+        return view.worktrees.map(({ path, head, branch, current }) => ({ id: worktreeId(path), name: path.split(/[/\\]/).filter(Boolean).at(-1) || '', head, branch, current }))
+      case 'submodule':
+        return view.submodules.filter(({ path }) => isRelativeSubmodulePath(path)).map(({ path, hash, describe }) => ({ id: path, name: path, hash, describe }))
+    }
+  }
+
+  return [
+    define('yggit_get_sidebar_state', 'Get the active Git repository name, driver, sidebar selection, section availability, counts, and filters.', readOnly, {}, [], (context) => {
+      const { view, mode, selection, sidebar } = context
+      const source = sidebarToolSource(view, mode)
+      const queries = readQueries(view.repo)
+      const counts: Record<SectionId, number> = {
+        local: view.branches.length,
+        remote: view.remotes.length,
+        stash: view.stashes.length,
+        tag: view.tags.length,
+        worktree: view.worktrees.length,
+        submodule: view.submodules.filter(({ path }) => isRelativeSubmodulePath(path)).length,
+      }
+      return {
+        ok: true,
+        repository: (view.displayPath || view.repo).split(/[/\\]/).filter(Boolean).at(-1) || '',
+        driver: mode,
+        source,
+        currentBranch: view.branch || null,
+        historyBranches: context.historyBranches,
+        selection: selection.kind === 'worktree' ? { kind: selection.kind, id: worktreeId(selection.path) } : selection,
+        sidebarVisible: sidebar !== null,
+        sections: sections.map((section) => {
+          const supported = supportsSection(source, section)
+          return { section, supported, count: supported ? counts[section] : null, query: queries[section] ?? '' }
+        }),
+      }
+    }),
+    define(
+      'yggit_list_sidebar_items',
+      'List repository items from a sidebar section. Use the returned item IDs to select an item.',
+      readOnly,
+      { section: sectionSchema, query: querySchema, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 100 } },
+      ['section'],
+      (context, input) =>
+        withSection(context, input.section, (section) => {
+          const { query = '', offset = 0, limit = 50 } = input
+          if (
+            typeof query !== 'string' ||
+            query.length > 256 ||
+            typeof offset !== 'number' ||
+            !Number.isSafeInteger(offset) ||
+            offset < 0 ||
+            typeof limit !== 'number' ||
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 100
+          ) {
+            return webMcpError('invalid_input', 'Use a query of up to 256 characters, a nonnegative integer offset, and a limit from 1 to 100.')
+          }
+          const needle = query.trim().toLowerCase()
+          const matches = itemsFor(context.view, section).filter(
+            (item) => !needle || nameMatch(item.name, needle) || ('branch' in item && nameMatch(item.branch, needle)) || ('subject' in item && nameMatch(item.subject, needle))
+          )
+          const nextOffset = offset + limit < matches.length ? offset + limit : null
+          return { ok: true, section, items: matches.slice(offset, offset + limit), total: matches.length, nextOffset }
+        })
+    ),
+    define(
+      'yggit_select_sidebar_item',
+      'Select an item in the Git view or open a configured submodule. Commit graph location may continue in the background.',
+      navigation,
+      { section: sectionSchema, id: { type: 'string', minLength: 1 } },
+      ['section', 'id'],
+      (context, input) =>
+        withSection(context, input.section, (section) => {
+          const id = input.id
+          if (typeof id !== 'string' || !id) return webMcpError('invalid_input', 'Specify the item ID returned by the list tool.')
+          const { view, select, openRepo } = context
+          if (section === 'worktree') {
+            const worktree = view.worktrees.find((entry) => worktreeId(entry.path) === id)
+            if (!worktree) return webMcpError('item_not_found', 'The worktree is no longer available.')
+            select({ kind: 'worktree', path: worktree.path })
+          } else if (section === 'submodule') {
+            const submodule = view.submodules.find((entry) => entry.path === id && isRelativeSubmodulePath(entry.path))
+            if (!submodule) return webMcpError('item_not_found', 'The submodule is no longer available.')
+            openRepo(submodule.repo)
+          } else {
+            if (!itemsFor(view, section).some((item) => item.id === id)) return webMcpError('item_not_found', 'The item is no longer available.')
+            select({ kind: section, name: id })
+          }
+          return { ok: true, status: 'accepted', section, id }
+        })
+    ),
+    define('yggit_locate_current_branch', 'Expand the local-branches section and request focus on the current branch in the sidebar.', navigation, {}, [], ({ view, sidebar }) => {
+      const branch = view.branch || view.head
+      if (!view.branches.some((item) => item.name === branch)) return webMcpError('no_current_branch', 'The repository has no current branch in the sidebar.')
+      if (!sidebar) return webMcpError('sidebar_unavailable', 'Return to the repository overview to focus the sidebar.')
+      sidebar.focusCurrentBranch()
+      return { ok: true, status: 'accepted', branch }
+    }),
+    define(
+      'yggit_focus_branch',
+      'Reveal, highlight, and select an exact branch in the sidebar without checking it out. Use the full remote branch name, for example origin/main.',
+      navigation,
+      branchProperties,
+      ['kind', 'name'],
+      ({ view, sidebar, select }, input) => {
+        const branch = findBranch(view, input)
+        if (!branch) return webMcpError('branch_not_found', 'Use an exact local or remote branch name from the sidebar list.')
+        if (!sidebar) return webMcpError('sidebar_unavailable', 'Return to the repository overview to focus the sidebar.')
+        sidebar.focusBranch(branch)
+        select(branch)
+        return { ok: true, status: 'accepted', branch }
+      }
+    ),
+    define(
+      'yggit_set_branch_history_filter',
+      'Show commits reachable from the selected branch tips in the graph. Pass an empty array to restore full history. Public GitHub URL views support one distinct tip.',
+      navigation,
+      {
+        branches: {
+          type: 'array',
+          maxItems: MAX_HISTORY_BRANCHES,
+          items: { type: 'object', properties: branchProperties, required: ['kind', 'name'], additionalProperties: false },
+        },
+      },
+      ['branches'],
+      ({ view, setBranchFilter }, input) => {
+        if (!Array.isArray(input.branches) || input.branches.length > MAX_HISTORY_BRANCHES) {
+          return webMcpError('invalid_input', `Provide an array of up to ${MAX_HISTORY_BRANCHES} branches.`)
+        }
+        const branches: GitHistoryBranch[] = []
+        for (const value of input.branches) {
+          const branch = findBranch(view, value)
+          if (!branch) return webMcpError('branch_not_found', 'Use exact local or remote branch names from the sidebar list.')
+          if (!branches.some((entry) => entry.kind === branch.kind && entry.name === branch.name)) branches.push(branch)
+        }
+        return setBranchFilter(branches)
+      }
+    ),
+    define(
+      'yggit_filter_sidebar_section',
+      'Set the sidebar search query for a section and expand it. Use an empty query to clear the filter.',
+      navigation,
+      { section: sectionSchema, query: querySchema },
+      ['section', 'query'],
+      (context, input) =>
+        withSection(context, input.section, (section) => {
+          if (typeof input.query !== 'string' || input.query.length > 256) return webMcpError('invalid_input', 'Specify a query of up to 256 characters.')
+          if (!context.sidebar) return webMcpError('sidebar_unavailable', 'Return to the repository overview to filter the sidebar.')
+          context.sidebar.filterSection(section, input.query)
+          return { ok: true, section, query: input.query }
+        })
+    ),
+  ]
+}
+
+function isRelativeSubmodulePath(path: string) {
+  return Boolean(path) && !/^(?:[/\\]|[a-z]:)/i.test(path) && !path.split(/[/\\]/).includes('..')
+}

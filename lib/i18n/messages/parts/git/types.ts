@@ -713,6 +713,16 @@ export type GitMessages = {
     popStash: string
     deleteStash: string
     editStashMessage: string
+    confirmApplyStash: string
+    confirmPopStash: string
+    confirmDropStash: string
+    confirmAgentWrite: string
+    confirmAgentCheckout: string
+    confirmAgentBranch: string
+    confirmAgentStage: string
+    confirmAgentUnstage: string
+    confirmAgentCommit: string
+    confirmEditStash: string
     hide: string
     unhide: string
     solo: string

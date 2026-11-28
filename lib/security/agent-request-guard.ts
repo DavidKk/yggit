@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 import { isAllowedAgentPath } from '@/lib/security/agent-paths'
 
 function resolveExpectedOrigin(request: Request): string {
@@ -26,7 +27,7 @@ function forbidden(message: string) {
  * Enforces strict same-origin and allowed workspace Referer path checks on Agent endpoints.
  * Rejects cross-origin requests, direct non-same-origin requests, and calls from disallowed pages (e.g. homepage "/").
  */
-export function assertAgentRequestAllowed(request: Request): NextResponse | null {
+export function assertAgentRequestAllowed(request: Request, mode?: 'local'): NextResponse | null {
   const expectedOrigin = resolveExpectedOrigin(request)
 
   const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase()
@@ -61,6 +62,9 @@ export function assertAgentRequestAllowed(request: Request): NextResponse | null
 
   if (!isAllowedAgentPath(refererUrl.pathname)) {
     return forbidden(`Agent access is not permitted from path "${refererUrl.pathname}"`)
+  }
+  if (mode === 'local' && driverModeFromPathname(refererUrl.pathname) !== mode) {
+    return forbidden('This Agent endpoint requires the local runtime')
   }
 
   return null

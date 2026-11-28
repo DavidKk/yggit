@@ -64,7 +64,7 @@ export function SidebarRow({
       className={cn(
         'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-accent',
         current && active
-          ? 'bg-[color-mix(in_oklab,var(--accent)_22%,var(--ok)_12%)] text-accent font-semibold ring-1 ring-inset ring-accent/30 hover:bg-[color-mix(in_oklab,var(--accent)_28%,var(--ok)_16%)]'
+          ? 'bg-[color-mix(in_oklab,var(--accent)_22%,var(--ok)_12%)] text-accent font-semibold hover:bg-[color-mix(in_oklab,var(--accent)_28%,var(--ok)_16%)]'
           : current
             ? 'bg-[color-mix(in_oklab,var(--ok)_16%,transparent)] text-ink font-medium hover:bg-[color-mix(in_oklab,var(--ok)_22%,transparent)]'
             : active

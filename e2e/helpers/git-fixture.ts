@@ -25,22 +25,25 @@ export interface RichRepoFixture {
   conflictFile: string
 }
 
-export function createRichTestRepo(): RichRepoFixture {
+export function createRichTestRepo({ conflictContextLines = 0 } = {}): RichRepoFixture {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yggit-e2e-rich-'))
   const conflictFile = 'src/app.ts'
+  const context = Array.from({ length: conflictContextLines }, (_, index) => `// Context line ${index + 1}\n`).join('')
+  const writeConflictFile = (version: number, mode: string) =>
+    fs.writeFileSync(path.join(repoDir, conflictFile), `${context}const version = ${version}\nconst mode = "${mode}"\nexport { version, mode }\n`)
 
   runGit(repoDir, ['init', '-b', 'main'])
   fs.mkdirSync(path.join(repoDir, 'src/utils'), { recursive: true })
   fs.writeFileSync(path.join(repoDir, 'README.md'), '# Yggit E2E Fixture\nInitial documentation\n')
   fs.writeFileSync(path.join(repoDir, 'src/utils/math.ts'), 'export const add = (a: number, b: number) => a + b\n')
-  fs.writeFileSync(path.join(repoDir, conflictFile), 'const version = 1\nconst mode = "base"\nexport { version, mode }\n')
+  writeConflictFile(1, 'base')
   runGit(repoDir, ['add', '.'])
   runGit(repoDir, ['commit', '-m', 'chore: initial base commit'])
   const baseHash = runGit(repoDir, ['rev-parse', 'HEAD'])
   runGit(repoDir, ['tag', 'v1.0.0'])
 
   runGit(repoDir, ['checkout', '-b', 'feat/ui'])
-  fs.writeFileSync(path.join(repoDir, conflictFile), 'const version = 2\nconst mode = "feat-ui"\nexport { version, mode }\n')
+  writeConflictFile(2, 'feat-ui')
   fs.writeFileSync(path.join(repoDir, 'src/utils/math.ts'), 'export const add = (a: number, b: number) => a + b\nexport const sub = (a: number, b: number) => a - b\n')
   runGit(repoDir, ['add', '.'])
   runGit(repoDir, ['commit', '-m', 'feat(ui): add sub helper and ui mode'])
@@ -53,14 +56,14 @@ export function createRichTestRepo(): RichRepoFixture {
   runGit(repoDir, ['commit', '-m', 'fix(api): update api docs'])
 
   runGit(repoDir, ['checkout', 'main'])
-  fs.writeFileSync(path.join(repoDir, conflictFile), 'const version = 3\nconst mode = "main-line"\nexport { version, mode }\n')
+  writeConflictFile(3, 'main-line')
   runGit(repoDir, ['add', conflictFile])
   runGit(repoDir, ['commit', '-m', 'feat(core): update main mode'])
 
   try {
     runGit(repoDir, ['merge', '--no-ff', 'feat/ui', '-m', 'merge: conflicted feat/ui into main'])
   } catch {
-    fs.writeFileSync(path.join(repoDir, conflictFile), 'const version = 3\nconst mode = "resolved"\nexport { version, mode }\n')
+    writeConflictFile(3, 'resolved')
     runGit(repoDir, ['add', conflictFile])
     runGit(repoDir, ['commit', '--no-edit'])
   }

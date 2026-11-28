@@ -22,18 +22,19 @@ export interface MergeConflictRecord {
 }
 
 const DB_NAME = CONFLICTS_DATABASE
-const DB_VERSION = 3
+const DB_VERSION = 4
 const STORE_NAME = 'conflicts'
+const EDGE_CONFLICT_CACHE_VERSION = 2
 
-// L1 in-memory cache: key = `${repo}:${hash}`
 const memoryCache = new Map<string, MergeConflictRecord>()
 type RemergeDiffResult = { diff: string; files: string[]; record: MergeConflictRecord | null }
 const remergeCache = new Map<string, RemergeDiffResult>()
 const inFlightRemerge = new Map<string, Promise<RemergeDiffResult>>()
 const MAX_REMERGE_CACHE = 32
 
-function cacheKey(repo: string, hash: string): string {
-  return `${repo.trim().toLowerCase()}:${hash.trim().toLowerCase()}`
+function cacheKey(repo: string, hash: string, mode = getDriverMode()): string {
+  const key = [mode, repo.trim(), hash.trim().toLowerCase()]
+  return JSON.stringify(mode === 'edge' ? [...key, EDGE_CONFLICT_CACHE_VERSION] : key)
 }
 
 function isIDBSupported(): boolean {
@@ -98,8 +99,8 @@ export async function getConflictFromCache(repo: string, hash: string): Promise<
   })
 }
 
-export async function saveConflictToCache(repo: string, record: MergeConflictRecord): Promise<void> {
-  const key = cacheKey(repo, record.hash)
+export async function saveConflictToCache(repo: string, record: MergeConflictRecord, mode = getDriverMode()): Promise<void> {
+  const key = cacheKey(repo, record.hash, mode)
   memoryCache.set(key, record)
 
   const db = await openDB()
@@ -120,12 +121,12 @@ export async function saveConflictToCache(repo: string, record: MergeConflictRec
   })
 }
 
-export async function getCachedConflictsBatch(repo: string, hashes: string[]): Promise<Record<string, MergeConflictRecord>> {
+export async function getCachedConflictsBatch(repo: string, hashes: string[], mode = getDriverMode()): Promise<Record<string, MergeConflictRecord>> {
   const result: Record<string, MergeConflictRecord> = {}
   const missing: string[] = []
 
   for (const h of hashes) {
-    const key = cacheKey(repo, h)
+    const key = cacheKey(repo, h, mode)
     if (memoryCache.has(key)) {
       result[h] = memoryCache.get(key)!
     } else {
@@ -147,7 +148,7 @@ export async function getCachedConflictsBatch(repo: string, hashes: string[]): P
       let completed = 0
 
       for (const h of missing) {
-        const key = cacheKey(repo, h)
+        const key = cacheKey(repo, h, mode)
         const req = store.get(key)
         req.onsuccess = () => {
           const item = req.result as { key: string; record: MergeConflictRecord } | undefined
@@ -171,10 +172,6 @@ export async function getCachedConflictsBatch(repo: string, hashes: string[]): P
   return result
 }
 
-function isEdgeDriverActive(): boolean {
-  return getDriverMode() === 'edge'
-}
-
 /**
  * Queries conflicts for a batch of commits.
  * First reads from L1/L2 caches. In Edge mode, detects conflicts purely in-browser without calling server APIs.
@@ -183,7 +180,8 @@ export async function queryConflictsBatch(repo: string, commits: Array<{ hash: s
   if (!repo || !commits.length) return {}
 
   const hashes = commits.map((c) => c.hash)
-  const cachedMap = await getCachedConflictsBatch(repo, hashes)
+  const mode = getDriverMode()
+  const cachedMap = await getCachedConflictsBatch(repo, hashes, mode)
 
   const uncached = commits.filter(
     (c) =>
@@ -196,14 +194,14 @@ export async function queryConflictsBatch(repo: string, commits: Array<{ hash: s
     return cachedMap
   }
 
-  if (isEdgeDriverActive()) {
+  if (mode === 'edge') {
     try {
       const edge = getGitDriver('edge')
       const fetched = (await edge.detectConflictsBatch?.(repo, uncached, signal)) ?? {}
       for (const [hash, record] of Object.entries(fetched)) {
         cachedMap[hash] = record
         if (record.status !== 'error') {
-          void saveConflictToCache(repo, record)
+          void saveConflictToCache(repo, record, mode)
         }
       }
       const conflictedCount = Object.values(fetched).filter((r) => r.hasConflict).length
@@ -230,7 +228,7 @@ export async function queryConflictsBatch(repo: string, commits: Array<{ hash: s
 
       for (const [hash, record] of Object.entries(fetched)) {
         cachedMap[hash] = record
-        void saveConflictToCache(repo, record)
+        void saveConflictToCache(repo, record, mode)
       }
       const conflictedCount = Object.values(fetched).filter((r) => r.hasConflict).length
       if (conflictedCount > 0) {
@@ -244,9 +242,9 @@ export async function queryConflictsBatch(repo: string, commits: Array<{ hash: s
   return cachedMap
 }
 
-export async function fetchRemergeDiff(repo: string, hash: string): Promise<RemergeDiffResult> {
+export async function fetchRemergeDiff(repo: string, hash: string, path?: string): Promise<RemergeDiffResult> {
   const mode = getDriverMode()
-  const key = `${mode}:${cacheKey(repo, hash)}`
+  const key = JSON.stringify([cacheKey(repo, hash, mode), mode === 'edge' ? path : undefined])
   const cached = remergeCache.get(key)
   if (cached) {
     remergeCache.delete(key)
@@ -260,7 +258,8 @@ export async function fetchRemergeDiff(repo: string, hash: string): Promise<Reme
     if (mode === 'edge') {
       try {
         const edge = getGitDriver('edge')
-        return (await edge.readRemergeDiff?.(repo, hash)) ?? { diff: '', files: [], record: null }
+        const result = path ? await edge.readRemergeDiff?.(repo, hash, path) : await edge.readRemergeDiff?.(repo, hash)
+        return result ?? { diff: '', files: [], record: null }
       } catch {
         return { diff: '', files: [], record: null }
       }

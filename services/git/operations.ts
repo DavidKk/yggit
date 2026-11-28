@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { cleanGitMessage } from '@/lib/git/clean-git-message'
+import type { GitStashOptions } from '@/lib/git/driver/types'
 
 import { resolveGitRepo } from './read'
 
@@ -472,12 +474,85 @@ export async function gitSyncBranch(
   }
 }
 
-export async function gitStash(
-  repoInput: string,
-  options: { action: 'save' | 'pop' | 'apply' | 'drop' | 'edit'; message?: string; index?: number; paths?: string[] }
-): Promise<{ ok: boolean; message: string }> {
+const stashOperations = new Map<string, Promise<{ ok: boolean; message: string }>>()
+
+export async function gitStash(repoInput: string, options: GitStashOptions): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveGitRepo(repoInput)
+  const { stdout: commonDir } = await runGit(repo, ['rev-parse', '--git-common-dir'])
+  const key = await fs.promises.realpath(path.resolve(repo, commonDir))
+  const previous = stashOperations.get(key)
+  const operation = Promise.resolve(previous)
+    .catch(() => undefined)
+    .then(() => runStashOperation(repo, options))
+  stashOperations.set(key, operation)
+  try {
+    return await operation
+  } finally {
+    if (stashOperations.get(key) === operation) stashOperations.delete(key)
+  }
+}
+
+async function verifyStashTarget(repo: string, ref: string, expectedHash: string) {
+  const result = await runGit(repo, ['rev-parse', '--verify', ref]).catch(() => null)
+  if (result?.stdout !== expectedHash) throw new Error(`The stash entry ${ref} has changed. Refresh the stash list and select the entry again.`)
+}
+
+async function replaceTopStashMessage(repo: string, hash: string, message: string) {
+  const previous = await runGit(repo, ['rev-parse', '--verify', 'stash@{1}']).catch(() => null)
+  if (previous?.stdout === hash) throw new Error('Editing consecutive entries with the same stash hash requires Git with reflog write support.')
+
+  const { stdout: originalMessage } = await runGit(repo, ['reflog', 'show', '-1', '--format=%gs', 'refs/stash'])
+  const backup = `refs/yggit/stash-edit/${randomUUID()}`
+  await runGit(repo, ['update-ref', backup, hash])
+  let keepBackup = false
+  try {
+    await verifyStashTarget(repo, 'stash@{0}', hash)
+    keepBackup = true
+    await runGit(repo, ['stash', 'drop', 'stash@{0}'])
+    try {
+      await runGit(repo, ['stash', 'store', '-m', message, hash])
+    } catch (error) {
+      try {
+        await runGit(repo, ['stash', 'store', '-m', originalMessage, hash])
+      } catch (restoreError) {
+        throw new Error(`The stash could not be restored to the list. Its object is saved at ${backup}.`, { cause: restoreError })
+      }
+      keepBackup = false
+      throw error
+    }
+    keepBackup = false
+  } finally {
+    if (!keepBackup) await runGit(repo, ['update-ref', '-d', backup, hash])
+  }
+}
+
+async function editStashMessage(repo: string, index: number, hash: string, message: string) {
+  const { stdout: topHash } = await runGit(repo, ['rev-parse', '--verify', 'refs/stash'])
+  if (topHash === hash) {
+    const usage = await runGit(repo, ['reflog', '-h']).catch((error: Error) => ({ stdout: error.message }))
+    if (!usage.stdout.includes('reflog write')) {
+      if (index !== 0) throw new Error('Editing another entry with the same hash as the top stash requires Git with reflog write support.')
+      await replaceTopStashMessage(repo, hash, message)
+      return
+    }
+    await runGit(repo, ['reflog', 'write', 'refs/stash', hash, hash, message])
+  } else {
+    await runGit(repo, ['stash', 'store', '-m', message, hash])
+  }
+
+  const oldRef = `stash@{${index + 1}}`
+  await verifyStashTarget(repo, oldRef, hash)
+  await runGit(repo, ['stash', 'drop', oldRef])
+}
+
+async function runStashOperation(repo: string, options: GitStashOptions): Promise<{ ok: boolean; message: string }> {
+  if (options.index !== undefined && (!Number.isSafeInteger(options.index) || options.index < 0)) throw new Error('Invalid stash index.')
   const stashRef = options.index != null ? `stash@{${options.index}}` : undefined
+  const { expectedHash } = options
+  if (expectedHash !== undefined) {
+    if (!stashRef || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(expectedHash)) throw new Error('A stash index and full object hash are required.')
+    await verifyStashTarget(repo, stashRef, expectedHash)
+  }
 
   if (options.action === 'save') {
     const args = ['stash', 'push']
@@ -492,6 +567,16 @@ export async function gitStash(
   }
 
   if (options.action === 'pop') {
+    if (stashRef && expectedHash) {
+      await runGit(repo, ['stash', 'apply', expectedHash])
+      try {
+        await verifyStashTarget(repo, stashRef, expectedHash)
+        await runGit(repo, ['stash', 'drop', stashRef])
+      } catch (error) {
+        throw new Error('The stash was applied, but removing its entry did not complete.', { cause: error })
+      }
+      return { ok: true, message: '已恢复暂存内容' }
+    }
     const args = ['stash', 'pop']
     if (stashRef) args.push(stashRef)
     const { stdout, stderr } = await runGit(repo, args)
@@ -500,7 +585,8 @@ export async function gitStash(
 
   if (options.action === 'apply') {
     const args = ['stash', 'apply']
-    if (stashRef) args.push(stashRef)
+    const target = expectedHash || stashRef
+    if (target) args.push(target)
     const { stdout, stderr } = await runGit(repo, args)
     return { ok: true, message: cleanGitMessage(stdout || stderr, '已应用暂存内容') }
   }
@@ -515,11 +601,8 @@ export async function gitStash(
   if (options.action === 'edit') {
     if (!options.message?.trim()) throw new Error('暂存信息不能为空')
     const ref = stashRef || 'stash@{0}'
-    const { stdout: commitSha } = await runGit(repo, ['rev-parse', ref])
-    const cleanSha = commitSha.trim()
-    await runGit(repo, ['stash', 'store', '-m', options.message.trim(), cleanSha])
-    const oldIdx = (options.index ?? 0) + 1
-    await runGit(repo, ['stash', 'drop', `stash@{${oldIdx}}`])
+    const hash = expectedHash || (await runGit(repo, ['rev-parse', '--verify', ref])).stdout
+    await editStashMessage(repo, options.index ?? 0, hash, options.message.trim())
     return { ok: true, message: '已更新暂存说明' }
   }
 

@@ -49,11 +49,29 @@ describe('log-view-cache', () => {
     expect(hit?.view.head).toBe('abc1234')
   })
 
+  it('isolates cached views for the same repository requested from different drivers', () => {
+    const repo = 'https://github.com/DavidKk/yggit'
+    const local = makeView({ repo: '/private/yggit' })
+    const edge = makeView({ repo: 'edge_yggit' })
+    setCachedRepoLog(repo, local, 'local')
+    setCachedRepoLog(repo, edge, 'edge')
+    expect(getCachedRepoLog(repo, 'local')?.view).toBe(local)
+    expect(getCachedRepoLog(repo, 'edge')?.view).toBe(edge)
+  })
+
   it('detects meaningful view changes while ignoring identical snapshots', () => {
     const a = makeView()
     const b = makeView()
     expect(hasGitLogViewChanged(a, b)).toBe(false)
     expect(hasGitLogViewChanged(a, makeView({ head: 'def5678' }))).toBe(true)
     expect(hasGitLogViewChanged(a, makeView({ branch: 'dev' }))).toBe(true)
+  })
+
+  it('detects newly available avatars on existing commits', () => {
+    const previous = makeView()
+    const updated = makeView({
+      commits: [{ ...previous.commits[0], authorAvatarUrl: 'https://avatars.githubusercontent.com/u/123?v=4&s=32' }],
+    })
+    expect(hasGitLogViewChanged(previous, updated)).toBe(true)
   })
 })

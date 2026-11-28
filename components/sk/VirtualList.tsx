@@ -9,6 +9,8 @@ export type VirtualListProps = {
   count: number
   restorationKey?: string
   getRowId?: (index: number) => string | undefined
+  revealIndex?: number
+  revealRequest?: object
   /** Fixed row height in px */
   rowHeight: number
   renderRow: (index: number) => ReactNode
@@ -28,6 +30,8 @@ export function VirtualList({
   count,
   restorationKey,
   getRowId,
+  revealIndex,
+  revealRequest,
   rowHeight,
   renderRow,
   overscan = 8,
@@ -67,6 +71,16 @@ export function VirtualList({
     if (el.scrollTop > maxTop) el.scrollTop = maxTop
     measure()
   }, [count, rowHeight, measure])
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el || revealIndex === undefined || revealIndex < 0) return
+    const headerHeight = headerRef.current?.offsetHeight ?? 0
+    const rowTop = revealIndex * rowHeight
+    if (rowTop < el.scrollTop) el.scrollTop = rowTop
+    else if (rowTop + rowHeight + headerHeight > el.scrollTop + el.clientHeight) el.scrollTop = rowTop + rowHeight + headerHeight - el.clientHeight
+    measure()
+  }, [measure, revealIndex, revealRequest, rowHeight])
 
   const bodyTop = Math.max(0, viewport.top - viewport.headerHeight)
   const first = Math.min(Math.max(0, count - 1), Math.floor(bodyTop / rowHeight))

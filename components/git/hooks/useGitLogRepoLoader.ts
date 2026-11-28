@@ -1,12 +1,12 @@
 'use client'
 
-import { type Dispatch, type SetStateAction, useEffect, useRef } from 'react'
+import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef } from 'react'
 
 import { repoName } from '@/components/git/log-page/gitLogUtils'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { getDriverMode } from '@/lib/git/driver'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
-import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, setCachedRepoLog } from '@/lib/git/log-view-cache'
+import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
 import { makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { addTemporaryRepo, parseRemoteUrl } from '@/lib/git/temporary-store'
@@ -20,6 +20,7 @@ export function useGitLogRepoLoader({
   selectedHash,
   selectedFile,
   applyView,
+  onLoadStart,
   setView,
   setCommits,
   setHasMore,
@@ -41,6 +42,7 @@ export function useGitLogRepoLoader({
   selectedHash: string
   selectedFile: string
   applyView: (next: GitLogView) => void
+  onLoadStart: (repo: string) => void
   setView: Dispatch<SetStateAction<GitLogView | null>>
   setCommits: Dispatch<SetStateAction<GitCommit[]>>
   setHasMore: Dispatch<SetStateAction<boolean>>
@@ -59,7 +61,18 @@ export function useGitLogRepoLoader({
   const loadGenRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
 
+  useLayoutEffect(
+    () => () => {
+      loadGenRef.current += 1
+      abortRef.current?.abort()
+      abortRef.current = null
+    },
+    []
+  )
+
   async function load(repo: string, loadOptions?: { locate?: string }) {
+    const mode = getDriverMode()
+    onLoadStart(repo)
     loadGenRef.current += 1
     const gen = loadGenRef.current
     abortRef.current?.abort()
@@ -91,7 +104,7 @@ export function useGitLogRepoLoader({
     abortRef.current = controller
     const loadLog = createScopedLogger('git')
 
-    const cached = getCachedRepoLog(repo)
+    const cached = getCachedRepoLog(repo, mode)
     const cacheHasLocate =
       !locateHash || Boolean(cached?.view.commits.some((c) => c.hash.toLowerCase() === locateHash.toLowerCase() || c.hash.toLowerCase().startsWith(locateHash.toLowerCase())))
     if (cached && cacheHasLocate) {
@@ -101,9 +114,9 @@ export function useGitLogRepoLoader({
       applyView(cached.view)
       prefetchTopCommitDiff(cached.view)
       // Silently revalidate in the background so switching feels instant
-      void fetchRepoLogDeduplicated(repo, { signal: controller.signal })
+      void fetchRepoLogDeduplicated(repo, { mode, signal: controller.signal })
         .then((fresh) => {
-          if (gen !== loadGenRef.current) return
+          if (gen !== loadGenRef.current || mode !== getDriverMode()) return
           if (hasGitLogViewChanged(cached.view, fresh)) {
             applyView(fresh)
           }
@@ -111,6 +124,9 @@ export function useGitLogRepoLoader({
         })
         .catch(() => {
           // Keep cached view when background refresh is aborted or transiently fails
+        })
+        .finally(() => {
+          if (abortRef.current === controller) abortRef.current = null
         })
       return
     }
@@ -120,13 +136,14 @@ export function useGitLogRepoLoader({
     setProgressStage(t('git.page.preparingRepo') || 'Preparing repository...')
     try {
       const body = await fetchRepoLogDeduplicated(repo, {
+        mode,
         locate: locateHash,
         signal: controller.signal,
         onProgress: (stage) => {
           if (gen === loadGenRef.current) setProgressStage(stage)
         },
       })
-      if (gen !== loadGenRef.current) return
+      if (gen !== loadGenRef.current || mode !== getDriverMode()) return
       applyView(body)
       prefetchTopCommitDiff(body)
       loadLog.info(`Loaded repository ${body.displayPath || body.repo}`, {
@@ -135,7 +152,7 @@ export function useGitLogRepoLoader({
         commits: body.commits?.length ?? 0,
       })
     } catch (loadError) {
-      if (gen !== loadGenRef.current || isAbortError(loadError)) return
+      if (gen !== loadGenRef.current || mode !== getDriverMode() || isAbortError(loadError)) return
       loadLog.error(`Failed to load repository ${repo}`, loadError)
       setView(null)
       setCommits([])
@@ -147,6 +164,7 @@ export function useGitLogRepoLoader({
       setError(msg)
       onError?.(msg)
     } finally {
+      if (abortRef.current === controller) abortRef.current = null
       if (gen === loadGenRef.current) {
         setBusy(false)
         setProgressStage('')
@@ -175,6 +193,10 @@ export function useGitLogRepoLoader({
     const targetUrl = params.get('url') || params.get('repo')
     if (targetUrl) {
       const parsed = parseRemoteUrl(targetUrl)
+      if (!parsed && getDriverMode() === 'local' && view?.repo && repoLogCacheKey(view.repo) === repoLogCacheKey(targetUrl)) {
+        setCachedRepoLog(targetUrl, view)
+        return
+      }
       if (parsed) {
         const existing = projects.find((p) => (p.httpsUrl && p.httpsUrl === parsed.remoteUrl) || p.name === parsed.name)
         if (existing?.localPath) {
@@ -211,6 +233,8 @@ export function useGitLogRepoLoader({
 
   useEffect(() => {
     if (typeof window === 'undefined' || !view?.repo) return
+    const params = new URLSearchParams(window.location.search)
+    if (abortRef.current && (params.has('repo') || params.has('url'))) return
     const canonicalUrl = makeShareUrl(view.repo, {
       hash: selectedHash || undefined,
       remoteUrl: view.remoteUrl,

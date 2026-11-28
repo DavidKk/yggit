@@ -73,11 +73,8 @@ export function useGitLogAutoSync({
       try {
         const driver = getGitDriver()
         driver.clearCache?.(currentRepo)
-        const next = await driver.readLog({
-          repo: currentRepo,
-          ref: activeScope && activeScope !== '*' ? activeScope : undefined,
-        })
-        if (viewRef.current?.repo !== currentRepo || scopeRef.current !== activeScope) return
+        const next = await driver.readLog({ repo: currentRepo })
+        if (viewRef.current?.repo !== currentRepo || scopeRef.current !== activeScope || driverMode !== getDriverMode()) return
 
         setView((prev) => {
           if (!prev) return next
@@ -85,9 +82,13 @@ export function useGitLogAutoSync({
           return {
             ...prev,
             head: next.head,
+            headOid: next.headOid,
             branch: next.branch,
             branches: next.branches,
             remotes: next.remotes,
+            remoteSources: next.remoteSources,
+            remoteUrl: next.remoteUrl,
+            remoteKey: next.remoteKey,
             tags: next.tags,
             stashes: next.stashes,
             worktrees: next.worktrees,
@@ -129,7 +130,7 @@ export function useGitLogAutoSync({
 
         const worktreeClean = !next.worktree || next.worktree.files === 0
         const isWorktree = selectedHashRef.current === GIT_WORKTREE_HASH || (!selectedHashRef.current && Boolean(viewRef.current?.worktree))
-        if (worktreeClean && isWorktree) {
+        if (activeScope === '*' && worktreeClean && isWorktree) {
           if (selectedFileRef.current) {
             setSelectedFile('')
             setSelectedStatus('')
@@ -158,6 +159,7 @@ export function useGitLogAutoSync({
   }, [
     busy,
     commitsRef,
+    driverMode,
     scopeRef,
     selectedFileRef,
     selectedHashRef,
@@ -316,5 +318,13 @@ export function useGitLogAutoSync({
     }
   }, [silentRefresh, autoFetch, view?.repo, isMainOverview, driverMode])
 
-  return { silentRefresh, autoFetch }
+  const refreshAfterMutation = useCallback(
+    async (isActive: () => boolean) => {
+      await silentRefreshPromiseRef.current
+      if (isActive()) await silentRefresh()
+    },
+    [silentRefresh]
+  )
+
+  return { silentRefresh, autoFetch, refreshAfterMutation }
 }

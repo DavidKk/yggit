@@ -8,7 +8,7 @@ import { resolveStoredApiKey } from '@/lib/security/credential-vault'
 export const runtime = 'nodejs'
 
 export const POST = defineApiRoute('post:/api/git/agent/cli', async ({ request }) => {
-  const denied = assertAgentRequestAllowed(request)
+  const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
 
   try {

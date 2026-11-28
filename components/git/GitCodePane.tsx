@@ -67,7 +67,10 @@ export function GitCodePane({
 
   useEffect(() => {
     setQuery('')
+    setMatch(0)
     setShowFind(false)
+    if (scroller.current) scroller.current.scrollTop = 0
+    setTop(0)
   }, [path])
 
   useEffect(() => {
@@ -103,9 +106,6 @@ export function GitCodePane({
     if (matches.length) jump(matches[0])
   }, [matches]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (targetLine !== undefined) jump(targetLine)
-  }, [targetLine, targetSequence]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
     if (isMatchingFile && codeAnnotation?.startLine !== undefined) {
       const targetIdx = rows.findIndex((r) => r.number === codeAnnotation.startLine)
       if (targetIdx >= 0) {
@@ -121,6 +121,9 @@ export function GitCodePane({
       setTop(scroller.current.scrollTop)
     }
   }, [scrollTop])
+  useEffect(() => {
+    if (!loading && targetLine !== undefined) jump(targetLine)
+  }, [path, loading, targetLine, targetSequence]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -141,12 +144,6 @@ export function GitCodePane({
     return max
   }, [rows, hasBlame, blameMap])
 
-  useEffect(() => {
-    setQuery('')
-    setMatch(0)
-    if (scroller.current) scroller.current.scrollTop = 0
-    setTop(0)
-  }, [path])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return

@@ -79,15 +79,18 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     onNotify,
   } = options
 
+  const soloName = fullBranch || branchName
+  const isSolo = soloBranch?.kind === (isRemote ? 'remote' : 'local') && soloBranch.name === soloName
+
   return {
     'solo-branch': {
       key: 'solo-branch',
-      label: soloBranch === branchName ? tr('git.operations.unsoloBranch', 'Unsolo branch') : tr('git.operations.soloBranch', 'Solo branch'),
-      icon: soloBranch === branchName ? <LuEyeOff className="size-4 shrink-0 text-accent" /> : <LuEye className="size-4 shrink-0 text-accent" />,
-      checked: soloBranch === branchName,
+      label: isSolo ? tr('git.operations.unsoloBranch', 'Unsolo branch') : tr('git.operations.soloBranch', 'Solo branch'),
+      icon: isSolo ? <LuEyeOff className="size-4 shrink-0 text-accent" /> : <LuEye className="size-4 shrink-0 text-accent" />,
+      checked: isSolo,
       onSelect: () => {
         if (onSoloBranch) {
-          onSoloBranch(soloBranch === branchName ? null : branchName || null)
+          onSoloBranch(isSolo ? null : soloName || null, Boolean(isRemote))
         }
       },
     },

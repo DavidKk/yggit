@@ -11,6 +11,7 @@ import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitSelection }
 type UseGitLogNavigationOptions = {
   view: GitLogView | null
   scope: string
+  isCurrentHistory: () => boolean
   commits: GitCommit[]
   segments: GitHistorySegment[]
   startIndex: number
@@ -41,6 +42,7 @@ function isAbortError(error: unknown): boolean {
 export function useGitLogNavigation({
   view,
   scope,
+  isCurrentHistory,
   commits,
   segments,
   startIndex,
@@ -58,6 +60,7 @@ export function useGitLogNavigation({
   const [locateStatus, setLocateStatus] = useState<LocateStatusState | null>(null)
   const hoverBranchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const locateAbortRef = useRef<AbortController | null>(null)
+  const jumpTopAbortRef = useRef<AbortController | null>(null)
   const locateSeqRef = useRef(0)
   const userInteractedRef = useRef(false)
   const segmentsRef = useRef(segments)
@@ -82,6 +85,8 @@ export function useGitLogNavigation({
   const cancelLocate = useCallback(() => {
     locateAbortRef.current?.abort()
     locateAbortRef.current = null
+    jumpTopAbortRef.current?.abort()
+    jumpTopAbortRef.current = null
     locateSeqRef.current += 1
     setLocateStatus(null)
   }, [])
@@ -98,6 +103,7 @@ export function useGitLogNavigation({
     return () => {
       if (hoverBranchTimerRef.current) clearTimeout(hoverBranchTimerRef.current)
       locateAbortRef.current?.abort()
+      jumpTopAbortRef.current?.abort()
     }
   }, [])
 
@@ -140,6 +146,7 @@ export function useGitLogNavigation({
   const repo = view?.repo
 
   const jumpToTop = useCallback(() => {
+    jumpTopAbortRef.current?.abort()
     const topSeg = segmentsRef.current[0]
     if (topSeg && topSeg.startIndex === 0) {
       historyScrollRef?.current?.scrollTo({ top: 0, behavior: 'smooth' })
@@ -147,19 +154,20 @@ export function useGitLogNavigation({
     }
     if (!repo) return
     const controller = new AbortController()
+    jumpTopAbortRef.current = controller
     const driver = getGitDriver()
     void driver
       .readLog({ repo, ref: scope, skip: 0, take: 50, signal: controller.signal })
       .then((res) => {
-        if (res.commits.length > 0) {
+        if (!controller.signal.aborted && isCurrentHistory() && res.commits.length > 0) {
           onMergeSegment(res.commits, Boolean(res.hasMore), 0)
           requestAnimationFrame(() => {
-            historyScrollRef?.current?.scrollTo({ top: 0, behavior: 'smooth' })
+            if (!controller.signal.aborted) historyScrollRef?.current?.scrollTo({ top: 0, behavior: 'smooth' })
           })
         }
       })
       .catch(() => {})
-  }, [historyScrollRef, onMergeSegment, repo, scope])
+  }, [historyScrollRef, isCurrentHistory, onMergeSegment, repo, scope])
 
   function select(next: GitSelection) {
     setSelection(next)
@@ -235,28 +243,16 @@ export function useGitLogNavigation({
     void (async () => {
       try {
         const driver = getGitDriver()
-        let res = await driver.readLog({
+        const res = await driver.readLog({
           repo: view.repo,
           ref: scope,
           locate: targetHash,
           take: 50,
           signal: controller.signal,
         })
-        if (controller.signal.aborted || locateSeqRef.current !== seq) return
+        if (controller.signal.aborted || locateSeqRef.current !== seq || !isCurrentHistory()) return
 
         const clean = targetHash.trim().toLowerCase()
-        const foundInRes = res.commits.some((c) => c.hash.toLowerCase() === clean || (clean.length >= 7 && c.hash.toLowerCase().startsWith(clean)))
-
-        if (!foundInRes && scope && scope !== '*') {
-          res = await driver.readLog({
-            repo: view.repo,
-            locate: targetHash,
-            take: 50,
-            signal: controller.signal,
-          })
-          if (controller.signal.aborted || locateSeqRef.current !== seq) return
-        }
-
         const matched = res.commits.find((c) => c.hash.toLowerCase() === clean || (clean.length >= 7 && c.hash.toLowerCase().startsWith(clean)))
 
         if (matched && res.commits.length > 0) {
@@ -272,7 +268,7 @@ export function useGitLogNavigation({
           setLocateStatus({ id: seq, hash: targetHash, target: label, phase: 'not_found' })
         }
       } catch (error) {
-        if (isAbortError(error) || controller.signal.aborted || locateSeqRef.current !== seq) return
+        if (isAbortError(error) || controller.signal.aborted || locateSeqRef.current !== seq || !isCurrentHistory()) return
         setLocateStatus({ id: seq, hash: targetHash, target: label, phase: 'not_found' })
       }
     })()

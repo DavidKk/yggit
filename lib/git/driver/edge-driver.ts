@@ -1,3 +1,5 @@
+import git from 'isomorphic-git'
+
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import {
   clearEdgeFolder,
@@ -52,6 +54,8 @@ import type {
   GitPullOptions,
   GitPushOptions,
   GitStashOptions,
+  GitWriteSnapshot,
+  GitWriteTarget,
   IGitDriver,
   ReadBlobOptions,
   ReadCommitDiffOptions,
@@ -166,7 +170,7 @@ export class EdgeGitDriver implements IGitDriver {
     const gh = parseGitHubRepo(resolvedRepo)
     if (gh && !resolvedRepo.startsWith('edge_')) {
       options.onProgress?.('Fetching remote Git repository history...')
-      return await readRemoteGitLog(resolvedRepo, options.branch || options.ref, options.skip)
+      return await readRemoteGitLog(resolvedRepo, options.branch || options.ref, options.skip, options.take)
     }
 
     // 2. Pure-browser directory handle reader
@@ -205,6 +209,49 @@ export class EdgeGitDriver implements IGitDriver {
     return (await this.repository(resolvedRepo)).readBlob(hash, path)
   }
 
+  async readWriteSnapshot(repo: string, { action, paths, branch, oid }: GitWriteTarget): Promise<GitWriteSnapshot> {
+    const { fs } = new EdgeRepositoryReader((await this.repository(repo)).handle)
+    const dir = '/'
+    const resolve = (ref: string) =>
+      git.resolveRef({ fs, dir, ref }).catch((error) => {
+        if (error?.code === 'NotFoundError') return undefined
+        throw error
+      })
+    const [head, headOid, targetOid, rows] = await Promise.all([
+      git.currentBranch({ fs, dir }),
+      resolve('HEAD'),
+      branch ? resolve(`refs/heads/${branch}`) : undefined,
+      action === 'branch' ? [] : git.statusMatrix({ fs, dir, refresh: false, ...(paths.length ? { filepaths: paths } : {}) }),
+    ])
+    const staged = rows.filter(([, committed, , index]) => committed !== index).map(([path]) => path)
+    const hasCommit =
+      action === 'branch' && oid
+        ? await git.readCommit({ fs, dir, oid }).then(
+            () => true,
+            () => false
+          )
+        : false
+    const available =
+      (action !== 'branch' || (!targetOid && hasCommit)) &&
+      (action !== 'checkout' || (targetOid === oid && rows.every(([, committed, disk, index]) => committed === disk && committed === index))) &&
+      (action !== 'commit' || staged.length > 0) &&
+      paths.every((path) => rows.some(([file, committed, disk, index]) => path === file && (action === 'stage' ? disk !== index : committed !== index)))
+
+    const fingerprints = await Promise.all(
+      ['/.git/index', ...(action === 'stage' ? paths.map((path) => `/${path}`) : [])].map(async (path) => {
+        try {
+          const content = await fs.promises.readFile(path)
+          const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(content as Uint8Array))
+          return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+          throw error
+        }
+      })
+    )
+    return { head: head || headOid || '', available, staged, fingerprint: JSON.stringify([head, headOid, targetOid, staged, fingerprints]) }
+  }
+
   async detectConflictsBatch(repo: string, commits: Array<{ hash: string; parents: string[] }>, signal?: AbortSignal): Promise<Record<string, MergeConflictRecord>> {
     if (signal?.aborted) return {}
     const resolvedRepo = await this.resolveRepo(repo)
@@ -230,14 +277,14 @@ export class EdgeGitDriver implements IGitDriver {
     }
   }
 
-  async readRemergeDiff(repo: string, hash: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }> {
+  async readRemergeDiff(repo: string, hash: string, path?: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }> {
     const resolvedRepo = await this.resolveRepo(repo)
     if (parseGitHubRepo(resolvedRepo) && !resolvedRepo.startsWith('edge_')) {
       return { diff: '', files: [], record: null }
     }
     try {
       const reader = await this.repository(resolvedRepo)
-      return await buildEdgeRemergeDiff(reader, hash)
+      return await buildEdgeRemergeDiff(reader, hash, path)
     } catch {
       return { diff: '', files: [], record: null }
     }

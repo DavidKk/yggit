@@ -1,6 +1,7 @@
 import git from 'isomorphic-git'
 
 import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
+import { decodeHistoryTips } from '@/lib/git/scope'
 import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib/git/types'
 import { parseGitHubRepo, readRemoteGitLog } from '@/services/git/remote-provider'
 
@@ -64,7 +65,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   const gh = parseGitHubRepo(repo)
   if (gh) {
     options.onProgress?.('Fetching remote Git repository history...')
-    return await readRemoteGitLog(repo, branch || ref, options.skip)
+    return await readRemoteGitLog(repo, branch || ref, options.skip, options.take)
   }
 
   const { handle, fs, cache } = reader
@@ -165,6 +166,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   options.onProgress?.('Reading Git commits and graph...')
   const isAllRefs = !branch && (!ref || ref === '*' || ref === '')
   const targetRef = branch || ref || currentBranch || 'HEAD'
+  const scopedTips = decodeHistoryTips(targetRef)
   let commits: GitCommit[] = []
   let hasMore = false
   let hasPrev = false
@@ -173,9 +175,9 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   const take = Math.max(1, Math.floor(options.take || GIT_LOG_PAGE_SIZE))
   try {
     let rawCommits: RawCommitItem[] = []
-    if (isAllRefs) {
-      const allTips = collectAllRefTips(headOid, refsSnapshot)
-      const sessionKey = `*:${tipsSignature}`
+    if (isAllRefs || scopedTips) {
+      const allTips = scopedTips ?? collectAllRefTips(headOid, refsSnapshot)
+      const sessionKey = scopedTips ? targetRef : `*:${tipsSignature}`
       let session = reader.getLogSession(sessionKey)
       if (!session) {
         session = new MultiBranchLogSession({
@@ -301,6 +303,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     remoteUrl,
     displayPath: handle.name,
     head: currentBranch,
+    headOid,
     branch: currentBranch,
     branches,
     remotes,

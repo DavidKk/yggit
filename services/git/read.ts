@@ -7,6 +7,7 @@ import { ROOT_PATH } from '@/constants/paths'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { GIT_LOG_PAGE_SIZE, normalizeRemote } from '@/lib/git/identity'
 import { parseGitBranches, parseGitLog, parseGitRemotes, parseGitStashes, parseGitSubmodules, parseGitTags, parseGitWorktrees } from '@/lib/git/parse'
+import { decodeHistoryTips } from '@/lib/git/scope'
 import type { GitCommit, GitLogView, GitWorktree } from '@/lib/git/types'
 
 import { isEphemeralRepoPath } from './ephemeral'
@@ -104,18 +105,23 @@ export async function readHead(repo: string): Promise<string> {
   }
 }
 
-function historyArgs(ref: string, skip: number, take: number = GIT_LOG_PAGE_SIZE): string[] {
+function historyRevisions(ref: string): string[] {
   const requested = (ref || '').trim()
-  if (requested.startsWith('-')) throw new Error('无效的引用')
+  if (requested.startsWith('-')) throw new Error('Invalid Git revision.')
+  const tips = decodeHistoryTips(requested)
+  if (tips) return tips
   const isStash = /^(?:stash(?:@\{\d+\})?|refs\/stash)$/.test(requested)
   // `--all` also walks refs/stash, which draws the stash index and untracked commits as normal nodes.
   const branchRefs = ['--branches', '--tags', '--remotes', 'HEAD']
   // Keep branch tips visible when selecting a stash, including its base if the original branch was deleted.
   // Stashes are drawn separately; never walk their index or untracked parents as ordinary commits.
-  const revisions = isStash ? [...branchRefs, `${requested}^1`] : !requested || requested === '*' ? branchRefs : [requested]
+  return isStash ? [...branchRefs, `${requested}^1`] : !requested || requested === '*' ? branchRefs : [requested]
+}
+
+function historyArgs(ref: string, skip: number, take: number = GIT_LOG_PAGE_SIZE): string[] {
   const offset = Number.isFinite(skip) && skip > 0 ? Math.floor(skip) : 0
   const limit = Number.isFinite(take) && take > 0 ? Math.floor(take) : GIT_LOG_PAGE_SIZE
-  return ['log', ...revisions, '--date-order', '-n', String(limit + 1), '--skip', String(offset), '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`]
+  return ['log', ...historyRevisions(ref), '--date-order', '-n', String(limit + 1), '--skip', String(offset), '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`]
 }
 
 export async function readLogPage(repo: string, ref: string, skip: number, take: number = GIT_LOG_PAGE_SIZE): Promise<{ commits: GitCommit[]; hasMore: boolean }> {
@@ -206,11 +212,7 @@ export async function readWorktree(repo: string): Promise<GitWorktree | null> {
 
 export async function locateCommitOffset(repo: string, ref: string, hash: string): Promise<number> {
   try {
-    const requested = (ref || '').trim()
-    const isStash = /^(?:stash(?:@\{\d+\})?|refs\/stash)$/.test(requested)
-    const branchRefs = ['--branches', '--tags', '--remotes', 'HEAD']
-    const revisions = isStash ? [...branchRefs, `${requested}^1`] : !requested || requested === '*' ? branchRefs : [requested]
-    const text = await git(repo, ['log', ...revisions, '--date-order', '--format=%H'])
+    const text = await git(repo, ['log', ...historyRevisions(ref), '--date-order', '--format=%H'])
     const clean = hash.trim().toLowerCase()
     const lines = text.split('\n')
     for (let i = 0; i < lines.length; i++) {
@@ -230,16 +232,17 @@ export async function searchGitCommits(input: { repo?: string; ref?: string; que
   if (!clean) return { commits: [] }
   const repo = await resolveGitRepo(input.repo)
   const requested = (input.ref || '*').trim() || '*'
-  const isStash = /^(?:stash(?:@\{\d+\})?|refs\/stash)$/.test(requested)
-  const branchRefs = ['--branches', '--tags', '--remotes', 'HEAD']
-  const revisions = isStash ? [...branchRefs, `${requested}^1`] : !requested || requested === '*' ? branchRefs : [requested]
+  const revisions = historyRevisions(requested)
   const limit = input.limit && input.limit > 0 ? Math.min(input.limit, 100) : 50
 
   try {
     const isPotentialHash = /^[0-9a-f]{4,40}$/i.test(clean)
     let hashMatches: GitCommit[] = []
 
-    if (isPotentialHash) {
+    if (isPotentialHash && requested !== '*') {
+      const offset = await locateCommitOffset(repo, requested, clean)
+      if (offset >= 0) hashMatches = (await readLogPage(repo, requested, offset, 1)).commits
+    } else if (isPotentialHash) {
       // 1. Try prefix or exact hash lookup via git log
       try {
         const hashText = await git(repo, ['log', ...revisions, '--date-order', '-n', String(limit), '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`, clean])
@@ -350,7 +353,7 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
       git(repo, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)']),
       gitOptional(repo, ['for-each-ref', 'refs/remotes', '--format=%(refname:short)%00%(objectname)']),
       gitOptional(repo, ['for-each-ref', 'refs/tags', '--sort=-creatordate', '--format=%(refname:short)%00%(*objectname)%00%(objectname)']),
-      gitOptional(repo, ['stash', 'list', '--format=%gd%x1f%H%x1f%P%x1f%cI%x1f%s']),
+      gitOptional(repo, ['stash', 'list', '--format=%gd%x1f%H%x1f%P%x1f%cI%x1f%gs']),
       gitOptional(repo, ['worktree', 'list', '--porcelain']),
       gitOptional(repo, ['submodule', 'status']),
       readLogPage(repo, historyRef, startIndex),

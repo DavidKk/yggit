@@ -2,15 +2,15 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
+import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { getDriverMode } from '@/lib/git/driver'
-import { extractRepoSlugFromPathname } from '@/lib/git/route-mode'
+import { extractRepoSlugFromPathname, withDriverModePath } from '@/lib/git/route-mode'
 import { createScopedLogger } from '@/lib/logger'
 import { listMcpServers } from '@/lib/mcp/storage'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
 import { buildSkillsSystemPrompt, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
-import { workdeskEngine } from '@/lib/workdesk/engine'
 
 import { type AgentContextValue, buildAgentSystemMessages, DEFAULT_REDACTION_OPTIONS, resolveFallbackUiRoute, useOptionalPathname, useOptionalRouter } from './agent-context-types'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -18,14 +18,15 @@ import { getLocalModelSpec } from './local-models'
 import { isLocalRuntimeWarmedUp } from './local-warmup'
 import { isModelAllowed } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
+import { projectTurnTools } from './project-turn-tools'
 import { createRedactionSession } from './redact/engine'
 import { RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
 import { useOptionalSpotlight } from './spotlight-context'
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
-import { AGENT_GIT_TOOLS, buildMcpToolDefinitions, executeAgentTool } from './tools'
+import { buildMcpToolDefinitions } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
-import { type AgentChatMessage, type AgentDockMode } from './types'
+import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
 import { useAgentProfiles } from './use-agent-profiles'
 import { getWorkdeskContext } from './workdesk-context'
 export { type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
@@ -112,7 +113,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   }, [spotlightCtx])
 
   const executeAgentTurn = useCallback(
-    async (updatedHistory: AgentChatMessage[], trimmed: string, assistantMsgId: string, repo: string) => {
+    async (updatedHistory: AgentChatMessage[], trimmed: string, initialAssistantId: string, repo: string) => {
+      let assistantMsgId = initialAssistantId
       if (!isModelAllowed(config.model, modelFilter)) {
         setIsProcessing(false)
         setMessages((prev) =>
@@ -130,6 +132,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         return
       }
 
+      const mode = getDriverMode()
+      const isCli = Boolean(AGENT_PRESETS[config.provider]?.isCli)
+      const session = projectTurnTools(mode, repo, isCli)
       const engine = redactionOptions.enabled ? new RedactionEngine(redactionOptions, redactionSessionRef.current) : undefined
 
       const traceLog = createScopedLogger('agent')
@@ -170,17 +175,18 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         // Fallback
       }
 
-      let combinedTools = AGENT_GIT_TOOLS
+      let combinedTools = session.definitions
       try {
         const mcpServers = await listMcpServers()
         const mcpTools = buildMcpToolDefinitions(mcpServers)
         if (mcpTools.length > 0) {
-          combinedTools = [...AGENT_GIT_TOOLS, ...mcpTools]
+          combinedTools = [...combinedTools, ...mcpTools]
         }
       } catch {
         // Fallback
       }
 
+      const allowedToolNames = new Set(combinedTools.map((tool) => tool.function.name))
       const buildSystemHistory = (history: AgentChatMessage[]) => buildAgentSystemMessages(history, skillsPrompt)
 
       const requestHistory = buildSystemHistory(updatedHistory)
@@ -196,14 +202,16 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         matchedSkills: matchedSkillNames,
       }
       const toolExecutions: AgentTraceToolExecution[] = []
-      let nativeToolCalls: Array<{ name: string; arguments: string }> = []
-      let fallbackToolCalls: Array<{ name: string; arguments: string }> = []
+      const nativeToolCalls: Array<{ name: string; arguments: string }> = []
+      const fallbackToolCalls: Array<{ name: string; arguments: string }> = []
       let rawTurnOneContent = ''
 
       try {
+        if (isCli && mode === 'local' && repo && !session.cwd) throw new Error('Open the local Git project before using its CLI agent.')
+        if (!session.isActive()) throw new Error('The active Git project changed.')
         let accumulatedDelta = ''
         let effectiveConfig = config
-        if (getDriverMode() === 'edge' && !config.apiKey && config.hasApiKey) {
+        if (mode === 'edge' && !config.apiKey && config.hasApiKey) {
           const ephemeralKey = await openEdgeSecret(activeProfileId)
           if (ephemeralKey) {
             effectiveConfig = { ...config, apiKey: ephemeralKey }
@@ -218,9 +226,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         }
 
         // 1. Send first turn to LLM
-        const res = await sendAgentCompletion({
+        let res = await sendAgentCompletion({
           config: effectiveConfig,
           profileId: activeProfileId,
+          cwd: session.cwd,
           messages: requestHistory,
           tools: combinedTools,
           redactionEngine: engine,
@@ -242,27 +251,19 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           })
         }
 
-        // 2. If the LLM returned tool calls (native or fallback fenced block), execute them
-        let effectiveToolCalls = res.toolCalls && res.toolCalls.length > 0 ? res.toolCalls : []
-        let effectiveContent = res.content || ''
-        rawTurnOneContent = effectiveContent
-        nativeToolCalls = effectiveToolCalls.map((tc) => ({ name: tc.function.name, arguments: tc.function.arguments }))
-
-        if (effectiveToolCalls.length === 0 && effectiveContent) {
-          const allowedToolNames = new Set(combinedTools.map((t) => t.function.name))
-          const fallback = parseFallbackToolCalls(effectiveContent, allowedToolNames)
-          if (fallback.toolCalls.length > 0) {
-            effectiveToolCalls = fallback.toolCalls
-            effectiveContent = fallback.cleanedContent
-            fallbackToolCalls = fallback.toolCalls.map((tc) => ({ name: tc.function.name, arguments: tc.function.arguments }))
-            traceLog.info(`Parsed ${fallback.toolCalls.length} fallback tool call(s): ${fallback.toolCalls.map((c) => c.function.name).join(', ')}`)
-          } else {
-            effectiveContent = stripToolCodeBlocks(effectiveContent)
-          }
-        }
-
-        if (effectiveToolCalls.length > 0) {
-          const toolCalls = effectiveToolCalls
+        rawTurnOneContent = res.content || ''
+        let history = updatedHistory
+        let usage = res.usage
+        let navigated = false
+        const maxToolRounds = 4
+        for (let round = 0; round < maxToolRounds; round++) {
+          const native = res.toolCalls ?? []
+          const fallback = native.length ? undefined : parseFallbackToolCalls(res.content || '', allowedToolNames)
+          const toolCalls = native.length ? native : (fallback?.toolCalls ?? [])
+          if (!toolCalls.length) break
+          for (const call of native) nativeToolCalls.push({ name: call.function.name, arguments: call.function.arguments })
+          for (const call of fallback?.toolCalls ?? []) fallbackToolCalls.push({ name: call.function.name, arguments: call.function.arguments })
+          const effectiveContent = fallback?.cleanedContent ?? stripToolCodeBlocks(res.content || '')
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
@@ -282,7 +283,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           for (const tc of toolCalls) {
             let parsedArgs: Record<string, unknown> = {}
             try {
-              parsedArgs = JSON.parse(tc.function.arguments)
+              const parsed: unknown = JSON.parse(tc.function.arguments)
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parsedArgs = parsed as Record<string, unknown>
             } catch {
               parsedArgs = {}
             }
@@ -291,7 +293,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: tc.function.name, branch: branchArg } } : m)))
 
             const toolStartedAt = Date.now()
-            const toolExec = await executeAgentTool(tc.function.name, parsedArgs, repo, traceLog.traceId)
+            const toolExec = navigated
+              ? { ok: false as const, result: 'The active page changed. Start a new request on the destination page.' }
+              : await session.execute(tc.function.name, parsedArgs, traceLog.traceId, allowedToolNames)
             const rawResultStr = typeof toolExec.result === 'string' ? toolExec.result : JSON.stringify(toolExec.result ?? '')
             const toolDurationMs = Date.now() - toolStartedAt
             if (!toolExec.ok) {
@@ -306,11 +310,6 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
               outputPreview: rawResultStr.slice(0, 65_536),
               durationMs: toolDurationMs,
             })
-
-            if (tc.function.name === 'sync_branch' && toolExec.ok) {
-              const syncedBranch = typeof parsedArgs.branch === 'string' ? parsedArgs.branch : undefined
-              workdeskEngine.markBranchSynced(repo, syncedBranch)
-            }
 
             if (activeTaskId) {
               await addStepToTask(activeTaskId, {
@@ -343,7 +342,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
                   settings_menus: '/settings/menus',
                   git_home: '/git',
                 }
-                const route = routeMap[target] || (target.startsWith('settings_') ? `/settings/${target.replace('settings_', '')}` : '/settings/models')
+                const route = withDriverModePath(routeMap[target] || `/settings/${target.replace('settings_', '')}`, mode)
+                navigated = true
                 if (typeof window !== 'undefined') {
                   if (router) {
                     router.push(route)
@@ -355,7 +355,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             }
 
             if (toolExec.projectNavigation) {
-              const { project, target, url } = toolExec.projectNavigation
+              const { project, target } = toolExec.projectNavigation
+              const url = withDriverModePath(toolExec.projectNavigation.url, mode)
+              navigated = true
               if (typeof window !== 'undefined') {
                 window.dispatchEvent(
                   new CustomEvent('yggit:open_project', {
@@ -392,19 +394,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             })
           }
 
-          // 3. Send tool results back to LLM for final response synthesis
-          const secondTurnAssistantId = `msg_${Date.now() + 2}`
-          const secondAssistantMessage: AgentChatMessage = {
-            id: secondTurnAssistantId,
-            role: 'assistant',
-            content: '',
-            isStreaming: true,
-            statusTool: { name: '__synthesizing__' },
-            createdAt: Date.now() + 2,
-          }
-
-          const turnTwoMessages = [
-            ...updatedHistory,
+          history = [
+            ...history,
             {
               id: assistantMsgId,
               role: 'assistant' as const,
@@ -414,80 +405,67 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             ...toolMessages,
           ]
 
-          setMessages([...turnTwoMessages, secondAssistantMessage])
+          assistantMsgId = `${initialAssistantId}_${round + 1}`
+          const nextAssistantId = assistantMsgId
+          setMessages([...history, { id: nextAssistantId, role: 'assistant', content: '', isStreaming: true, statusTool: { name: '__synthesizing__' }, createdAt: Date.now() }])
+          if (isCli && (navigated || !session.isActive())) throw new Error('The active Git project changed.')
 
           let secondTurnDelta = ''
-          const finalRes = await sendAgentCompletion({
+          const allowMoreTools = round + 1 < maxToolRounds && !navigated && session.isActive()
+          res = await sendAgentCompletion({
             config: effectiveConfig,
             profileId: activeProfileId,
-            messages: buildSystemHistory(turnTwoMessages),
+            cwd: session.cwd,
+            messages: buildSystemHistory(history),
+            tools: allowMoreTools ? combinedTools : [],
             redactionEngine: engine,
             purpose: 'chat',
             taskId: activeTaskId,
             onDelta: (chunk) => {
               secondTurnDelta += chunk
               const visibleContent = stripToolCodeBlocks(secondTurnDelta)
-              setMessages((prev) => prev.map((m) => (m.id === secondTurnAssistantId ? { ...m, content: visibleContent } : m)))
+              setMessages((prev) => prev.map((m) => (m.id === nextAssistantId ? { ...m, content: visibleContent } : m)))
             },
           })
 
-          const cleanedFinalContent = stripToolCodeBlocks(finalRes.content)
-
+          usage = res.usage ?? usage
           if (activeTaskId) {
             await addStepToTask(activeTaskId, {
               type: 'llm_turn',
-              title: 'Agent Response Synthesized',
-              detail: cleanedFinalContent.slice(0, 160),
-              tokenUsage: finalRes.usage,
+              title: 'Agent Follow-up Completed',
+              detail: stripToolCodeBlocks(res.content).slice(0, 160),
+              tokenUsage: res.usage,
             })
-            await completeTask(activeTaskId, { tokenUsage: finalRes.usage })
           }
-
-          const totalDurationMs = Date.now() - runStartedAt
-          const mergedUsage = finalRes.usage || res.usage
-          setMessages((prev) =>
-            prev.map((m) => (m.id === secondTurnAssistantId ? { ...m, content: cleanedFinalContent, isStreaming: false, durationMs: totalDurationMs, tokenUsage: mergedUsage } : m))
+          if (!allowMoreTools) break
+        }
+        const cleanedContent = stripToolCodeBlocks(res.content)
+        const totalDurationMs = Date.now() - runStartedAt
+        if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId ? { ...m, content: cleanedContent, isStreaming: false, statusTool: undefined, durationMs: totalDurationMs, tokenUsage: usage } : m
           )
-          setActiveResultSummary(cleanedFinalContent.slice(0, 120))
-          recordAgentTrace({
-            ...traceBase,
-            durationMs: totalDurationMs,
-            status: 'success',
-            nativeToolCalls,
-            fallbackToolCalls,
-            toolExecutions,
-            rawTurnOneContent,
-            rawFinalContent: finalRes.content,
-            visibleContent: cleanedFinalContent,
-            tokenUsage: mergedUsage,
-          })
-        } else {
-          // No tools called, finalize message
-          const cleanedContent = stripToolCodeBlocks(effectiveContent)
-          const totalDurationMs = Date.now() - runStartedAt
-          if (activeTaskId) {
-            await completeTask(activeTaskId, { tokenUsage: res.usage })
-          }
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantMsgId ? { ...m, content: cleanedContent, isStreaming: false, durationMs: totalDurationMs, tokenUsage: res.usage } : m))
-          )
-          setActiveResultSummary(cleanedContent.slice(0, 120))
-          recordAgentTrace({
-            ...traceBase,
-            durationMs: totalDurationMs,
-            status: 'success',
-            nativeToolCalls,
-            fallbackToolCalls,
-            toolExecutions,
-            rawTurnOneContent,
-            visibleContent: cleanedContent,
-            tokenUsage: res.usage,
-          })
-
+        )
+        setActiveResultSummary(cleanedContent.slice(0, 120))
+        recordAgentTrace({
+          ...traceBase,
+          durationMs: totalDurationMs,
+          status: 'success',
+          nativeToolCalls,
+          fallbackToolCalls,
+          toolExecutions,
+          rawTurnOneContent,
+          rawFinalContent: toolExecutions.length ? res.content : undefined,
+          visibleContent: cleanedContent,
+          tokenUsage: usage,
+        })
+        if (toolExecutions.length === 0 && session.isActive()) {
           const fallbackRoute = resolveFallbackUiRoute(trimmed, res.content || '')
           if (fallbackRoute && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: { route: fallbackRoute } }))
-            router?.push(fallbackRoute)
+            const route = withDriverModePath(fallbackRoute, mode)
+            window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: { route } }))
+            router?.push(route)
           }
         }
       } catch (err) {
@@ -529,13 +507,13 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   const resolveRepoTarget = useCallback(
     (repoPath?: string) => {
       const wdCtx = getWorkdeskContext()
-      let repo = repoPath || activeRepo || currentRepo || wdCtx?.repoIdentity || ''
+      let repo = repoPath || getActiveAgentProject()?.repo || currentRepo || wdCtx?.repoIdentity || ''
       if (!repo && typeof window !== 'undefined') {
         repo = extractRepoSlugFromPathname(window.location.pathname)
       }
       return repo
     },
-    [activeRepo, currentRepo]
+    [currentRepo]
   )
 
   const sendMessage = useCallback(

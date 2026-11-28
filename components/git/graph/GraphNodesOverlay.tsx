@@ -1,6 +1,7 @@
 'use client'
 
-import type { Dispatch, MutableRefObject, Ref, SetStateAction } from 'react'
+import Image from 'next/image'
+import { type Dispatch, type MutableRefObject, type Ref, type SetStateAction, useState } from 'react'
 import { LuInbox } from 'react-icons/lu'
 
 import { GraphHoverCard, type GraphHoverNode } from '@/components/git/graph/GraphHoverCard'
@@ -15,6 +16,29 @@ import { cn } from '@/lib/utils'
 export type GraphOverlayHoverNode = GraphHoverNode & {
   color: string
   isMerge: boolean
+}
+
+function GraphAuthorAvatar({ author, src }: { author: string; src: string }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  return (
+    <>
+      {status !== 'ready' && initials(author)}
+      {status !== 'error' && (
+        <Image
+          alt=""
+          src={src}
+          width={NODE_DOT - 4}
+          height={NODE_DOT - 4}
+          className="pointer-events-none absolute inset-0 m-auto rounded-full object-cover"
+          style={{ opacity: status === 'ready' ? 1 : 0 }}
+          unoptimized
+          referrerPolicy="no-referrer"
+          onLoad={() => setStatus('ready')}
+          onError={() => setStatus('error')}
+        />
+      )}
+    </>
+  )
 }
 
 interface GraphNodesOverlayProps {
@@ -299,7 +323,7 @@ export function GraphNodesOverlay({
                 <span className="size-1 rounded-full shrink-0" style={{ background: 'var(--wt-git-merge, var(--wt-merge, #d946ef))' }} aria-hidden />
               ) : (
                 <>
-                  {initials(commit.author)}
+                  {commit.authorAvatarUrl ? <GraphAuthorAvatar key={commit.authorAvatarUrl} author={commit.author} src={commit.authorAvatarUrl} /> : initials(commit.author)}
                   {isTagged && (
                     <span
                       className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full border border-panel bg-[var(--focus-contrast,#3b82f6)] shadow-[0_0_3px_color-mix(in_oklab,var(--focus-contrast,#3b82f6)_60%,transparent)]"

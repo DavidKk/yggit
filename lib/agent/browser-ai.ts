@@ -43,9 +43,8 @@ const BROWSER_AI_DOWNLOAD_ID = 'browser-ai:gemini-nano'
 const COMPACT_BROWSER_AI_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
 When repository data or UI action is needed, output ONLY a fenced \`\`\`tool_code block with the tool call, e.g.:
 \`\`\`tool_code
-get_branches()
+yggit_get_project_context()
 \`\`\`
-Available tools: get_branches, get_repo_summary, get_unmerged_branches, check_branch_containment, get_today_merges, find_commits, get_commit_details, focus_branch, sync_branch, open_project, list_projects, navigate_ui, set_ui_theme.
 Answer very concisely in the user's language (2-5 short lines, cite concrete branch names, file paths, or counts directly; no verbose tutorials).`
 
 function buildCompactBrowserAiInput(
@@ -58,7 +57,7 @@ function buildCompactBrowserAiInput(
     .map((m) => m.content.trim())
     .filter(Boolean)
     .join('\n')
-    .slice(0, 600)
+    .slice(0, 2400)
 
   const systemPrompt = extraSystem ? `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\n\n${extraSystem}` : COMPACT_BROWSER_AI_SYSTEM_PROMPT
 

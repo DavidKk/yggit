@@ -1,5 +1,8 @@
+import { realpathSync } from 'node:fs'
+
 import { expect, test } from '@playwright/test'
 
+import { edgeHandleInitScript, serializeDirectoryToTree } from './helpers/edge-handle-mock'
 import { cleanupTestRepo, createRepoWithBareRemote, createRichTestRepo, type RemoteRepoFixture, type RichRepoFixture, runGit } from './helpers/git-fixture'
 
 test.describe('Git Sidebar Icons, Remote Menus, Copy Actions & Conflict View E2E', () => {
@@ -21,7 +24,7 @@ test.describe('Git Sidebar Icons, Remote Menus, Copy Actions & Conflict View E2E
   })
 
   test('Conflict badge opens 3-way conflict view and toggles Remerge Diff tab', async ({ page }) => {
-    await page.goto(`/local/git?repo=${encodeURIComponent(richFixture.repoDir)}`)
+    await page.goto(`/local/git?repo=${encodeURIComponent(realpathSync(richFixture.repoDir))}`)
 
     // Wait for automatic conflict detection badge on the conflicted merge commit row
     const conflictBadge = page.getByRole('button', { name: /Merge encountered conflicts|冲突/i }).first()
@@ -37,6 +40,82 @@ test.describe('Git Sidebar Icons, Remote Menus, Copy Actions & Conflict View E2E
     await expect(remergeTab).toBeVisible()
     await remergeTab.click()
     await expect(remergeTab).toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('EDGE highlights historical conflicts when the merge tree matches its first parent', async ({ page }) => {
+    const fixture = createRichTestRepo()
+    try {
+      const { repoDir, mergeHash } = fixture
+      const firstParent = runGit(repoDir, ['rev-parse', `${mergeHash}^1`])
+      const firstTree = runGit(repoDir, ['rev-parse', `${firstParent}^{tree}`])
+      const resolved = runGit(repoDir, ['commit-tree', firstTree, '-p', firstParent, '-p', fixture.featHash, '-m', 'keep first parent after conflict'])
+      runGit(repoDir, ['branch', 'keep-first-parent', resolved])
+      expect(runGit(repoDir, ['diff', '--name-only', firstParent, resolved])).toBe('')
+
+      const handleId = 'edge_history_conflict'
+      await page.addInitScript(edgeHandleInitScript, { handleId, tree: serializeDirectoryToTree(repoDir) })
+      await page.goto(`/git?repo=${handleId}`)
+      const row = page.getByRole('row').filter({ hasText: 'keep first parent after conflict' })
+      await row.click()
+
+      const node = page.locator(`[data-git-node-hash="${resolved}"]`)
+      await expect(node).toHaveAttribute('style', /solid var\(--warn\)/)
+      const badge = row.getByRole('button', { name: /Merge encountered conflicts|冲突/i })
+      await expect(badge).toBeVisible()
+      const files = page.getByRole('complementary', { name: /^(Files|文件)$/ })
+      await expect(files.getByRole('status')).toHaveText('1')
+
+      await badge.click()
+      await expect(files.locator(`[data-git-file-path="${fixture.conflictFile}"]`)).toBeVisible()
+      const highlighted = '[data-code-line][class~="ring-warn"]'
+      await expect(page.getByRole('region', { name: /First parent/i }).locator(highlighted)).toContainText('const version = 3')
+      await expect(page.getByRole('region', { name: /Second parent/i }).locator(highlighted)).toContainText('const version = 2')
+      await expect(page.getByRole('region', { name: /Merge result/i }).locator(highlighted)).toContainText('const version = 3')
+
+      await page.getByRole('tab', { name: /Remerge Diff/i }).click()
+      await expect(page.locator(highlighted).filter({ hasText: /<<<<<<< / })).toBeVisible()
+    } finally {
+      cleanupTestRepo(fixture.repoDir)
+    }
+  })
+
+  test('EDGE commit file links scroll all three panes to the highlighted conflict', async ({ page }) => {
+    const fixture = createRichTestRepo({ conflictContextLines: 109 })
+    try {
+      const { repoDir, mergeHash, conflictFile } = fixture
+      const remote = 'https://git.example.com/team/tools/repository.git'
+      runGit(repoDir, ['remote', 'add', 'origin', remote])
+      const firstParent = runGit(repoDir, ['rev-parse', `${mergeHash}^1`])
+      const firstTree = runGit(repoDir, ['rev-parse', `${firstParent}^{tree}`])
+      const resolved = runGit(repoDir, ['commit-tree', firstTree, '-p', firstParent, '-p', fixture.featHash, '-m', 'keep first parent after conflict'])
+      runGit(repoDir, ['branch', 'keep-first-parent', resolved])
+      await page.setViewportSize({ width: 1400, height: 850 })
+      await page.addInitScript(edgeHandleInitScript, { handleId: 'edge_conflict_deep_link', tree: serializeDirectoryToTree(repoDir) })
+      await page.goto(`/git/git.example.com/team/tools/repository/commit/${resolved}?${new URLSearchParams({ file: conflictFile, remote })}`)
+
+      await expect(page.getByText('1/1', { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Next conflict' })).toBeEnabled()
+      const panes = [
+        { name: /^First parent/, version: 'const version = 3' },
+        { name: /^Second parent/, version: 'const version = 2' },
+        { name: /^Merge result/, version: 'const version = 3' },
+      ]
+      for (const { name, version } of panes) {
+        const line = page.getByRole('region', { name }).locator('[data-code-line="109"][class~="ring-warn"]')
+        await expect(line).toContainText(version)
+        await expect(line).toBeInViewport()
+      }
+
+      await page.getByRole('tab', { name: /Remerge Diff/i }).click()
+      await expect(
+        page
+          .getByRole('region', { name: /^Remerge Diff/ })
+          .locator('[data-code-line][class~="ring-warn"]')
+          .filter({ hasText: /<<<<<<< / })
+      ).toBeInViewport()
+    } finally {
+      cleanupTestRepo(fixture.repoDir)
+    }
   })
 
   test('Sidebar header icons (Collapse/Expand, Locate, Add Remote, Add Worktree) and Remote context menu', async ({ page }) => {

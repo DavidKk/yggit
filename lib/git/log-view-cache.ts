@@ -1,7 +1,8 @@
 'use client'
 
-import { getGitDriver } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver, type GitDriverMode } from '@/lib/git/driver'
 import { remoteIdentity } from '@/lib/git/project-access'
+import { areCommitListsEquivalent, hasGitLogViewMetadataChanged } from '@/lib/git/refresh-diff'
 import type { GitLogView } from '@/lib/git/types'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
@@ -31,9 +32,10 @@ export function isAbortError(error: unknown): boolean {
 }
 
 /** Read an in-memory cached GitLogView for the given repo. */
-export function getCachedRepoLog(repo: string): CachedLogEntry | null {
-  const key = repoLogCacheKey(repo)
-  if (!key) return null
+export function getCachedRepoLog(repo: string, mode = getDriverMode()): CachedLogEntry | null {
+  const identity = repoLogCacheKey(repo)
+  if (!identity) return null
+  const key = `${mode}:${identity}`
   const hit = memoryCache.get(key)
   if (hit) {
     // Refresh LRU order
@@ -45,10 +47,11 @@ export function getCachedRepoLog(repo: string): CachedLogEntry | null {
 }
 
 /** Store a GitLogView in the bounded in-memory LRU cache (never persisted to disk/storage). */
-export function setCachedRepoLog(repo: string, view: GitLogView): void {
+export function setCachedRepoLog(repo: string, view: GitLogView, mode = getDriverMode()): void {
   const entry: CachedLogEntry = { view, updatedAt: Date.now() }
   const keys = new Set([repoLogCacheKey(repo), repoLogCacheKey(view.repo)].filter(Boolean))
-  for (const key of keys) {
+  for (const identity of keys) {
+    const key = `${mode}:${identity}`
     if (memoryCache.has(key)) memoryCache.delete(key)
     else if (memoryCache.size >= MAX_MEMORY_CACHE) {
       const oldest = memoryCache.keys().next().value
@@ -60,13 +63,15 @@ export function setCachedRepoLog(repo: string, view: GitLogView): void {
 
 /** Compare two GitLogView snapshots to avoid redundant UI resets during background revalidation. */
 export function hasGitLogViewChanged(prev: GitLogView, next: GitLogView): boolean {
-  if (prev.head !== next.head || prev.branch !== next.branch) return true
-  if (prev.commits.length !== next.commits.length || prev.branches.length !== next.branches.length) return true
-  if (prev.commits[0]?.hash !== next.commits[0]?.hash) return true
-  if ((prev.worktree?.files ?? 0) !== (next.worktree?.files ?? 0)) return true
-  if ((prev.worktree?.insertions ?? 0) !== (next.worktree?.insertions ?? 0)) return true
-  if ((prev.worktree?.deletions ?? 0) !== (next.worktree?.deletions ?? 0)) return true
-  return false
+  return (
+    prev.repo !== next.repo ||
+    prev.displayPath !== next.displayPath ||
+    prev.hasMore !== next.hasMore ||
+    Boolean(prev.hasPrev) !== Boolean(next.hasPrev) ||
+    (prev.startIndex ?? 0) !== (next.startIndex ?? 0) ||
+    hasGitLogViewMetadataChanged(prev, next) ||
+    !areCommitListsEquivalent(prev.commits, next.commits)
+  )
 }
 
 /** Warm the tree diff cache for the top commit of a repo in the background. */
@@ -82,17 +87,22 @@ export function prefetchTopCommitDiff(view: GitLogView): void {
 }
 
 /** Load a repo's log with per-repo in-flight deduplication and cache updates. */
-export async function fetchRepoLogDeduplicated(repo: string, options: { locate?: string; signal?: AbortSignal; onProgress?: (stage: string) => void } = {}): Promise<GitLogView> {
-  const key = repoLogCacheKey(repo)
-  const canShareInFlight = !options.locate && !options.signal && Boolean(key)
+export async function fetchRepoLogDeduplicated(
+  repo: string,
+  options: { locate?: string; signal?: AbortSignal; onProgress?: (stage: string) => void; mode?: GitDriverMode } = {}
+): Promise<GitLogView> {
+  const mode = options.mode ?? getDriverMode()
+  const identity = repoLogCacheKey(repo)
+  const key = `${mode}:${identity}`
+  const canShareInFlight = !options.locate && !options.signal && Boolean(identity)
   if (canShareInFlight && inFlightLoads.has(key)) {
     return inFlightLoads.get(key)!
   }
-  const driver = getGitDriver()
+  const driver = getGitDriver(mode)
   const promise = runWithForegroundPriority(() => driver.readLog({ repo, locate: options.locate, signal: options.signal, onProgress: options.onProgress }))
     .then((view) => {
-      if (!options.locate) {
-        setCachedRepoLog(repo, view)
+      if (!options.locate && !options.signal?.aborted) {
+        setCachedRepoLog(repo, view, mode)
       }
       return view
     })
@@ -109,11 +119,12 @@ export async function fetchRepoLogDeduplicated(repo: string, options: { locate?:
 
 /** Silently prefetch a remote repo's log and top commit diff if not recently cached. */
 export function prefetchRepoLog(repo: string): void {
-  const key = repoLogCacheKey(repo)
-  if (!key || inFlightLoads.has(key)) return
-  const cached = getCachedRepoLog(repo)
+  const mode = getDriverMode()
+  const identity = repoLogCacheKey(repo)
+  if (!identity || inFlightLoads.has(`${mode}:${identity}`)) return
+  const cached = getCachedRepoLog(repo, mode)
   if (cached && Date.now() - cached.updatedAt < PREFETCH_FRESH_MS) return
-  void fetchRepoLogDeduplicated(repo)
+  void fetchRepoLogDeduplicated(repo, { mode })
     .then((view) => {
       prefetchTopCommitDiff(view)
     })

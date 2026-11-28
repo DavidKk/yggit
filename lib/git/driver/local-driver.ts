@@ -554,6 +554,7 @@ export class LocalGitDriver implements IGitDriver {
         stashAction: options.action,
         message: options.message,
         stashIndex: options.index,
+        stashExpectedHash: options.expectedHash,
         files: options.paths,
       }),
     })

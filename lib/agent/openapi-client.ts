@@ -1,3 +1,5 @@
+import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
+
 import { ensureBrowserAiSession, runBrowserAiCompletion } from './browser-ai'
 import { ensureBrowserLocalModel, runBrowserLocalCompletion } from './browser-local'
 import { RedactionEngine } from './redact/engine'
@@ -14,6 +16,48 @@ export interface CompletionOptions {
   signal?: AbortSignal
   purpose?: 'chat' | 'diagnostic' | 'git_action' | 'task'
   taskId?: string
+  cwd?: string
+}
+
+function withBrowserToolInstructions(messages: AgentChatMessage[], tools: AgentToolDefinition[] | undefined): AgentChatMessage[] {
+  if (!tools?.length) return messages
+  const signatures = tools.map(({ function: tool }) => `${tool.name}(${Object.keys(tool.parameters.properties).join(', ')})`)
+  const instructions: AgentChatMessage = {
+    id: 'available_tools',
+    role: 'system',
+    content: `Available tools: ${signatures.join(', ')}.\nTo call a tool, output a fenced tool_code block using a JSON object with "name" and "arguments". Batch independent calls only. Use yggit_focus_branch for visual focus and checkout only when explicitly requested.`,
+    createdAt: 0,
+  }
+  return [...messages.filter(({ role }) => role === 'system'), instructions, ...messages.filter(({ role }) => role !== 'system')]
+}
+
+async function requestModel(mode: GitDriverMode, config: EphemeralAgentConfig, profileId: string | undefined, payload: Record<string, unknown>, signal?: AbortSignal) {
+  const endpoint = config.baseUrl ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions` : 'https://ai-gateway.vercel.sh/v1/chat/completions'
+  const headers = { 'Content-Type': 'application/json' }
+  if (mode === 'local') {
+    return fetch('/api/git/agent/gateway', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...payload, endpoint, apiKey: config.apiKey, profileId }),
+      signal,
+    })
+  }
+  const url = new URL(endpoint)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Use an HTTP(S) model endpoint without URL credentials.')
+  try {
+    return await fetch(url.toString(), {
+      method: 'POST',
+      headers: { ...headers, ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
+      body: JSON.stringify(payload),
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal,
+    })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new Error('The browser could not contact the model endpoint. Check the endpoint URL and browser CORS permissions.', { cause: error })
+  }
 }
 
 /**
@@ -35,6 +79,7 @@ export async function testAgentConnection(config: EphemeralAgentConfig, profileI
     }
 
     if (AGENT_PRESETS[config.provider]?.isCli) {
+      if (getDriverMode() !== 'local') return { ok: false, latencyMs: 0, error: 'CLI providers require the local runtime.' }
       const res = await fetch('/api/git/agent/cli', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -53,20 +98,11 @@ export async function testAgentConnection(config: EphemeralAgentConfig, profileI
       return { ok: true, latencyMs }
     }
 
-    const endpoint = config.baseUrl ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions` : 'https://ai-gateway.vercel.sh/v1/chat/completions'
-
-    const res = await fetch('/api/git/agent/gateway', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        endpoint,
-        apiKey: config.apiKey,
-        ...(profileId ? { profileId } : {}),
-        model: config.model,
-        messages: [{ role: 'user', content: 'ping' }],
-        max_tokens: 2,
-        stream: false,
-      }),
+    const res = await requestModel(getDriverMode(), config, profileId, {
+      model: config.model,
+      messages: [{ role: 'user', content: 'ping' }],
+      max_tokens: 2,
+      stream: false,
     })
 
     const latencyMs = Math.round(performance.now() - start)
@@ -89,11 +125,14 @@ export async function testAgentConnection(config: EphemeralAgentConfig, profileI
  * and real-time streaming unmasking.
  */
 export async function sendAgentCompletion(options: CompletionOptions): Promise<AgentCompletionResponse> {
-  const { config, profileId, messages, tools, redactionEngine, onDelta, signal } = options
+  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd } = options
   const start = performance.now()
+  const mode = getDriverMode()
+  const isCli = AGENT_PRESETS[config.provider]?.isCli
+  const needsTextTools = isCli || config.provider === 'browser-ai' || config.provider === 'browser-local'
 
   // Mask outgoing messages if a redaction engine is provided
-  const sanitizedMessages = messages.map((m) => {
+  const sanitizedMessages = (needsTextTools ? withBrowserToolInstructions(messages, tools) : messages).map((m) => {
     let content = m.content
     if (redactionEngine && content) {
       const { sanitizedText } = redactionEngine.mask(content)
@@ -128,7 +167,8 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
     })
   }
 
-  if (AGENT_PRESETS[config.provider]?.isCli) {
+  if (isCli) {
+    if (mode !== 'local') throw new Error('CLI providers require the local runtime.')
     const response = await fetch('/api/git/agent/cli', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -140,6 +180,7 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
         apiKey: config.apiKey,
         ...(profileId ? { profileId } : {}),
         messages: sanitizedMessages,
+        cwd,
       }),
       signal,
     })
@@ -165,14 +206,9 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
     }
   }
 
-  const endpoint = config.baseUrl ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions` : 'https://ai-gateway.vercel.sh/v1/chat/completions'
-
   const shouldStream = Boolean(config.stream && onDelta)
 
   const payload: Record<string, unknown> = {
-    endpoint,
-    apiKey: config.apiKey,
-    ...(profileId ? { profileId } : {}),
     model: config.model,
     messages: sanitizedMessages,
     temperature: config.temperature ?? 0.2,
@@ -188,12 +224,7 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
     payload.tool_choice = 'auto'
   }
 
-  const response = await fetch('/api/git/agent/gateway', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal,
-  })
+  const response = await requestModel(mode, config, profileId, payload, signal)
 
   if (!response.ok) {
     const errorJson = await response.json().catch(() => null)

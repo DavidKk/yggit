@@ -16,6 +16,7 @@ export type ConfirmRequest = {
   confirmLabel?: string
   /** 取消钮文案，默认「取消」 */
   cancelLabel?: string
+  signal?: AbortSignal
   /** 危险操作用 `fail` */
   confirmVariant?: ConfirmVariant
   /**
@@ -61,10 +62,6 @@ export function ConfirmProvider({
   const sessionRef = useRef<Session | null>(null)
   sessionRef.current = session
 
-  useEffect(() => {
-    setChallengeInput('')
-  }, [session?.id])
-
   const settle = useCallback((ok: boolean) => {
     const cur = sessionRef.current
     if (!cur) return
@@ -74,20 +71,33 @@ export function ConfirmProvider({
     cur.resolve(ok)
   }, [])
 
-  const confirm = useCallback((request: ConfirmRequest) => {
-    return new Promise<boolean>((resolve) => {
-      const prev = sessionRef.current
-      if (prev) {
-        sessionRef.current = null
-        setConfirming(false)
-        prev.resolve(false)
-      }
-      const id = ++seqRef.current
-      const next: Session = { id, request, resolve }
-      sessionRef.current = next
-      setSession(next)
-    })
-  }, [])
+  const confirm = useCallback(
+    (request: ConfirmRequest) => {
+      const { signal } = request
+      if (signal?.aborted) return Promise.resolve(false)
+      return new Promise<boolean>((resolve) => {
+        const prev = sessionRef.current
+        if (prev) settle(false)
+        const id = ++seqRef.current
+        const onAbort = () => {
+          if (sessionRef.current?.id === id) settle(false)
+        }
+        const next: Session = {
+          id,
+          request,
+          resolve: (ok) => {
+            signal?.removeEventListener('abort', onAbort)
+            resolve(ok)
+          },
+        }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        sessionRef.current = next
+        setChallengeInput('')
+        setSession(next)
+      })
+    },
+    [settle]
+  )
 
   useEffect(
     () => () => {
@@ -102,7 +112,8 @@ export function ConfirmProvider({
 
   const runConfirm = useCallback(async () => {
     const cur = sessionRef.current
-    if (!cur || confirming) return
+    if (!cur || cur.id !== session?.id || confirming) return
+    if (cur.request.challengePhrase && challengeInput.trim() !== cur.request.challengePhrase.trim()) return
     const { onConfirm } = cur.request
     if (!onConfirm) {
       settle(true)
@@ -111,11 +122,11 @@ export function ConfirmProvider({
     setConfirming(true)
     try {
       await onConfirm()
-      settle(true)
+      if (sessionRef.current?.id === cur.id) settle(true)
     } catch {
-      setConfirming(false)
+      if (sessionRef.current?.id === cur.id) setConfirming(false)
     }
-  }, [confirming, settle])
+  }, [challengeInput, confirming, session?.id, settle])
 
   useEffect(() => {
     if (!session || confirming) return
@@ -153,7 +164,7 @@ export function ConfirmProvider({
           title={req.title}
           description={
             <div className="flex flex-col gap-3">
-              {req.description ? <div>{req.description}</div> : null}
+              {req.description ? <div className="wrap-anywhere whitespace-pre-wrap">{req.description}</div> : null}
               {req.challengePhrase ? (
                 <div className="flex flex-col gap-2 rounded border border-rose-500/35 bg-rose-500/10 p-3">
                   <div className="flex items-center justify-between text-xs text-rose-300">

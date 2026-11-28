@@ -30,6 +30,7 @@ import { quoteRemoteToAgent, quoteStashToAgent, quoteTagToAgent, quoteWorktreeTo
 import { copyToClipboard } from '@/lib/clipboard'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteRemove, applyOptimisticTagDelete } from '@/lib/git/optimistic-updates'
+import { setStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView } from '@/lib/git/types'
 
 import { type BranchNode, collectAllBranchItems } from './sidebarUtils'
@@ -252,7 +253,7 @@ export function useSidebarContextMenus({
         label: t('git.operations.hide') || 'Hide',
         icon: <LuEyeOff className="size-3.5 shrink-0 text-ink-soft" />,
         dividerBefore: true,
-        onSelect: () => setHiddenStashes((prev) => (prev.includes(stash.name) ? prev.filter((s) => s !== stash.name) : [...prev, stash.name])),
+        onSelect: () => setHiddenStashes((prev) => setStashHidden(prev, stash, true)),
       },
     ]
 
