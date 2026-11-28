@@ -7,7 +7,7 @@ import type { useT } from '@/components/i18n/LocaleProvider'
 import { getDriverMode } from '@/lib/git/driver'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
-import { makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
+import { type GitShareViewMode, makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { addTemporaryRepo, parseRemoteUrl } from '@/lib/git/temporary-store'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitProjectView, type GitSelection } from '@/lib/git/types'
@@ -19,6 +19,7 @@ export function useGitLogRepoLoader({
   initialCommitHash,
   selectedHash,
   selectedFile,
+  shareView,
   applyView,
   onLoadStart,
   setView,
@@ -41,6 +42,7 @@ export function useGitLogRepoLoader({
   initialCommitHash?: string
   selectedHash: string
   selectedFile: string
+  shareView?: GitShareViewMode
   applyView: (next: GitLogView) => void
   onLoadStart: (repo: string) => void
   setView: Dispatch<SetStateAction<GitLogView | null>>
@@ -239,13 +241,14 @@ export function useGitLogRepoLoader({
       hash: selectedHash || undefined,
       remoteUrl: view.remoteUrl,
       file: selectedFile || undefined,
+      view: shareView,
     })
     saveLastGitUrl(canonicalUrl)
     const current = window.location.pathname + window.location.search
     if (current !== canonicalUrl) {
       window.history.replaceState(window.history.state, '', canonicalUrl)
     }
-  }, [selectedHash, selectedFile, view?.repo, view?.remoteUrl])
+  }, [selectedHash, selectedFile, shareView, view?.repo, view?.remoteUrl])
 
   useEffect(() => {
     function onOpenProject(e: Event) {

@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import type { ThemedToken } from 'shiki'
 
-import { highlightGitCode, highlightGitLines } from '@/components/git/gitHighlight'
+import { getCachedGitCodeTokens, highlightGitCode, highlightGitLines } from '@/components/git/gitHighlight'
 import { useLocaleCode } from '@/components/i18n/LocaleProvider'
 import { useThemeMode } from '@/components/theme/ThemeProvider'
 import type { GitBlameLine } from '@/lib/git/driver/types'
@@ -147,49 +147,71 @@ export function GitTokenSpans({
   )
 }
 
-export function useGitLineTokens(lines: string[], path: string): ThemedToken[][] | null {
+export function useGitLineTokens(lines: string[], path: string, focusLine = 0): ThemedToken[][] | null {
   const theme = useThemeMode()
-  const [tokens, setTokens] = useState<ThemedToken[][] | null>(null)
   const sourceKey = lines.join('\n')
   const lineCount = lines.length
+  const [tokens, setTokens] = useState<ThemedToken[][] | null>(() => (lineCount === 0 ? [] : (getCachedGitCodeTokens?.(sourceKey, path) ?? null)))
+
+  // Bucket focusLine so normal line-by-line scrolling inside the highlighted window does not re-trigger tokenization.
+  const focusBucket = Math.floor(Math.max(0, focusLine) / 150) * 150
 
   useEffect(() => {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    setTokens(null)
     const sourceLines = lineCount === 0 ? [] : sourceKey.split('\n')
     if (sourceLines.length === 0) {
       setTokens([])
       return
     }
 
-    // Fast initial batch for immediate responsiveness
-    const MAX_CHUNK = 600
-    const initialBatch = sourceLines.length > MAX_CHUNK ? sourceLines.slice(0, MAX_CHUNK) : sourceLines
+    const cached = getCachedGitCodeTokens?.(sourceKey, path) ?? null
+    if (cached) {
+      setTokens(cached.length >= sourceLines.length ? cached.slice(0, sourceLines.length) : cached)
+      return
+    }
 
-    void highlightGitLines(initialBatch, path)
-      .then((initialTokens) => {
+    setTokens(null)
+
+    const MAX_CHUNK = 500
+    if (sourceLines.length <= MAX_CHUNK) {
+      void highlightGitLines(sourceLines, path)
+        .then((fullTokens) => {
+          if (!cancelled) setTokens(fullTokens)
+        })
+        .catch(() => {
+          if (!cancelled) setTokens(null)
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    // Highlight the viewport window centered around focusBucket first so scrolled-to lines color immediately.
+    const winStart = Math.max(0, focusBucket - 60)
+    const winEnd = Math.min(sourceLines.length, winStart + 300)
+    const initialSlice = sourceLines.slice(winStart, winEnd)
+
+    void highlightGitLines(initialSlice, path)
+      .then((sliceTokens) => {
         if (cancelled) return
-        if (sourceLines.length <= MAX_CHUNK) {
-          setTokens(initialTokens)
-        } else {
-          // Pad initial tokens with empty arrays so visible lines render instantly
-          const padded = initialTokens.slice()
-          while (padded.length < sourceLines.length) padded.push([])
-          setTokens(padded)
-
-          // Schedule tokenizing the remaining lines in background
-          timer = setTimeout(() => {
-            if (cancelled) return
-            void highlightGitLines(sourceLines, path)
-              .then((fullTokens) => {
-                if (!cancelled) setTokens(fullTokens)
-              })
-              .catch(() => {
-                // Keep the initial tokens if background highlighting fails.
-              })
-          }, 80)
+        const padded: ThemedToken[][] = Array.from({ length: sourceLines.length }, () => [])
+        for (let i = 0; i < sliceTokens.length && winStart + i < padded.length; i++) {
+          padded[winStart + i] = sliceTokens[i]
         }
+        setTokens(padded)
+
+        // Schedule full-file tokenization once after visible window paints to reconcile multi-line state cleanly.
+        timer = setTimeout(() => {
+          if (cancelled) return
+          void highlightGitLines(sourceLines, path)
+            .then((fullTokens) => {
+              if (!cancelled) setTokens(fullTokens)
+            })
+            .catch(() => {
+              // Keep visible window tokens if background highlighting fails.
+            })
+        }, 60)
       })
       .catch(() => {
         if (!cancelled) setTokens(null)
@@ -199,7 +221,7 @@ export function useGitLineTokens(lines: string[], path: string): ThemedToken[][]
       cancelled = true
       clearTimeout(timer)
     }
-  }, [sourceKey, lineCount, path, theme])
+  }, [sourceKey, lineCount, path, theme, focusBucket])
 
   return tokens
 }
@@ -262,11 +284,16 @@ function PlainLines({
 export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, blameMap }: Props) {
   const theme = useThemeMode()
   const locale = useLocaleCode()
-  const [tokens, setTokens] = useState<ThemedToken[][] | null>(null)
+  const [tokens, setTokens] = useState<ThemedToken[][] | null>(() => getCachedGitCodeTokens?.(content, path) ?? null)
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    const cached = getCachedGitCodeTokens?.(content, path) ?? null
+    if (cached) {
+      setTokens(cached)
+      return
+    }
     setTokens(null)
     void highlightGitCode(content, path)
       .then((next) => {

@@ -1,7 +1,7 @@
 import { GitAssociateRepoGuide } from '@/components/git/GitAssociateRepoGuide'
 import { GitLogPage } from '@/components/git/GitLogPage'
 import { GitUiBootScript } from '@/components/git/GitUiBootScript'
-import { parseRepoSlug } from '@/lib/git/resolver'
+import { parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
 import type { RouteDriverMode } from '@/lib/git/route-mode'
 import { readGitLog } from '@/services/git/read'
 import { resolveRepoSlug } from '@/services/git/resolver'
@@ -56,6 +56,7 @@ export async function renderGitSlugPage({
           initial={{ error: '', repo: '' }}
           initialCommitHash={parsedEdge?.resourceType === 'commit' ? parsedEdge.resourceId : undefined}
           initialFilePath={search.file}
+          initialFileView={parseGitShareViewMode(search.view)}
         />
       </>
     )
@@ -107,6 +108,7 @@ export async function renderGitSlugPage({
         initial={initial}
         initialCommitHash={initialCommitHash}
         initialFilePath={initialFilePath}
+        initialFileView={parseGitShareViewMode(search.view)}
         initialPersistence={resolved.persistence}
       />
     </>

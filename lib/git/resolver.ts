@@ -15,9 +15,20 @@ export interface ParsedRepoSlug {
   subPath?: string
 }
 
+export type GitShareViewMode = 'diff' | 'file' | 'conflict' | 'remerge' | 'history' | 'blame'
+
+export function parseGitShareViewMode(raw?: string | null): GitShareViewMode | undefined {
+  const normalized = raw?.trim().toLowerCase()
+  if (normalized === 'diff' || normalized === 'file' || normalized === 'conflict' || normalized === 'remerge' || normalized === 'history' || normalized === 'blame') {
+    return normalized
+  }
+  return undefined
+}
+
 export interface MakeShareUrlOptions {
   hash?: string
   file?: string
+  view?: GitShareViewMode
   lines?: string
   remoteUrl?: string
   mode?: RouteDriverMode
@@ -151,6 +162,9 @@ export function makeShareUrl(repoPathOrUrl: string, optionsOrHash?: string | Mak
   const url = new URL(base, 'http://localhost')
   if (options.file) {
     url.searchParams.set('file', options.file)
+  }
+  if (options.view && (options.file || options.view === 'conflict' || options.view === 'remerge')) {
+    url.searchParams.set('view', options.view)
   }
   // Include explicit remote clone url for corporate or custom self-hosted GitLab/Git hosts
   if (identity && identity.host !== 'github.com' && identity.host !== 'gitlab.com') {

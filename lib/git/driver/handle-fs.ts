@@ -4,6 +4,9 @@ function createError(code: string, message: string): Error & { code: string } {
   return err
 }
 
+const GIT_OBJECTS_CACHE_TTL_MS = 10_000
+const LOOSE_OBJECT_PATH_RE = /^\.git\/objects\/([0-9a-f]{2})\/([0-9a-f]{38})$/i
+
 /**
  * Lightweight FileSystem adapter for isomorphic-git built on top of the browser's
  * FileSystemDirectoryHandle (Web File System Access API).
@@ -12,6 +15,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
   const dirCache = new Map<string, FileSystemDirectoryHandle>([['', rootHandle]])
   const fileHandleCache = new Map<string, FileSystemFileHandle>()
   const kindCache = new Map<string, 'file' | 'directory'>([['', 'directory']])
+  const gitObjectsDirCache = new Map<string, { at: number; entries: string[]; entrySet: Set<string> }>()
 
   function clearCache() {
     dirCache.clear()
@@ -19,6 +23,20 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
     fileHandleCache.clear()
     kindCache.clear()
     kindCache.set('', 'directory')
+    gitObjectsDirCache.clear()
+  }
+
+  function invalidateGitObjectsDirCache(clean: string) {
+    if (clean === '.git' || clean === '.git/objects' || clean.startsWith('.git/objects/')) {
+      if (clean === '.git' || clean === '.git/objects') {
+        gitObjectsDirCache.clear()
+        return
+      }
+      gitObjectsDirCache.delete(clean)
+      const parentSlash = clean.lastIndexOf('/')
+      if (parentSlash > 0) gitObjectsDirCache.delete(clean.slice(0, parentSlash))
+      gitObjectsDirCache.delete('.git/objects')
+    }
   }
 
   function invalidatePath(filepath: string) {
@@ -27,6 +45,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
       clearCache()
       return
     }
+    invalidateGitObjectsDirCache(clean)
     fileHandleCache.delete(clean)
     dirCache.delete(clean)
     kindCache.delete(clean)
@@ -99,10 +118,71 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
     return resolveDirBySegments(toSegments(dirpath), create)
   }
 
+  function isGitObjectsDirPath(clean: string): boolean {
+    return clean === '.git/objects' || clean.startsWith('.git/objects/')
+  }
+
+  async function readDirectoryCached(dirpath: string): Promise<{ entries: string[]; entrySet: Set<string> }> {
+    const clean = toSegments(dirpath).join('/')
+    if (isGitObjectsDirPath(clean)) {
+      const hit = gitObjectsDirCache.get(clean)
+      if (hit && Date.now() - hit.at < GIT_OBJECTS_CACHE_TTL_MS) {
+        return { entries: hit.entries, entrySet: hit.entrySet }
+      }
+    }
+
+    const dir = await resolveDir(dirpath)
+    const dirWithEntries = dir as unknown as {
+      entries?: () => AsyncIterable<[string, FileSystemHandle]>
+      keys?: () => AsyncIterable<string>
+    }
+    const entries: string[] = []
+    if (typeof dirWithEntries.entries === 'function') {
+      for await (const [name, handle] of dirWithEntries.entries()) {
+        entries.push(name)
+        const childPath = clean ? `${clean}/${name}` : name
+        if (handle.kind === 'directory') {
+          dirCache.set(childPath, handle as FileSystemDirectoryHandle)
+          kindCache.set(childPath, 'directory')
+        } else if (handle.kind === 'file') {
+          fileHandleCache.set(childPath, handle as FileSystemFileHandle)
+          kindCache.set(childPath, 'file')
+        }
+      }
+    } else {
+      for await (const name of (dirWithEntries as { keys: () => AsyncIterable<string> }).keys()) {
+        entries.push(name)
+      }
+    }
+    const entrySet = new Set(entries)
+    if (isGitObjectsDirPath(clean)) {
+      gitObjectsDirCache.set(clean, { at: Date.now(), entries, entrySet })
+    }
+    return { entries, entrySet }
+  }
+
   return {
     clearCache,
     promises: {
       async readFile(filepath: string, opts?: unknown): Promise<Uint8Array | string> {
+        const cleanFromSegments = toSegments(filepath).join('/')
+        const looseMatch = LOOSE_OBJECT_PATH_RE.exec(cleanFromSegments)
+        if (looseMatch) {
+          // Packed repos miss `.git/objects/xx/yyyy...` on every commit/tree read; verify shard existence once in RAM.
+          try {
+            const { entrySet: shards } = await readDirectoryCached('/.git/objects')
+            if (!shards.has(looseMatch[1])) {
+              throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
+            }
+            const { entrySet: shardFiles } = await readDirectoryCached(`/.git/objects/${looseMatch[1]}`)
+            if (!shardFiles.has(looseMatch[2])) {
+              throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
+            }
+          } catch (error) {
+            if ((error as { code?: string }).code === 'ENOENT') throw error
+          }
+        }
+
         const target = await resolveTarget(filepath)
         if (!target) {
           throw createError('EISDIR', `illegal operation on a directory, read`)
@@ -114,7 +194,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
             fileHandleCache.set(target.cleanPath, fileHandle)
             kindCache.set(target.cleanPath, 'file')
           } catch {
-            invalidatePath(target.cleanPath)
+            if (!looseMatch) invalidatePath(target.cleanPath)
             throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
           }
         }
@@ -144,6 +224,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
         if (!target) {
           throw createError('EISDIR', `illegal operation on a directory, write`)
         }
+        invalidateGitObjectsDirCache(target.cleanPath)
         const fileHandle = await target.parent.getFileHandle(target.name, { create: true })
         fileHandleCache.set(target.cleanPath, fileHandle)
         kindCache.set(target.cleanPath, 'file')
@@ -153,6 +234,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
       },
 
       async mkdir(dirpath: string): Promise<void> {
+        invalidateGitObjectsDirCache(toSegments(dirpath).join('/'))
         await resolveDir(dirpath, true)
       },
 
@@ -171,31 +253,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
       },
 
       async readdir(dirpath: string): Promise<string[]> {
-        const dir = await resolveDir(dirpath)
-        const dirClean = toSegments(dirpath).join('/')
-        const dirWithEntries = dir as unknown as {
-          entries?: () => AsyncIterable<[string, FileSystemHandle]>
-          keys?: () => AsyncIterable<string>
-        }
-        const entries: string[] = []
-        if (typeof dirWithEntries.entries === 'function') {
-          for await (const [name, handle] of dirWithEntries.entries()) {
-            entries.push(name)
-            const childPath = dirClean ? `${dirClean}/${name}` : name
-            if (handle.kind === 'directory') {
-              dirCache.set(childPath, handle as FileSystemDirectoryHandle)
-              kindCache.set(childPath, 'directory')
-            } else if (handle.kind === 'file') {
-              fileHandleCache.set(childPath, handle as FileSystemFileHandle)
-              kindCache.set(childPath, 'file')
-            }
-          }
-          return entries
-        }
-        for await (const name of (dirWithEntries as { keys: () => AsyncIterable<string> }).keys()) {
-          entries.push(name)
-        }
-        return entries
+        return (await readDirectoryCached(dirpath)).entries
       },
 
       async stat(filepath: string): Promise<{

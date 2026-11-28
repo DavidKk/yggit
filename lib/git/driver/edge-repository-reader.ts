@@ -5,6 +5,7 @@ import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange, type GitL
 
 import type { EdgeRefsSnapshot } from './edge-git-refs'
 import type { MultiBranchLogSession } from './edge-log-walker'
+import { type EdgeMergeBaseContext, findEdgeMergeBases } from './edge-merge-base'
 import { createDirectoryHandleFs } from './handle-fs'
 import type { ReadCommitDiffOptions } from './types'
 
@@ -17,6 +18,41 @@ export interface EdgeLogSnapshotCache {
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const CONTENT_LIMIT = 2 * 1024 * 1024
+const OID_PATTERN = /^[0-9a-f]{40}$/i
+const MAX_MERGE_BASE_CACHE = 64
+const MAX_COMMIT_ENTRY_CACHE = 256
+const MAX_COMMIT_BLOB_CACHE = 32
+
+export interface EdgeCommitEntryResult {
+  oid: string
+  type: 'blob' | 'tree' | 'commit'
+  blockedAt?: {
+    path: string
+    oid: string
+    type: 'blob' | 'commit'
+  }
+}
+
+function setBoundedPromiseCache<T>(cache: Map<string, Promise<T>>, key: string, value: Promise<T>, maxSize: number): Promise<T> {
+  cache.set(key, value)
+  if (cache.size > maxSize) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  void value.catch(() => {
+    if (cache.get(key) === value) cache.delete(key)
+  })
+  return value
+}
+
+function blobsEqual(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  if (a === b) return true
+  if (!a || !b || a.byteLength !== b.byteLength) return false
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
 const IGNORED_WORKTREE_TOP_DIRS = new Set(['node_modules', '.next', '.git', 'dist', 'build', '.turbo', '.cache', 'coverage', '.temp', '.playwright-mcp', 'test-results'])
 const PRUNED_WORKTREE_REFS_DIRS = new Set(['node_modules', '.next', 'dist', 'build', '.turbo', '.cache', 'coverage', '.temp', '.playwright-mcp', 'test-results'])
 
@@ -50,9 +86,18 @@ export class EdgeRepositoryReader {
   private readonly observerDirtyPaths = new Set<string>()
   private logSnapshotCache?: EdgeLogSnapshotCache
   private readonly logSessions = new Map<string, MultiBranchLogSession>()
+  private readonly mergeBaseCache = new Map<string, Promise<string[]>>()
+  private readonly mergeBaseContext: EdgeMergeBaseContext
+  private readonly commitEntryCache = new Map<string, Promise<EdgeCommitEntryResult | null>>()
+  private readonly commitBlobCache = new Map<string, Promise<{ oid: string; blob: Uint8Array } | null>>()
 
   constructor(readonly handle: FileSystemDirectoryHandle) {
     this.fs = createDirectoryHandleFs(handle)
+    this.mergeBaseContext = {
+      fs: this.fs,
+      cache: this.cache,
+      commitMetaCache: new Map(),
+    }
   }
 
   getCachedLogContext(): EdgeLogSnapshotCache | undefined {
@@ -152,18 +197,61 @@ export class EdgeRepositoryReader {
     return (await this.readCommitBlob(hash, path))?.blob ?? null
   }
 
-  async readCommitBlob(hash: string, path: string): Promise<{ oid: string; blob: Uint8Array } | null> {
-    let oid = hash
-    const parts = path.split('/').filter(Boolean)
-    for (let index = 0; index < parts.length; index++) {
-      const { tree } = await git.readTree({ fs: this.fs, dir: '/', oid, cache: this.cache })
-      const entry = tree.find((item) => item.path === parts[index])
-      if (!entry) return null
-      if (index < parts.length - 1 && entry.type !== 'tree') return null
-      if (index === parts.length - 1 && entry.type !== 'blob') return null
-      oid = entry.oid
+  findMergeBases(first: string, second: string): Promise<string[]> {
+    const key = `${first}:${second}`
+    const cached = OID_PATTERN.test(first) && OID_PATTERN.test(second) ? this.mergeBaseCache.get(key) : undefined
+    if (cached) return cached
+    const pending = findEdgeMergeBases(this.mergeBaseContext, first, second)
+    return OID_PATTERN.test(first) && OID_PATTERN.test(second) ? setBoundedPromiseCache(this.mergeBaseCache, key, pending, MAX_MERGE_BASE_CACHE) : pending
+  }
+
+  readCommitEntry(hash: string, path: string): Promise<EdgeCommitEntryResult | null> {
+    const cacheable = OID_PATTERN.test(hash)
+    const key = `${hash}\0${path}`
+    const cached = cacheable ? this.commitEntryCache.get(key) : undefined
+    if (cached) return cached
+
+    const resolveEntry = async (): Promise<EdgeCommitEntryResult | null> => {
+      let oid = hash
+      const parts = path.split('/').filter(Boolean)
+      if (parts.length === 0) return null
+      for (let index = 0; index < parts.length; index++) {
+        const { tree } = await git.readTree({ fs: this.fs, dir: '/', oid, cache: this.cache })
+        const entry = tree.find((item) => item.path === parts[index])
+        if (!entry) return null
+        if (index < parts.length - 1 && entry.type !== 'tree') {
+          return {
+            oid: entry.oid,
+            type: entry.type,
+            blockedAt: { path: parts.slice(0, index + 1).join('/'), oid: entry.oid, type: entry.type },
+          }
+        }
+        if (index === parts.length - 1) {
+          return { oid: entry.oid, type: entry.type }
+        }
+        oid = entry.oid
+      }
+      return null
     }
-    return git.readBlob({ fs: this.fs, dir: '/', oid, cache: this.cache })
+
+    const pending = resolveEntry()
+    return cacheable ? setBoundedPromiseCache(this.commitEntryCache, key, pending, MAX_COMMIT_ENTRY_CACHE) : pending
+  }
+
+  readCommitBlob(hash: string, path: string): Promise<{ oid: string; blob: Uint8Array } | null> {
+    const cacheable = OID_PATTERN.test(hash)
+    const key = `${hash}\0${path}`
+    const cached = cacheable ? this.commitBlobCache.get(key) : undefined
+    if (cached) return cached
+
+    const loadBlob = async (): Promise<{ oid: string; blob: Uint8Array } | null> => {
+      const entry = await this.readCommitEntry(hash, path)
+      if (!entry || entry.blockedAt || entry.type !== 'blob') return null
+      return git.readBlob({ fs: this.fs, dir: '/', oid: entry.oid, cache: this.cache })
+    }
+
+    const pending = loadBlob()
+    return cacheable ? setBoundedPromiseCache(this.commitBlobCache, key, pending, MAX_COMMIT_BLOB_CACHE) : pending
   }
 
   private async diskBlob(path: string): Promise<Uint8Array | null> {
@@ -472,10 +560,24 @@ export class EdgeRepositoryReader {
     const worktree = hash === GIT_WORKTREE_HASH
     // Reuse the history refresh's file list; selected file bytes always come from disk.
     if (worktree && !file) return { hash, files: this.worktreeSnapshot || (await this.worktreeFiles()), patch: '', truncated: false }
-    const parent = worktree ? await this.head() : (await git.readCommit({ fs, dir: '/', oid: hash, cache })).commit.parent[0]
+    const commitParents = worktree ? [] : (await git.readCommit({ fs, dir: '/', oid: hash, cache })).commit.parent
+    const parent = worktree ? await this.head() : commitParents[0]
     if (file) {
       // Resolve only the selected path instead of walking the repository again.
-      const [before, after] = await Promise.all([parent ? this.blob(parent, file) : null, worktree ? this.diskBlob(file) : this.blob(hash, file)])
+      const [initialBefore, after] = await Promise.all([parent ? this.blob(parent, file) : null, worktree ? this.diskBlob(file) : this.blob(hash, file)])
+      let before = initialBefore
+      let firstParentEmpty = false
+      // For merge commits resolved identically to p1, fall back to comparing against another parent so diff views still show real changes.
+      if (!worktree && commitParents.length > 1 && blobsEqual(before, after)) {
+        for (const altParent of commitParents.slice(1)) {
+          const altBefore = await this.blob(altParent, file)
+          if (!blobsEqual(altBefore, after)) {
+            before = altBefore
+            firstParentEmpty = true
+            break
+          }
+        }
+      }
       if (!before && !after) throw new Error(`File not found at commit ${hash}: ${file}`)
       const binary = [before, after].some((blob) => blob?.subarray(0, 8000).includes(0))
       const contentTruncated = Boolean(after && after.byteLength > CONTENT_LIMIT)
@@ -493,8 +595,8 @@ export class EdgeRepositoryReader {
               '',
               {
                 context: 3,
-                timeout: 100,
-                maxEditLength: 20000,
+                timeout: 1000,
+                maxEditLength: 100000,
               }
             )
       return {
@@ -506,6 +608,7 @@ export class EdgeRepositoryReader {
         contentBinary: binary,
         contentMissing: !after,
         contentTruncated,
+        ...(firstParentEmpty ? { firstParentEmpty: true } : {}),
       }
     }
 

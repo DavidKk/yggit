@@ -1,5 +1,5 @@
 import { projectId } from '@/lib/git/identity'
-import { makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
+import { makeShareUrl, parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
 import { resolveRepoSlug } from '@/services/git/resolver'
 
 describe('resolver', () => {
@@ -77,6 +77,23 @@ describe('resolver', () => {
     expect(projectId('ticket-janitor')).toBe('5b8a0f89229d44ed')
     const ticketShareUrl = makeShareUrl('ticket-janitor')
     expect(ticketShareUrl).toBe('/git/l_5b8a0f89229d44ed')
+
+    // 8. Explicit view distinction for conflict preview, file browse, and diff
+    const conflictShareUrl = makeShareUrl('https://gitlab.com/group/project.git', {
+      hash: 'e0e63670',
+      file: 'go.mod',
+      view: 'conflict',
+    })
+    expect(conflictShareUrl).toBe('/git/gitlab/group/project/commit/e0e63670?file=go.mod&view=conflict')
+    const fileShareUrl = makeShareUrl('https://gitlab.com/group/project.git', {
+      hash: 'e0e63670',
+      file: 'go.mod',
+      view: 'file',
+    })
+    expect(fileShareUrl).toBe('/git/gitlab/group/project/commit/e0e63670?file=go.mod&view=file')
+    expect(parseGitShareViewMode('conflict')).toBe('conflict')
+    expect(parseGitShareViewMode('FILE')).toBe('file')
+    expect(parseGitShareViewMode('unknown')).toBeUndefined()
   })
 
   it('resolves l_projectId slug matching local project name', () => {

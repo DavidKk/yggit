@@ -161,6 +161,7 @@ export type GitCommitChanges = {
   contentMissing?: boolean
   contentBinary?: boolean
   contentTruncated?: boolean
+  firstParentEmpty?: boolean
 }
 
 /** Custom folder name in the project switcher (filesystem-style groups). */

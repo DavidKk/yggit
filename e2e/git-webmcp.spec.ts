@@ -366,17 +366,33 @@ test.describe('Mounted EDGE Git projects', () => {
     await expect(page.getByText(/^First parent ·/)).toBeVisible()
     await expect(page.getByText(/^Second parent ·/)).toBeVisible()
     await expect(page.getByText(/^Merge result ·/)).toBeVisible()
+    await expect(page).toHaveURL(/[?&]view=conflict\b/)
     const markedLines = page.locator('[data-code-line][class~="ring-warn"]')
     await expect(markedLines).toHaveCount(3)
     await expect(markedLines).toContainText(['const version = 3', 'const version = 2', 'const version = 3'])
     await expect(page.getByRole('region', { name: /^Second parent ·/ })).toContainText('const mode = "feat-ui"')
     await expect(page.getByRole('region', { name: /^Merge result ·/ })).toContainText('const mode = "main-line"')
+
+    // Reloading on ?view=conflict stays in conflict preview rather than falling back to file preview.
+    await page.reload()
+    await expect(page.getByText(/^Merge result ·/)).toBeVisible()
+    await expect(page).toHaveURL(/[?&]view=conflict\b/)
+
     await page.getByRole('button', { name: 'Diff view', exact: true }).click()
     await expect(page.getByText(/^Merge result ·/)).toHaveCount(0)
+    await expect(page).toHaveURL(/[?&]view=diff\b/)
+
+    // Switching to File view encodes ?view=file and survives reload cleanly.
+    await page.getByRole('tab', { name: 'File view', exact: true }).click()
+    await expect(page).toHaveURL(/[?&]view=file\b/)
+    await page.reload()
+    await expect(page.getByRole('tabpanel', { name: 'File view' })).toBeVisible()
+    await expect(page).toHaveURL(/[?&]view=file\b/)
 
     await page.getByRole('button', { name: /^utils\b/ }).click()
     await page.getByText('math.ts', { exact: true }).click()
     await expect(page.getByRole('region', { name: 'Content changes' })).toContainText('export const sub')
+    await expect(page).toHaveURL(/[?&]view=diff\b/)
     await expect(page.getByText(/^Merge result ·/)).toHaveCount(0)
   })
 })

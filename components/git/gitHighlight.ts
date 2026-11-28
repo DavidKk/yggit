@@ -193,7 +193,6 @@ const BASE_NAME_LANG: Record<string, BundledLanguage> = {
   gnumakefile: 'makefile',
   cmakelists: 'cmake',
   'go.mod': 'go',
-  'go.sum': 'go',
   gemfile: 'ruby',
   rakefile: 'ruby',
   podfile: 'ruby',
@@ -215,6 +214,41 @@ const BASE_NAME_LANG: Record<string, BundledLanguage> = {
 
 let highlighterPromise: Promise<Highlighter> | null = null
 const loadingLangs = new Map<string, Promise<void>>()
+const MAX_TOKEN_CACHE_ENTRIES = 36
+const tokenCache = new Map<string, ThemedToken[][]>()
+const inflightTokenTasks = new Map<string, Promise<ThemedToken[][]>>()
+
+function tokenCacheKey(code: string, lang: GitLang, theme: string): string {
+  return `${theme}\0${lang}\0${code.length}\0${code}`
+}
+
+function getCachedTokens(key: string): ThemedToken[][] | undefined {
+  const hit = tokenCache.get(key)
+  if (hit) {
+    tokenCache.delete(key)
+    tokenCache.set(key, hit)
+  }
+  return hit
+}
+
+function setCachedTokens(key: string, tokens: ThemedToken[][]): void {
+  if (tokenCache.has(key)) tokenCache.delete(key)
+  tokenCache.set(key, tokens)
+  while (tokenCache.size > MAX_TOKEN_CACHE_ENTRIES) {
+    const oldest = tokenCache.keys().next().value
+    if (oldest === undefined) break
+    tokenCache.delete(oldest)
+  }
+}
+
+/** Synchronous cache lookup so identical or recently highlighted panes paint immediately without flicker. */
+export function getCachedGitCodeTokens(content: string, path: string): ThemedToken[][] | null {
+  const code = content.replace(/\n$/, '')
+  const lang = gitHighlightLang(path)
+  if (lang === 'text') return null
+  const theme = activeHighlightTheme()
+  return getCachedTokens(tokenCacheKey(code, lang, theme)) ?? null
+}
 
 function highlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
@@ -299,18 +333,40 @@ export async function highlightGitCodeHtml(content: string, langOrPath: string, 
   }
 }
 
-/** Tokenize a full source string (best grammar quality — keep multi-line blocks together). */
+/** Tokenize a full source string (best grammar quality — keep multi-line blocks together), with LRU & in-flight dedup. */
 export async function highlightGitCode(content: string, path: string): Promise<ThemedToken[][]> {
   const code = content.replace(/\n$/, '')
   const requested = gitHighlightLang(path)
-  const engine = await highlighter()
-  const lang = await ensureLanguage(engine, requested)
   const theme = activeHighlightTheme()
-  try {
-    return engine.codeToTokens(code, { lang, theme }).tokens
-  } catch {
-    return engine.codeToTokens(code, { lang: 'text', theme }).tokens
+  if (requested === 'text') {
+    return code ? code.split('\n').map((line) => (line ? [{ content: line, offset: 0 }] : [])) : []
   }
+  const requestedKey = tokenCacheKey(code, requested, theme)
+  const cached = getCachedTokens(requestedKey)
+  if (cached) return cached
+
+  const inflight = inflightTokenTasks.get(requestedKey)
+  if (inflight) return inflight
+
+  const task = (async () => {
+    const engine = await highlighter()
+    const lang = await ensureLanguage(engine, requested)
+    let tokens: ThemedToken[][]
+    try {
+      tokens = engine.codeToTokens(code, { lang, theme }).tokens
+    } catch {
+      tokens = engine.codeToTokens(code, { lang: 'text', theme }).tokens
+    }
+    setCachedTokens(requestedKey, tokens)
+    return tokens
+  })().finally(() => {
+    if (inflightTokenTasks.get(requestedKey) === task) {
+      inflightTokenTasks.delete(requestedKey)
+    }
+  })
+
+  inflightTokenTasks.set(requestedKey, task)
+  return task
 }
 
 /** Join lines, highlight as one unit, return one token row per input line. */

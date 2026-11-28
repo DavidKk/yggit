@@ -225,15 +225,9 @@ function decodeConflictBlob(oid: string, blob: Uint8Array): ConflictBlob {
 
 function createConflictReads(reader: EdgeRepositoryReader) {
   const { fs, cache } = reader
-  const mergeBases = new Map<string, Promise<string[]>>()
   return {
     findBases(first: string, second: string) {
-      const key = `${first}:${second}`
-      const cached = mergeBases.get(key)
-      if (cached) return cached
-      const pending = git.findMergeBase({ fs, dir: '/', oids: [first, second], cache })
-      mergeBases.set(key, pending)
-      return pending
+      return reader.findMergeBases(first, second)
     },
     async readBlob(oid: string | null): Promise<ConflictBlob | null> {
       if (!oid) return null
@@ -307,6 +301,80 @@ interface CandidateConflictFile {
   structuralConflict?: boolean
 }
 
+async function findSinglePathConflictCandidates(
+  reader: EdgeRepositoryReader,
+  hash: string,
+  p1: string,
+  p2: string,
+  baseCommits: string[],
+  targetPath: string
+): Promise<CandidateConflictFile[] | null> {
+  const [oursEntry, theirsEntry, mergedEntry, ...baseEntries] = await Promise.all([
+    reader.readCommitEntry(p1, targetPath),
+    reader.readCommitEntry(p2, targetPath),
+    reader.readCommitEntry(hash, targetPath),
+    ...baseCommits.map((b) => reader.readCommitEntry(b, targetPath)),
+  ])
+
+  const oursBlocked = oursEntry?.blockedAt
+  const theirsBlocked = theirsEntry?.blockedAt
+  if (oursBlocked && theirsEntry && !theirsBlocked) {
+    return [{ path: oursBlocked.path, baseCommits, baseOids: [], oursOid: oursBlocked.type, theirsOid: 'tree', mergedOid: null, structuralConflict: true }]
+  }
+  if (theirsBlocked && oursEntry && !oursBlocked) {
+    return [{ path: theirsBlocked.path, baseCommits, baseOids: [], oursOid: 'tree', theirsOid: theirsBlocked.type, mergedOid: null, structuralConflict: true }]
+  }
+
+  const oursType = oursEntry && !oursEntry.blockedAt ? oursEntry.type : null
+  const theirsType = theirsEntry && !theirsEntry.blockedAt ? theirsEntry.type : null
+  const mergedType = mergedEntry && !mergedEntry.blockedAt ? mergedEntry.type : null
+
+  const isTreeMismatch = (oursType === 'tree' && (theirsType === 'blob' || theirsType === 'commit')) || (theirsType === 'tree' && (oursType === 'blob' || oursType === 'commit'))
+  if (isTreeMismatch) {
+    return [{ path: targetPath, baseCommits, baseOids: [], oursOid: oursType, theirsOid: theirsType, mergedOid: mergedType, structuralConflict: true }]
+  }
+
+  if (oursType === 'tree' || theirsType === 'tree' || mergedType === 'tree') return null
+
+  if (oursType === 'commit' || theirsType === 'commit') {
+    const oursSubOid = oursType === 'commit' && oursEntry ? oursEntry.oid : null
+    const theirsSubOid = theirsType === 'commit' && theirsEntry ? theirsEntry.oid : null
+    if (oursSubOid === theirsSubOid) return []
+    const baseSubOids = baseEntries.map((entry) => (entry && !entry.blockedAt && entry.type === 'commit' ? entry.oid : null))
+    const uniqueBases = new Set(baseSubOids)
+    if (baseSubOids.length > 0 && uniqueBases.size === 1 && baseSubOids[0] && (oursSubOid === baseSubOids[0] || theirsSubOid === baseSubOids[0])) return []
+    return [
+      {
+        path: targetPath,
+        baseCommits,
+        baseOids: baseSubOids,
+        oursOid: oursSubOid,
+        theirsOid: theirsSubOid,
+        mergedOid: mergedType === 'commit' && mergedEntry ? mergedEntry.oid : null,
+        structuralConflict: true,
+      },
+    ]
+  }
+
+  const oursSha = oursType === 'blob' && oursEntry ? oursEntry.oid : null
+  const theirsSha = theirsType === 'blob' && theirsEntry ? theirsEntry.oid : null
+  const mergedSha = mergedType === 'blob' && mergedEntry ? mergedEntry.oid : null
+  const baseShas = baseEntries.map((entry) => (entry && !entry.blockedAt && entry.type === 'blob' ? entry.oid : null))
+  const uniqueBases = new Set(baseShas)
+  const singleBase = baseShas.length > 0 && uniqueBases.size === 1 ? baseShas[0] : null
+
+  if (!oursSha && !theirsSha) return singleBase ? null : []
+  if (oursSha === theirsSha) return []
+  if (baseShas.length > 0 && uniqueBases.size === 1) {
+    if (singleBase && (oursSha === singleBase || theirsSha === singleBase)) return []
+    if (!singleBase && (!oursSha || !theirsSha)) return []
+  } else if (baseShas.length === 0 && (!oursSha || !theirsSha)) {
+    return []
+  }
+
+  return [{ path: targetPath, baseCommits, baseOids: baseShas, oursOid: oursSha, theirsOid: theirsSha, mergedOid: mergedSha }]
+}
+
 async function findCandidateConflictFiles(
   reader: EdgeRepositoryReader,
   hash: string,
@@ -315,6 +383,10 @@ async function findCandidateConflictFiles(
   baseCommits: string[],
   path?: string
 ): Promise<CandidateConflictFile[]> {
+  if (path) {
+    const fast = await findSinglePathConflictCandidates(reader, hash, p1, p2, baseCommits, path)
+    if (fast !== null) return fast
+  }
   const trees = [TREE({ ref: p1 }), TREE({ ref: p2 }), TREE({ ref: hash }), ...baseCommits.map((b) => TREE({ ref: b }))]
   const candidates: CandidateConflictFile[] = []
   const deletedInBoth: Array<{ path: string; baseOid: string; mergedOid: string | null }> = []

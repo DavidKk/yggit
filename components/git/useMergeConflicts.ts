@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getCachedConflictsBatch, type MergeConflictRecord, queryConflictsBatch } from '@/lib/git/conflict-cache'
 import { getDriverMode } from '@/lib/git/driver'
 import type { GitCommit } from '@/lib/git/types'
-import { markForegroundActivity, runWithForegroundPriority } from '@/lib/workdesk/scheduler'
+import { hasActiveForegroundWork, markForegroundActivity, runWithForegroundPriority, subscribeForegroundPause } from '@/lib/workdesk/scheduler'
 
 interface UseMergeConflictsOptions {
   repo?: string
@@ -41,6 +41,7 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
   conflictsRef.current = conflicts
   const selectedHashRef = useRef(selectedHash)
   selectedHashRef.current = selectedHash
+  const selfPauseNotifyRef = useRef(false)
   const triggerIdleDetectionRef = useRef<() => void>(() => {})
 
   // Re-trigger conflict detection when driver mode switches (edge <-> local) without a full page reload
@@ -124,6 +125,16 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
 
     const uncachedMerges = [...freshUncached, ...errorRetries]
     if (uncachedMerges.length === 0) return
+    if (hasActiveForegroundWork()) {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current)
+      }
+      idleTimerRef.current = window.setTimeout(() => {
+        idleTimerRef.current = null
+        triggerIdleDetectionRef.current()
+      }, 200)
+      return
+    }
 
     const batchSize = getDriverMode() === 'edge' && uncachedMerges[0].hash === selected?.hash ? 1 : 5
     const batch = uncachedMerges.slice(0, batchSize)
@@ -141,7 +152,11 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
     abortControllerRef.current = controller
     inFlightRef.current = true
 
-    void runWithForegroundPriority(() => queryConflictsBatch(repo, batch, controller.signal))
+    selfPauseNotifyRef.current = true
+    const batchPromise = runWithForegroundPriority(() => queryConflictsBatch(repo, batch, controller.signal))
+    selfPauseNotifyRef.current = false
+
+    void batchPromise
       .then((newlyResolved) => {
         if (controller.signal.aborted) return
         if (Object.keys(newlyResolved).length > 0) {
@@ -241,6 +256,26 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
       }, 250)
     }
   }, [loading, enabled, repo, commits.length, driverModeVersion, selectedHash, triggerIdleDetection])
+
+  // 5. Foreground preemption: yield immediately when active diff / conflict comparison work begins.
+  useEffect(() => {
+    if (!enabled) return
+    return subscribeForegroundPause(() => {
+      if (selfPauseNotifyRef.current || !hasActiveForegroundWork()) return
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+        abortControllerRef.current = null
+        inFlightRef.current = false
+      }
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current)
+      }
+      idleTimerRef.current = window.setTimeout(() => {
+        idleTimerRef.current = null
+        if (!isScrollingRef.current) triggerIdleDetectionRef.current()
+      }, 250)
+    })
+  }, [enabled])
 
   return {
     conflicts,

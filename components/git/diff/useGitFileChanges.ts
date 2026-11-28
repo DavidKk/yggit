@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import type { GitCommitChanges } from '@/lib/git/types'
+import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
 import { parseHunks } from './DiffViewHelpers'
 
@@ -20,7 +21,7 @@ export function useGitFileChanges(repo: string, hash: string, path: string) {
   useEffect(() => {
     let cancelled = false
     const driver = getGitDriver(mode)
-    void driver.readCommitDiff({ repo, hash, file: path }).then(
+    void runWithForegroundPriority(() => driver.readCommitDiff({ repo, hash, file: path })).then(
       (body) => {
         if (cancelled) return
         setLoaded(body && typeof body.patch === 'string' ? { key, changes: body } : { key })

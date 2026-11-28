@@ -197,16 +197,18 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async readBlob(options: ReadBlobOptions): Promise<{ content: string; binary: boolean }> {
-    const { hash, path } = options
-    const resolvedRepo = await this.resolveRepo(options.repo)
-    const gh = parseGitHubRepo(resolvedRepo)
-    if (gh && !resolvedRepo.startsWith('edge_')) {
-      const blob = await readRemoteBlobData(resolvedRepo, hash, path)
-      const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
-      return { content: binary ? '' : new TextDecoder().decode(blob.bytes), binary }
-    }
+    return runWithForegroundPriority(async () => {
+      const { hash, path } = options
+      const resolvedRepo = await this.resolveRepo(options.repo)
+      const gh = parseGitHubRepo(resolvedRepo)
+      if (gh && !resolvedRepo.startsWith('edge_')) {
+        const blob = await readRemoteBlobData(resolvedRepo, hash, path)
+        const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
+        return { content: binary ? '' : new TextDecoder().decode(blob.bytes), binary }
+      }
 
-    return (await this.repository(resolvedRepo)).readBlob(hash, path)
+      return (await this.repository(resolvedRepo)).readBlob(hash, path)
+    })
   }
 
   async readWriteSnapshot(repo: string, { action, paths, branch, oid }: GitWriteTarget): Promise<GitWriteSnapshot> {
@@ -261,11 +263,13 @@ export class EdgeGitDriver implements IGitDriver {
     try {
       const reader = await this.repository(resolvedRepo)
       const records: Record<string, MergeConflictRecord> = {}
-      // Analyze sequentially so shared packfile indexes and commit/tree caches warm progressively across commits.
+      // Analyze sequentially so pack indexes warm progressively, yielding between commits for foreground UI work.
       for (const commit of commits) {
         if (signal?.aborted) break
         if (!commit.parents || commit.parents.length < 2) continue
         records[commit.hash] = await detectEdgeMergeConflict(reader, commit.hash, commit.parents)
+        if (signal?.aborted) break
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
       }
       return records
     } catch (error) {
@@ -278,16 +282,18 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async readRemergeDiff(repo: string, hash: string, path?: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }> {
-    const resolvedRepo = await this.resolveRepo(repo)
-    if (parseGitHubRepo(resolvedRepo) && !resolvedRepo.startsWith('edge_')) {
-      return { diff: '', files: [], record: null }
-    }
-    try {
-      const reader = await this.repository(resolvedRepo)
-      return await buildEdgeRemergeDiff(reader, hash, path)
-    } catch {
-      return { diff: '', files: [], record: null }
-    }
+    return runWithForegroundPriority(async () => {
+      const resolvedRepo = await this.resolveRepo(repo)
+      if (parseGitHubRepo(resolvedRepo) && !resolvedRepo.startsWith('edge_')) {
+        return { diff: '', files: [], record: null }
+      }
+      try {
+        const reader = await this.repository(resolvedRepo)
+        return await buildEdgeRemergeDiff(reader, hash, path)
+      } catch {
+        return { diff: '', files: [], record: null }
+      }
+    })
   }
 
   async readBlame(_options: { repo: string; path: string; hash?: string }): Promise<Record<number, GitBlameLine>> {

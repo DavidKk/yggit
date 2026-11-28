@@ -304,4 +304,45 @@ describe('Edge repository reads against a packed Git repository', () => {
       await fs.rm(path.join(directory, 'node_modules'), { recursive: true, force: true })
     }
   })
+
+  it('falls back to second parent diff when a merge resolved identically to its first parent', async () => {
+    const mergeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yggit-edge-merge-diff-'))
+    const run = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', mergeDir, ...args], { encoding: 'utf8' }).trim()
+    try {
+      run('init', '-q')
+      run('config', 'user.name', 'Test')
+      run('config', 'user.email', 'test@example.invalid')
+      await fs.writeFile(path.join(mergeDir, 'mod.txt'), 'base line\n')
+      run('add', '.')
+      run('commit', '-qm', 'base')
+      const baseBranch = run('rev-parse', '--abbrev-ref', 'HEAD')
+
+      run('checkout', '-b', 'side', '-q')
+      await fs.writeFile(path.join(mergeDir, 'mod.txt'), 'side line\n')
+      run('add', '.')
+      run('commit', '-qm', 'side change')
+
+      run('checkout', baseBranch, '-q')
+      await fs.writeFile(path.join(mergeDir, 'mod.txt'), 'main line\n')
+      run('add', '.')
+      run('commit', '-qm', 'main change')
+
+      try {
+        run('merge', '--no-ff', 'side', '-m', 'merge keeping main')
+      } catch {
+        run('checkout', '--ours', '--', 'mod.txt')
+        run('add', 'mod.txt')
+        run('commit', '--no-edit', '-q')
+      }
+      const mergeHash = run('rev-parse', 'HEAD')
+
+      const mergeReader = new EdgeRepositoryReader(handle(mergeDir))
+      const res = await mergeReader.readChanges({ repo: 'edge', hash: mergeHash, file: 'mod.txt' })
+      expect(res.firstParentEmpty).toBe(true)
+      expect(res.patch).toContain('-side line')
+      expect(res.patch).toContain('+main line')
+    } finally {
+      await fs.rm(mergeDir, { recursive: true, force: true })
+    }
+  })
 })

@@ -1,0 +1,197 @@
+'use client'
+
+import { useCallback, useMemo, useState } from 'react'
+
+import { readInitialUrlFileView, resolveGitShareView } from '@/components/git/log-page/gitLogUtils'
+import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import type { GitShareViewMode } from '@/lib/git/resolver'
+import type { GitFileChange } from '@/lib/git/types'
+
+/**
+ * Manages active commit/file selection and keeps URL-distinguished view modes
+ * (`conflict`, `remerge`, `file`, `diff`, `history`, `blame`) consistent across refreshes and shared links.
+ */
+export function useGitFileViewState({
+  initialCommitHash,
+  initialFilePath,
+  initialFileView,
+}: {
+  initialCommitHash?: string
+  initialFilePath?: string
+  initialFileView?: GitShareViewMode
+}) {
+  const initialView = useMemo(() => readInitialUrlFileView(initialFileView), [initialFileView])
+  const initialFile = initialFilePath || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('file') || '' : '')
+  const initialKey = `${initialCommitHash || ''}:${initialFile}`
+
+  const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommitHash ? { hash: initialCommitHash } : null)
+  const [selectedHash, setSelectedHash] = useState(initialCommitHash || '')
+  const [selectedFile, setSelectedFile] = useState(initialFile)
+  const [selectedStatus, setSelectedStatus] = useState('')
+  const [fileDetailTab, setFileDetailTab] = useState<'diff' | 'history' | 'blame'>(() => (initialView === 'history' ? 'history' : initialView === 'blame' ? 'blame' : 'diff'))
+  const [commitFiles, setCommitFiles] = useState<GitFileChange[]>([])
+  const [conflictViewActive, setConflictViewActive] = useState(() => initialView === 'conflict' || initialView === 'remerge')
+  const [conflictModeState, setConflictModeState] = useState<{ key: string; mode: '3way' | 'remerge' }>(() => ({
+    key: initialKey,
+    mode: initialView === 'remerge' ? 'remerge' : '3way',
+  }))
+  const [fileViewState, setFileViewState] = useState<{ key: string; mode?: 'file' | 'diff' }>(() => ({
+    key: initialKey,
+    mode: initialView === 'file' || initialView === 'diff' ? initialView : undefined,
+  }))
+  const [preferredFileMode, setPreferredFileMode] = useState<'file' | 'diff'>(() => (initialView === 'file' ? 'file' : 'diff'))
+  const [pendingStickyConflictKey, setPendingStickyConflictKey] = useState<string | null>(null)
+  const [filePanel, setFilePanel] = useState<{ type: 'history' | 'blame'; path: string; hash?: string } | null>(null)
+
+  const fileStateKey = `${selectedHash}:${selectedFile}`
+  const conflictViewMode = conflictModeState.key === fileStateKey ? conflictModeState.mode : '3way'
+  const fileViewMode = fileViewState.key === fileStateKey ? fileViewState.mode : undefined
+
+  const currentFileIndex = useMemo(() => {
+    if (!commitFiles.length || !selectedFile) return -1
+    return commitFiles.findIndex((f) => f.path === selectedFile)
+  }, [commitFiles, selectedFile])
+
+  const selectCommitFile = useCallback(
+    (nextPath: string, nextStatus: string, conflictRecord?: MergeConflictRecord) => {
+      const nextKey = `${selectedHash}:${nextPath}`
+      setSelectedFile(nextPath)
+      setSelectedStatus(nextStatus)
+      setFileDetailTab('diff')
+      if (filePanel) {
+        setFilePanel((prev) => (prev ? { ...prev, path: nextPath } : null))
+      }
+      if (!conflictViewActive || nextPath === selectedFile) {
+        setPendingStickyConflictKey(null)
+        return
+      }
+      const listedConflict = Boolean(
+        conflictRecord?.hasConflict && (conflictRecord.conflictFiles?.includes(nextPath) || conflictRecord.unresolvedConflictFiles?.includes(nextPath))
+      )
+      if (listedConflict) {
+        setConflictModeState({ key: nextKey, mode: conflictViewMode })
+        setPendingStickyConflictKey(null)
+        return
+      }
+      const analyzedClean = Boolean(conflictRecord && (conflictRecord.status === 'clean' || conflictRecord.status === 'conflicted'))
+      if (analyzedClean) {
+        setConflictViewActive(false)
+        setPendingStickyConflictKey(null)
+        setFileViewState({ key: nextKey, mode: preferredFileMode })
+        return
+      }
+      // Conflict status for this commit/file is not settled yet; stay in conflict mode until remerge confirms.
+      setConflictModeState({ key: nextKey, mode: conflictViewMode })
+      setPendingStickyConflictKey(nextKey)
+    },
+    [conflictViewActive, conflictViewMode, filePanel, preferredFileMode, selectedFile, selectedHash]
+  )
+
+  const stepFile = useCallback(
+    (delta: number, conflictRecord?: MergeConflictRecord) => {
+      if (commitFiles.length <= 1 || currentFileIndex === -1) return
+      const file = commitFiles[(currentFileIndex + delta + commitFiles.length) % commitFiles.length]
+      selectCommitFile(file.path, file.status, conflictRecord)
+    },
+    [commitFiles, currentFileIndex, selectCommitFile]
+  )
+
+  const closeFileDiff = useCallback(() => {
+    setConflictViewActive(false)
+    setPendingStickyConflictKey(null)
+    setSelectedFile('')
+    setSelectedStatus('')
+    setFileDetailTab('diff')
+  }, [])
+
+  const toggleConflictView = useCallback(
+    (active: boolean) => {
+      setPendingStickyConflictKey(null)
+      setConflictViewActive(active)
+      if (active) {
+        setFileDetailTab('diff')
+      } else {
+        setFileViewState({ key: fileStateKey, mode: 'diff' })
+        setPreferredFileMode('diff')
+      }
+    },
+    [fileStateKey]
+  )
+
+  const resolveStickyConflict = useCallback(
+    (hasConflict: boolean) => {
+      setPendingStickyConflictKey(null)
+      if (!hasConflict) {
+        setConflictViewActive(false)
+        setFileViewState({ key: fileStateKey, mode: preferredFileMode })
+      }
+    },
+    [fileStateKey, preferredFileMode]
+  )
+
+  const openConflictView = useCallback((hash?: string, file?: string, fallbackFiles?: string[]) => {
+    if (hash) {
+      setSelectedHash(hash)
+      setFocusRequest({ hash })
+    }
+    const targetFile = file || fallbackFiles?.[0] || ''
+    if (targetFile) {
+      setSelectedFile(targetFile)
+      setSelectedStatus('M')
+    }
+    setConflictViewActive(true)
+  }, [])
+
+  const shareView = useMemo(
+    () =>
+      resolveGitShareView({
+        selectedHash,
+        selectedFile,
+        conflictViewActive,
+        conflictViewMode,
+        fileDetailTab,
+        fileViewMode,
+        filePanelType: filePanel?.type,
+      }),
+    [selectedHash, selectedFile, conflictViewActive, conflictViewMode, fileDetailTab, fileViewMode, filePanel?.type]
+  )
+
+  return {
+    focusRequest,
+    setFocusRequest,
+    selectedHash,
+    setSelectedHash,
+    selectedFile,
+    setSelectedFile,
+    selectedStatus,
+    setSelectedStatus,
+    fileDetailTab,
+    setFileDetailTab,
+    commitFiles,
+    setCommitFiles,
+    conflictViewActive,
+    setConflictViewActive,
+    fileStateKey,
+    conflictViewMode,
+    setConflictViewMode: useCallback((mode: '3way' | 'remerge') => setConflictModeState({ key: fileStateKey, mode }), [fileStateKey]),
+    fileViewMode,
+    setFileViewMode: useCallback(
+      (mode: 'file' | 'diff') => {
+        setFileViewState({ key: fileStateKey, mode })
+        setPreferredFileMode(mode)
+      },
+      [fileStateKey]
+    ),
+    filePanel,
+    setFilePanel,
+    currentFileIndex,
+    selectCommitFile,
+    stepFile,
+    closeFileDiff,
+    toggleConflictView,
+    openConflictView,
+    stickyConflictCheck: pendingStickyConflictKey === fileStateKey,
+    resolveStickyConflict,
+    shareView,
+  }
+}

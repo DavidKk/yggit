@@ -57,6 +57,11 @@ export async function runWithForegroundPriority<T>(task: () => Promise<T>): Prom
   }
 }
 
+/** True while a foreground task (loading, diffing, or remerge) is actively in progress. */
+export function hasActiveForegroundWork(): boolean {
+  return activeForegroundTasks > 0
+}
+
 /** True while a foreground operation is active, within cooldown, or when tab is hidden. */
 export function isForegroundBusy(cooldownMs: number = FOREGROUND_IDLE_COOLDOWN_MS): boolean {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {

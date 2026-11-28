@@ -3,6 +3,8 @@ import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import git from 'isomorphic-git'
+
 import { conflictRegions, fileRemergePatch } from '@/lib/git/conflict-regions'
 import { buildEdgeRemergeDiff, detectEdgeMergeConflict, detectThreeWayConflicts } from '@/lib/git/driver/edge-conflicts'
 import { EdgeRepositoryReader } from '@/lib/git/driver/edge-repository-reader'
@@ -297,5 +299,14 @@ describe('edge-conflicts parity with Local git merge-tree', () => {
     const adjOurs = (await reader.readBlob(p2, 'adj.txt')).content
     const adjTheirs = (await reader.readBlob(p1, 'adj.txt')).content
     expect(conflictRegions(adjPatch, [adjOurs, adjTheirs]).length).toBeGreaterThan(0)
+
+    const walkSpy = jest.spyOn(git, 'walk')
+    try {
+      const singlePathRemerge = await buildEdgeRemergeDiff(reader, mergeHash, 'adj.txt')
+      expect(walkSpy).not.toHaveBeenCalled()
+      expect(fileRemergePatch(singlePathRemerge.diff, 'adj.txt').trimEnd()).toBe(adjPatch.trimEnd())
+    } finally {
+      walkSpy.mockRestore()
+    }
   })
 })

@@ -83,7 +83,8 @@ export function GitCodePane({
   }, [])
   const needle = query.trim().toLowerCase()
   const lines = useMemo(() => rows.map((row) => row.text), [rows])
-  const tokens = useGitLineTokens(lines, path)
+  const focusLine = targetLine ?? Math.max(0, Math.floor(top / 20))
+  const tokens = useGitLineTokens(lines, path, focusLine)
   const matches = useMemo(() => (needle ? rows.flatMap((row, index) => (row.text.toLowerCase().includes(needle) ? [index] : [])) : []), [rows, needle])
   const jump = (line: number) => {
     if (wordWrap) {

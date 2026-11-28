@@ -1,11 +1,46 @@
-import type { RepositoryPersistence } from '@/lib/git/resolver'
+import { gitFileKind } from '@/components/git/fileKind'
+import { type GitShareViewMode, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
 import type { GitLogView, GitSelection } from '@/lib/git/types'
 
 export type GitLogPageProps = {
   initial: GitLogView | { error: string; repo: string }
   initialCommitHash?: string
   initialFilePath?: string
+  initialFileView?: GitShareViewMode
   initialPersistence?: RepositoryPersistence
+}
+
+export function readInitialUrlFileView(initialFileView?: GitShareViewMode): GitShareViewMode | undefined {
+  if (initialFileView) return initialFileView
+  if (typeof window === 'undefined') return undefined
+  return parseGitShareViewMode(new URLSearchParams(window.location.search).get('view'))
+}
+
+export function resolveGitShareView({
+  selectedHash,
+  selectedFile,
+  conflictViewActive,
+  conflictViewMode,
+  fileDetailTab,
+  fileViewMode,
+  filePanelType,
+}: {
+  selectedHash: string
+  selectedFile: string
+  conflictViewActive: boolean
+  conflictViewMode: '3way' | 'remerge'
+  fileDetailTab: 'diff' | 'history' | 'blame'
+  fileViewMode?: 'file' | 'diff'
+  filePanelType?: 'history' | 'blame'
+}): GitShareViewMode | undefined {
+  if (!selectedHash) return undefined
+  if (filePanelType) return filePanelType
+  if (conflictViewActive) return conflictViewMode === 'remerge' ? 'remerge' : 'conflict'
+  if (!selectedFile) return undefined
+  if (fileDetailTab === 'history' || fileDetailTab === 'blame') return fileDetailTab
+  if (fileViewMode) return fileViewMode
+  const kind = gitFileKind(selectedFile)
+  return kind === 'markdown' || kind === 'svg' || kind === 'image' ? 'file' : 'diff'
 }
 
 export const SIDEBAR_MIN = 200

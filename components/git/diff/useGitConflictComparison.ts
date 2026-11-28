@@ -7,6 +7,7 @@ import { conflictRegions, fileRemergePatch } from '@/lib/git/conflict-regions'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { analyzeMergeTopology } from '@/lib/git/topology'
 import type { GitCommit } from '@/lib/git/types'
+import { beginForegroundWork } from '@/lib/workdesk/scheduler'
 
 import { rowsFor } from './DiffViewHelpers'
 
@@ -22,7 +23,11 @@ export function useGitConflictComparison({
   commits,
   isConflictActive,
   onToggleConflict,
+  conflictViewMode: conflictViewModeProp,
+  onConflictViewModeChange,
   preferConflict,
+  stickyConflictCheck,
+  onStickyConflictResolved,
 }: {
   repo: string
   hash: string
@@ -31,7 +36,11 @@ export function useGitConflictComparison({
   commits: GitCommit[]
   isConflictActive?: boolean
   onToggleConflict?: (active: boolean) => void
+  conflictViewMode?: '3way' | 'remerge'
+  onConflictViewModeChange?: (mode: '3way' | 'remerge') => void
   preferConflict?: boolean
+  stickyConflictCheck?: boolean
+  onStickyConflictResolved?: (hasConflict: boolean) => void
 }) {
   const mode = getDriverMode()
   const fileKey = JSON.stringify([mode, repo, hash, path])
@@ -47,7 +56,12 @@ export function useGitConflictComparison({
   const p1Hash = commit?.parents?.[0] || ''
   const p2Hash = commit?.parents?.[1] || ''
   const canCompare = Boolean(p1Hash && p2Hash && path)
-  const [conflictViewMode, setConflictViewMode] = useState<'3way' | 'remerge'>('3way')
+  const [conflictViewModeInternal, setConflictViewModeInternal] = useState<'3way' | 'remerge'>('3way')
+  const conflictViewMode = conflictViewModeProp ?? conflictViewModeInternal
+  const setConflictViewMode = (nextMode: '3way' | 'remerge') => {
+    if (onConflictViewModeChange) onConflictViewModeChange(nextMode)
+    else setConflictViewModeInternal(nextMode)
+  }
   const [blobs, setBlobs] = useState<{ key: string; contents: [string | null, string | null, string | null] }>()
   const [remerge, setRemerge] = useState<{ key: string; diff: string; files: string[]; record: MergeConflictRecord | null }>()
   const [navigation, setNavigation] = useState<{ key: string; index: number; sequence: number }>()
@@ -76,6 +90,10 @@ export function useGitConflictComparison({
   useEffect(() => {
     if (!canCompare) return
     let cancelled = false
+    const endForeground = beginForegroundWork()
+    const releaseForeground = () => {
+      endForeground()
+    }
     const driver = getGitDriver(mode)
     const blob = async (h: string) => {
       try {
@@ -85,16 +103,18 @@ export function useGitConflictComparison({
         return null
       }
     }
-    void Promise.all([blob(p1Hash), blob(p2Hash), blob(hash)]).then((contents) => {
+    const blobsTask = Promise.all([blob(p1Hash), blob(p2Hash), blob(hash)]).then((contents) => {
       if (!cancelled) setBlobs({ key: fileKey, contents })
     })
-    void fetchRemergeDiff(repo, hash, path)
+    const remergeTask = fetchRemergeDiff(repo, hash, path)
       .catch(() => ({ diff: '', files: [], record: null }))
       .then((diff) => {
         if (!cancelled) setRemerge({ key: fileKey, ...diff })
       })
+    void Promise.allSettled([blobsTask, remergeTask]).finally(releaseForeground)
     return () => {
       cancelled = true
+      releaseForeground()
     }
   }, [repo, hash, p1Hash, p2Hash, path, canCompare, fileKey, mode])
 
@@ -104,6 +124,17 @@ export function useGitConflictComparison({
     if (onToggleConflict) onToggleConflict(true)
     else setConflictActiveInternal(true)
   }, [preferConflict, conflictActive, conflictLoading, remergeLoading, regions.length, fileKey, onToggleConflict])
+
+  useEffect(() => {
+    if (!stickyConflictCheck || !conflictActive || !onStickyConflictResolved) return
+    if (!canCompare) {
+      onStickyConflictResolved(false)
+      return
+    }
+    if (remergeLoading) return
+    const fileHasConflict = Boolean(regions.length > 0 || remergeRecord?.hasConflict || remergeFiles.includes(path))
+    onStickyConflictResolved(fileHasConflict)
+  }, [stickyConflictCheck, conflictActive, canCompare, remergeLoading, regions.length, remergeRecord?.hasConflict, remergeFiles, path, onStickyConflictResolved])
 
   function stepConflict(delta: number) {
     if (!regions.length) return

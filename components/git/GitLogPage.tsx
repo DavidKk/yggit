@@ -11,6 +11,7 @@ import { GIT_FIND_EVENT, useGitFindShortcut } from '@/components/git/gitFind'
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
 import { useGitCommitSelection } from '@/components/git/hooks/useGitCommitSelection'
+import { useGitFileViewState } from '@/components/git/hooks/useGitFileViewState'
 import { useGitHistoryFilter } from '@/components/git/hooks/useGitHistoryFilter'
 import { useGitLogAutoSync } from '@/components/git/hooks/useGitLogAutoSync'
 import { useGitLogNavigation } from '@/components/git/hooks/useGitLogNavigation'
@@ -39,7 +40,6 @@ import {
   GIT_WORKTREE_COMMIT,
   GIT_WORKTREE_HASH,
   type GitCommit,
-  type GitFileChange,
   type GitLogView,
   type GitProjectView,
   type GitRemoteCheck,
@@ -48,7 +48,7 @@ import {
 } from '@/lib/git/types'
 import { isPositiveNumber, readGitUiPref, repoPrefKey, useGitUiPref, writeGitUiPref } from '@/lib/git/ui-prefs'
 
-export function GitLogPage({ initial, initialCommitHash, initialFilePath, initialPersistence: _initialPersistence }: GitLogPageProps) {
+export function GitLogPage({ initial, initialCommitHash, initialFilePath, initialFileView, initialPersistence: _initialPersistence }: GitLogPageProps) {
   const t = useT()
   const router = useRouter()
   const notification = useNotification()
@@ -90,34 +90,41 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   commitsRef.current = baseHistory.commits
   const startIndexRef = useRef<number>(baseHistory.startIndex)
   startIndexRef.current = baseHistory.startIndex
-  const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommitHash ? { hash: initialCommitHash } : null)
-  const [selectedHash, setSelectedHash] = useState(initialCommitHash || '')
-  const [selectedFile, setSelectedFile] = useState(() => initialFilePath || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('file') || '' : ''))
-  const [selectedStatus, setSelectedStatus] = useState('')
-  const [fileDetailTab, setFileDetailTab] = useState<'diff' | 'history' | 'blame'>('diff')
-  const [commitFiles, setCommitFiles] = useState<GitFileChange[]>([])
-  const [conflictViewActive, setConflictViewActive] = useState(false)
-
-  const currentFileIndex = useMemo(() => {
-    if (!commitFiles.length || !selectedFile) return -1
-    return commitFiles.findIndex((f) => f.path === selectedFile)
-  }, [commitFiles, selectedFile])
-
-  const stepFile = useCallback(
-    (delta: number) => {
-      if (commitFiles.length <= 1 || currentFileIndex === -1) return
-      const file = commitFiles[(currentFileIndex + delta + commitFiles.length) % commitFiles.length]
-      setConflictViewActive(false)
-      setSelectedFile(file.path)
-      setSelectedStatus(file.status)
-    },
-    [commitFiles, currentFileIndex]
-  )
+  const {
+    focusRequest,
+    setFocusRequest,
+    selectedHash,
+    setSelectedHash,
+    selectedFile,
+    setSelectedFile,
+    selectedStatus,
+    setSelectedStatus,
+    fileDetailTab,
+    setFileDetailTab,
+    commitFiles,
+    setCommitFiles,
+    conflictViewActive,
+    setConflictViewActive,
+    conflictViewMode,
+    setConflictViewMode,
+    fileViewMode,
+    setFileViewMode,
+    filePanel,
+    setFilePanel,
+    currentFileIndex,
+    selectCommitFile,
+    stepFile,
+    closeFileDiff,
+    toggleConflictView,
+    openConflictView,
+    stickyConflictCheck,
+    resolveStickyConflict,
+    shareView,
+  } = useGitFileViewState({ initialCommitHash, initialFilePath, initialFileView })
   const [lineageHashes, setLineageHashes] = useState<string[] | null>(null)
   const lineageSet = useMemo(() => (lineageHashes && lineageHashes.length > 0 ? new Set(lineageHashes) : null), [lineageHashes])
   const [sidebarWidth, setSidebarWidth] = useGitUiPref('layout.sidebarWidth', 256, isPositiveNumber)
   const [treeWidth, setTreeWidth] = useGitUiPref('layout.treeWidth', 320, isPositiveNumber)
-  const [filePanel, setFilePanel] = useState<{ type: 'history' | 'blame'; path: string; hash?: string } | null>(null)
   const [remoteCheck] = useState<GitRemoteCheck | null>(null)
   const [soloRemote, setSoloRemote] = useState<string | null>(null)
   const [hiddenRemotes, setHiddenRemotes] = useState<string[]>([])
@@ -140,21 +147,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   })
 
   const handleOpenConflictView = useCallback(
-    (hash?: string, file?: string) => {
-      if (hash) {
-        setSelectedHash(hash)
-        setFocusRequest({ hash })
-      }
-      const targetHash = hash || selectedHash
-      const conflictRecord = conflicts[targetHash]
-      const targetFile = file || (conflictRecord?.conflictFiles && conflictRecord.conflictFiles[0]) || ''
-      if (targetFile) {
-        setSelectedFile(targetFile)
-        setSelectedStatus('M')
-      }
-      setConflictViewActive(true)
-    },
-    [selectedHash, conflicts]
+    (hash?: string, file?: string) => openConflictView(hash, file, conflicts[hash || selectedHash]?.conflictFiles),
+    [conflicts, openConflictView, selectedHash]
   )
 
   const spotlight = useOptionalSpotlight()
@@ -175,7 +169,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
         setFocusRequest({ hash })
       })
     }
-  }, [spotlight])
+  }, [spotlight, setFocusRequest, setSelectedHash])
 
   useEffect(() => {
     if (spotlight?.codeAnnotation) {
@@ -189,7 +183,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
         setSelectedFile(ann.file)
       }
     }
-  }, [spotlight?.codeAnnotation, selectedHash, selectedFile])
+  }, [spotlight?.codeAnnotation, selectedHash, selectedFile, setConflictViewActive, setFocusRequest, setSelectedFile, setSelectedHash])
 
   // 3-second hover timer for branch spotlight
   const scope = historyFilter.filter?.scope ?? (view ? '*' : '')
@@ -292,6 +286,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   selectedHashRef.current = selectedHash
   const selectedFileRef = useRef(selectedFile)
   selectedFileRef.current = selectedFile
+  const shareViewRef = useRef(shareView)
+  shareViewRef.current = shareView
   const filePanelRef = useRef(filePanel)
   filePanelRef.current = filePanel
 
@@ -356,7 +352,12 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       const remoteUrl = matchProject?.httpsUrl || next.remoteUrl || next.remoteSources?.find((r) => r.name === 'origin')?.url || next.remoteSources?.[0]?.url
       const activeHash = isRepoSwitch ? undefined : selectedHashRef.current || undefined
       const activeFile = isRepoSwitch ? undefined : selectedFileRef.current || undefined
-      const canonical = makeShareUrl(remoteUrl || next.repo, { remoteUrl, hash: activeHash, file: activeFile })
+      const canonical = makeShareUrl(remoteUrl || next.repo, {
+        remoteUrl,
+        hash: activeHash,
+        file: activeFile,
+        view: isRepoSwitch ? undefined : shareViewRef.current,
+      })
       const currentTarget = `${window.location.pathname}${window.location.search}`
       if (canonical && currentTarget !== canonical) {
         window.history.replaceState(window.history.state, '', canonical)
@@ -434,6 +435,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     initialCommitHash,
     selectedHash,
     selectedFile,
+    shareView,
     applyView,
     onLoadStart: (repo) => {
       if (onLoadStart(repo)) historyFilter.clear()
@@ -592,11 +594,18 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                 commits={commits}
                 conflict={conflicts[selected.hash]}
                 isConflictActive={conflictViewActive}
-                onToggleConflict={(active) => setConflictViewActive(active)}
+                onToggleConflict={toggleConflictView}
+                conflictViewMode={conflictViewMode}
+                onConflictViewModeChange={setConflictViewMode}
+                initialFileMode={fileViewMode}
+                onFileModeChange={setFileViewMode}
+                suppressAutoConflict={Boolean(fileViewMode || fileDetailTab !== 'diff')}
+                stickyConflictCheck={stickyConflictCheck}
+                onStickyConflictResolved={resolveStickyConflict}
                 fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
                 fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
-                onPrevFile={commitFiles.length > 1 ? () => stepFile(-1) : undefined}
-                onNextFile={commitFiles.length > 1 ? () => stepFile(1) : undefined}
+                onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, conflicts[selected.hash]) : undefined}
+                onNextFile={commitFiles.length > 1 ? () => stepFile(1, conflicts[selected.hash]) : undefined}
                 hasConflict={Boolean(
                   conflicts[selected.hash]?.hasConflict &&
                   (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))
@@ -613,12 +622,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   setFilePanel({ type: 'blame', path, hash: selected?.hash })
                 }}
                 onLocateCommit={handleLocateCommit}
-                onClose={() => {
-                  setConflictViewActive(false)
-                  setSelectedFile('')
-                  setSelectedStatus('')
-                  setFileDetailTab('diff')
-                }}
+                onClose={closeFileDiff}
               />
             ) : (
               <>
@@ -750,13 +754,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onCommitSuccess={handleCommitSuccess}
                   onRefresh={silentRefresh}
                   onSelect={(path, status) => {
-                    if (path !== selectedFile) setConflictViewActive(false)
-                    setSelectedFile(path)
-                    setSelectedStatus(status)
-                    setFileDetailTab('diff')
-                    if (filePanel) {
-                      setFilePanel((prev) => (prev ? { ...prev, path } : null))
-                    }
+                    selectCommitFile(path, status, conflicts[selected.hash])
                   }}
                   onOpenFileHistory={(path) => {
                     setSelectedFile(path)

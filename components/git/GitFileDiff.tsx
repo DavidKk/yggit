@@ -29,7 +29,6 @@ import {
   fileStatus,
   HunkBlock,
   isBoolean,
-  isMode,
   isPane,
   isViewport,
   type Mode,
@@ -38,13 +37,14 @@ import {
   type Viewport,
 } from '@/components/git/diff/DiffViewHelpers'
 import { useGitConflictComparison } from '@/components/git/diff/useGitConflictComparison'
+import { useGitDiffFind } from '@/components/git/diff/useGitDiffFind'
 import { useGitFileChanges } from '@/components/git/diff/useGitFileChanges'
 import { gitFileKind } from '@/components/git/fileKind'
 import { GitCodePane } from '@/components/git/GitCodePane'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
 import { type GitFilePane, GitFilePreview } from '@/components/git/GitFilePreview'
-import { GIT_FIND_EVENT, useGitFindPanel, useGitFindShortcutLabel } from '@/components/git/gitFind'
+import { useGitFindShortcutLabel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
 import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -73,6 +73,13 @@ type Props = {
   onOpenConflictView?: () => void
   initialTab?: 'diff' | 'history' | 'blame'
   onTabChange?: (tab: 'diff' | 'history' | 'blame') => void
+  initialFileMode?: 'file' | 'diff'
+  onFileModeChange?: (mode: 'file' | 'diff') => void
+  conflictViewMode?: '3way' | 'remerge'
+  onConflictViewModeChange?: (mode: '3way' | 'remerge') => void
+  suppressAutoConflict?: boolean
+  stickyConflictCheck?: boolean
+  onStickyConflictResolved?: (hasConflict: boolean) => void
   onLocateCommit?: (hash: string) => void
   onOpenFileHistory?: (path: string) => void
   onOpenFileBlame?: (path: string) => void
@@ -95,6 +102,13 @@ export function GitFileDiff({
   onOpenConflictView: _onOpenConflictView,
   initialTab,
   onTabChange,
+  initialFileMode,
+  onFileModeChange,
+  conflictViewMode: conflictViewModeProp,
+  onConflictViewModeChange,
+  suppressAutoConflict = false,
+  stickyConflictCheck = false,
+  onStickyConflictResolved,
   onLocateCommit,
   onOpenFileHistory: _onOpenFileHistory,
   onOpenFileBlame: _onOpenFileBlame,
@@ -107,6 +121,19 @@ export function GitFileDiff({
   useEffect(() => {
     if (initialTab) setTabInternal(initialTab)
   }, [initialTab])
+
+  const kind = gitFileKind(path)
+  const previewable = kind === 'image' || kind === 'svg' || kind === 'markdown'
+  const [modeState, setModeState] = useState<{ key: string; value: Mode }>()
+  const modeKey = `${hash}:${path}:${previewable}`
+  const mode: Mode = initialFileMode ?? (modeState?.key === modeKey ? modeState.value : previewable ? 'file' : 'diff')
+  const setMode = useCallback(
+    (nextMode: Mode) => {
+      setModeState({ key: modeKey, value: nextMode })
+      onFileModeChange?.(nextMode)
+    },
+    [modeKey, onFileModeChange]
+  )
 
   const {
     conflictActive,
@@ -136,7 +163,11 @@ export function GitFileDiff({
     commits,
     isConflictActive,
     onToggleConflict,
-    preferConflict: activeTab === 'diff' && Boolean(changes) && !hunks.length,
+    conflictViewMode: conflictViewModeProp,
+    onConflictViewModeChange,
+    preferConflict: !suppressAutoConflict && activeTab === 'diff' && mode === 'diff' && Boolean(changes) && (hunks.length === 0 || Boolean(changes?.firstParentEmpty)),
+    stickyConflictCheck,
+    onStickyConflictResolved,
   })
 
   const p1BlameMap = useGitBlame(repo, path, p1Hash)
@@ -147,9 +178,6 @@ export function GitFileDiff({
   const beforeBlameMap = useGitBlame(repo, path, parentHash)
   const afterBlameMap = useGitBlame(repo, path, hash)
   const [wordWrap, setWordWrap] = useGitUiPref('diff.wordWrap', false, isBoolean)
-  const kind = gitFileKind(path)
-  const previewable = kind === 'image' || kind === 'svg' || kind === 'markdown'
-  const [mode, setMode] = useGitUiPref('diff.mode', (previewable ? 'file' : 'diff') as Mode, isMode)
   const [viewport, setViewport] = useGitUiPref('diff.viewport', 'group' as Viewport, isViewport)
   const paneKey = kind === 'svg' ? 'preview.svgPane' : 'preview.markdownPane'
   const [pane, setPane] = useGitUiPref(paneKey, 'preview' as GitFilePane, isPane)
@@ -222,82 +250,17 @@ export function GitFileDiff({
   const findInputRef = useRef<HTMLInputElement>(null)
   const findShortcut = useGitFindShortcutLabel()
 
-  const [showFind, setShowFind] = useState(false)
-  const [findQuery, setFindQuery] = useState('')
-  const [matchIndex, setMatchIndex] = useState(0)
-
-  useEffect(() => {
-    setFindQuery('')
-    setShowFind(false)
-  }, [repo, path])
-
-  useEffect(() => {
-    function onClearSearches() {
-      setFindQuery('')
-      setShowFind(false)
-    }
-    window.addEventListener('yggit:clear_searches', onClearSearches)
-    return () => window.removeEventListener('yggit:clear_searches', onClearSearches)
-  }, [])
-
-  const needle = findQuery.trim().toLowerCase()
-
-  const searchableLines = useMemo(() => {
-    if (mode === 'file') {
-      return (changes?.content || '').replace(/\n$/, '').split('\n')
-    }
-    if (viewport === 'full' || viewport === 'split') {
-      return aligned.map((row) => row.text)
-    }
-    if (hunks.length === 0) return (changes?.content || '').replace(/\n$/, '').split('\n')
-    return hunks.flatMap((hunk) => hunk.lines.map((l) => l.text))
-  }, [mode, viewport, changes?.content, aligned, hunks])
-
-  const matches = useMemo(() => {
-    if (!needle || searchableLines.length === 0) return []
-    const result: number[] = []
-    searchableLines.forEach((line, idx) => {
-      if (line.toLowerCase().includes(needle)) {
-        result.push(idx)
-      }
-    })
-    return result
-  }, [needle, searchableLines])
-
-  useEffect(() => {
-    setMatchIndex(0)
-  }, [needle])
-
-  const stepMatch = useCallback(
-    (delta: number) => {
-      if (matches.length === 0) return
-      setMatchIndex((prev) => {
-        const next = (prev + delta + matches.length) % matches.length
-        const targetLineIndex = matches[next]
-        const el = diffContainerRef.current?.querySelector(`[data-diff-line-idx="${targetLineIndex}"]`)
-        if (el) {
-          el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        }
-        return next
-      })
-    },
-    [matches]
-  )
-
-  useEffect(() => {
-    if (matches.length > 0) {
-      const firstIdx = matches[0]
-      const el = diffContainerRef.current?.querySelector(`[data-diff-line-idx="${firstIdx}"]`)
-      if (el) {
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      }
-    }
-  }, [matches])
-
-  useGitFindPanel(sectionRef, findInputRef, () => {
-    if (mode === 'diff' && viewport === 'split') {
-      sectionRef.current?.querySelector('[data-git-find="code"]')?.dispatchEvent(new CustomEvent(GIT_FIND_EVENT))
-    } else setShowFind(true)
+  const { showFind, setShowFind, findQuery, setFindQuery, matchIndex, needle, matches, stepMatch } = useGitDiffFind({
+    repo,
+    path,
+    mode,
+    viewport,
+    content: changes?.content,
+    aligned,
+    hunks,
+    sectionRef,
+    diffContainerRef,
+    findInputRef,
   })
 
   const hunkOffsets = useMemo(() => {
@@ -413,6 +376,14 @@ export function GitFileDiff({
   }, [stepChange])
 
   const activeLineIndex = showFind && needle && matches.length > 0 ? matches[matchIndex] : activeChangeLineIndex
+
+  const loadingBar = (
+    <div className="flex flex-col gap-2 px-3 py-2" aria-hidden>
+      {['w-full', 'w-full', 'w-2/3'].map((widthClass, idx) => (
+        <div key={idx} className={cn('h-4 rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)]', widthClass)} />
+      ))}
+    </div>
+  )
 
   return (
     <section
@@ -680,12 +651,14 @@ export function GitFileDiff({
         )
       ) : error ? (
         <p className="m-0 px-3 py-2 text-xs text-fail">{error}</p>
-      ) : loading ? (
-        <div className="flex flex-col gap-2 px-3 py-2" aria-hidden>
-          <div className="h-4 rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)]" />
-          <div className="h-4 rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)]" />
-          <div className="h-4 w-2/3 rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)]" />
-        </div>
+      ) : loading ||
+        (!conflictActive &&
+          !suppressAutoConflict &&
+          mode === 'diff' &&
+          Boolean(p1Hash && p2Hash && path) &&
+          remergeLoading &&
+          (hunks.length === 0 || Boolean(changes?.firstParentEmpty))) ? (
+        loadingBar
       ) : mode === 'file' ? (
         <div id="git-file-view" ref={diffContainerRef} role="tabpanel" aria-label={t('git.diff.fileView')} className="flex min-h-0 flex-1 flex-col">
           <GitFilePreview
