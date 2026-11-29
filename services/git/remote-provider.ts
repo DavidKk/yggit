@@ -48,6 +48,15 @@ function setCached<T>(key: string, data: T, ttlMs = 5 * 60 * 1000): void {
   memoryCache.set(key, { data, expires: Date.now() + ttlMs })
 }
 
+export function parseGitHubRemoteUrl(urlOrPath: string): { owner: string; repo: string } | null {
+  const trimmed = urlOrPath.trim()
+  if (!trimmed) return null
+  if (/^(?:https?:\/\/github\.com\/|git@github\.com:|github\.com\/)/.test(trimmed)) {
+    return parseGitHubRepo(trimmed)
+  }
+  return null
+}
+
 export function parseGitHubRepo(urlOrPath: string): { owner: string; repo: string } | null {
   const trimmed = urlOrPath.trim()
   if (!trimmed) return null
@@ -260,6 +269,38 @@ export async function readRemoteBlobData(urlOrPath: string, ref: string, filePat
   const res = await fetch(rawUrl)
   if (!res.ok) throw new Error(`Failed to load blob (${res.status}): ${filePath}`)
   return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') || 'application/octet-stream' }
+}
+
+export async function fetchGitHubCommitAvatars(remoteCandidates: Array<string | undefined>, hashes: string[], ref?: string): Promise<Record<string, string>> {
+  const gh = remoteCandidates.map((candidate) => (candidate ? parseGitHubRemoteUrl(candidate) : null)).find(Boolean)
+  if (!gh || hashes.length === 0) return {}
+
+  const uniqueHashes = Array.from(new Set(hashes.map((hash) => hash.trim()).filter(Boolean)))
+  if (uniqueHashes.length === 0) return {}
+
+  const avatarCacheKey = `gh-avatars:${gh.owner}/${gh.repo}`.toLowerCase()
+  const cachedMap = getCached<Record<string, string>>(avatarCacheKey) || {}
+  const missingHashes = uniqueHashes.filter((hash) => !cachedMap[hash])
+  if (missingHashes.length === 0) {
+    return cachedMap
+  }
+
+  const shaParam = (ref && ref !== '*' ? ref : missingHashes[0]) || ''
+  const endpoint = `/repos/${gh.owner}/${gh.repo}/commits?${shaParam ? `sha=${encodeURIComponent(shaParam)}&` : ''}per_page=100`
+  try {
+    const batch = await fetchGitHubApi<GitHubCommitItem[]>(endpoint)
+    const nextMap: Record<string, string> = { ...cachedMap }
+    for (const item of batch) {
+      const avatar = githubAvatarUrl(item.author?.avatar_url)
+      if (item.sha && avatar) {
+        nextMap[item.sha] = avatar
+      }
+    }
+    setCached(avatarCacheKey, nextMap)
+    return nextMap
+  } catch {
+    return cachedMap
+  }
 }
 
 export async function readRemoteBlob(urlOrPath: string, ref: string, filePath: string): Promise<string> {

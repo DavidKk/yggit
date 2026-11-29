@@ -100,3 +100,20 @@ it('shows initials when the avatar is unavailable and retries a changed URL', as
   expect(node.querySelector('img')).toBeNull()
   expect(node.textContent).toBe('RA')
 })
+
+it('shows already-cached images immediately when img.complete is true on mount', async () => {
+  const originalComplete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete')
+  const originalWidth = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'naturalWidth')
+  Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, get: () => true })
+  Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', { configurable: true, get: () => 32 })
+  try {
+    const node = await render({ ...firstCommit, hash: 'cached-1', authorAvatarUrl: 'https://avatars.githubusercontent.com/u/789?v=4&s=32' })
+    const avatar = node.querySelector('img')!
+    expect(avatar).not.toBeNull()
+    expect(avatar.style.opacity).toBe('1')
+    expect(node.textContent).toBe('')
+  } finally {
+    if (originalComplete) Object.defineProperty(HTMLImageElement.prototype, 'complete', originalComplete)
+    if (originalWidth) Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', originalWidth)
+  }
+})

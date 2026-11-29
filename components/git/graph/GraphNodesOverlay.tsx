@@ -1,7 +1,7 @@
 'use client'
 
 import Image from 'next/image'
-import { type Dispatch, type MutableRefObject, type Ref, type SetStateAction, useState } from 'react'
+import { type Dispatch, type MutableRefObject, type Ref, type SetStateAction, useLayoutEffect, useRef, useState } from 'react'
 import { LuInbox } from 'react-icons/lu'
 
 import { GraphHoverCard, type GraphHoverNode } from '@/components/git/graph/GraphHoverCard'
@@ -20,18 +20,29 @@ export type GraphOverlayHoverNode = GraphHoverNode & {
 
 function GraphAuthorAvatar({ author, src }: { author: string; src: string }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const imgRef = useRef<HTMLImageElement | null>(null)
+
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    if (img && img.complete && img.naturalWidth > 0) {
+      setStatus('ready')
+    }
+  }, [src])
+
   return (
     <>
       {status !== 'ready' && initials(author)}
       {status !== 'error' && (
         <Image
+          ref={imgRef}
           alt=""
           src={src}
-          width={NODE_DOT - 4}
-          height={NODE_DOT - 4}
+          width={NODE_DOT - 2}
+          height={NODE_DOT - 2}
           className="pointer-events-none absolute inset-0 m-auto rounded-full object-cover"
           style={{ opacity: status === 'ready' ? 1 : 0 }}
           unoptimized
+          loading="eager"
           referrerPolicy="no-referrer"
           onLoad={() => setStatus('ready')}
           onError={() => setStatus('error')}

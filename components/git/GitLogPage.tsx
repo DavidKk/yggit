@@ -12,6 +12,7 @@ import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
 import { useGitCommitSelection } from '@/components/git/hooks/useGitCommitSelection'
 import { useGitFileViewState } from '@/components/git/hooks/useGitFileViewState'
 import { useGitHistoryFilter } from '@/components/git/hooks/useGitHistoryFilter'
+import { useGitHubCommitAvatars } from '@/components/git/hooks/useGitHubCommitAvatars'
 import { useGitLogAutoSync } from '@/components/git/hooks/useGitLogAutoSync'
 import { useGitLogNavigation } from '@/components/git/hooks/useGitLogNavigation'
 import { useGitLogPanelLayout } from '@/components/git/hooks/useGitLogPanelLayout'
@@ -516,6 +517,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   const highlight = view ? highlightOf(view, selection) : ''
   const scopeMiss = Boolean(view && commits.length === 0)
+  const { commits: displayCommits, segments: displaySegments } = useGitHubCommitAvatars(view, commits, segments)
 
   useGitLogWebMcpBridge({
     webMcpScope,
@@ -596,7 +598,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                 <GitLogActiveFileViewer
                   repo={view.repo}
                   selected={selected}
-                  commits={commits}
+                  commits={displayCommits}
                   conflicts={conflicts}
                   fileView={fileView}
                   stepFile={stepFile}
@@ -658,8 +660,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   scope={scope}
                   filterBranches={historyFilter.filter?.branches ?? []}
                   onClearBranchFilter={() => void setBranchFilter([])}
-                  commits={commits}
-                  segments={segments}
+                  commits={displayCommits}
+                  segments={displaySegments}
                   hasMore={hasMore}
                   hasPrev={hasPrev}
                   startIndex={startIndex}

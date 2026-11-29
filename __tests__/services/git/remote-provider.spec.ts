@@ -172,4 +172,29 @@ describe('remote history and changes', () => {
     expect(result.files.map((file) => file.path)).toEqual(['src/a.ts'])
     expect(result.truncated).toBe(true)
   })
+
+  it('enriches commit avatars by hash for mounted/local repos backed by a GitHub remote and falls back cleanly on error', async () => {
+    const { fetchGitHubCommitAvatars, parseGitHubRemoteUrl } = await import('@/services/git/remote-provider')
+    expect(parseGitHubRemoteUrl('/local/path/without/github')).toBeNull()
+    expect(parseGitHubRemoteUrl('owner/repo')).toBeNull()
+    expect(parseGitHubRemoteUrl('https://github.com/DavidKk/yggit.git')).toEqual({ owner: 'DavidKk', repo: 'yggit' })
+
+    const ghCommitHash = 'f'.repeat(40)
+    global.fetch = jest.fn(async () =>
+      Response.json([
+        {
+          sha: ghCommitHash,
+          commit: { author: { name: 'DavidJones', date: '2026-11-28T00:00:00Z' }, message: 'feat' },
+          author: { avatar_url: 'https://avatars.githubusercontent.com/u/4200041?v=4' },
+          parents: [],
+        },
+      ])
+    ) as typeof fetch
+
+    const map = await fetchGitHubCommitAvatars(['https://github.com/DavidKk/yggit.git'], [ghCommitHash], 'main')
+    expect(map[ghCommitHash]).toBe('https://avatars.githubusercontent.com/u/4200041?v=4&s=32')
+
+    global.fetch = jest.fn(async () => new Response('Rate limited', { status: 403 })) as typeof fetch
+    await expect(fetchGitHubCommitAvatars(['https://github.com/DavidKk/other.git'], ['e'.repeat(40)], 'main')).resolves.toEqual({})
+  })
 })

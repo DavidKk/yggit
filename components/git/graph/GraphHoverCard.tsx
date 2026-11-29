@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { LuTriangleAlert } from 'react-icons/lu'
 
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
@@ -43,7 +44,23 @@ export function GraphHoverCard({
         </div>
         <p className="text-xs font-medium text-ink leading-snug line-clamp-2">{hoveredNode.commit.subject}</p>
         <div className="flex items-center justify-between gap-2 border-t border-line/50 pt-1.5 mt-0.5 text-[11px] text-ink-soft font-sans">
-          <span className="font-medium text-ink truncate">{hoveredNode.commit.author}</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            {hoveredNode.commit.authorAvatarUrl ? (
+              <Image
+                src={hoveredNode.commit.authorAvatarUrl}
+                alt=""
+                width={14}
+                height={14}
+                unoptimized
+                referrerPolicy="no-referrer"
+                className="size-3.5 shrink-0 rounded-full object-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none'
+                }}
+              />
+            ) : null}
+            <span className="font-medium text-ink truncate">{hoveredNode.commit.author}</span>
+          </span>
           <span className="text-[10px] text-ink-soft/80 shrink-0">{hoveredNode.commit.date}</span>
         </div>
         {hoveredNode.isConflictedMerge && (
