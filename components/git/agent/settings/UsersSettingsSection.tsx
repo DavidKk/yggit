@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import React, { useCallback, useEffect, useState } from 'react'
 import { LuKeyRound, LuLock, LuPlus, LuSave, LuShieldAlert, LuShieldCheck, LuTrash2, LuUserCheck, LuUsers } from 'react-icons/lu'
 
@@ -9,6 +10,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, SwitchToggle, TextInput } from '@/components/sk'
 import type { AuthMode, AuthRole, AuthRuntimeConfig, AuthUser } from '@/lib/auth/types'
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
@@ -31,6 +33,8 @@ function readErr(data: { error?: { message?: string } | string } | null | undefi
 export function UsersSettingsSection() {
   const t = useT()
   const notify = useNotification()
+  const pathname = usePathname()
+  const isLocalRoute = driverModeFromPathname(pathname) === 'local'
   const { refreshSession } = useAuthSession()
 
   const [loading, setLoading] = useState(true)
@@ -89,7 +93,7 @@ export function UsersSettingsSection() {
 
   const handleToggleAuthGate = async (checked: boolean) => {
     if (!config || config.envLocked || savingConfig) return
-    if (checked && config.authMode === 'builtin' && needsSetup) {
+    if (checked && config.authMode === 'builtin' && needsSetup && !config.signetEnabled && !envAdminConfigured) {
       notify.info(t('gitAgent.authSetupDesc') || 'Create the first administrator account first.')
       return
     }
@@ -222,7 +226,12 @@ export function UsersSettingsSection() {
         titleAction={
           <SwitchToggle
             checked={Boolean(config?.authEnabled)}
-            disabled={!config?.storageAvailable || config?.envLocked || savingConfig || (Boolean(needsSetup) && !config?.authEnabled && config?.authMode === 'builtin')}
+            disabled={
+              !config?.storageAvailable ||
+              config?.envLocked ||
+              savingConfig ||
+              (Boolean(needsSetup) && !config?.authEnabled && config?.authMode === 'builtin' && !config?.signetEnabled && !envAdminConfigured)
+            }
             onCheckedChange={handleToggleAuthGate}
             size="sm"
             aria-label={t('gitAgent.authGateToggleLabel') || 'Require login'}
@@ -260,13 +269,23 @@ export function UsersSettingsSection() {
 
             {config.envLocked ? <p className="text-xs text-ink-soft">{t('gitAgent.authGateEnvLockedHint')}</p> : null}
 
-            {needsSetup ? (
+            {isLocalRoute && needsSetup ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent/10 px-3 py-2.5">
                 <span className="text-xs text-ink">{t('gitAgent.authSetupDesc')}</span>
-                <Link href="/setup" className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:opacity-95">
+                <Link
+                  href={`/setup?next=${encodeURIComponent(pathname || '/local/settings/users')}`}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:opacity-95"
+                >
                   <LuKeyRound className="size-3.5" aria-hidden="true" />
                   <span>{t('gitAgent.authSetupTitle') || 'Initialize Administrator'}</span>
                 </Link>
+              </div>
+            ) : !isLocalRoute ? (
+              <div className="flex items-center justify-between rounded-md border border-line bg-panel-2 px-3 py-2.5">
+                <span className="font-medium text-ink">{t('gitAgent.authEdgeAdminLabel') || 'Edge Environment Admin'}</span>
+                <span className={cn('rounded px-2 py-0.5 text-[11px] font-medium', envAdminConfigured ? 'bg-ok/15 text-ok' : 'bg-mist text-ink-soft')}>
+                  {envAdminConfigured ? t('gitAgent.authStatusConfigured') || 'Configured' : t('gitAgent.authStatusNotConfigured') || 'Unset'}
+                </span>
               </div>
             ) : null}
           </div>

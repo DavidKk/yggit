@@ -7,6 +7,7 @@ import { WorkspaceHeader } from '@/components/layout/WorkspaceHeader'
 import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderContext'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
 import { getServerAuthSession } from '@/lib/auth/server-session'
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 
 export const metadata: Metadata = {
   title: 'Yggit',
@@ -17,8 +18,8 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const { status, pathname } = await getServerAuthSession()
 
   if (status.authEnabled && !status.user) {
-    if (status.needsSetup) {
-      redirect('/setup')
+    if (status.needsSetup && driverModeFromPathname(pathname) === 'local') {
+      redirect(`/setup?next=${encodeURIComponent(pathname)}`)
     }
     const nextParam = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : ''
     redirect(`/login${nextParam}`)

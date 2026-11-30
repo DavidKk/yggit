@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 
 import { AuthCredentialsForm } from '@/components/auth/AuthCredentialsForm'
 import { getServerAuthSession } from '@/lib/auth/server-session'
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,8 +15,9 @@ export const metadata: Metadata = {
 export default async function SetupPage({ searchParams }: { searchParams?: Promise<{ next?: string }> }) {
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
+  const isLocalTarget = driverModeFromPathname(sp.next) === 'local'
 
-  if (!status.needsSetup) {
+  if (!status.needsSetup || !isLocalTarget) {
     const safeNext = sp.next && sp.next.startsWith('/') && !sp.next.startsWith('//') ? sp.next : '/git'
     redirect(status.user ? safeNext : `/login${sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''}`)
   }

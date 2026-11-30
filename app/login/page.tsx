@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 
 import { AuthCredentialsForm } from '@/components/auth/AuthCredentialsForm'
 import { getServerAuthSession } from '@/lib/auth/server-session'
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
 
-  if (status.needsSetup) {
+  if (status.needsSetup && driverModeFromPathname(sp.next) === 'local') {
     const nextSuffix = sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''
     redirect(`/setup${nextSuffix}`)
   }
