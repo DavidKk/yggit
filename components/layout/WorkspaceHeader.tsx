@@ -12,6 +12,7 @@ import { AgentFairyIcon } from '@/components/git/agent/AgentFairyIcon'
 import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
+import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { useWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { Tooltip } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
@@ -50,7 +51,7 @@ export function WorkspaceHeader() {
   const homeHref = logicalPath.startsWith('/workdesk') ? modeHref('/workdesk') : logicalPath.startsWith('/git') ? modeHref('/git') : isSettings || isDev ? lastGitHomeHref : '/'
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel-2/60 px-3 py-1.5">
+    <header className={WORKSPACE_HEADER_BAR_CLASS}>
       <BrandLogo
         href={homeHref}
         className="shrink-0"
@@ -67,7 +68,7 @@ export function WorkspaceHeader() {
         }}
       />
 
-      <span className="h-4 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_16%,transparent)]" aria-hidden="true" />
+      <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
 
       {/* Page contextual slot (e.g. Git Project Switcher / Settings Title) */}
       <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-2" />
@@ -93,7 +94,7 @@ export function WorkspaceHeader() {
             <LuUser className="size-3.5 text-ink-soft" aria-hidden="true" />
             <span className="max-w-24 truncate font-medium">{session.user.displayName}</span>
             <span className="rounded bg-mist px-1 py-0.5 text-[10px] text-ink-soft">{session.user.role}</span>
-            {session.user.source === 'builtin' || session.user.source === 'signet' ? (
+            {session.user.source !== 'external' ? (
               <Tooltip content={t('gitAgent.authLogoutBtn') || 'Sign Out'} placement="bottom">
                 <button
                   type="button"

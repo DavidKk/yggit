@@ -8,7 +8,9 @@ import { LuArrowLeft, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-ic
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
+import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { Button, PasswordInput, TextInput } from '@/components/sk'
+import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 
 const LOGIN_DELAY_MIN_MS = 1000
@@ -141,17 +143,21 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-paper text-ink">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel-2/60 px-4">
-        <div className="flex items-center gap-3">
-          <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+      <header className={WORKSPACE_HEADER_BAR_CLASS}>
+        <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+
+        <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
+
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {!authEnabled ? (
-            <Link href={safeRedirect} className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2 text-xs text-ink-soft hover:bg-mist hover:text-ink">
-              <LuArrowLeft className="size-3.5" aria-hidden="true" />
+            <Link href={safeRedirect} className={dropdownTriggerClass}>
+              <LuArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
               <span>{t('gitAgent.backToGraph') || 'Back'}</span>
             </Link>
           ) : null}
         </div>
-        <div className="flex items-center gap-1.5">
+
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ThemeSwitcher compact />
           <LocaleSwitcher compact />
         </div>
@@ -177,8 +183,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
           {!passwordLoginAvailable && !signetEnabled ? (
             <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-ink">
-              {t('gitAgent.authStorageUnavailable') ||
-                'Configure YGGIT_ADMIN_USERNAME + YGGIT_ADMIN_PASSWORD or Signet 2FA via environment variables in stateless Edge deployments.'}
+              {t('gitAgent.authStorageUnavailable') || 'Configure YGGIT_ADMIN_USERNAME + YGGIT_ADMIN_PASSWORD or Signet via environment variables in stateless Edge deployments.'}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
@@ -284,7 +289,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                     className="w-full justify-center bg-panel-2 hover:border-accent/50 hover:bg-mist"
                   >
                     <LuShieldCheck className="size-4 shrink-0 text-accent" aria-hidden="true" />
-                    <span>{t('gitAgent.authSignetLoginBtn') || 'Sign in with Signet (2FA)'}</span>
+                    <span>{t('gitAgent.authSignetLoginBtn') || 'Sign in with Signet'}</span>
                   </Button>
                 </div>
               ) : null}
