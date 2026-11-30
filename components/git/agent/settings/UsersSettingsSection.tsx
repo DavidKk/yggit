@@ -8,7 +8,7 @@ import { LuKeyRound, LuLock, LuPlus, LuSave, LuShieldAlert, LuShieldCheck, LuTra
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, SwitchToggle, TextInput } from '@/components/sk'
+import { Button, PasswordInput, SwitchToggle, TextInput } from '@/components/sk'
 import type { AuthMode, AuthRole, AuthRuntimeConfig, AuthUser } from '@/lib/auth/types'
 import { driverModeFromPathname } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
@@ -422,7 +422,12 @@ export function UsersSettingsSection() {
           <form onSubmit={handleCreateUser} className="grid gap-2 rounded-md border border-line bg-panel-2 p-2.5 sm:grid-cols-[1fr_1fr_1fr_140px_auto]">
             <TextInput placeholder={t('gitAgent.authUsernameLabel') || 'Username'} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} />
             <TextInput placeholder={t('gitAgent.authDisplayNameLabel') || 'Display Name'} value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} />
-            <TextInput type="password" placeholder={t('gitAgent.authPasswordLabel') || 'Password'} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+            <PasswordInput
+              placeholder={t('gitAgent.authPasswordLabel') || 'Password'}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+            />
             <select
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as AuthRole)}

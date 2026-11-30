@@ -7,7 +7,7 @@ import { LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, Lu
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Badge, Button, SwitchToggle } from '@/components/sk'
+import { Badge, Button, PasswordInput, SwitchToggle } from '@/components/sk'
 import { useModeHref } from '@/lib/git/driver'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
@@ -389,13 +389,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-semibold text-ink">Personal Access Token (optional, required for private repos)</label>
-                <input
-                  type="password"
-                  placeholder="ghp_xxxxxxxxxxxx"
-                  value={ghToken}
-                  onChange={(e) => setGhToken(e.target.value)}
-                  className="h-8 rounded border border-line bg-panel px-2.5 text-xs text-ink outline-none focus:border-accent font-mono"
-                />
+                <PasswordInput placeholder="ghp_xxxxxxxxxxxx" value={ghToken} disabled={ghFetching} onChange={(e) => setGhToken(e.target.value)} className="font-mono" />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-line/60">

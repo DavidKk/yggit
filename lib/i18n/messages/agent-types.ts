@@ -466,6 +466,8 @@ export type GitAgentMessages = {
   authRememberMe?: string
   authShowPassword?: string
   authHidePassword?: string
+  authLoginWaiting?: string
+  authRateLimitedError?: string
   authSignetLoginBtn?: string
   authOrContinueWith?: string
   authSignetSectionTitle?: string

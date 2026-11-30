@@ -20,10 +20,38 @@ test.describe('Authentication & Access Control UI routes', () => {
 
     await expect(page).toHaveURL(/\/login\?next=%2Fworkdesk/)
     await expect(page.getByRole('heading', { name: /Sign in to Yggit|登录 Yggit|登入 Yggit/i })).toBeVisible()
-    await expect(page.getByRole('textbox', { name: /^Username$|^用户名$|^使用者名稱$/i })).toBeVisible()
-    await expect(page.getByRole('textbox', { name: /^Password$|^密码$|^密碼$/i })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Show password|显示密码|顯示密碼/i })).toBeVisible()
-    await expect(page.getByRole('link', { name: /Signet/i })).toBeVisible()
+    const usernameInput = page.getByRole('textbox', { name: /^Username$|^用户名$|^使用者名稱$/i })
+    const passwordInput = page.getByRole('textbox', { name: /^Password$|^密码$|^密碼$/i })
+    const toggleBtn = page.getByRole('button', { name: /Show password|显示密码|顯示密碼/i })
+    await expect(usernameInput).toBeVisible()
+    await expect(passwordInput).toBeVisible()
+    await expect(toggleBtn).toBeVisible()
+    await expect(page.getByRole('button', { name: /Signet/i })).toBeVisible()
+
+    // Toggle eye button reveals password, then submitting reverts input back to password and waits 1-3s before posting
+    await usernameInput.fill('demo-user')
+    await passwordInput.fill('demo-secret')
+    await expect(passwordInput).toHaveAttribute('type', 'password')
+    await toggleBtn.click()
+    await expect(passwordInput).toHaveAttribute('type', 'text')
+
+    let requestSentAt = 0
+    await page.route('**/api/auth/login', async (route) => {
+      requestSentAt = Date.now()
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid username or password' } }),
+      })
+    })
+
+    const submittedAt = Date.now()
+    await page.locator('form button[type="submit"]').click()
+    await expect(passwordInput).toHaveAttribute('type', 'password')
+    await expect(page.getByText(/1–3s|anti-abuse|防风控等待/i)).toBeVisible()
+    await expect(page.getByText('Invalid username or password')).toBeVisible()
+    expect(requestSentAt - submittedAt).toBeGreaterThanOrEqual(950)
+    await page.unroute('**/api/auth/login')
 
     // Direct /setup?next=/workdesk in Edge mode redirects back to /login?next=/workdesk
     await page.goto('/setup?next=%2Fworkdesk')

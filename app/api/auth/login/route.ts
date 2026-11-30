@@ -1,10 +1,17 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiError, apiOk } from '@/initializer/response'
+import { checkRequestAuthRateLimit } from '@/lib/auth/rate-limit'
 import { AuthHttpError, loginWithBuiltinCredentials } from '@/lib/auth/service'
 
 export const runtime = 'nodejs'
 
 export const POST = defineApiRoute('public:auth-login', async ({ request }) => {
+  const rate = checkRequestAuthRateLimit(request, 'login')
+  if (!rate.allowed) {
+    return apiError(429, 'RATE_LIMITED', 'Too many login attempts. Please wait a moment before trying again.', {
+      headers: { 'Retry-After': String(rate.retryAfterSeconds) },
+    })
+  }
   let body: { username?: unknown; password?: unknown; rememberMe?: unknown }
   try {
     body = (await request.json()) as typeof body

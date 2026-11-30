@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { IoKeyOutline, IoLockClosedOutline, IoWarningOutline } from 'react-icons/io5'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal, TextInput } from '@/components/sk'
+import { Button, Modal, PasswordInput, TextInput } from '@/components/sk'
 import { type EdgeGitAuthRequest, type EdgeGitAuthResponse, registerEdgeGitAuthHandler } from '@/lib/git/edge-auth'
 import { isWebCryptoVaultSupported } from '@/lib/security/edge-vault'
 
@@ -135,9 +135,8 @@ export function EdgeGitAuthModal() {
             <IoKeyOutline className="text-muted" />
             <span>{t('git.operations.edgeAuthTokenLabel') || 'Personal Access Token (PAT)'}</span>
           </label>
-          <TextInput
+          <PasswordInput
             id="edge-git-auth-token"
-            type="password"
             autoFocus
             value={token}
             placeholder={t('git.operations.edgeAuthTokenPlaceholder') || 'Paste PAT (e.g. ghp_..., github_pat_..., glpat-...)'}

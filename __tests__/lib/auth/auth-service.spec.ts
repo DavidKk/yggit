@@ -1,5 +1,6 @@
 import dns from 'node:dns/promises'
 
+import { enforceAuthRateLimit, resetAuthRateLimitForTests } from '@/lib/auth/rate-limit'
 import {
   assertAuthorizedRequest,
   AuthHttpError,
@@ -311,5 +312,13 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
     await expect(assertAuthorizedRequest(new Request('http://localhost/api/auth/users', { headers: { cookie: devSignetCookie } }), 'post:/api/auth/users')).rejects.toThrow(
       /Permission "users:manage"/
     )
+  })
+
+  it('throttles rapid login calls under 1 second to prevent risk-control triggers', () => {
+    resetAuthRateLimitForTests()
+    const key = 'login:203.0.113.10'
+    expect(enforceAuthRateLimit(key, { now: 10_000 })).toEqual({ allowed: true, retryAfterSeconds: 0 })
+    expect(enforceAuthRateLimit(key, { now: 10_400 })).toEqual({ allowed: false, retryAfterSeconds: 1 })
+    expect(enforceAuthRateLimit(key, { now: 11_100 })).toEqual({ allowed: true, retryAfterSeconds: 0 })
   })
 })

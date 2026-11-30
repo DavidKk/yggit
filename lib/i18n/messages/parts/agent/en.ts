@@ -469,6 +469,8 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     authRememberMe: 'Remember me for 7 days',
     authShowPassword: 'Show password',
     authHidePassword: 'Hide password',
+    authLoginWaiting: 'Verifying safely (1–3s anti-abuse cooldown)…',
+    authRateLimitedError: 'Too many login attempts. Please wait a moment and try again.',
     authSignetLoginBtn: 'Sign in with Signet (2FA)',
     authOrContinueWith: 'Or continue with',
     authSignetSectionTitle: 'Signet (vercel-2fa) Third-Party 2FA Login',

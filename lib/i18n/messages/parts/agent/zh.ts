@@ -468,6 +468,8 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     authRememberMe: '7 天内保持登录状态',
     authShowPassword: '显示密码',
     authHidePassword: '隐藏密码',
+    authLoginWaiting: '正在安全校验（1–3 秒防风控等待）…',
+    authRateLimitedError: '登录请求过于频繁，请稍候再试。',
     authSignetLoginBtn: '使用 Signet (2FA) 登录',
     authOrContinueWith: '或使用第三方认证',
     authSignetSectionTitle: 'Signet (vercel-2fa) 三方 2FA 登录',

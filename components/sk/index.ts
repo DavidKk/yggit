@@ -16,6 +16,7 @@ export { InputSuggestion, type InputSuggestionAction, type InputSuggestionOption
 export { Modal, type ModalProps } from '@/components/sk/Modal'
 export { formatCompactNumber, formatExactNumber, NumberInput, type NumberInputProps } from '@/components/sk/NumberInput'
 export { NumberSliderInput, type NumberSliderInputProps } from '@/components/sk/NumberSliderInput'
+export { PasswordInput, type PasswordInputProps } from '@/components/sk/PasswordInput'
 export { ScrollArea, type ScrollAreaProps, type ScrollIndicatorAxis } from '@/components/sk/ScrollArea'
 export { SegmentedNav, type SegmentedNavItem, type SegmentedNavProps, type SegmentedNavSize } from '@/components/sk/SegmentedNav'
 export { Select, type SelectOption, type SelectProps, type SelectSize } from '@/components/sk/Select'

@@ -2,14 +2,27 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import React, { useEffect, useState } from 'react'
-import { LuArrowLeft, LuEye, LuEyeOff, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
+import React, { useEffect, useRef, useState } from 'react'
+import { LuArrowLeft, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
 
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
-import { Button, TextInput } from '@/components/sk'
+import { Button, PasswordInput, TextInput } from '@/components/sk'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
+
+const LOGIN_DELAY_MIN_MS = 1000
+const LOGIN_DELAY_MAX_MS = 3000
+
+function nextLoginDelayMs(): number {
+  return LOGIN_DELAY_MIN_MS + Math.floor(Math.random() * (LOGIN_DELAY_MAX_MS - LOGIN_DELAY_MIN_MS + 1))
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
 
 interface AuthCredentialsFormProps {
   mode: 'login' | 'setup'
@@ -29,14 +42,17 @@ function resolveSafeNextPath(raw?: string): string {
 export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, authEnabled = false, passwordLoginAvailable = true }: AuthCredentialsFormProps) {
   const t = useT()
   const router = useRouter()
+  const passwordInputRef = useRef<HTMLInputElement | null>(null)
   const [username, setUsername] = useState(mode === 'setup' ? 'admin' : '')
   const [displayName, setDisplayName] = useState(mode === 'setup' ? 'Administrator' : '')
   const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
   const [enableAuth, setEnableAuth] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [signetPending, setSignetPending] = useState(false)
   const [error, setError] = useState('')
+
+  const isBusy = submitting || signetPending
 
   useEffect(() => {
     if (mode !== 'login' || typeof window === 'undefined') return
@@ -53,7 +69,9 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
             ? t('gitAgent.authSignetErrDisabled') || 'Signet login is disabled on this server.'
             : err === 'user_disabled'
               ? t('gitAgent.authUserDisabledError') || 'Your user account has been disabled by an administrator.'
-              : `Authentication failed (${err})`
+              : err === 'rate_limited'
+                ? t('gitAgent.authRateLimitedError') || 'Too many login attempts. Please wait a moment and try again.'
+                : `Authentication failed (${err})`
 
     setError(mapped)
     url.searchParams.delete('error')
@@ -62,7 +80,11 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (submitting) return
+    if (isBusy) return
+    // Always enforce password masking before any submission step
+    if (passwordInputRef.current) {
+      passwordInputRef.current.type = 'password'
+    }
     const trimmedUser = username.trim()
     if (!trimmedUser || !password) {
       setError('Username and password are required')
@@ -72,6 +94,9 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
     setSubmitting(true)
     setError('')
     try {
+      if (mode === 'login') {
+        await waitMs(nextLoginDelayMs())
+      }
       const endpoint = mode === 'setup' ? '/api/auth/setup' : '/api/auth/login'
       const payload =
         mode === 'setup' ? { username: trimmedUser, displayName: displayName.trim() || trimmedUser, password, enableAuth } : { username: trimmedUser, password, rememberMe }
@@ -98,6 +123,21 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
   const safeRedirect = resolveSafeNextPath(nextPath)
   const signetHref = `/api/auth/signet/start?redirectUrl=${encodeURIComponent(safeRedirect)}&rememberMe=${rememberMe ? '1' : '0'}`
+
+  const handleSignetLogin = async () => {
+    if (isBusy) return
+    if (passwordInputRef.current) {
+      passwordInputRef.current.type = 'password'
+    }
+    setSignetPending(true)
+    setError('')
+    try {
+      await waitMs(nextLoginDelayMs())
+      window.location.assign(new URL(signetHref, window.location.origin).href)
+    } catch {
+      setSignetPending(false)
+    }
+  }
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-paper text-ink">
@@ -152,6 +192,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                     <TextInput
                       id="yggit-auth-username"
                       autoFocus
+                      disabled={isBusy}
                       autoComplete="username"
                       value={username}
                       onChange={(e) => {
@@ -166,7 +207,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                       <label className="text-xs font-medium text-ink" htmlFor="yggit-auth-displayname">
                         {t('gitAgent.authDisplayNameLabel') || 'Display Name'}
                       </label>
-                      <TextInput id="yggit-auth-displayname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                      <TextInput id="yggit-auth-displayname" disabled={isBusy} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                     </div>
                   ) : null}
 
@@ -175,27 +216,17 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                       <LuKeyRound className="size-3.5 text-ink-soft" aria-hidden="true" />
                       <span>{t('gitAgent.authPasswordLabel') || 'Password'}</span>
                     </label>
-                    <div className="relative flex items-center">
-                      <TextInput
-                        id="yggit-auth-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
-                        value={password}
-                        className="pr-8"
-                        onChange={(e) => {
-                          setPassword(e.target.value)
-                          if (error) setError('')
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute right-2 rounded p-1 text-ink-soft hover:bg-mist hover:text-ink cursor-pointer"
-                        aria-label={showPassword ? t('gitAgent.authHidePassword') || 'Hide password' : t('gitAgent.authShowPassword') || 'Show password'}
-                      >
-                        {showPassword ? <LuEyeOff className="size-3.5" aria-hidden="true" /> : <LuEye className="size-3.5" aria-hidden="true" />}
-                      </button>
-                    </div>
+                    <PasswordInput
+                      ref={passwordInputRef}
+                      id="yggit-auth-password"
+                      disabled={isBusy}
+                      autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value)
+                        if (error) setError('')
+                      }}
+                    />
                   </div>
                 </>
               ) : null}
@@ -219,8 +250,14 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
               {error ? <p className="text-xs font-medium text-fail">{error}</p> : null}
 
+              {isBusy && mode === 'login' ? (
+                <p className="text-xs text-ink-soft" role="status">
+                  {t('gitAgent.authLoginWaiting') || 'Verifying safely (1–3s anti-abuse cooldown)…'}
+                </p>
+              ) : null}
+
               {passwordLoginAvailable ? (
-                <Button variant="accent" size="lg" type="submit" loading={submitting} className="mt-1 w-full justify-center">
+                <Button variant="accent" size="lg" type="submit" loading={submitting} disabled={isBusy} className="mt-1 w-full justify-center">
                   {mode === 'setup' ? t('gitAgent.authSetupSubmit') || 'Create Admin & Enable Login' : t('gitAgent.authLoginSubmit') || 'Sign In'}
                 </Button>
               ) : null}
@@ -237,13 +274,18 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                       </div>
                     </div>
                   ) : null}
-                  <a
-                    href={signetHref}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-line bg-panel-2 px-4 text-xs font-semibold text-ink transition-colors hover:border-accent/50 hover:bg-mist"
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="lg"
+                    loading={signetPending}
+                    disabled={isBusy}
+                    onClick={() => void handleSignetLogin()}
+                    className="w-full justify-center bg-panel-2 hover:border-accent/50 hover:bg-mist"
                   >
                     <LuShieldCheck className="size-4 shrink-0 text-accent" aria-hidden="true" />
                     <span>{t('gitAgent.authSignetLoginBtn') || 'Sign in with Signet (2FA)'}</span>
-                  </a>
+                  </Button>
                 </div>
               ) : null}
             </form>

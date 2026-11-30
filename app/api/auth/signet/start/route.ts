@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 
 import { defineApiRoute } from '@/initializer/controller'
+import { checkRequestAuthRateLimit } from '@/lib/auth/rate-limit'
 import { buildSignetAuthorizeUrl, createSignetStateCookieHeader, sanitizeLocalRedirect } from '@/lib/auth/signet'
 import { getAuthRuntimeConfig } from '@/lib/auth/sqlite-store'
 
@@ -11,6 +12,11 @@ export const runtime = 'nodejs'
 export const GET = defineApiRoute('public:auth-signet-start', async ({ request }) => {
   const config = getAuthRuntimeConfig()
   const reqUrl = new URL(request.url)
+
+  const rate = checkRequestAuthRateLimit(request, 'signet-start')
+  if (!rate.allowed) {
+    return NextResponse.redirect(new URL('/login?error=rate_limited', reqUrl.origin))
+  }
 
   if (!config.signetEnabled) {
     return NextResponse.redirect(new URL('/login?error=signet_disabled', reqUrl.origin))
