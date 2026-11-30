@@ -19,7 +19,7 @@ export interface AuthUser {
   role: AuthRole
   permissions: AuthPermission[]
   disabled: boolean
-  source: 'builtin' | 'external' | 'signet'
+  source: 'builtin' | 'external' | 'signet' | 'env'
   createdAt: number
   updatedAt: number
 }
@@ -51,6 +51,8 @@ export interface AuthSessionStatus {
   signetEnabled: boolean
   needsSetup: boolean
   storageAvailable: boolean
+  passwordLoginAvailable: boolean
+  envAdminConfigured: boolean
   user: AuthUser | null
 }
 
@@ -59,7 +61,7 @@ export interface SessionTokenPayload {
   uid: string
   username: string
   name?: string
-  src?: 'builtin' | 'signet'
+  src?: 'builtin' | 'signet' | 'env'
   role: AuthRole
   perms: AuthPermission[]
   exp: number

@@ -22,12 +22,24 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
   const prevRequired = process.env.YGGIT_AUTH_REQUIRED
   const prevSecret = process.env.YGGIT_AUTH_TRUSTED_SECRET
   const prevService = process.env.YGGIT_SERVICE
+  const prevAdminUsers = process.env.YGGIT_ADMIN_USERS
+  const prevAdminUser = process.env.YGGIT_ADMIN_USERNAME
+  const prevAdminPass = process.env.YGGIT_ADMIN_PASSWORD
+  const prevAccessUser = process.env.ACCESS_USERNAME
+  const prevAccessEmail = process.env.ACCESS_EMAIL
+  const prevAccessPass = process.env.ACCESS_PASSWORD
 
   beforeEach(() => {
     resetAuthDbForTests()
     process.env.YGGIT_AUTH_DB_PATH = ':memory:'
     delete process.env.YGGIT_AUTH_REQUIRED
     delete process.env.YGGIT_AUTH_TRUSTED_SECRET
+    delete process.env.YGGIT_ADMIN_USERS
+    delete process.env.YGGIT_ADMIN_USERNAME
+    delete process.env.YGGIT_ADMIN_PASSWORD
+    delete process.env.ACCESS_USERNAME
+    delete process.env.ACCESS_EMAIL
+    delete process.env.ACCESS_PASSWORD
     process.env.YGGIT_SERVICE = 'local'
   })
 
@@ -40,6 +52,18 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
     else process.env.YGGIT_AUTH_REQUIRED = prevRequired
     if (prevSecret === undefined) delete process.env.YGGIT_AUTH_TRUSTED_SECRET
     else process.env.YGGIT_AUTH_TRUSTED_SECRET = prevSecret
+    if (prevAdminUsers === undefined) delete process.env.YGGIT_ADMIN_USERS
+    else process.env.YGGIT_ADMIN_USERS = prevAdminUsers
+    if (prevAdminUser === undefined) delete process.env.YGGIT_ADMIN_USERNAME
+    else process.env.YGGIT_ADMIN_USERNAME = prevAdminUser
+    if (prevAdminPass === undefined) delete process.env.YGGIT_ADMIN_PASSWORD
+    else process.env.YGGIT_ADMIN_PASSWORD = prevAdminPass
+    if (prevAccessUser === undefined) delete process.env.ACCESS_USERNAME
+    else process.env.ACCESS_USERNAME = prevAccessUser
+    if (prevAccessEmail === undefined) delete process.env.ACCESS_EMAIL
+    else process.env.ACCESS_EMAIL = prevAccessEmail
+    if (prevAccessPass === undefined) delete process.env.ACCESS_PASSWORD
+    else process.env.ACCESS_PASSWORD = prevAccessPass
     if (prevService === undefined) delete process.env.YGGIT_SERVICE
     else process.env.YGGIT_SERVICE = prevService
   })
@@ -219,5 +243,73 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
     // Admin promotes the Signet user in SQLite -> takes effect immediately on existing cookie
     updateBuiltinUser(signetLogin.user.id, { role: 'developer' })
     await expect(assertAuthorizedRequest(signetReq, 'post:/api/git/commit')).resolves.toMatchObject({ username: 'david.jones' })
+  })
+
+  it('skips setup in Edge (remote) mode and confirms administrators directly via environment variables', async () => {
+    delete process.env.YGGIT_AUTH_DB_PATH
+    process.env.YGGIT_SERVICE = 'remote'
+    process.env.YGGIT_AUTH_REQUIRED = '1'
+
+    // Without env password or admin list, Edge never requires /setup and defaults to Signet only
+    const bareStatus = await getAuthSessionStatus()
+    expect(bareStatus.storageAvailable).toBe(false)
+    expect(bareStatus.needsSetup).toBe(false)
+    expect(bareStatus.passwordLoginAvailable).toBe(false)
+    expect(bareStatus.envAdminConfigured).toBe(false)
+
+    // Configuring ACCESS_USERNAME/ACCESS_PASSWORD (or YGGIT_ADMIN_*) unlocks stateless env admin login
+    process.env.ACCESS_USERNAME = 'DavidJones'
+    process.env.ACCESS_PASSWORD = 'edge-secret-password'
+
+    const envConfiguredStatus = await getAuthSessionStatus()
+    expect(envConfiguredStatus.needsSetup).toBe(false)
+    expect(envConfiguredStatus.passwordLoginAvailable).toBe(true)
+    expect(envConfiguredStatus.envAdminConfigured).toBe(true)
+
+    await expect(loginWithBuiltinCredentials('davidjones', 'wrong-password')).rejects.toThrow(/Invalid username or password/)
+    const envLogin = await loginWithBuiltinCredentials('DavidJones', 'edge-secret-password')
+    expect(envLogin.user.role).toBe('admin')
+    expect(envLogin.user.source).toBe('env')
+
+    const envCookie = envLogin.cookieHeader.split(';')[0]
+    const envAdminReq = new Request('http://localhost/api/auth/users', { headers: { cookie: envCookie } })
+    await expect(assertAuthorizedRequest(envAdminReq, 'post:/api/auth/users')).resolves.toMatchObject({
+      username: 'davidjones',
+      role: 'admin',
+      source: 'env',
+    })
+
+    // Removing the env password immediately invalidates stateless env sessions
+    delete process.env.ACCESS_PASSWORD
+    await expect(assertAuthorizedRequest(envAdminReq, 'post:/api/auth/users')).rejects.toThrow(/Authentication required/)
+
+    // Signet user matching YGGIT_ADMIN_USERS / ACCESS_USERNAME / ACCESS_EMAIL becomes admin on Edge
+    process.env.YGGIT_ADMIN_USERS = 'ops-owner@example.com'
+    const adminSignet = await completeSignetLogin({
+      sub: 'sub-admin',
+      username: 'ops.owner',
+      displayName: 'Ops Owner',
+      email: 'ops-owner@example.com',
+    })
+    expect(adminSignet.user.role).toBe('admin')
+    const adminSignetCookie = adminSignet.cookieHeader.split(';')[0]
+    await expect(
+      assertAuthorizedRequest(new Request('http://localhost/api/auth/users', { headers: { cookie: adminSignetCookie } }), 'post:/api/auth/users')
+    ).resolves.toMatchObject({
+      role: 'admin',
+    })
+
+    // Non-listed Signet user keeps default developer role without users:manage permission
+    const devSignet = await completeSignetLogin({
+      sub: 'sub-dev',
+      username: 'regular.dev',
+      displayName: 'Regular Dev',
+      email: 'dev@example.com',
+    })
+    expect(devSignet.user.role).toBe('developer')
+    const devSignetCookie = devSignet.cookieHeader.split(';')[0]
+    await expect(assertAuthorizedRequest(new Request('http://localhost/api/auth/users', { headers: { cookie: devSignetCookie } }), 'post:/api/auth/users')).rejects.toThrow(
+      /Permission "users:manage"/
+    )
   })
 })

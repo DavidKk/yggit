@@ -19,6 +19,8 @@ const DEFAULT_AUTH_SESSION: AuthSessionStatus = {
   signetEnabled: false,
   needsSetup: false,
   storageAvailable: false,
+  passwordLoginAvailable: false,
+  envAdminConfigured: false,
   user: null,
 }
 

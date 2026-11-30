@@ -210,7 +210,7 @@ function setConfigValue(db: SqliteDatabase, key: string, value: string): void {
 }
 
 export function getOrCreateSessionSecret(): string {
-  const envSecret = (process.env.YGGIT_AUTH_SECRET || process.env.YGGIT_AUTH_TOKEN)?.trim()
+  const envSecret = (process.env.YGGIT_AUTH_SECRET || process.env.YGGIT_AUTH_TOKEN || process.env.AUTH_SECRET)?.trim()
   if (envSecret) return envSecret
 
   if (!isAuthStorageAvailable()) {

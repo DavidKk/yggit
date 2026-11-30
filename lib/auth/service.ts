@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 
+import { hasEnvAdminPassword, isEnvAdminConfigured, isEnvAdminIdentifier, resolveEnvAdminSessionUser, verifyEnvAdminCredentials } from './env-admin'
 import { resolveRequiredPermissionForPolicy } from './policy'
 import { AUTH_COOKIE_NAME, DEFAULT_SESSION_TTL_MS, parseCookieValue, signSessionToken, verifySessionToken } from './session-cookie'
 import {
@@ -30,6 +31,7 @@ import {
   type ExternalHeaderConfig,
   normalizeAuthRole,
   resolveEffectivePermissions,
+  ROLE_PERMISSIONS,
 } from './types'
 
 export class AuthHttpError extends Error {
@@ -149,6 +151,10 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
   const payload = await verifySessionToken(rawToken, getOrCreateSessionSecret())
   if (!payload) return null
 
+  if (payload.src === 'env') {
+    return resolveEnvAdminSessionUser(payload.username)
+  }
+
   if (payload.src === 'signet') {
     if (isAuthStorageAvailable()) {
       const dbUser = getBuiltinUserById(payload.uid)
@@ -157,12 +163,14 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
       }
     }
     const now = Date.now()
+    const isAdminFromEnv = isEnvAdminIdentifier(payload.username, payload.uid.replace(/^signet:/, ''), payload.name)
+    const role: AuthRole = isAdminFromEnv ? 'admin' : payload.role
     return {
       id: payload.uid,
       username: payload.username,
       displayName: payload.name || payload.username,
-      role: payload.role,
-      permissions: payload.perms,
+      role,
+      permissions: isAdminFromEnv ? [...ROLE_PERMISSIONS.admin] : payload.perms,
       disabled: false,
       source: 'signet',
       createdAt: now,
@@ -175,7 +183,7 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
 
 export async function getAuthSessionStatus(request?: Request): Promise<AuthSessionStatus> {
   const config = getAuthRuntimeConfig()
-  const needsSetup = config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers()
+  const needsSetup = config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers() && !isEnvAdminConfigured()
   const user = request ? await resolveRequestAuthUser(request) : null
 
   return {
@@ -185,6 +193,8 @@ export async function getAuthSessionStatus(request?: Request): Promise<AuthSessi
     signetEnabled: config.signetEnabled,
     needsSetup,
     storageAvailable: config.storageAvailable,
+    passwordLoginAvailable: config.storageAvailable || hasEnvAdminPassword(),
+    envAdminConfigured: isEnvAdminConfigured(),
     user,
   }
 }
@@ -217,8 +227,8 @@ function isHttpsRequest(request?: Request): boolean {
 export async function issueSessionCookieForUser(user: AuthUser, request?: Request, options?: { rememberMe?: boolean }): Promise<{ cookieHeader: string; expiresAt: number }> {
   const rememberMe = options?.rememberMe !== false
   const ttlMs = rememberMe ? DEFAULT_SESSION_TTL_MS : 24 * 60 * 60 * 1000
-  const src: 'builtin' | 'signet' = user.source === 'signet' ? 'signet' : 'builtin'
-  const session = src === 'builtin' ? createAuthSessionRecord(user.id, ttlMs) : { id: `signet:${user.id}`, expiresAt: Date.now() + ttlMs }
+  const src: 'builtin' | 'signet' | 'env' = user.source === 'env' ? 'env' : user.source === 'signet' ? 'signet' : 'builtin'
+  const session = src === 'builtin' ? createAuthSessionRecord(user.id, ttlMs) : { id: `${src}:${user.id}`, expiresAt: Date.now() + ttlMs }
 
   const token = await signSessionToken(
     {
@@ -246,7 +256,8 @@ export function clearSessionCookieHeader(): string {
 }
 
 export async function loginWithBuiltinCredentials(username: string, password: string, request?: Request, rememberMe = true): Promise<{ user: AuthUser; cookieHeader: string }> {
-  const user = verifyBuiltinCredentials(username, password)
+  const dbUser = isAuthStorageAvailable() ? verifyBuiltinCredentials(username, password) : null
+  const user = dbUser ?? verifyEnvAdminCredentials(username, password)
   if (!user) {
     throw new AuthHttpError(401, 'INVALID_CREDENTIALS', 'Invalid username or password')
   }
@@ -255,30 +266,35 @@ export async function loginWithBuiltinCredentials(username: string, password: st
 }
 
 export async function completeSignetLogin(
-  identity: { sub: string; username: string; displayName: string },
+  identity: { sub: string; username: string; displayName: string; email?: string },
   request?: Request,
   rememberMe = true
 ): Promise<{ user: AuthUser; cookieHeader: string }> {
   const config = getAuthRuntimeConfig()
   const now = Date.now()
+  const matchedEnvAdmin = isEnvAdminIdentifier(identity.username, identity.displayName, identity.email, identity.sub)
   let user: AuthUser
 
   if (isAuthStorageAvailable()) {
     user = findOrCreateSignetUser({
       username: identity.username,
       displayName: identity.displayName,
-      defaultRole: config.signetDefaultRole,
+      defaultRole: matchedEnvAdmin ? 'admin' : config.signetDefaultRole,
     })
     if (user.disabled) {
       throw new AuthHttpError(403, 'USER_DISABLED', 'User account is disabled')
     }
+    if (matchedEnvAdmin && user.role !== 'admin') {
+      user = updateBuiltinUser(user.id, { role: 'admin' })
+    }
   } else {
+    const resolvedRole: AuthRole = matchedEnvAdmin ? 'admin' : config.signetDefaultRole
     user = {
       id: `signet:${identity.sub}`,
       username: identity.username,
       displayName: identity.displayName,
-      role: config.signetDefaultRole,
-      permissions: resolveEffectivePermissions(config.signetDefaultRole),
+      role: resolvedRole,
+      permissions: resolveEffectivePermissions(resolvedRole),
       disabled: false,
       source: 'signet',
       createdAt: now,
@@ -327,12 +343,20 @@ export async function logoutFromRequest(request: Request): Promise<string> {
   return clearSessionCookieHeader()
 }
 
-export function getManagedAuthOverview(): { config: AuthRuntimeConfig; users: AuthUser[]; needsSetup: boolean } {
+export function getManagedAuthOverview(): {
+  config: AuthRuntimeConfig
+  users: AuthUser[]
+  needsSetup: boolean
+  envAdminConfigured: boolean
+  passwordLoginAvailable: boolean
+} {
   const config = getAuthRuntimeConfig()
   return {
     config,
     users: listBuiltinUsers(),
     needsSetup: config.storageAvailable && !hasAnyBuiltinUsers(),
+    envAdminConfigured: isEnvAdminConfigured(),
+    passwordLoginAvailable: config.storageAvailable || hasEnvAdminPassword(),
   }
 }
 

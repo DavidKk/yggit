@@ -18,6 +18,8 @@ interface AuthOverviewPayload {
   config?: AuthRuntimeConfig
   users?: AuthUser[]
   needsSetup?: boolean
+  envAdminConfigured?: boolean
+  passwordLoginAvailable?: boolean
   error?: { message?: string } | string
 }
 
@@ -36,6 +38,7 @@ export function UsersSettingsSection() {
   const [config, setConfig] = useState<AuthRuntimeConfig | null>(null)
   const [users, setUsers] = useState<AuthUser[]>([])
   const [needsSetup, setNeedsSetup] = useState(false)
+  const [envAdminConfigured, setEnvAdminConfigured] = useState(false)
 
   const [draftMode, setDraftMode] = useState<AuthMode>('builtin')
   const [draftSignetEnabled, setDraftSignetEnabled] = useState(false)
@@ -63,6 +66,7 @@ export function UsersSettingsSection() {
         setConfig(data.config)
         setUsers(data.users ?? [])
         setNeedsSetup(Boolean(data.needsSetup))
+        setEnvAdminConfigured(Boolean(data.envAdminConfigured))
         setDraftMode(data.config.authMode)
         setDraftSignetEnabled(data.config.signetEnabled)
         setDraftSignetOrigin(data.config.signetOrigin)
@@ -226,9 +230,17 @@ export function UsersSettingsSection() {
         }
       >
         {!config?.storageAvailable ? (
-          <div className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn/10 p-3 text-xs text-ink">
-            <LuShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
-            <span>{t('gitAgent.authGateCloudHint')}</span>
+          <div className="flex flex-col gap-2.5 text-xs">
+            <div className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn/10 p-3 text-ink">
+              <LuShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
+              <span>{t('gitAgent.authGateCloudHint')}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-md border border-line bg-panel-2 px-3 py-2.5">
+              <span className="font-medium text-ink">{t('gitAgent.authEdgeAdminLabel') || 'Edge Environment Admin'}</span>
+              <span className={cn('rounded px-2 py-0.5 text-[11px] font-medium', envAdminConfigured ? 'bg-ok/15 text-ok' : 'bg-mist text-ink-soft')}>
+                {envAdminConfigured ? t('gitAgent.authStatusConfigured') || 'Configured' : t('gitAgent.authStatusNotConfigured') || 'Unset'}
+              </span>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col gap-2.5 text-xs">

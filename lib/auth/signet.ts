@@ -117,7 +117,7 @@ export async function verifySignetTokenAtCenter(params: {
   token: string
   audience: string
   fetchImpl?: typeof fetch
-}): Promise<{ sub: string; username: string; displayName: string; raw: SignetVerifyData }> {
+}): Promise<{ sub: string; username: string; displayName: string; email?: string; raw: SignetVerifyData }> {
   const safeOrigin = await assertSafeOutboundUrl(params.signetOrigin, {
     failClosedDns: !params.fetchImpl,
   })
@@ -159,6 +159,7 @@ export async function verifySignetTokenAtCenter(params: {
     (typeof user?.sub === 'string' && user.sub.trim()) ||
     'signet-user'
 
+  const email = (typeof user?.email === 'string' && user.email.trim()) || (typeof claims?.email === 'string' && claims.email.trim()) || undefined
   const cleanUsername = usernameCandidate
     .toLowerCase()
     .replace(/[^a-z0-9._-]/g, '_')
@@ -169,6 +170,7 @@ export async function verifySignetTokenAtCenter(params: {
     sub,
     username: cleanUsername.length >= 2 ? cleanUsername : `u_${cleanUsername}`,
     displayName: usernameCandidate,
+    ...(email ? { email } : {}),
     raw: envelope.data,
   }
 }

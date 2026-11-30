@@ -458,6 +458,9 @@ export type GitAgentMessages = {
   authRoleViewer?: string
   authStatusActive?: string
   authStatusDisabled?: string
+  authEdgeAdminLabel?: string
+  authStatusConfigured?: string
+  authStatusNotConfigured?: string
   authDeleteUserAction?: string
   authStorageUnavailable?: string
   authRememberMe?: string

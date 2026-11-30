@@ -21,10 +21,11 @@ All session & RBAC logic lives cleanly under `lib/auth/`:
 - `lib/auth/policy.ts`: maps every `defineApiRoute(policyId, ...)` route policy ID and `proxy:git` to its required permission.
 - `lib/auth/session-cookie.ts`: edge-compatible Web Crypto `HMAC-SHA256` signed session cookie (`yggit_session`) checked in `proxy.ts` when `YGGIT_AUTH_REQUIRED=1`.
 - `lib/auth/sqlite-store.ts`: Node built-in `node:sqlite` (`DatabaseSync`) persistence under `YGGIT_DATA_DIR/auth/auth.db` for users, `scrypt` password hashes, sessions, and runtime auth config.
-- `lib/auth/signet.ts`: integrates the Signet (`vercel-2fa`) third-party 2FA SSO protocol (`/api/auth/signet/start` + `/api/auth/signet/callback` + `POST <SIGNET_ORIGIN>/api/auth/verify`), validating SSRF-safe origins and signed CSRF state cookies while mapping verified identities into SQLite RBAC or stateless Cloud sessions.
-- `lib/auth/service.ts`: unified resolver supporting four interchangeable flows:
-  1. **`builtin`**: Yggit SQLite user management (`/setup`, `/login`, `/settings/users`).
-  2. **`signet` (`vercel-2fa`)**: Third-party 2FA login via `SIGNET_ORIGIN` (`https://vercel-2fa.vercel.app` by default, enabled via `ENABLE_SIGNET_LOGIN=1` or `/settings/users`), supporting both stateful SQLite RBAC role mapping and stateless Vercel Cloud verification.
+- `lib/auth/env-admin.ts`: stateless Edge administrator confirmation via environment variables (`YGGIT_ADMIN_USERS`, `YGGIT_ADMIN_USERNAME`/`ACCESS_USERNAME`, `YGGIT_ADMIN_EMAIL`/`ACCESS_EMAIL`, and optional `YGGIT_ADMIN_PASSWORD`/`ACCESS_PASSWORD`). Edge (`remote`/`cloud`) skips `/setup` entirely and elevates matching Signet identities or verifies env admin credentials directly with HMAC session cookies (`yggit_session`).
+- `lib/auth/signet.ts`: integrates the Signet (`vercel-2fa`) third-party 2FA SSO protocol (`/api/auth/signet/start` + `/api/auth/signet/callback` + `POST <SIGNET_ORIGIN>/api/auth/verify`), validating SSRF-safe origins and signed CSRF state cookies while mapping verified identities into SQLite RBAC or stateless Cloud/Edge sessions.
+- `lib/auth/service.ts`: unified resolver supporting interchangeable flows:
+  1. **`builtin` / `env`**: Yggit SQLite user management (`/setup`, `/login`, `/settings/users`) for disk deployments, and zero-setup env-configured administrators (`/login`) for stateless Edge deployments.
+  2. **`signet` (`vercel-2fa`)**: Third-party 2FA login via `SIGNET_ORIGIN` (`https://vercel-2fa.vercel.app` by default, enabled unless `ENABLE_SIGNET_LOGIN=0`), promoting identities listed in `YGGIT_ADMIN_USERS` / `ACCESS_USERNAME` / `ACCESS_EMAIL` to `admin`.
   3. **`external-headers`**: Reverse-proxy/gateway identity injection (`X-Auth-User`, `X-Auth-Name`, `X-Auth-Roles`) verified via constant-time shared secret (`YGGIT_AUTH_TRUSTED_SECRET`).
   4. **`external-webhook`**: Delegates session/token introspection to an external verification URL (`YGGIT_AUTH_WEBHOOK_URL`) validated via `assertSafeOutboundUrl(..., { failClosedDns: true })`.
 

@@ -24,5 +24,13 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     redirect(safeNext)
   }
 
-  return <AuthCredentialsForm mode="login" nextPath={sp.next} signetEnabled={status.signetEnabled} authEnabled={status.authEnabled} storageUnavailable={!status.storageAvailable} />
+  return (
+    <AuthCredentialsForm
+      mode="login"
+      nextPath={sp.next}
+      signetEnabled={status.signetEnabled}
+      authEnabled={status.authEnabled}
+      passwordLoginAvailable={status.passwordLoginAvailable}
+    />
+  )
 }

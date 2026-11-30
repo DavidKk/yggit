@@ -16,7 +16,7 @@ interface AuthCredentialsFormProps {
   nextPath?: string
   signetEnabled?: boolean
   authEnabled?: boolean
-  storageUnavailable?: boolean
+  passwordLoginAvailable?: boolean
 }
 
 function resolveSafeNextPath(raw?: string): string {
@@ -26,7 +26,7 @@ function resolveSafeNextPath(raw?: string): string {
 }
 
 /** Shared login / initial-admin setup form with Signet (vercel-2fa) support, rendered outside WorkspaceShell. */
-export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, authEnabled = false, storageUnavailable = false }: AuthCredentialsFormProps) {
+export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, authEnabled = false, passwordLoginAvailable = true }: AuthCredentialsFormProps) {
   const t = useT()
   const router = useRouter()
   const [username, setUsername] = useState(mode === 'setup' ? 'admin' : '')
@@ -135,13 +135,14 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
             </div>
           </div>
 
-          {storageUnavailable && !signetEnabled ? (
+          {!passwordLoginAvailable && !signetEnabled ? (
             <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-ink">
-              {t('gitAgent.authStorageUnavailable') || 'Built-in SQLite user management requires self-hosted disk storage.'}
+              {t('gitAgent.authStorageUnavailable') ||
+                'Configure YGGIT_ADMIN_USERNAME + YGGIT_ADMIN_PASSWORD or Signet 2FA via environment variables in stateless Edge deployments.'}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-              {!storageUnavailable ? (
+              {passwordLoginAvailable ? (
                 <>
                   <div className="flex flex-col gap-1.5">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-username">
@@ -218,7 +219,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
               {error ? <p className="text-xs font-medium text-fail">{error}</p> : null}
 
-              {!storageUnavailable ? (
+              {passwordLoginAvailable ? (
                 <Button variant="accent" size="lg" type="submit" loading={submitting} className="mt-1 w-full justify-center">
                   {mode === 'setup' ? t('gitAgent.authSetupSubmit') || 'Create Admin & Enable Login' : t('gitAgent.authLoginSubmit') || 'Sign In'}
                 </Button>
@@ -226,7 +227,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
               {signetEnabled ? (
                 <div className="mt-1 flex flex-col gap-3">
-                  {!storageUnavailable ? (
+                  {passwordLoginAvailable ? (
                     <div className="relative">
                       <div className="absolute inset-0 flex items-center" aria-hidden="true">
                         <div className="w-full border-t border-line" />

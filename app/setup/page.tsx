@@ -15,10 +15,18 @@ export default async function SetupPage({ searchParams }: { searchParams?: Promi
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
 
-  if (!status.needsSetup && status.storageAvailable) {
+  if (!status.needsSetup) {
     const safeNext = sp.next && sp.next.startsWith('/') && !sp.next.startsWith('//') ? sp.next : '/git'
     redirect(status.user ? safeNext : `/login${sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''}`)
   }
 
-  return <AuthCredentialsForm mode="setup" nextPath={sp.next} signetEnabled={status.signetEnabled} authEnabled={status.authEnabled} storageUnavailable={!status.storageAvailable} />
+  return (
+    <AuthCredentialsForm
+      mode="setup"
+      nextPath={sp.next}
+      signetEnabled={status.signetEnabled}
+      authEnabled={status.authEnabled}
+      passwordLoginAvailable={status.passwordLoginAvailable}
+    />
+  )
 }
