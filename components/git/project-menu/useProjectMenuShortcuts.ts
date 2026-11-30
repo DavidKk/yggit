@@ -1,0 +1,248 @@
+'use client'
+
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react'
+
+import { matchProjectMenuShortcut } from '@/components/git/project-menu/projectMenuShortcuts'
+import { projectOpenTarget } from '@/lib/git/project-access'
+import type { TemporaryRepo } from '@/lib/git/temporary-store'
+import type { GitProjectView } from '@/lib/git/types'
+
+export type ProjectNavItem =
+  | { key: 'workdesk'; kind: 'workdesk' }
+  | { key: string; kind: 'temp'; temp: TemporaryRepo }
+  | { key: string; kind: 'folder'; group: string; expanded: boolean }
+  | { key: string; kind: 'project'; project: GitProjectView; group: string }
+
+interface UseProjectMenuShortcutsOptions {
+  open: boolean
+  busy: boolean
+  modalOpen: boolean
+  suppressListNav: boolean
+  query: string
+  visibleFolders: string[]
+  openGroups: Record<string, boolean>
+  setOpenGroups: Dispatch<SetStateAction<Record<string, boolean>>>
+  listed: GitProjectView[]
+  listedTemporary: TemporaryRepo[]
+  temporaryExpanded: boolean
+  panelRef: RefObject<HTMLDivElement | null>
+  onShow: () => void
+  onClose: () => void
+  onAddLocal: () => void
+  onOpenAddRemote: () => void
+  onOpenImportGroup: () => void
+  onOpenCreateFolder: () => void
+  onActivateWorkdesk: () => void
+  onOpenTarget: (target: string) => void
+  onCloneProject: (project: GitProjectView) => void
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  if (target.closest('.xterm')) return true
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  return target instanceof HTMLElement && target.isContentEditable
+}
+
+export function useProjectMenuShortcuts({
+  open,
+  busy,
+  modalOpen,
+  suppressListNav,
+  query,
+  visibleFolders,
+  openGroups,
+  setOpenGroups,
+  listed,
+  listedTemporary,
+  temporaryExpanded,
+  panelRef,
+  onShow,
+  onClose,
+  onAddLocal,
+  onOpenAddRemote,
+  onOpenImportGroup,
+  onOpenCreateFolder,
+  onActivateWorkdesk,
+  onOpenTarget,
+  onCloneProject,
+}: UseProjectMenuShortcutsOptions) {
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null)
+
+  const navItems = useMemo<ProjectNavItem[]>(() => {
+    if (!open) return []
+    const items: ProjectNavItem[] = []
+    if (!query) {
+      items.push({ key: 'workdesk', kind: 'workdesk' })
+    }
+    if (temporaryExpanded) {
+      for (const temp of listedTemporary) {
+        items.push({ key: `temp:${temp.id}`, kind: 'temp', temp })
+      }
+    }
+    const needle = Boolean(query.trim())
+    for (const group of visibleFolders) {
+      const groupProjects = listed.filter((project) => project.group === group)
+      if (needle && groupProjects.length === 0) continue
+      const expanded = needle || openGroups[group] !== false
+      items.push({ key: `folder:${group}`, kind: 'folder', group, expanded })
+      if (!expanded) continue
+      for (const project of groupProjects) {
+        items.push({ key: `project:${project.id}`, kind: 'project', project, group })
+      }
+    }
+    return items
+  }, [open, query, temporaryExpanded, listedTemporary, visibleFolders, listed, openGroups])
+
+  const stateRef = useRef({
+    open,
+    busy,
+    modalOpen,
+    suppressListNav,
+    navItems,
+    highlightedKey,
+  })
+  stateRef.current = { open, busy, modalOpen, suppressListNav, navItems, highlightedKey }
+
+  const actionsRef = useRef({
+    onShow,
+    onClose,
+    onAddLocal,
+    onOpenAddRemote,
+    onOpenImportGroup,
+    onOpenCreateFolder,
+    onActivateWorkdesk,
+    onOpenTarget,
+    onCloneProject,
+    setOpenGroups,
+  })
+  actionsRef.current = {
+    onShow,
+    onClose,
+    onAddLocal,
+    onOpenAddRemote,
+    onOpenImportGroup,
+    onOpenCreateFolder,
+    onActivateWorkdesk,
+    onOpenTarget,
+    onCloneProject,
+    setOpenGroups,
+  }
+
+  useEffect(() => {
+    if (!open) {
+      setHighlightedKey(null)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!highlightedKey || navItems.length === 0) return
+    if (!navItems.some((item) => item.key === highlightedKey)) {
+      setHighlightedKey(navItems[0]?.key ?? null)
+    }
+  }, [highlightedKey, navItems])
+
+  useEffect(() => {
+    if (!open || !highlightedKey) return
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(highlightedKey) : highlightedKey.replace(/"/g, '\\"')
+    const el = panelRef.current?.querySelector<HTMLElement>(`[data-project-nav-key="${escaped}"]`)
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [open, highlightedKey, panelRef])
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.isComposing) return
+      const state = stateRef.current
+      const actions = actionsRef.current
+      const target = event.target
+
+      if (target instanceof Element && target.closest('.xterm')) return
+
+      const chord = matchProjectMenuShortcut(event)
+      if (chord) {
+        if (state.modalOpen || state.busy) return
+        event.preventDefault()
+        event.stopPropagation()
+
+        if (chord === 'toggleMenu') {
+          if (state.open) actions.onClose()
+          else actions.onShow()
+          return
+        }
+        if (chord === 'openLocal') {
+          // Call synchronously inside keydown to preserve user activation for Edge showDirectoryPicker
+          actions.onAddLocal()
+          return
+        }
+        actions.onShow()
+        if (chord === 'addRemote') actions.onOpenAddRemote()
+        else if (chord === 'importGroup') actions.onOpenImportGroup()
+        else if (chord === 'createFolder') actions.onOpenCreateFolder()
+        return
+      }
+
+      if (!state.open || state.modalOpen || state.suppressListNav) return
+
+      const inSearchInput = target instanceof HTMLInputElement && Boolean(target.closest('[data-git-search-dropdown]'))
+      const editable = isEditableElement(target)
+      if (editable && !inSearchInput) return
+
+      const items = state.navItems
+      if (items.length === 0) return
+
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        event.stopPropagation()
+        const currentIndex = state.highlightedKey ? items.findIndex((item) => item.key === state.highlightedKey) : -1
+        const nextIndex = event.key === 'ArrowDown' ? (currentIndex < 0 ? 0 : (currentIndex + 1) % items.length) : currentIndex <= 0 ? items.length - 1 : currentIndex - 1
+        setHighlightedKey(items[nextIndex]?.key ?? null)
+        return
+      }
+
+      if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const selected = state.highlightedKey
+          ? items.find((item) => item.key === state.highlightedKey)
+          : inSearchInput
+            ? (items.find((item) => item.kind !== 'folder') ?? items[0])
+            : undefined
+        if (!selected) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (selected.kind === 'workdesk') {
+          actions.onActivateWorkdesk()
+        } else if (selected.kind === 'folder') {
+          actions.setOpenGroups((prev) => ({ ...prev, [selected.group]: !selected.expanded }))
+        } else if (selected.kind === 'temp') {
+          actions.onOpenTarget(selected.temp.remoteUrl)
+        } else {
+          const targetPath = projectOpenTarget(selected.project)
+          if (targetPath) actions.onOpenTarget(targetPath)
+          else actions.onCloneProject(selected.project)
+        }
+        return
+      }
+
+      if (!inSearchInput && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        const current = state.highlightedKey ? items.find((item) => item.key === state.highlightedKey) : undefined
+        if (current && (current.kind === 'project' || current.kind === 'folder')) {
+          event.preventDefault()
+          event.stopPropagation()
+          const expand = event.key === 'ArrowRight'
+          actions.setOpenGroups((prev) => ({ ...prev, [current.group]: expand }))
+          if (!expand && current.kind === 'project') {
+            setHighlightedKey(`folder:${current.group}`)
+          }
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [])
+
+  return {
+    highlightedKey,
+    setHighlightedKey,
+  }
+}

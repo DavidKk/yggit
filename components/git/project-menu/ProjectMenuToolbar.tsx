@@ -6,6 +6,7 @@ import { LuFolderGit2, LuHardDrive } from 'react-icons/lu'
 import { TbFolderPlus } from 'react-icons/tb'
 
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { useProjectMenuShortcutLabels } from '@/components/git/project-menu/projectMenuShortcuts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button } from '@/components/sk'
 
@@ -31,6 +32,7 @@ export function ProjectMenuToolbar({
   onSearchOpenChange: (open: boolean) => void
 }) {
   const t = useT()
+  const shortcuts = useProjectMenuShortcutLabels()
   return (
     <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line px-2">
       <h2 className="m-0 min-w-0 flex-1 truncate px-1 text-xs font-medium whitespace-nowrap text-ink">{t('git.project.switcher')}</h2>
@@ -41,7 +43,8 @@ export function ProjectMenuToolbar({
           size="icon"
           className="size-7 shrink-0"
           aria-label={t('git.project.addLocal')}
-          tooltip={t('git.project.addLocalTip')}
+          aria-keyshortcuts={shortcuts.openLocal}
+          tooltip={`${t('git.project.addLocalTip')} (${shortcuts.openLocal})`}
           disabled={busy}
           onClick={onAddLocal}
         >
@@ -52,7 +55,8 @@ export function ProjectMenuToolbar({
           size="icon"
           className="size-7 shrink-0"
           aria-label={t('git.project.addRemote')}
-          tooltip={t('git.project.addRemoteTip')}
+          aria-keyshortcuts={shortcuts.addRemote}
+          tooltip={`${t('git.project.addRemoteTip')} (${shortcuts.addRemote})`}
           disabled={busy}
           onClick={onAddRemote}
         >
@@ -63,7 +67,8 @@ export function ProjectMenuToolbar({
           size="icon"
           className="size-7 shrink-0"
           aria-label={t('git.project.addRemoteGroup')}
-          tooltip={t('git.project.addRemoteGroup')}
+          aria-keyshortcuts={shortcuts.importGroup}
+          tooltip={`${t('git.project.addRemoteGroup')} (${shortcuts.importGroup})`}
           disabled={busy}
           onClick={onImportGroup}
         >
@@ -74,7 +79,8 @@ export function ProjectMenuToolbar({
           size="icon"
           className="size-7 shrink-0"
           aria-label={t('git.project.newFolder')}
-          tooltip={t('git.project.newFolderTip')}
+          aria-keyshortcuts={shortcuts.createFolder}
+          tooltip={`${t('git.project.newFolderTip')} (${shortcuts.createFolder})`}
           disabled={busy}
           onClick={onCreateFolder}
         >

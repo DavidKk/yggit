@@ -24,6 +24,7 @@ export function ProjectMenuItemRow({
   group,
   isLast,
   currentPath,
+  highlighted = false,
   isEdge,
   busy,
   draggingId,
@@ -52,6 +53,7 @@ export function ProjectMenuItemRow({
   group: string
   isLast: boolean
   currentPath: string
+  highlighted?: boolean
   isEdge: boolean
   busy: boolean
   draggingId: string
@@ -108,12 +110,15 @@ export function ProjectMenuItemRow({
     <div className="relative w-full" onDragOver={(event) => onProjectDragOver(event, group, project.id)} onDrop={(event) => void commitDrop(event)}>
       {showBefore ? <span className="pointer-events-none absolute inset-x-2 top-0 z-10 h-0.5 -translate-y-1/2 rounded-full bg-accent" aria-hidden /> : null}
       <div
+        data-project-nav-key={`project:${project.id}`}
+        data-highlighted={highlighted ? 'true' : undefined}
         className={cn(
           'group/item flex w-full items-center pr-1.5 transition-colors',
           project.label ? 'h-11' : 'h-8',
           current
             ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] text-accent font-medium hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]'
             : 'hover:bg-[color-mix(in_oklab,var(--accent)_8%,transparent)]',
+          highlighted && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55',
           draggingId === project.id && 'opacity-50'
         )}
         onContextMenu={(e) => onProjectContextMenu(e, project)}

@@ -16,6 +16,7 @@ export function TemporaryReposSection({
   temporaryExpanded,
   setTemporaryExpanded,
   currentPath,
+  highlightedKey,
   favoriteLoadingId,
   onOpenTarget,
   onClose,
@@ -27,6 +28,7 @@ export function TemporaryReposSection({
   temporaryExpanded: boolean
   setTemporaryExpanded: Dispatch<SetStateAction<boolean>>
   currentPath: string
+  highlightedKey?: string | null
   favoriteLoadingId: string | null
   onOpenTarget: (target: string) => void
   onClose: () => void
@@ -68,7 +70,15 @@ export function TemporaryReposSection({
             })
             const tempCloudType = getRemoteCloudType(tempRemotes)
             return (
-              <div key={temp.id} className="group/temp relative flex h-8 w-full items-center pr-1 hover:bg-[var(--overlay-06)]">
+              <div
+                key={temp.id}
+                data-project-nav-key={`temp:${temp.id}`}
+                data-highlighted={highlightedKey === `temp:${temp.id}` ? 'true' : undefined}
+                className={cn(
+                  'group/temp relative flex h-8 w-full items-center pr-1 hover:bg-[var(--overlay-06)]',
+                  highlightedKey === `temp:${temp.id}` && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55'
+                )}
+              >
                 <Button
                   variant="plain"
                   aria-current={current ? 'true' : undefined}

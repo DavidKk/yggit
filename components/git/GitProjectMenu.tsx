@@ -1,24 +1,26 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { LuCheck, LuChevronDown, LuChevronRight, LuFlag, LuFolder, LuGlobe, LuPencil, LuTrash2 } from 'react-icons/lu'
+import { LuCheck, LuFlag, LuGlobe } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { GIT_FIND_EVENT } from '@/components/git/gitFind'
 import { GIT_SEARCH_DROPDOWN_ATTR } from '@/components/git/GitSearchDropdown'
 import { buildFolderContextItems, buildProjectContextItems } from '@/components/git/project-menu/projectMenuContextItems'
 import { ProjectMenuModals, RemotesListPopover, type RemotesMenuAnchor } from '@/components/git/project-menu/ProjectMenuDialogs'
-import { ProjectMenuItemRow } from '@/components/git/project-menu/ProjectMenuItemRow'
+import { ProjectMenuFolderSection } from '@/components/git/project-menu/ProjectMenuFolderSection'
 import { ProjectMenuToolbar } from '@/components/git/project-menu/ProjectMenuToolbar'
 import { TemporaryReposSection } from '@/components/git/project-menu/TemporaryReposSection'
 import { type GitProjectMenuProps } from '@/components/git/project-menu/types'
 import { useProjectDragDrop } from '@/components/git/project-menu/useProjectDragDrop'
+import { useProjectMenuShortcuts } from '@/components/git/project-menu/useProjectMenuShortcuts'
 import { useProjectMenuWebMcp } from '@/components/git/project-menu/useProjectMenuWebMcp'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Badge, Button, EmptyState, ScrollArea } from '@/components/sk'
+import { Button, EmptyState, ScrollArea } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { hasSavedRemote, matchesProjectQuery, projectOpenTarget, remoteIdentity } from '@/lib/git/project-access'
@@ -30,7 +32,6 @@ import { cn } from '@/lib/utils'
 /** Internal default group identifiers used for persistence and initial state. */
 const DEFAULT_GROUP_WORK = '工作项目'
 const DEFAULT_GROUP_PERSONAL = '个人项目'
-const DEFAULT_GROUP_UNGROUPED = '未分类'
 
 export function GitProjectMenu({
   open,
@@ -57,6 +58,7 @@ export function GitProjectMenu({
   activeWorkdesk = false,
 }: GitProjectMenuProps) {
   const t = useT()
+  const router = useRouter()
   const { isEdge } = useGitDriver()
   const modeHref = useModeHref()
   const confirm = useConfirm()
@@ -347,15 +349,46 @@ export function GitProjectMenu({
     onClose()
   }
 
-  const openRemoteForm = (group: boolean) => {
-    setImportGroup(group)
-    if (group) {
-      setRemoteUrl('')
-      setTargetFolder(folders[0] || '')
-      setFormError('')
-    }
-    setRemoteOpen(true)
-  }
+  const openRemoteForm = useCallback(
+    (group: boolean) => {
+      setImportGroup(group)
+      if (group) {
+        setRemoteUrl('')
+        setTargetFolder(folders[0] || '')
+        setFormError('')
+      }
+      setRemoteOpen(true)
+    },
+    [folders]
+  )
+
+  const modalOpen = remoteOpen || folderOpen || Boolean(cloneTarget || bindingRemoteProject) || folderDeleting
+  const { highlightedKey } = useProjectMenuShortcuts({
+    open,
+    busy,
+    modalOpen,
+    suppressListNav: Boolean(contextMenu || remotesMenuAnchor || editingFolder || editingLabelProjectId || searchMenuOpen),
+    query,
+    visibleFolders,
+    openGroups,
+    setOpenGroups,
+    listed,
+    listedTemporary,
+    temporaryExpanded,
+    panelRef,
+    onShow,
+    onClose,
+    onAddLocal,
+    onOpenAddRemote: () => openRemoteForm(false),
+    onOpenImportGroup: () => openRemoteForm(true),
+    onOpenCreateFolder: () => setFolderOpen(true),
+    onActivateWorkdesk: () => {
+      onClose()
+      router.push(modeHref('/workdesk'))
+    },
+    onOpenTarget: handleOpenTarget,
+    onCloneProject: (project) => setCloneTarget(project),
+  })
   useProjectMenuWebMcp(activeWorkdesk, {
     projects,
     temporaryRepos: availableTemporary,
@@ -545,10 +578,13 @@ export function GitProjectMenu({
           <Link
             href={modeHref('/workdesk')}
             data-workdesk-entry="true"
+            data-project-nav-key="workdesk"
+            data-highlighted={highlightedKey === 'workdesk' ? 'true' : undefined}
             onClick={onClose}
             className={cn(
               'flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer no-underline',
-              activeWorkdesk ? 'bg-emerald-500/10 text-accent dark:bg-emerald-950/40' : 'text-ink hover:bg-panel-2'
+              activeWorkdesk ? 'bg-emerald-500/10 text-accent dark:bg-emerald-950/40' : 'text-ink hover:bg-panel-2',
+              highlightedKey === 'workdesk' && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55'
             )}
           >
             <span className="flex items-center gap-2">
@@ -585,6 +621,7 @@ export function GitProjectMenu({
               temporaryExpanded={temporaryExpanded}
               setTemporaryExpanded={setTemporaryExpanded}
               currentPath={currentPath}
+              highlightedKey={highlightedKey}
               favoriteLoadingId={favoriteLoadingId}
               onOpenTarget={handleOpenTarget}
               onClose={onClose}
@@ -597,143 +634,54 @@ export function GitProjectMenu({
             const items = listed.filter((project) => project.group === group)
             if (needle && items.length === 0) return null
             const expanded = Boolean(needle) || openGroups[group] !== false
-            const droppingFolder = dropTarget?.group === group && dropTarget.beforeId === null && !expanded
-            const droppingBody = dropTarget?.group === group && dropTarget.beforeId === null && expanded
             const groupCount = needle ? items.length : projects.filter((project) => project.group === group).length
             return (
-              <section
+              <ProjectMenuFolderSection
                 key={group}
-                className={cn('pb-2', (droppingFolder || droppingBody) && 'bg-[color-mix(in_oklab,var(--accent)_10%,transparent)]')}
-                onDragOver={(event) => (expanded ? onFolderBodyDragOver(event, group) : onFolderHeaderDragOver(event, group))}
-                onDragLeave={() => {
-                  if (expandGroupRef.current === group) clearExpandTimer()
-                  setDropTarget((prev) => (prev?.group === group && prev.beforeId === null ? null : prev))
-                }}
-                onDrop={(event) => void commitDrop(event, { group, beforeId: null })}
-              >
-                <div
-                  className={cn('group/grp flex h-8 w-full items-center hover:bg-[var(--overlay-06)]', droppingFolder && 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)]')}
-                  onDragOver={(event) => onFolderHeaderDragOver(event, group)}
-                  onDrop={(event) => void commitDrop(event, { group, beforeId: null })}
-                  onContextMenu={(e) => handleFolderContextMenu(e, group)}
-                >
-                  {editingFolder === group ? (
-                    <div className="flex h-8 min-w-0 flex-1 items-center px-2">
-                      <input
-                        autoFocus
-                        type="text"
-                        value={renameFolderDraft}
-                        className="h-6 min-w-0 flex-1 rounded border border-accent bg-paper px-2 text-xs text-ink outline-none focus:ring-1 focus:ring-accent"
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => setRenameFolderDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            void commitRenameFolder(group)
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault()
-                            setEditingFolder(null)
-                          }
-                        }}
-                        onBlur={() => {
-                          void commitRenameFolder(group)
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <Button
-                      variant="plain"
-                      className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-ink-soft hover:enabled:bg-transparent"
-                      aria-expanded={expanded}
-                      onClick={() => setOpenGroups((prev) => ({ ...prev, [group]: !(prev[group] !== false) }))}
-                    >
-                      {expanded ? <LuChevronDown className="size-3.5 shrink-0" aria-hidden /> : <LuChevronRight className="size-3.5 shrink-0" aria-hidden />}
-                      <LuFolder className="size-3.5 shrink-0" aria-hidden />
-                      <span className="min-w-0 truncate whitespace-nowrap text-left">
-                        {group === DEFAULT_GROUP_WORK
-                          ? t('git.project.folderWork') || 'Work Projects'
-                          : group === DEFAULT_GROUP_PERSONAL
-                            ? t('git.project.folderPersonal') || 'Personal Projects'
-                            : group === DEFAULT_GROUP_UNGROUPED
-                              ? t('git.project.folderUngrouped') || 'Ungrouped'
-                              : group}
-                      </span>
-                      <Badge tone="neutral" size="mini" dot={false} className="shrink-0">
-                        {groupCount}
-                      </Badge>
-                    </Button>
-                  )}
-                  {editingFolder !== group ? (
-                    <div className="flex items-center gap-0.5 pr-1 opacity-0 group-hover/grp:opacity-100 transition-opacity">
-                      <Button
-                        variant="plain"
-                        size="icon"
-                        className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
-                        aria-label={t('git.project.renameFolder') || 'Rename folder'}
-                        tooltip={t('git.project.renameFolder') || 'Rename folder'}
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          startRenameFolder(group)
-                        }}
-                      >
-                        <LuPencil className="size-3.5" aria-hidden />
-                      </Button>
-                      <Button
-                        variant="plain"
-                        size="icon"
-                        className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-fail"
-                        aria-label={t('git.project.deleteFolderAria', { name: group })}
-                        tooltip={t('git.project.deleteFolderTip')}
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void requestDeleteFolder(group)
-                        }}
-                      >
-                        <LuTrash2 className="size-3.5" aria-hidden />
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-                {expanded
-                  ? items.map((project, index) => (
-                      <ProjectMenuItemRow
-                        key={project.id}
-                        project={project}
-                        group={group}
-                        isLast={index === items.length - 1}
-                        currentPath={currentPath}
-                        isEdge={isEdge}
-                        busy={busy}
-                        draggingId={draggingId}
-                        dropTarget={dropTarget}
-                        editingLabelProjectId={editingLabelProjectId}
-                        setEditingLabelProjectId={setEditingLabelProjectId}
-                        projectLabelDraft={projectLabelDraft}
-                        setProjectLabelDraft={setProjectLabelDraft}
-                        commitProjectLabel={commitProjectLabel}
-                        remotesMenuAnchor={remotesMenuAnchor}
-                        setRemotesMenuAnchor={setRemotesMenuAnchor}
-                        setCloneTarget={setCloneTarget}
-                        setBindingRemoteProject={setBindingRemoteProject}
-                        onOpenTarget={handleOpenTarget}
-                        onOpenLocalFolder={handleOpenLocalFolder}
-                        onRemoveProject={Boolean(onRemoveProject)}
-                        requestRemoveProject={requestRemoveProject}
-                        onProjectDragOver={onProjectDragOver}
-                        commitDrop={commitDrop}
-                        onProjectDragStart={onProjectDragStart}
-                        onProjectDragEnd={onProjectDragEnd}
-                        onProjectContextMenu={handleProjectContextMenu}
-                        t={t}
-                      />
-                    ))
-                  : null}
-                {expanded && items.length === 0 ? (
-                  <EmptyState density="compact" className="px-2 py-3" title={t('git.project.folderEmpty')} message={t('git.project.folderEmptyMsg')} />
-                ) : null}
-              </section>
+                group={group}
+                items={items}
+                groupCount={groupCount}
+                expanded={expanded}
+                currentPath={currentPath}
+                highlightedKey={highlightedKey}
+                isEdge={isEdge}
+                busy={busy}
+                draggingId={draggingId}
+                dropTarget={dropTarget}
+                setDropTarget={setDropTarget}
+                expandGroupRef={expandGroupRef}
+                clearExpandTimer={clearExpandTimer}
+                onFolderHeaderDragOver={onFolderHeaderDragOver}
+                onFolderBodyDragOver={onFolderBodyDragOver}
+                onProjectDragOver={onProjectDragOver}
+                commitDrop={commitDrop}
+                onProjectDragStart={onProjectDragStart}
+                onProjectDragEnd={onProjectDragEnd}
+                editingFolder={editingFolder}
+                setEditingFolder={setEditingFolder}
+                renameFolderDraft={renameFolderDraft}
+                setRenameFolderDraft={setRenameFolderDraft}
+                commitRenameFolder={commitRenameFolder}
+                startRenameFolder={startRenameFolder}
+                setOpenGroups={setOpenGroups}
+                requestDeleteFolder={requestDeleteFolder}
+                handleFolderContextMenu={handleFolderContextMenu}
+                editingLabelProjectId={editingLabelProjectId}
+                setEditingLabelProjectId={setEditingLabelProjectId}
+                projectLabelDraft={projectLabelDraft}
+                setProjectLabelDraft={setProjectLabelDraft}
+                commitProjectLabel={commitProjectLabel}
+                remotesMenuAnchor={remotesMenuAnchor}
+                setRemotesMenuAnchor={setRemotesMenuAnchor}
+                setCloneTarget={setCloneTarget}
+                setBindingRemoteProject={setBindingRemoteProject}
+                onOpenTarget={handleOpenTarget}
+                onOpenLocalFolder={handleOpenLocalFolder}
+                canRemoveProject={Boolean(onRemoveProject)}
+                requestRemoveProject={requestRemoveProject}
+                onProjectContextMenu={handleProjectContextMenu}
+                t={t}
+              />
             )
           })}
         </ScrollArea>

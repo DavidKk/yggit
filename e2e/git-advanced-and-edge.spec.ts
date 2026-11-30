@@ -90,6 +90,13 @@ test.describe('Git Advanced & Edge Flows E2E (P1: Merge Lineage, Solo, Folders, 
       await confirmDelete.click()
     }
     await expect(projectDialog.getByText(folderName)).toHaveCount(0)
+
+    // Verify Cmd/Ctrl+K toggles the Project Switcher and Cmd/Ctrl+Alt+N opens New Folder directly
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(projectDialog).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+Alt+n')
+    await expect(page.getByRole('dialog').last().locator('input').first()).toBeVisible()
+    await page.keyboard.press('Escape')
   })
 
   test('Edge mode loads remote GitHub repository log, branches, and diff with zero /api/git/* calls', async ({ page }) => {

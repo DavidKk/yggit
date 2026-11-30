@@ -9,6 +9,7 @@ import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { GitProjectMenu } from '@/components/git/GitProjectMenu'
 import { GitToolbar } from '@/components/git/GitToolbar'
 import { repoName } from '@/components/git/log-page/gitLogUtils'
+import { useProjectMenuShortcutLabels } from '@/components/git/project-menu/projectMenuShortcuts'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
@@ -84,12 +85,15 @@ export function GitLogHeader({
   t: ReturnType<typeof useT>
 }) {
   const modeHref = useModeHref()
+  const shortcuts = useProjectMenuShortcutLabels()
+  const switcherTip = `${maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.header.pickRepo')} (${shortcuts.toggleMenu})`
   const projectSwitcher = (
     <div ref={projectFindRef} data-git-find="project-switcher" className="relative min-w-0">
-      <Tooltip content={maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.header.pickRepo')} placement="bottom" suppressed={menuOpen || !view}>
+      <Tooltip content={switcherTip} placement="bottom" suppressed={menuOpen}>
         <Button
           ref={anchorRef}
           variant="plain"
+          aria-keyshortcuts={shortcuts.toggleMenu}
           className={cn(
             'h-8 max-w-[16rem] justify-start gap-1.5 rounded-lg border-transparent bg-transparent px-2 font-normal text-ink',
             'hover:enabled:border-transparent hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink',
