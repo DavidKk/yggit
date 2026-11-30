@@ -91,7 +91,7 @@ async function fetchGitHubApi<T>(endpoint: string): Promise<T> {
   const token = process.env.GITHUB_TOKEN
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const res = await fetch(`https://api.github.com${endpoint}`, { headers })
+  const res = await fetch(`https://api.github.com${endpoint}`, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
   if (!res.ok) {
     const errorText = await res.text()
     if (res.status === 429 || (res.status === 403 && (res.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(errorText)))) {
@@ -266,7 +266,7 @@ export async function readRemoteBlobData(urlOrPath: string, ref: string, filePat
   if (!gh) throw new Error(`Unsupported remote URL: ${urlOrPath}`)
   const path = filePath.split('/').map(encodeURIComponent).join('/')
   const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(ref)}/${path}`
-  const res = await fetch(rawUrl)
+  const res = await fetch(rawUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) })
   if (!res.ok) throw new Error(`Failed to load blob (${res.status}): ${filePath}`)
   return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') || 'application/octet-stream' }
 }

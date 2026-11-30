@@ -2,6 +2,7 @@ import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
 import { resolveStoredApiKey } from '@/lib/security/credential-vault'
+import { executePinnedOutboundRequest } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 
 export const runtime = 'nodejs'
@@ -139,24 +140,38 @@ export const POST = defineApiRoute('post:/api/git/agent/models', async ({ reques
       targetUrl = `${cleanBaseUrl}/models`
     }
 
+    const incomingHost = request.headers.get('x-forwarded-host') || request.headers.get('host')
+
     // Validate target URL against SSRF before making outbound request
-    const safeTargetUrl = await assertSafeOutboundUrl(targetUrl)
+    const safeTargetUrl = await assertSafeOutboundUrl(targetUrl, { incomingHost })
 
     let models: ModelItem[] = []
     let lastError: string | null = null
     let lastStatus: number | null = null
 
+    const fetchModelsEndpoint = async (urlStr: string, reqHeaders: Record<string, string>, timeoutMs: number) => {
+      const res = await executePinnedOutboundRequest(urlStr, {
+        method: 'GET',
+        headers: reqHeaders,
+        incomingHost,
+        timeoutMs,
+        maxResponseBytes: 4 * 1024 * 1024,
+      })
+      const json = (() => {
+        try {
+          return JSON.parse(new TextDecoder().decode(res.body)) as unknown
+        } catch {
+          return null
+        }
+      })()
+      return { status: res.status, ok: res.status >= 200 && res.status < 300, json }
+    }
+
     // Attempt 1: primary models catalog endpoint
     try {
-      const response = await fetch(safeTargetUrl.toString(), {
-        method: 'GET',
-        headers,
-        redirect: 'error',
-        signal: AbortSignal.timeout(6000),
-      })
+      const response = await fetchModelsEndpoint(safeTargetUrl.toString(), headers, 6000)
       if (response.ok) {
-        const json = await response.json().catch(() => null)
-        models = extractModelsFromResponse(json)
+        models = extractModelsFromResponse(response.json)
       } else {
         lastStatus = response.status
         if (response.status === 401) {
@@ -191,14 +206,9 @@ export const POST = defineApiRoute('post:/api/git/agent/models', async ({ reques
           'Content-Type': 'application/json',
           Accept: 'application/json',
         }
-        const publicRes = await fetch(targetUrl, {
-          method: 'GET',
-          headers: publicHeaders,
-          signal: AbortSignal.timeout(4000),
-        })
+        const publicRes = await fetchModelsEndpoint(safeTargetUrl.toString(), publicHeaders, 4000)
         if (publicRes.ok) {
-          const json = await publicRes.json().catch(() => null)
-          models = extractModelsFromResponse(json)
+          models = extractModelsFromResponse(publicRes.json)
         }
       } catch {
         // Fallback below
@@ -210,24 +220,14 @@ export const POST = defineApiRoute('post:/api/git/agent/models', async ({ reques
       const v1Url = cleanBaseUrl.endsWith('/v1') ? `${cleanBaseUrl}/models` : `${cleanBaseUrl}/v1/models`
       if (v1Url !== targetUrl) {
         try {
-          const res = await fetch(v1Url, {
-            method: 'GET',
-            headers,
-            signal: AbortSignal.timeout(4000),
-          })
+          const res = await fetchModelsEndpoint(v1Url, headers, 4000)
           if (res.ok) {
-            const json = await res.json().catch(() => null)
-            models = extractModelsFromResponse(json)
+            models = extractModelsFromResponse(res.json)
           } else if (res.status === 401 || res.status === 403) {
             // Try without auth headers on /v1/models as well
-            const noAuthRes = await fetch(v1Url, {
-              method: 'GET',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              signal: AbortSignal.timeout(4000),
-            })
+            const noAuthRes = await fetchModelsEndpoint(v1Url, { 'Content-Type': 'application/json', Accept: 'application/json' }, 4000)
             if (noAuthRes.ok) {
-              const json = await noAuthRes.json().catch(() => null)
-              models = extractModelsFromResponse(json)
+              models = extractModelsFromResponse(noAuthRes.json)
             }
           }
         } catch {
@@ -240,14 +240,9 @@ export const POST = defineApiRoute('post:/api/git/agent/models', async ({ reques
     if (models.length === 0 && (provider === 'ollama' || cleanBaseUrl.includes(':11434'))) {
       const ollamaTagsUrl = `${cleanBaseUrl.replace(/\/v1$/, '')}/api/tags`
       try {
-        const ollamaRes = await fetch(ollamaTagsUrl, {
-          method: 'GET',
-          headers,
-          signal: AbortSignal.timeout(4000),
-        })
+        const ollamaRes = await fetchModelsEndpoint(ollamaTagsUrl, headers, 4000)
         if (ollamaRes.ok) {
-          const ollamaJson = await ollamaRes.json().catch(() => null)
-          models = extractModelsFromResponse(ollamaJson)
+          models = extractModelsFromResponse(ollamaRes.json)
         }
       } catch {
         // Ignore fallback error

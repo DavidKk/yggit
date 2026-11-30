@@ -9,7 +9,7 @@ import { normalizeRemote, projectId } from '@/lib/git/identity'
 import { isPrivateRemote } from '@/lib/git/project-access'
 import { listRemoteGroup, remoteGroupLocation } from '@/lib/git/remote-groups'
 import type { GitProjectCatalog, GitProjectGroup, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
-import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { assertSafeGitRemoteUrl, assertSafeOutboundUrl } from '@/lib/security/ssrf'
 
 import { cleanupRemovedProjectsData } from './cleanup'
 import { discoverGitRepos } from './discover'
@@ -481,7 +481,7 @@ function scrub(message: string, token: string): string {
 }
 
 async function fetchJson(url: string, headers: Record<string, string>, token: string): Promise<unknown> {
-  const safeUrl = await assertSafeOutboundUrl(url)
+  const safeUrl = await assertSafeOutboundUrl(url, { failClosedDns: true })
   const response = await fetch(safeUrl.toString(), { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
   if (!response.ok) throw new Error(scrub(`授权失败（${response.status}）`, token))
   return response.json()
@@ -634,13 +634,22 @@ export async function cloneGitProject(id: string, parent: string): Promise<strin
   const projects = readCatalog()
   const project = projects.find((item) => item.id === id)
   if (!project?.httpsUrl) throw new Error('这个项目没有远程地址')
+  const safeRemoteUrl = await assertSafeGitRemoteUrl(project.httpsUrl)
   const credential = project.credentialId ? readCredentials().find((item) => item.id === project.credentialId) : undefined
   const destParent = parent.trim()
   if (!destParent) throw new Error('选择保存位置')
-  const dest = path.join(destParent, project.name)
+  const safeFolderName = path.basename(project.name.trim())
+  if (!safeFolderName || safeFolderName === '.' || safeFolderName === '..') {
+    throw new Error('无效的仓库目录名称')
+  }
+  const resolvedParent = path.resolve(destParent)
+  const dest = path.resolve(resolvedParent, safeFolderName)
+  if (!dest.startsWith(`${resolvedParent}${path.sep}`)) {
+    throw new Error('克隆路径超出目标目录范围')
+  }
   if (fs.existsSync(dest)) throw new Error('目标文件夹已存在')
   const token = credential?.token || ''
-  const args = token ? ['-c', `http.extraheader=Authorization: Bearer ${token}`, 'clone', '--', project.httpsUrl, dest] : ['clone', '--', project.httpsUrl, dest]
+  const args = token ? ['-c', `http.extraheader=Authorization: Bearer ${token}`, 'clone', '--', safeRemoteUrl, dest] : ['clone', '--', safeRemoteUrl, dest]
   try {
     await execFileAsync('git', args, { timeout: 120000, encoding: 'utf8' })
   } catch (error) {

@@ -1,14 +1,25 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
+import { assertSafeGitRemoteUrl } from '@/lib/security/ssrf'
+
 const execFileAsync = promisify(execFile)
+
+function assertValidRemoteName(name: string): string {
+  const clean = name.trim()
+  if (!clean || clean.startsWith('-') || /[\s\r\n\0]/.test(clean)) {
+    throw new Error('Invalid Git remote name')
+  }
+  return clean
+}
 
 /**
  * Returns the URL configured for a specific git remote.
  */
 export async function gitGetRemoteUrl(repo: string, remote: string): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', remote], { timeout: 8000, encoding: 'utf8' })
+    const cleanRemote = assertValidRemoteName(remote)
+    const { stdout } = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', '--', cleanRemote], { timeout: 8000, encoding: 'utf8' })
     return stdout.trim()
   } catch {
     return ''
@@ -19,11 +30,13 @@ export async function gitGetRemoteUrl(repo: string, remote: string): Promise<str
  * Updates the URL for a remote: git remote set-url <remote> <newUrl>
  */
 export async function gitSetRemoteUrl(repo: string, remote: string, newUrl: string): Promise<{ ok: boolean; message: string }> {
+  const cleanRemote = assertValidRemoteName(remote)
+  const safeUrl = await assertSafeGitRemoteUrl(newUrl)
   try {
-    await execFileAsync('git', ['-C', repo, 'remote', 'set-url', remote, newUrl.trim()], { timeout: 8000, encoding: 'utf8' })
-    return { ok: true, message: `已成功更新远程源 ${remote} 的地址` }
+    await execFileAsync('git', ['-C', repo, 'remote', 'set-url', '--', cleanRemote, safeUrl], { timeout: 8000, encoding: 'utf8' })
+    return { ok: true, message: `已成功更新远程源 ${cleanRemote} 的地址` }
   } catch (error) {
-    throw new Error(error instanceof Error ? error.message : `更新远程源 ${remote} 失败`)
+    throw new Error(error instanceof Error ? error.message : `更新远程源 ${cleanRemote} 失败`)
   }
 }
 
@@ -31,11 +44,13 @@ export async function gitSetRemoteUrl(repo: string, remote: string, newUrl: stri
  * Renames a remote: git remote rename <oldName> <newName>
  */
 export async function gitRenameRemote(repo: string, oldName: string, newName: string): Promise<{ ok: boolean; message: string }> {
+  const cleanOld = assertValidRemoteName(oldName)
+  const cleanNew = assertValidRemoteName(newName)
   try {
-    await execFileAsync('git', ['-C', repo, 'remote', 'rename', oldName.trim(), newName.trim()], { timeout: 8000, encoding: 'utf8' })
-    return { ok: true, message: `已成功将远程源重命名为 ${newName}` }
+    await execFileAsync('git', ['-C', repo, 'remote', 'rename', '--', cleanOld, cleanNew], { timeout: 8000, encoding: 'utf8' })
+    return { ok: true, message: `已成功将远程源重命名为 ${cleanNew}` }
   } catch (error) {
-    throw new Error(error instanceof Error ? error.message : `重命名远程源 ${oldName} 失败`)
+    throw new Error(error instanceof Error ? error.message : `重命名远程源 ${cleanOld} 失败`)
   }
 }
 
@@ -43,11 +58,12 @@ export async function gitRenameRemote(repo: string, oldName: string, newName: st
  * Removes a remote: git remote remove <remote>
  */
 export async function gitRemoveRemote(repo: string, remote: string): Promise<{ ok: boolean; message: string }> {
+  const cleanRemote = assertValidRemoteName(remote)
   try {
-    await execFileAsync('git', ['-C', repo, 'remote', 'remove', remote.trim()], { timeout: 8000, encoding: 'utf8' })
-    return { ok: true, message: `已成功删除远程源 ${remote}` }
+    await execFileAsync('git', ['-C', repo, 'remote', 'remove', '--', cleanRemote], { timeout: 8000, encoding: 'utf8' })
+    return { ok: true, message: `已成功删除远程源 ${cleanRemote}` }
   } catch (error) {
-    throw new Error(error instanceof Error ? error.message : `删除远程源 ${remote} 失败`)
+    throw new Error(error instanceof Error ? error.message : `删除远程源 ${cleanRemote} 失败`)
   }
 }
 
@@ -56,16 +72,17 @@ export async function gitRemoveRemote(repo: string, remote: string): Promise<{ o
  * If pushUrl is provided and distinct, configures push URL: git remote set-url --push <name> <pushUrl>
  */
 export async function gitAddRemote(repo: string, name: string, pullUrl: string, pushUrl?: string): Promise<{ ok: boolean; message: string }> {
+  const trimmedName = assertValidRemoteName(name)
+  const safePull = await assertSafeGitRemoteUrl(pullUrl)
+  const safePush = pushUrl && pushUrl.trim() && pushUrl.trim() !== safePull ? await assertSafeGitRemoteUrl(pushUrl) : ''
   try {
-    const trimmedName = name.trim()
-    const trimmedPull = pullUrl.trim()
-    await execFileAsync('git', ['-C', repo, 'remote', 'add', trimmedName, trimmedPull], { timeout: 8000, encoding: 'utf8' })
-    if (pushUrl && pushUrl.trim() && pushUrl.trim() !== trimmedPull) {
-      await execFileAsync('git', ['-C', repo, 'remote', 'set-url', '--push', trimmedName, pushUrl.trim()], { timeout: 8000, encoding: 'utf8' })
+    await execFileAsync('git', ['-C', repo, 'remote', 'add', '--', trimmedName, safePull], { timeout: 8000, encoding: 'utf8' })
+    if (safePush) {
+      await execFileAsync('git', ['-C', repo, 'remote', 'set-url', '--push', '--', trimmedName, safePush], { timeout: 8000, encoding: 'utf8' })
     }
     return { ok: true, message: `已成功添加远程源 ${trimmedName}` }
   } catch (error) {
-    throw new Error(error instanceof Error ? error.message : `添加远程源 ${name} 失败`)
+    throw new Error(error instanceof Error ? error.message : `添加远程源 ${trimmedName} 失败`)
   }
 }
 
@@ -74,10 +91,13 @@ export async function gitAddRemote(repo: string, name: string, pullUrl: string, 
  * git branch --set-upstream-to=<upstream> <branch>
  */
 export async function gitSetUpstream(repo: string, branch: string, upstream: string): Promise<{ ok: boolean; message: string }> {
+  const trimmedBranch = branch.trim()
+  const trimmedUpstream = upstream.trim()
+  if (!trimmedBranch || trimmedBranch.startsWith('-') || !trimmedUpstream || trimmedUpstream.startsWith('-')) {
+    throw new Error('Invalid branch or upstream name')
+  }
   try {
-    const trimmedBranch = branch.trim()
-    const trimmedUpstream = upstream.trim()
-    await execFileAsync('git', ['-C', repo, 'branch', `--set-upstream-to=${trimmedUpstream}`, trimmedBranch], { timeout: 8000, encoding: 'utf8' })
+    await execFileAsync('git', ['-C', repo, 'branch', `--set-upstream-to=${trimmedUpstream}`, '--', trimmedBranch], { timeout: 8000, encoding: 'utf8' })
     return { ok: true, message: `已成功将 ${trimmedBranch} 的上游设置为 ${trimmedUpstream}` }
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : `设置上游分支失败`)

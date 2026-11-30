@@ -1,4 +1,8 @@
-import { NextResponse } from 'next/server'
+import { defineApiRoute } from '@/initializer/controller'
+import { apiBadRequest, apiError } from '@/initializer/response'
+import { executePinnedOutboundRequest } from '@/lib/security/outbound-http'
+
+export const runtime = 'nodejs'
 
 interface ProxyRequestBody {
   action?: 'fetch'
@@ -8,44 +12,48 @@ interface ProxyRequestBody {
   body?: string
 }
 
-export async function POST(request: Request) {
+export const POST = defineApiRoute('post:/api/mcp/oauth/token', async ({ request }) => {
   try {
     const payload = (await request.json()) as ProxyRequestBody
     const targetUrl = payload.targetUrl?.trim()
     if (!targetUrl) {
-      return NextResponse.json({ error: 'targetUrl is required' }, { status: 400 })
+      return apiBadRequest('targetUrl is required')
     }
 
-    let parsed: URL
-    try {
-      parsed = new URL(targetUrl)
-    } catch {
-      return NextResponse.json({ error: 'Invalid targetUrl' }, { status: 400 })
-    }
-
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return NextResponse.json({ error: 'Only HTTP/HTTPS targets are allowed' }, { status: 400 })
-    }
-
+    const incomingHost = request.headers.get('x-forwarded-host') || request.headers.get('host')
     const method = payload.method === 'POST' ? 'POST' : 'GET'
-    const upstream = await fetch(parsed.toString(), {
+
+    const upstream = await executePinnedOutboundRequest(targetUrl, {
       method,
       headers: {
         Accept: 'application/json',
         ...(payload.headers || {}),
       },
       body: method === 'POST' ? payload.body : undefined,
+      incomingHost,
+      failClosedDns: true,
+      allowLan: false,
+      allowLoopback: false,
+      timeoutMs: 10_000,
+      maxResponseBytes: 1024 * 1024,
     })
 
-    const text = await upstream.text()
+    const text = new TextDecoder().decode(upstream.body)
     try {
-      const json = JSON.parse(text) as unknown
-      return NextResponse.json(json, { status: upstream.status })
+      const json = JSON.parse(text) as Record<string, unknown>
+      return new Response(JSON.stringify(json), {
+        status: upstream.status,
+        headers: { 'content-type': 'application/json' },
+      })
     } catch {
-      return NextResponse.json({ error: text.slice(0, 400) || upstream.statusText }, { status: upstream.status })
+      return new Response(JSON.stringify({ error: text.slice(0, 400) || `Upstream HTTP ${upstream.status}` }), {
+        status: upstream.status,
+        headers: { 'content-type': 'application/json' },
+      })
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'OAuth proxy request failed'
-    return NextResponse.json({ error: message }, { status: 500 })
+    const isBlocked = /blocked|disallowed|not allowed|cannot target|protocol|embedded credentials|private or reserved/i.test(message)
+    return apiError(isBlocked ? 403 : 400, isBlocked ? 'SSRF_BLOCKED' : 'BAD_REQUEST', message)
   }
-}
+})

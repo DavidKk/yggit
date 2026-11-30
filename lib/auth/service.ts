@@ -105,6 +105,7 @@ async function resolveExternalWebhookUser(request: Request, config: AuthRuntimeC
   const res = await fetch(safeUrl.toString(), {
     method: 'GET',
     headers: forwardHeaders,
+    redirect: 'error',
     signal: AbortSignal.timeout(5000),
   })
   if (!res.ok) return null

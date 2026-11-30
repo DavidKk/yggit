@@ -8,6 +8,18 @@ export function remoteGroupLocation(input: RemoteGroupInput) {
   if (input.provider !== 'gitlab' && input.provider !== 'github') throw new Error('REMOTE_GROUP_INVALID_PROVIDER')
   const url = new URL(input.url)
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('REMOTE_GROUP_INVALID_URL')
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.internal') ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '169.254.169.254' ||
+    host === '100.100.100.200'
+  ) {
+    throw new Error('REMOTE_GROUP_INVALID_URL')
+  }
   let group = url.pathname.replace(/^\/|\/$/g, '')
   if (input.provider === 'gitlab') group = group.replace(/^groups\//, '')
   if (!group || group.includes('/-/') || (input.provider === 'github' && group.includes('/'))) throw new Error('REMOTE_GROUP_INVALID_URL')
@@ -29,7 +41,7 @@ export async function listRemoteGroup(input: RemoteGroupInput): Promise<GroupRep
         : `${api}/orgs/${encodeURIComponent(group)}/repos?type=all&per_page=100&page=${page}`
     let response: Response
     try {
-      response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(30000) })
+      response = await fetch(endpoint, { headers, redirect: 'error', signal: AbortSignal.timeout(30000) })
     } catch {
       throw new Error('REMOTE_GROUP_NETWORK_ERROR')
     }

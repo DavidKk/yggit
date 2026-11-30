@@ -131,6 +131,7 @@ export async function verifySignetTokenAtCenter(params: {
       token: params.token,
       audience: params.audience || 'yggit',
     }),
+    redirect: 'error',
     signal: AbortSignal.timeout(8000),
   })
 

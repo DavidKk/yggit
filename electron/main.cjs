@@ -125,6 +125,17 @@ function startNext() {
   startNextDev()
 }
 
+const ROOT_ORIGIN = new URL(ROOT_URL).origin
+
+function isSafeExternalHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -146,10 +157,31 @@ function createWindow() {
     mainWindow?.show()
   })
 
+  mainWindow.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false)
+  })
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
+    if (isSafeExternalHttpUrl(url)) {
+      void shell.openExternal(url)
+    }
     return { action: 'deny' }
   })
+
+  const enforceSameOriginNavigation = (event, targetUrl) => {
+    try {
+      if (new URL(targetUrl).origin === ROOT_ORIGIN) return
+    } catch {
+      /* block malformed URLs */
+    }
+    event.preventDefault()
+    if (isSafeExternalHttpUrl(targetUrl)) {
+      void shell.openExternal(targetUrl)
+    }
+  }
+
+  mainWindow.webContents.on('will-navigate', enforceSameOriginNavigation)
+  mainWindow.webContents.on('will-redirect', enforceSameOriginNavigation)
 
   void mainWindow.loadURL(ROOT_URL)
 }

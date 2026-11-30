@@ -16,8 +16,9 @@ export function normalizeGitHubRepo(input: string): { owner: string; repo: strin
     .trim()
     .replace(/^https?:\/\/github\.com\//, '')
     .replace(/\.git$/, '')
-  const parts = cleaned.split('/')
-  if (parts.length < 2) {
+  const parts = cleaned.split('/').filter(Boolean)
+  const segmentRe = /^[a-zA-Z0-9._-]+$/
+  if (parts.length !== 2 || !segmentRe.test(parts[0]) || !segmentRe.test(parts[1]) || parts[0] === '..' || parts[1] === '..') {
     throw new Error('Invalid GitHub repository format. Expected "owner/repo" or GitHub URL.')
   }
   return { owner: parts[0], repo: parts[1] }
@@ -39,18 +40,31 @@ export async function fetchSkillFromGitHub(options: GitHubSkillFetchOptions): Pr
     headers.Authorization = `Bearer ${options.token}`
   }
 
-  const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`
-  const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}?ref=${branch}`
+  const encodedOwner = encodeURIComponent(owner)
+  const encodedRepo = encodeURIComponent(repo)
+  const encodedBranch = encodeURIComponent(branch)
+  const encodedPath = filePath
+    .split('/')
+    .filter((seg) => seg && seg !== '..' && seg !== '.')
+    .map(encodeURIComponent)
+    .join('/')
+
+  const rawUrl = `https://raw.githubusercontent.com/${encodedOwner}/${encodedRepo}/${encodedBranch}/${encodedPath}`
+  const apiUrl = `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/contents/${encodedPath}?ref=${encodedBranch}`
 
   let rawContent: string
   try {
     // Attempt fast raw URL fetch first
-    const res = await fetch(rawUrl, { headers: options.token ? { Authorization: `token ${options.token}` } : {} })
+    const res = await fetch(rawUrl, {
+      headers: options.token ? { Authorization: `token ${options.token}` } : {},
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    })
     if (res.ok) {
       rawContent = await res.text()
     } else {
       // Fallback to GitHub API
-      const apiRes = await fetch(apiUrl, { headers })
+      const apiRes = await fetch(apiUrl, { headers, redirect: 'error', signal: AbortSignal.timeout(15_000) })
       if (!apiRes.ok) {
         throw new Error(`Failed to fetch SKILL.md from GitHub (HTTP ${apiRes.status}): ${await apiRes.text()}`)
       }
@@ -97,10 +111,10 @@ export async function discoverSkillsFromGitHub(options: GitHubSkillFetchOptions)
     headers.Authorization = `Bearer ${options.token}`
   }
 
-  const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`
+  const treeUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`
 
   try {
-    const treeRes = await fetch(treeUrl, { headers })
+    const treeRes = await fetch(treeUrl, { headers, redirect: 'error', signal: AbortSignal.timeout(15_000) })
     if (treeRes.ok) {
       const data = (await treeRes.json()) as { tree?: Array<{ path: string; type: string }> }
       if (Array.isArray(data.tree)) {

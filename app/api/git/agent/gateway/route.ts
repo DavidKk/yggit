@@ -2,6 +2,7 @@ import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest } from '@/initializer/response'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
 import { resolveStoredApiKey } from '@/lib/security/credential-vault'
+import { executePinnedOutboundResponse, sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 
 export const runtime = 'nodejs'
@@ -20,14 +21,15 @@ export const POST = defineApiRoute('post:/api/git/agent/gateway', async ({ reque
       typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : typeof profileId === 'string' && profileId.trim() ? resolveStoredApiKey(profileId.trim()) : undefined
 
     const targetUrl = endpoint || 'https://ai-gateway.vercel.sh/v1/chat/completions'
+    const incomingHost = request.headers.get('x-forwarded-host') || request.headers.get('host')
 
-    // Validate destination against SSRF
-    const parsedUrl = await assertSafeOutboundUrl(targetUrl)
+    // Validate destination against SSRF across remote, local, and desktop modes
+    const parsedUrl = await assertSafeOutboundUrl(targetUrl, { incomingHost })
 
-    const headers: Record<string, string> = {
+    const headers = sanitizeOutboundHeaders({
       'Content-Type': 'application/json',
-      ...customHeaders,
-    }
+      ...(customHeaders && typeof customHeaders === 'object' ? customHeaders : {}),
+    })
 
     if (parsedUrl.hostname.endsWith('anthropic.com')) {
       if (resolvedApiKey) {
@@ -38,11 +40,12 @@ export const POST = defineApiRoute('post:/api/git/agent/gateway', async ({ reque
       headers['Authorization'] = `Bearer ${resolvedApiKey}`
     }
 
-    const upstreamResponse = await fetch(parsedUrl.toString(), {
+    const upstreamResponse = await executePinnedOutboundResponse(parsedUrl.toString(), {
       method: 'POST',
       headers,
       body: JSON.stringify(chatBody),
-      redirect: 'error',
+      incomingHost,
+      timeoutMs: 60_000,
     })
 
     const contentType = upstreamResponse.headers.get('content-type') || ''

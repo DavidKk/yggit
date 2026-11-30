@@ -6,6 +6,20 @@ import { getServiceMode } from '@/lib/service-mode'
 const CLOUD_METADATA_HOSTS = new Set(['169.254.169.254', '100.100.100.200', 'metadata.google.internal', 'metadata.goog', 'fd00:ec2::254'])
 
 const BLOCKED_HOST_SUFFIXES = ['.internal', '.local', '.localhost']
+const DANGEROUS_GIT_PREFIX_RE = /^(?:ext|fd|remote|helper)::/i
+
+export interface IpAllowOptions {
+  allowLan?: boolean
+  allowLoopback?: boolean
+}
+
+export interface OutboundUrlOptions {
+  allowLocalInDev?: boolean
+  allowLan?: boolean
+  allowLoopback?: boolean
+  failClosedDns?: boolean
+  incomingHost?: string | null
+}
 
 function normalizeHostname(rawHost: string): string {
   return rawHost
@@ -30,11 +44,6 @@ function parseIpv4ToInt(ip: string): number | null {
 function isIpv4IntInCidr(ipInt: number, network: number, prefixBits: number): boolean {
   const mask = prefixBits === 0 ? 0 : (~0 << (32 - prefixBits)) >>> 0
   return (ipInt & mask) === (network & mask)
-}
-
-export interface IpAllowOptions {
-  allowLan?: boolean
-  allowLoopback?: boolean
 }
 
 function normalizeIpOpts(allowLanOrOpts: boolean | IpAllowOptions = false): Required<IpAllowOptions> {
@@ -174,6 +183,71 @@ function isIpv6PrivateOrReserved(ip: string, allowLanOrOpts: boolean | IpAllowOp
   return false
 }
 
+export function isLoopbackHostname(rawHost: string): boolean {
+  const host = normalizeHostname(rawHost)
+  return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '::1' || isIpv4Loopback(host)
+}
+
+function isIpv4Loopback(ip: string): boolean {
+  if (net.isIP(ip) !== 4) return false
+  const ipInt = parseIpv4ToInt(ip)
+  return ipInt !== null && isIpv4IntInCidr(ipInt, 0x7f000000, 8)
+}
+
+function getExplicitAllowedOutboundHosts(): Set<string> {
+  const raw = process.env.YGGIT_OUTBOUND_ALLOWED_HOSTS?.trim()
+  if (!raw) return new Set()
+  return new Set(
+    raw
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase().replace(/\.+$/, ''))
+      .filter(Boolean)
+  )
+}
+
+function isExplicitlyAllowlistedHost(parsed: URL, explicitHosts: Set<string>): boolean {
+  if (explicitHosts.size === 0) return false
+  const hostOnly = normalizeHostname(parsed.hostname)
+  const hostPort = parsed.port ? `${hostOnly}:${parsed.port}` : hostOnly
+  return explicitHosts.has(hostOnly) || explicitHosts.has(hostPort)
+}
+
+function resolveEffectivePort(parsed: URL): string {
+  if (parsed.port) return parsed.port
+  return parsed.protocol === 'https:' ? '443' : '80'
+}
+
+function isSelfTarget(parsed: URL, incomingHost?: string | null): boolean {
+  const targetHostPort = `${normalizeHostname(parsed.hostname)}:${resolveEffectivePort(parsed)}`
+  if (incomingHost) {
+    const firstIncoming = incomingHost.split(',')[0]?.trim().toLowerCase()
+    if (firstIncoming) {
+      let incomingName = firstIncoming
+      let incomingPort = parsed.protocol === 'https:' ? '443' : '80'
+      const colonIdx = firstIncoming.lastIndexOf(':')
+      if (firstIncoming.startsWith('[')) {
+        const bracketEnd = firstIncoming.indexOf(']')
+        incomingName = firstIncoming.slice(1, bracketEnd)
+        if (firstIncoming[bracketEnd + 1] === ':') incomingPort = firstIncoming.slice(bracketEnd + 2)
+      } else if (colonIdx !== -1) {
+        incomingName = firstIncoming.slice(0, colonIdx)
+        incomingPort = firstIncoming.slice(colonIdx + 1)
+      }
+      if (`${normalizeHostname(incomingName)}:${incomingPort}` === targetHostPort) {
+        return true
+      }
+      if (isLoopbackHostname(parsed.hostname) && isLoopbackHostname(incomingName) && incomingPort === resolveEffectivePort(parsed)) {
+        return true
+      }
+    }
+  }
+  const serverPort = (process.env.PORT || process.env.YGGIT_PORT || process.env.CHAYA_PORT)?.trim()
+  if (serverPort && isLoopbackHostname(parsed.hostname) && resolveEffectivePort(parsed) === serverPort) {
+    return true
+  }
+  return false
+}
+
 export function isDisallowedOutboundIp(ip: string, allowLanOrOpts: boolean | IpAllowOptions = false): boolean {
   const version = net.isIP(ip)
   if (version === 4) {
@@ -235,14 +309,11 @@ export async function resolveAndValidateOutboundIps(
 }
 
 /**
- * Validate an outbound URL against SSRF risks.
- * Always blocks non-HTTP(S) schemes, embedded credentials, trailing-dot local hostnames, and cloud metadata endpoints.
- * In remote/cloud mode, also blocks loopback, private, and link-local IP ranges (including DNS resolution).
+ * Validate an outbound URL against SSRF risks across `remote`, `local`, and desktop `app` modes.
+ * Zero-trust default denies loopback and private/LAN IPs unless explicitly opted in (or scoped to local Ollama :11434),
+ * always blocks cloud metadata endpoints, embedded credentials, non-HTTP(S) schemes, and self-targeting loops.
  */
-export async function assertSafeOutboundUrl(
-  rawUrl: string,
-  options?: { allowLocalInDev?: boolean; allowLan?: boolean; allowLoopback?: boolean; failClosedDns?: boolean }
-): Promise<URL> {
+export async function assertSafeOutboundUrl(rawUrl: string, options?: OutboundUrlOptions): Promise<URL> {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -267,19 +338,31 @@ export async function assertSafeOutboundUrl(
     throw new Error('Access to cloud metadata endpoints is blocked')
   }
 
+  if (isSelfTarget(parsed, options?.incomingHost)) {
+    throw new Error('Outbound request cannot target the application server itself')
+  }
+
   const isRemote = getServiceMode() === 'remote'
-  const devPermitsLocal = !isRemote && (options?.allowLocalInDev ?? true)
-  const allowLoopback = !isRemote && (options?.allowLoopback ?? devPermitsLocal)
-  const allowLan = !isRemote && (options?.allowLan ?? (devPermitsLocal && process.env.YGGIT_ALLOW_PRIVATE_NETWORK !== '0'))
+  const explicitHosts = getExplicitAllowedOutboundHosts()
+  const hostAllowlisted = !isRemote && isExplicitlyAllowlistedHost(parsed, explicitHosts)
+  const isOllamaLocalPort = !isRemote && isLoopbackHostname(host) && parsed.port === '11434' && process.env.YGGIT_ALLOW_LOCAL_LLM !== '0'
+
+  const envAllowsLoopback = !isRemote && process.env.YGGIT_ALLOW_LOOPBACK === '1'
+  const envAllowsLan = !isRemote && process.env.YGGIT_ALLOW_PRIVATE_NETWORK === '1'
+
+  const allowLoopback = !isRemote && (options?.allowLoopback ?? (envAllowsLoopback || hostAllowlisted || isOllamaLocalPort))
+  const allowLan = !isRemote && (options?.allowLan ?? (envAllowsLan || hostAllowlisted))
 
   if (!allowLoopback) {
     if (host === 'localhost' || host.endsWith('.localhost')) {
-      throw new Error('Access to internal or local hostnames is not allowed in remote mode')
+      throw new Error(isRemote ? 'Access to internal or local hostnames is not allowed in remote mode' : 'Access to loopback hostnames is blocked unless explicitly allowed')
     }
   }
   if (!allowLan) {
     if (BLOCKED_HOST_SUFFIXES.filter((s) => s !== '.localhost').some((suffix) => host.endsWith(suffix))) {
-      throw new Error('Access to internal or local hostnames is not allowed in remote mode')
+      throw new Error(
+        isRemote ? 'Access to internal or local hostnames is not allowed in remote mode' : 'Access to internal/private hostnames is blocked unless explicitly allowed'
+      )
     }
   }
 
@@ -300,4 +383,48 @@ export async function assertSafeOutboundUrl(
   }
 
   return parsed
+}
+
+/** Validate a Git remote URL against CLI argument injection (`-`), dangerous `ext::`/`fd::` helpers, and SSRF. */
+export async function assertSafeGitRemoteUrl(rawUrl: string, options?: OutboundUrlOptions): Promise<string> {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) {
+    throw new Error('Git remote URL cannot be empty')
+  }
+  if (trimmed.startsWith('-')) {
+    throw new Error('Git remote URL cannot start with "-"')
+  }
+  if (/[\r\n\0]/.test(trimmed)) {
+    throw new Error('Git remote URL contains invalid control characters')
+  }
+  if (DANGEROUS_GIT_PREFIX_RE.test(trimmed)) {
+    throw new Error('Dangerous Git transport prefix is not allowed')
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    await assertSafeOutboundUrl(trimmed, {
+      ...options,
+      allowLan: options?.allowLan ?? (getServiceMode() !== 'remote' && process.env.YGGIT_ALLOW_PRIVATE_NETWORK === '1'),
+      allowLoopback: options?.allowLoopback ?? (getServiceMode() !== 'remote' && process.env.YGGIT_ALLOW_LOOPBACK === '1'),
+    })
+    return trimmed
+  }
+
+  if (trimmed.startsWith('ssh://')) {
+    const parsed = new URL(trimmed)
+    const host = normalizeHostname(parsed.hostname)
+    if (CLOUD_METADATA_HOSTS.has(host)) {
+      throw new Error('Access to cloud metadata endpoints is blocked')
+    }
+    if (getServiceMode() === 'remote') {
+      throw new Error('SSH remotes are not allowed in remote mode')
+    }
+    return trimmed
+  }
+
+  if (getServiceMode() === 'remote') {
+    throw new Error('Only HTTPS remotes are permitted in remote mode')
+  }
+
+  return trimmed
 }

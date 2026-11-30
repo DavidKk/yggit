@@ -207,9 +207,9 @@ export async function validateGitProxyTarget(
 
   try {
     return await assertSafeOutboundUrl(parsed.toString(), {
-      allowLocalInDev: allowLan || allowLoopback,
       allowLan,
       allowLoopback,
+      incomingHost: options?.incomingHost,
       failClosedDns: options?.failClosedDns,
     })
   } catch (err) {
