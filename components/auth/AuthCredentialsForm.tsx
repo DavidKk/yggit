@@ -1,0 +1,244 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
+import React, { useEffect, useState } from 'react'
+import { LuEye, LuEyeOff, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
+
+import { BrandLogo } from '@/components/BrandLogo'
+import { useT } from '@/components/i18n/LocaleProvider'
+import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
+import { Button, TextInput } from '@/components/sk'
+import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
+
+interface AuthCredentialsFormProps {
+  mode: 'login' | 'setup'
+  nextPath?: string
+  signetEnabled?: boolean
+  storageUnavailable?: boolean
+}
+
+function resolveSafeNextPath(raw?: string): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/git'
+  if (raw === '/login' || raw === '/setup') return '/git'
+  return raw
+}
+
+/** Shared login / initial-admin setup form with Signet (vercel-2fa) support, rendered outside WorkspaceShell. */
+export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, storageUnavailable = false }: AuthCredentialsFormProps) {
+  const t = useT()
+  const router = useRouter()
+  const [username, setUsername] = useState(mode === 'setup' ? 'admin' : '')
+  const [displayName, setDisplayName] = useState(mode === 'setup' ? 'Administrator' : '')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState(true)
+  const [enableAuth, setEnableAuth] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (mode !== 'login' || typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const err = url.searchParams.get('error')
+    if (!err) return
+
+    const mapped =
+      err === 'signet_state'
+        ? t('gitAgent.authSignetErrState') || 'Signet login state expired or invalid. Please try again.'
+        : err === 'signet_verify' || err === 'signet_origin'
+          ? t('gitAgent.authSignetErrVerify') || 'Signet token verification failed. Check SIGNET_ORIGIN and try again.'
+          : err === 'signet_disabled'
+            ? t('gitAgent.authSignetErrDisabled') || 'Signet login is disabled on this server.'
+            : err === 'user_disabled'
+              ? t('gitAgent.authUserDisabledError') || 'Your user account has been disabled by an administrator.'
+              : `Authentication failed (${err})`
+
+    setError(mapped)
+    url.searchParams.delete('error')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search)
+  }, [mode, t])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (submitting) return
+    const trimmedUser = username.trim()
+    if (!trimmedUser || !password) {
+      setError('Username and password are required')
+      return
+    }
+
+    setSubmitting(true)
+    setError('')
+    try {
+      const endpoint = mode === 'setup' ? '/api/auth/setup' : '/api/auth/login'
+      const payload =
+        mode === 'setup' ? { username: trimmedUser, displayName: displayName.trim() || trimmedUser, password, enableAuth } : { username: trimmedUser, password, rememberMe }
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = (await res.json()) as { ok?: boolean; error?: { message?: string } | string }
+      if (!res.ok || !data.ok) {
+        const msg = typeof data.error === 'string' ? data.error : data.error?.message || 'Authentication failed'
+        setError(msg)
+        return
+      }
+      router.replace(resolveSafeNextPath(nextPath))
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const safeRedirect = resolveSafeNextPath(nextPath)
+  const signetHref = `/api/auth/signet/start?redirectUrl=${encodeURIComponent(safeRedirect)}&rememberMe=${rememberMe ? '1' : '0'}`
+
+  return (
+    <div className="flex min-h-screen w-full flex-col bg-paper text-ink">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel-2/60 px-4">
+        <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+        <div className="flex items-center gap-1.5">
+          <ThemeSwitcher compact />
+          <LocaleSwitcher compact />
+        </div>
+      </header>
+
+      <main className="flex flex-1 items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-md">
+          <div className="mb-5 flex items-start gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">
+              {mode === 'setup' ? <LuShieldCheck className="size-5" aria-hidden="true" /> : <LuLock className="size-5" aria-hidden="true" />}
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base font-bold text-ink">
+                {mode === 'setup' ? t('gitAgent.authSetupTitle') || 'Initialize Administrator' : t('gitAgent.authLoginTitle') || 'Sign in to Yggit'}
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                {mode === 'setup'
+                  ? t('gitAgent.authSetupDesc') || 'Create the first administrator account for this private deployment.'
+                  : t('gitAgent.authLoginDesc') || 'Sign in with your workspace account to continue.'}
+              </p>
+            </div>
+          </div>
+
+          {storageUnavailable && !signetEnabled ? (
+            <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-ink">
+              {t('gitAgent.authStorageUnavailable') || 'Built-in SQLite user management requires self-hosted disk storage.'}
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+              {!storageUnavailable ? (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-username">
+                      <LuUser className="size-3.5 text-ink-soft" aria-hidden="true" />
+                      <span>{t('gitAgent.authUsernameLabel') || 'Username'}</span>
+                    </label>
+                    <TextInput
+                      id="yggit-auth-username"
+                      autoFocus
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => {
+                        setUsername(e.target.value)
+                        if (error) setError('')
+                      }}
+                    />
+                  </div>
+
+                  {mode === 'setup' ? (
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-medium text-ink" htmlFor="yggit-auth-displayname">
+                        {t('gitAgent.authDisplayNameLabel') || 'Display Name'}
+                      </label>
+                      <TextInput id="yggit-auth-displayname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-password">
+                      <LuKeyRound className="size-3.5 text-ink-soft" aria-hidden="true" />
+                      <span>{t('gitAgent.authPasswordLabel') || 'Password'}</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <TextInput
+                        id="yggit-auth-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
+                        value={password}
+                        className="pr-8"
+                        onChange={(e) => {
+                          setPassword(e.target.value)
+                          if (error) setError('')
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-2 rounded p-1 text-ink-soft hover:bg-mist hover:text-ink cursor-pointer"
+                        aria-label={showPassword ? t('gitAgent.authHidePassword') || 'Hide password' : t('gitAgent.authShowPassword') || 'Show password'}
+                      >
+                        {showPassword ? <LuEyeOff className="size-3.5" aria-hidden="true" /> : <LuEye className="size-3.5" aria-hidden="true" />}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {mode === 'setup' ? (
+                <label className="flex cursor-pointer items-start gap-2 rounded-md border border-line/60 bg-paper-2 p-2.5 text-xs text-ink select-none">
+                  <input
+                    type="checkbox"
+                    checked={enableAuth}
+                    onChange={(e) => setEnableAuth(e.target.checked)}
+                    className="mt-0.5 rounded border-line text-accent focus:ring-accent"
+                  />
+                  <span>{t('gitAgent.authEnableOnSetupLabel') || 'Require login for all pages and APIs after setup'}</span>
+                </label>
+              ) : (
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-soft select-none">
+                  <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="rounded border-line text-accent focus:ring-accent" />
+                  <span>{t('gitAgent.authRememberMe') || 'Remember me for 7 days'}</span>
+                </label>
+              )}
+
+              {error ? <p className="text-xs font-medium text-fail">{error}</p> : null}
+
+              {!storageUnavailable ? (
+                <Button variant="accent" size="lg" type="submit" loading={submitting} className="mt-1 w-full justify-center">
+                  {mode === 'setup' ? t('gitAgent.authSetupSubmit') || 'Create Admin & Enable Login' : t('gitAgent.authLoginSubmit') || 'Sign In'}
+                </Button>
+              ) : null}
+
+              {mode === 'login' && signetEnabled ? (
+                <div className="mt-1 flex flex-col gap-3">
+                  {!storageUnavailable ? (
+                    <div className="relative">
+                      <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                        <div className="w-full border-t border-line" />
+                      </div>
+                      <div className="relative flex justify-center text-[11px] font-medium uppercase tracking-wide text-ink-soft">
+                        <span className="bg-panel px-2.5">{t('gitAgent.authOrContinueWith') || 'Or continue with'}</span>
+                      </div>
+                    </div>
+                  ) : null}
+                  <a
+                    href={signetHref}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-line bg-panel-2 px-4 text-xs font-semibold text-ink transition-colors hover:border-accent/50 hover:bg-mist"
+                  >
+                    <LuShieldCheck className="size-4 shrink-0 text-accent" aria-hidden="true" />
+                    <span>{t('gitAgent.authSignetLoginBtn') || 'Sign in with Signet (2FA)'}</span>
+                  </a>
+                </div>
+              ) : null}
+            </form>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}

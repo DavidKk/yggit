@@ -7,9 +7,14 @@ import { assertSafeOutboundUrl, resolveAndValidateOutboundIps } from '@/lib/secu
 import { getServiceMode } from '@/lib/service-mode'
 
 export { GIT_CORS_PROXY_PREFIX, resolveGitCorsProxyPrefix }
+
+export const DEFAULT_PUBLIC_GIT_HOSTS = ['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org', 'gitee.com'] as const
 export const MAX_GIT_PROXY_REQUEST_BYTES = 32 * 1024 * 1024
 export const MAX_GIT_PROXY_RESPONSE_BYTES = 64 * 1024 * 1024
 const UPSTREAM_TIMEOUT_MS = 30_000
+const PUBLIC_REPO_CACHE_TTL_MS = 120_000
+
+const PUBLIC_REPO_CACHE = new Map<string, { isPublic: boolean; expiresAt: number }>()
 
 const ALLOWED_METHODS = new Set(['GET', 'POST'])
 const ALLOWED_SMART_HTTP_SERVICES = new Set(['git-upload-pack', 'git-receive-pack'])
@@ -50,14 +55,43 @@ export function assertSameOriginProxyRequest(reqHeaders: Headers): void {
   }
 }
 
-function getAllowedHostListFromEnv(): Set<string> | null {
+function getGitProxyAllowlistConfig(): { hosts: Set<string>; isExplicitCustom: boolean } {
   const raw = process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS?.trim()
-  if (!raw) return null
-  const hosts = raw
-    .split(',')
-    .map((h) => h.trim().toLowerCase().replace(/\.+$/, ''))
-    .filter(Boolean)
-  return hosts.length > 0 ? new Set(hosts) : null
+  if (raw) {
+    const hosts = raw
+      .split(',')
+      .map((h) => h.trim().toLowerCase().replace(/\.+$/, ''))
+      .filter(Boolean)
+    if (hosts.length > 0) {
+      return { hosts: new Set(hosts), isExplicitCustom: true }
+    }
+  }
+  return { hosts: new Set(DEFAULT_PUBLIC_GIT_HOSTS), isExplicitCustom: false }
+}
+
+export function isGitProxyEnabled(): boolean {
+  return process.env.YGGIT_GIT_PROXY_ENABLED?.trim() !== '0'
+}
+
+export function isGitProxyPrivateAllowed(): boolean {
+  const isRemote = getServiceMode() === 'remote'
+  if (process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE?.trim() === '1') return true
+  if (process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE?.trim() === '0') return false
+  return !isRemote
+}
+
+/** Extract the repository base URL (`https://host/owner/repo.git`) from a Git Smart HTTP endpoint URL. */
+function extractRepoBaseUrl(parsed: URL): string {
+  if (parsed.pathname.endsWith('/info/refs')) {
+    return `${parsed.origin}${parsed.pathname.slice(0, -'/info/refs'.length)}`
+  }
+  if (parsed.pathname.endsWith('/git-upload-pack')) {
+    return `${parsed.origin}${parsed.pathname.slice(0, -'/git-upload-pack'.length)}`
+  }
+  if (parsed.pathname.endsWith('/git-receive-pack')) {
+    return `${parsed.origin}${parsed.pathname.slice(0, -'/git-receive-pack'.length)}`
+  }
+  return `${parsed.origin}${parsed.pathname}`
 }
 
 /** Reconstruct the target remote URL from `[...target]` route segments + query string. */
@@ -87,8 +121,12 @@ export function buildGitProxyTargetUrl(targetSegments: string[], search = ''): s
   return `${protocol}://${rest.join('/')}${search}`
 }
 
-/** Enforce strict Git Smart HTTP protocol rules, port restrictions, and optional host allowlists. */
-export function assertValidGitSmartHttpTarget(parsed: URL, method: string, requestContentType?: string | null): void {
+/** Enforce strict Git Smart HTTP protocol rules, port restrictions, self-SSRF prevention, and host allowlists. */
+export function assertValidGitSmartHttpTarget(parsed: URL, method: string, requestContentType?: string | null, incomingHost?: string | null): void {
+  if (!isGitProxyEnabled()) {
+    throw new GitProxyValidationError('Git Smart HTTP proxy is disabled on this server', 403)
+  }
+
   const upperMethod = method.toUpperCase()
   if (!ALLOWED_METHODS.has(upperMethod)) {
     throw new GitProxyValidationError(`Method ${upperMethod} is not allowed`, 405)
@@ -109,12 +147,17 @@ export function assertValidGitSmartHttpTarget(parsed: URL, method: string, reque
     throw new GitProxyValidationError(`Non-standard port ${port} is not allowed in Git Smart HTTP proxy`, 403)
   }
 
-  const allowlist = getAllowedHostListFromEnv()
-  if (allowlist) {
-    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '')
-    if (!allowlist.has(host)) {
-      throw new GitProxyValidationError(`Host "${host}" is not in YGGIT_GIT_PROXY_ALLOWED_HOSTS`, 403)
+  if (incomingHost) {
+    const cleanIncoming = incomingHost.split(',')[0]?.trim().toLowerCase()
+    if (cleanIncoming && parsed.host.toLowerCase() === cleanIncoming) {
+      throw new GitProxyValidationError('Proxy cannot target the application server itself', 403)
     }
+  }
+
+  const { hosts } = getGitProxyAllowlistConfig()
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '')
+  if (!hosts.has(host)) {
+    throw new GitProxyValidationError(`Host "${host}" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS`, 403)
   }
 
   if (upperMethod === 'GET') {
@@ -143,7 +186,11 @@ export function assertValidGitSmartHttpTarget(parsed: URL, method: string, reque
 }
 
 /** Validate both Smart HTTP protocol constraints and SSRF safety for a proxy target URL. */
-export async function validateGitProxyTarget(rawUrl: string, method: string, options?: { failClosedDns?: boolean; contentType?: string | null }): Promise<URL> {
+export async function validateGitProxyTarget(
+  rawUrl: string,
+  method: string,
+  options?: { failClosedDns?: boolean; contentType?: string | null; incomingHost?: string | null }
+): Promise<URL> {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -151,10 +198,18 @@ export async function validateGitProxyTarget(rawUrl: string, method: string, opt
     throw new GitProxyValidationError('Invalid remote target URL', 400)
   }
 
-  assertValidGitSmartHttpTarget(parsed, method, options?.contentType)
+  assertValidGitSmartHttpTarget(parsed, method, options?.contentType, options?.incomingHost)
+
+  const isRemote = getServiceMode() === 'remote'
+  const { isExplicitCustom } = getGitProxyAllowlistConfig()
+  const allowLan = !isRemote && isExplicitCustom
+  const allowLoopback = !isRemote && process.env.YGGIT_GIT_PROXY_ALLOW_LOOPBACK === '1'
 
   try {
     return await assertSafeOutboundUrl(parsed.toString(), {
+      allowLocalInDev: allowLan || allowLoopback,
+      allowLan,
+      allowLoopback,
       failClosedDns: options?.failClosedDns,
     })
   } catch (err) {
@@ -238,11 +293,13 @@ async function executePinnedUpstreamRequest(params: {
   headers: Headers
   body?: ArrayBuffer
   allowLan: boolean
+  allowLoopback: boolean
   signal?: AbortSignal
 }): Promise<{ status: number; headers: Headers; body: ArrayBuffer }> {
   const client = params.url.protocol === 'https:' ? https : http
   const pinnedAddresses = await resolveAndValidateOutboundIps(params.url.hostname, {
     allowLan: params.allowLan,
+    allowLoopback: params.allowLoopback,
     failClosed: true,
   })
   if (pinnedAddresses.length === 0) {
@@ -320,56 +377,145 @@ async function executePinnedUpstreamRequest(params: {
   })
 }
 
-/** Forward a validated Git Smart HTTP request upstream while blocking DNS rebinding and unsafe redirects. */
+async function sendValidatedProxyHop(params: {
+  url: URL
+  method: string
+  headers: Headers
+  body?: ArrayBuffer
+  allowLan: boolean
+  allowLoopback: boolean
+  signal?: AbortSignal
+  fetchImpl?: typeof fetch
+}): Promise<{ status: number; headers: Headers; body: ArrayBuffer }> {
+  if (params.fetchImpl) {
+    const upstream = await params.fetchImpl(params.url.toString(), {
+      method: params.method,
+      headers: params.headers,
+      body: params.body,
+      redirect: 'manual',
+      signal: params.signal,
+    })
+    return {
+      status: upstream.status,
+      headers: upstream.headers,
+      body: await upstream.arrayBuffer(),
+    }
+  }
+  return executePinnedUpstreamRequest({
+    url: params.url,
+    method: params.method,
+    headers: params.headers,
+    body: params.body,
+    allowLan: params.allowLan,
+    allowLoopback: params.allowLoopback,
+    signal: params.signal,
+  })
+}
+
+async function assertPublicGitRepository(params: {
+  targetUrl: URL
+  allowLan: boolean
+  allowLoopback: boolean
+  useFailClosedDns: boolean
+  incomingHost?: string | null
+  signal?: AbortSignal
+  fetchImpl?: typeof fetch
+}): Promise<void> {
+  const repoBaseUrl = extractRepoBaseUrl(params.targetUrl)
+  const cached = PUBLIC_REPO_CACHE.get(repoBaseUrl)
+  const now = Date.now()
+  if (cached && cached.expiresAt > now) {
+    if (!cached.isPublic) {
+      throw new GitProxyValidationError('Hosted demo only proxies public open-source repositories; use Local mode or self-host for private repositories', 403)
+    }
+    return
+  }
+
+  const probeUrl = await validateGitProxyTarget(`${repoBaseUrl}/info/refs?service=git-upload-pack`, 'GET', {
+    failClosedDns: params.useFailClosedDns,
+    incomingHost: params.incomingHost,
+  })
+  const res = await sendValidatedProxyHop({
+    url: probeUrl,
+    method: 'GET',
+    headers: new Headers({ 'user-agent': 'git/isomorphic-git' }),
+    allowLan: params.allowLan,
+    allowLoopback: params.allowLoopback,
+    signal: params.signal,
+    fetchImpl: params.fetchImpl,
+  })
+
+  const contentType = res.headers.get('content-type')?.toLowerCase() || ''
+  const isPublic = res.status === 200 && contentType.includes('application/x-git-upload-pack-advertisement')
+  PUBLIC_REPO_CACHE.set(repoBaseUrl, { isPublic, expiresAt: now + PUBLIC_REPO_CACHE_TTL_MS })
+
+  if (!isPublic) {
+    throw new GitProxyValidationError('Hosted demo only proxies public open-source repositories; use Local mode or self-host for private repositories', 403)
+  }
+}
+
+export function clearGitProxyPublicRepoCache(): void {
+  PUBLIC_REPO_CACHE.clear()
+}
+
+/** Forward a validated Git Smart HTTP request upstream while blocking DNS rebinding, private repos (in demo), and unsafe redirects. */
 export async function forwardGitProxyRequest(params: {
   targetUrl: string
   method: string
   headers: Headers
   body?: ArrayBuffer
+  incomingHost?: string | null
   signal?: AbortSignal
   fetchImpl?: typeof fetch
 }): Promise<{ status: number; headers: Headers; body: ArrayBuffer }> {
   const isRemote = getServiceMode() === 'remote'
-  const allowLan = !isRemote
+  const { isExplicitCustom } = getGitProxyAllowlistConfig()
+  const allowLan = !isRemote && isExplicitCustom
+  const allowLoopback = !isRemote && process.env.YGGIT_GIT_PROXY_ALLOW_LOOPBACK === '1'
   const useFailClosedDns = !params.fetchImpl && process.env.NODE_ENV !== 'test'
   const requestContentType = params.headers.get('content-type')
 
   let currentUrl = await validateGitProxyTarget(params.targetUrl, params.method, {
     failClosedDns: useFailClosedDns,
     contentType: requestContentType,
+    incomingHost: params.incomingHost,
   })
   let currentMethod = params.method.toUpperCase()
   let currentBody = currentMethod === 'POST' ? params.body : undefined
+  const forwardHeaders = new Headers(params.headers)
+
+  if (!isGitProxyPrivateAllowed()) {
+    const isUploadDiscoveryGet = currentMethod === 'GET' && currentUrl.pathname.endsWith('/info/refs') && currentUrl.searchParams.get('service') === 'git-upload-pack'
+    if (isUploadDiscoveryGet) {
+      forwardHeaders.delete('authorization')
+    } else {
+      await assertPublicGitRepository({
+        targetUrl: currentUrl,
+        allowLan,
+        allowLoopback,
+        useFailClosedDns,
+        incomingHost: params.incomingHost,
+        signal: params.signal,
+        fetchImpl: params.fetchImpl,
+      })
+    }
+  }
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    let status: number
-    let rawHeaders: Headers
-    let body: ArrayBuffer
-
-    if (params.fetchImpl) {
-      const upstream = await params.fetchImpl(currentUrl.toString(), {
-        method: currentMethod,
-        headers: params.headers,
-        body: currentBody,
-        redirect: 'manual',
-        signal: params.signal,
-      })
-      status = upstream.status
-      rawHeaders = upstream.headers
-      body = await upstream.arrayBuffer()
-    } else {
-      const res = await executePinnedUpstreamRequest({
-        url: currentUrl,
-        method: currentMethod,
-        headers: params.headers,
-        body: currentBody,
-        allowLan,
-        signal: params.signal,
-      })
-      status = res.status
-      rawHeaders = res.headers
-      body = res.body
-    }
+    const {
+      status,
+      headers: rawHeaders,
+      body,
+    } = await sendValidatedProxyHop({
+      url: currentUrl,
+      method: currentMethod,
+      headers: forwardHeaders,
+      body: currentBody,
+      allowLan,
+      allowLoopback,
+      signal: params.signal,
+      fetchImpl: params.fetchImpl,
+    })
 
     const isRedirect = status >= 300 && status < 400
     const location = rawHeaders.get('location')
@@ -386,8 +532,23 @@ export async function forwardGitProxyRequest(params: {
       currentUrl = await validateGitProxyTarget(nextUrl, currentMethod, {
         failClosedDns: useFailClosedDns,
         contentType: currentMethod === 'POST' ? requestContentType : undefined,
+        incomingHost: params.incomingHost,
       })
       continue
+    }
+
+    if (
+      !isGitProxyPrivateAllowed() &&
+      status === 200 &&
+      currentMethod === 'GET' &&
+      currentUrl.pathname.endsWith('/info/refs') &&
+      currentUrl.searchParams.get('service') === 'git-upload-pack'
+    ) {
+      const ct = rawHeaders.get('content-type')?.toLowerCase() || ''
+      PUBLIC_REPO_CACHE.set(extractRepoBaseUrl(currentUrl), {
+        isPublic: ct.includes('application/x-git-upload-pack-advertisement'),
+        expiresAt: Date.now() + PUBLIC_REPO_CACHE_TTL_MS,
+      })
     }
 
     return {

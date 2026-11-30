@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import React from 'react'
-import { LuArrowLeft, LuCpu, LuInfo, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles } from 'react-icons/lu'
+import { LuArrowLeft, LuCpu, LuInfo, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles, LuUsers } from 'react-icons/lu'
 
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -26,6 +26,7 @@ import { SettingsColumns } from './SettingsColumns'
 import { type SettingsSectionKey, SettingsSideNav } from './SettingsSideNav'
 import { SkillEditor } from './SkillEditor'
 import { SkillsSettingsSection } from './SkillsSettingsSection'
+import { UsersSettingsSection } from './UsersSettingsSection'
 
 /**
  * Git Agent configuration page layout adhering to ticket-janitor / Calm Ops UI/UX standards.
@@ -55,7 +56,7 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
 
   // Canonical path redirection: if accessed with legacy ?tab= query parameter, redirect to path route
   React.useEffect(() => {
-    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'general', 'menus', 'about'].includes(tabParam)) {
+    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'users', 'general', 'menus', 'about'].includes(tabParam)) {
       router.replace(modeHref(`/settings/${tabParam}`))
     }
   }, [tabParam, modeHref, router])
@@ -110,6 +111,11 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       title: t('gitAgent.tabPrivacy'),
       desc: t('gitAgent.privacySettingsDesc'),
       icon: <LuShieldCheck className="size-4 text-accent" aria-hidden="true" />,
+    },
+    users: {
+      title: t('gitAgent.tabUsers') || 'Users & Access',
+      desc: t('gitAgent.usersSectionDesc') || 'Manage login requirements, built-in RBAC users/roles, and external authentication adapters.',
+      icon: <LuUsers className="size-4 text-accent" aria-hidden="true" />,
     },
     general: {
       title: t('gitAgent.tabGeneral') || 'General Settings',
@@ -201,6 +207,7 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
               {activeSection === 'skills' && <div className="max-w-4xl">{skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />}</div>}
               {activeSection === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
               {activeSection === 'privacy' && <PrivacyRedactSection />}
+              {activeSection === 'users' && <UsersSettingsSection />}
               {activeSection === 'general' && (
                 <div className="max-w-4xl">
                   <GeneralSettingsSection />

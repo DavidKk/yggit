@@ -4,6 +4,7 @@ import {
   assertSameOriginProxyRequest,
   assertValidGitSmartHttpTarget,
   buildGitProxyTargetUrl,
+  clearGitProxyPublicRepoCache,
   forwardGitProxyRequest,
   GitProxyValidationError,
   pickProxyRequestHeaders,
@@ -17,13 +18,20 @@ import { isDisallowedOutboundIp, resolveAndValidateOutboundIps } from '@/lib/sec
 describe('Git Smart HTTP CORS proxy & SSRF hardening', () => {
   const prevService = process.env.YGGIT_SERVICE
   const prevAllowedHosts = process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS
+  const prevAllowPrivate = process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE
+  const prevProxyEnabled = process.env.YGGIT_GIT_PROXY_ENABLED
 
   afterEach(() => {
     jest.restoreAllMocks()
+    clearGitProxyPublicRepoCache()
     if (prevService === undefined) delete process.env.YGGIT_SERVICE
     else process.env.YGGIT_SERVICE = prevService
     if (prevAllowedHosts === undefined) delete process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS
     else process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS = prevAllowedHosts
+    if (prevAllowPrivate === undefined) delete process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE
+    else process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE = prevAllowPrivate
+    if (prevProxyEnabled === undefined) delete process.env.YGGIT_GIT_PROXY_ENABLED
+    else process.env.YGGIT_GIT_PROXY_ENABLED = prevProxyEnabled
   })
 
   it('builds corsProxy scheme prefixes and rejects traversal segments', () => {
@@ -42,12 +50,20 @@ describe('Git Smart HTTP CORS proxy & SSRF hardening', () => {
     expect(() => buildGitProxyTargetUrl(['https', 'github.com', '..', 'evil', 'info', 'refs'])).toThrow(/Invalid path segment/)
   })
 
-  it('enforces Smart HTTP paths, standard ports, HTTPS in remote mode, Content-Type, and host allowlist', () => {
+  it('enforces default public Git allowlist in both remote and local modes, custom allowlists, ports, and self-SSRF checks', () => {
     process.env.YGGIT_SERVICE = 'remote'
+    delete process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS
 
     expect(() => assertValidGitSmartHttpTarget(new URL('https://github.com/org/repo.git/info/refs?service=git-receive-pack'), 'GET')).not.toThrow()
     expect(() => assertValidGitSmartHttpTarget(new URL('https://github.com:443/org/repo.git/git-receive-pack'), 'POST', 'application/x-git-receive-pack-request')).not.toThrow()
 
+    expect(() => assertValidGitSmartHttpTarget(new URL('https://arbitrary.example/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).toThrow(/YGGIT_GIT_PROXY_ALLOWED_HOSTS/)
+
+    process.env.YGGIT_SERVICE = 'local'
+    expect(() => assertValidGitSmartHttpTarget(new URL('https://arbitrary.example/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).toThrow(/YGGIT_GIT_PROXY_ALLOWED_HOSTS/)
+    expect(() => assertValidGitSmartHttpTarget(new URL('https://github.com/org/repo.git/info/refs?service=git-upload-pack'), 'GET', null, 'github.com')).toThrow(/itself/)
+
+    process.env.YGGIT_SERVICE = 'remote'
     expect(() => assertValidGitSmartHttpTarget(new URL('http://github.com/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).toThrow(/HTTPS/i)
     expect(() => assertValidGitSmartHttpTarget(new URL('https://github.com:6379/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).toThrow(/port/i)
     expect(() => assertValidGitSmartHttpTarget(new URL('https://github.com/org/repo.git/git-receive-pack'), 'POST', 'application/json')).toThrow(/Content-Type/)
@@ -59,10 +75,19 @@ describe('Git Smart HTTP CORS proxy & SSRF hardening', () => {
     process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS = 'github.com,gitlab.com'
     expect(() => assertValidGitSmartHttpTarget(new URL('https://evil.example/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).toThrow(/YGGIT_GIT_PROXY_ALLOWED_HOSTS/)
     expect(() => assertValidGitSmartHttpTarget(new URL('https://gitlab.com/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).not.toThrow()
+
+    process.env.YGGIT_GIT_PROXY_ENABLED = '0'
+    expect(() => assertValidGitSmartHttpTarget(new URL('https://github.com/org/repo.git/info/refs?service=git-upload-pack'), 'GET')).toThrow(/disabled/)
   })
 
-  it('blocks trailing-dot SSRF, IPv6 transition ranges, uncompressed loopback, and metadata IPs', async () => {
+  it('blocks trailing-dot SSRF, IPv6 transition ranges, loopback in local mode, and permits LAN only for explicit custom hosts', async () => {
+    process.env.YGGIT_SERVICE = 'local'
+    process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS = '192.168.1.50,127.0.0.1'
+    await expect(validateGitProxyTarget('https://192.168.1.50/org/repo.git/info/refs?service=git-upload-pack', 'GET')).resolves.toBeInstanceOf(URL)
+    await expect(validateGitProxyTarget('https://127.0.0.1/org/repo.git/info/refs?service=git-upload-pack', 'GET')).rejects.toThrow(GitProxyValidationError)
+
     process.env.YGGIT_SERVICE = 'remote'
+    delete process.env.YGGIT_GIT_PROXY_ALLOWED_HOSTS
 
     expect(isDisallowedOutboundIp('0:0:0:0:0:0:0:1', false)).toBe(true)
     expect(isDisallowedOutboundIp('::ffff:7f00:1', false)).toBe(true)
@@ -76,6 +101,69 @@ describe('Git Smart HTTP CORS proxy & SSRF hardening', () => {
     await expect(validateGitProxyTarget('https://[0:0:0:0:0:0:0:1]/org/repo.git/info/refs?service=git-upload-pack', 'GET')).rejects.toThrow(GitProxyValidationError)
     await expect(validateGitProxyTarget('https://[::ffff:169.254.169.254]/latest/info/refs?service=git-upload-pack', 'GET')).rejects.toThrow(GitProxyValidationError)
     await expect(validateGitProxyTarget('https://user:secret@github.com/org/repo.git/git-receive-pack', 'POST')).rejects.toThrow(GitProxyValidationError)
+  })
+
+  it('enforces public-repo-only gate in remote demo mode and strips auth headers on upload discovery', async () => {
+    process.env.YGGIT_SERVICE = 'remote'
+    delete process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE
+
+    const seenHeaders: Array<{ url: string; auth: string | null }> = []
+    const mockPrivateFetch: typeof fetch = async (input, init) => {
+      const h = new Headers(init?.headers)
+      seenHeaders.push({ url: String(input), auth: h.get('authorization') })
+      return new Response('Auth required', { status: 401, headers: { 'www-authenticate': 'Basic realm="GitHub"' } })
+    }
+
+    // 1. upload-pack discovery strips incoming Authorization in public-only mode
+    await forwardGitProxyRequest({
+      targetUrl: 'https://github.com/private/repo.git/info/refs?service=git-upload-pack',
+      method: 'GET',
+      headers: new Headers({ Authorization: 'Basic dXNlcjpwYXQ=' }),
+      fetchImpl: mockPrivateFetch,
+    })
+    expect(seenHeaders[0].auth).toBeNull()
+
+    // 2. git-receive-pack against a private repo is rejected with 403
+    await expect(
+      forwardGitProxyRequest({
+        targetUrl: 'https://github.com/private/repo.git/info/refs?service=git-receive-pack',
+        method: 'GET',
+        headers: new Headers({ Authorization: 'Basic dXNlcjpwYXQ=' }),
+        fetchImpl: mockPrivateFetch,
+      })
+    ).rejects.toThrow(/public open-source repositories/i)
+
+    // 3. git-receive-pack against a confirmed public repo succeeds
+    const mockPublicFetch: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.includes('service=git-upload-pack')) {
+        return new Response('001e# service=git-upload-pack\n0000', {
+          status: 200,
+          headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+        })
+      }
+      return new Response('001f# service=git-receive-pack\n0000', {
+        status: 200,
+        headers: { 'content-type': 'application/x-git-receive-pack-advertisement' },
+      })
+    }
+    const pubRes = await forwardGitProxyRequest({
+      targetUrl: 'https://github.com/public/repo.git/info/refs?service=git-receive-pack',
+      method: 'GET',
+      headers: new Headers({ Authorization: 'Basic dXNlcjpwYXQ=' }),
+      fetchImpl: mockPublicFetch,
+    })
+    expect(pubRes.status).toBe(200)
+
+    // 4. YGGIT_GIT_PROXY_ALLOW_PRIVATE=1 skips public-repo gate when self-hosting remote mode
+    process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE = '1'
+    const allowPrivRes = await forwardGitProxyRequest({
+      targetUrl: 'https://github.com/private/repo.git/info/refs?service=git-receive-pack',
+      method: 'GET',
+      headers: new Headers({ Authorization: 'Basic dXNlcjpwYXQ=' }),
+      fetchImpl: mockPrivateFetch,
+    })
+    expect(allowPrivRes.status).toBe(401)
   })
 
   it('enforces same-origin CSRF headers and bounded POST payload size', async () => {
@@ -100,6 +188,7 @@ describe('Git Smart HTTP CORS proxy & SSRF hardening', () => {
     await expect(resolveAndValidateOutboundIps('rebind.example', { failClosed: true })).rejects.toThrow(/private or reserved/)
 
     process.env.YGGIT_SERVICE = 'remote'
+    process.env.YGGIT_GIT_PROXY_ALLOW_PRIVATE = '1'
     const incoming = new Headers({
       Accept: 'application/x-git-receive-pack-result',
       'Content-Type': 'application/x-git-receive-pack-request',

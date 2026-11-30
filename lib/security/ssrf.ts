@@ -32,16 +32,37 @@ function isIpv4IntInCidr(ipInt: number, network: number, prefixBits: number): bo
   return (ipInt & mask) === (network & mask)
 }
 
-function isIpv4IntDisallowed(ipInt: number, allowLan: boolean): boolean {
+export interface IpAllowOptions {
+  allowLan?: boolean
+  allowLoopback?: boolean
+}
+
+function normalizeIpOpts(allowLanOrOpts: boolean | IpAllowOptions = false): Required<IpAllowOptions> {
+  if (typeof allowLanOrOpts === 'boolean') {
+    return { allowLan: allowLanOrOpts, allowLoopback: allowLanOrOpts }
+  }
+  return {
+    allowLan: Boolean(allowLanOrOpts.allowLan),
+    allowLoopback: allowLanOrOpts.allowLoopback ?? Boolean(allowLanOrOpts.allowLan),
+  }
+}
+
+function isIpv4IntDisallowed(ipInt: number, allowLanOrOpts: boolean | IpAllowOptions): boolean {
+  const { allowLan, allowLoopback } = normalizeIpOpts(allowLanOrOpts)
+
   // Always block unspecified (0.0.0.0/8), link-local/metadata (169.254.0.0/16), multicast (224.0.0.0/4), and reserved/broadcast (240.0.0.0/4)
   if (isIpv4IntInCidr(ipInt, 0x00000000, 8) || isIpv4IntInCidr(ipInt, 0xa9fe0000, 16) || isIpv4IntInCidr(ipInt, 0xe0000000, 4) || isIpv4IntInCidr(ipInt, 0xf0000000, 4)) {
+    return true
+  }
+
+  // Loopback 127.0.0.0/8
+  if (!allowLoopback && isIpv4IntInCidr(ipInt, 0x7f000000, 8)) {
     return true
   }
 
   if (allowLan) return false
 
   return (
-    isIpv4IntInCidr(ipInt, 0x7f000000, 8) || // Loopback 127.0.0.0/8
     isIpv4IntInCidr(ipInt, 0x0a000000, 8) || // Private 10.0.0.0/8
     isIpv4IntInCidr(ipInt, 0xac100000, 12) || // Private 172.16.0.0/12
     isIpv4IntInCidr(ipInt, 0xc0a80000, 16) || // Private 192.168.0.0/16
@@ -111,14 +132,15 @@ const V6_TEREDO = BigInt('0x20010000000000000000000000000000')
 const V6_DOCS = BigInt('0x20010db8000000000000000000000000')
 const V6_6TO4 = BigInt('0x20020000000000000000000000000000')
 
-function isIpv6PrivateOrReserved(ip: string, allowLan: boolean): boolean {
+function isIpv6PrivateOrReserved(ip: string, allowLanOrOpts: boolean | IpAllowOptions): boolean {
+  const { allowLan, allowLoopback } = normalizeIpOpts(allowLanOrOpts)
   const value = parseIpv6ToBigInt(ip)
   if (value === null) return true
 
   // Embedded IPv4 transition mechanisms: ::ffff:0:0/96, ::ffff:0:0:0/96, 64:ff9b::/96
   if (isIpv6BigIntInPrefix(value, V6_MAPPED_PREFIX, 96) || isIpv6BigIntInPrefix(value, V6_TRANSLATED_PREFIX, 96) || isIpv6BigIntInPrefix(value, V6_NAT64_WELL_KNOWN, 96)) {
     const embeddedV4 = Number(value & BigInt(0xffffffff))
-    return isIpv4IntDisallowed(embeddedV4, allowLan)
+    return isIpv4IntDisallowed(embeddedV4, { allowLan, allowLoopback })
   }
 
   // Always block unspecified (::), link-local (fe80::/10), multicast (ff00::/8), EC2 metadata
@@ -126,10 +148,13 @@ function isIpv6PrivateOrReserved(ip: string, allowLan: boolean): boolean {
     return true
   }
 
+  if (!allowLoopback && value === V6_LOOPBACK) {
+    return true
+  }
+
   if (allowLan) return false
 
   if (
-    value === V6_LOOPBACK ||
     isIpv6BigIntInPrefix(value, V6_ULA, 7) ||
     isIpv6BigIntInPrefix(value, V6_SITE_LOCAL, 10) ||
     isIpv6BigIntInPrefix(value, V6_DISCARD, 64) ||
@@ -143,32 +168,38 @@ function isIpv6PrivateOrReserved(ip: string, allowLan: boolean): boolean {
   // 6to4 (2002::/16): inspect the embedded IPv4 in bits 16..47
   if (isIpv6BigIntInPrefix(value, V6_6TO4, 16)) {
     const embeddedV4 = Number((value >> BigInt(80)) & BigInt(0xffffffff))
-    return isIpv4IntDisallowed(embeddedV4, false)
+    return isIpv4IntDisallowed(embeddedV4, { allowLan: false, allowLoopback: false })
   }
 
   return false
 }
 
-export function isDisallowedOutboundIp(ip: string, allowLan = false): boolean {
+export function isDisallowedOutboundIp(ip: string, allowLanOrOpts: boolean | IpAllowOptions = false): boolean {
   const version = net.isIP(ip)
   if (version === 4) {
     const ipInt = parseIpv4ToInt(ip)
-    return ipInt === null ? true : isIpv4IntDisallowed(ipInt, allowLan)
+    return ipInt === null ? true : isIpv4IntDisallowed(ipInt, allowLanOrOpts)
   }
   if (version === 6) {
-    return isIpv6PrivateOrReserved(ip, allowLan)
+    return isIpv6PrivateOrReserved(ip, allowLanOrOpts)
   }
   return false
 }
 
 /** Resolve hostname via system DNS and reject any private/reserved/transition IP addresses. */
-export async function resolveAndValidateOutboundIps(rawHost: string, options?: { allowLan?: boolean; failClosed?: boolean }): Promise<Array<{ address: string; family: 4 | 6 }>> {
+export async function resolveAndValidateOutboundIps(
+  rawHost: string,
+  options?: { allowLan?: boolean; allowLoopback?: boolean; failClosed?: boolean }
+): Promise<Array<{ address: string; family: 4 | 6 }>> {
   const host = normalizeHostname(rawHost)
-  const allowLan = options?.allowLan ?? false
+  const ipOpts: IpAllowOptions = {
+    allowLan: options?.allowLan ?? false,
+    allowLoopback: options?.allowLoopback ?? options?.allowLan ?? false,
+  }
 
   const ipVersion = net.isIP(host)
   if (ipVersion !== 0) {
-    if (isDisallowedOutboundIp(host, allowLan)) {
+    if (isDisallowedOutboundIp(host, ipOpts)) {
       throw new Error('Access to private or reserved IP address is blocked')
     }
     return [{ address: host, family: ipVersion as 4 | 6 }]
@@ -193,7 +224,7 @@ export async function resolveAndValidateOutboundIps(rawHost: string, options?: {
 
   const valid: Array<{ address: string; family: 4 | 6 }> = []
   for (const record of records) {
-    if (isDisallowedOutboundIp(record.address, allowLan)) {
+    if (isDisallowedOutboundIp(record.address, ipOpts)) {
       throw new Error('Resolved IP address is in a private or reserved range')
     }
     if (record.family === 4 || record.family === 6) {
@@ -208,7 +239,10 @@ export async function resolveAndValidateOutboundIps(rawHost: string, options?: {
  * Always blocks non-HTTP(S) schemes, embedded credentials, trailing-dot local hostnames, and cloud metadata endpoints.
  * In remote/cloud mode, also blocks loopback, private, and link-local IP ranges (including DNS resolution).
  */
-export async function assertSafeOutboundUrl(rawUrl: string, options?: { allowLocalInDev?: boolean; failClosedDns?: boolean }): Promise<URL> {
+export async function assertSafeOutboundUrl(
+  rawUrl: string,
+  options?: { allowLocalInDev?: boolean; allowLan?: boolean; allowLoopback?: boolean; failClosedDns?: boolean }
+): Promise<URL> {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -234,25 +268,33 @@ export async function assertSafeOutboundUrl(rawUrl: string, options?: { allowLoc
   }
 
   const isRemote = getServiceMode() === 'remote'
-  const allowLan = !isRemote && (options?.allowLocalInDev ?? true)
+  const devPermitsLocal = !isRemote && (options?.allowLocalInDev ?? true)
+  const allowLoopback = !isRemote && (options?.allowLoopback ?? devPermitsLocal)
+  const allowLan = !isRemote && (options?.allowLan ?? (devPermitsLocal && process.env.YGGIT_ALLOW_PRIVATE_NETWORK !== '0'))
 
+  if (!allowLoopback) {
+    if (host === 'localhost' || host.endsWith('.localhost')) {
+      throw new Error('Access to internal or local hostnames is not allowed in remote mode')
+    }
+  }
   if (!allowLan) {
-    if (host === 'localhost' || BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
+    if (BLOCKED_HOST_SUFFIXES.filter((s) => s !== '.localhost').some((suffix) => host.endsWith(suffix))) {
       throw new Error('Access to internal or local hostnames is not allowed in remote mode')
     }
   }
 
   if (net.isIP(host) !== 0) {
-    if (isDisallowedOutboundIp(host, allowLan)) {
+    if (isDisallowedOutboundIp(host, { allowLan, allowLoopback })) {
       throw new Error('Access to private or reserved IP address is blocked')
     }
     return parsed
   }
 
-  const shouldLookup = options?.failClosedDns || (process.env.NODE_ENV !== 'test' && !allowLan)
+  const shouldLookup = options?.failClosedDns || (process.env.NODE_ENV !== 'test' && (!allowLan || !allowLoopback))
   if (shouldLookup) {
     await resolveAndValidateOutboundIps(host, {
       allowLan,
+      allowLoopback,
       failClosed: options?.failClosedDns ?? !allowLan,
     })
   }

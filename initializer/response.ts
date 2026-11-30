@@ -117,6 +117,17 @@ export function packApiRouteResult(result: unknown): Response {
 }
 
 export function packApiRouteThrown(error: unknown): Response {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'status' in error &&
+    'code' in error &&
+    typeof (error as { status: unknown }).status === 'number' &&
+    typeof (error as { code: unknown }).code === 'string'
+  ) {
+    const httpErr = error as { status: number; code: string; message?: string }
+    return apiError(httpErr.status, httpErr.code, httpErr.message || 'Request failed')
+  }
   if (isApiErrorResponse(error)) {
     return json(error, { status: 400 })
   }

@@ -42,6 +42,7 @@ Welcome to the Yggit documentation repository. Yggit is a high-performance, orga
 - [Git Optimistic Updates & Incremental UI Specification](technical/git-optimistic-updates.md) - Phase 1 and Phase 2 implemented optimistic mutations, error-only toasts, and post-ack commit insertion across Local and Edge drivers.
 - [Edge Performance, Algorithmic Pruning & Worker Isolation PRD](prd/edge-performance-and-worker-optimization.md) - Staged requirements for conflict tree pruning, cache preservation, log walker sharing, and dedicated Edge Worker isolation.
 - [Edge Performance & Worker Isolation Architecture](technical/edge-performance-and-worker-optimization.md) - Technical design detailing Phase 1–3 optimizations, `isomorphic-git@1.44.13` boundaries, scenario routing matrix, and Worker ownership.
+- [Auth, RBAC, External Auth Adapters & Proxy Isolation](technical/auth-rbac-and-proxy-isolation.md) - Toggleable login protection, built-in SQLite RBAC user/role management, external header/webhook adapters, and public/local SSRF proxy hardening.
 
 ## Standards
 

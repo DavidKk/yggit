@@ -3,8 +3,9 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import React from 'react'
-import { LuSettings } from 'react-icons/lu'
+import { LuLogOut, LuSettings, LuUser } from 'react-icons/lu'
 
+import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
 import { DownloadCenter } from '@/components/downloads/DownloadCenter'
 import { AgentFairyIcon } from '@/components/git/agent/AgentFairyIcon'
@@ -26,6 +27,7 @@ export function WorkspaceHeader() {
   const pathname = usePathname() || ''
   const logicalPath = stripLocalPrefix(pathname)
   const { mode } = useGitDriver()
+  const { session, logout } = useAuthSession()
   const modeHref = useModeHref()
   const ctx = useWorkspaceHeader()
   const { dockMode, setDockMode, isProcessing } = useAgent()
@@ -85,6 +87,26 @@ export function WorkspaceHeader() {
         <DownloadCenter />
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
+
+        {session.user ? (
+          <div className="flex items-center gap-1 rounded-md border border-line bg-panel px-2 py-1 text-xs text-ink">
+            <LuUser className="size-3.5 text-ink-soft" aria-hidden="true" />
+            <span className="max-w-24 truncate font-medium">{session.user.displayName}</span>
+            <span className="rounded bg-mist px-1 py-0.5 text-[10px] text-ink-soft">{session.user.role}</span>
+            {session.user.source === 'builtin' || session.user.source === 'signet' ? (
+              <Tooltip content={t('gitAgent.authLogoutBtn') || 'Sign Out'} placement="bottom">
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  className="ml-0.5 rounded p-0.5 text-ink-soft hover:bg-mist hover:text-ink cursor-pointer"
+                  aria-label={t('gitAgent.authLogoutBtn') || 'Sign Out'}
+                >
+                  <LuLogOut className="size-3.5" aria-hidden="true" />
+                </button>
+              </Tooltip>
+            ) : null}
+          </div>
+        ) : null}
 
         <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
           <Link

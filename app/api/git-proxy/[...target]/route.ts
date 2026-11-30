@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { assertAuthorizedRequest, AuthHttpError } from '@/lib/auth/service'
 import {
   assertSameOriginProxyRequest,
   buildGitProxyTargetUrl,
@@ -14,6 +15,7 @@ export const runtime = 'nodejs'
 
 async function handleProxy(req: NextRequest, context: { params: Promise<{ target?: string[] }> }) {
   try {
+    await assertAuthorizedRequest(req, 'proxy:git')
     assertSameOriginProxyRequest(req.headers)
     const { target = [] } = await context.params
     const targetUrl = buildGitProxyTargetUrl(target, req.nextUrl.search)
@@ -25,6 +27,7 @@ async function handleProxy(req: NextRequest, context: { params: Promise<{ target
       method: req.method,
       headers: forwardHeaders,
       body,
+      incomingHost: req.headers.get('x-forwarded-host') || req.headers.get('host'),
       signal: req.signal,
     })
 
@@ -33,6 +36,9 @@ async function handleProxy(req: NextRequest, context: { params: Promise<{ target
       headers: upstream.headers,
     })
   } catch (err) {
+    if (err instanceof AuthHttpError) {
+      return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status })
+    }
     if (err instanceof GitProxyValidationError) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status })
     }
