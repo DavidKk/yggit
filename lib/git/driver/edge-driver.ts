@@ -53,6 +53,7 @@ import type {
   GitFetchOptions,
   GitPullOptions,
   GitPushOptions,
+  GitRepoChangeEvent,
   GitStashOptions,
   GitWriteSnapshot,
   GitWriteTarget,
@@ -666,5 +667,73 @@ export class EdgeGitDriver implements IGitDriver {
     })
 
     return getEdgeCatalog()
+  }
+
+  subscribeRepoChanges(repo: string, onChange: (event: GitRepoChangeEvent) => void, onObserverStatus?: (active: boolean) => void): () => void {
+    let disposed = false
+    let unsubscribeReader: (() => void) | undefined
+
+    void (async () => {
+      try {
+        const resolvedRepo = await this.resolveRepo(repo)
+        if (disposed || !resolvedRepo || !resolvedRepo.trim()) return
+        if (parseGitHubRepo(resolvedRepo) && !resolvedRepo.startsWith('edge_')) {
+          onObserverStatus?.(false)
+          return
+        }
+        const reader = await this.repository(resolvedRepo)
+        if (disposed) return
+
+        let processing = false
+        let queued: { paths: Set<string>; metadataChanged: boolean } | null = null
+
+        const flushEvent = async (paths: string[], metadataChanged: boolean) => {
+          if (disposed) return
+          if (!metadataChanged && paths.length > 0) {
+            const state = reader.peekWorktreeState()
+            if (state.files) {
+              await reader.refreshWorktreePaths(paths, { preserveObserver: true }).catch(() => {
+                reader.invalidateWorktree()
+              })
+            }
+            const worktree = await reader.readWorktreeStatus({ includeLineStats: false }).catch(() => undefined)
+            if (!disposed) onChange({ paths, metadataChanged: false, worktree })
+            return
+          }
+          reader.invalidateWorktree()
+          if (!disposed) onChange({ paths, metadataChanged: true })
+        }
+
+        unsubscribeReader = reader.subscribeChanges((evt) => {
+          if (disposed) return
+          if (processing) {
+            if (!queued) queued = { paths: new Set(), metadataChanged: false }
+            for (const p of evt.paths) queued.paths.add(p)
+            if (evt.metadataChanged) queued.metadataChanged = true
+            return
+          }
+          processing = true
+          void (async () => {
+            try {
+              await flushEvent(evt.paths, evt.metadataChanged)
+              while (!disposed && queued) {
+                const next = queued
+                queued = null
+                await flushEvent([...next.paths], next.metadataChanged)
+              }
+            } finally {
+              processing = false
+            }
+          })()
+        }, onObserverStatus)
+      } catch {
+        // Ignore subscription errors on missing or unresolvable repositories
+      }
+    })()
+
+    return () => {
+      disposed = true
+      unsubscribeReader?.()
+    }
   }
 }

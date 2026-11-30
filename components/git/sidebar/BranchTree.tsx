@@ -143,6 +143,18 @@ export function BranchTree({
                 }
               }}
               onKeyDown={(event: React.KeyboardEvent) => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && node.item) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  onCheckoutBranch?.(node.item.name, kind === 'remote')
+                  return
+                }
+                if ((event.key === 'Enter' || event.key === ' ') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                  event.preventDefault()
+                  if (node.item) onSelect({ kind, name: node.item.name })
+                  else onToggleFolder(folderId)
+                  return
+                }
                 if (handleTreeExpandKey(event, expanded, (next) => onSetFolder(folderId, next))) return
                 handleTreeParentKey(event, parentId)
               }}

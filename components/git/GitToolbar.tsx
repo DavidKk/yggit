@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { LuArchive, LuArchiveRestore, LuArrowDownToLine, LuArrowUpFromLine, LuChevronDown, LuGitBranchPlus, LuRedo2, LuRefreshCw, LuUndo2 } from 'react-icons/lu'
 
 import { CreateBranchModal } from '@/components/git/GitBranchModal'
+import { useBranchShortcutLabels } from '@/components/git/gitShortcuts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, Spinner, Tooltip } from '@/components/sk'
@@ -21,9 +22,10 @@ interface GitToolbarProps {
   onCreateBranch?: (name: string, startPoint?: string, checkout?: boolean) => Promise<void> | void
 }
 
-export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled = false, onRefresh, onCreateBranch }: GitToolbarProps) {
+export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = false, disabled = false, onRefresh, onCreateBranch }: GitToolbarProps) {
   const t = useT()
   const notify = useNotification()
+  const branchShortcuts = useBranchShortcutLabels()
   const [pulling, setPulling] = useState(false)
   const [pushing, setPushing] = useState(false)
   const [stashing, setStashing] = useState(false)
@@ -193,52 +195,48 @@ export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled =
   const anyBusy = pulling || pushing || stashing || undoing || redoing || refreshing || disabled
 
   return (
-    <div className="flex items-center gap-0.5 sm:gap-1 text-xs">
+    <div className="flex max-w-full items-center gap-0.5 text-xs 2xl:gap-1">
       {/* Undo & Redo (Available in both local and edge modes) */}
-      <Tooltip content={t('git.operations.undoLastCommit') || '撤销上一次提交 (Undo)'}>
+      <Tooltip content={t('git.operations.undo') || 'Undo'}>
         <Button
           variant="plain"
           size="xs"
+          aria-label={t('git.operations.undo') || 'Undo'}
           disabled={anyBusy}
           loading={undoing}
           onClick={() => void handleUndo()}
-          className="h-7 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
         >
           <LuUndo2 className="size-3.5" />
-          <span className="hidden md:inline">{t('git.operations.undo') || 'Undo'}</span>
+          <span className="hidden 2xl:inline">{t('git.operations.undo') || 'Undo'}</span>
         </Button>
       </Tooltip>
 
-      <Tooltip content={t('git.operations.redoLastCommit') || '恢复撤销的提交 (Redo)'}>
+      <Tooltip content={t('git.operations.redo') || 'Redo'}>
         <Button
           variant="plain"
           size="xs"
+          aria-label={t('git.operations.redo') || 'Redo'}
           disabled={anyBusy}
           loading={redoing}
           onClick={() => void handleRedo()}
-          className="h-7 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
         >
           <LuRedo2 className="size-3.5" />
-          <span className="hidden md:inline">{t('git.operations.redo') || 'Redo'}</span>
+          <span className="hidden 2xl:inline">{t('git.operations.redo') || 'Redo'}</span>
         </Button>
       </Tooltip>
 
-      <span className="mx-0.5 h-3.5 w-px bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden />
+      <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden />
 
       {/* Pull Split Button */}
-      <div ref={pullMenuAnchorRef} className="relative inline-flex items-center rounded bg-transparent">
-        <Tooltip
-          content={
-            pulling
-              ? t('git.toolbar.pulling') || '正在拉取…'
-              : (t('git.operations.pullTooltipAction') || '执行 {mode}').replace('{mode}', pullOptions.find((o) => o.key === defaultPullOp)?.label || 'Pull')
-          }
-        >
+      <div ref={pullMenuAnchorRef} className="relative inline-flex shrink-0 items-center rounded bg-transparent">
+        <Tooltip content={pulling ? t('git.toolbar.pulling') || 'Pulling…' : pullOptions.find((o) => o.key === defaultPullOp)?.label || t('git.toolbar.pull') || 'Pull'}>
           <button
             type="button"
             disabled={anyBusy}
             onClick={() => void handleExecutePull()}
-            className="flex h-7 items-center gap-1 rounded-l px-2 text-xs font-normal text-ink-soft transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:text-ink disabled:opacity-50"
+            className="flex h-7 items-center gap-1 rounded-l px-1.5 text-xs font-normal text-ink-soft transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:text-ink disabled:opacity-50 2xl:px-2"
           >
             {pulling ? <Spinner className="size-3.5 text-accent" /> : <LuArrowDownToLine className="size-3.5" />}
             <span className="hidden sm:inline">{t('git.operations.pull') || 'Pull'}</span>
@@ -312,11 +310,11 @@ export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled =
       </div>
 
       {/* Push Button */}
-      <Tooltip content={pushing ? t('git.toolbar.pushing') || '正在推送…' : t('git.operations.pushTooltipAction') || '推送当前分支到远程 (Push)'}>
+      <Tooltip content={pushing ? t('git.toolbar.pushing') || 'Pushing…' : t('git.operations.push') || 'Push'}>
         <Button
           variant="plain"
           size="xs"
-          className="h-7 gap-1 px-2 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
           disabled={anyBusy}
           onClick={() => void handlePush()}
         >
@@ -326,11 +324,12 @@ export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled =
       </Tooltip>
 
       {/* Branch Button */}
-      <Tooltip content={t('git.operations.branchTooltipAction') || '以当前状态创建新分支 (Branch)'}>
+      <Tooltip content={`${t('git.operations.createBranchTitle') || 'Create Branch'} (${branchShortcuts.createBranch})`}>
         <Button
           variant="plain"
           size="xs"
-          className="h-7 gap-1 px-2 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink"
+          aria-keyshortcuts={branchShortcuts.createBranch}
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
           disabled={anyBusy}
           onClick={() => setBranchModalOpen(true)}
         >
@@ -340,11 +339,11 @@ export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled =
       </Tooltip>
 
       {/* Stash Button */}
-      <Tooltip content={stashing ? t('git.operations.stashing') || '正在暂存…' : t('git.operations.stashTooltipAction') || '暂存所有工作区更改 (Stash)'}>
+      <Tooltip content={stashing ? t('git.operations.stashing') || 'Stashing…' : t('git.toolbar.stash') || 'Stash'}>
         <Button
           variant="plain"
           size="xs"
-          className="h-7 gap-1 px-2 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
           disabled={anyBusy}
           onClick={() => void handleStashSave()}
         >
@@ -354,19 +353,11 @@ export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled =
       </Tooltip>
 
       {/* Pop Stash Button */}
-      <Tooltip
-        content={
-          stashing
-            ? t('git.operations.stashing') || '正在暂存…'
-            : hasStashes
-              ? t('git.operations.popTooltipAction') || '弹出最近暂存 (Pop Stash)'
-              : t('git.operations.noStashTooltipAction') || '弹出最近暂存 (当前暂无暂存)'
-        }
-      >
+      <Tooltip content={stashing ? t('git.operations.stashing') || 'Stashing…' : t('git.toolbar.popStash') || 'Pop latest stash'}>
         <Button
           variant="plain"
           size="xs"
-          className="h-7 gap-1 px-2 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40 2xl:px-2"
           disabled={anyBusy}
           onClick={() => void handleStashPop()}
         >
@@ -376,11 +367,11 @@ export function GitToolbar({ repo, currentBranch, hasStashes = false, disabled =
       </Tooltip>
 
       {/* Refresh Button */}
-      <Tooltip content={refreshing ? t('git.operations.refreshing') || '正在刷新…' : t('git.operations.refreshTooltipAction') || '刷新 Git 状态 (Refresh)'}>
+      <Tooltip content={refreshing ? t('git.operations.refreshing') || 'Refreshing…' : t('git.operations.refresh') || 'Refresh'}>
         <Button
           variant="plain"
           size="xs"
-          className="h-7 gap-1 px-2 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
           disabled={anyBusy}
           onClick={() => void handleManualRefresh()}
         >

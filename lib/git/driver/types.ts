@@ -1,5 +1,5 @@
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
-import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectView, GitRemoteSource } from '@/lib/git/types'
+import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectView, GitRemoteSource, GitWorktree } from '@/lib/git/types'
 
 export type GitDriverMode = 'edge' | 'local'
 
@@ -393,6 +393,17 @@ export interface IGitDriver {
    * Build or read the remerge diff with conflict resolution markers for a merge commit
    */
   readRemergeDiff?(repo: string, hash: string, path?: string): Promise<{ diff: string; files: string[]; record: MergeConflictRecord | null }>
+
+  /**
+   * Subscribe to external repository or working-tree file changes when supported by the driver
+   */
+  subscribeRepoChanges?(repo: string, onChange: (event: GitRepoChangeEvent) => void, onObserverStatus?: (active: boolean) => void): () => void
+}
+
+export interface GitRepoChangeEvent {
+  paths: string[]
+  metadataChanged: boolean
+  worktree?: GitWorktree | null
 }
 
 export interface GitBlameLine {

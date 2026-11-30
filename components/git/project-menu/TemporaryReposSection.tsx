@@ -101,7 +101,7 @@ export function TemporaryReposSection({
                 </Button>
                 <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover/temp:opacity-100">
                   {tempCloudType === 'single-private' ? (
-                    <Tooltip content={t('git.project.privateRemoteTooltip', { name: tempRemotes[0].name }) || `Private remote: ${tempRemotes[0].name} · Click to open`}>
+                    <Tooltip content={t('git.project.privateRemoteAria', { name: tempRemotes[0].name }) || `Private remote: ${tempRemotes[0].name}`}>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -115,7 +115,7 @@ export function TemporaryReposSection({
                       </button>
                     </Tooltip>
                   ) : tempCloudType === 'single-public' ? (
-                    <Tooltip content={t('git.project.publicRemoteTooltip', { name: tempRemotes[0].name }) || `Public remote: ${tempRemotes[0].name} · Click to open`}>
+                    <Tooltip content={t('git.project.publicRemoteAria', { name: tempRemotes[0].name }) || `Public remote: ${tempRemotes[0].name}`}>
                       <button
                         type="button"
                         onClick={(e) => {

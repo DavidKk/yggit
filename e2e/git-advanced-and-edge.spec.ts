@@ -49,6 +49,20 @@ test.describe('Git Advanced & Edge Flows E2E (P1: Merge Lineage, Solo, Folders, 
 
     await expect(page.getByText('merge: conflicted feat/ui into main').first()).toBeHidden()
     await expect(page.getByText('feat(ui): add sub helper and ui mode').first()).toBeVisible()
+
+    // Verify Cmd/Ctrl+B opens Create Branch modal, Cmd/Ctrl+Alt+B locates current branch, and ArrowDown navigates sidebar
+    await page.keyboard.press('ControlOrMeta+b')
+    const createBranchDialog = page.getByRole('dialog', { name: /Create branch|创建分支/i }).first()
+    await expect(createBranchDialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(createBranchDialog).toHaveCount(0)
+
+    await branchNav.locator('button[data-git-tree-id="section:local"]').first().focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(branchNav.locator(':focus')).toBeVisible()
+
+    await page.keyboard.press('ControlOrMeta+Alt+b')
+    await expect(branchNav.locator('.git-sidebar-focus-flash').first()).toBeVisible()
   })
 
   test('Project switcher can create and delete a custom folder', async ({ page }) => {

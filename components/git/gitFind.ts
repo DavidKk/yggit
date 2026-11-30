@@ -90,6 +90,12 @@ export function useGitFindShortcut(rootRef: RefObject<HTMLElement | null>) {
       }
 
       if (!scope) return
+      // In Worktree split mode, fall back to Unstaged search if focus/hover wasn't inside Staged
+      if (scope.getAttribute(GIT_FIND_ATTR) === 'files') {
+        const unstagedScope = scope.querySelector<HTMLElement>(`[${GIT_FIND_ATTR}="worktree-unstaged"]`)
+        if (unstagedScope) scope = unstagedScope
+      }
+
       if (!root.contains(scope) && scope.getAttribute(GIT_FIND_ATTR) !== 'project-switcher' && scope.getAttribute(GIT_FIND_ATTR) !== 'project-menu') {
         return
       }

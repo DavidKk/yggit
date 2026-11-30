@@ -4,6 +4,7 @@ import React from 'react'
 import { LuUndo2 } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
+import { handleWorktreeFileStageShortcut } from '@/components/git/gitShortcuts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { cn } from '@/lib/utils'
@@ -91,6 +92,17 @@ export function PathRows({
                 onContextMenu={(event) => {
                   event.preventDefault()
                   onFileContextMenu?.(event, file.path, name, file.status || 'M')
+                }}
+                onKeyDown={(event) => {
+                  handleWorktreeFileStageShortcut(event, {
+                    path: file.path,
+                    isWorktree,
+                    isStagedSection,
+                    unstaged: file.unstaged,
+                    staged: file.staged,
+                    onStage,
+                    onUnstage,
+                  })
                 }}
               >
                 {mark ? <mark.Icon className={cn('size-3 shrink-0', mark.className)} aria-hidden /> : <span className="size-3 shrink-0" aria-hidden />}

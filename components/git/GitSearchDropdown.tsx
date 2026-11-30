@@ -34,7 +34,7 @@ type Props = {
  * Search icon → dropdown SearchInput (clearable).
  * Trigger ACTIVE while open; optionally also while a filter query is set.
  */
-export function GitSearchDropdown({ value, onChange, placeholder, label, description, className, onOpenChange, activeWhenQuery = true }: Props) {
+export function GitSearchDropdown({ value, onChange, placeholder, label, description: _description, className, onOpenChange, activeWhenQuery = true }: Props) {
   const [open, setOpen] = useState(false)
   const openRef = useRef(false)
   const onOpenChangeRef = useRef(onOpenChange)
@@ -60,7 +60,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
   const inputRef = useRef<HTMLInputElement>(null)
   const listboxId = useId()
   const findShortcut = useGitFindShortcutLabel()
-  const tooltip = description && description !== label ? `${description} (${findShortcut})` : `${label} (${findShortcut})`
+  const tooltip = `${label} (${findShortcut})`
   const active = open || (activeWhenQuery && value.trim().length > 0)
   const panelStyle = useFloatingPanel({
     open,

@@ -7,6 +7,7 @@ import { useAgentQuoteGlobalShortcut } from '@/components/git/agent/agentQuoteSh
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitDebug } from '@/components/git/GitDebug'
 import { GIT_FIND_EVENT, useGitFindShortcut } from '@/components/git/gitFind'
+import { isEditableElement, isTerminalOrOverlayActive, matchBranchShortcut } from '@/components/git/gitShortcuts'
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
 import { useGitCommitSelection } from '@/components/git/hooks/useGitCommitSelection'
@@ -491,6 +492,21 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setCreateBranchModal,
     runWithGraphRollback,
   })
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!view || busy || menuOpen || event.defaultPrevented) return
+      if (isEditableElement(event.target) || isTerminalOrOverlayActive(event.target)) return
+      if (document.querySelector('[data-git-sidebar]')) return
+      if (matchBranchShortcut(event) === 'createBranch') {
+        event.preventDefault()
+        event.stopPropagation()
+        handleCreateBranch('')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [view, busy, menuOpen, handleCreateBranch])
 
   const { chooseFolder, addRemote, createFolder, moveProject, deleteFolder, renameFolder, clearFolder, setProjectLabel, removeProject, cloneProject } = useGitProjectActions({
     view,

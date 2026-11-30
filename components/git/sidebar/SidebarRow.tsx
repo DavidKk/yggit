@@ -82,7 +82,13 @@ export function SidebarRow({
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onKeyDown={(event: React.KeyboardEvent) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && onDoubleClick) {
+          event.preventDefault()
+          event.stopPropagation()
+          onDoubleClick()
+          return
+        }
+        if ((event.key === 'Enter' || event.key === ' ') && !event.metaKey && !event.ctrlKey && !event.altKey) {
           event.preventDefault()
           onClick()
           return

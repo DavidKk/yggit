@@ -22,6 +22,10 @@ export type DebugMessages = {
   gitExploreLoading: string
   gitGapPreview: string
   gitGapLoading: string
+  caniuseTitle: string
+  caniuseObserverUnsupported: string
+  caniuseBrowserUnsupported: string
+  caniuseInsecureHttp: string
 }
 export const debugZh: DebugMessages = {
   title: '调试菜单',
@@ -47,6 +51,10 @@ export const debugZh: DebugMessages = {
   gitExploreLoading: '根系 Loading',
   gitGapPreview: '折叠间隙行',
   gitGapLoading: '折叠行 Loading',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: '模拟不支持实时监听',
+  caniuseBrowserUnsupported: '模拟旧版/非 Chromium 浏览器',
+  caniuseInsecureHttp: '模拟非 HTTPS 上下文',
 }
 export const debugEn: DebugMessages = {
   title: 'Debug menu',
@@ -72,6 +80,10 @@ export const debugEn: DebugMessages = {
   gitExploreLoading: 'Root loading',
   gitGapPreview: 'Gap fold row',
   gitGapLoading: 'Gap row loading',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: 'Mock Watcher Unsupported',
+  caniuseBrowserUnsupported: 'Mock Legacy Browser',
+  caniuseInsecureHttp: 'Mock Insecure HTTP',
 }
 export const debugJa: DebugMessages = {
   title: 'デバッグメニュー',
@@ -97,6 +109,10 @@ export const debugJa: DebugMessages = {
   gitExploreLoading: '根系 Loading',
   gitGapPreview: '折りたたみ行プレビュー',
   gitGapLoading: '折りたたみ行 Loading',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: '監視 API 非対応を模擬',
+  caniuseBrowserUnsupported: '非対応ブラウザを模擬',
+  caniuseInsecureHttp: '非 HTTPS 環境を模擬',
 }
 export const debugKo: DebugMessages = {
   title: '디버그 메뉴',
@@ -122,6 +138,10 @@ export const debugKo: DebugMessages = {
   gitExploreLoading: '뿌리 Loading',
   gitGapPreview: '접힘 간격 행',
   gitGapLoading: '접힘 행 Loading',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: '실시간 감시 미지원 모의',
+  caniuseBrowserUnsupported: '구형 브라우저 모의',
+  caniuseInsecureHttp: '비 HTTPS 환경 모의',
 }
 export const debugCht: DebugMessages = {
   title: '除錯選單',
@@ -147,6 +167,10 @@ export const debugCht: DebugMessages = {
   gitExploreLoading: '根系 Loading',
   gitGapPreview: '折疊間隙列',
   gitGapLoading: '折疊列 Loading',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: '模擬不支援即時監聽',
+  caniuseBrowserUnsupported: '模擬舊版瀏覽器',
+  caniuseInsecureHttp: '模擬非 HTTPS 環境',
 }
 export const debugDe: DebugMessages = {
   title: 'Debug-Menü',
@@ -172,6 +196,10 @@ export const debugDe: DebugMessages = {
   gitExploreLoading: 'Wurzel-Loading',
   gitGapPreview: 'Lücken-Faltzeile',
   gitGapLoading: 'Faltzeilen-Loading',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: 'Watcher nicht unterstützt',
+  caniuseBrowserUnsupported: 'Veralteten Browser simulieren',
+  caniuseInsecureHttp: 'Unsicheres HTTP simulieren',
 }
 export const debugEs: DebugMessages = {
   title: 'Menú de depuración',
@@ -197,6 +225,10 @@ export const debugEs: DebugMessages = {
   gitExploreLoading: 'Loading raíces',
   gitGapPreview: 'Fila de hueco',
   gitGapLoading: 'Loading fila de hueco',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: 'Simular observador no compatible',
+  caniuseBrowserUnsupported: 'Simular navegador antiguo',
+  caniuseInsecureHttp: 'Simular HTTP no seguro',
 }
 export const debugFr: DebugMessages = {
   title: 'Menu de débogage',
@@ -222,6 +254,10 @@ export const debugFr: DebugMessages = {
   gitExploreLoading: 'Loading racines',
   gitGapPreview: 'Ligne d’intervalle',
   gitGapLoading: 'Loading intervalle',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: 'Simuler observateur non supporté',
+  caniuseBrowserUnsupported: 'Simuler ancien navigateur',
+  caniuseInsecureHttp: 'Simuler HTTP non sécurisé',
 }
 export const debugRu: DebugMessages = {
   title: 'Меню отладки',
@@ -247,6 +283,10 @@ export const debugRu: DebugMessages = {
   gitExploreLoading: 'Loading корней',
   gitGapPreview: 'Строка пропуска',
   gitGapLoading: 'Loading строки пропуска',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: 'Имитация без FileSystemObserver',
+  caniuseBrowserUnsupported: 'Имитация старого браузера',
+  caniuseInsecureHttp: 'Имитация небезопасного HTTP',
 }
 export const debugPtBR: DebugMessages = {
   title: 'Menu de depuração',
@@ -272,4 +312,8 @@ export const debugPtBR: DebugMessages = {
   gitExploreLoading: 'Loading raízes',
   gitGapPreview: 'Linha de lacuna',
   gitGapLoading: 'Loading linha de lacuna',
+  caniuseTitle: 'CanIUse',
+  caniuseObserverUnsupported: 'Simular observador sem suporte',
+  caniuseBrowserUnsupported: 'Simular navegador legado',
+  caniuseInsecureHttp: 'Simular HTTP inseguro',
 }

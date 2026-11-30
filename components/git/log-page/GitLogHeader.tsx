@@ -12,6 +12,7 @@ import { repoName } from '@/components/git/log-page/gitLogUtils'
 import { useProjectMenuShortcutLabels } from '@/components/git/project-menu/projectMenuShortcuts'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
+import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
 import { WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
@@ -86,7 +87,7 @@ export function GitLogHeader({
 }) {
   const modeHref = useModeHref()
   const shortcuts = useProjectMenuShortcutLabels()
-  const switcherTip = `${maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.header.pickRepo')} (${shortcuts.toggleMenu})`
+  const switcherTip = `${maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.project.switcher')} (${shortcuts.toggleMenu})`
   const projectSwitcher = (
     <div ref={projectFindRef} data-git-find="project-switcher" className="relative min-w-0">
       <Tooltip content={switcherTip} placement="bottom" suppressed={menuOpen}>
@@ -150,7 +151,7 @@ export function GitLogHeader({
   )
 
   const toolbar = (
-    <div className="flex flex-1 items-center justify-center min-w-0">
+    <div className="flex flex-1 items-center justify-center min-w-0 overflow-hidden">
       {view?.repo ? (
         <GitToolbar
           repo={view.repo}
@@ -208,6 +209,7 @@ export function GitLogHeader({
           />
         )}
         <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden />
+        <CanIUseBadge compact />
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
         <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">

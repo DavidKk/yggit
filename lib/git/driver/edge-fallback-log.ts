@@ -283,7 +283,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     try {
       const WORKTREE_TIMEOUT = Symbol('worktree-timeout')
       const result = await Promise.race([
-        reader.readWorktreeStatus(),
+        reader.readWorktreeStatus({ includeLineStats: false }),
         new Promise<typeof WORKTREE_TIMEOUT>((resolve) => {
           worktreeTimer = setTimeout(() => resolve(WORKTREE_TIMEOUT), 15000)
         }),

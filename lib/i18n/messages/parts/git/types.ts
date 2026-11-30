@@ -761,4 +761,27 @@ export type GitMessages = {
     edgeAuthCancel: string
     edgeAuthSubmit: string
   }
+  caniuse: {
+    title: string
+    statusReady: string
+    statusLimited: string
+    statusUnsupported: string
+    nonSecureContext: string
+    upgradeHint: string
+    optionalTitle: string
+    coreTitle: string
+    fileSystemAccessLabel: string
+    fileSystemAccessHint: string
+    fileSystemObserverLabel: string
+    fileSystemObserverHint: string
+    indexedDBLabel: string
+    indexedDBHint: string
+    webCryptoLabel: string
+    webCryptoHint: string
+    clipboardLabel: string
+    clipboardHint: string
+    webGpuLabel: string
+    builtInAiLabel: string
+    webMcpLabel: string
+  }
 }

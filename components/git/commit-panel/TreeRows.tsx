@@ -4,6 +4,7 @@ import React from 'react'
 import { LuChevronDown, LuChevronRight, LuUndo2 } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
+import { handleWorktreeFileStageShortcut } from '@/components/git/gitShortcuts'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Tooltip } from '@/components/sk'
@@ -149,7 +150,22 @@ export function TreeRows({
                 event.preventDefault()
                 onFileContextMenu?.(event, node.path, node.name, status || 'M')
               }}
-              onKeyDown={(event) => handleTreeParentKey(event, parentId)}
+              onKeyDown={(event) => {
+                if (
+                  handleWorktreeFileStageShortcut(event, {
+                    path: node.path,
+                    isWorktree,
+                    isStagedSection,
+                    unstaged: file?.unstaged,
+                    staged: file?.staged,
+                    onStage,
+                    onUnstage,
+                  })
+                ) {
+                  return
+                }
+                handleTreeParentKey(event, parentId)
+              }}
             >
               {mark ? <mark.Icon className={cn('size-3 shrink-0', mark.className)} aria-hidden /> : <span className="size-3 shrink-0" aria-hidden />}
               <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs">

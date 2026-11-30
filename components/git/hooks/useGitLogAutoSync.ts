@@ -256,6 +256,19 @@ export function useGitLogAutoSync({
       }
     }, 2000)
 
+    const mode = getDriverMode()
+    let realtimeObserverActive = false
+    let edgePollInterval: number | null = null
+
+    const startEdgeFallbackPoll = () => {
+      if (mode !== 'edge' || realtimeObserverActive || edgePollInterval !== null) return
+      edgePollInterval = window.setInterval(() => {
+        if (document.visibilityState === 'visible' && isIdle && isMainOverviewRef.current) {
+          void silentRefresh()
+        }
+      }, EDGE_POLL_MS)
+    }
+
     const handleTrigger = () => {
       if (document.visibilityState !== 'visible' || !isMainOverviewRef.current) return
       if (debounceTimer) clearTimeout(debounceTimer)
@@ -263,7 +276,7 @@ export function useGitLogAutoSync({
         if (!isMainOverviewRef.current) return
         if (Date.now() - lastFetchTimeRef.current >= 45_000) {
           void autoFetch()
-        } else if (Date.now() - lastRefreshCompletedAtRef.current >= 4000) {
+        } else if (!realtimeObserverActive && Date.now() - lastRefreshCompletedAtRef.current >= 4000) {
           void silentRefresh()
         }
       }, 250)
@@ -272,7 +285,7 @@ export function useGitLogAutoSync({
     window.addEventListener('focus', handleTrigger)
     document.addEventListener('visibilitychange', handleTrigger)
 
-    const mode = getDriverMode()
+    let unsubscribeEdgeChanges: (() => void) | undefined
     if (mode === 'local' && isMainOverview && typeof EventSource !== 'undefined') {
       eventSource = new EventSource(`/api/git/watch?repo=${encodeURIComponent(repoName)}`)
       eventSource.addEventListener('change', () => {
@@ -284,16 +297,35 @@ export function useGitLogAutoSync({
           pendingWatchRefresh = true
         }
       })
+    } else if (mode === 'edge') {
+      const driver = getGitDriver('edge')
+      startEdgeFallbackPoll()
+      unsubscribeEdgeChanges = driver.subscribeRepoChanges?.(
+        repoName,
+        (evt) => {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('yggit:worktree_changed', { detail: { repo: repoName, paths: evt.paths, metadataChanged: evt.metadataChanged } }))
+          }
+          if (!evt.metadataChanged && evt.worktree !== undefined) {
+            setView((prev) => (prev ? { ...prev, worktree: evt.worktree ?? null } : prev))
+            lastRefreshCompletedAtRef.current = Date.now()
+            return
+          }
+          if (evt.metadataChanged && document.visibilityState === 'visible' && isMainOverviewRef.current) {
+            void silentRefresh()
+          }
+        },
+        (active) => {
+          realtimeObserverActive = active
+          if (active && edgePollInterval !== null) {
+            window.clearInterval(edgePollInterval)
+            edgePollInterval = null
+          } else if (!active) {
+            startEdgeFallbackPoll()
+          }
+        }
+      )
     }
-
-    const edgePollInterval =
-      mode === 'edge'
-        ? window.setInterval(() => {
-            if (document.visibilityState === 'visible' && isIdle && isMainOverviewRef.current) {
-              void silentRefresh()
-            }
-          }, EDGE_POLL_MS)
-        : null
 
     const fetchInterval = window.setInterval(() => {
       if (document.visibilityState === 'visible' && isIdle && isMainOverviewRef.current) {
@@ -307,6 +339,7 @@ export function useGitLogAutoSync({
       if (idleTimer) clearTimeout(idleTimer)
       if (edgePollInterval !== null) window.clearInterval(edgePollInterval)
       window.clearInterval(fetchInterval)
+      unsubscribeEdgeChanges?.()
       if (eventSource) {
         eventSource.close()
       }
@@ -316,7 +349,7 @@ export function useGitLogAutoSync({
       window.removeEventListener('focus', handleTrigger)
       document.removeEventListener('visibilitychange', handleTrigger)
     }
-  }, [silentRefresh, autoFetch, view?.repo, isMainOverview, driverMode])
+  }, [silentRefresh, autoFetch, view?.repo, isMainOverview, driverMode, setView])
 
   const refreshAfterMutation = useCallback(
     async (isActive: () => boolean) => {

@@ -34,15 +34,24 @@ test.describe('Worktree -> File Diff -> Stage -> Commit -> Push Full Chain (Loca
 
     await expect(page.getByText('Modified in worktree').first()).toBeVisible()
 
-    // 3. Stage all changes and verify Commit button enables
-    await treePanel
-      .getByRole('button', { name: /Stage All|全部暂存/i })
-      .first()
-      .click()
-    await expect(treePanel.getByText(/Staged Changes|已暂存文件/i).first()).toBeVisible()
+    // 3. Stage/Unstage all and toggle Worktree layout with keyboard shortcuts, then focus commit summary via Cmd/Ctrl+Alt+M
+    await page.keyboard.press('ControlOrMeta+Alt+v')
+    await expect(treePanel.getByRole('button', { name: /Switch to split|切换为上下分栏/i }).first()).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Alt+v')
+    await expect(treePanel.getByRole('button', { name: /Switch to unified|切换为统一/i }).first()).toBeVisible()
 
-    // 4. Commit changes
+    await page.keyboard.press('ControlOrMeta+Alt+s')
+    await expect(treePanel.getByText(/Staged Changes|已暂存文件/i).first()).toBeVisible()
+    await expect(treePanel.getByRole('button', { name: /Unstage all|全部取消暂存|取消暂存全部/i }).first()).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Alt+u')
+    await expect(treePanel.getByRole('button', { name: /Stage All|全部暂存|暂存全部/i }).first()).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Alt+s')
+    await expect(treePanel.getByRole('button', { name: /Unstage all|全部取消暂存|取消暂存全部/i }).first()).toBeVisible()
+
+    // 4. Commit changes (focus summary via ControlOrMeta+Alt+m)
     const summaryInput = treePanel.getByRole('textbox', { name: /Commit summary|提交摘要/i }).first()
+    await page.keyboard.press('ControlOrMeta+Alt+m')
+    await expect(summaryInput).toBeFocused()
     await summaryInput.fill('feat(e2e): local full chain commit')
     await summaryInput.press('ControlOrMeta+Enter')
     await expect(page.getByText('feat(e2e): local full chain commit').first()).toBeVisible()

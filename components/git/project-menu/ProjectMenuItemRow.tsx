@@ -236,7 +236,7 @@ export function ProjectMenuItemRow({
           )}
 
           {cloudType === 'single-public' ? (
-            <Tooltip content={t('git.project.publicRemoteTooltip', { name: remotes[0].name }) || `Public remote: ${remotes[0].name} · Click to open`}>
+            <Tooltip content={t('git.project.publicRemoteAria', { name: remotes[0].name }) || `Public remote: ${remotes[0].name}`}>
               <button
                 type="button"
                 onClick={(e) => {
@@ -250,7 +250,7 @@ export function ProjectMenuItemRow({
               </button>
             </Tooltip>
           ) : cloudType === 'single-private' ? (
-            <Tooltip content={t('git.project.privateRemoteTooltip', { name: remotes[0].name }) || `Private remote: ${remotes[0].name} · Click to open`}>
+            <Tooltip content={t('git.project.privateRemoteAria', { name: remotes[0].name }) || `Private remote: ${remotes[0].name}`}>
               <button
                 type="button"
                 onClick={(e) => {
@@ -264,7 +264,7 @@ export function ProjectMenuItemRow({
               </button>
             </Tooltip>
           ) : cloudType === 'mixed' ? (
-            <Tooltip content={t('git.project.remotesListTooltip') || 'Remote list (multiple remotes) · Click to expand'}>
+            <Tooltip content={t('git.project.remotesList') || 'Remote list'}>
               <button
                 type="button"
                 onClick={(e) => {

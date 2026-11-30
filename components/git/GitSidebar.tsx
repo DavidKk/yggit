@@ -5,6 +5,7 @@ import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuCr
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { useBranchShortcutLabels } from '@/components/git/gitShortcuts'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { SidebarModals } from '@/components/git/sidebar/SidebarModals'
@@ -24,6 +25,7 @@ import {
 import { useBranchContextMenu } from '@/components/git/sidebar/useBranchContextMenu'
 import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarContextMenus'
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
+import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
 import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -468,6 +470,15 @@ export function GitSidebar({
     return Boolean(open[id])
   }
 
+  const branchShortcuts = useBranchShortcutLabels()
+  const { handleSidebarKeyDown } = useSidebarShortcuts({
+    asideRef,
+    onCreateBranch: onCreateBranch ? () => onCreateBranch('') : undefined,
+    onLocateCurrentBranch: focusCurrentBranch,
+    onAddRemote: () => setAddRemoteOpen(true),
+    onAddWorktree,
+  })
+
   return (
     <aside
       ref={asideRef}
@@ -475,6 +486,7 @@ export function GitSidebar({
       data-git-tree-root
       className="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden select-text"
       style={{ width: `var(--git-sidebar-w, ${width}px)` }}
+      onKeyDown={handleSidebarKeyDown}
       onPointerLeave={() => onBranchHoverEnd?.()}
     >
       <nav aria-label={t('git.sidebar.navAria')} className="flex min-h-0 flex-1 flex-col pt-1 pb-2" aria-busy={!ready || undefined}>
@@ -540,19 +552,38 @@ export function GitSidebar({
                     </Button>
                   ) : null}
                   {section.id === 'local' && (
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
-                      aria-label={t('git.operations.locateCurrentBranch') || 'Locate current branch'}
-                      tooltip={t('git.operations.locateCurrentBranch') || 'Locate current branch'}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        focusCurrentBranch()
-                      }}
-                    >
-                      <LuCrosshair className="size-3.5" aria-hidden />
-                    </Button>
+                    <>
+                      <Button
+                        variant="plain"
+                        size="icon"
+                        className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
+                        aria-label={t('git.operations.locateCurrentBranch') || 'Locate current branch'}
+                        aria-keyshortcuts={branchShortcuts.locateCurrentBranch}
+                        tooltip={`${t('git.operations.locateCurrentBranch') || 'Locate current branch'} (${branchShortcuts.locateCurrentBranch})`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          focusCurrentBranch()
+                        }}
+                      >
+                        <LuCrosshair className="size-3.5" aria-hidden />
+                      </Button>
+                      {onCreateBranch ? (
+                        <Button
+                          variant="plain"
+                          size="icon"
+                          className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
+                          aria-label={t('git.operations.branchTooltipAction') || 'Create new branch from current state'}
+                          aria-keyshortcuts={branchShortcuts.createBranch}
+                          tooltip={`${t('git.operations.createBranchTitle') || 'Create branch'} (${branchShortcuts.createBranch})`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onCreateBranch('')
+                          }}
+                        >
+                          <LuPlus className="size-3.5" aria-hidden />
+                        </Button>
+                      ) : null}
+                    </>
                   )}
                   {section.id === 'remote' && (
                     <Button
@@ -560,7 +591,8 @@ export function GitSidebar({
                       size="icon"
                       className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
                       aria-label={t('git.operations.addRemoteTitle') || 'Add remote'}
-                      tooltip={t('git.operations.addRemoteTitle') || 'Add remote'}
+                      aria-keyshortcuts={branchShortcuts.addRemote}
+                      tooltip={`${t('git.operations.addRemoteTitle') || 'Add remote'} (${branchShortcuts.addRemote})`}
                       onClick={(e) => {
                         e.stopPropagation()
                         setAddRemoteOpen(true)
@@ -575,7 +607,8 @@ export function GitSidebar({
                       size="icon"
                       className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
                       aria-label={t('git.sidebar.addWorktree') || 'Add Worktree'}
-                      tooltip={t('git.sidebar.addWorktree') || 'Add Worktree'}
+                      aria-keyshortcuts={branchShortcuts.addWorktree}
+                      tooltip={`${t('git.sidebar.addWorktree') || 'Add Worktree'} (${branchShortcuts.addWorktree})`}
                       onClick={(e) => {
                         e.stopPropagation()
                         onAddWorktree()

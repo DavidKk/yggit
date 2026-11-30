@@ -33,6 +33,11 @@ export interface EdgeCommitEntryResult {
   }
 }
 
+export interface EdgeObserverChangeEvent {
+  paths: string[]
+  metadataChanged: boolean
+}
+
 function setBoundedPromiseCache<T>(cache: Map<string, Promise<T>>, key: string, value: Promise<T>, maxSize: number): Promise<T> {
   cache.set(key, value)
   if (cache.size > maxSize) {
@@ -81,9 +86,15 @@ export class EdgeRepositoryReader {
   private observer?: { disconnect: () => void }
   private observerStarted = false
   private observerClean = false
+  private observerStatus: 'pending' | 'active' | 'unsupported' = 'pending'
   private internalIndexWriteDepth = 0
   private internalIndexGraceUntil = 0
   private readonly observerDirtyPaths = new Set<string>()
+  private readonly changeListeners = new Set<(event: EdgeObserverChangeEvent) => void>()
+  private readonly observerStatusListeners = new Set<(active: boolean) => void>()
+  private changeNotifyTimer: ReturnType<typeof setTimeout> | null = null
+  private pendingChangePaths = new Set<string>()
+  private pendingMetadataChanged = false
   private logSnapshotCache?: EdgeLogSnapshotCache
   private readonly logSessions = new Map<string, MultiBranchLogSession>()
   private readonly mergeBaseCache = new Map<string, Promise<string[]>>()
@@ -135,10 +146,72 @@ export class EdgeRepositoryReader {
     this.observer = undefined
     this.observerStarted = false
     this.observerClean = false
+    this.observerStatus = 'pending'
     this.internalIndexWriteDepth = 0
     this.internalIndexGraceUntil = 0
     this.observerDirtyPaths.clear()
+    if (this.changeNotifyTimer) {
+      clearTimeout(this.changeNotifyTimer)
+      this.changeNotifyTimer = null
+    }
+    this.pendingChangePaths.clear()
+    this.pendingMetadataChanged = false
+    this.changeListeners.clear()
+    this.observerStatusListeners.clear()
     this.invalidateLogCaches()
+  }
+
+  /** Subscribe to debounced FileSystemObserver change events on this repository handle. */
+  subscribeChanges(listener: (event: EdgeObserverChangeEvent) => void, onObserverStatus?: (active: boolean) => void): () => void {
+    this.changeListeners.add(listener)
+    if (onObserverStatus) {
+      this.observerStatusListeners.add(onObserverStatus)
+      if (this.observerStatus !== 'pending') {
+        onObserverStatus(this.observerStatus === 'active')
+      }
+    }
+    this.ensureObserver()
+    return () => {
+      this.changeListeners.delete(listener)
+      if (onObserverStatus) this.observerStatusListeners.delete(onObserverStatus)
+    }
+  }
+
+  private setObserverStatus(status: 'active' | 'unsupported'): void {
+    if (this.observerStatus === status) return
+    this.observerStatus = status
+    const active = status === 'active'
+    for (const listener of this.observerStatusListeners) {
+      try {
+        listener(active)
+      } catch {
+        // Ignore individual status listener errors
+      }
+    }
+  }
+
+  private emitObserverChange(relPath?: string, metadataChanged = false): void {
+    if (this.changeListeners.size === 0) return
+    if (relPath) this.pendingChangePaths.add(relPath)
+    if (metadataChanged) this.pendingMetadataChanged = true
+    if (this.changeNotifyTimer) clearTimeout(this.changeNotifyTimer)
+    this.changeNotifyTimer = setTimeout(() => {
+      this.changeNotifyTimer = null
+      const payload: EdgeObserverChangeEvent = {
+        paths: [...this.pendingChangePaths],
+        metadataChanged: this.pendingMetadataChanged,
+      }
+      this.pendingChangePaths.clear()
+      this.pendingMetadataChanged = false
+      if (!payload.metadataChanged && payload.paths.length === 0) return
+      for (const listener of this.changeListeners) {
+        try {
+          listener(payload)
+        } catch {
+          // Ignore individual subscriber errors
+        }
+      }
+    }, 200)
   }
 
   invalidateWorktree(): void {
@@ -283,7 +356,10 @@ export class EdgeRepositoryReader {
         }
       }
     ).FileSystemObserver
-    if (typeof ObserverCtor !== 'function') return
+    if (typeof ObserverCtor !== 'function') {
+      this.setObserverStatus('unsupported')
+      return
+    }
 
     try {
       const observer = new ObserverCtor((records) => {
@@ -292,6 +368,8 @@ export class EdgeRepositoryReader {
           if (!parts || parts.length === 0 || rec.type === 'unknown' || rec.type === 'errored') {
             this.observerClean = false
             this.observerDirtyPaths.clear()
+            if (rec.type === 'errored') this.setObserverStatus('unsupported')
+            this.emitObserverChange(undefined, true)
             return
           }
           const top = parts[0]
@@ -309,9 +387,11 @@ export class EdgeRepositoryReader {
             }
             this.observerClean = false
             this.observerDirtyPaths.clear()
+            this.emitObserverChange(undefined, true)
             return
           }
           this.observerDirtyPaths.add(relPath)
+          this.emitObserverChange(relPath, false)
         }
       })
       this.observer = observer
@@ -319,12 +399,15 @@ export class EdgeRepositoryReader {
         .observe(this.handle, { recursive: true })
         .then(() => {
           this.observerClean = true
+          this.setObserverStatus('active')
         })
         .catch(() => {
           this.observerClean = false
+          this.setObserverStatus('unsupported')
         })
     } catch {
       this.observerClean = false
+      this.setObserverStatus('unsupported')
     }
   }
 
@@ -509,7 +592,8 @@ export class EdgeRepositoryReader {
     return this.lastWorktreeStatus
   }
 
-  async readWorktreeStatus(): Promise<GitWorktree | null> {
+  async readWorktreeStatus(options?: { includeLineStats?: boolean }): Promise<GitWorktree | null> {
+    const includeLineStats = options?.includeLineStats ?? true
     try {
       const files = await this.worktreeFiles()
       this.worktreeSnapshot = files
@@ -517,18 +601,23 @@ export class EdgeRepositoryReader {
         this.lastWorktreeStatus = null
         return null
       }
-      const head = await this.head()
       let insertions = 0
       let deletions = 0
-      // Limit diff calculation to first 25 files to preserve snappy UI rendering
-      const diffSample = files.slice(0, 25)
-      for (const file of diffSample) {
-        const [before, after] = await Promise.all([head ? this.blob(head, file.path) : null, this.diskBlob(file.path)])
-        if ([before, after].some((blob) => blob && (blob.byteLength > CONTENT_LIMIT || blob.subarray(0, 8000).includes(0)))) continue
-        const changes = diffLines(new TextDecoder().decode(before || new Uint8Array()), new TextDecoder().decode(after || new Uint8Array()), { timeout: 80, maxEditLength: 10000 })
-        for (const change of changes || []) {
-          if (change.added) insertions += change.count || 0
-          if (change.removed) deletions += change.count || 0
+      if (includeLineStats) {
+        const head = await this.head()
+        // Limit diff calculation to first 25 files to preserve snappy UI rendering
+        const diffSample = files.slice(0, 25)
+        for (const file of diffSample) {
+          const [before, after] = await Promise.all([head ? this.blob(head, file.path) : null, this.diskBlob(file.path)])
+          if ([before, after].some((blob) => blob && (blob.byteLength > CONTENT_LIMIT || blob.subarray(0, 8000).includes(0)))) continue
+          const changes = diffLines(new TextDecoder().decode(before || new Uint8Array()), new TextDecoder().decode(after || new Uint8Array()), {
+            timeout: 80,
+            maxEditLength: 10000,
+          })
+          for (const change of changes || []) {
+            if (change.added) insertions += change.count || 0
+            if (change.removed) deletions += change.count || 0
+          }
         }
       }
       let addedFiles = 0

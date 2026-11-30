@@ -12,6 +12,7 @@ import { AgentFairyIcon } from '@/components/git/agent/AgentFairyIcon'
 import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
+import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { useWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { Tooltip } from '@/components/sk'
@@ -71,7 +72,7 @@ export function WorkspaceHeader() {
       <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
 
       {/* Page contextual slot (e.g. Git Project Switcher / Settings Title) */}
-      <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-2" />
+      <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" />
 
       {/* Header Actions & Toolbars */}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -86,6 +87,7 @@ export function WorkspaceHeader() {
         )}
 
         <DownloadCenter />
+        <CanIUseBadge compact />
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
 

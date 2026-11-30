@@ -44,7 +44,7 @@ export function ProjectMenuToolbar({
           className="size-7 shrink-0"
           aria-label={t('git.project.addLocal')}
           aria-keyshortcuts={shortcuts.openLocal}
-          tooltip={`${t('git.project.addLocalTip')} (${shortcuts.openLocal})`}
+          tooltip={`${t('git.project.addLocal')} (${shortcuts.openLocal})`}
           disabled={busy}
           onClick={onAddLocal}
         >
@@ -56,7 +56,7 @@ export function ProjectMenuToolbar({
           className="size-7 shrink-0"
           aria-label={t('git.project.addRemote')}
           aria-keyshortcuts={shortcuts.addRemote}
-          tooltip={`${t('git.project.addRemoteTip')} (${shortcuts.addRemote})`}
+          tooltip={`${t('git.project.addRemote')} (${shortcuts.addRemote})`}
           disabled={busy}
           onClick={onAddRemote}
         >
@@ -80,7 +80,7 @@ export function ProjectMenuToolbar({
           className="size-7 shrink-0"
           aria-label={t('git.project.newFolder')}
           aria-keyshortcuts={shortcuts.createFolder}
-          tooltip={`${t('git.project.newFolderTip')} (${shortcuts.createFolder})`}
+          tooltip={`${t('git.project.newFolder')} (${shortcuts.createFolder})`}
           disabled={busy}
           onClick={onCreateFolder}
         >

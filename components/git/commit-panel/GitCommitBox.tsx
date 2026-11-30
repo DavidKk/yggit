@@ -3,6 +3,8 @@
 import React from 'react'
 import { LuArchive, LuChevronDown, LuChevronRight, LuGitCommitHorizontal, LuHistory, LuSettings, LuSparkles } from 'react-icons/lu'
 
+import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
+import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import type { GitFileChange } from '@/lib/git/types'
@@ -21,6 +23,7 @@ export interface GitCommitBoxProps {
   setCommitSummary: (v: string) => void
   commitDesc: string
   setCommitDesc: (v: string) => void
+  commitSummaryRef?: React.RefObject<HTMLInputElement | null>
   commitDescRef: React.RefObject<HTMLTextAreaElement | null>
   handleCommitSubmit: () => void | Promise<void>
   handleAiCompose: () => void
@@ -52,6 +55,7 @@ export function GitCommitBox({
   setCommitSummary,
   commitDesc,
   setCommitDesc,
+  commitSummaryRef,
   commitDescRef,
   handleCommitSubmit,
   handleAiCompose,
@@ -70,6 +74,7 @@ export function GitCommitBox({
   isStashing,
 }: GitCommitBoxProps) {
   const t = useT()
+  const worktreeShortcuts = useWorktreeShortcutLabels()
 
   return (
     <section className="shrink-0 border-t border-line bg-panel-2/70 flex flex-col">
@@ -85,8 +90,9 @@ export function GitCommitBox({
         <button
           type="button"
           data-section-toggle="commit"
-          className="flex h-full flex-1 items-center gap-1.5 min-w-0 font-medium text-ink cursor-pointer bg-transparent border-0 p-0 text-left outline-none"
+          className="flex h-full flex-1 items-center gap-1.5 min-w-0 font-medium text-ink cursor-pointer bg-transparent border-0 p-0 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
           aria-expanded={openCommit}
+          onKeyDown={(e) => handleTreeExpandKey(e, openCommit, setOpenCommit)}
         >
           {openCommit ? <LuChevronDown className="size-3.5 text-ink-soft shrink-0" /> : <LuChevronRight className="size-3.5 text-ink-soft shrink-0" />}
           <span className="truncate uppercase tracking-wider text-[11px]">
@@ -149,8 +155,10 @@ export function GitCommitBox({
               {/* Commit Summary */}
               <div className="relative flex items-center">
                 <input
+                  ref={commitSummaryRef}
                   type="text"
                   value={commitSummary}
+                  aria-keyshortcuts={worktreeShortcuts.focusCommitMessage}
                   placeholder={t('git.operations.commitPlaceholder') || 'Commit summary (required)'}
                   onChange={(e) => setCommitSummary(e.target.value)}
                   onKeyDown={(e) => {
@@ -169,10 +177,11 @@ export function GitCommitBox({
                   <span className={cn('text-[10px] tabular-nums select-none', commitSummary.length > 72 ? 'text-warn font-semibold' : 'text-ink-soft/70')}>
                     {72 - commitSummary.length}
                   </span>
-                  <Tooltip content={t('git.operations.generateCommitAiTip') || 'Generate commit message with AI'}>
+                  <Tooltip content={`${t('git.operations.generateCommitAiTip') || 'Generate commit message with AI'} (${worktreeShortcuts.aiCompose})`}>
                     <button
                       type="button"
                       tabIndex={-1}
+                      aria-keyshortcuts={worktreeShortcuts.aiCompose}
                       disabled={aiComposing}
                       onClick={handleAiCompose}
                       className="flex size-5 cursor-pointer items-center justify-center rounded text-ink-soft hover:bg-accent/15 hover:text-accent transition-colors disabled:opacity-60 disabled:cursor-wait"
@@ -211,6 +220,8 @@ export function GitCommitBox({
                     <button
                       type="button"
                       disabled={cannotCommit}
+                      aria-keyshortcuts={worktreeShortcuts.submit}
+                      title={worktreeShortcuts.submit}
                       onClick={() => void handleCommitSubmit()}
                       className={cn(
                         'flex h-full flex-1 items-center justify-center gap-1.5 px-3 rounded-md text-xs font-medium transition-colors select-none shadow-xs border',
@@ -328,6 +339,8 @@ export function GitCommitBox({
               <button
                 type="button"
                 disabled={isStashing || (stagedFiles.length === 0 && unstagedFiles.length === 0)}
+                aria-keyshortcuts={worktreeShortcuts.submit}
+                title={worktreeShortcuts.submit}
                 onClick={() => void handleStashSubmit()}
                 className={cn(
                   'flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-all select-none mt-1 shadow-xs',

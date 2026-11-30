@@ -6,6 +6,8 @@ import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
+import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Tooltip } from '@/components/sk'
 import type { GitFileChange } from '@/lib/git/types'
@@ -78,6 +80,7 @@ export function WorktreeFileSections({
   isSearching,
 }: WorktreeFileSectionsProps) {
   const t = useT()
+  const worktreeShortcuts = useWorktreeShortcutLabels()
   const animatedUnstagedFiles = useAnimatedFileList(filteredUnstagedFiles)
   const animatedStagedFiles = useAnimatedFileList(filteredStagedFiles)
 
@@ -139,7 +142,10 @@ export function WorktreeFileSections({
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {/* Top Panel: Unstaged Changes */}
-      <section className={cn('flex flex-col overflow-hidden border-b border-line transition-all', openUnstaged ? 'flex-1 min-h-[100px]' : 'shrink-0')}>
+      <section
+        data-git-find="worktree-unstaged"
+        className={cn('flex flex-col overflow-hidden border-b border-line transition-all', openUnstaged ? 'flex-1 min-h-[100px]' : 'shrink-0')}
+      >
         <div
           className={cn(
             'flex h-8 shrink-0 items-center justify-between bg-panel-2/60 px-2 text-xs select-none cursor-pointer hover:bg-panel-2/80 transition-colors',
@@ -150,8 +156,9 @@ export function WorktreeFileSections({
           <button
             type="button"
             data-section-toggle="unstaged"
-            className="flex h-full flex-1 items-center gap-1.5 min-w-0 font-medium text-ink cursor-pointer bg-transparent border-0 p-0 text-left outline-none"
+            className="flex h-full flex-1 items-center gap-1.5 min-w-0 font-medium text-ink cursor-pointer bg-transparent border-0 p-0 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
             aria-expanded={openUnstaged}
+            onKeyDown={(e) => handleTreeExpandKey(e, openUnstaged, setOpenUnstaged)}
           >
             {openUnstaged ? <LuChevronDown className="size-3.5 text-ink-soft shrink-0" /> : <LuChevronRight className="size-3.5 text-ink-soft shrink-0" />}
             <span className="truncate uppercase tracking-wider text-[11px]">{t('git.operations.unstagedFiles') || 'UNSTAGED CHANGES'}</span>
@@ -169,12 +176,13 @@ export function WorktreeFileSections({
               onChange={setUnstagedQuery}
             />
             {unstagedFiles.length > 0 && (
-              <Tooltip content={t('git.operations.stageAll') || 'Stage all'}>
+              <Tooltip content={`${t('git.operations.stageAll') || 'Stage all'} (${worktreeShortcuts.stageAll})`}>
                 <Button
                   variant="plain"
                   size="icon"
                   className="size-6 text-accent hover:enabled:bg-accent/10 hover:enabled:text-accent"
                   aria-label={t('git.operations.stageAll') || 'Stage all'}
+                  aria-keyshortcuts={worktreeShortcuts.stageAll}
                   onClick={() => void handleStageAll()}
                 >
                   <TiPlusOutline className="size-3.5" />
@@ -192,7 +200,7 @@ export function WorktreeFileSections({
       </section>
 
       {/* Bottom Panel: Staged Changes */}
-      <section className={cn('flex flex-col overflow-hidden transition-all', openStaged ? 'flex-1 min-h-[100px]' : 'shrink-0')}>
+      <section data-git-find="worktree-staged" className={cn('flex flex-col overflow-hidden transition-all', openStaged ? 'flex-1 min-h-[100px]' : 'shrink-0')}>
         <div
           className={cn(
             'flex h-8 shrink-0 items-center justify-between bg-panel-2/60 px-2 text-xs select-none cursor-pointer hover:bg-panel-2/80 transition-colors',
@@ -203,8 +211,9 @@ export function WorktreeFileSections({
           <button
             type="button"
             data-section-toggle="staged"
-            className="flex h-full flex-1 items-center gap-1.5 min-w-0 font-medium text-ink cursor-pointer bg-transparent border-0 p-0 text-left outline-none"
+            className="flex h-full flex-1 items-center gap-1.5 min-w-0 font-medium text-ink cursor-pointer bg-transparent border-0 p-0 text-left outline-none focus-visible:ring-1 focus-visible:ring-accent"
             aria-expanded={openStaged}
+            onKeyDown={(e) => handleTreeExpandKey(e, openStaged, setOpenStaged)}
           >
             {openStaged ? <LuChevronDown className="size-3.5 text-ink-soft shrink-0" /> : <LuChevronRight className="size-3.5 text-ink-soft shrink-0" />}
             <span className="truncate uppercase tracking-wider text-[11px]">{t('git.operations.stagedFiles') || 'STAGED CHANGES'}</span>
@@ -222,12 +231,13 @@ export function WorktreeFileSections({
               onChange={setStagedQuery}
             />
             {stagedFiles.length > 0 && (
-              <Tooltip content={t('git.operations.unstageAll') || 'Unstage all'}>
+              <Tooltip content={`${t('git.operations.unstageAll') || 'Unstage all'} (${worktreeShortcuts.unstageAll})`}>
                 <Button
                   variant="plain"
                   size="icon"
                   className="size-6 text-warn hover:enabled:bg-warn/10 hover:enabled:text-warn"
                   aria-label={t('git.operations.unstageAll') || 'Unstage all'}
+                  aria-keyshortcuts={worktreeShortcuts.unstageAll}
                   onClick={() => void handleUnstageAll()}
                 >
                   <TiMinusOutline className="size-3.5" />

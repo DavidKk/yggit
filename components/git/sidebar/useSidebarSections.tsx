@@ -4,6 +4,7 @@ import React, { useMemo } from 'react'
 import { LuArchive, LuBoxes, LuChevronDown, LuChevronRight, LuCloud, LuEyeOff, LuFolderGit2, LuGitBranch, LuTag } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
+import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge } from '@/components/sk'
 import type { GitLogView, GitRemoteProbe, GitSelection } from '@/lib/git/types'
@@ -209,6 +210,15 @@ export function useSidebarSections({
                   )}
                   onClick={() => setOpenRemotes((prev) => ({ ...prev, [group.source]: !(prev[group.source] ?? remoteDefault) }))}
                   onContextMenu={(e) => handleRemoteGroupContextMenu(e, group)}
+                  onKeyDown={(event) => {
+                    if ((event.key === 'Enter' || event.key === ' ') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                      event.preventDefault()
+                      setOpenRemotes((prev) => ({ ...prev, [group.source]: !(prev[group.source] ?? remoteDefault) }))
+                      return
+                    }
+                    if (handleTreeExpandKey(event, expanded, (next) => setOpenRemotes((prev) => ({ ...prev, [group.source]: next })))) return
+                    handleTreeParentKey(event, 'section:remote')
+                  }}
                 >
                   <span
                     role="button"

@@ -5,6 +5,7 @@ import { LuChevronsDownUp, LuChevronsUpDown, LuColumns2, LuCrosshair, LuFolderTr
 import { TbFileStack } from 'react-icons/tb'
 
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
 import { FloatingMenu } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Tooltip } from '@/components/sk'
@@ -56,6 +57,7 @@ export function CommitPanelHeader({
   setConflictsOnly,
 }: CommitPanelHeaderProps) {
   const t = useT()
+  const worktreeShortcuts = useWorktreeShortcutLabels()
   const [moreMenuAnchor, setMoreMenuAnchor] = useState<{ x: number; y: number } | null>(null)
 
   return (
@@ -99,9 +101,7 @@ export function CommitPanelHeader({
           {/* Toggle between Split and Unified view mode */}
           {isWorktree && (
             <Tooltip
-              content={
-                worktreeLayout === 'split' ? t('git.operations.switchToUnifiedView') || 'Switch to unified list' : t('git.operations.switchToSplitView') || 'Switch to split panels'
-              }
+              content={`${worktreeLayout === 'split' ? t('git.operations.switchToUnifiedView') || 'Switch to unified list' : t('git.operations.switchToSplitView') || 'Switch to split panels'} (${worktreeShortcuts.toggleLayout})`}
             >
               <Button
                 variant="plain"
@@ -112,6 +112,7 @@ export function CommitPanelHeader({
                     ? t('git.operations.switchToUnifiedView') || 'Switch to unified list'
                     : t('git.operations.switchToSplitView') || 'Switch to split panels'
                 }
+                aria-keyshortcuts={worktreeShortcuts.toggleLayout}
                 onClick={() => onToggleLayout(worktreeLayout === 'split' ? 'unified' : 'split')}
               >
                 {worktreeLayout === 'split' ? <LuRows2 className="size-3.5 text-accent" /> : <LuColumns2 className="size-3.5" />}

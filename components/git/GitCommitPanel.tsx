@@ -7,14 +7,13 @@ import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCe
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { EmptyState, VirtualList } from '@/components/sk'
-import { useOptionalAgent } from '@/lib/agent/agent-context'
-import { composeCommitMessageWithAi } from '@/lib/agent/commit-composer'
 import { getGitDriver } from '@/lib/git/driver'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 import { isBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 
 import { CommitPanelHeader } from './commit-panel/CommitPanelHeader'
 import {
+  areCommitPanelPropsEqual,
   buildTree,
   type ChangeCounts,
   type ConflictCounts,
@@ -23,6 +22,7 @@ import {
   getAncestorPaths,
   groupByPath,
   isFileView,
+  mergeOpenPathsForFiles,
   tally,
   type TreeNode,
   type WorktreeLayout,
@@ -33,6 +33,8 @@ import { PathRows } from './commit-panel/PathRows'
 import { TreeRows } from './commit-panel/TreeRows'
 import { useCommitPanelActions } from './commit-panel/useCommitPanelActions'
 import { useCommitPanelContextMenus } from './commit-panel/useCommitPanelContextMenus'
+import { useWorktreeAiCompose } from './commit-panel/useWorktreeAiCompose'
+import { useWorktreeShortcuts } from './commit-panel/useWorktreeShortcuts'
 import { WorktreeFileSections } from './commit-panel/WorktreeFileSections'
 
 type Props = {
@@ -74,8 +76,6 @@ function GitCommitPanelInner({
   const notify = useNotification()
   const optionalConfirm = useOptionalConfirm()
   const confirm = optionalConfirm ?? (() => Promise.resolve(true))
-  const agent = useOptionalAgent()
-  const [aiComposing, setAiComposing] = useState(false)
   const panelTitle = title ?? t('git.panel.files')
   const isWorktree = commit.hash === GIT_WORKTREE_HASH
   const panelRef = useRef<HTMLElement>(null)
@@ -132,6 +132,7 @@ function GitCommitPanelInner({
   const [openCommit, setOpenCommit] = useState(true)
   const [commitSettingsAnchor, setCommitSettingsAnchor] = useState<{ x: number; y: number } | null>(null)
   const commitSettingsBtnRef = useRef<HTMLButtonElement>(null)
+  const commitSummaryRef = useRef<HTMLInputElement>(null)
   const commitDescRef = useRef<HTMLTextAreaElement>(null)
   const stashDescRef = useRef<HTMLTextAreaElement>(null)
 
@@ -195,21 +196,7 @@ function GitCommitPanelInner({
         }
         setChanges(body)
         onFilesLoadedRef.current?.(body.files || [])
-        const allFolderPaths = folderPaths(buildTree(body.files))
-        setOpenPaths((prev) => {
-          const next = new Set<string>()
-          if (prev.size > 0) {
-            for (const p of prev) {
-              if (allFolderPaths.includes(p)) next.add(p)
-            }
-          } else if (expandDefaultRef.current) {
-            for (const p of allFolderPaths) next.add(p)
-          }
-          if (selectedPathRef.current) {
-            for (const anc of getAncestorPaths(selectedPathRef.current)) next.add(anc)
-          }
-          return next
-        })
+        setOpenPaths((prev) => mergeOpenPathsForFiles(prev, body.files, expandDefaultRef.current, selectedPathRef.current))
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : tRef.current('git.errors.readChanges'))
@@ -232,21 +219,7 @@ function GitCommitPanelInner({
           return
         }
         setAllFiles(body.files)
-        const allFolderPaths = folderPaths(buildTree(body.files))
-        setOpenPaths((prev) => {
-          const next = new Set<string>()
-          if (prev.size > 0) {
-            for (const p of prev) {
-              if (allFolderPaths.includes(p)) next.add(p)
-            }
-          } else if (expandDefaultRef.current) {
-            for (const p of allFolderPaths) next.add(p)
-          }
-          if (selectedPathRef.current) {
-            for (const anc of getAncestorPaths(selectedPathRef.current)) next.add(anc)
-          }
-          return next
-        })
+        setOpenPaths((prev) => mergeOpenPathsForFiles(prev, body.files, expandDefaultRef.current, selectedPathRef.current))
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : tRef.current('git.errors.readTree'))
@@ -462,7 +435,7 @@ function GitCommitPanelInner({
     }
   }, [repo, commit.hash, onFilesLoaded])
 
-  // Automatically refresh working tree diff when window regains focus
+  // Automatically refresh working tree diff when window regains focus or Edge observer detects changes
   useEffect(() => {
     if (!isWorktree) return
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -475,12 +448,19 @@ function GitCommitPanelInner({
         }
       }, 150)
     }
+    const onWorktreeChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ repo?: string }>).detail
+      if (!detail || detail.repo !== repo || pendingStageCountRef.current > 0) return
+      void reloadDiff()
+    }
     window.addEventListener('focus', onFocus)
+    window.addEventListener('yggit:worktree_changed', onWorktreeChanged)
     return () => {
       if (timer) clearTimeout(timer)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('yggit:worktree_changed', onWorktreeChanged)
     }
-  }, [isWorktree, reloadDiff])
+  }, [isWorktree, reloadDiff, repo])
 
   const {
     handleStage,
@@ -526,48 +506,14 @@ function GitCommitPanelInner({
   })
 
   // AI commit message composer
-  const handleAiCompose = async () => {
-    if (aiComposing) return
-    const useStaged = stagedFiles.length > 0
-    const list = useStaged ? stagedFiles : unstagedFiles
-    if (list.length === 0) {
-      notify.info(t('git.commit.noChangesForMessage') || 'No changes in working tree to generate commit message')
-      return
-    }
-
-    setAiComposing(true)
-    try {
-      const driver = getGitDriver()
-      const diffSnippets = await Promise.all(
-        list.slice(0, 3).map(async (f) => {
-          try {
-            const res = await driver.readCommitDiff({ repo, hash: GIT_WORKTREE_HASH, file: f.path })
-            return { path: f.path, diff: res.patch || '' }
-          } catch {
-            return { path: f.path, diff: '' }
-          }
-        })
-      )
-
-      const activeProfile = agent?.profiles.find((p) => p.id === agent.activeProfileId)
-      const result = await composeCommitMessageWithAi({
-        repo,
-        files: list.map((f) => ({ path: f.path, status: f.status })),
-        diffSnippets,
-        config: agent?.config,
-        profileId: agent?.activeProfileId,
-        profileName: activeProfile?.name,
-        redactionOptions: agent?.redactionOptions,
-        modelFilter: agent?.modelFilter,
-      })
-
-      setCommitSummary(result.summary)
-      setCommitDesc(result.description)
-      notify.success(t('git.commit.autoCommitSummaryGenerated') || 'Commit summary generated')
-    } finally {
-      setAiComposing(false)
-    }
-  }
+  const { aiComposing, handleAiCompose } = useWorktreeAiCompose({
+    repo,
+    stagedFiles,
+    unstagedFiles,
+    setCommitSummary,
+    setCommitDesc,
+    notify,
+  })
 
   // File & Folder Context Menus
   const { handleFileContextMenu, handleFolderContextMenu } = useCommitPanelContextMenus({
@@ -593,6 +539,32 @@ function GitCommitPanelInner({
     notify,
   })
 
+  // Worktree keyboard shortcuts & list navigation
+  const handleFocusCommitMessage = useCallback(() => {
+    setBottomTab('commit')
+    setOpenCommit(true)
+    window.requestAnimationFrame(() => {
+      commitSummaryRef.current?.focus({ preventScroll: false })
+      commitSummaryRef.current?.select()
+    })
+  }, [])
+
+  const { handlePanelKeyDown } = useWorktreeShortcuts({
+    panelRef,
+    isWorktree,
+    hasUnstagedFiles: unstagedFiles.length > 0,
+    hasStagedFiles: stagedFiles.length > 0,
+    onStageAll: handleStageAll,
+    onUnstageAll: handleUnstageAll,
+    onFocusCommitMessage: handleFocusCommitMessage,
+    onToggleLayout: () => handleToggleLayout(worktreeLayout === 'split' ? 'unified' : 'split'),
+    onAiCompose: () => {
+      setBottomTab('commit')
+      setOpenCommit(true)
+      void handleAiCompose()
+    },
+  })
+
   return (
     <aside
       ref={panelRef}
@@ -603,6 +575,7 @@ function GitCommitPanelInner({
       style={{ width: `var(--git-tree-w, ${width}px)` }}
       aria-label={panelTitle}
       tabIndex={-1}
+      onKeyDown={handlePanelKeyDown}
     >
       {/* Single Clean Top Header & View Options Menu */}
       <CommitPanelHeader
@@ -757,6 +730,7 @@ function GitCommitPanelInner({
           setCommitSummary={setCommitSummary}
           commitDesc={commitDesc}
           setCommitDesc={setCommitDesc}
+          commitSummaryRef={commitSummaryRef}
           commitDescRef={commitDescRef}
           handleCommitSubmit={handleCommitSubmit}
           handleAiCompose={() => void handleAiCompose()}
@@ -817,24 +791,6 @@ function GitCommitPanelInner({
       )}
     </aside>
   )
-}
-
-function areCommitPanelPropsEqual(prev: Props, next: Props): boolean {
-  if (prev.repo !== next.repo) return false
-  if (prev.remoteUrl !== next.remoteUrl) return false
-  if (prev.width !== next.width) return false
-  if (prev.title !== next.title) return false
-  if (prev.selectedPath !== next.selectedPath) return false
-  if (prev.commit.hash !== next.commit.hash || prev.commit.subject !== next.commit.subject) return false
-  if (prev.commit.refs.length !== next.commit.refs.length || prev.commit.refs.some((r, i) => r !== next.commit.refs[i])) return false
-  if (prev.conflictFiles !== next.conflictFiles) {
-    if (!prev.conflictFiles || !next.conflictFiles) return false
-    if (prev.conflictFiles.length !== next.conflictFiles.length || prev.conflictFiles.some((f, i) => f !== next.conflictFiles![i])) return false
-  }
-  if (prev.conflictFileCounts !== next.conflictFileCounts) {
-    if (JSON.stringify(prev.conflictFileCounts ?? null) !== JSON.stringify(next.conflictFileCounts ?? null)) return false
-  }
-  return true
 }
 
 export const GitCommitPanel = memo(GitCommitPanelInner, areCommitPanelPropsEqual)

@@ -173,6 +173,52 @@ export function getAncestorPaths(filePath: string): string[] {
   return ancestors
 }
 
+/** Merge previously expanded folders with default expansion and selected file ancestors. */
+export function mergeOpenPathsForFiles(prev: Set<string>, files: GitFileChange[], expandDefault: boolean, selectedPath: string): Set<string> {
+  const allFolderPaths = folderPaths(buildTree(files))
+  const next = new Set<string>()
+  if (prev.size > 0) {
+    for (const p of prev) {
+      if (allFolderPaths.includes(p)) next.add(p)
+    }
+  } else if (expandDefault) {
+    for (const p of allFolderPaths) next.add(p)
+  }
+  if (selectedPath) {
+    for (const anc of getAncestorPaths(selectedPath)) next.add(anc)
+  }
+  return next
+}
+
+export interface CommitPanelMemoComparable {
+  repo: string
+  remoteUrl?: string
+  width: number
+  title?: string
+  selectedPath: string
+  commit: { hash: string; subject: string; refs: string[] }
+  conflictFiles?: string[]
+  conflictFileCounts?: Record<string, number | null>
+}
+
+export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(prev: T, next: T): boolean {
+  if (prev.repo !== next.repo) return false
+  if (prev.remoteUrl !== next.remoteUrl) return false
+  if (prev.width !== next.width) return false
+  if (prev.title !== next.title) return false
+  if (prev.selectedPath !== next.selectedPath) return false
+  if (prev.commit.hash !== next.commit.hash || prev.commit.subject !== next.commit.subject) return false
+  if (prev.commit.refs.length !== next.commit.refs.length || prev.commit.refs.some((r, i) => r !== next.commit.refs[i])) return false
+  if (prev.conflictFiles !== next.conflictFiles) {
+    if (!prev.conflictFiles || !next.conflictFiles) return false
+    if (prev.conflictFiles.length !== next.conflictFiles.length || prev.conflictFiles.some((f, i) => f !== next.conflictFiles![i])) return false
+  }
+  if (prev.conflictFileCounts !== next.conflictFileCounts) {
+    if (JSON.stringify(prev.conflictFileCounts ?? null) !== JSON.stringify(next.conflictFileCounts ?? null)) return false
+  }
+  return true
+}
+
 export function fileName(path: string): string {
   const slash = path.lastIndexOf('/')
   return slash >= 0 ? path.slice(slash + 1) : path
