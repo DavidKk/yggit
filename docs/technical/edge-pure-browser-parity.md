@@ -21,9 +21,9 @@ UI (GitLogPage / GitFileDiff / useMergeConflicts)
 - Pure-browser `isomorphic-git` implementations for:
   - `readLog`, `readCommitDiff`, `readBlob`, `readFileHistory`
   - `checkoutBranch`, `createBranch`, `deleteBranch`, `stage`, `unstage`, `commit`, `createTag`, `deleteTag`
-  - `getRemotes`, `getRemoteUrl`, `addRemote`, `setRemoteUrl`, `renameRemote`, `removeRemote`, `pull`, `fetch`
+  - `getRemotes`, `getRemoteUrl`, `addRemote`, `setRemoteUrl`, `renameRemote`, `removeRemote`, `push`, `pull`, `fetch` (HTTPS/HTTP remote transport via same-origin `/api/git-proxy` Git Smart HTTP CORS proxy with DNS-pinned socket SSRF defense, `80/443` port restriction, CSRF origin checks, bounded payloads, optional `YGGIT_GIT_PROXY_ALLOWED_HOSTS`, and Web Crypto PAT vault + prompt modal)
   - `detectConflictsBatch`, `readRemergeDiff`
-- Unsupported pure-browser operations (`renameBranch`, `mergeBranch`, `rebaseBranch`, `cherryPick`, `undo`, `redo`, `ignorePattern`, `createFile`, `deleteFile`, `discard`, `push`, `stash`, `addWorktree`) throw a clear `unsupportedInEdge` error.
+- Unsupported pure-browser operations (`renameBranch`, `mergeBranch`, `rebaseBranch`, `cherryPick`, `undo`, `redo`, `ignorePattern`, `createFile`, `deleteFile`, `discard`, `stash`, `addWorktree`) throw a clear `unsupportedInEdge` error.
 
 ### 2.2 `lib/git/driver/edge-conflicts.ts`
 

@@ -41,7 +41,7 @@ import {
   renameEdgeRemote,
   setEdgeRemoteUrl,
 } from './edge-git-refs'
-import { commitEdgeChanges, fetchEdgeRepo, pullEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
+import { commitEdgeChanges, fetchEdgeRepo, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
 import { EdgeRepositoryReader } from './edge-repository-reader'
 import type {
   AddProjectPayload,
@@ -427,8 +427,11 @@ export class EdgeGitDriver implements IGitDriver {
     this.unsupportedInEdge('Discarding changes')
   }
 
-  async push(_repo: string, _options?: GitPushOptions): Promise<{ ok: boolean; message: string }> {
-    this.unsupportedInEdge('Push')
+  async push(repo: string, options?: GitPushOptions): Promise<{ ok: boolean; message: string }> {
+    const reader = await this.repository(await this.resolveRepo(repo))
+    const res = await pushEdgeRepo(reader, options)
+    reader.invalidateLogCaches()
+    return res
   }
 
   async pull(repo: string, options?: GitPullOptions): Promise<{ ok: boolean; message: string }> {

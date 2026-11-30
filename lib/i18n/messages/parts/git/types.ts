@@ -747,5 +747,18 @@ export type GitMessages = {
     removeRemoteActionSimple: string
     copyLinkToRemoteSimple: string
     filePanelTitle: string
+    edgeAuthTitle: string
+    edgeAuthRetryHint: string
+    edgeAuthSshHint: string
+    edgeAuthHttpsDesc: string
+    edgeAuthUrlLabel: string
+    edgeAuthUsernameLabel: string
+    edgeAuthTokenLabel: string
+    edgeAuthTokenPlaceholder: string
+    edgeAuthTokenRequired: string
+    edgeAuthUrlInvalid: string
+    edgeAuthRemember: string
+    edgeAuthCancel: string
+    edgeAuthSubmit: string
   }
 }

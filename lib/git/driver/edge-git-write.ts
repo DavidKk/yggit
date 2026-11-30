@@ -1,7 +1,9 @@
 import git from 'isomorphic-git'
 
+import { prepareEdgeRemoteTransport } from '@/lib/git/edge-auth'
+
 import type { EdgeRepositoryReader } from './edge-repository-reader'
-import type { GitCommitOptions, GitFetchOptions, GitPullOptions } from './types'
+import type { GitCommitOptions, GitFetchOptions, GitPullOptions, GitPushOptions } from './types'
 
 async function pathExistsOnDisk(reader: EdgeRepositoryReader, filepath: string): Promise<boolean> {
   try {
@@ -118,6 +120,43 @@ export async function unstageEdgeFiles(reader: EdgeRepositoryReader, files?: str
   }
 }
 
+async function readEdgeAuthor(reader: EdgeRepositoryReader): Promise<{ name: string; email: string }> {
+  const [name, email] = await Promise.all([
+    git.getConfig({ fs: reader.fs, dir: '/', path: 'user.name' }).catch(() => undefined),
+    git.getConfig({ fs: reader.fs, dir: '/', path: 'user.email' }).catch(() => undefined),
+  ])
+  return {
+    name: typeof name === 'string' && name.trim() ? name.trim() : 'Edge User',
+    email: typeof email === 'string' && email.trim() ? email.trim() : 'edge@yggdrasil.local',
+  }
+}
+
+async function resolveEdgeRemoteConfig(reader: EdgeRepositoryReader, preferredRemote?: string, branch?: string): Promise<{ remoteName: string; remoteUrl: string }> {
+  const remotes = await git.listRemotes({ fs: reader.fs, dir: '/' })
+  let remoteName = preferredRemote?.trim() || undefined
+
+  if (!remoteName && branch) {
+    const pushRemote = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.pushRemote` }).catch(() => undefined)
+    const branchRemote = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.remote` }).catch(() => undefined)
+    remoteName = (typeof pushRemote === 'string' && pushRemote.trim()) || (typeof branchRemote === 'string' && branchRemote.trim()) || undefined
+  }
+  if (!remoteName) {
+    const pushDefault = await git.getConfig({ fs: reader.fs, dir: '/', path: 'remote.pushDefault' }).catch(() => undefined)
+    remoteName = typeof pushDefault === 'string' && pushDefault.trim() ? pushDefault.trim() : undefined
+  }
+  if (!remoteName) {
+    remoteName = remotes.find((r) => r.remote === 'origin')?.remote || (remotes.length === 1 ? remotes[0].remote : 'origin')
+  }
+
+  const pushUrl = await git.getConfig({ fs: reader.fs, dir: '/', path: `remote.${remoteName}.pushurl` }).catch(() => undefined)
+  const matching = remotes.find((r) => r.remote === remoteName)
+  const remoteUrl = (typeof pushUrl === 'string' && pushUrl.trim()) || matching?.url?.trim()
+  if (!remoteUrl) {
+    throw new Error(`No Git remote "${remoteName}" configured in this repository`)
+  }
+  return { remoteName, remoteUrl }
+}
+
 /** Create a commit using cached object/index handles and invalidate only the worktree cache. */
 export async function commitEdgeChanges(
   reader: EdgeRepositoryReader,
@@ -126,19 +165,25 @@ export async function commitEdgeChanges(
 ): Promise<{ ok: boolean; message: string; hash?: string }> {
   try {
     const stageAll = typeof options === 'boolean' ? options : Boolean(options?.stageAll)
+    const pushAfter = typeof options === 'object' && options !== null ? Boolean(options.pushAfter) : false
     if (stageAll) {
       await stageEdgeFiles(reader, undefined, true)
     }
+    const author = await readEdgeAuthor(reader)
     const sha = await reader.runInternalIndexWrite(() =>
       git.commit({
         fs: reader.fs,
         dir: '/',
         message,
         cache: reader.cache,
-        author: { name: 'Edge User', email: 'edge@yggdrasil.local' },
+        author,
       })
     )
     reader.invalidateWorktree()
+    if (pushAfter) {
+      await pushEdgeRepo(reader, { setUpstream: true })
+      return { ok: true, message: 'Committed and pushed successfully', hash: sha }
+    }
     return { ok: true, message: 'Committed successfully', hash: sha }
   } catch (err) {
     throw new Error(`Failed to commit: ${err instanceof Error ? err.message : String(err)}`)
@@ -157,19 +202,90 @@ export async function readEdgeLastCommit(reader: EdgeRepositoryReader): Promise<
   }
 }
 
+export async function pushEdgeRepo(reader: EdgeRepositoryReader, options?: GitPushOptions): Promise<{ ok: boolean; message: string }> {
+  try {
+    const branch = options?.branch?.trim() || (await git.currentBranch({ fs: reader.fs, dir: '/' }))
+    if (!branch) {
+      throw new Error('Cannot push from a detached HEAD in Edge mode')
+    }
+
+    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote, branch)
+    const transport = await prepareEdgeRemoteTransport({
+      operation: 'push',
+      remoteName,
+      remoteUrl,
+    })
+
+    const configuredMerge = options?.branch ? undefined : await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.merge` }).catch(() => undefined)
+    const remoteRef = typeof configuredMerge === 'string' && configuredMerge.trim() ? configuredMerge.trim() : `refs/heads/${branch}`
+
+    const http = (await import('isomorphic-git/http/web')).default
+    const result = await git.push({
+      fs: reader.fs,
+      http,
+      dir: '/',
+      remote: remoteName,
+      url: transport.effectiveUrl,
+      ref: branch,
+      remoteRef,
+      force: Boolean(options?.force),
+      corsProxy: transport.corsProxy,
+      cache: reader.cache,
+      onAuth: transport.callbacks.onAuth,
+      onAuthFailure: transport.callbacks.onAuthFailure,
+      onAuthSuccess: transport.callbacks.onAuthSuccess,
+    })
+
+    const failedRefs = Object.entries(result.refs || {}).filter(([, status]) => !status.ok)
+    if (!result.ok || failedRefs.length > 0) {
+      const detail = failedRefs.map(([refName, status]) => `${refName}: ${status.error || 'rejected'}`).join('; ') || result.error || 'unknown error'
+      throw new Error(`Push rejected by remote (${detail})`)
+    }
+
+    if (options?.setUpstream) {
+      const existingRemote = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.remote` }).catch(() => undefined)
+      const existingMerge = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.merge` }).catch(() => undefined)
+      if (!existingRemote) {
+        await git.setConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.remote`, value: remoteName }).catch(() => undefined)
+      }
+      if (!existingMerge) {
+        await git.setConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.merge`, value: `refs/heads/${branch}` }).catch(() => undefined)
+      }
+    }
+
+    reader.invalidateWorktree()
+    return { ok: true, message: `Pushed ${branch} to ${remoteName}` }
+  } catch (error) {
+    throw new Error(`Failed to push: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPullOptions): Promise<{ ok: boolean; message: string }> {
   try {
+    const branch = options?.branch?.trim() || (await git.currentBranch({ fs: reader.fs, dir: '/' }))
+    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote, branch || undefined)
+    const transport = await prepareEdgeRemoteTransport({
+      operation: 'pull',
+      remoteName,
+      remoteUrl,
+    })
+    const author = await readEdgeAuthor(reader)
     const http = (await import('isomorphic-git/http/web')).default
     await git.pull({
       fs: reader.fs,
       http,
       dir: '/',
-      remote: options?.remote || 'origin',
-      ref: options?.branch,
+      remote: remoteName,
+      url: transport.effectiveUrl,
+      ref: options?.branch || branch || undefined,
       singleBranch: true,
       fastForwardOnly: true,
+      corsProxy: transport.corsProxy,
       cache: reader.cache,
-      author: { name: 'Edge User', email: 'edge@yggdrasil.local' },
+      author,
+      onAuth: transport.callbacks.onAuth,
+      onAuthFailure: transport.callbacks.onAuthFailure,
+      onAuthSuccess: transport.callbacks.onAuthSuccess,
     })
     reader.invalidateWorktree()
     return { ok: true, message: 'Pulled successfully' }
@@ -180,15 +296,26 @@ export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
 
 export async function fetchEdgeRepo(reader: EdgeRepositoryReader, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }> {
   try {
+    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote)
+    const transport = await prepareEdgeRemoteTransport({
+      operation: 'fetch',
+      remoteName,
+      remoteUrl,
+    })
     const http = (await import('isomorphic-git/http/web')).default
     await git.fetch({
       fs: reader.fs,
       http,
       dir: '/',
-      remote: options?.remote || 'origin',
+      remote: remoteName,
+      url: transport.effectiveUrl,
       prune: options?.prune !== false,
       tags: true,
+      corsProxy: transport.corsProxy,
       cache: reader.cache,
+      onAuth: transport.callbacks.onAuth,
+      onAuthFailure: transport.callbacks.onAuthFailure,
+      onAuthSuccess: transport.callbacks.onAuthSuccess,
     })
     return { ok: true, message: 'Fetch completed' }
   } catch (error) {

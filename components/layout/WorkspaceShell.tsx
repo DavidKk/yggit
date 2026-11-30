@@ -6,6 +6,7 @@ import React, { type ReactNode } from 'react'
 import { AgentWorkspace } from '@/components/git/agent/AgentWorkspace'
 import { GitAgentBar } from '@/components/git/agent/GitAgentBar'
 import { AgentSpotlightNavigator } from '@/components/git/agent/spotlight/AgentSpotlightNavigator'
+import { EdgeGitAuthModal } from '@/components/git/EdgeGitAuthModal'
 import { useWorkspaceLogsWebMcp } from '@/components/layout/useWorkspaceLogsWebMcp'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 
@@ -27,6 +28,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         )}
       </div>
       {!hideAgent && <AgentWorkspace />}
+      <EdgeGitAuthModal />
     </div>
   )
 }
