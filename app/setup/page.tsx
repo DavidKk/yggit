@@ -11,12 +11,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-export default async function SetupPage() {
+export default async function SetupPage({ searchParams }: { searchParams?: Promise<{ next?: string }> }) {
   const { status } = await getServerAuthSession()
+  const sp = (await searchParams) || {}
 
   if (!status.needsSetup && status.storageAvailable) {
-    redirect(status.user ? '/git' : '/login')
+    const safeNext = sp.next && sp.next.startsWith('/') && !sp.next.startsWith('//') ? sp.next : '/git'
+    redirect(status.user ? safeNext : `/login${sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''}`)
   }
 
-  return <AuthCredentialsForm mode="setup" storageUnavailable={!status.storageAvailable} />
+  return <AuthCredentialsForm mode="setup" nextPath={sp.next} signetEnabled={status.signetEnabled} authEnabled={status.authEnabled} storageUnavailable={!status.storageAvailable} />
 }

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import React from 'react'
-import { LuLogOut, LuSettings, LuUser } from 'react-icons/lu'
+import { LuLogIn, LuLogOut, LuSettings, LuUser } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -106,7 +106,14 @@ export function WorkspaceHeader() {
               </Tooltip>
             ) : null}
           </div>
-        ) : null}
+        ) : (
+          <Tooltip content={t('gitAgent.authLoginSubmit') || 'Sign In'} placement="bottom">
+            <Link href={`/login?next=${encodeURIComponent(pathname || '/git')}`} className={dropdownTriggerClass} aria-label={t('gitAgent.authLoginSubmit') || 'Sign In'}>
+              <LuLogIn className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">{t('gitAgent.authLoginSubmit') || 'Sign In'}</span>
+            </Link>
+          </Tooltip>
+        )}
 
         <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
           <Link

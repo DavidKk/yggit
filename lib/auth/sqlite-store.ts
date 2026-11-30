@@ -272,8 +272,7 @@ export function getAuthRuntimeConfig(): AuthRuntimeConfig {
   const authEnabled = envRequired === '1' ? true : envRequired === '0' ? false : dbEnabled
 
   const envEnableSignet = process.env.ENABLE_SIGNET_LOGIN?.trim()
-  const hasExplicitSignetEnv = Boolean(process.env.SIGNET_ORIGIN || process.env.SIGNET_AUTH_ORIGIN || process.env.SIGNET_SDK_URL)
-  const signetEnabled = envEnableSignet === '0' ? false : envEnableSignet === '1' ? true : dbSignetEnabled !== undefined ? dbSignetEnabled : hasExplicitSignetEnv
+  const signetEnabled = envEnableSignet === '0' ? false : envEnableSignet === '1' ? true : dbSignetEnabled !== undefined ? dbSignetEnabled : true
 
   return {
     authEnabled,

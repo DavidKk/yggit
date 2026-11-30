@@ -175,7 +175,7 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
 
 export async function getAuthSessionStatus(request?: Request): Promise<AuthSessionStatus> {
   const config = getAuthRuntimeConfig()
-  const needsSetup = config.storageAvailable && config.authMode === 'builtin' && !config.signetEnabled && !hasAnyBuiltinUsers()
+  const needsSetup = config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers()
   const user = request ? await resolveRequestAuthUser(request) : null
 
   return {

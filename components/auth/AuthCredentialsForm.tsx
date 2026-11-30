@@ -1,8 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useState } from 'react'
-import { LuEye, LuEyeOff, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
+import { LuArrowLeft, LuEye, LuEyeOff, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
 
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -14,6 +15,7 @@ interface AuthCredentialsFormProps {
   mode: 'login' | 'setup'
   nextPath?: string
   signetEnabled?: boolean
+  authEnabled?: boolean
   storageUnavailable?: boolean
 }
 
@@ -24,7 +26,7 @@ function resolveSafeNextPath(raw?: string): string {
 }
 
 /** Shared login / initial-admin setup form with Signet (vercel-2fa) support, rendered outside WorkspaceShell. */
-export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, storageUnavailable = false }: AuthCredentialsFormProps) {
+export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, authEnabled = false, storageUnavailable = false }: AuthCredentialsFormProps) {
   const t = useT()
   const router = useRouter()
   const [username, setUsername] = useState(mode === 'setup' ? 'admin' : '')
@@ -100,7 +102,15 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, sto
   return (
     <div className="flex min-h-screen w-full flex-col bg-paper text-ink">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel-2/60 px-4">
-        <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+        <div className="flex items-center gap-3">
+          <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+          {!authEnabled ? (
+            <Link href={safeRedirect} className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2 text-xs text-ink-soft hover:bg-mist hover:text-ink">
+              <LuArrowLeft className="size-3.5" aria-hidden="true" />
+              <span>{t('gitAgent.backToGraph') || 'Back'}</span>
+            </Link>
+          ) : null}
+        </div>
         <div className="flex items-center gap-1.5">
           <ThemeSwitcher compact />
           <LocaleSwitcher compact />
@@ -214,7 +224,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, sto
                 </Button>
               ) : null}
 
-              {mode === 'login' && signetEnabled ? (
+              {signetEnabled ? (
                 <div className="mt-1 flex flex-col gap-3">
                   {!storageUnavailable ? (
                     <div className="relative">

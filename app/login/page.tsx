@@ -16,12 +16,13 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
   const sp = (await searchParams) || {}
 
   if (status.needsSetup) {
-    redirect('/setup')
+    const nextSuffix = sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''
+    redirect(`/setup${nextSuffix}`)
   }
   if (status.user) {
     const safeNext = sp.next && sp.next.startsWith('/') && !sp.next.startsWith('//') ? sp.next : '/git'
     redirect(safeNext)
   }
 
-  return <AuthCredentialsForm mode="login" nextPath={sp.next} signetEnabled={status.signetEnabled} />
+  return <AuthCredentialsForm mode="login" nextPath={sp.next} signetEnabled={status.signetEnabled} authEnabled={status.authEnabled} storageUnavailable={!status.storageAvailable} />
 }
