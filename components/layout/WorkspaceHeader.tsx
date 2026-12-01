@@ -72,10 +72,10 @@ export function WorkspaceHeader() {
       <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
 
       {/* Page contextual slot (e.g. Git Project Switcher / Settings Title) */}
-      <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" />
+      <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-2" />
 
       {/* Header Actions & Toolbars */}
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+      <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1.5">
         <div ref={ctx?.setActionsNode} className="flex items-center gap-1.5" />
 
         {/* Git Mode Switcher (Edge / Local) retained across development view (hidden in /dev pages) */}

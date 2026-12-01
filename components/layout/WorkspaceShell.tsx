@@ -10,7 +10,7 @@ import { EdgeGitAuthModal } from '@/components/git/EdgeGitAuthModal'
 import { useWorkspaceLogsWebMcp } from '@/components/layout/useWorkspaceLogsWebMcp'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 
-export function WorkspaceShell({ children }: { children: ReactNode }) {
+export function WorkspaceShell({ header, children }: { header?: ReactNode; children: ReactNode }) {
   useWorkspaceLogsWebMcp()
   const pathname = usePathname() || ''
   const logicalPath = stripLocalPrefix(pathname)
@@ -19,6 +19,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {header}
         {children}
         {!hideAgent && (
           <>

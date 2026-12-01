@@ -29,8 +29,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     <AuthSessionProvider initialSession={status}>
       <WorkspaceHeaderProvider>
         <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-paper text-ink">
-          <WorkspaceHeader />
-          <WorkspaceShell>{children}</WorkspaceShell>
+          <WorkspaceShell header={<WorkspaceHeader />}>{children}</WorkspaceShell>
         </div>
       </WorkspaceHeaderProvider>
     </AuthSessionProvider>

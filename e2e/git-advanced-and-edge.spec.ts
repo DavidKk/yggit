@@ -137,6 +137,29 @@ test.describe('Git Advanced & Edge Flows E2E (P1: Merge Lineage, Solo, Folders, 
     await treePanel.getByText('README.md', { exact: true }).first().click()
     await expect(page.getByText(/Added offline Edge mock diff line/i).first()).toBeVisible({ timeout: 10_000 })
 
+    // Verify project switcher dropdown opens and is not clipped by any overflow-hidden header slot ancestor in Edge mode
+    await page.locator('[data-git-find="project-switcher"] button').first().click()
+    const projectMenu = page.locator('[data-git-find="project-menu"]').first()
+    await expect(projectMenu).toBeVisible()
+    const hitPoint = await projectMenu.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      let cur: HTMLElement | null = el.parentElement
+      while (cur && cur !== document.body) {
+        const overflowY = getComputedStyle(cur).overflowY
+        if ((overflowY === 'hidden' || overflowY === 'clip') && cur.getBoundingClientRect().bottom + 1 < rect.bottom) {
+          return { clippedBy: cur.className, height: 0, inside: false }
+        }
+        cur = cur.parentElement
+      }
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return { clippedBy: null, height: rect.height, inside: Boolean(hit && el.contains(hit)) }
+    })
+    expect(hitPoint.clippedBy).toBeNull()
+    expect(hitPoint.height).toBeGreaterThanOrEqual(200)
+    expect(hitPoint.inside).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(projectMenu).toHaveCount(0)
+
     await page.waitForTimeout(300)
     expect(apiGitRequests).toEqual([])
   })

@@ -152,7 +152,7 @@ export function GitLogHeader({
   )
 
   const toolbar = (
-    <div className="flex flex-1 items-center justify-center min-w-0 overflow-hidden">
+    <div className="flex flex-1 items-center justify-center min-w-0">
       {view?.repo ? (
         <GitToolbar
           repo={view.repo}

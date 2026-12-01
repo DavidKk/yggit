@@ -1,0 +1,217 @@
+/** @jest-environment jsdom */
+import React, { act, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
+import { WorkspaceHeader } from '@/components/layout/WorkspaceHeader'
+import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderContext'
+import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
+import type { GitLogView, GitProjectView } from '@/lib/git/types'
+
+let mockPathname = '/git'
+
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
+}))
+
+jest.mock('@/components/i18n/LocaleProvider', () => ({
+  useT: () => (key: string) => key,
+  useLocaleCode: () => 'en',
+}))
+
+jest.mock('@/components/auth/AuthSessionProvider', () => ({
+  useAuthSession: () => ({ session: { authEnabled: false, user: null, needsSetup: false }, logout: jest.fn() }),
+}))
+
+jest.mock('@/components/downloads/DownloadCenter', () => ({
+  DownloadCenter: () => null,
+}))
+
+jest.mock('@/components/layout/CanIUseBadge', () => ({
+  CanIUseBadge: () => <span data-testid="caniuse-stub" />,
+}))
+
+jest.mock('@/components/theme/ThemeSwitcher', () => ({
+  ThemeSwitcher: () => <span data-testid="theme-stub" />,
+}))
+
+jest.mock('@/components/i18n/LocaleSwitcher', () => ({
+  LocaleSwitcher: () => <span data-testid="locale-stub" />,
+}))
+
+jest.mock('@/components/confirm/ConfirmProvider', () => ({
+  useConfirm: () => jest.fn(),
+}))
+
+jest.mock('@/components/notification/useNotification', () => ({
+  useNotification: () => ({ success: jest.fn(), error: jest.fn(), info: jest.fn() }),
+}))
+
+jest.mock('@/components/layout/useWorkspaceLogsWebMcp', () => ({
+  useWorkspaceLogsWebMcp: jest.fn(),
+}))
+
+jest.mock('@/components/git/agent/AgentWorkspace', () => ({
+  AgentWorkspace: () => (
+    <aside data-agent-sidebar="" role="region" aria-label="Yggi">
+      <div data-agent-header="">Yggi Header</div>
+    </aside>
+  ),
+}))
+
+jest.mock('@/components/git/agent/GitAgentBar', () => ({
+  GitAgentBar: () => null,
+}))
+
+jest.mock('@/components/git/agent/spotlight/AgentSpotlightNavigator', () => ({
+  AgentSpotlightNavigator: () => null,
+}))
+
+jest.mock('@/components/git/EdgeGitAuthModal', () => ({
+  EdgeGitAuthModal: () => null,
+}))
+
+jest.mock('@/components/git/GitToolbar', () => ({
+  GitToolbar: () => <div data-testid="toolbar-stub" />,
+}))
+
+jest.mock('@/lib/agent/agent-context', () => ({
+  useAgent: () => ({ dockMode: 'collapsed', setDockMode: jest.fn(), isProcessing: false }),
+}))
+
+let root: Root
+let host: HTMLDivElement
+
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  mockPathname = '/git'
+  window.history.replaceState(null, '', '/git')
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  window.history.replaceState(null, '', '/')
+  host.remove()
+})
+
+const EDGE_PROJECTS: GitProjectView[] = [
+  {
+    id: 'remote:github:org/demo',
+    name: 'demo',
+    group: 'Work',
+    host: 'github',
+    localPath: '',
+    httpsUrl: 'https://github.com/org/demo.git',
+    local: false,
+    remote: true,
+    authorized: true,
+  },
+]
+
+const EMPTY_REF = { current: null }
+
+function Harness() {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const view: GitLogView = {
+    repo: 'remote:github:org/demo',
+    displayPath: 'org/demo',
+    head: 'main',
+    branch: 'main',
+    branches: [],
+    remotes: [],
+    tags: [],
+    stashes: [],
+    worktrees: [],
+    submodules: [],
+    commits: [],
+    hasMore: false,
+    worktree: null,
+    marks: {},
+  }
+
+  return (
+    <WorkspaceHeaderProvider>
+      <WorkspaceShell header={<WorkspaceHeader />}>
+        <GitLogHeader
+          inWorkspace
+          view={view}
+          viewRef={{ current: view }}
+          busy={false}
+          picking={false}
+          menuOpen={menuOpen}
+          setMenuOpen={setMenuOpen}
+          closeMenu={() => setMenuOpen(false)}
+          anchorRef={EMPTY_REF}
+          projectFindRef={EMPTY_REF}
+          projects={EDGE_PROJECTS}
+          folders={['Work']}
+          projectSearchRequest={0}
+          load={jest.fn(async () => {})}
+          routerPush={jest.fn()}
+          chooseFolder={jest.fn(async () => {})}
+          addRemote={jest.fn(async () => '')}
+          cloneProject={jest.fn(async () => '')}
+          createFolder={jest.fn(async () => '')}
+          deleteFolder={jest.fn(async () => ({ error: '' }))}
+          renameFolder={jest.fn(async () => '')}
+          clearFolder={jest.fn(async () => '')}
+          setProjectLabel={jest.fn(async () => '')}
+          removeProject={jest.fn(async () => '')}
+          moveProject={jest.fn(async () => '')}
+          refreshProjects={jest.fn(async () => {})}
+          silentRefresh={jest.fn(async () => {})}
+          t={(key) => key}
+        />
+      </WorkspaceShell>
+    </WorkspaceHeaderProvider>
+  )
+}
+
+describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
+  it('opens Edge project dropdown inside WorkspaceHeader slot without vertical overflow clipping', async () => {
+    await act(async () => {
+      root.render(<Harness />)
+    })
+
+    const header = host.querySelector('header')
+    expect(header).not.toBeNull()
+
+    const switcherBtn = header!.querySelector('[data-git-find="project-switcher"] button') as HTMLButtonElement | null
+    expect(switcherBtn).not.toBeNull()
+
+    await act(async () => {
+      switcherBtn!.click()
+    })
+
+    const projectMenu = header!.querySelector('[data-git-find="project-menu"]') as HTMLElement | null
+    expect(projectMenu).not.toBeNull()
+    expect(projectMenu?.textContent).toContain('demo')
+
+    // Every ancestor from the dropdown up to <header> must allow vertical overflow so `top-full` menu is visible
+    let cursor = projectMenu?.parentElement
+    while (cursor && cursor !== header?.parentElement) {
+      expect(cursor.className).not.toMatch(/\boverflow-(hidden|y-hidden|clip|y-clip)\b/)
+      cursor = cursor.parentElement
+    }
+  })
+
+  it('keeps WorkspaceHeader scoped to the left column and mounts Agent sidebar as an independent right sibling', async () => {
+    await act(async () => {
+      root.render(<Harness />)
+    })
+
+    const header = host.querySelector('header')
+    const agentSidebar = host.querySelector('[data-agent-sidebar]')
+    expect(header).not.toBeNull()
+    expect(agentSidebar).not.toBeNull()
+
+    // Agent sidebar must NOT sit beneath <header> (i.e. not sharing WorkspaceHeader's parent column)
+    expect(header!.parentElement).not.toBe(agentSidebar!.parentElement)
+    expect(header!.parentElement!.parentElement).toBe(agentSidebar!.parentElement)
+    expect(agentSidebar!.parentElement?.className).toContain('flex-row')
+  })
+})

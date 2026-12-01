@@ -76,6 +76,18 @@ test.describe('Workspace, Settings & Yggi Assistant E2E (P2)', () => {
     await wakeYggiBtn.click()
 
     await expect(page.getByText(/Yggi/i).first()).toBeVisible()
+    await expect
+      .poll(async () =>
+        page
+          .locator('[data-agent-sidebar]')
+          .first()
+          .evaluate((el) => {
+            const rect = el.getBoundingClientRect()
+            const header = document.querySelector('header')?.getBoundingClientRect()
+            return rect.width > 200 && rect.top <= 2 && rect.right >= window.innerWidth - 2 && (header?.right ?? 0) <= window.innerWidth - rect.width + 2
+          })
+      )
+      .toBe(true)
     expect(pageErrors).toEqual([])
   })
 })

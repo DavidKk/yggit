@@ -30,7 +30,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "playwright test",
+    "test:e2e": "node scripts/test-e2e.mjs",
     "fix:imports": "node scripts/fix-missing-imports.mjs",
     "format": "prettier --config .prettierrc.cjs --write \"**/*.{js,jsx,cjs,ts,tsx,md,json,yml,yaml,mjs,css}\"",
     "format:check": "prettier --config .prettierrc.cjs --check \"**/*.{js,jsx,cjs,ts,tsx,md,json,yml,yaml,mjs,css}\"",

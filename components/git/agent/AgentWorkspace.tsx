@@ -249,8 +249,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
         )}
       >
         <div className="flex h-full min-h-0 flex-col" style={{ width: sidebarWidth }}>
-          {/* Workspace Header - h-10 to match File Panel (GitCommitPanel) header height */}
-          <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-2.5 bg-panel-2/70 select-none">
+          {/* Independent Agent Sidebar Header (h-11 aligns with WorkspaceHeader without sharing it) */}
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-line bg-panel-2/60 px-3 select-none">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-xs font-semibold text-ink truncate">{t('gitAgent.dockTitle')}</span>
               {effectiveRepo ? (
