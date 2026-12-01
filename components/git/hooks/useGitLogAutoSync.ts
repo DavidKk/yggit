@@ -184,6 +184,7 @@ export function useGitLogAutoSync({
     async (force = false) => {
       const currentRepo = viewRef.current?.repo
       if (!currentRepo || isFetchingRef.current || busy) return
+      if (getDriverMode() !== driverMode) return
       const now = Date.now()
       if (!force && now - lastFetchTimeRef.current < 45_000) return
 
@@ -201,7 +202,7 @@ export function useGitLogAutoSync({
         isFetchingRef.current = false
       }
     },
-    [busy, silentRefresh, viewRef]
+    [busy, driverMode, silentRefresh, viewRef]
   )
 
   const isMainOverviewRef = useRef(isMainOverview)

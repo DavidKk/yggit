@@ -2,13 +2,14 @@
 
 import { Popover } from '@base-ui/react/popover'
 import { useEffect, useRef, useState } from 'react'
-import { LuCheck, LuCircleAlert, LuCircleCheck, LuExternalLink, LuTriangleAlert } from 'react-icons/lu'
+import { LuCheck, LuCircleAlert, LuCircleCheck, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { CanIUseDebug } from '@/components/layout/CanIUseDebug'
 import { Tooltip } from '@/components/sk'
 import { dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { type BrowserCapabilityId, type BrowserSupportLevel, type OptionalCapabilityId, useBrowserCapabilities } from '@/lib/browser/capabilities'
+import { useGitDriver } from '@/lib/git/driver'
 import { cn } from '@/lib/utils'
 
 const CAPABILITY_LABEL_KEYS = {
@@ -84,6 +85,7 @@ function LevelIcon({ level, className }: { level: BrowserSupportLevel; className
  */
 export function CanIUseBadge({ compact, className }: { compact?: boolean; className?: string }) {
   const t = useT()
+  const { isLocal } = useGitDriver()
   const report = useBrowserCapabilities()
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLSpanElement>(null)
@@ -95,6 +97,8 @@ export function CanIUseBadge({ compact, className }: { compact?: boolean; classN
       setContainer(root)
     }
   }, [])
+
+  if (isLocal) return null
 
   const level: BrowserSupportLevel = report.ready ? report.level : 'ready'
   const levelCfg = LEVEL_CONFIG[level]
@@ -160,10 +164,7 @@ export function CanIUseBadge({ compact, className }: { compact?: boolean; classN
                     return (
                       <li
                         key={item.id}
-                        className={cn(
-                          '-mx-2 rounded-lg px-2 py-1.5 text-[13px] transition-colors',
-                          !item.supported && (level === 'unsupported' ? 'bg-fail/[0.05]' : 'bg-warn/[0.06]')
-                        )}
+                        className={cn('-mx-2 rounded-lg px-2 py-1.5 text-xs transition-colors', !item.supported && (level === 'unsupported' ? 'bg-fail/[0.05]' : 'bg-warn/[0.06]'))}
                       >
                         <div className="flex items-center gap-2.5">
                           {item.supported ? (
@@ -178,11 +179,10 @@ export function CanIUseBadge({ compact, className }: { compact?: boolean; classN
                             href={item.caniuseUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title={`${item.api} — Can I Use`}
-                            className="group inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-ink-soft no-underline transition-colors hover:bg-ink/[0.06] hover:text-ink"
+                            title={item.api}
+                            className="shrink-0 font-mono text-xs text-ink-soft no-underline transition-colors hover:text-ink hover:underline"
                           >
-                            <span>{item.api}</span>
-                            <LuExternalLink className="size-2.5 shrink-0 opacity-50 transition-opacity group-hover:opacity-90" aria-hidden="true" />
+                            {item.api}
                           </a>
                         </div>
                         {!item.supported && hint ? <p className="m-0 mt-1 pl-6 text-[11px] leading-relaxed text-ink-soft">{hint}</p> : null}
@@ -206,7 +206,7 @@ export function CanIUseBadge({ compact, className }: { compact?: boolean; classN
                         href={item.caniuseUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={`${item.api} — Can I Use`}
+                        title={item.api}
                         className={cn('inline-flex items-center gap-1.5 no-underline transition-colors hover:text-ink', item.supported ? 'text-ink' : 'text-ink-soft')}
                       >
                         <span className={cn('size-1.5 shrink-0 rounded-full', item.supported ? 'bg-ok' : 'bg-ink-soft/40')} aria-hidden="true" />

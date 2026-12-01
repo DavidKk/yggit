@@ -123,6 +123,19 @@ export function detectContextLabel(env?: Pick<BrowserCapabilityEnv, 'isSecureCon
   return hostname ? 'HTTPS' : 'localhost'
 }
 
+function caniuseSearchUrl(query: string): string {
+  return `https://caniuse.com/?search=${encodeURIComponent(query)}`
+}
+
+function makeCapabilityItem<TId extends string>(id: TId, supported: boolean, api: string, caniuseUrl = caniuseSearchUrl(api)): BrowserCapabilityItem<TId> {
+  return {
+    id,
+    supported,
+    api,
+    caniuseUrl,
+  }
+}
+
 export function detectBrowserCapabilities(env?: BrowserCapabilityEnv): BrowserCapabilitiesReport {
   const ua = env?.userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
   const secureContext = env?.isSecureContext ?? (typeof window !== 'undefined' ? Boolean(window.isSecureContext) : true)
@@ -142,57 +155,17 @@ export function detectBrowserCapabilities(env?: BrowserCapabilityEnv): BrowserCa
   const hasWebMcp = env?.hasWebMcp ?? runtimeHasWebMcp()
 
   const items: BrowserCapabilityItem<BrowserCapabilityId>[] = [
-    {
-      id: 'fileSystemAccess',
-      supported: hasDirectoryPicker,
-      api: 'showDirectoryPicker()',
-      caniuseUrl: 'https://caniuse.com/mdn-api_window_showdirectorypicker',
-    },
-    {
-      id: 'fileSystemObserver',
-      supported: hasFileSystemObserver,
-      api: 'FileSystemObserver',
-      caniuseUrl: 'https://caniuse.com/mdn-api_filesystemobserver',
-    },
-    {
-      id: 'indexedDB',
-      supported: hasIndexedDB,
-      api: 'indexedDB',
-      caniuseUrl: 'https://caniuse.com/indexeddb',
-    },
-    {
-      id: 'webCrypto',
-      supported: hasWebCrypto,
-      api: 'crypto.subtle',
-      caniuseUrl: 'https://caniuse.com/cryptography',
-    },
-    {
-      id: 'clipboard',
-      supported: hasClipboardWrite,
-      api: 'clipboard.writeText()',
-      caniuseUrl: 'https://caniuse.com/mdn-api_clipboard_writetext',
-    },
+    makeCapabilityItem('fileSystemAccess', hasDirectoryPicker, 'showDirectoryPicker'),
+    makeCapabilityItem('fileSystemObserver', hasFileSystemObserver, 'FileSystemObserver'),
+    makeCapabilityItem('indexedDB', hasIndexedDB, 'indexedDB'),
+    makeCapabilityItem('webCrypto', hasWebCrypto, 'crypto.subtle', caniuseSearchUrl('SubtleCrypto')),
+    makeCapabilityItem('clipboard', hasClipboardWrite, 'clipboard.writeText'),
   ]
 
   const optionalItems: BrowserCapabilityItem<OptionalCapabilityId>[] = [
-    {
-      id: 'webGpu',
-      supported: hasWebGpu,
-      api: 'navigator.gpu',
-      caniuseUrl: 'https://caniuse.com/webgpu',
-    },
-    {
-      id: 'builtInAi',
-      supported: hasBuiltInAi,
-      api: 'LanguageModel',
-      caniuseUrl: 'https://caniuse.com/?search=LanguageModel',
-    },
-    {
-      id: 'webMcp',
-      supported: hasWebMcp,
-      api: 'navigator.modelContext',
-      caniuseUrl: 'https://caniuse.com/?search=modelContext',
-    },
+    makeCapabilityItem('webGpu', hasWebGpu, 'navigator.gpu', caniuseSearchUrl('webgpu')),
+    makeCapabilityItem('builtInAi', hasBuiltInAi, 'LanguageModel', 'https://developer.chrome.com/docs/ai/prompt-api'),
+    makeCapabilityItem('webMcp', hasWebMcp, 'navigator.modelContext', 'https://developer.chrome.com/blog/webmcp-epp'),
   ]
 
   const unsupportedCount = items.filter((item) => !item.supported).length

@@ -12,6 +12,7 @@
 # Testing / build outputs
 /coverage
 /.next/
+/.next-*/
 /out/
 /build
 /dist/

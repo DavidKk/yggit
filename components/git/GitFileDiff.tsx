@@ -337,11 +337,11 @@ export function GitFileDiff({
     return groupChangeBlocks
   }, [viewport, fullChangeBlocks, groupChangeBlocks])
 
-  const [changeNavigation, setChangeNavigation] = useState({ index: 0, sequence: 0 })
+  const [changeNavigation, setChangeNavigation] = useState({ index: 0, sequence: 1 })
   const activeChangeLineIndex = changeNavigation.sequence > 0 ? activeChangeBlocks[changeNavigation.index]?.lineIndex : undefined
 
   useEffect(() => {
-    setChangeNavigation({ index: 0, sequence: 0 })
+    setChangeNavigation({ index: 0, sequence: 1 })
   }, [path, hash, viewport])
 
   const stepChange = useCallback(
@@ -357,7 +357,7 @@ export function GitFileDiff({
 
   useEffect(() => {
     if (activeChangeLineIndex === undefined || changeNavigation.sequence === 0) return
-    diffContainerRef.current?.querySelector(`[data-diff-line-idx="${activeChangeLineIndex}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    diffContainerRef.current?.querySelector(`[data-diff-line-idx="${activeChangeLineIndex}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
   }, [activeChangeLineIndex, changeNavigation.sequence])
 
   useEffect(() => {

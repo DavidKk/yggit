@@ -87,7 +87,7 @@ export function WorkspaceHeader() {
         )}
 
         <DownloadCenter />
-        <CanIUseBadge compact />
+        {mode === 'edge' ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
 

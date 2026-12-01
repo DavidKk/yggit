@@ -10,6 +10,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   globalIgnores([
     '.next/**',
+    '.next-e2e/**',
     '.electron-builder/**',
     'release/**',
     'out/**',

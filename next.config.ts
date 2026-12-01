@@ -41,7 +41,13 @@ export default function nextConfig(phase: string): NextConfig {
   const target = buildTarget(phase)
   const electron = (process.env.YGGIT_ELECTRON_BUILD || process.env.CHAYA_ELECTRON_BUILD) === '1'
   if (electron && target === 'cloud') throw new Error('YGGIT_ELECTRON_BUILD 需要 server 构建，不能与 cloud 同时开启')
+  const customDistDir = process.env.NEXT_DIST_DIR?.trim()
   return {
+    ...(customDistDir ? { distDir: customDistDir } : {}),
+    experimental: {
+      // Prevent Turbopack `.next/dev/cache/turbopack/*.sst` corruption across restarts and parallel dev runs.
+      turbopackFileSystemCacheForDev: false,
+    },
     allowedDevOrigins: allowedDevHosts(),
     pageExtensions: pageExtensions(target),
     env: { NEXT_PUBLIC_YGGIT_TARGET: target, NEXT_PUBLIC_CHAYA_TARGET: target },

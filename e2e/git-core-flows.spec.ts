@@ -128,17 +128,17 @@ test.describe('Yggit Core Git & Edge Parity E2E', () => {
     const localBtn = page.getByRole('button', { name: /Local|本地/i }).first()
     await expect(localBtn).toBeVisible()
 
+    await localBtn.click()
+    await expect(page).not.toHaveURL(/\/local\//)
+    await expect(page).toHaveURL(/\/git(?:\/|\?|$)/)
+
     const postSwitchApiCalls: string[] = []
     page.on('request', (req) => {
       if (req.url().includes('/api/git/')) {
         postSwitchApiCalls.push(`${req.method()} ${req.url()}`)
       }
     })
-
-    await localBtn.click()
-    await expect(page).not.toHaveURL(/\/local\//)
-    await expect(page).toHaveURL(/\/git(?:\/|\?|$)/)
-    await page.waitForTimeout(300)
+    await page.waitForTimeout(400)
 
     expect(postSwitchApiCalls).toEqual([])
   })

@@ -228,32 +228,33 @@ export function PlainRows({
   )
 }
 
-export function splitPairs(rows: AlignedRow[]): Array<{
+export type SplitPair = {
   left?: AlignedRow & { diffRanges?: Array<[number, number]> }
   right?: AlignedRow & { diffRanges?: Array<[number, number]> }
-}> {
-  const pairs: Array<{
-    left?: AlignedRow & { diffRanges?: Array<[number, number]> }
-    right?: AlignedRow & { diffRanges?: Array<[number, number]> }
-  }> = []
+  leftIndex?: number
+  rightIndex?: number
+}
+
+export function splitPairs(rows: AlignedRow[]): SplitPair[] {
+  const pairs: SplitPair[] = []
 
   let index = 0
   while (index < rows.length) {
     const row = rows[index]
     if (row.kind === 'context') {
-      pairs.push({ left: row, right: row })
+      pairs.push({ left: row, right: row, leftIndex: index, rightIndex: index })
       index++
       continue
     }
 
-    const dels: AlignedRow[] = []
-    const adds: AlignedRow[] = []
+    const dels: Array<{ row: AlignedRow; sourceIndex: number }> = []
+    const adds: Array<{ row: AlignedRow; sourceIndex: number }> = []
     while (index < rows.length && rows[index].kind === 'del') {
-      dels.push(rows[index])
+      dels.push({ row: rows[index], sourceIndex: index })
       index++
     }
     while (index < rows.length && rows[index].kind === 'add') {
-      adds.push(rows[index])
+      adds.push({ row: rows[index], sourceIndex: index })
       index++
     }
 
@@ -262,15 +263,17 @@ export function splitPairs(rows: AlignedRow[]): Array<{
       const del = dels[k]
       const add = adds[k]
       if (del && add) {
-        const { oldRanges, newRanges } = computeIntraDiff(del.text, add.text)
+        const { oldRanges, newRanges } = computeIntraDiff(del.row.text, add.row.text)
         pairs.push({
-          left: { ...del, diffRanges: oldRanges },
-          right: { ...add, diffRanges: newRanges },
+          left: { ...del.row, diffRanges: oldRanges },
+          right: { ...add.row, diffRanges: newRanges },
+          leftIndex: del.sourceIndex,
+          rightIndex: add.sourceIndex,
         })
       } else if (del) {
-        pairs.push({ left: del })
+        pairs.push({ left: del.row, leftIndex: del.sourceIndex })
       } else if (add) {
-        pairs.push({ right: add })
+        pairs.push({ right: add.row, rightIndex: add.sourceIndex })
       }
     }
   }
@@ -298,7 +301,7 @@ export function SplitRows({
   const t = useT()
   const pairs = useMemo(() => splitPairs(rows), [rows])
   const [scrollTop, setScrollTop] = useState(0)
-  const target = activeIndex === undefined ? -1 : pairs.findIndex((pair) => pair.left === rows[activeIndex] || pair.right === rows[activeIndex])
+  const target = activeIndex === undefined ? -1 : pairs.findIndex((pair) => pair.leftIndex === activeIndex || pair.rightIndex === activeIndex)
   const left = useMemo(
     () =>
       pairs.map((pair) => ({

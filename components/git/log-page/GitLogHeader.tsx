@@ -18,7 +18,7 @@ import { Button, Spinner, Tooltip } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { maskUserHomePath } from '@/lib/format-home-path'
-import { useModeHref } from '@/lib/git/driver'
+import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
@@ -85,6 +85,7 @@ export function GitLogHeader({
   onCreateBranch?: (name: string, startPoint?: string, checkout?: boolean) => Promise<void>
   t: ReturnType<typeof useT>
 }) {
+  const { isEdge } = useGitDriver()
   const modeHref = useModeHref()
   const shortcuts = useProjectMenuShortcutLabels()
   const switcherTip = `${maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.project.switcher')} (${shortcuts.toggleMenu})`
@@ -209,7 +210,7 @@ export function GitLogHeader({
           />
         )}
         <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden />
-        <CanIUseBadge compact />
+        {isEdge ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
         <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
