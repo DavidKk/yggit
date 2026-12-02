@@ -6,6 +6,15 @@ import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { areCommitListsEquivalent, hasGitLogViewMetadataChanged, reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitSelection } from '@/lib/git/types'
 
+const AUTO_FETCH_MIN_INTERVAL_MS = 45_000
+const AUTO_FETCH_BASE_BACKOFF_MS = 120_000
+const AUTO_FETCH_MAX_BACKOFF_MS = 900_000
+
+export function computeAutoFetchBackoffMs(failureCount: number): number {
+  if (failureCount <= 0) return 0
+  return Math.min(AUTO_FETCH_MAX_BACKOFF_MS, AUTO_FETCH_BASE_BACKOFF_MS * Math.pow(2, failureCount - 1))
+}
+
 export function useGitLogAutoSync({
   busy,
   view,
@@ -182,6 +191,9 @@ export function useGitLogAutoSync({
   ])
 
   const lastFetchTimeRef = useRef<number>(0)
+  const lastFetchRepoRef = useRef<string | null>(null)
+  const fetchFailuresRef = useRef<number>(0)
+  const nextFetchAllowedAtRef = useRef<number>(0)
   const isFetchingRef = useRef<boolean>(false)
 
   const autoFetch = useCallback(
@@ -189,20 +201,29 @@ export function useGitLogAutoSync({
       const currentRepo = viewRef.current?.repo
       if (!currentRepo || isFetchingRef.current || busy) return
       if (getDriverMode() !== driverMode) return
+      if (lastFetchRepoRef.current !== currentRepo) {
+        lastFetchRepoRef.current = currentRepo
+        lastFetchTimeRef.current = 0
+        fetchFailuresRef.current = 0
+        nextFetchAllowedAtRef.current = 0
+      }
       const now = Date.now()
-      if (!force && now - lastFetchTimeRef.current < 45_000) return
+      if (!force && (now - lastFetchTimeRef.current < AUTO_FETCH_MIN_INTERVAL_MS || now < nextFetchAllowedAtRef.current)) return
 
       isFetchingRef.current = true
       lastFetchTimeRef.current = now
       try {
         const driver = getGitDriver()
-        await driver.fetch(currentRepo, { all: true, prune: true }).catch(() => {})
+        await driver.fetch(currentRepo, { all: true, prune: true })
+        fetchFailuresRef.current = 0
+        nextFetchAllowedAtRef.current = 0
         lastSyncCompletedAtRef.current = Date.now()
         await silentRefresh()
       } catch {
-        // Silently ignore background fetch errors
+        // Apply exponential backoff after background fetch failures instead of hammering failing remotes or triggering full log refreshes.
+        fetchFailuresRef.current += 1
+        nextFetchAllowedAtRef.current = Date.now() + computeAutoFetchBackoffMs(fetchFailuresRef.current)
       } finally {
-        lastSyncCompletedAtRef.current = Date.now()
         isFetchingRef.current = false
       }
     },
@@ -279,9 +300,10 @@ export function useGitLogAutoSync({
       if (debounceTimer) clearTimeout(debounceTimer)
       debounceTimer = setTimeout(() => {
         if (!isMainOverviewRef.current) return
-        if (Date.now() - lastFetchTimeRef.current >= 45_000) {
+        const now = Date.now()
+        if (now - lastFetchTimeRef.current >= AUTO_FETCH_MIN_INTERVAL_MS && now >= nextFetchAllowedAtRef.current) {
           void autoFetch()
-        } else if (!realtimeObserverActive && Date.now() - lastRefreshCompletedAtRef.current >= 4000) {
+        } else if (!realtimeObserverActive && now - lastRefreshCompletedAtRef.current >= 4000) {
           void silentRefresh()
         }
       }, 250)
@@ -292,6 +314,7 @@ export function useGitLogAutoSync({
 
     let unsubscribeEdgeChanges: (() => void) | undefined
     if (mode === 'local' && isMainOverview && typeof EventSource !== 'undefined') {
+      realtimeObserverActive = true
       eventSource = new EventSource(`/api/git/watch?repo=${encodeURIComponent(repoName)}`)
       eventSource.addEventListener('change', () => {
         if (document.visibilityState !== 'visible' || !isMainOverviewRef.current) return
