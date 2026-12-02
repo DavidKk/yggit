@@ -1,6 +1,6 @@
 'use client'
 
-import { memo, type ReactNode, type Ref } from 'react'
+import { Fragment, memo, type ReactNode, type Ref } from 'react'
 
 import { type FloatingAnchor, type refChips } from '@/components/git/RefChipsCell'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
@@ -171,6 +171,156 @@ export const GraphDefs = memo(function GraphDefs({
   )
 })
 
+type CoalescedStroke = {
+  key: string
+  d: string
+  strokePaint: string
+  strokeWidth: number
+  dashed: boolean
+  opacity: number
+  needsBridgeMask: boolean
+  childHash?: string
+  parentHash?: string
+  isHighlighted: boolean
+  fromLane: number
+  color: number
+  x?: number
+  y1?: number
+  y2?: number
+}
+
+function appendOrBridgeVerticalRun(runs: CoalescedStroke[], candidate: CoalescedStroke) {
+  const x = candidate.x!
+  const y1 = candidate.y1!
+  const y2 = candidate.y2!
+
+  let tailMatchIdx = -1
+  let headMatchIdx = -1
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i]
+    if (r.x !== x) continue
+    if (r.y2 !== undefined && Math.abs(r.y2 - y1) < 0.01) tailMatchIdx = i
+    if (r.y1 !== undefined && Math.abs(y2 - r.y1) < 0.01) headMatchIdx = i
+  }
+
+  if (tailMatchIdx >= 0 && headMatchIdx >= 0 && tailMatchIdx !== headMatchIdx) {
+    const first = runs[tailMatchIdx]
+    const second = runs[headMatchIdx]
+    first.y2 = second.y2
+    first.d = `M ${x} ${first.y1} L ${x} ${first.y2}`
+    first.childHash = undefined
+    first.parentHash = undefined
+    runs.splice(headMatchIdx, 1)
+    return
+  }
+
+  if (tailMatchIdx >= 0) {
+    const target = runs[tailMatchIdx]
+    target.y2 = y2
+    target.d = `M ${x} ${target.y1} L ${x} ${target.y2}`
+    if (target.childHash !== candidate.childHash) target.childHash = undefined
+    if (target.parentHash !== candidate.parentHash) target.parentHash = undefined
+    return
+  }
+
+  if (headMatchIdx >= 0) {
+    const target = runs[headMatchIdx]
+    target.y1 = y1
+    target.d = `M ${x} ${target.y1} L ${x} ${target.y2}`
+    if (target.childHash !== candidate.childHash) target.childHash = undefined
+    if (target.parentHash !== candidate.parentHash) target.parentHash = undefined
+    return
+  }
+
+  runs.push(candidate)
+}
+
+function coalesceStrokes(strokes: Stroke[], lineageHashes?: Set<string> | null, spotlightHashes?: Set<string> | null, branchHashes?: Set<string> | null): CoalescedStroke[] {
+  const hasLineage = Boolean(lineageHashes && lineageHashes.size > 0)
+  const hasSpotlight = Boolean(spotlightHashes && spotlightHashes.size > 0)
+  const hasBranch = Boolean(branchHashes && branchHashes.size > 0)
+  const anyHighlightActive = hasLineage || hasSpotlight || hasBranch
+
+  const straightRunsByKey = new Map<string, CoalescedStroke[]>()
+  const straightRunOrder: CoalescedStroke[][] = []
+  const bridgeOrOther: CoalescedStroke[] = []
+
+  for (const stroke of strokes) {
+    const isTrunk = stroke.fromLane === 0 && stroke.toLane === 0
+    const hasGrad = stroke.startColor !== undefined && stroke.targetColor !== undefined && stroke.startColor !== stroke.targetColor
+    const gradId = 'wt-grad-' + stroke.key.replace(/[^a-zA-Z0-9_-]/g, '_')
+    const strokePaint = hasGrad ? `url(#${gradId})` : laneColor(stroke.color)
+
+    const isLineage = isHighlightedStroke(stroke, lineageHashes)
+    const isSpotlight = Boolean(
+      hasSpotlight && stroke.childHash && stroke.parentHash && spotlightHashes?.has(stroke.childHash.toLowerCase()) && spotlightHashes?.has(stroke.parentHash.toLowerCase())
+    )
+    const isBranch = Boolean(hasBranch && stroke.childHash && stroke.parentHash && branchHashes?.has(stroke.childHash) && branchHashes?.has(stroke.parentHash))
+    const isHighlighted = isLineage || isSpotlight || isBranch
+    const strokeWidth = isHighlighted ? (stroke.dashed ? 2.6 : isTrunk ? 3.8 : 3.0) : stroke.dashed ? 1.4 : isTrunk ? 2.5 : 1.8
+    const opacity = anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1
+    const finalStroke = isHighlighted ? (stroke.color !== undefined ? laneColor(stroke.color) : 'var(--accent)') : strokePaint
+    const needsBridgeMask = Boolean(stroke.bridge && Math.abs((stroke.fromLane ?? 0) - (stroke.toLane ?? 0)) > 1)
+    const dashed = Boolean(stroke.dashed)
+
+    const isStraightVertical =
+      !stroke.bridge &&
+      !hasGrad &&
+      stroke.fromLane === stroke.toLane &&
+      stroke.x1 !== undefined &&
+      stroke.x2 !== undefined &&
+      stroke.x1 === stroke.x2 &&
+      stroke.y1 !== undefined &&
+      stroke.y2 !== undefined
+
+    if (isStraightVertical) {
+      const runKey = `${stroke.fromLane}:${stroke.color}:${dashed ? 1 : 0}:${isHighlighted ? 1 : 0}`
+      let bucket = straightRunsByKey.get(runKey)
+      if (!bucket) {
+        bucket = []
+        straightRunsByKey.set(runKey, bucket)
+        straightRunOrder.push(bucket)
+      }
+      appendOrBridgeVerticalRun(bucket, {
+        key: stroke.key,
+        d: stroke.d,
+        strokePaint: finalStroke,
+        strokeWidth,
+        dashed,
+        opacity,
+        needsBridgeMask: false,
+        childHash: stroke.childHash,
+        parentHash: stroke.parentHash,
+        isHighlighted,
+        fromLane: stroke.fromLane,
+        color: stroke.color,
+        x: stroke.x1,
+        y1: stroke.y1,
+        y2: stroke.y2,
+      })
+      continue
+    }
+
+    bridgeOrOther.push({
+      key: stroke.key,
+      d: stroke.d,
+      strokePaint: finalStroke,
+      strokeWidth,
+      dashed,
+      opacity,
+      needsBridgeMask,
+      childHash: stroke.childHash,
+      parentHash: stroke.parentHash,
+      isHighlighted,
+      fromLane: stroke.fromLane,
+      color: stroke.color,
+    })
+  }
+
+  const flattenedStraight = straightRunOrder.flat()
+  return [...flattenedStraight, ...bridgeOrOther]
+}
+
 /** Memoized SVG tree branch strokes layer to prevent re-renders on hover or loading state. */
 export const GraphStrokes = memo(function GraphStrokes({
   strokes,
@@ -183,52 +333,44 @@ export const GraphStrokes = memo(function GraphStrokes({
   spotlightHashes?: Set<string> | null
   branchHashes?: Set<string> | null
 }) {
-  const hasLineage = Boolean(lineageHashes && lineageHashes.size > 0)
-  const hasSpotlight = Boolean(spotlightHashes && spotlightHashes.size > 0)
-  const hasBranch = Boolean(branchHashes && branchHashes.size > 0)
-  const anyHighlightActive = hasLineage || hasSpotlight || hasBranch
+  const renderedStrokes = coalesceStrokes(strokes, lineageHashes, spotlightHashes, branchHashes)
 
   return (
-    <>
-      {strokes.map((stroke) => {
-        const isTrunk = stroke.fromLane === 0 && stroke.toLane === 0
-        const hasGrad = stroke.startColor !== undefined && stroke.targetColor !== undefined && stroke.startColor !== stroke.targetColor
-        const gradId = 'wt-grad-' + stroke.key.replace(/[^a-zA-Z0-9_-]/g, '_')
-        const strokePaint = hasGrad ? `url(#${gradId})` : laneColor(stroke.color)
-
-        const isLineage = isHighlightedStroke(stroke, lineageHashes)
-        const isSpotlight = Boolean(
-          hasSpotlight && stroke.childHash && stroke.parentHash && spotlightHashes?.has(stroke.childHash.toLowerCase()) && spotlightHashes?.has(stroke.parentHash.toLowerCase())
-        )
-        const isBranch = Boolean(hasBranch && stroke.childHash && stroke.parentHash && branchHashes?.has(stroke.childHash) && branchHashes?.has(stroke.parentHash))
-        const isHighlighted = isLineage || isSpotlight || isBranch
-        const strokeWidth = isHighlighted ? (stroke.dashed ? 2.6 : isTrunk ? 3.8 : 3.0) : stroke.dashed ? 1.4 : isTrunk ? 2.5 : 1.8
-        const opacity = anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1
-
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {renderedStrokes.map((stroke) => {
+        if (stroke.needsBridgeMask) {
+          return (
+            <Fragment key={stroke.key}>
+              <path d={stroke.d} stroke="var(--panel)" strokeWidth={3} strokeLinecap="butt" opacity={stroke.opacity} />
+              <path
+                d={stroke.d}
+                data-git-edge-child={stroke.childHash}
+                data-git-edge-parent={stroke.parentHash}
+                data-git-edge-highlighted={stroke.isHighlighted || undefined}
+                stroke={stroke.strokePaint}
+                strokeWidth={stroke.strokeWidth}
+                strokeDasharray={stroke.dashed ? '3 3' : undefined}
+                opacity={stroke.opacity}
+                className="transition-opacity duration-200"
+              />
+            </Fragment>
+          )
+        }
         return (
-          <g
+          <path
             key={stroke.key}
+            d={stroke.d}
             data-git-edge-child={stroke.childHash}
             data-git-edge-parent={stroke.parentHash}
-            data-git-edge-highlighted={isHighlighted || undefined}
-            fill="none"
-            opacity={opacity}
+            data-git-edge-highlighted={stroke.isHighlighted || undefined}
+            stroke={stroke.strokePaint}
+            strokeWidth={stroke.strokeWidth}
+            strokeDasharray={stroke.dashed ? '3 3' : undefined}
+            opacity={stroke.opacity}
             className="transition-opacity duration-200"
-          >
-            {stroke.bridge && Math.abs((stroke.fromLane ?? 0) - (stroke.toLane ?? 0)) > 1 && (
-              <path d={stroke.d} stroke="var(--panel)" strokeWidth={3} strokeLinecap="butt" strokeLinejoin="round" />
-            )}
-            <path
-              d={stroke.d}
-              stroke={isHighlighted ? (stroke.color !== undefined ? laneColor(stroke.color) : 'var(--accent)') : strokePaint}
-              strokeWidth={strokeWidth}
-              strokeDasharray={stroke.dashed ? '3 3' : undefined}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </g>
+          />
         )
       })}
-    </>
+    </g>
   )
 })
