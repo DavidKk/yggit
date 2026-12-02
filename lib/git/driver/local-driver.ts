@@ -1,7 +1,9 @@
 import { readApiErrorMessage } from '@/lib/api-error'
+import { DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment } from '@/lib/git/content-segments'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitLogView, type GitProjectCatalog, type GitProjectView, type GitRemoteSource } from '@/lib/git/types'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
+import { postLocalCatalogAction, postLocalCommitAction } from './local-driver-http'
 import type {
   AddProjectPayload,
   AddRemoteProjectOptions,
@@ -15,6 +17,7 @@ import type {
   GitStashOptions,
   IGitDriver,
   ReadBlobOptions,
+  ReadBlobSegmentOptions,
   ReadCommitDiffOptions,
   ReadLogOptions,
   SearchLogOptions,
@@ -142,6 +145,22 @@ export class LocalGitDriver implements IGitDriver {
       content: text,
       binary: isBinary,
     }
+  }
+
+  async readBlobSegment(options: ReadBlobSegmentOptions): Promise<GitBlobSegment> {
+    const params = new URLSearchParams()
+    if (options.repo) params.set('repo', options.repo)
+    if (options.hash) params.set('hash', options.hash)
+    if (options.path) params.set('path', options.path)
+    params.set('startLine', String(Math.max(1, options.startLine)))
+    params.set('maxLines', String(options.maxLines ?? DEFAULT_CONTENT_SEGMENT_LINES))
+
+    const res = await fetch(`/api/git/blob?${params.toString()}`)
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(text || `Failed to read blob segment (${res.status})`)
+    }
+    return (await res.json()) as GitBlobSegment
   }
 
   async readBlame(options: { repo: string; path: string; hash?: string }): Promise<Record<number, GitBlameLine>> {
@@ -698,51 +717,15 @@ export class LocalGitDriver implements IGitDriver {
   }
 
   async moveProject(id: string, group: string, beforeId?: string): Promise<GitProjectCatalog> {
-    const res = await fetch('/api/git/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'moveProject', id, group, beforeId }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; projects?: GitProjectView[]; folders?: string[] }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to move project'))
-    }
-    return {
-      projects: data.projects || [],
-      folders: data.folders || [],
-    }
+    return postLocalCatalogAction({ action: 'moveProject', id, group, beforeId }, 'Failed to move project')
   }
 
   async removeProject(id: string): Promise<GitProjectCatalog> {
-    const res = await fetch('/api/git/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'removeProject', id }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; projects?: GitProjectView[]; folders?: string[] }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to remove project'))
-    }
-    return {
-      projects: data.projects || [],
-      folders: data.folders || [],
-    }
+    return postLocalCatalogAction({ action: 'removeProject', id }, 'Failed to remove project')
   }
 
   async addRemoteProject(input: AddRemoteProjectOptions): Promise<GitProjectCatalog> {
-    const res = await fetch('/api/git/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; projects?: GitProjectView[]; folders?: string[] }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to add remote project'))
-    }
-    return {
-      projects: data.projects || [],
-      folders: data.folders || [],
-    }
+    return postLocalCatalogAction({ ...input }, 'Failed to add remote project')
   }
 
   async addWorktree(repo: string, path: string, branch?: string): Promise<{ ok: boolean; message: string }> {
@@ -759,67 +742,22 @@ export class LocalGitDriver implements IGitDriver {
   }
 
   async createTag(repo: string, tag: string, options?: { target?: string; message?: string }): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'create-tag', repo, tag, target: options?.target, message: options?.message }),
-    })
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.message || 'Failed to create tag')
-    }
-    return { ok: true, message: data.message || `Created tag ${tag}` }
+    return postLocalCommitAction({ action: 'create-tag', repo, tag, target: options?.target, message: options?.message }, 'Failed to create tag', `Created tag ${tag}`)
   }
 
   async deleteTag(repo: string, tag: string, options?: { remote?: string }): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'delete-tag', repo, tag, remote: options?.remote }),
-    })
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.message || 'Failed to delete tag')
-    }
-    return { ok: true, message: data.message || `Deleted tag ${tag}` }
+    return postLocalCommitAction({ action: 'delete-tag', repo, tag, remote: options?.remote }, 'Failed to delete tag', `Deleted tag ${tag}`)
   }
 
   async restoreFile(repo: string, commitHash: string, filePath: string): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'restore-file', repo, hash: commitHash, path: filePath }),
-    })
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.message || 'Failed to restore file')
-    }
-    return { ok: true, message: data.message || `Restored file ${filePath}` }
+    return postLocalCommitAction({ action: 'restore-file', repo, hash: commitHash, path: filePath }, 'Failed to restore file', `Restored file ${filePath}`)
   }
 
   async reset(repo: string, target: string, mode: 'soft' | 'mixed' | 'hard' = 'mixed'): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'reset', repo, target, mode }),
-    })
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.message || 'Failed to reset')
-    }
-    return { ok: true, message: data.message || `Reset to ${target} (${mode})` }
+    return postLocalCommitAction({ action: 'reset', repo, target, mode }, 'Failed to reset', `Reset to ${target} (${mode})`)
   }
 
   async revert(repo: string, commit: string): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'revert', repo, hash: commit }),
-    })
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.message || 'Failed to revert commit')
-    }
-    return { ok: true, message: data.message || `Reverted commit ${commit.slice(0, 7)}` }
+    return postLocalCommitAction({ action: 'revert', repo, hash: commit }, 'Failed to revert commit', `Reverted commit ${commit.slice(0, 7)}`)
   }
 }

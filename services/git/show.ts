@@ -4,13 +4,15 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { looksBinaryBuffer } from '@/lib/git/binary'
+import { DEFAULT_CONTENT_SEGMENT_BYTES } from '@/lib/git/content-segments'
 import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 
 import { resolveGitRepo } from './read'
 
 const execFileAsync = promisify(execFile)
 const HASH = /^[0-9a-f]{7,64}$/i
-const PATCH_LIMIT = 180_000
+const PATCH_LIMIT = DEFAULT_CONTENT_SEGMENT_BYTES
+const LOCAL_MAX_BUFFER = 32 * 1024 * 1024
 const STATUS = new Set(['A', 'M', 'D', 'R', 'C', 'T', 'U'])
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i
 
@@ -24,7 +26,7 @@ function gitFailure(error: unknown): string {
 
 async function git(repo: string, args: string[]): Promise<string> {
   const { stdout } = await execFileAsync('git', ['-C', repo, ...args], {
-    maxBuffer: 12 * 1024 * 1024,
+    maxBuffer: LOCAL_MAX_BUFFER,
     timeout: 20000,
     encoding: 'utf8',
   })
@@ -33,7 +35,7 @@ async function git(repo: string, args: string[]): Promise<string> {
 
 async function gitBuffer(repo: string, args: string[]): Promise<Buffer> {
   const { stdout } = await execFileAsync('git', ['-C', repo, ...args], {
-    maxBuffer: 12 * 1024 * 1024,
+    maxBuffer: LOCAL_MAX_BUFFER,
     timeout: 20000,
     encoding: 'buffer',
   })
@@ -137,20 +139,18 @@ async function readWorktreeChanges(repo: string, filesOnly: boolean, filePath: s
         ].join('\n')
       }
     }
-    const truncated = patch.length > PATCH_LIMIT
     const forceBinary = IMAGE_EXT.test(picked)
     const binary = disk.missing ? false : forceBinary || looksBinary(disk.buffer)
-    const text = binary || disk.missing ? '' : disk.buffer.toString('utf8')
-    const contentTruncated = !disk.missing && !binary && text.length > PATCH_LIMIT
+    const text = binary || disk.missing ? undefined : disk.buffer.toString('utf8')
     return {
       hash: GIT_WORKTREE_HASH,
       files: [],
-      patch: truncated ? patch.slice(0, PATCH_LIMIT) : patch,
-      truncated,
-      content: disk.missing || binary ? undefined : contentTruncated ? text.slice(0, PATCH_LIMIT) : text,
+      patch,
+      truncated: false,
+      content: text,
       contentMissing: disk.missing,
       contentBinary: binary,
-      contentTruncated,
+      contentTruncated: false,
     }
   }
   if (filesOnly) {
@@ -197,20 +197,18 @@ export async function readCommitChanges(repoInput: string | undefined, hash: str
             () => ({ buffer: Buffer.alloc(0), missing: true as const })
           ),
         ])
-        const truncated = patchText.length > PATCH_LIMIT
         const forceBinary = IMAGE_EXT.test(picked)
         const binary = blob.missing ? false : forceBinary || looksBinary(blob.buffer)
-        const text = binary || blob.missing ? '' : blob.buffer.toString('utf8')
-        const contentTruncated = !blob.missing && !binary && text.length > PATCH_LIMIT
+        const text = binary || blob.missing ? undefined : blob.buffer.toString('utf8')
         result = {
           hash: revision,
           files: [],
-          patch: truncated ? patchText.slice(0, PATCH_LIMIT) : patchText,
-          truncated,
-          content: blob.missing || binary ? undefined : contentTruncated ? text.slice(0, PATCH_LIMIT) : text,
+          patch: patchText,
+          truncated: false,
+          content: text,
           contentMissing: blob.missing,
           contentBinary: binary,
-          contentTruncated,
+          contentTruncated: false,
         }
       } else if (filesOnly) {
         const statusText = await git(repo, statusArgs)

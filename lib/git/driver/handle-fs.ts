@@ -1,7 +1,39 @@
+import { isBrowserProtectedGitPath } from '@/lib/git/edge-permission'
+
 function createError(code: string, message: string): Error & { code: string } {
   const err = new Error(`${code}: ${message}`) as Error & { code: string }
   err.code = code
   return err
+}
+
+function getDomErrorName(error: unknown): string {
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+    return error.name
+  }
+  if (error instanceof Error) {
+    return error.name
+  }
+  return ''
+}
+
+function isPermissionDomError(error: unknown): boolean {
+  const name = getDomErrorName(error)
+  return name === 'NotAllowedError' || name === 'SecurityError'
+}
+
+function normalizeFsAccessError(error: unknown, operation: string, filepath: string): Error {
+  const name = getDomErrorName(error)
+  const msg = error instanceof Error ? error.message : String(error)
+  if (name === 'NotAllowedError') {
+    return createError('EACCES', `PERMISSION_REQUIRED: Write permission needed to ${operation} '${filepath}': ${msg}`)
+  }
+  if (name === 'SecurityError') {
+    if (isBrowserProtectedGitPath(filepath)) {
+      return createError('EPERM', `GIT_POLICY_BLOCKED: Browser security policy blocks ${operation} on protected Git path '${filepath}': ${msg}`)
+    }
+    return createError('EACCES', `PERMISSION_REQUIRED: Browser security policy blocked ${operation} on '${filepath}': ${msg}`)
+  }
+  return error instanceof Error ? error : new Error(msg)
 }
 
 const GIT_OBJECTS_CACHE_TTL_MS = 10_000
@@ -94,7 +126,10 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
         const prefix = parts.slice(0, i + 1).join('/')
         dirCache.set(prefix, current)
         kindCache.set(prefix, 'directory')
-      } catch {
+      } catch (err) {
+        if (isPermissionDomError(err)) {
+          throw normalizeFsAccessError(err, create ? 'create directory' : 'open directory', parts.slice(0, i + 1).join('/'))
+        }
         throw createError('ENOENT', `no such file or directory, opendir '${key}'`)
       }
     }
@@ -108,7 +143,10 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
     let parent: FileSystemDirectoryHandle
     try {
       parent = await resolveDirBySegments(parentParts, createDirs)
-    } catch {
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'EACCES') {
+        throw err
+      }
       throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
     }
     return { parent, name: parts[parts.length - 1], cleanPath: parts.join('/') }
@@ -161,6 +199,23 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
     return { entries, entrySet }
   }
 
+  async function removeTargetEntry(filepath: string, recursive: boolean): Promise<void> {
+    const target = await resolveTarget(filepath)
+    if (!target) return
+    invalidatePath(filepath)
+    try {
+      await target.parent.removeEntry(target.name, recursive ? { recursive: true } : undefined)
+    } catch (err) {
+      if (isPermissionDomError(err)) {
+        throw normalizeFsAccessError(err, recursive ? 'remove directory' : 'remove file', target.cleanPath)
+      }
+      if ((err as { name?: string })?.name === 'NotFoundError') {
+        throw createError('ENOENT', `no such file or directory, ${recursive ? 'rmdir' : 'unlink'} '${filepath}'`)
+      }
+      throw err
+    }
+  }
+
   return {
     clearCache,
     promises: {
@@ -193,21 +248,30 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
             fileHandle = await target.parent.getFileHandle(target.name)
             fileHandleCache.set(target.cleanPath, fileHandle)
             kindCache.set(target.cleanPath, 'file')
-          } catch {
+          } catch (err) {
             if (!looseMatch) invalidatePath(target.cleanPath)
+            if (isPermissionDomError(err)) {
+              throw normalizeFsAccessError(err, 'read file', target.cleanPath)
+            }
             throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
           }
         }
         let file: File
         try {
           file = await fileHandle.getFile()
-        } catch {
+        } catch (err) {
           fileHandleCache.delete(target.cleanPath)
+          if (isPermissionDomError(err)) {
+            throw normalizeFsAccessError(err, 'read file', target.cleanPath)
+          }
           try {
             fileHandle = await target.parent.getFileHandle(target.name)
             fileHandleCache.set(target.cleanPath, fileHandle)
             file = await fileHandle.getFile()
-          } catch {
+          } catch (retryErr) {
+            if (isPermissionDomError(retryErr)) {
+              throw normalizeFsAccessError(retryErr, 'read file', target.cleanPath)
+            }
             throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
           }
         }
@@ -225,12 +289,20 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
           throw createError('EISDIR', `illegal operation on a directory, write`)
         }
         invalidateGitObjectsDirCache(target.cleanPath)
-        const fileHandle = await target.parent.getFileHandle(target.name, { create: true })
-        fileHandleCache.set(target.cleanPath, fileHandle)
-        kindCache.set(target.cleanPath, 'file')
-        const writable = await fileHandle.createWritable()
-        await writable.write(data as unknown as FileSystemWriteChunkType)
-        await writable.close()
+        let writable: FileSystemWritableFileStream | undefined
+        try {
+          const fileHandle = await target.parent.getFileHandle(target.name, { create: true })
+          fileHandleCache.set(target.cleanPath, fileHandle)
+          kindCache.set(target.cleanPath, 'file')
+          writable = await fileHandle.createWritable()
+          await writable.write(data as unknown as FileSystemWriteChunkType)
+          await writable.close()
+        } catch (err) {
+          if (writable) {
+            await writable.abort?.().catch(() => {})
+          }
+          throw normalizeFsAccessError(err, 'write file', target.cleanPath)
+        }
       },
 
       async mkdir(dirpath: string): Promise<void> {
@@ -239,17 +311,11 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
       },
 
       async rmdir(dirpath: string): Promise<void> {
-        const target = await resolveTarget(dirpath)
-        if (!target) return
-        invalidatePath(dirpath)
-        await target.parent.removeEntry(target.name, { recursive: true })
+        await removeTargetEntry(dirpath, true)
       },
 
       async unlink(filepath: string): Promise<void> {
-        const target = await resolveTarget(filepath)
-        if (!target) return
-        invalidatePath(filepath)
-        await target.parent.removeEntry(target.name)
+        await removeTargetEntry(filepath, false)
       },
 
       async readdir(dirpath: string): Promise<string[]> {

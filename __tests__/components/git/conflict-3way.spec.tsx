@@ -148,8 +148,8 @@ describe('GitConflict3WayDiff', () => {
       )
     })
 
-    expect(container.textContent).toContain('git.diff.conflictComparison')
-    expect(container.textContent).toContain('pkg/app.go')
+    expect(container.querySelector('[aria-label="git.diff.conflictComparison"]')).not.toBeNull()
+    expect(container.querySelector('h2')?.textContent).toBe('app.go')
 
     // Check 3 viewports
     expect(container.textContent).toContain('git.diff.parentOne')

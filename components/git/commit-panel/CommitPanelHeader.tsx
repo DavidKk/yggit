@@ -1,14 +1,18 @@
 'use client'
 
 import React, { useState } from 'react'
-import { LuChevronsDownUp, LuChevronsUpDown, LuColumns2, LuCrosshair, LuFolderTree, LuList, LuPanelsTopLeft, LuRows2, LuTriangleAlert, LuX } from 'react-icons/lu'
+import { LuChevronsDownUp, LuChevronsUpDown, LuColumns2, LuFolderTree, LuList, LuPanelsTopLeft, LuRows2, LuTriangleAlert, LuX } from 'react-icons/lu'
 import { TbFileStack } from 'react-icons/tb'
 
+import { ConflictSeverityFilterPopover } from '@/components/git/ConflictSeverityFilterPopover'
+import { GitLocateButton } from '@/components/git/GitLocateButton'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
 import { FloatingMenu } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Tooltip } from '@/components/sk'
+import { formatConflictBreakdown } from '@/lib/git/conflict-severity-ui'
+import { compareConflictSeverity, type ConflictSeverity, type ConflictSummaryCounts, mergeConflictSummaries } from '@/lib/git/conflict-types'
 import type { GitCommitChanges } from '@/lib/git/types'
 
 import type { FileView, WorktreeLayout } from './commitTreeUtils'
@@ -31,8 +35,11 @@ export interface CommitPanelHeaderProps {
   onToggleExpandAll: () => void
   onClose: () => void
   conflictFileCount: number
+  conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   filterConflicts: boolean
   setConflictsOnly: React.Dispatch<React.SetStateAction<boolean>>
+  selectedSeverities: ConflictSeverity[]
+  onSeverityChange: (next: ConflictSeverity[]) => void
 }
 
 export function CommitPanelHeader({
@@ -53,12 +60,32 @@ export function CommitPanelHeader({
   onToggleExpandAll,
   onClose,
   conflictFileCount,
+  conflictFileResolutions,
   filterConflicts,
   setConflictsOnly,
+  selectedSeverities,
+  onSeverityChange,
 }: CommitPanelHeaderProps) {
   const t = useT()
   const worktreeShortcuts = useWorktreeShortcutLabels()
   const [moreMenuAnchor, setMoreMenuAnchor] = useState<{ x: number; y: number } | null>(null)
+  let highestSeverity: ConflictSeverity | undefined
+  const resolutionList = Object.values(conflictFileResolutions ?? {})
+  const fileSeverityCounts: Record<ConflictSeverity, number> = { critical: 0, high: 0, medium: 0, low: 0 }
+  for (const summary of resolutionList) {
+    if (summary?.highestSeverity) {
+      fileSeverityCounts[summary.highestSeverity] += 1
+      if (!highestSeverity || compareConflictSeverity(summary.highestSeverity, highestSeverity) < 0) {
+        highestSeverity = summary.highestSeverity
+      }
+    }
+  }
+  const mergedSummary = resolutionList.length > 0 ? mergeConflictSummaries(resolutionList) : null
+  const breakdownLabel = formatConflictBreakdown(mergedSummary, t)
+    .map((item) => item.label)
+    .join(' · ')
+  const conflictsOnlyBaseLabel = `${t('git.commit.conflictsOnly')} (${conflictFileCount})`
+  const conflictsOnlyTooltip = breakdownLabel ? `${conflictsOnlyBaseLabel} · ${breakdownLabel}` : conflictsOnlyBaseLabel
 
   return (
     <>
@@ -71,20 +98,8 @@ export function CommitPanelHeader({
             </Badge>
           ) : null}
         </div>
-        <div className="flex h-8 items-center justify-end gap-1 [&_button]:size-6">
-          {selectedPath && (
-            <Tooltip content={t('git.operations.locateCurrentFile') || 'Locate current file'} placement="bottom">
-              <Button
-                variant="plain"
-                size="icon"
-                className="size-6 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
-                aria-label={t('git.operations.locateCurrentFile') || 'Locate current file'}
-                onClick={onLocateCurrentFile}
-              >
-                <LuCrosshair className="size-3.5" />
-              </Button>
-            </Tooltip>
-          )}
+        <div className="flex h-8 items-center justify-end gap-1 [&_button:not([data-severity-popover-trigger])]:size-6">
+          {selectedPath && <GitLocateButton label={t('git.operations.locateCurrentFile') || 'Locate current file'} onLocate={onLocateCurrentFile} />}
 
           {/* Main search dropdown for unified mode */}
           {(!isWorktree || worktreeLayout === 'unified') && (
@@ -95,6 +110,27 @@ export function CommitPanelHeader({
               placeholder={`${t('git.commit.allFiles') || 'Search files'}…`}
               value={fileQuery}
               onChange={setFileQuery}
+            />
+          )}
+
+          {/* Conflict filter popover (conflicts-only + multi-select severity levels, without extra dropdown chevron) */}
+          {!isWorktree && conflictFileCount > 0 && (
+            <ConflictSeverityFilterPopover
+              icon="alert"
+              showChevron={false}
+              showAllTiers
+              highestSeverity={highestSeverity}
+              counts={fileSeverityCounts}
+              selected={selectedSeverities}
+              onChange={(next) => {
+                onSeverityChange(next)
+                if (next.length > 0) setConflictsOnly(true)
+              }}
+              totalConflictCount={conflictFileCount}
+              conflictsOnly={filterConflicts}
+              onConflictsOnlyChange={setConflictsOnly}
+              ariaLabel={t('git.commit.conflictsOnly')}
+              tooltip={conflictsOnlyTooltip}
             />
           )}
 

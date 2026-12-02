@@ -9,6 +9,7 @@ import type { GitCommit } from '@/lib/git/types'
 jest.mock('@/lib/git/conflict-cache', () => ({
   getCachedConflictsBatch: jest.fn(),
   queryConflictsBatch: jest.fn(),
+  needsConflictRecordRefresh: jest.requireActual('@/lib/git/conflict-cache').needsConflictRecordRefresh,
 }))
 
 it('refreshes a selected legacy merge outside the visible graph after a scroll timer is cancelled', async () => {

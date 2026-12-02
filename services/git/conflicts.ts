@@ -5,10 +5,13 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { ROOT_PATH } from '@/constants/paths'
-import { containsConflictMarkers, remergeHeaderPath } from '@/lib/git/conflict-regions'
+import { containsConflictMarkers, remergeHeaderPath, summarizeCommitConflicts } from '@/lib/git/conflict-regions'
+import { CONFLICT_ANALYSIS_VERSION, type ConflictSummaryCounts } from '@/lib/git/conflict-types'
 
 const execFileAsync = promisify(execFile)
 const CONFLICTS_DIR = path.join(ROOT_PATH, 'data', 'git-conflicts')
+
+export { CONFLICT_ANALYSIS_VERSION }
 
 export interface MergeConflictRecord {
   hash: string
@@ -17,6 +20,9 @@ export interface MergeConflictRecord {
   conflictFiles?: string[]
   unresolvedConflictFiles?: string[] | null
   conflictFileCounts?: Record<string, number | null>
+  resolutionSummary?: ConflictSummaryCounts
+  fileResolutions?: Record<string, ConflictSummaryCounts>
+  analysisVersion?: number
   parent1?: string
   parent2?: string
   status: 'clean' | 'conflicted' | 'unsupported' | 'error'
@@ -127,6 +133,7 @@ export async function detectMergeConflict(repo: string, hash: string, parents: s
     const treeHash = stdout.split('\n')[0].trim()
     const conflictFileCounts: Record<string, number | null> = {}
     const unresolvedFiles: string[] = []
+    const committedContentsByFile: Record<string, string> = {}
     let inspectionComplete = true
     // Conflict blobs contain one marker per textual conflict region. Structural
     // conflicts (binary, rename, deletion) count as one when no markers exist.
@@ -140,7 +147,10 @@ export async function detectMergeConflict(repo: string, hash: string, parents: s
             timeout: 10000,
             encoding: 'utf8',
           })
-          if (containsConflictMarkers(content)) unresolvedFiles.push(file)
+          committedContentsByFile[file] = content
+          if (containsConflictMarkers(content)) {
+            unresolvedFiles.push(file)
+          }
         }
       } catch {
         inspectionComplete = false
@@ -166,6 +176,20 @@ export async function detectMergeConflict(repo: string, hash: string, parents: s
       }
     }
 
+    let resolutionSummary: ConflictSummaryCounts | undefined
+    let fileResolutions: Record<string, ConflictSummaryCounts> | undefined
+    if (hasConflict) {
+      const remerge = await getRemergeDiff(repo, hash)
+      const classified = summarizeCommitConflicts({
+        conflictFiles,
+        remergeDiff: remerge.diff,
+        unresolvedFiles,
+        resultContentsByFile: committedContentsByFile,
+      })
+      resolutionSummary = classified.resolutionSummary
+      fileResolutions = classified.fileResolutions
+    }
+
     return {
       hash,
       hasConflict,
@@ -173,6 +197,9 @@ export async function detectMergeConflict(repo: string, hash: string, parents: s
       conflictCount: conflictFiles.length,
       conflictFileCounts,
       unresolvedConflictFiles: unresolvedFiles.length || inspectionComplete ? unresolvedFiles : null,
+      resolutionSummary,
+      fileResolutions,
+      analysisVersion: CONFLICT_ANALYSIS_VERSION,
       parent1: p1,
       parent2: p2,
       status: hasConflict ? 'conflicted' : 'error',

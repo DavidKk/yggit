@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 
 import { defineApiRoute } from '@/initializer/controller'
-import { apiBadRequest } from '@/initializer/response'
+import { apiBadRequest, apiOk } from '@/initializer/response'
+import { DEFAULT_CONTENT_SEGMENT_BYTES, DEFAULT_CONTENT_SEGMENT_LINES, sliceContentSegment } from '@/lib/git/content-segments'
 import { readGitBlob } from '@/services/git/blob'
 
 export const runtime = 'nodejs'
@@ -14,6 +15,16 @@ export const GET = defineApiRoute('get:/api/git/blob', async ({ request }) => {
       hash: url.searchParams.get('hash') || '',
       path: url.searchParams.get('path') || '',
     })
+    const startParam = url.searchParams.get('startLine')
+    if (startParam !== null) {
+      const startLine = Number(startParam) || 1
+      const maxLines = Math.min(2000, Math.max(1, Number(url.searchParams.get('maxLines')) || DEFAULT_CONTENT_SEGMENT_LINES))
+      if (binary) {
+        return apiOk({ content: '', startLine, endLine: startLine - 1, totalLines: 0, hasMore: false, binary: true })
+      }
+      const segment = sliceContentSegment(buffer.toString('utf8'), startLine, maxLines, DEFAULT_CONTENT_SEGMENT_BYTES)
+      return apiOk({ ...segment, binary: false })
+    }
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {

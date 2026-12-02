@@ -4,12 +4,12 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { createPortal } from 'react-dom'
 import { IoAlertCircleOutline, IoCheckmarkCircleOutline, IoCloseOutline, IoInformationCircleOutline, IoWarningOutline } from 'react-icons/io5'
 
-import { NOTIFICATION_DURATION_MS, type NotificationItem, type NotificationType } from '@/components/notification/types'
+import { NOTIFICATION_DURATION_MS, type NotificationAction, type NotificationItem, type NotificationType } from '@/components/notification/types'
 import { cn } from '@/lib/utils'
 import { stripAnsi } from '@/lib/utils/strip-ansi'
 
 interface NotificationContextValue {
-  notify: (type: NotificationType, message: string, duration?: number) => void
+  notify: (type: NotificationType, message: string, duration?: number, action?: NotificationAction) => void
 }
 
 const NotificationContext = createContext<NotificationContextValue | null>(null)
@@ -25,7 +25,7 @@ const iconTone: Record<NotificationType, string> = {
   info: 'text-accent',
 }
 
-function NotificationToast({ notification, onClose }: { notification: NotificationItem; onClose: () => void }) {
+function NotificationToast({ notification, onClose, onExpandDetails }: { notification: NotificationItem; onClose: () => void; onExpandDetails?: () => void }) {
   const [visible, setVisible] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
 
@@ -57,8 +57,8 @@ function NotificationToast({ notification, onClose }: { notification: Notificati
         'transition-[opacity,transform] duration-200 ease-out',
         visible ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0'
       )}
-      role="status"
-      aria-live="polite"
+      role={notification.type === 'error' ? 'alert' : 'status'}
+      aria-live={notification.type === 'error' ? 'assertive' : 'polite'}
     >
       <div className="flex items-start gap-2">
         <Icon className={cn('shrink-0 mt-0.5', iconTone[notification.type])} size={16} aria-hidden />
@@ -76,7 +76,13 @@ function NotificationToast({ notification, onClose }: { notification: Notificati
         <div className="mt-1.5 pl-6">
           <button
             type="button"
-            onClick={() => setShowDetails((prev) => !prev)}
+            onClick={() => {
+              setShowDetails((prev) => {
+                const next = !prev
+                if (next) onExpandDetails?.()
+                return next
+              })
+            }}
             className="text-[11px] text-accent hover:underline cursor-pointer select-none inline-flex items-center gap-1"
           >
             {showDetails ? '收起详情' : `查看详情 (${lines.length - 1} 行)`}
@@ -88,15 +94,48 @@ function NotificationToast({ notification, onClose }: { notification: Notificati
           )}
         </div>
       )}
+      {notification.action ? (
+        <div className="mt-2 flex justify-end pl-6">
+          <button
+            type="button"
+            onClick={() => {
+              const run = notification.action?.onClick
+              onClose()
+              void run?.()
+            }}
+            className="inline-flex cursor-pointer items-center rounded border border-accent/40 bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent/25"
+          >
+            {notification.action.label}
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }
 
 function NotificationHost({ notifications, onRemove, portalContainer }: { notifications: NotificationItem[]; onRemove: (id: string) => void; portalContainer?: Element | null }) {
   const timeoutRefs = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const pinnedIdsRef = useRef<Set<string>>(new Set())
+
+  const pinNotification = useCallback((id: string) => {
+    pinnedIdsRef.current.add(id)
+    const active = timeoutRefs.current.get(id)
+    if (active) {
+      clearTimeout(active)
+      timeoutRefs.current.delete(id)
+    }
+  }, [])
 
   useEffect(() => {
     notifications.forEach((notification) => {
+      if (notification.type === 'error' || notification.duration <= 0 || pinnedIdsRef.current.has(notification.id)) {
+        const existing = timeoutRefs.current.get(notification.id)
+        if (existing) {
+          clearTimeout(existing)
+          timeoutRefs.current.delete(notification.id)
+        }
+        return
+      }
       if (timeoutRefs.current.has(notification.id)) return
 
       const timeout = setTimeout(() => {
@@ -112,6 +151,11 @@ function NotificationHost({ notifications, onRemove, portalContainer }: { notifi
       if (!activeIds.has(id)) {
         clearTimeout(timeout)
         timeoutRefs.current.delete(id)
+      }
+    })
+    pinnedIdsRef.current.forEach((id) => {
+      if (!activeIds.has(id)) {
+        pinnedIdsRef.current.delete(id)
       }
     })
   }, [notifications, onRemove])
@@ -132,7 +176,7 @@ function NotificationHost({ notifications, onRemove, portalContainer }: { notifi
   return createPortal(
     <div className="pointer-events-none fixed inset-x-3 top-28 z-[60] flex w-auto max-w-none flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-[min(calc(100vw-2rem),20rem)]">
       {notifications.map((notification) => (
-        <NotificationToast key={notification.id} notification={notification} onClose={() => onRemove(notification.id)} />
+        <NotificationToast key={notification.id} notification={notification} onClose={() => onRemove(notification.id)} onExpandDetails={() => pinNotification(notification.id)} />
       ))}
     </div>,
     mount
@@ -153,15 +197,31 @@ export function NotificationProvider({
     setNotifications((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
-  const notify = useCallback((type: NotificationType, message: string, duration?: number) => {
+  const notify = useCallback((type: NotificationType, message: string, duration?: number, action?: NotificationAction) => {
+    const resolvedDuration = type === 'error' ? 0 : (duration ?? NOTIFICATION_DURATION_MS[type])
     const item: NotificationItem = {
       id: createNotificationId(),
       type,
       message,
-      duration: duration ?? NOTIFICATION_DURATION_MS[type],
+      duration: resolvedDuration,
       createdAt: Date.now(),
+      action,
     }
-    setNotifications((prev) => [...prev, item].slice(-4))
+    setNotifications((prev) => {
+      const next = [...prev, item]
+      if (next.length <= 4) return next
+      // Keep sticky error notifications visible until dismissed by the user.
+      const overflow = next.length - 4
+      let dropped = 0
+      const kept = next.filter((entry) => {
+        if (dropped < overflow && entry.type !== 'error' && entry.duration > 0) {
+          dropped += 1
+          return false
+        }
+        return true
+      })
+      return kept.length > 6 ? kept.slice(-6) : kept
+    })
   }, [])
 
   const value = useMemo(() => ({ notify }), [notify])

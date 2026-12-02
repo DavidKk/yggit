@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { detectMergeConflict, getRemergeDiff, readCachedConflicts, writeCachedConflicts } from '@/services/git/conflicts'
+import { CONFLICT_ANALYSIS_VERSION, detectMergeConflict, getRemergeDiff, readCachedConflicts, writeCachedConflicts } from '@/services/git/conflicts'
 
 describe('git conflict detection service', () => {
   let repo: string
@@ -111,5 +111,50 @@ describe('git conflict detection service', () => {
     expect(cached[conflictedMergeHash]).toBeDefined()
     expect(cached[conflictedMergeHash]?.hasConflict).toBe(true)
     expect(cached[conflictedMergeHash]?.conflictFiles).toEqual(['conflict.txt'])
+  })
+
+  it('classifies multi-hunk split conflict blocks via real git --remerge-diff without false extraEdits', async () => {
+    const baseLines = Array.from({ length: 12 }, (_, idx) => `field${idx} = ${idx}`)
+    const p1Lines = Array.from({ length: 12 }, (_, idx) => `  field${idx} = ${idx}`)
+    const p2Lines = Array.from({ length: 12 }, (_, idx) => `    field${idx} = ${idx}`)
+
+    git('checkout', '-b', 'split-base', `${cleanMergeHash}`)
+    fs.writeFileSync(path.join(repo, 'split.ts'), ['var block = {', ...baseLines, '}'].join('\n') + '\n')
+    git('add', 'split.ts')
+    git('commit', '-m', 'Add split.ts base')
+    const baseHash = git('rev-parse', 'HEAD')
+
+    git('checkout', '-b', 'split-p1', baseHash)
+    fs.writeFileSync(path.join(repo, 'split.ts'), ['var block = {', ...p1Lines, '  p1Only = 1', '}'].join('\n') + '\n')
+    git('commit', '-am', 'Indent and add p1Only on p1')
+    const splitP1 = git('rev-parse', 'HEAD')
+
+    git('checkout', '-b', 'split-p2', baseHash)
+    fs.writeFileSync(path.join(repo, 'split.ts'), ['var block = {', ...p2Lines, '    p2Only = 2', '}'].join('\n') + '\n')
+    git('commit', '-am', 'Re-indent and add p2Only on p2')
+    const splitP2 = git('rev-parse', 'HEAD')
+
+    git('checkout', splitP1)
+    try {
+      git('merge', '--no-ff', '-m', 'Split merge', splitP2)
+    } catch {
+      // Single continuous conflict block whose shared p1 lines get split across @@ hunks in --remerge-diff
+    }
+    fs.writeFileSync(path.join(repo, 'split.ts'), ['var block = {', ...p1Lines, '  p1Only = 1', '  p2Only = 2', '}'].join('\n') + '\n')
+    git('add', 'split.ts')
+    git('commit', '-m', 'Merge split-p2 keeping both sides')
+    const splitMergeHash = git('rev-parse', 'HEAD')
+
+    const remerge = await getRemergeDiff(repo, splitMergeHash)
+    expect((remerge.diff.match(/^@@ /gm) ?? []).length).toBeGreaterThanOrEqual(2)
+
+    const record = await detectMergeConflict(repo, splitMergeHash, [splitP1, splitP2])
+    expect(record.analysisVersion).toBe(CONFLICT_ANALYSIS_VERSION)
+    expect(record.hasConflict).toBe(true)
+    expect(record.fileResolutions?.['split.ts']).toMatchObject({
+      bothMerged: 1,
+      extraEdits: 0,
+      highestSeverity: 'low',
+    })
   })
 })

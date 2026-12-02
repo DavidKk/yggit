@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { LuBot, LuSearch, LuX } from 'react-icons/lu'
+import { LuBot, LuCircleAlert, LuInfo, LuOctagonAlert, LuSearch, LuTriangleAlert, LuX } from 'react-icons/lu'
 
 import { useGitFindPanel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
@@ -9,15 +9,110 @@ import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlight
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { Button, ScrollArea, Spinner } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
+import { styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
+import type { ConflictSeverity } from '@/lib/git/conflict-types'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import { cn } from '@/lib/utils'
 
+export type CodePaneReviewAnnotation = {
+  id: string
+  severity: ConflictSeverity
+  severityLabel?: string
+  title: string
+  message: string
+  lineRange?: string
+  badge?: string
+  active?: boolean
+}
+
 export type CodePaneRow = {
   text: string
   number?: number
-  kind?: 'context' | 'add' | 'del'
+  kind?: 'context' | 'add' | 'del' | 'meta'
   diffRanges?: Array<[number, number]>
+  rowAccent?: ConflictSeverity
+  reviewAnnotation?: CodePaneReviewAnnotation
+}
+
+const ACCENT_ROW_CLASS: Record<ConflictSeverity, string> = {
+  critical: 'border-l-2 border-l-fail bg-fail/12',
+  high: 'border-l-2 border-l-red-500 bg-red-500/10',
+  medium: 'border-l-2 border-l-warn bg-warn/10',
+  low: 'border-l-2 border-l-ok bg-ok/10',
+}
+
+const REVIEW_CARD_BORDER: Record<ConflictSeverity, string> = {
+  critical: 'border-fail/40 border-l-fail',
+  high: 'border-red-500/40 border-l-red-500',
+  medium: 'border-warn/40 border-l-warn',
+  low: 'border-ok/40 border-l-ok',
+}
+
+function SeverityIcon({ severity, sizeClass = 'size-3.5' }: { severity: ConflictSeverity; sizeClass?: string }) {
+  const cls = cn('shrink-0', sizeClass, styleForConflictSeverity(severity).textClass)
+  if (severity === 'critical') return <LuOctagonAlert className={cls} aria-hidden />
+  if (severity === 'high') return <LuTriangleAlert className={cls} aria-hidden />
+  if (severity === 'medium') return <LuCircleAlert className={cls} aria-hidden />
+  return <LuInfo className={cls} aria-hidden />
+}
+
+function ReviewAnnotationCard({ note }: { note: CodePaneReviewAnnotation }) {
+  const style = styleForConflictSeverity(note.severity)
+  return (
+    <div
+      data-git-cr-card={note.id}
+      className={cn(
+        'sticky left-2 my-1.5 mr-2 w-[min(680px,calc(100%-1rem))] whitespace-normal rounded-md border border-l-4 bg-panel shadow-xs font-sans text-xs select-text',
+        REVIEW_CARD_BORDER[note.severity],
+        note.active && 'ring-1 ring-accent'
+      )}
+    >
+      <div className={cn('flex items-center justify-between gap-2 border-b border-line/70 px-2.5 py-1.5 text-[11px]', style.cardHeaderClass)}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {note.severityLabel ? (
+            <>
+              <span
+                data-git-cr-severity-badge=""
+                className={cn('inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold leading-none', style.cardBadgeClass)}
+              >
+                <SeverityIcon severity={note.severity} sizeClass="size-3" />
+                <span>{note.severityLabel}</span>
+              </span>
+              {note.title ? <span className="truncate font-medium leading-4 text-ink">{note.title}</span> : null}
+            </>
+          ) : (
+            <>
+              <SeverityIcon severity={note.severity} />
+              <span className={cn('truncate font-semibold leading-4', style.textClass)}>{note.title}</span>
+            </>
+          )}
+          {note.lineRange ? (
+            <span className="shrink-0 rounded border border-line/60 bg-panel/80 px-1.5 py-0.5 font-mono text-[10px] leading-none text-ink-soft">{note.lineRange}</span>
+          ) : null}
+        </div>
+        {note.badge ? <span className="shrink-0 font-mono text-[10px] leading-none text-ink-soft tabular-nums">{note.badge}</span> : null}
+      </div>
+      <p className="m-0 px-2.5 py-1.5 text-[11px] leading-relaxed text-ink">{note.message}</p>
+    </div>
+  )
+}
+
+function rowToneClass(row: CodePaneRow, active: boolean, isHovered: boolean, isTarget: boolean, isAgentLine: boolean, wrapped: boolean): string {
+  return cn(
+    wrapped
+      ? 'group/coderow relative flex w-full min-w-full transition-colors leading-5 items-start'
+      : 'group/coderow relative flex h-5 min-w-full w-max whitespace-pre transition-colors leading-5 items-center',
+    row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#122824] dark:text-[#d1fae5] border-l-2 border-emerald-500/80',
+    row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#2b1720] dark:text-[#ffe4e6] border-l-2 border-rose-500/80',
+    row.kind === 'meta' && 'bg-panel-2/90 text-ink-soft font-semibold border-y border-line/60',
+    row.rowAccent && row.kind !== 'add' && row.kind !== 'del' && ACCENT_ROW_CLASS[row.rowAccent],
+    row.rowAccent === 'critical' && row.kind === 'del' && 'border-l-2 border-l-fail bg-fail/20',
+    active && 'bg-accent/20 ring-1 ring-inset ring-accent',
+    isTarget && 'bg-warn/15 ring-1 ring-inset ring-warn',
+    isAgentLine && 'bg-violet-500/20 ring-1 ring-inset ring-violet-500 border-l-2 border-violet-500 text-violet-100',
+    isHovered && !active && !isAgentLine && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
+  )
 }
 
 export function GitCodePane({
@@ -83,22 +178,30 @@ export function GitCodePane({
   }, [])
   const needle = query.trim().toLowerCase()
   const lines = useMemo(() => rows.map((row) => row.text), [rows])
+  const hasReviewAnnotations = useMemo(() => rows.some((row) => Boolean(row.reviewAnnotation)), [rows])
+  const flowLayout = wordWrap || hasReviewAnnotations
   const focusLine = targetLine ?? Math.max(0, Math.floor(top / 20))
   const tokens = useGitLineTokens(lines, path, focusLine)
   const matches = useMemo(() => (needle ? rows.flatMap((row, index) => (row.text.toLowerCase().includes(needle) ? [index] : [])) : []), [rows, needle])
   const jump = (line: number) => {
-    if (wordWrap) {
-      const el = scroller.current?.querySelector(`[data-code-line="${line}"]`)
-      if (el) {
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const scrollerEl = scroller.current
+    if (flowLayout && scrollerEl) {
+      const el = scrollerEl.querySelector(`[data-code-line="${line}"]`)
+      if (el instanceof HTMLElement) {
+        const viewport = scrollerEl.clientHeight || 400
+        const rectTop = el.getBoundingClientRect().top - scrollerEl.getBoundingClientRect().top
+        const next = Math.max(0, rectTop + scrollerEl.scrollTop - viewport / 3)
+        scrollerEl.scrollTop = next
+        setTop(next)
+        onScroll?.(next)
         return
       }
     }
-    const viewport = scroller.current?.clientHeight || 400
+    const viewport = scrollerEl?.clientHeight || 400
     const bottomExtraSpace = rows.length > 0 ? Math.max(0, viewport - 20) : 0
     const maxScroll = Math.max(0, rows.length * 20 + bottomExtraSpace - viewport)
     const next = Math.min(maxScroll, Math.max(0, line * 20 - viewport / 3))
-    if (scroller.current) scroller.current.scrollTop = next
+    if (scrollerEl) scrollerEl.scrollTop = next
     setTop(next)
     onScroll?.(next)
   }
@@ -249,8 +352,20 @@ export function GitCodePane({
           <Spinner className="m-4 size-4" />
         ) : !rows.length ? (
           <p className="p-3 text-xs text-ink-soft">{t('git.diff.missingVersion')}</p>
-        ) : wordWrap ? (
-          <div className="min-w-0 w-full" style={{ paddingBottom: rows.length > 0 ? Math.max(0, height - 20) : 0 }} onMouseLeave={() => setHoveredLineIndex(null)}>
+        ) : flowLayout ? (
+          <div
+            className={wordWrap ? 'min-w-0 w-full' : 'w-full min-w-full'}
+            style={
+              wordWrap
+                ? { paddingBottom: rows.length > 0 ? Math.max(0, height - 20) : 0 }
+                : {
+                    minWidth: '100%',
+                    width: maxLineLength > 0 ? `max(100%, calc(${maxLineLength + 6}ch + 1.5rem))` : '100%',
+                    paddingBottom: rows.length > 0 ? Math.max(0, height - 20) : 0,
+                  }
+            }
+            onMouseLeave={() => setHoveredLineIndex(null)}
+          >
             {rows.map((row, index) => {
               const active = Boolean(showFind && needle && matches[match] === index)
               const isHovered = hoveredLineIndex === index
@@ -259,61 +374,55 @@ export function GitCodePane({
                 isMatchingFile && codeAnnotation && row.number && row.number >= codeAnnotation.startLine && row.number <= (codeAnnotation.endLine ?? codeAnnotation.startLine)
               )
               return (
-                <div
-                  key={index}
-                  data-code-line={index}
-                  onMouseEnter={() => setHoveredLineIndex(index)}
-                  className={cn(
-                    'group/coderow relative flex w-full min-w-full transition-colors leading-5 items-start',
-                    row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#122824] dark:text-[#d1fae5] border-l-2 border-emerald-500/80',
-                    row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#2b1720] dark:text-[#ffe4e6] border-l-2 border-rose-500/80',
-                    active && 'bg-accent/20 ring-1 ring-inset ring-accent',
-                    targetLine === index && targetSequence !== undefined && 'bg-warn/15 ring-1 ring-inset ring-warn',
-                    isAgentLine && 'bg-violet-500/20 ring-1 ring-inset ring-violet-500 border-l-2 border-violet-500 text-violet-100',
-                    isHovered && !active && !isAgentLine && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
-                  )}
-                >
-                  <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
-                  <GitDiffCodeText
-                    kind={row.kind ?? 'context'}
-                    text={row.text}
-                    tokens={tokens?.[index]}
-                    searchNeedle={needle}
-                    isActiveLine={active}
-                    wrap={true}
-                    diffRanges={row.diffRanges}
-                  />
-                  {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
-                    <span className="ml-auto mr-2 inline-flex shrink-0 items-center gap-1.5 rounded bg-violet-600/90 px-2 py-0.5 text-[11px] font-sans font-medium text-white shadow-xs z-10 self-start">
-                      <LuBot className="size-3 shrink-0" />
-                      <span className="max-w-[280px] truncate" title={codeAnnotation.message}>
-                        {codeAnnotation.title ? `${codeAnnotation.title}: ` : ''}
-                        {codeAnnotation.message}
+                <div key={index}>
+                  <div
+                    data-code-line={index}
+                    onMouseEnter={() => setHoveredLineIndex(index)}
+                    className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, wordWrap)}
+                  >
+                    <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
+                    <GitDiffCodeText
+                      kind={row.kind ?? 'context'}
+                      text={row.text}
+                      tokens={tokens?.[index]}
+                      searchNeedle={needle}
+                      isActiveLine={active}
+                      wrap={wordWrap}
+                      diffRanges={row.diffRanges}
+                    />
+                    {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
+                      <span className="ml-auto mr-2 inline-flex shrink-0 items-center gap-1.5 rounded bg-violet-600/90 px-2 py-0.5 text-[11px] font-sans font-medium text-white shadow-xs z-10 self-start">
+                        <LuBot className="size-3 shrink-0" />
+                        <span className="max-w-[280px] truncate" title={codeAnnotation.message}>
+                          {codeAnnotation.title ? `${codeAnnotation.title}: ` : ''}
+                          {codeAnnotation.message}
+                        </span>
+                        <button
+                          type="button"
+                          title="清除标记"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            spotlight?.clearCodeAnnotation()
+                          }}
+                          className="cursor-pointer hover:text-violet-200"
+                        >
+                          <LuX className="size-3" />
+                        </button>
                       </span>
-                      <button
-                        type="button"
-                        title="清除标记"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          spotlight?.clearCodeAnnotation()
-                        }}
-                        className="cursor-pointer hover:text-violet-200"
+                    )}
+                    {blame && !isAgentLine && (
+                      <span
+                        className={cn(
+                          'ml-4 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic self-start leading-5 transition-opacity duration-150',
+                          isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
+                        )}
+                        title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
                       >
-                        <LuX className="size-3" />
-                      </button>
-                    </span>
-                  )}
-                  {blame && !isAgentLine && (
-                    <span
-                      className={cn(
-                        'ml-4 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic self-start leading-5 transition-opacity duration-150',
-                        isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
-                      )}
-                      title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-                    >
-                      {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-                    </span>
-                  )}
+                        {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
+                      </span>
+                    )}
+                  </div>
+                  {row.reviewAnnotation ? <ReviewAnnotationCard note={row.reviewAnnotation} /> : null}
                 </div>
               )
             })}
@@ -347,15 +456,7 @@ export function GitCodePane({
                     key={index}
                     data-code-line={index}
                     onMouseEnter={() => setHoveredLineIndex(index)}
-                    className={cn(
-                      'group/coderow relative flex h-5 min-w-full w-max whitespace-pre transition-colors leading-5 items-center',
-                      row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#122824] dark:text-[#d1fae5] border-l-2 border-emerald-500/80',
-                      row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#2b1720] dark:text-[#ffe4e6] border-l-2 border-rose-500/80',
-                      active && 'bg-accent/20 ring-1 ring-accent ring-inset',
-                      targetLine === index && targetSequence !== undefined && 'bg-warn/15 ring-1 ring-inset ring-warn',
-                      isAgentLine && 'bg-violet-500/20 ring-1 ring-inset ring-violet-500 border-l-2 border-violet-500 text-violet-100',
-                      isHovered && !active && !isAgentLine && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
-                    )}
+                    className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, false)}
                   >
                     <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
                     <GitDiffCodeText

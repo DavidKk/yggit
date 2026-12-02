@@ -2,6 +2,7 @@
 
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react'
 
+import { type GitErrorNotifier, type GitTranslateFn, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import { applyIncrementalCommitSuccess, type OptimisticGraphState } from '@/lib/git/optimistic-updates'
 import type { GitCommit, GitLogView } from '@/lib/git/types'
 
@@ -13,13 +14,38 @@ type UseOptimisticGitActionsOptions = {
   setView: Dispatch<SetStateAction<GitLogView | null>>
   setCommits: Dispatch<SetStateAction<GitCommit[]>>
   onError: (message: string) => void
+  edgeErrorHandler?: {
+    notify: GitErrorNotifier
+    t: GitTranslateFn
+    onReload: (repo: string) => Promise<void>
+  }
 }
 
 /**
  * Coordinates optimistic Git graph/sidebar state updates across Local and Edge drivers
  * with deterministic rollback and error-only toast notifications.
  */
-export function useOptimisticGitActions({ viewRef, commitsRef, setView, setCommits, onError }: UseOptimisticGitActionsOptions) {
+export function useOptimisticGitActions({ viewRef, commitsRef, setView, setCommits, onError, edgeErrorHandler }: UseOptimisticGitActionsOptions) {
+  const reportError = useCallback(
+    (err: unknown, errorFallback: string) => {
+      const msg = err instanceof Error ? err.message : errorFallback
+      if (edgeErrorHandler) {
+        const activeRepo = viewRef.current?.repo
+        notifyGitWriteError({
+          err,
+          fallbackMessage: msg,
+          repoId: activeRepo,
+          notify: edgeErrorHandler.notify,
+          t: edgeErrorHandler.t,
+          onRetry: () => (activeRepo ? edgeErrorHandler.onReload(activeRepo) : Promise.resolve()),
+        })
+        return
+      }
+      onError(msg)
+    },
+    [edgeErrorHandler, onError, viewRef]
+  )
+
   const runWithGraphRollback = useCallback<RunWithGraphRollback>(
     async (updater, execute, errorFallback) => {
       const prevView = viewRef.current
@@ -29,7 +55,7 @@ export function useOptimisticGitActions({ viewRef, commitsRef, setView, setCommi
           await execute()
           return true
         } catch (err) {
-          onError(err instanceof Error ? err.message : errorFallback)
+          reportError(err, errorFallback)
           return false
         }
       }
@@ -51,11 +77,11 @@ export function useOptimisticGitActions({ viewRef, commitsRef, setView, setCommi
           setView(prevView)
           setCommits(prevCommits)
         }
-        onError(err instanceof Error ? err.message : errorFallback)
+        reportError(err, errorFallback)
         return false
       }
     },
-    [viewRef, commitsRef, setView, setCommits, onError]
+    [viewRef, commitsRef, setView, setCommits, reportError]
   )
 
   const handleCommitSuccess = useCallback(

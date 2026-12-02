@@ -7,6 +7,7 @@ import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 import { handleWorktreeFileStageShortcut } from '@/components/git/gitShortcuts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
+import type { ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { cn } from '@/lib/utils'
 
 import { type ConflictCounts, ConflictMark, CountMarks, fileName, fileStateMark, type PathGroup, tally } from './commitTreeUtils'
@@ -19,6 +20,7 @@ export interface PathRowsProps {
   fileOnly?: boolean
   selected: string
   conflictCounts: ConflictCounts
+  conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   onSelect: (path: string, status: string) => void
   onFileContextMenu?: (event: React.MouseEvent, path: string, name: string, status: string) => void
   onFolderContextMenu?: (event: React.MouseEvent, path: string, name: string) => void
@@ -36,6 +38,7 @@ export function PathRows({
   fileOnly = false,
   selected,
   conflictCounts,
+  conflictFileResolutions,
   onSelect,
   onFileContextMenu,
   onFolderContextMenu,
@@ -51,16 +54,23 @@ export function PathRows({
     <div key={group.dir || '.'} className="min-h-7">
       {!fileOnly && (
         <div
-          className="group/folderrow m-0 flex items-center justify-between whitespace-nowrap px-2 py-1 text-[11px] font-medium text-ink cursor-default"
+          className="group/folderrow m-0 flex h-7 items-center justify-between whitespace-nowrap px-2 text-[11px] leading-4 font-medium text-ink cursor-default"
           title={group.dir || '/'}
           onContextMenu={(event) => {
             event.preventDefault()
             onFolderContextMenu?.(event, group.dir || '.', group.dir || '/')
           }}
         >
-          <div className="flex items-center min-w-0">
-            <span className="min-w-0 truncate">{group.dir || '/'}</span>
-            <CountMarks counts={tally({ name: '', path: '', children: group.files.map((file) => ({ name: file.path, path: file.path, file, children: [] })) }, conflictCounts)} />
+          <div className="flex min-w-0 items-center">
+            <span className="min-w-0 truncate leading-4">{group.dir || '/'}</span>
+            <CountMarks
+              counts={tally(
+                { name: '', path: '', children: group.files.map((file) => ({ name: file.path, path: file.path, file, children: [] })) },
+                conflictCounts,
+                undefined,
+                conflictFileResolutions
+              )}
+            />
           </div>
         </div>
       )}
@@ -87,7 +97,7 @@ export function PathRows({
                 aria-pressed={active}
                 aria-label={mark ? `${mark.label} ${file.path}` : file.path}
                 title={file.path}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden text-left bg-transparent border-0 py-1 outline-none text-ink"
+                className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden text-left bg-transparent border-0 p-0 text-xs leading-4 outline-none text-ink"
                 onClick={() => onSelect(file.path, file.status || 'M')}
                 onContextMenu={(event) => {
                   event.preventDefault()
@@ -106,7 +116,7 @@ export function PathRows({
                 }}
               >
                 {mark ? <mark.Icon className={cn('size-3 shrink-0', mark.className)} aria-hidden /> : <span className="size-3 shrink-0" aria-hidden />}
-                <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs">
+                <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs leading-4">
                   {name}
                 </span>
                 {isWorktree && isStagedSection === undefined && (
@@ -127,7 +137,7 @@ export function PathRows({
                         : t('git.operations.unstagedBadge') || 'Unstaged'}
                   </span>
                 )}
-                <ConflictMark count={conflictCounts[file.path]} />
+                <ConflictMark count={conflictCounts[file.path]} summary={conflictFileResolutions?.[file.path]} />
               </button>
 
               <div className="flex shrink-0 items-center gap-1">

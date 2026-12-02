@@ -15,7 +15,7 @@ export async function renderGitWorkspacePage({ mode, searchParams }: { mode: Rou
     return (
       <>
         <GitUiBootScript />
-        <GitLogPage key={explicit || `${mode}-workspace`} initial={{ error: '', repo: '' }} />
+        <GitLogPage key={explicit || `${mode}-workspace`} initial={{ error: '', repo: '' }} initialSoloBranch={resolved.branch} />
       </>
     )
   }
@@ -29,7 +29,7 @@ export async function renderGitWorkspacePage({ mode, searchParams }: { mode: Rou
   return (
     <>
       <GitUiBootScript />
-      <GitLogPage key={explicit} initial={initial} />
+      <GitLogPage key={explicit} initial={initial} initialSoloBranch={resolved.branch} />
     </>
   )
 }
@@ -57,6 +57,7 @@ export async function renderGitSlugPage({
           initialCommitHash={parsedEdge?.resourceType === 'commit' ? parsedEdge.resourceId : undefined}
           initialFilePath={search.file}
           initialFileView={parseGitShareViewMode(search.view)}
+          initialSoloBranch={search.branch}
         />
       </>
     )
@@ -109,6 +110,7 @@ export async function renderGitSlugPage({
         initialCommitHash={initialCommitHash}
         initialFilePath={initialFilePath}
         initialFileView={parseGitShareViewMode(search.view)}
+        initialSoloBranch={search.branch}
         initialPersistence={resolved.persistence}
       />
     </>

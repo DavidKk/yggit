@@ -1,12 +1,13 @@
 import { gitFileKind } from '@/components/git/fileKind'
-import { type GitShareViewMode, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
-import type { GitLogView, GitSelection } from '@/lib/git/types'
+import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
+import type { GitLogView, GitProjectView, GitSelection } from '@/lib/git/types'
 
 export type GitLogPageProps = {
   initial: GitLogView | { error: string; repo: string }
   initialCommitHash?: string
   initialFilePath?: string
   initialFileView?: GitShareViewMode
+  initialSoloBranch?: string
   initialPersistence?: RepositoryPersistence
 }
 
@@ -75,4 +76,38 @@ export function highlightOf(view: GitLogView, selection: GitSelection): string {
   if (selection.kind === 'local' || selection.kind === 'remote' || selection.kind === 'tag' || selection.kind === 'stash') return selection.name
   if (selection.kind === 'worktree') return view.worktrees.find((entry) => entry.path === selection.path)?.branch || ''
   return ''
+}
+
+export function syncApplyViewUrl({
+  next,
+  projects,
+  isRepoSwitch,
+  selectedHash,
+  selectedFile,
+  shareView,
+  branch,
+}: {
+  next: GitLogView
+  projects: GitProjectView[]
+  isRepoSwitch: boolean
+  selectedHash?: string
+  selectedFile?: string
+  shareView?: GitShareViewMode
+  branch?: string
+}) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('yggit:clear_searches', { detail: { repo: next.repo } }))
+  const matchProject = projects.find((p) => p.localPath === next.repo || p.id === next.repo || (next.repo && p.localPath && next.repo.endsWith(p.localPath)))
+  const remoteUrl = matchProject?.httpsUrl || next.remoteUrl || next.remoteSources?.find((r) => r.name === 'origin')?.url || next.remoteSources?.[0]?.url
+  const canonical = makeShareUrl(remoteUrl || next.repo, {
+    remoteUrl,
+    hash: isRepoSwitch ? undefined : selectedHash || undefined,
+    file: isRepoSwitch ? undefined : selectedFile || undefined,
+    view: isRepoSwitch ? undefined : shareView,
+    branch: isRepoSwitch ? undefined : branch,
+  })
+  const currentTarget = `${window.location.pathname}${window.location.search}`
+  if (canonical && currentTarget !== canonical) {
+    window.history.replaceState(window.history.state, '', canonical)
+  }
 }

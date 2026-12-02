@@ -3,21 +3,24 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
-import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
+import { type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { EmptyState, VirtualList } from '@/components/sk'
+import type { ConflictSeverity, ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { getGitDriver } from '@/lib/git/driver'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 import { isBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 
 import { CommitPanelHeader } from './commit-panel/CommitPanelHeader'
+import { CommitPanelOverlays } from './commit-panel/CommitPanelOverlays'
 import {
   areCommitPanelPropsEqual,
   buildTree,
   type ChangeCounts,
   type ConflictCounts,
   type FileView,
+  filterAndSortCommitFiles,
   folderPaths,
   getAncestorPaths,
   groupByPath,
@@ -28,11 +31,11 @@ import {
   type WorktreeLayout,
 } from './commit-panel/commitTreeUtils'
 import { GitCommitBox } from './commit-panel/GitCommitBox'
-import { NewFileDialog } from './commit-panel/NewFileDialog'
 import { PathRows } from './commit-panel/PathRows'
 import { TreeRows } from './commit-panel/TreeRows'
 import { useCommitPanelActions } from './commit-panel/useCommitPanelActions'
 import { useCommitPanelContextMenus } from './commit-panel/useCommitPanelContextMenus'
+import { useCommitPanelFocus } from './commit-panel/useCommitPanelFocus'
 import { useWorktreeAiCompose } from './commit-panel/useWorktreeAiCompose'
 import { useWorktreeShortcuts } from './commit-panel/useWorktreeShortcuts'
 import { WorktreeFileSections } from './commit-panel/WorktreeFileSections'
@@ -46,6 +49,8 @@ type Props = {
   title?: string
   conflictFiles?: string[]
   conflictFileCounts?: Record<string, number | null>
+  conflictFileResolutions?: Record<string, ConflictSummaryCounts>
+  defaultConflictsOnly?: boolean
   selectedPath: string
   onSelect: (path: string, status: string) => void
   onOpenFileHistory?: (path: string) => void
@@ -63,6 +68,8 @@ function GitCommitPanelInner({
   title,
   conflictFiles,
   conflictFileCounts,
+  conflictFileResolutions,
+  defaultConflictsOnly = false,
   selectedPath,
   onSelect,
   onOpenFileHistory,
@@ -85,25 +92,32 @@ function GitCommitPanelInner({
   const [fileQuery, setFileQuery] = useState('')
   const [stagedQuery, setStagedQuery] = useState('')
   const [unstagedQuery, setUnstagedQuery] = useState('')
-  const [conflictsOnly, setConflictsOnly] = useState(false)
+  const [conflictsOnly, setConflictsOnly] = useState(defaultConflictsOnly)
+  const [selectedSeverities, setSelectedSeverities] = useState<ConflictSeverity[]>([])
+  const defaultConflictsOnlyRef = useRef(defaultConflictsOnly)
+  defaultConflictsOnlyRef.current = defaultConflictsOnly
 
-  useEffect(() => {
+  const resetFileFilters = useCallback(() => {
     setFileQuery('')
     setStagedQuery('')
     setUnstagedQuery('')
-    setConflictsOnly(false)
-  }, [repo])
+    setConflictsOnly(defaultConflictsOnlyRef.current)
+    setSelectedSeverities([])
+  }, [])
 
   useEffect(() => {
-    function onClearSearches() {
-      setFileQuery('')
-      setStagedQuery('')
-      setUnstagedQuery('')
-      setConflictsOnly(false)
-    }
-    window.addEventListener('yggit:clear_searches', onClearSearches)
-    return () => window.removeEventListener('yggit:clear_searches', onClearSearches)
-  }, [])
+    setConflictsOnly(defaultConflictsOnly)
+    setSelectedSeverities([])
+  }, [defaultConflictsOnly])
+
+  useEffect(() => {
+    resetFileFilters()
+  }, [repo, resetFileFilters])
+
+  useEffect(() => {
+    window.addEventListener('yggit:clear_searches', resetFileFilters)
+    return () => window.removeEventListener('yggit:clear_searches', resetFileFilters)
+  }, [resetFileFilters])
 
   // Layout preference: split vs unified
   const [worktreeLayout, setWorktreeLayout] = useState<WorktreeLayout>(() => {
@@ -144,7 +158,7 @@ function GitCommitPanelInner({
     [conflictFiles, conflictFileCounts]
   )
   const conflictFileCount = Object.keys(conflictCounts).length
-  const filterConflicts = conflictsOnly && conflictFileCount > 0
+  const filterConflicts = (conflictsOnly || selectedSeverities.length > 0) && conflictFileCount > 0
   const [contextMenu, setContextMenu] = useState<{
     anchor: { x: number; y: number }
     items: FloatingMenuItem[]
@@ -180,7 +194,8 @@ function GitCommitPanelInner({
     setFileQuery('')
     setStagedQuery('')
     setUnstagedQuery('')
-    setConflictsOnly(false)
+    setConflictsOnly(defaultConflictsOnlyRef.current)
+    setSelectedSeverities([])
     if (prevCommitHashRef.current !== commit.hash) {
       prevCommitHashRef.current = commit.hash
       setOpenPaths(new Set())
@@ -291,14 +306,15 @@ function GitCommitPanelInner({
     return unstagedFiles.filter((f) => !q || f.path.toLowerCase().includes(q))
   }, [unstagedFiles, unstagedQuery])
 
-  const filteredChangedFiles = useMemo(() => {
-    return changedFiles.filter((f) => f.path.toLowerCase().includes(fileNeedle) && (!filterConflicts || f.path in conflictCounts))
-  }, [changedFiles, fileNeedle, filterConflicts, conflictCounts])
+  const filteredChangedFiles = useMemo(
+    () => filterAndSortCommitFiles(changedFiles, fileNeedle, filterConflicts, conflictCounts, selectedSeverities, conflictFileResolutions),
+    [changedFiles, fileNeedle, filterConflicts, conflictCounts, selectedSeverities, conflictFileResolutions]
+  )
 
   const filteredAllFiles = useMemo(() => {
     if (!allFiles) return null
-    return allFiles.filter((f) => f.path.toLowerCase().includes(fileNeedle) && (!filterConflicts || f.path in conflictCounts))
-  }, [allFiles, fileNeedle, filterConflicts, conflictCounts])
+    return filterAndSortCommitFiles(allFiles, fileNeedle, filterConflicts, conflictCounts, selectedSeverities, conflictFileResolutions)
+  }, [allFiles, fileNeedle, filterConflicts, conflictCounts, selectedSeverities, conflictFileResolutions])
 
   const changedTree = useMemo(() => buildTree(filteredChangedFiles), [filteredChangedFiles])
   const pathGroups = useMemo(() => groupByPath(filteredChangedFiles), [filteredChangedFiles])
@@ -307,9 +323,9 @@ function GitCommitPanelInner({
   const folders = useMemo(() => folderPaths(activeTree), [activeTree])
   const treeCounts = useMemo(() => {
     const index = new Map<string, ChangeCounts>()
-    for (const node of activeTree) tally(node, conflictCounts, index)
+    for (const node of activeTree) tally(node, conflictCounts, index, conflictFileResolutions)
     return index
-  }, [activeTree, conflictCounts])
+  }, [activeTree, conflictCounts, conflictFileResolutions])
 
   const isSearching = Boolean(fileNeedle || filterConflicts)
 
@@ -344,56 +360,12 @@ function GitCommitPanelInner({
     }
   }, [fileNeedle, filterConflicts, folders])
 
-  // Auto-scroll selectedPath into view in the file tree
-  useEffect(() => {
-    if (!selectedPath) return
-    const timer = setTimeout(() => {
-      const scrollEl = panelRef.current?.querySelector('[role="list"]') as HTMLElement | null
-      if (!scrollEl) return
-      const idx = treeRows.findIndex((row) => row.node.path === selectedPath)
-      if (idx < 0) return
-      const rowTop = idx * 28
-      const rowBottom = rowTop + 28
-      if (rowTop < scrollEl.scrollTop || rowBottom > scrollEl.scrollTop + scrollEl.clientHeight) {
-        scrollEl.scrollTo({ top: Math.max(0, rowTop - scrollEl.clientHeight / 2 + 14), behavior: 'smooth' })
-      }
-    }, 60)
-    return () => clearTimeout(timer)
-  }, [selectedPath, treeRows])
-
-  const handleFocusSelectedFile = useCallback(() => {
-    if (!selectedPath) return
-    const parts = selectedPath.split('/')
-    if (parts.length > 1) {
-      setOpenPaths((prev) => {
-        const next = new Set(prev)
-        let accum = ''
-        for (let i = 0; i < parts.length - 1; i++) {
-          accum = accum ? `${accum}/${parts[i]}` : parts[i]
-          next.add(accum)
-        }
-        return next
-      })
-    }
-    setTimeout(() => {
-      const scrollEl = panelRef.current?.querySelector('[role="list"]') as HTMLElement | null
-      const safePath = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(selectedPath) : selectedPath.replace(/["\\]/g, '\\$&')
-      const targetEl = panelRef.current?.querySelector(`[data-git-file-path="${safePath}"]`) as HTMLElement | null
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-        targetEl.classList.add('ring-2', 'ring-accent', 'ring-offset-1')
-        setTimeout(() => {
-          targetEl.classList.remove('ring-2', 'ring-accent', 'ring-offset-1')
-        }, 1200)
-      } else if (scrollEl) {
-        const idx = treeRows.findIndex((row) => row.node.path === selectedPath)
-        if (idx >= 0) {
-          const rowTop = idx * 28
-          scrollEl.scrollTo({ top: Math.max(0, rowTop - scrollEl.clientHeight / 2 + 14), behavior: 'smooth' })
-        }
-      }
-    }, 60)
-  }, [selectedPath, treeRows])
+  const handleFocusSelectedFile = useCommitPanelFocus({
+    panelRef,
+    selectedPath,
+    treeRows,
+    setOpenPaths,
+  })
 
   const toggleFolder = (path: string) => {
     setOpenPaths((prev) => {
@@ -600,8 +572,14 @@ function GitCommitPanelInner({
         }}
         onClose={onClose}
         conflictFileCount={conflictFileCount}
+        conflictFileResolutions={conflictFileResolutions}
         filterConflicts={filterConflicts}
-        setConflictsOnly={setConflictsOnly}
+        setConflictsOnly={(next) => {
+          setConflictsOnly(next)
+          if (!next) setSelectedSeverities([])
+        }}
+        selectedSeverities={selectedSeverities}
+        onSeverityChange={setSelectedSeverities}
       />
 
       {/* Main Content Area */}
@@ -667,6 +645,7 @@ function GitCommitPanelInner({
                 fileOnly={!row.header}
                 selected={selectedPath}
                 conflictCounts={conflictCounts}
+                conflictFileResolutions={conflictFileResolutions}
                 onSelect={onSelect}
                 onFileContextMenu={handleFileContextMenu}
                 onFolderContextMenu={handleFolderContextMenu}
@@ -697,6 +676,7 @@ function GitCommitPanelInner({
                 open={openPaths}
                 selected={selectedPath}
                 conflictCounts={conflictCounts}
+                conflictFileResolutions={conflictFileResolutions}
                 onToggle={toggleFolder}
                 onSetOpen={setFolderOpen}
                 onSelect={onSelect}
@@ -750,45 +730,20 @@ function GitCommitPanelInner({
         />
       )}
 
-      {/* Floating Menu for Commit Settings */}
-      {commitSettingsAnchor ? (
-        <FloatingMenu
-          anchor={commitSettingsAnchor}
-          ignoreRef={commitSettingsBtnRef}
-          ariaLabel={t('git.operations.commitOptions') || 'Commit options'}
-          color="var(--accent)"
-          onClose={() => setCommitSettingsAnchor(null)}
-          items={[
-            {
-              key: 'push-after',
-              label: t('git.operations.pushAfterCommit') || 'Push after committing',
-              checked: pushAfterCommit,
-              onSelect: () => setPushAfterCommit((v) => !v),
-            },
-            {
-              key: 'skip-hooks',
-              label: t('git.operations.skipGitHooks') || 'Skip Git hooks',
-              checked: skipGitHooks,
-              onSelect: () => setSkipGitHooks((v) => !v),
-            },
-          ]}
-        />
-      ) : null}
-
-      {/* Floating Context Menu */}
-      {contextMenu ? (
-        <FloatingMenu anchor={contextMenu.anchor} ariaLabel={contextMenu.ariaLabel} color="var(--accent)" onClose={() => setContextMenu(null)} items={contextMenu.items} />
-      ) : null}
-
-      {/* Inline Create File Modal */}
-      {newFileDialog && (
-        <NewFileDialog
-          dialog={newFileDialog}
-          onClose={() => setNewFileDialog(null)}
-          onChangeName={(fileName) => setNewFileDialog({ ...newFileDialog, fileName })}
-          onSubmit={handleCreateFileSubmit}
-        />
-      )}
+      <CommitPanelOverlays
+        commitSettingsAnchor={commitSettingsAnchor}
+        setCommitSettingsAnchor={setCommitSettingsAnchor}
+        commitSettingsBtnRef={commitSettingsBtnRef}
+        pushAfterCommit={pushAfterCommit}
+        setPushAfterCommit={setPushAfterCommit}
+        skipGitHooks={skipGitHooks}
+        setSkipGitHooks={setSkipGitHooks}
+        contextMenu={contextMenu}
+        setContextMenu={setContextMenu}
+        newFileDialog={newFileDialog}
+        setNewFileDialog={setNewFileDialog}
+        onSubmitNewFile={handleCreateFileSubmit}
+      />
     </aside>
   )
 }

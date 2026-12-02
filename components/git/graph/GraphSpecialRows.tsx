@@ -2,6 +2,7 @@
 
 import type { CSSProperties, Dispatch, SetStateAction } from 'react'
 
+import { type ChangeCounts, CountMarks } from '@/components/git/commit-panel/commitTreeUtils'
 import { type GraphContextMenu, stashFindHit } from '@/components/git/graph/GraphPrimitives'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { formatCommitDateDivider } from '@/lib/git/format-commit-ago'
@@ -59,8 +60,19 @@ export function WorktreeRow({
   const isSelected = selectedHash === GIT_WORKTREE_HASH
   const nodeRadius = wipDot ? (isSelected ? wipDot.radius + 2.5 : wipDot.radius + 1) : 8
   const nodeX = wipDot ? wipDot.x : 16
-  const added = worktree.addedFiles !== undefined ? worktree.addedFiles : worktree.insertions
-  const deleted = worktree.deletedFiles !== undefined ? worktree.deletedFiles : worktree.deletions
+  const hasFileBreakdown = worktree.addedFiles !== undefined || worktree.modifiedFiles !== undefined || worktree.deletedFiles !== undefined
+  const modified = worktree.modifiedFiles ?? 0
+  const added = worktree.addedFiles ?? 0
+  const deleted = worktree.deletedFiles ?? 0
+  const fileCounts: ChangeCounts = { edit: modified, add: added, del: deleted }
+  const breakdownSummary = hasFileBreakdown
+    ? [modified > 0 ? `${t('git.status.modify')} ${modified}` : '', added > 0 ? `${t('git.status.add')} ${added}` : '', deleted > 0 ? `${t('git.status.delete')} ${deleted}` : '']
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+  const titleText = breakdownSummary
+    ? `${t('git.graph.workingTree')} · ${t('git.graph.filesCount', { count: worktree.files })} (${breakdownSummary})`
+    : `${t('git.graph.workingTree')} · ${t('git.graph.filesCount', { count: worktree.files })}`
 
   return (
     <li className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-10">
@@ -109,13 +121,15 @@ export function WorktreeRow({
               isSelected || isContextActive ? 'text-ink' : 'text-ink-soft'
             )}
             style={{ height: DOT }}
-            title={`${t('git.graph.workingTree')} · ${t('git.graph.filesCount', { count: worktree.files })}`}
+            title={titleText}
           >
             {t('git.graph.workingTree')}
-            {added > 0 || deleted > 0 ? (
+            {hasFileBreakdown && (modified > 0 || added > 0 || deleted > 0) ? (
+              <CountMarks counts={fileCounts} className="ml-3 text-xs" />
+            ) : !hasFileBreakdown && (worktree.insertions > 0 || worktree.deletions > 0) ? (
               <>
-                {added > 0 ? <span className="ml-3 text-ok">+{added}</span> : null}
-                {deleted > 0 ? <span className="ml-2 text-fail">-{deleted}</span> : null}
+                {worktree.insertions > 0 ? <span className="ml-3 text-ok">+{worktree.insertions}</span> : null}
+                {worktree.deletions > 0 ? <span className="ml-2 text-fail">-{worktree.deletions}</span> : null}
               </>
             ) : (
               <span className="ml-3 text-ink-soft">{t('git.graph.filesCount', { count: worktree.files })}</span>

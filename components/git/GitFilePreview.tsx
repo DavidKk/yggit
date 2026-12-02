@@ -4,6 +4,7 @@ import { marked } from 'marked'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuFileCode, LuFileX2, LuImageOff } from 'react-icons/lu'
 
+import { LoadMoreSegmentBar } from '@/components/git/diff/DiffViewHelpers'
 import { gitBlobUrl, type GitFileKind } from '@/components/git/fileKind'
 import { renderMarkdownWithHighlight } from '@/components/git/gitHighlight'
 import { GitHighlightedCode } from '@/components/git/GitHighlightedCode'
@@ -26,6 +27,8 @@ type Props = {
   missing?: boolean
   binary?: boolean
   truncated?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
   /** For svg / markdown: preview vs source. Owned by the parent header. */
   pane?: GitFilePane
   searchNeedle?: string
@@ -156,7 +159,7 @@ function MarkdownPreview({ content, repo, hash, path }: { content: string; repo:
   )
 }
 
-export function GitFilePreview({ kind, repo, hash, path, content, missing, binary, truncated, pane = 'preview', searchNeedle, activeLineIndex }: Props) {
+export function GitFilePreview({ kind, repo, hash, path, content, missing, binary, truncated, loadingMore, onLoadMore, pane = 'preview', searchNeedle, activeLineIndex }: Props) {
   const t = useT()
   const blameMap = useGitBlame(repo, path, hash)
   if (missing) {
@@ -200,7 +203,13 @@ export function GitFilePreview({ kind, repo, hash, path, content, missing, binar
         ) : (
           <GitHighlightedCode content={source} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} />
         )}
-        {truncated && pane === 'code' ? <p className="m-0 px-3 py-2 font-sans text-xs text-ink-soft">{t('git.preview.truncated')}</p> : null}
+        {truncated && pane === 'code' ? (
+          onLoadMore ? (
+            <LoadMoreSegmentBar content={source} loadingMore={loadingMore} onLoadMore={onLoadMore} />
+          ) : (
+            <p className="m-0 px-3 py-2 font-sans text-xs text-ink-soft">{t('git.preview.truncated')}</p>
+          )
+        ) : null}
       </ScrollArea>
     )
   }
@@ -220,7 +229,13 @@ export function GitFilePreview({ kind, repo, hash, path, content, missing, binar
   return (
     <ScrollArea className="min-h-0 flex-1" indicator="both" reserveGutter={false}>
       <GitHighlightedCode content={content || ''} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} />
-      {truncated ? <p className="m-0 px-3 py-2 font-sans text-xs text-ink-soft">{t('git.preview.truncated')}</p> : null}
+      {truncated ? (
+        onLoadMore ? (
+          <LoadMoreSegmentBar content={content} loadingMore={loadingMore} onLoadMore={onLoadMore} />
+        ) : (
+          <p className="m-0 px-3 py-2 font-sans text-xs text-ink-soft">{t('git.preview.truncated')}</p>
+        )
+      ) : null}
     </ScrollArea>
   )
 }

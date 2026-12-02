@@ -9,6 +9,7 @@ import { type GraphContextMenu, GraphDefs, GraphStrokes, initials, isCommitCurre
 import { refChips } from '@/components/git/RefChipsCell'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import { formatConflictBreakdown, resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
 import { type graphScene, laneColor, ROW, xAt } from '@/lib/git/graph-scene'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
@@ -224,8 +225,9 @@ export function GraphNodesOverlay({
           const isMerge = commit.parents.length > 1
           const conflictRecord = conflicts?.[commit.hash]
           const isConflictedMerge = isMerge && Boolean(conflictRecord?.hasConflict)
-          const hasUnresolvedConflict = Boolean(conflictRecord?.unresolvedConflictFiles?.length)
-          const mergeBorderColor = isConflictedMerge ? (hasUnresolvedConflict ? 'var(--fail)' : 'var(--warn)') : tint
+          const conflictSeverity = resolveRecordSeverity(conflictRecord)
+          const hasUnresolvedConflict = conflictSeverity === 'critical'
+          const mergeBorderColor = isConflictedMerge ? styleForConflictSeverity(conflictSeverity).borderColorCss : tint
           const isLineageHit = lineageHashes?.has(commit.hash)
           const isSpotlightHit = Boolean(spotlightMap?.get(commit.hash.toLowerCase()))
           const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
@@ -288,10 +290,15 @@ export function GraphNodesOverlay({
               }
               title={`${commit.short || commit.hash.slice(0, 7)} · ${commit.author} (${commit.date})\n${commit.subject}${
                 isConflictedMerge
-                  ? '\n' +
-                    t(conflicts?.[commit.hash]?.unresolvedConflictFiles?.length ? 'git.history.committedConflicts' : 'git.history.historicalConflicts', {
-                      count: conflicts?.[commit.hash]?.unresolvedConflictFiles?.length || conflicts?.[commit.hash]?.conflictCount || 1,
-                    })
+                  ? (() => {
+                      const headline = t(hasUnresolvedConflict ? 'git.history.committedConflicts' : 'git.history.historicalConflicts', {
+                        count: conflictRecord?.unresolvedConflictFiles?.length || conflictRecord?.conflictCount || 1,
+                      })
+                      const breakdown = formatConflictBreakdown(conflictRecord?.resolutionSummary, t)
+                        .map((item) => item.label)
+                        .join(' · ')
+                      return `\n${breakdown ? `${headline} (${breakdown})` : headline}`
+                    })()
                   : ''
               }`}
               aria-label={commit.author}

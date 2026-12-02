@@ -8,6 +8,7 @@ import { handleWorktreeFileStageShortcut } from '@/components/git/gitShortcuts'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Tooltip } from '@/components/sk'
+import type { ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { cn } from '@/lib/utils'
 
 import { type ChangeCounts, type ConflictCounts, ConflictMark, CountMarks, fileStateMark, tally, type TreeNode } from './commitTreeUtils'
@@ -20,6 +21,7 @@ export interface TreeRowsProps {
   open: Set<string>
   selected: string
   conflictCounts: ConflictCounts
+  conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   onToggle: (path: string) => void
   onSetOpen: (path: string, next: boolean) => void
   onSelect: (path: string, status: string) => void
@@ -43,6 +45,7 @@ export function TreeRows({
   open,
   selected,
   conflictCounts,
+  conflictFileResolutions,
   onToggle,
   onSetOpen,
   onSelect,
@@ -74,7 +77,7 @@ export function TreeRows({
               <Button
                 variant="plain"
                 data-git-tree-id={node.path}
-                className="h-7 w-full justify-start gap-1.5 rounded-none px-2 font-normal text-ink"
+                className="h-7 w-full items-center justify-start gap-1.5 rounded-none px-2 text-xs leading-4 font-normal text-ink"
                 style={{ paddingLeft: 8 + depth * 14 }}
                 aria-expanded={expanded}
                 onClick={() => onToggle(node.path)}
@@ -88,10 +91,10 @@ export function TreeRows({
                 }}
               >
                 {expanded ? <LuChevronDown className="size-3 shrink-0 text-ink-soft" aria-hidden /> : <LuChevronRight className="size-3 shrink-0 text-ink-soft" aria-hidden />}
-                <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs">
+                <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs leading-4">
                   {node.name}
                 </span>
-                <CountMarks counts={counts?.get(node.path) ?? tally(node, conflictCounts)} />
+                <CountMarks counts={counts?.get(node.path) ?? tally(node, conflictCounts, undefined, conflictFileResolutions)} />
               </Button>
               {recursive && expanded && node.children.length > 0 && (
                 <TreeRows
@@ -100,6 +103,7 @@ export function TreeRows({
                   open={open}
                   selected={selected}
                   conflictCounts={conflictCounts}
+                  conflictFileResolutions={conflictFileResolutions}
                   onToggle={onToggle}
                   onSetOpen={onSetOpen}
                   onSelect={onSelect}
@@ -144,7 +148,7 @@ export function TreeRows({
               type="button"
               aria-pressed={active}
               aria-label={mark ? `${mark.label} ${node.name}` : node.name}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden text-left bg-transparent border-0 py-1 outline-none text-ink"
+              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden text-left bg-transparent border-0 p-0 text-xs leading-4 outline-none text-ink"
               onClick={() => onSelect(node.path, status || 'M')}
               onContextMenu={(event) => {
                 event.preventDefault()
@@ -168,7 +172,7 @@ export function TreeRows({
               }}
             >
               {mark ? <mark.Icon className={cn('size-3 shrink-0', mark.className)} aria-hidden /> : <span className="size-3 shrink-0" aria-hidden />}
-              <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs">
+              <span data-git-tree-label className="min-w-0 truncate whitespace-nowrap text-left text-xs leading-4">
                 {node.name}
               </span>
               {isWorktree && file && isStagedSection === undefined && (
@@ -189,7 +193,7 @@ export function TreeRows({
                       : t('git.operations.unstagedBadge') || 'Unstaged'}
                 </span>
               )}
-              <ConflictMark count={conflictCounts[node.path]} />
+              <ConflictMark count={conflictCounts[node.path]} summary={conflictFileResolutions?.[node.path]} />
             </button>
 
             <div className="flex shrink-0 items-center gap-1">

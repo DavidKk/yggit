@@ -145,3 +145,70 @@ it('dismisses open context menu and tooltip when wheel gesture occurs outside', 
 
   expect(document.querySelectorAll('[data-git-floating-menu]').length).toBe(0)
 })
+
+it('shows descriptive hover tooltips on checked-out monitor, remote cloud, local branch, and tag ref icons', async () => {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: jest.fn().mockImplementation((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })),
+  })
+
+  await act(async () => {
+    root.render(
+      <NotificationProvider>
+        <RefChipsCell
+          chips={[
+            { name: 'main', label: 'main', kind: 'head' },
+            { name: 'feat/other-wt', label: 'feat/other-wt', kind: 'local' },
+            { name: 'origin/main', label: 'main', kind: 'remote' },
+            { name: 'feat/local-only', label: 'feat/local-only', kind: 'local' },
+            { name: 'v1.0.0', label: 'v1.0.0', kind: 'tag' },
+          ]}
+          commit={mockCommit}
+          checkedOut={new Set(['feat/other-wt'])}
+          color="#3b82f6"
+        />
+      </NotificationProvider>
+    )
+  })
+
+  const trigger = host.querySelector('[data-git-ref-menu-trigger]') as HTMLElement
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+  })
+
+  const expandedIcons = [...document.body.querySelectorAll<HTMLElement>('[data-git-ref-badges-hover] [data-git-ref-icon]')]
+  expect(expandedIcons).toHaveLength(5)
+
+  const expectedSubstrings = [
+    'Current branch (HEAD): main',
+    'Open in another worktree: feat/other-wt',
+    'Remote branch: origin/main',
+    'Local branch: feat/local-only',
+    'Tag: v1.0.0',
+  ]
+  for (let i = 0; i < expandedIcons.length; i++) {
+    const icon = expandedIcons[i]
+    expect(icon.getAttribute('aria-label')).toContain(expectedSubstrings[i])
+    await act(async () => {
+      icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      icon.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }))
+    })
+    const tooltipId = icon.getAttribute('aria-describedby')
+    const tooltip = tooltipId ? document.getElementById(tooltipId) : document.body.querySelector('[role="tooltip"]')
+    expect(tooltip?.textContent).toContain(expectedSubstrings[i])
+    await act(async () => {
+      icon.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      icon.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }))
+    })
+  }
+})

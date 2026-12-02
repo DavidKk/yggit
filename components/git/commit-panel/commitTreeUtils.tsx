@@ -1,11 +1,22 @@
 'use client'
 
 import React from 'react'
-import { LuPencil, LuTriangleAlert } from 'react-icons/lu'
+import { LuCircleAlert, LuInfo, LuOctagonAlert, LuPencil, LuTriangleAlert } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Tooltip } from '@/components/sk'
+import { formatConflictBreakdown, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
+import {
+  compareConflictSeverity,
+  type ConflictSeverity,
+  type ConflictSeverityFilter,
+  type ConflictSummaryCounts,
+  matchesSeverityFilter,
+  mergeConflictSummaries,
+} from '@/lib/git/conflict-types'
 import type { GitFileChange } from '@/lib/git/types'
+import { cn } from '@/lib/utils'
 
 export type ConflictCounts = Record<string, number | null>
 export type ChangeKind = 'add' | 'edit' | 'del'
@@ -30,6 +41,7 @@ export type ChangeCounts = {
   edit: number
   del: number
   conflict?: number | null
+  conflictSummary?: ConflictSummaryCounts
 }
 
 type TFn = ReturnType<typeof useT>
@@ -134,18 +146,26 @@ export function groupByPath(files: GitFileChange[]): PathGroup[] {
     }))
 }
 
-export function tally(node: TreeNode, conflicts: ConflictCounts, index?: Map<string, ChangeCounts>): ChangeCounts {
+export function tally(node: TreeNode, conflicts: ConflictCounts, index?: Map<string, ChangeCounts>, fileResolutions?: Record<string, ConflictSummaryCounts>): ChangeCounts {
+  const leafSummary = node.file ? fileResolutions?.[node.path] : undefined
+  const childSummaries: ConflictSummaryCounts[] = leafSummary ? [leafSummary] : []
   const counts: ChangeCounts = { add: 0, edit: 0, del: 0, conflict: conflicts[node.path] }
   const kind = node.file ? statusKind(node.file.status) : null
   if (kind) counts[kind] += 1
   for (const child of node.children) {
-    const next = tally(child, conflicts, index)
+    const next = tally(child, conflicts, index, fileResolutions)
     counts.add += next.add
     counts.edit += next.edit
     counts.del += next.del
     if (next.conflict !== undefined) {
       counts.conflict = counts.conflict === null || next.conflict === null ? null : (counts.conflict ?? 0) + next.conflict
     }
+    if (next.conflictSummary) {
+      childSummaries.push(next.conflictSummary)
+    }
+  }
+  if (childSummaries.length > 0) {
+    counts.conflictSummary = childSummaries.length === 1 ? childSummaries[0] : mergeConflictSummaries(childSummaries)
   }
   index?.set(node.path, counts)
   return counts
@@ -199,6 +219,8 @@ export interface CommitPanelMemoComparable {
   commit: { hash: string; subject: string; refs: string[] }
   conflictFiles?: string[]
   conflictFileCounts?: Record<string, number | null>
+  conflictFileResolutions?: Record<string, ConflictSummaryCounts>
+  defaultConflictsOnly?: boolean
 }
 
 export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(prev: T, next: T): boolean {
@@ -207,6 +229,7 @@ export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(pr
   if (prev.width !== next.width) return false
   if (prev.title !== next.title) return false
   if (prev.selectedPath !== next.selectedPath) return false
+  if (Boolean(prev.defaultConflictsOnly) !== Boolean(next.defaultConflictsOnly)) return false
   if (prev.commit.hash !== next.commit.hash || prev.commit.subject !== next.commit.subject) return false
   if (prev.commit.refs.length !== next.commit.refs.length || prev.commit.refs.some((r, i) => r !== next.commit.refs[i])) return false
   if (prev.conflictFiles !== next.conflictFiles) {
@@ -216,7 +239,31 @@ export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(pr
   if (prev.conflictFileCounts !== next.conflictFileCounts) {
     if (JSON.stringify(prev.conflictFileCounts ?? null) !== JSON.stringify(next.conflictFileCounts ?? null)) return false
   }
+  if (prev.conflictFileResolutions !== next.conflictFileResolutions) {
+    if (JSON.stringify(prev.conflictFileResolutions ?? null) !== JSON.stringify(next.conflictFileResolutions ?? null)) return false
+  }
   return true
+}
+
+export function filterAndSortCommitFiles(
+  files: GitFileChange[],
+  needle: string,
+  filterConflicts: boolean,
+  conflictCounts: ConflictCounts,
+  severityFilter: ConflictSeverityFilter,
+  fileResolutions?: Record<string, ConflictSummaryCounts>
+): GitFileChange[] {
+  const hasSeveritySelection = Array.isArray(severityFilter) ? severityFilter.length > 0 : severityFilter !== 'all'
+  const filtered = files.filter((file) => {
+    if (needle && !file.path.toLowerCase().includes(needle)) return false
+    if (!filterConflicts && !hasSeveritySelection) return true
+    if (!(file.path in conflictCounts)) return false
+    return matchesSeverityFilter(fileResolutions?.[file.path]?.highestSeverity ?? 'medium', severityFilter)
+  })
+  if (!filterConflicts && !hasSeveritySelection) {
+    return filtered
+  }
+  return filtered.slice().sort((a, b) => compareConflictSeverity(fileResolutions?.[a.path]?.highestSeverity, fileResolutions?.[b.path]?.highestSeverity))
 }
 
 export function fileName(path: string): string {
@@ -224,40 +271,56 @@ export function fileName(path: string): string {
   return slash >= 0 ? path.slice(slash + 1) : path
 }
 
-export function ConflictMark({ count }: { count: number | null | undefined }) {
+const SEVERITY_MARK_ICONS: Record<ConflictSeverity, typeof LuTriangleAlert> = {
+  critical: LuOctagonAlert,
+  high: LuTriangleAlert,
+  medium: LuCircleAlert,
+  low: LuInfo,
+}
+
+export function ConflictMark({ count, summary }: { count: number | null | undefined; summary?: ConflictSummaryCounts }) {
   const t = useT()
-  if (count === undefined) return null
-  const label = count === null ? t('git.commit.conflictCountUnknown') : t('git.commit.conflictLocations', { count })
+  if (count === undefined && !summary) return null
+  const severity = summary?.highestSeverity
+  const style = styleForConflictSeverity(severity)
+  const Icon = severity ? SEVERITY_MARK_ICONS[severity] : LuTriangleAlert
+  const breakdown = formatConflictBreakdown(summary, t)
+  const baseLabel = count === null ? t('git.commit.conflictCountUnknown') : t('git.commit.conflictLocations', { count: count ?? 0 })
+  const detailText = breakdown.map((item) => item.label).join(' · ')
+  const label = detailText ? `${baseLabel} (${detailText})` : baseLabel
+
   return (
-    <span className="inline-flex shrink-0 items-center gap-0.5 text-warn tabular-nums" title={label} aria-label={label}>
-      <LuTriangleAlert className="size-3" aria-hidden />
-      {count ?? '?'}
-    </span>
+    <Tooltip content={label}>
+      <span className={cn('inline-flex h-4 shrink-0 items-center gap-0.5 text-xs leading-none tabular-nums', severity ? style.textClass : 'text-warn')} aria-label={label}>
+        <Icon className="size-3 shrink-0" aria-hidden />
+        <span className="leading-none">{count ?? '?'}</span>
+      </span>
+    </Tooltip>
   )
 }
 
-export function CountMarks({ counts }: { counts: ChangeCounts }) {
+export function CountMarks({ counts, className }: { counts: ChangeCounts; className?: string }) {
   return (
-    <span className="ml-1.5 flex shrink-0 items-center gap-2 tabular-nums">
+    <span className={cn('ml-1.5 inline-flex h-4 shrink-0 items-center gap-2 text-xs leading-none tabular-nums', className)}>
       {counts.edit > 0 ? (
-        <span className="inline-flex items-center gap-0.5 text-warn">
-          <LuPencil className="size-3" aria-hidden />
-          {counts.edit}
+        <span className="inline-flex h-4 items-center gap-0.5 leading-none text-warn">
+          <LuPencil className="size-3 shrink-0" aria-hidden />
+          <span className="leading-none">{counts.edit}</span>
         </span>
       ) : null}
       {counts.add > 0 ? (
-        <span className="inline-flex items-center gap-0.5 text-ok">
-          <TiPlusOutline className="size-3" aria-hidden />
-          {counts.add}
+        <span className="inline-flex h-4 items-center gap-0.5 leading-none text-ok">
+          <TiPlusOutline className="size-3 shrink-0" aria-hidden />
+          <span className="leading-none">{counts.add}</span>
         </span>
       ) : null}
       {counts.del > 0 ? (
-        <span className="inline-flex items-center gap-0.5 text-fail">
-          <TiMinusOutline className="size-3" aria-hidden />
-          {counts.del}
+        <span className="inline-flex h-4 items-center gap-0.5 leading-none text-fail">
+          <TiMinusOutline className="size-3 shrink-0" aria-hidden />
+          <span className="leading-none">{counts.del}</span>
         </span>
       ) : null}
-      <ConflictMark count={counts.conflict} />
+      <ConflictMark count={counts.conflict} summary={counts.conflictSummary} />
     </span>
   )
 }

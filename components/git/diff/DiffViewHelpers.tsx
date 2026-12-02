@@ -9,6 +9,8 @@ import { GitCodePane } from '@/components/git/GitCodePane'
 import type { GitFilePane } from '@/components/git/GitFilePreview'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
+import { Button } from '@/components/sk'
+import { countContentLines } from '@/lib/git/content-segments'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import { computeIntraDiff } from '@/lib/git/intra-diff'
@@ -80,16 +82,31 @@ export function alignFile(content: string | undefined, missing: boolean, hunks: 
   const lines = (content || '').replace(/\n$/, '').split('\n')
   const added = new Set<number>()
   const deletedBefore = new Map<number, AlignedRow[]>()
+  const overflowHunks: Hunk[] = []
   for (const hunk of hunks) {
+    let hasBeyondContent = false
     for (const line of hunk.lines) {
-      if (line.kind === 'add' && line.newNo) added.add(line.newNo)
+      if (line.kind === 'add' && line.newNo) {
+        added.add(line.newNo)
+        if (line.newNo > lines.length) hasBeyondContent = true
+      }
       if (line.kind === 'del') {
         const key = line.beforeNew && line.beforeNew > 0 ? line.beforeNew : lines.length + 1
-        const list = deletedBefore.get(key) ?? []
-        list.push({ kind: 'del', text: line.text, oldNo: line.oldNo })
-        deletedBefore.set(key, list)
+        if (key > lines.length + 1) {
+          hasBeyondContent = true
+        } else {
+          const list = deletedBefore.get(key) ?? []
+          list.push({ kind: 'del', text: line.text, oldNo: line.oldNo })
+          deletedBefore.set(key, list)
+        }
       }
     }
+    if (hasBeyondContent) overflowHunks.push(hunk)
+  }
+  if ((content ?? '') === '' && added.size === 0 && overflowHunks.length === 0) {
+    return deletedBefore.size > 0
+      ? hunks.flatMap((hunk) => hunk.lines.filter((line) => line.kind === 'del').map((line) => ({ kind: 'del' as const, text: line.text, oldNo: line.oldNo })))
+      : []
   }
   const rows: AlignedRow[] = []
   let oldCursor = 1
@@ -99,7 +116,7 @@ export function alignFile(content: string | undefined, missing: boolean, hunks: 
       oldCursor = (row.oldNo ?? oldCursor) + 1
     }
   }
-  if (lines.length === 1 && lines[0] === '' && !added.size && !deletedBefore.size) return []
+  if (lines.length === 1 && lines[0] === '' && !added.size && !deletedBefore.size && overflowHunks.length === 0) return []
   lines.forEach((text, index) => {
     const newNo = index + 1
     takeDeleted(newNo)
@@ -110,6 +127,26 @@ export function alignFile(content: string | undefined, missing: boolean, hunks: 
     }
   })
   takeDeleted(lines.length + 1)
+
+  // Preserve diff hunks that lie past a truncated `content` buffer so changes remain visible in full/split viewports.
+  for (const hunk of overflowHunks) {
+    for (const line of hunk.lines) {
+      if (line.kind === 'del') {
+        const key = line.beforeNew && line.beforeNew > 0 ? line.beforeNew : lines.length + 1
+        if (key > lines.length + 1) {
+          rows.push({ kind: 'del', text: line.text, oldNo: line.oldNo })
+        }
+      } else if (line.kind === 'add') {
+        if (line.newNo && line.newNo > lines.length) {
+          rows.push({ kind: 'add', text: line.text, newNo: line.newNo })
+        }
+      } else if (line.kind === 'context') {
+        if (line.newNo && line.newNo > lines.length) {
+          rows.push({ kind: 'context', text: line.text, oldNo: line.oldNo, newNo: line.newNo })
+        }
+      }
+    }
+  }
   return rows
 }
 
@@ -517,3 +554,18 @@ export const rowsFor = (content: string | null) =>
         .replace(/\n$/, '')
         .split('\n')
         .map((text, index) => ({ text, number: index + 1 }))
+
+/** Footer strip allowing incremental segment loading for large text files without stalling initial render. */
+export function LoadMoreSegmentBar({ content, loadingMore, onLoadMore }: { content?: string; loadingMore?: boolean; onLoadMore?: () => void }) {
+  const t = useT()
+  if (!onLoadMore) return null
+  const lines = countContentLines(content ?? '')
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-panel-2/60 px-3 py-1.5 font-sans text-xs text-ink-soft">
+      <span>{loadingMore ? t('git.diff.loadingMoreSegment') : t('git.diff.loadMoreSegment', { lines })}</span>
+      <Button variant="default" size="mini" disabled={loadingMore} onClick={onLoadMore}>
+        {loadingMore ? t('git.diff.loadingMoreSegment') : t('git.diff.loadMoreSegment', { lines })}
+      </Button>
+    </div>
+  )
+}

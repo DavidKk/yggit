@@ -5,8 +5,10 @@ import { LuTriangleAlert } from 'react-icons/lu'
 
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import { formatConflictBreakdown, resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import type { GitCommit } from '@/lib/git/types'
+import { cn } from '@/lib/utils'
 
 export interface GraphHoverNode {
   commit: GitCommit
@@ -63,16 +65,34 @@ export function GraphHoverCard({
           </span>
           <span className="text-[10px] text-ink-soft/80 shrink-0">{hoveredNode.commit.date}</span>
         </div>
-        {hoveredNode.isConflictedMerge && (
-          <div className="flex items-center gap-1.5 text-[11px] text-warn pt-0.5">
-            <LuTriangleAlert className="size-3.5 shrink-0" />
-            <span>
-              {t(conflicts?.[hoveredNode.commit.hash]?.unresolvedConflictFiles?.length ? 'git.history.committedConflicts' : 'git.history.historicalConflicts', {
-                count: conflicts?.[hoveredNode.commit.hash]?.unresolvedConflictFiles?.length || conflicts?.[hoveredNode.commit.hash]?.conflictCount || 1,
-              })}
-            </span>
-          </div>
-        )}
+        {hoveredNode.isConflictedMerge &&
+          (() => {
+            const record = conflicts?.[hoveredNode.commit.hash]
+            const severity = resolveRecordSeverity(record)
+            const style = styleForConflictSeverity(severity)
+            const breakdown = formatConflictBreakdown(record?.resolutionSummary, t)
+            return (
+              <div className="flex flex-col gap-1 pt-0.5">
+                <div className={cn('flex items-center gap-1.5 text-[11px]', style.textClass)}>
+                  <LuTriangleAlert className="size-3.5 shrink-0" />
+                  <span>
+                    {t(severity === 'critical' ? 'git.history.committedConflicts' : 'git.history.historicalConflicts', {
+                      count: record?.unresolvedConflictFiles?.length || record?.conflictCount || 1,
+                    })}
+                  </span>
+                </div>
+                {breakdown.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pl-5">
+                    {breakdown.map((item) => (
+                      <span key={item.key} className={cn('rounded border px-1 py-0.5 text-[10px] leading-none', styleForConflictSeverity(item.severity).chipClass)}>
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
       </div>
     </div>
   )

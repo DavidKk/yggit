@@ -21,7 +21,7 @@ jest.mock('@/components/confirm/ConfirmProvider', () => ({
 jest.mock('@/components/git/RefChipsCell', () => ({
   FloatingMenu: () => null,
 }))
-jest.mock('@/lib/git/driver', () => ({ getGitDriver: jest.fn() }))
+jest.mock('@/lib/git/driver', () => ({ getGitDriver: jest.fn(), getDriverMode: jest.fn(() => 'local') }))
 jest.mock('@/components/i18n/LocaleProvider', () => {
   const t = (key: string) => key
   return { useT: () => t, useLocaleCode: () => 'en' }

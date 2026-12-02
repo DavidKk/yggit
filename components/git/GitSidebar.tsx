@@ -1,9 +1,10 @@
 'use client'
 
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuCrosshair, LuPlus } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuPlus } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
+import { GitLocateButton } from '@/components/git/GitLocateButton'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useBranchShortcutLabels } from '@/components/git/gitShortcuts'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
@@ -34,6 +35,7 @@ import { Badge, Button, EmptyState, VirtualList } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
+import { triggerFocusFlash } from '@/lib/git/focus-flash'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitRemoteProbe, GitSelection } from '@/lib/git/types'
@@ -333,28 +335,15 @@ export function GitSidebar({
   useEffect(() => {
     if (!branchFocus || !ready) return
     const aside = asideRef.current
-    let timeout: number | undefined
-    let flashedEl: HTMLElement | undefined
-    const clearFlash = () => {
-      flashedEl?.classList.remove('git-sidebar-focus-flash')
-    }
+    let cleanupFlash: (() => void) | undefined
     const frame = window.requestAnimationFrame(() => {
       const row = [...(aside?.querySelectorAll<HTMLElement>('[data-navigation-id]') ?? [])].find((el) => el.dataset.navigationId === branchFocus.rowId)
       const el = row?.querySelector<HTMLElement>('[data-git-sidebar-branch]')
-      if (el) {
-        flashedEl = el
-        el.classList.remove('git-sidebar-focus-flash')
-        void el.offsetWidth
-        el.classList.add('git-sidebar-focus-flash')
-        el.addEventListener('animationend', clearFlash, { once: true })
-        timeout = window.setTimeout(clearFlash, 800)
-      }
+      cleanupFlash = triggerFocusFlash(el, aside)
     })
     return () => {
       window.cancelAnimationFrame(frame)
-      window.clearTimeout(timeout)
-      flashedEl?.removeEventListener('animationend', clearFlash)
-      aside?.querySelector('.git-sidebar-focus-flash')?.classList.remove('git-sidebar-focus-flash')
+      cleanupFlash?.()
     }
   }, [branchFocus, ready])
 
@@ -553,20 +542,15 @@ export function GitSidebar({
                   ) : null}
                   {section.id === 'local' && (
                     <>
-                      <Button
-                        variant="plain"
-                        size="icon"
-                        className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
-                        aria-label={t('git.operations.locateCurrentBranch') || 'Locate current branch'}
-                        aria-keyshortcuts={branchShortcuts.locateCurrentBranch}
+                      <GitLocateButton
+                        label={t('git.operations.locateCurrentBranch') || 'Locate current branch'}
                         tooltip={`${t('git.operations.locateCurrentBranch') || 'Locate current branch'} (${branchShortcuts.locateCurrentBranch})`}
-                        onClick={(e) => {
+                        shortcut={branchShortcuts.locateCurrentBranch}
+                        onLocate={(e) => {
                           e.stopPropagation()
                           focusCurrentBranch()
                         }}
-                      >
-                        <LuCrosshair className="size-3.5" aria-hidden />
-                      </Button>
+                      />
                       {onCreateBranch ? (
                         <Button
                           variant="plain"

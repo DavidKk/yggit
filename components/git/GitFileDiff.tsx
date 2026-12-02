@@ -22,6 +22,7 @@ import {
   LuX,
 } from 'react-icons/lu'
 
+import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
 import {
   alignFile,
   countChanges,
@@ -31,6 +32,7 @@ import {
   isBoolean,
   isPane,
   isViewport,
+  LoadMoreSegmentBar,
   type Mode,
   PlainRows,
   SplitRows,
@@ -116,7 +118,7 @@ export function GitFileDiff({
   const t = useT()
   const [tabInternal, setTabInternal] = useState<'diff' | 'history' | 'blame'>(initialTab || 'diff')
   const activeTab = initialTab ?? tabInternal
-  const { changes, hunks, error, loading } = useGitFileChanges(repo, hash, path)
+  const { changes, hunks, error, loading, loadingMore, loadMoreContent } = useGitFileChanges(repo, hash, path)
 
   useEffect(() => {
     if (initialTab) setTabInternal(initialTab)
@@ -148,7 +150,15 @@ export function GitFileDiff({
     conflictRows,
     patchRows,
     regions,
+    filteredCount,
     activeRegion,
+    extraEditLines,
+    severityFilter,
+    setSeverityFilter,
+    jumpToExtraEdit,
+    activeRemergeTargetLine,
+    activeResultTargetLine,
+    activeResultSequence,
     conflictLoading,
     remergeLoading,
     conflictNavigation,
@@ -397,41 +407,37 @@ export function GitFileDiff({
       aria-label={t('git.diff.aria')}
     >
       <header className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           {conflictActive ? (
-            <LuGitMerge className="size-4 shrink-0 text-warn" aria-hidden />
+            <Tooltip content={t('git.diff.conflictComparison') || 'Conflict'} placement="bottom">
+              <span className="inline-flex shrink-0 items-center" aria-label={t('git.diff.conflictComparison') || 'Conflict'}>
+                <LuGitMerge className="size-4 text-warn" aria-hidden />
+              </span>
+            </Tooltip>
           ) : (
             <StatusIcon className={cn('size-4 shrink-0', mark.className)} aria-label={mark.label} />
           )}
           {(() => {
             const lastSlash = path.lastIndexOf('/')
-            const dirPrefix = lastSlash >= 0 ? path.slice(0, lastSlash + 1) : ''
             const fileName = lastSlash >= 0 ? path.slice(lastSlash + 1) : path
             return (
-              <h2 className="m-0 flex min-w-0 items-center text-xs text-ink font-medium" title={path}>
-                {dirPrefix ? <span className="truncate text-ink-soft/70 select-none">{dirPrefix}</span> : null}
-                <span className="shrink-0 font-semibold text-ink">{fileName}</span>
-              </h2>
+              <Tooltip content={path} placement="bottom">
+                <h2 className="m-0 min-w-0 truncate text-xs font-semibold text-ink">{fileName}</h2>
+              </Tooltip>
             )
           })()}
-          {conflictActive ? (
-            <span className="shrink-0 text-ink-soft text-[11px] font-normal" title={commit?.author ? `${commit.author} · ${commit.date}` : undefined}>
-              ({t('git.diff.conflictComparison') || 'Conflict'})
-            </span>
-          ) : (
-            <CountMarks counts={counts} />
-          )}
+          {!conflictActive ? <CountMarks counts={counts} /> : null}
           {commit && commit.hash !== GIT_WORKTREE_HASH && commit.author ? (
             <span
-              className="hidden md:inline-flex items-center gap-1 shrink-0 text-ink-soft text-[11px] font-normal border-l border-line pl-2"
+              className="hidden lg:inline-flex items-center gap-1 shrink-0 text-ink-soft text-[11px] font-normal border-l border-line pl-2"
               title={`${commit.author} (${commit.short || commit.hash.slice(0, 7)}) · ${commit.date}`}
             >
               <LuUser className="size-3 text-ink-soft" />
-              <span className="truncate max-w-[120px]">{commit.author}</span>
+              <span className="truncate max-w-[100px]">{commit.author}</span>
             </span>
           ) : null}
         </div>
-        <div className="justify-self-center flex items-center justify-start gap-2 min-w-0 sm:min-w-[310px]">
+        <div className={cn('justify-self-center flex items-center min-w-0', conflictActive ? 'justify-center' : 'justify-start gap-2 sm:min-w-[310px]')}>
           {conflictActive ? (
             <SegmentedNav
               aria-label={t('git.diff.conflictMode')}
@@ -477,13 +483,25 @@ export function GitFileDiff({
           )}
         </div>
         <div className="flex items-center justify-end gap-1">
+          {conflictActive ? (
+            <ConflictDiagnosticBanner
+              regions={regions}
+              extraEditLines={extraEditLines}
+              severityFilter={severityFilter}
+              onSeverityFilterChange={setSeverityFilter}
+              onJumpToExtraEdit={() => {
+                if (conflictViewMode === 'remerge') setConflictViewMode('3way')
+                jumpToExtraEdit()
+              }}
+            />
+          ) : null}
           {/* Stepper count */}
           <span className="min-w-[36px] text-center text-xs text-ink-soft tabular-nums font-mono select-none">
             {conflictActive
-              ? regions.length > 0
+              ? filteredCount > 0
                 ? conflictNavigation.index >= 0
-                  ? `${conflictNavigation.index + 1}/${regions.length}`
-                  : `${regions.length}`
+                  ? `${conflictNavigation.index + 1}/${filteredCount}`
+                  : `${filteredCount}`
                 : ''
               : activeChangeBlocks.length > 0
                 ? `${(((changeNavigation.index % activeChangeBlocks.length) + activeChangeBlocks.length) % activeChangeBlocks.length) + 1}/${activeChangeBlocks.length}`
@@ -495,7 +513,7 @@ export function GitFileDiff({
             <Button
               variant="plain"
               size="mini"
-              disabled={conflictActive ? conflictLoading || !regions.length : loading || activeChangeBlocks.length === 0}
+              disabled={conflictActive ? conflictLoading || !filteredCount : loading || activeChangeBlocks.length === 0}
               aria-label={conflictActive ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
               title={conflictActive ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
               onClick={() => (conflictActive ? stepConflict(-1) : stepChange(-1))}
@@ -505,7 +523,7 @@ export function GitFileDiff({
             <Button
               variant="plain"
               size="mini"
-              disabled={conflictActive ? conflictLoading || !regions.length : loading || activeChangeBlocks.length === 0}
+              disabled={conflictActive ? conflictLoading || !filteredCount : loading || activeChangeBlocks.length === 0}
               aria-label={conflictActive ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
               title={conflictActive ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
               onClick={() => (conflictActive ? stepConflict(1) : stepChange(1))}
@@ -600,55 +618,69 @@ export function GitFileDiff({
       ) : activeTab === 'blame' ? (
         <GitFileBlameView repo={repo} path={path} hash={hash} wordWrap={wordWrap} searchNeedle={needle} onLocateCommit={onLocateCommit} />
       ) : conflictActive ? (
-        conflictViewMode === '3way' ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-2 bg-paper p-2">
-            <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
+        <>
+          {conflictViewMode === '3way' ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-2 bg-paper p-2">
+              <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
+                <GitCodePane
+                  label={`${t('git.diff.parentOne')} · ${topology?.targetBranchHint || p1Hash.slice(0, 7)}${p1Commit?.author ? ` (${p1Commit.author})` : ''}${
+                    activeRegion?.droppedSide === 'ours'
+                      ? ` · ${t('git.diff.conflictDropped')}`
+                      : activeRegion?.droppedSide === 'theirs'
+                        ? ` · ${t('git.diff.conflictAdopted')}`
+                        : ''
+                  }`}
+                  path={path}
+                  rows={conflictRows[0]}
+                  loading={conflictLoading}
+                  targetLine={activeRegion?.parents[0]}
+                  targetSequence={conflictNavigation.sequence}
+                  wordWrap={wordWrap}
+                  blameMap={p1BlameMap}
+                />
+                <GitCodePane
+                  label={`${t('git.diff.parentTwo')} · ${topology?.sourceBranchHint || p2Hash.slice(0, 7)}${p2Commit?.author ? ` (${p2Commit.author})` : ''}${
+                    activeRegion?.droppedSide === 'theirs'
+                      ? ` · ${t('git.diff.conflictDropped')}`
+                      : activeRegion?.droppedSide === 'ours'
+                        ? ` · ${t('git.diff.conflictAdopted')}`
+                        : ''
+                  }`}
+                  path={path}
+                  rows={conflictRows[1]}
+                  loading={conflictLoading}
+                  targetLine={activeRegion?.parents[1]}
+                  targetSequence={conflictNavigation.sequence}
+                  wordWrap={wordWrap}
+                  blameMap={p2BlameMap}
+                />
+              </div>
               <GitCodePane
-                label={`${t('git.diff.parentOne')} · ${topology?.targetBranchHint || p1Hash.slice(0, 7)}${p1Commit?.author ? ` (${p1Commit.author})` : ''}`}
+                label={`${t('git.diff.mergeResult')} · ${hash.slice(0, 7)}${commit?.author ? ` (${commit.author})` : ''}`}
                 path={path}
-                rows={conflictRows[0]}
+                rows={conflictRows[2]}
                 loading={conflictLoading}
-                targetLine={activeRegion?.parents[0]}
-                targetSequence={conflictNavigation.sequence}
+                targetLine={activeResultTargetLine}
+                targetSequence={activeResultSequence}
                 wordWrap={wordWrap}
-                blameMap={p1BlameMap}
-              />
-              <GitCodePane
-                label={`${t('git.diff.parentTwo')} · ${topology?.sourceBranchHint || p2Hash.slice(0, 7)}${p2Commit?.author ? ` (${p2Commit.author})` : ''}`}
-                path={path}
-                rows={conflictRows[1]}
-                loading={conflictLoading}
-                targetLine={activeRegion?.parents[1]}
-                targetSequence={conflictNavigation.sequence}
-                wordWrap={wordWrap}
-                blameMap={p2BlameMap}
+                blameMap={resultBlameMap}
               />
             </div>
-            <GitCodePane
-              label={`${t('git.diff.mergeResult')} · ${hash.slice(0, 7)}${commit?.author ? ` (${commit.author})` : ''}`}
-              path={path}
-              rows={conflictRows[2]}
-              loading={conflictLoading}
-              targetLine={activeRegion?.result}
-              targetSequence={conflictNavigation.sequence}
-              wordWrap={wordWrap}
-              blameMap={resultBlameMap}
-            />
-          </div>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col p-2 bg-paper">
-            <GitCodePane
-              label={`Remerge Diff · ${hash.slice(0, 7)}${commit?.author ? ` (${commit.author})` : ''}`}
-              path={path}
-              rows={patchRows}
-              loading={remergeLoading}
-              targetLine={activeRegion?.patch}
-              targetSequence={conflictNavigation.sequence}
-              wordWrap={wordWrap}
-              blameMap={resultBlameMap}
-            />
-          </div>
-        )
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col p-2 bg-paper">
+              <GitCodePane
+                label={`Remerge Diff · ${hash.slice(0, 7)}${commit?.author ? ` (${commit.author})` : ''}`}
+                path={path}
+                rows={patchRows}
+                loading={remergeLoading}
+                targetLine={activeRemergeTargetLine ?? activeRegion?.patch}
+                targetSequence={conflictNavigation.sequence}
+                wordWrap={wordWrap}
+                blameMap={resultBlameMap}
+              />
+            </div>
+          )}
+        </>
       ) : error ? (
         <p className="m-0 px-3 py-2 text-xs text-fail">{error}</p>
       ) : loading ||
@@ -670,6 +702,8 @@ export function GitFileDiff({
             missing={changes?.contentMissing === true}
             binary={changes?.contentBinary === true}
             truncated={changes?.contentTruncated === true}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMoreContent()}
             pane={pane}
             searchNeedle={needle}
             activeLineIndex={activeLineIndex}
@@ -694,6 +728,8 @@ export function GitFileDiff({
             missing={changes?.contentMissing === true}
             binary={changes?.contentBinary}
             truncated={changes?.contentTruncated}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMoreContent()}
             searchNeedle={needle}
             activeLineIndex={activeLineIndex}
           />
@@ -701,15 +737,18 @@ export function GitFileDiff({
       ) : (viewport === 'full' || viewport === 'split') && aligned.length === 0 ? (
         <EmptyState density="panel" className="flex-1 h-full min-h-0" title={t('git.diff.noChanges')} message={t('git.diff.noTextDiff')} />
       ) : viewport === 'split' ? (
-        <SplitRows
-          rows={aligned}
-          path={path}
-          activeIndex={activeChangeLineIndex}
-          targetSequence={changeNavigation.sequence}
-          wordWrap={wordWrap}
-          beforeBlameMap={beforeBlameMap}
-          afterBlameMap={afterBlameMap}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <SplitRows
+            rows={aligned}
+            path={path}
+            activeIndex={activeChangeLineIndex}
+            targetSequence={changeNavigation.sequence}
+            wordWrap={wordWrap}
+            beforeBlameMap={beforeBlameMap}
+            afterBlameMap={afterBlameMap}
+          />
+          {changes?.contentTruncated ? <LoadMoreSegmentBar content={changes.content} loadingMore={loadingMore} onLoadMore={() => void loadMoreContent()} /> : null}
+        </div>
       ) : (
         <ScrollArea className="min-h-0 flex-1" indicator={wordWrap ? 'vertical' : 'both'} reserveGutter={false}>
           <div
@@ -720,7 +759,10 @@ export function GitFileDiff({
             className={cn('font-mono text-xs leading-5 pb-[calc(100vh-140px)]', wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max')}
           >
             {viewport === 'full' ? (
-              <PlainRows rows={aligned} path={path} activeIndex={activeLineIndex} searchNeedle={needle} wordWrap={wordWrap} blameMap={afterBlameMap} />
+              <>
+                <PlainRows rows={aligned} path={path} activeIndex={activeLineIndex} searchNeedle={needle} wordWrap={wordWrap} blameMap={afterBlameMap} />
+                {changes?.contentTruncated ? <LoadMoreSegmentBar content={changes.content} loadingMore={loadingMore} onLoadMore={() => void loadMoreContent()} /> : null}
+              </>
             ) : (
               hunks.map((hunk, hunkIndex) => (
                 <div key={`${hunk.header}:${hunkIndex}`} className={hunkIndex > 0 ? 'border-t border-line' : undefined}>

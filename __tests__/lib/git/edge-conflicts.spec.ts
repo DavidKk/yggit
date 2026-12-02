@@ -119,7 +119,7 @@ describe('edge-conflicts', () => {
 
   it('locates conflict marker lines and their parent spans in a CRLF patch', () => {
     const patch = ['@@ -4,5 +4,1 @@', '-<<<<<<< ours', '-ours', '-=======', '-theirs', '->>>>>>> theirs', '+resolved'].join('\r\n')
-    expect(conflictRegions(patch, ['a\r\nb\r\nc\r\nours\r\n', 'a\r\nb\r\nc\r\ntheirs\r\n'])).toEqual([{ parents: [3, 3], result: 3, patch: 1 }])
+    expect(conflictRegions(patch, ['a\r\nb\r\nc\r\nours\r\n', 'a\r\nb\r\nc\r\ntheirs\r\n'])).toEqual([expect.objectContaining({ parents: [3, 3], result: 3, patch: 1 })])
   })
 })
 

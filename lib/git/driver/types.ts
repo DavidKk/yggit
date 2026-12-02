@@ -1,4 +1,5 @@
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import type { GitBlobSegment } from '@/lib/git/content-segments'
 import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectView, GitRemoteSource, GitWorktree } from '@/lib/git/types'
 
 export type GitDriverMode = 'edge' | 'local'
@@ -34,6 +35,11 @@ export interface ReadBlobOptions {
   repo: string
   hash: string
   path: string
+}
+
+export interface ReadBlobSegmentOptions extends ReadBlobOptions {
+  startLine: number
+  maxLines?: number
 }
 
 export interface AddProjectPayload {
@@ -153,6 +159,7 @@ export interface IGitDriver {
    * Read single file blob content at a specific commit hash
    */
   readBlob(options: ReadBlobOptions): Promise<{ content: string; binary: boolean }>
+  readBlobSegment?(options: ReadBlobSegmentOptions): Promise<GitBlobSegment>
 
   /**
    * Switch or checkout branch

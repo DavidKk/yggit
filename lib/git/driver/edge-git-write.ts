@@ -1,6 +1,7 @@
 import git from 'isomorphic-git'
 
 import { prepareEdgeRemoteTransport } from '@/lib/git/edge-auth'
+import { ensureEdgeWritePermission } from '@/lib/git/edge-permission'
 
 import type { EdgeRepositoryReader } from './edge-repository-reader'
 import type { GitCommitOptions, GitFetchOptions, GitPullOptions, GitPushOptions } from './types'
@@ -20,6 +21,7 @@ async function pathExistsOnDisk(reader: EdgeRepositoryReader, filepath: string):
  */
 export async function stageEdgeFiles(reader: EdgeRepositoryReader, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     const { fs, cache } = reader
     if (all) {
       const snapshot = reader.peekWorktreeState()
@@ -102,6 +104,7 @@ export async function stageEdgeFiles(reader: EdgeRepositoryReader, files?: strin
  */
 export async function unstageEdgeFiles(reader: EdgeRepositoryReader, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     const { fs, cache } = reader
     const paths = all ? (await reader.worktreeFiles()).filter((f) => f.staged).map((f) => f.path) : [...new Set((files || []).map((p) => p.replace(/^\/+/, '')).filter(Boolean))]
     if (!paths.length) {
@@ -164,6 +167,7 @@ export async function commitEdgeChanges(
   options?: boolean | GitCommitOptions
 ): Promise<{ ok: boolean; message: string; hash?: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     const stageAll = typeof options === 'boolean' ? options : Boolean(options?.stageAll)
     const pushAfter = typeof options === 'object' && options !== null ? Boolean(options.pushAfter) : false
     if (stageAll) {
@@ -262,6 +266,7 @@ export async function pushEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
 
 export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPullOptions): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     const branch = options?.branch?.trim() || (await git.currentBranch({ fs: reader.fs, dir: '/' }))
     const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote, branch || undefined)
     const transport = await prepareEdgeRemoteTransport({
@@ -296,6 +301,7 @@ export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
 
 export async function fetchEdgeRepo(reader: EdgeRepositoryReader, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote)
     const transport = await prepareEdgeRemoteTransport({
       operation: 'fetch',

@@ -5,6 +5,7 @@ import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback 
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { getGitDriver } from '@/lib/git/driver'
+import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import { applyOptimisticBranchCreate, applyOptimisticBranchDelete } from '@/lib/git/optimistic-updates'
 import type { GitLogView } from '@/lib/git/types'
 
@@ -20,7 +21,7 @@ export function useGitBranchActions({
 }: {
   view: GitLogView | null
   loadRef: MutableRefObject<(repo: string) => Promise<void>>
-  notification: { success: (msg: string) => void; error: (msg: string) => void }
+  notification: GitErrorNotifier & { success: (msg: string) => void }
   setBusy: Dispatch<SetStateAction<boolean>>
   setProgressStage: Dispatch<SetStateAction<string>>
   setRenameModal: Dispatch<SetStateAction<{ open: boolean; oldName: string }>>
@@ -28,6 +29,45 @@ export function useGitBranchActions({
   runWithGraphRollback?: RunWithGraphRollback
 }) {
   const t = useT()
+
+  const reportBranchError = useCallback(
+    (repoId: string, err: unknown, fallbackMessage: string, onRetry?: () => Promise<void>) => {
+      notifyGitWriteError({ err, fallbackMessage, repoId, notify: notification, t, onRetry: onRetry || (() => loadRef.current(repoId)) })
+    },
+    [loadRef, notification, t]
+  )
+
+  const runBranchWrite = useCallback(
+    (
+      repoId: string,
+      stageText: string,
+      fallbackMessage: string,
+      task: () => Promise<{ ok: boolean; message?: string }>,
+      formatSuccess: (message?: string) => string
+    ): Promise<void> => {
+      async function execute(): Promise<void> {
+        setBusy(true)
+        setProgressStage(stageText)
+        try {
+          const res = await task()
+          if (res.ok) {
+            const okMessage = formatSuccess(res.message)
+            if (okMessage) notification.success(okMessage)
+            await loadRef.current(repoId)
+          } else {
+            reportBranchError(repoId, new Error(res.message || fallbackMessage), fallbackMessage, execute)
+          }
+        } catch (err) {
+          reportBranchError(repoId, err, fallbackMessage, execute)
+        } finally {
+          setBusy(false)
+          setProgressStage('')
+        }
+      }
+      return execute()
+    },
+    [loadRef, notification, reportBranchError, setBusy, setProgressStage]
+  )
 
   const handleAddWorktree = useCallback(async () => {
     if (!view?.repo) return
@@ -61,78 +101,53 @@ export function useGitBranchActions({
   const handleCheckoutBranch = useCallback(
     async (branchName: string, isRemote = false) => {
       if (!view?.repo) return
-      setBusy(true)
-      setProgressStage(isRemote ? t('git.operations.checkingOutBranch') || 'Checking out branch...' : t('git.operations.switchingBranch') || 'Switching branch...')
-      try {
-        const driver = getGitDriver()
-        const res = await driver.checkoutBranch(view.repo, branchName, { track: isRemote })
-        if (res.ok) {
-          notification.success(
-            isRemote
-              ? t('git.operations.checkoutRemoteSuccess') || 'Checked out branch'
-              : t('git.operations.checkoutSuccess', { branch: branchName }) || `Switched to branch ${branchName}`
-          )
-          await loadRef.current(view.repo)
-        } else {
-          notification.error(res.message || t('git.errors.operationFailed') || 'Operation failed')
-        }
-      } catch (err) {
-        notification.error(err instanceof Error ? err.message : t('git.errors.operationFailed') || 'Operation failed')
-      } finally {
-        setBusy(false)
-        setProgressStage('')
-      }
+      const repoId = view.repo
+      await runBranchWrite(
+        repoId,
+        isRemote ? t('git.operations.checkingOutBranch') || 'Checking out branch...' : t('git.operations.switchingBranch') || 'Switching branch...',
+        t('git.errors.operationFailed') || 'Operation failed',
+        () => getGitDriver().checkoutBranch(repoId, branchName, { track: isRemote }),
+        () =>
+          isRemote
+            ? t('git.operations.checkoutRemoteSuccess') || 'Checked out branch'
+            : t('git.operations.checkoutSuccess', { branch: branchName }) || `Switched to branch ${branchName}`
+      )
     },
-    [view, notification, loadRef, setBusy, setProgressStage, t]
+    [view, runBranchWrite, t]
   )
 
   const handlePushBranch = useCallback(
     async (branchName: string) => {
       if (!view?.repo) return
-      setBusy(true)
-      setProgressStage(t('git.operations.pushingBranch', { branch: branchName }) || `Pushing branch ${branchName}...`)
-      try {
-        const driver = getGitDriver()
-        const res = await driver.push(view.repo, { branch: branchName, setUpstream: true })
-        if (res.ok) {
-          notification.success(t('git.operations.pushSuccess') || res.message || 'Pushed successfully')
-          await loadRef.current(view.repo)
-        } else {
-          notification.error(res.message || t('git.errors.pushFailed') || 'Push failed')
-        }
-      } catch (err) {
-        notification.error(err instanceof Error ? err.message : t('git.errors.pushFailed') || 'Push failed')
-      } finally {
-        setBusy(false)
-        setProgressStage('')
-      }
+      const repoId = view.repo
+      await runBranchWrite(
+        repoId,
+        t('git.operations.pushingBranch', { branch: branchName }) || `Pushing branch ${branchName}...`,
+        t('git.errors.pushFailed') || 'Push failed',
+        () => getGitDriver().push(repoId, { branch: branchName, setUpstream: true }),
+        (message) => t('git.operations.pushSuccess') || message || 'Pushed successfully'
+      )
     },
-    [view, notification, loadRef, setBusy, setProgressStage, t]
+    [view, runBranchWrite, t]
   )
 
   const handlePullBranch = useCallback(
     async (branchName: string) => {
       if (!view?.repo) return
-      setBusy(true)
-      setProgressStage(t('git.operations.pullingBranch', { branch: branchName }) || `Pulling branch ${branchName}...`)
-      try {
-        const driver = getGitDriver()
-        await driver.fetch(view.repo, { prune: true }).catch(() => {})
-        const res = await driver.pull(view.repo, { branch: branchName, ffOnly: true })
-        if (res.ok) {
-          notification.success(t('git.operations.pullSuccess') || res.message || 'Pulled successfully')
-          await loadRef.current(view.repo)
-        } else {
-          notification.error(res.message || t('git.errors.pullFailed') || 'Pull failed')
-        }
-      } catch (err) {
-        notification.error(err instanceof Error ? err.message : t('git.errors.pullFailed') || 'Pull failed')
-      } finally {
-        setBusy(false)
-        setProgressStage('')
-      }
+      const repoId = view.repo
+      await runBranchWrite(
+        repoId,
+        t('git.operations.pullingBranch', { branch: branchName }) || `Pulling branch ${branchName}...`,
+        t('git.errors.pullFailed') || 'Pull failed',
+        async () => {
+          const driver = getGitDriver()
+          await driver.fetch(repoId, { prune: true }).catch(() => {})
+          return driver.pull(repoId, { branch: branchName, ffOnly: true })
+        },
+        (message) => t('git.operations.pullSuccess') || message || 'Pulled successfully'
+      )
     },
-    [view, notification, loadRef, setBusy, setProgressStage, t]
+    [view, runBranchWrite, t]
   )
 
   const handleDeleteBranch = useCallback(
@@ -154,24 +169,15 @@ export function useGitBranchActions({
         )
         return
       }
-      setBusy(true)
-      setProgressStage(t('git.operations.deletingBranch', { branch: branchName }) || `Deleting branch ${branchName}...`)
-      try {
-        const driver = getGitDriver()
-        const res = await driver.deleteBranch(repo, branchName)
-        if (res.ok) {
-          await loadRef.current(repo)
-        } else {
-          notification.error(res.message || fallbackMsg)
-        }
-      } catch (err) {
-        notification.error(err instanceof Error ? err.message : fallbackMsg)
-      } finally {
-        setBusy(false)
-        setProgressStage('')
-      }
+      await runBranchWrite(
+        repo,
+        t('git.operations.deletingBranch', { branch: branchName }) || `Deleting branch ${branchName}...`,
+        fallbackMsg,
+        () => getGitDriver().deleteBranch(repo, branchName),
+        () => ''
+      )
     },
-    [view, notification, loadRef, setBusy, setProgressStage, runWithGraphRollback, t]
+    [view, runWithGraphRollback, runBranchWrite, t]
   )
 
   const handleRenameBranch = useCallback(
@@ -185,25 +191,17 @@ export function useGitBranchActions({
   const executeRenameBranch = useCallback(
     async (oldName: string, newName: string) => {
       if (!view?.repo) return
-      setBusy(true)
-      setProgressStage(t('git.operations.renamingBranchProgress') || 'Renaming branch...')
-      try {
-        const driver = getGitDriver()
-        const res = await driver.renameBranch(view.repo, oldName, newName.trim())
-        if (res.ok) {
-          notification.success(t('git.operations.renameBranchSuccess', { branch: newName.trim() }) || res.message || `Renamed branch to ${newName.trim()}`)
-          await loadRef.current(view.repo)
-        } else {
-          notification.error(res.message || t('git.errors.renameBranchFailed') || 'Failed to rename branch')
-        }
-      } catch (err) {
-        notification.error(err instanceof Error ? err.message : t('git.errors.renameBranchFailed') || 'Failed to rename branch')
-      } finally {
-        setBusy(false)
-        setProgressStage('')
-      }
+      const repoId = view.repo
+      const trimmed = newName.trim()
+      await runBranchWrite(
+        repoId,
+        t('git.operations.renamingBranchProgress') || 'Renaming branch...',
+        t('git.errors.renameBranchFailed') || 'Failed to rename branch',
+        () => getGitDriver().renameBranch(repoId, oldName, trimmed),
+        (message) => t('git.operations.renameBranchSuccess', { branch: trimmed }) || message || `Renamed branch to ${trimmed}`
+      )
     },
-    [view, notification, loadRef, setBusy, setProgressStage, t]
+    [view, runBranchWrite, t]
   )
 
   const handleCreateBranch = useCallback(
@@ -232,25 +230,15 @@ export function useGitBranchActions({
         )
         return
       }
-      setBusy(true)
-      setProgressStage(t('git.operations.creatingBranchProgress', { branch: cleanName }) || `Creating branch ${cleanName}...`)
-      try {
-        const driver = getGitDriver()
-        const res = await driver.createBranch(repo, cleanName, startPoint, checkout)
-        if (res.ok) {
-          notification.success(t('git.operations.createBranchSuccess', { branch: cleanName }) || res.message || `Created branch ${cleanName}`)
-          await loadRef.current(repo)
-        } else {
-          notification.error(res.message || fallbackMsg)
-        }
-      } catch (err) {
-        notification.error(err instanceof Error ? err.message : fallbackMsg)
-      } finally {
-        setBusy(false)
-        setProgressStage('')
-      }
+      await runBranchWrite(
+        repo,
+        t('git.operations.creatingBranchProgress', { branch: cleanName }) || `Creating branch ${cleanName}...`,
+        fallbackMsg,
+        () => getGitDriver().createBranch(repo, cleanName, startPoint, checkout),
+        (message) => t('git.operations.createBranchSuccess', { branch: cleanName }) || message || `Created branch ${cleanName}`
+      )
     },
-    [view, notification, loadRef, setBusy, setProgressStage, runWithGraphRollback, t]
+    [view, runWithGraphRollback, runBranchWrite, t]
   )
 
   return {

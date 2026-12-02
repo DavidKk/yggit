@@ -5,14 +5,18 @@ import path from 'node:path'
 
 import { EdgeGitDriver } from '@/lib/git/driver/edge-driver'
 import { parseGitConfigText, readGitRemotesFromHandle } from '@/lib/git/driver/edge-git-config'
-import { createEdgeBranch, createEdgeTag, deleteEdgeBranch, deleteEdgeTag, readEdgeRefsSnapshot } from '@/lib/git/driver/edge-git-refs'
+import { checkoutEdgeBranch, createEdgeBranch, createEdgeTag, deleteEdgeBranch, deleteEdgeTag, readEdgeRefsSnapshot } from '@/lib/git/driver/edge-git-refs'
 import { stageEdgeFiles, unstageEdgeFiles } from '@/lib/git/driver/edge-git-write'
 import { EdgeRepositoryReader } from '@/lib/git/driver/edge-repository-reader'
 import { getDirectoryHandle } from '@/lib/git/indexeddb-handles'
 
-jest.mock('@/lib/git/indexeddb-handles', () => ({
-  getDirectoryHandle: jest.fn(),
-}))
+jest.mock('@/lib/git/indexeddb-handles', () => {
+  const actual = jest.requireActual<typeof import('@/lib/git/indexeddb-handles')>('@/lib/git/indexeddb-handles')
+  return {
+    ...actual,
+    getDirectoryHandle: jest.fn(),
+  }
+})
 
 function createWritableRwHandle(directoryPath: string): FileSystemDirectoryHandle {
   const getFileHandle = async (name: string, opts?: { create?: boolean }) => {
@@ -254,5 +258,87 @@ describe('Edge Git toolkit', () => {
     } finally {
       g.FileSystemObserver = origObserver
     }
+  })
+
+  it('creates and checks out branches from commits, tracks remote branches, and escalates write permissions', async () => {
+    const firstHash = gitCmd('rev-parse', 'HEAD')
+
+    await fs.writeFile(path.join(repoDir, 'later.txt'), 'v2-only\n')
+    gitCmd('add', '.')
+    gitCmd('commit', '-qm', 'second commit')
+    const secondHash = gitCmd('rev-parse', 'HEAD')
+
+    // Simulate fetched remote tracking ref `refs/remotes/origin/topic`
+    gitCmd('update-ref', 'refs/remotes/origin/topic', firstHash)
+
+    const baseHandle = createWritableRwHandle(repoDir)
+    let writePerm: PermissionState = 'prompt'
+    const requestPermission = jest.fn(async (desc?: { mode?: 'read' | 'readwrite' }) => {
+      if (desc?.mode === 'readwrite') writePerm = 'granted'
+      return writePerm
+    })
+    const queryPermission = jest.fn(async (desc?: { mode?: 'read' | 'readwrite' }) => (desc?.mode === 'readwrite' ? writePerm : 'granted'))
+    const handle = { ...baseHandle, queryPermission, requestPermission } as unknown as FileSystemDirectoryHandle
+
+    jest.mocked(getDirectoryHandle).mockResolvedValue(handle)
+    const driver = new EdgeGitDriver()
+
+    // 1. Cut a new branch from `firstHash` with checkout=true (escalating readwrite permission + updating worktree)
+    await driver.createBranch('edge_repo_test', 'feat/from-first', firstHash, true)
+    expect(requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
+    expect(gitCmd('branch', '--show-current')).toBe('feat/from-first')
+    expect(gitCmd('rev-parse', 'HEAD')).toBe(firstHash)
+    await expect(fs.stat(path.join(repoDir, 'later.txt'))).rejects.toThrow()
+
+    // 2. Switch back to `main` and confirm later.txt is restored
+    await driver.checkoutBranch('edge_repo_test', 'main')
+    expect(gitCmd('rev-parse', 'HEAD')).toBe(secondHash)
+    expect(await fs.readFile(path.join(repoDir, 'later.txt'), 'utf8')).toBe('v2-only\n')
+
+    // 3. Checkout remote branch `origin/topic` as a tracking local branch `topic`
+    await driver.checkoutBranch('edge_repo_test', 'origin/topic', { track: true })
+    expect(gitCmd('branch', '--show-current')).toBe('topic')
+    expect(gitCmd('rev-parse', 'HEAD')).toBe(firstHash)
+    expect(gitCmd('config', '--get', 'branch.topic.remote')).toBe('origin')
+
+    // 4. Simulate Chrome SecurityError when writing `.git/config` during remote branch checkout
+    gitCmd('update-ref', 'refs/remotes/origin/topic-chrome', firstHash)
+    const chromeHandle = {
+      ...baseHandle,
+      queryPermission: async () => 'granted' as PermissionState,
+      requestPermission: async () => 'granted' as PermissionState,
+      getDirectoryHandle: async (name: string, opts?: { create?: boolean }) => {
+        const sub = await baseHandle.getDirectoryHandle(name, opts)
+        if (name !== '.git') return sub
+        return {
+          ...sub,
+          getFileHandle: async (fileName: string, fileOpts?: { create?: boolean }) => {
+            if (fileName === 'config' && fileOpts?.create) {
+              throw new DOMException(
+                "Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': An attempt was made to break through the security policy of the user agent.",
+                'SecurityError'
+              )
+            }
+            return sub.getFileHandle(fileName, fileOpts)
+          },
+        }
+      },
+    } as unknown as FileSystemDirectoryHandle
+    const chromeReader = new EdgeRepositoryReader(chromeHandle)
+    await expect(checkoutEdgeBranch(chromeReader, 'origin/topic-chrome', { track: true })).resolves.toMatchObject({ ok: true })
+    expect(gitCmd('branch', '--show-current')).toBe('topic-chrome')
+    expect(gitCmd('rev-parse', 'HEAD')).toBe(firstHash)
+    chromeReader.dispose()
+
+    // 5. Denied write permission yields clear PERMISSION_REQUIRED error
+    const deniedHandle = {
+      ...baseHandle,
+      queryPermission: async () => 'denied' as PermissionState,
+      requestPermission: async () => 'denied' as PermissionState,
+    } as unknown as FileSystemDirectoryHandle
+    const deniedReader = new EdgeRepositoryReader(deniedHandle)
+    await expect(checkoutEdgeBranch(deniedReader, 'main')).rejects.toThrow(/PERMISSION_REQUIRED/)
+    deniedReader.dispose()
+    driver.clearCache()
   })
 })

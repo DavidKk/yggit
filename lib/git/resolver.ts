@@ -29,6 +29,7 @@ export interface MakeShareUrlOptions {
   hash?: string
   file?: string
   view?: GitShareViewMode
+  branch?: string
   lines?: string
   remoteUrl?: string
   mode?: RouteDriverMode
@@ -165,6 +166,9 @@ export function makeShareUrl(repoPathOrUrl: string, optionsOrHash?: string | Mak
   }
   if (options.view && (options.file || options.view === 'conflict' || options.view === 'remerge')) {
     url.searchParams.set('view', options.view)
+  }
+  if (options.branch?.trim()) {
+    url.searchParams.set('branch', options.branch.trim())
   }
   // Include explicit remote clone url for corporate or custom self-hosted GitLab/Git hosts
   if (identity && identity.host !== 'github.com' && identity.host !== 'gitlab.com') {

@@ -2,7 +2,8 @@ import { diffArrays, structuredPatch } from 'diff'
 import git, { TREE } from 'isomorphic-git'
 
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
-import { containsConflictMarkers } from '@/lib/git/conflict-regions'
+import { analyzeRemergePatch, buildStructuralConflictSummary, containsConflictMarkers } from '@/lib/git/conflict-regions'
+import { CONFLICT_ANALYSIS_VERSION, type ConflictSummaryCounts, mergeConflictSummaries } from '@/lib/git/conflict-types'
 
 import type { EdgeRepositoryReader } from './edge-repository-reader'
 
@@ -542,6 +543,7 @@ async function analyzeEdgeConflictCandidates(
   const candidates = await findCandidateConflictFiles(reader, hash, p1, p2, bases, path)
   const conflictFiles: string[] = []
   const conflictFileCounts: Record<string, number | null> = {}
+  const fileResolutions: Record<string, ConflictSummaryCounts> = {}
   const unresolvedFiles: string[] = []
   const diffParts: string[] = []
 
@@ -549,6 +551,7 @@ async function analyzeEdgeConflictCandidates(
     if (item.structuralConflict) {
       conflictFiles.push(item.path)
       conflictFileCounts[item.path] = 1
+      fileResolutions[item.path] = buildStructuralConflictSummary(false)
       continue
     }
 
@@ -562,8 +565,9 @@ async function analyzeEdgeConflictCandidates(
       reads.readBlob(item.mergedOid),
     ])
     const mergedText = mergedBlob?.text ?? ''
+    const hasUnresolvedMarkers = containsConflictMarkers(mergedText)
 
-    if (containsConflictMarkers(mergedText)) {
+    if (hasUnresolvedMarkers) {
       unresolvedFiles.push(item.path)
     }
 
@@ -572,18 +576,24 @@ async function analyzeEdgeConflictCandidates(
     if (baseResolved?.binary || oursBlob?.binary || theirsBlob?.binary || !oursBlob || !theirsBlob) {
       conflictFiles.push(item.path)
       conflictFileCounts[item.path] = 1
+      fileResolutions[item.path] = buildStructuralConflictSummary(hasUnresolvedMarkers)
       continue
     }
 
     if (!baseResolved && (!oursBlob.text || !theirsBlob.text)) {
-      if (includeDiff) {
+      const canClassifyText = mergedText.length <= 250_000
+      let fileDiff = ''
+      if (includeDiff || canClassifyText) {
         const markerLines = buildConflictBlockLines(p1.slice(0, 7), textLines(oursBlob.text), p2.slice(0, 7), textLines(theirsBlob.text))
         const fallback = [`@@ -1,${markerLines.length} +1,1 @@`, ...markerLines.map((line) => `-${line.slice(0, -1)}`)].join('\n')
-        const fileDiff = buildRemergeFileDiff(item.path, markerLines.join(''), mergedText, [fallback])
-        if (fileDiff) diffParts.push(fileDiff)
+        fileDiff = buildRemergeFileDiff(item.path, markerLines.join(''), mergedText, [fallback])
+        if (includeDiff && fileDiff) diffParts.push(fileDiff)
       }
       conflictFiles.push(item.path)
       conflictFileCounts[item.path] = 1
+      fileResolutions[item.path] = canClassifyText
+        ? analyzeRemergePatch(fileDiff, [oursBlob.text, theirsBlob.text], { filePath: item.path, resultContent: mergedText }).summary
+        : buildStructuralConflictSummary(hasUnresolvedMarkers)
       continue
     }
 
@@ -591,9 +601,16 @@ async function analyzeEdgeConflictCandidates(
     if (count > 0) {
       conflictFiles.push(item.path)
       conflictFileCounts[item.path] = count
-      if (includeDiff) {
-        const fileDiff = buildRemergeFileDiff(item.path, preimageText, mergedText, conflictBlocks)
-        if (fileDiff) diffParts.push(fileDiff)
+      const canClassifyText = mergedText.length <= 250_000
+      const fileDiff = includeDiff || canClassifyText ? buildRemergeFileDiff(item.path, preimageText, mergedText, conflictBlocks) : ''
+      if (includeDiff && fileDiff) {
+        diffParts.push(fileDiff)
+      }
+      if (canClassifyText) {
+        const summary = analyzeRemergePatch(fileDiff, [oursBlob.text, theirsBlob.text], { filePath: item.path, resultContent: mergedText }).summary
+        fileResolutions[item.path] = summary.highestSeverity ? summary : buildStructuralConflictSummary(hasUnresolvedMarkers)
+      } else {
+        fileResolutions[item.path] = buildStructuralConflictSummary(hasUnresolvedMarkers)
       }
     }
   }
@@ -608,6 +625,9 @@ async function analyzeEdgeConflictCandidates(
       conflictCount: conflictFiles.length,
       conflictFileCounts,
       unresolvedConflictFiles: unresolvedFiles,
+      resolutionSummary: hasConflict ? mergeConflictSummaries(Object.values(fileResolutions)) : undefined,
+      fileResolutions: hasConflict ? fileResolutions : undefined,
+      analysisVersion: CONFLICT_ANALYSIS_VERSION,
       parent1: p1,
       parent2: p2,
       status: hasConflict ? 'conflicted' : 'clean',

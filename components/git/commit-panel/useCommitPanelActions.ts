@@ -5,6 +5,7 @@ import { type MutableRefObject, useEffect, useRef } from 'react'
 import type { ConfirmRequest } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { getGitDriver, type IGitDriver } from '@/lib/git/driver'
+import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import type { GitFileChange } from '@/lib/git/types'
 
 export interface UseCommitPanelActionsOptions {
@@ -34,9 +35,8 @@ export interface UseCommitPanelActionsOptions {
   onRefresh?: () => Promise<void> | void
   onCommitSuccess?: (params: { hash?: string; subject: string; remainingFilesCount?: number }) => void
   onSelect: (path: string, status: string) => void
-  notify: {
+  notify: GitErrorNotifier & {
     success: (msg: string) => void
-    error: (msg: string) => void
     info: (msg: string) => void
   }
   confirm: (opts: ConfirmRequest) => Promise<boolean>
@@ -143,7 +143,17 @@ export function useCommitPanelActions({
           latestFilesRef.current = snapshotBefore
           onOptimisticFilesChange(snapshotBefore)
         }
-        notify.error(runError instanceof Error ? runError.message : errorFallback)
+        notifyGitWriteError({
+          err: runError,
+          fallbackMessage: errorFallback,
+          repoId: opRepo,
+          notify,
+          t,
+          onRetry: async () => {
+            await reloadDiff()
+            await onRefresh?.()
+          },
+        })
       }
     }
 
@@ -246,7 +256,7 @@ export function useCommitPanelActions({
       await reloadDiff()
       await onRefresh?.()
     } catch (e) {
-      notify.error(e instanceof Error ? e.message : 'Commit failed')
+      notifyGitWriteError({ err: e, fallbackMessage: 'Commit failed', repoId: repo, notify, t, onRetry: handleCommitSubmit })
     } finally {
       setIsCommitting(false)
     }

@@ -2,7 +2,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
-import { alignFile, parseHunks, splitPairs, SplitRows } from '@/components/git/diff/DiffViewHelpers'
+import { alignFile, LoadMoreSegmentBar, parseHunks, PlainRows, splitPairs, SplitRows } from '@/components/git/diff/DiffViewHelpers'
 
 jest.mock('@/components/i18n/LocaleProvider', () => ({
   useT: () => (key: string) => key,
@@ -114,5 +114,68 @@ describe('Split diff change navigation', () => {
       expect(targetRows.length).toBeGreaterThanOrEqual(1)
       expect(targetRows[0]?.className).toContain('ring-warn')
     }
+  })
+
+  it('preserves diff hunks past truncated content so split/full views still show changes', () => {
+    const truncatedContent = ['line1', 'line2', 'line3'].join('\n')
+    const patchPastCutoff = ['@@ -2060,4 +2060,4 @@', ' before_ctx', '-old_dep v1.0.0', '+new_dep v2.0.0', ' after_ctx'].join('\n')
+    const hunks = parseHunks(patchPastCutoff)
+    const aligned = alignFile(truncatedContent, false, hunks)
+    const pairs = splitPairs(aligned)
+
+    expect(aligned.filter((r) => r.kind === 'del')).toEqual([{ kind: 'del', text: 'old_dep v1.0.0', oldNo: 2061 }])
+    expect(aligned.filter((r) => r.kind === 'add')).toEqual([{ kind: 'add', text: 'new_dep v2.0.0', newNo: 2061 }])
+    expect(pairs.some((p) => p.left?.kind === 'del' && p.right?.kind === 'add')).toBe(true)
+  })
+
+  it('keeps both in-range and overflow hunks without duplicates and supports straddling hunks', () => {
+    const content = ['l1', 'l2_new', 'l3', 'l4', 'l5'].join('\n')
+    const patch = [
+      '@@ -1,3 +1,3 @@',
+      ' l1',
+      '-l2_old',
+      '+l2_new',
+      ' l3',
+      '@@ -4,3 +4,4 @@',
+      ' l4',
+      '-l5_old',
+      '+l5',
+      '+l6_after_cutoff',
+      '@@ -2060,2 +2061,0 @@',
+      '-deleted_tail_1',
+      '-deleted_tail_2',
+    ].join('\n')
+
+    const hunks = parseHunks(patch)
+    const aligned = alignFile(content, false, hunks)
+
+    expect(aligned.filter((r) => r.kind === 'del').map((r) => r.text)).toEqual(['l2_old', 'l5_old', 'deleted_tail_1', 'deleted_tail_2'])
+    expect(aligned.filter((r) => r.kind === 'add').map((r) => r.text)).toEqual(['l2_new', 'l5', 'l6_after_cutoff'])
+  })
+
+  it('handles emptied files without inserting a phantom blank context line and renders PlainRows', async () => {
+    const hunks = parseHunks(['@@ -1,2 +0,0 @@', '-lineA', '-lineB'].join('\n'))
+    const aligned = alignFile('', false, hunks)
+    expect(aligned).toEqual([
+      { kind: 'del', text: 'lineA', oldNo: 1 },
+      { kind: 'del', text: 'lineB', oldNo: 2 },
+    ])
+
+    await act(async () => {
+      root.render(<PlainRows rows={aligned} path="emptied.txt" />)
+    })
+    expect(host.textContent).toContain('lineA')
+    expect(host.textContent).toContain('lineB')
+  })
+
+  it('renders LoadMoreSegmentBar with loaded line count and invokes incremental callback', async () => {
+    const onLoadMore = jest.fn()
+    await act(async () => {
+      root.render(<LoadMoreSegmentBar content={'a\nb\nc\n'} loadingMore={false} onLoadMore={onLoadMore} />)
+    })
+    const btn = host.querySelector('button')!
+    expect(btn).not.toBeNull()
+    await act(async () => btn.click())
+    expect(onLoadMore).toHaveBeenCalledTimes(1)
   })
 })

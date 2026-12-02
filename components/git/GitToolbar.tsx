@@ -9,6 +9,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { getGitDriver } from '@/lib/git/driver'
+import { notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import { cn } from '@/lib/utils'
 
 export type PullOperation = 'pull-ff' | 'fetch-all' | 'pull-ff-only' | 'pull-rebase'
@@ -26,6 +27,9 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
   const t = useT()
   const notify = useNotification()
   const branchShortcuts = useBranchShortcutLabels()
+  const reportToolbarError = (error: unknown, fallbackMessage: string, onRetry?: () => Promise<void>) => {
+    notifyGitWriteError({ err: error, fallbackMessage, repoId: repo, notify, t, onRetry: onRetry || (() => Promise.resolve(onRefresh())) })
+  }
   const [pulling, setPulling] = useState(false)
   const [pushing, setPushing] = useState(false)
   const [stashing, setStashing] = useState(false)
@@ -84,7 +88,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       }
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.errors.readGit') || 'Pull failed')
+      reportToolbarError(error, t('git.errors.readGit') || 'Pull failed', () => handleExecutePull(op))
     } finally {
       setPulling(false)
     }
@@ -99,7 +103,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       notify.success(t('git.operations.pushSuccess') || res.message || 'Push successful')
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.errors.pushFailed') || 'Push failed')
+      reportToolbarError(error, t('git.errors.pushFailed') || 'Push failed', handlePush)
     } finally {
       setPushing(false)
     }
@@ -118,7 +122,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       await driver.createBranch(repo, name, startPoint, checkout)
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.errors.createBranchFailed') || 'Failed to create branch')
+      reportToolbarError(error, t('git.errors.createBranchFailed') || 'Failed to create branch', () => handleCreateBranch(name, startPoint, checkout))
     }
   }
 
@@ -131,7 +135,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       notify.success(t('git.operations.stashSuccess') || res.message || 'Stash saved')
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.errors.operationFailed') || 'Stash failed')
+      reportToolbarError(error, t('git.errors.operationFailed') || 'Stash failed', handleStashSave)
     } finally {
       setStashing(false)
     }
@@ -146,7 +150,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       notify.success(t('git.operations.popTooltipAction') || res.message || 'Popped stash')
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.errors.operationFailed') || 'Failed to pop stash')
+      reportToolbarError(error, t('git.errors.operationFailed') || 'Failed to pop stash', handleStashPop)
     } finally {
       setStashing(false)
     }
@@ -161,7 +165,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       notify.success(t('git.operations.undoSuccess') || res.message || 'Undid last commit')
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.operations.undoError') || 'Undo failed')
+      reportToolbarError(error, t('git.operations.undoError') || 'Undo failed', handleUndo)
     } finally {
       setUndoing(false)
     }
@@ -176,7 +180,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       notify.success(t('git.operations.redoSuccess') || res.message || 'Redid commit')
       await onRefresh()
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : t('git.operations.redoError') || 'Redo failed')
+      reportToolbarError(error, t('git.operations.redoError') || 'Redo failed', handleRedo)
     } finally {
       setRedoing(false)
     }

@@ -1,6 +1,7 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
-import { detectMergeConflict, getRemergeDiff, type MergeConflictRecord, readCachedConflicts, writeCachedConflicts } from '@/services/git/conflicts'
+import { summarizeCommitConflicts } from '@/lib/git/conflict-regions'
+import { CONFLICT_ANALYSIS_VERSION, detectMergeConflict, getRemergeDiff, type MergeConflictRecord, readCachedConflicts, writeCachedConflicts } from '@/services/git/conflicts'
 import { isEphemeralRepoPath } from '@/services/git/ephemeral'
 import { resolveGitRepo } from '@/services/git/read'
 
@@ -31,7 +32,13 @@ export const POST = defineApiRoute('post:/api/git/conflicts', async ({ request }
           c.hash &&
           Array.isArray(c.parents) &&
           c.parents.length >= 2 &&
-          (!cached[c.hash] || (cached[c.hash].hasConflict && (!cached[c.hash].conflictFileCounts || cached[c.hash].unresolvedConflictFiles === undefined)))
+          (!cached[c.hash] ||
+            (cached[c.hash].hasConflict &&
+              (!cached[c.hash].conflictFileCounts ||
+                cached[c.hash].unresolvedConflictFiles === undefined ||
+                !cached[c.hash].resolutionSummary ||
+                !cached[c.hash].fileResolutions ||
+                cached[c.hash].analysisVersion !== CONFLICT_ANALYSIS_VERSION)))
       )
       .slice(0, 5)
 
@@ -72,9 +79,29 @@ export const GET = defineApiRoute('get:/api/git/conflicts', async ({ request }) 
   try {
     const repo = await resolveGitRepo(repoParam)
     const cached = readCachedConflicts(repo)
-    const record = cached[hash]
+    let record = cached[hash]
 
     const remerge = await getRemergeDiff(repo, hash)
+    if (record?.hasConflict && (!record.resolutionSummary || record.analysisVersion !== CONFLICT_ANALYSIS_VERSION) && remerge.diff) {
+      const targetFiles = record.conflictFiles?.length ? record.conflictFiles : remerge.files
+      if (targetFiles.length > 0) {
+        const { fileResolutions, resolutionSummary } = summarizeCommitConflicts({
+          conflictFiles: targetFiles,
+          remergeDiff: remerge.diff,
+          unresolvedFiles: record.unresolvedConflictFiles,
+        })
+        record = {
+          ...record,
+          fileResolutions,
+          resolutionSummary,
+          analysisVersion: CONFLICT_ANALYSIS_VERSION,
+        }
+        cached[hash] = record
+        if (!isEphemeralRepoPath(repo)) {
+          writeCachedConflicts(repo, cached)
+        }
+      }
+    }
     return apiOk({
       hash,
       record: record || null,

@@ -4,6 +4,8 @@
  * Seamlessly interfaces with local file cache via /api/git/conflicts in local mode.
  */
 
+import { summarizeCommitConflicts } from '@/lib/git/conflict-regions'
+import { CONFLICT_ANALYSIS_VERSION, type ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { logInfo } from '@/lib/logger'
 import { CONFLICTS_DATABASE } from '@/lib/storage/databases'
@@ -15,16 +17,32 @@ export interface MergeConflictRecord {
   conflictFiles?: string[]
   unresolvedConflictFiles?: string[] | null
   conflictFileCounts?: Record<string, number | null>
+  resolutionSummary?: ConflictSummaryCounts
+  fileResolutions?: Record<string, ConflictSummaryCounts>
+  analysisVersion?: number
   parent1?: string
   parent2?: string
   status: 'clean' | 'conflicted' | 'unsupported' | 'error'
   analyzedAt: number
 }
 
+/** Return true when a cached conflict record is missing modern severity/file breakdown data or is from an older parser version. */
+export function needsConflictRecordRefresh(record?: MergeConflictRecord | null): boolean {
+  if (!record || record.status === 'error') return true
+  if (!record.hasConflict) return false
+  if (!record.conflictFileCounts || record.unresolvedConflictFiles === undefined) return true
+  if (record.unresolvedConflictFiles === null && Object.values(record.conflictFileCounts).every((count) => count === null)) {
+    return false
+  }
+  return !record.resolutionSummary || !record.fileResolutions || record.analysisVersion !== CONFLICT_ANALYSIS_VERSION
+}
+
 const DB_NAME = CONFLICTS_DATABASE
 const DB_VERSION = 4
 const STORE_NAME = 'conflicts'
-const EDGE_CONFLICT_CACHE_VERSION = 2
+const EDGE_CONFLICT_CACHE_VERSION = 3
+
+export const CONFLICT_RECORD_UPDATED_EVENT = 'yggit:conflict_record_updated'
 
 const memoryCache = new Map<string, MergeConflictRecord>()
 type RemergeDiffResult = { diff: string; files: string[]; record: MergeConflictRecord | null }
@@ -183,13 +201,7 @@ export async function queryConflictsBatch(repo: string, commits: Array<{ hash: s
   const mode = getDriverMode()
   const cachedMap = await getCachedConflictsBatch(repo, hashes, mode)
 
-  const uncached = commits.filter(
-    (c) =>
-      c.parents.length >= 2 &&
-      (!cachedMap[c.hash] ||
-        cachedMap[c.hash].status === 'error' ||
-        (cachedMap[c.hash].hasConflict && (!cachedMap[c.hash].conflictFileCounts || cachedMap[c.hash].unresolvedConflictFiles === undefined)))
-  )
+  const uncached = commits.filter((c) => c.parents.length >= 2 && needsConflictRecordRefresh(cachedMap[c.hash]))
   if (uncached.length === 0) {
     return cachedMap
   }
@@ -277,6 +289,30 @@ export async function fetchRemergeDiff(repo: string, hash: string, path?: string
     return (await res.json()) as RemergeDiffResult
   })()
     .then((result) => {
+      if (result.record?.hasConflict) {
+        if ((!result.record.resolutionSummary || !result.record.fileResolutions || result.record.analysisVersion !== CONFLICT_ANALYSIS_VERSION) && result.diff) {
+          const targetFiles = result.record.conflictFiles?.length ? result.record.conflictFiles : result.files
+          if (targetFiles.length > 0) {
+            const { fileResolutions, resolutionSummary } = summarizeCommitConflicts({
+              conflictFiles: targetFiles,
+              remergeDiff: result.diff,
+              unresolvedFiles: result.record.unresolvedConflictFiles,
+            })
+            result.record = {
+              ...result.record,
+              fileResolutions,
+              resolutionSummary,
+              analysisVersion: CONFLICT_ANALYSIS_VERSION,
+            }
+          }
+        }
+        if (result.record.resolutionSummary || result.record.fileResolutions) {
+          void saveConflictToCache(repo, result.record, mode)
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(CONFLICT_RECORD_UPDATED_EVENT, { detail: { repo, record: result.record } }))
+          }
+        }
+      }
       if (result.diff || result.files.length > 0 || result.record) {
         if (remergeCache.size >= MAX_REMERGE_CACHE) {
           const oldest = remergeCache.keys().next().value

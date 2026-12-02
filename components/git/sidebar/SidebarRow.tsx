@@ -6,7 +6,63 @@ import { LuCloud, LuGitBranch } from 'react-icons/lu'
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Tooltip } from '@/components/sk'
 import { cn } from '@/lib/utils'
+
+/** Shared ahead/behind counters and set-upstream cloud icon trigger with instant tooltips for local branches. */
+export function LocalBranchStatusBadges({
+  ahead,
+  behind,
+  upstream,
+  onSetUpstream,
+  hoverVisibleClass = 'group-hover/row:opacity-100',
+}: {
+  ahead?: number
+  behind?: number
+  upstream?: string
+  onSetUpstream?: () => void
+  hoverVisibleClass?: string
+}) {
+  const t = useT()
+  const upstreamLabel = t('git.operations.setUpstreamTitle') || t('git.operations.setUpstream') || 'Set Upstream Branch'
+
+  return (
+    <>
+      {ahead !== undefined && ahead > 0 && (
+        <Tooltip content={t('git.operations.aheadCommits', { count: ahead }) || `Ahead by ${ahead} commit${ahead > 1 ? 's' : ''}`} placement="top">
+          <span className="font-mono text-[11px] text-ink-soft select-none flex items-center gap-0.5">
+            <AnimatedCounter value={ahead} max={99} suffix=" ↑" />
+          </span>
+        </Tooltip>
+      )}
+      {behind !== undefined && behind > 0 && (
+        <Tooltip content={t('git.operations.behindCommits', { count: behind }) || `Behind by ${behind} commit${behind > 1 ? 's' : ''}`} placement="top">
+          <span className="font-mono text-[11px] text-ink-soft select-none flex items-center gap-0.5">
+            <AnimatedCounter value={behind} max={99} suffix=" ↓" />
+          </span>
+        </Tooltip>
+      )}
+      {!upstream && onSetUpstream && (
+        <Tooltip content={upstreamLabel} placement="top">
+          <button
+            type="button"
+            aria-label={upstreamLabel}
+            onClick={(e: React.MouseEvent) => {
+              e.stopPropagation()
+              onSetUpstream()
+            }}
+            className={cn(
+              'opacity-0 focus-visible:opacity-100 hover:text-accent rounded px-1 text-[11px] text-ink-soft select-none transition-opacity flex items-center gap-0.5 cursor-pointer',
+              hoverVisibleClass
+            )}
+          >
+            <LuCloud className="size-3 shrink-0" aria-hidden="true" />
+          </button>
+        </Tooltip>
+      )}
+    </>
+  )
+}
 
 export interface SidebarRowProps {
   label: string
@@ -101,39 +157,7 @@ export function SidebarRow({
         <span className="truncate">{label}</span>
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-        {kind === 'local' && (
-          <>
-            {ahead !== undefined && ahead > 0 && (
-              <span
-                className="font-mono text-[11px] text-ink-soft select-none flex items-center gap-0.5"
-                title={t('git.operations.aheadCommits', { count: ahead }) || `Ahead by ${ahead} commit${ahead > 1 ? 's' : ''}`}
-              >
-                <AnimatedCounter value={ahead} max={99} suffix=" ↑" />
-              </span>
-            )}
-            {behind !== undefined && behind > 0 && (
-              <span
-                className="font-mono text-[11px] text-ink-soft select-none flex items-center gap-0.5"
-                title={t('git.operations.behindCommits', { count: behind }) || `Behind by ${behind} commit${behind > 1 ? 's' : ''}`}
-              >
-                <AnimatedCounter value={behind} max={99} suffix=" ↓" />
-              </span>
-            )}
-            {!upstream && onSetUpstream && (
-              <button
-                type="button"
-                title={t('git.operations.setUpstream') || 'Set upstream branch'}
-                onClick={(e: React.MouseEvent) => {
-                  e.stopPropagation()
-                  onSetUpstream()
-                }}
-                className="opacity-0 group-hover/row:opacity-100 hover:text-accent rounded px-1 text-[11px] text-ink-soft select-none transition-opacity flex items-center gap-0.5 cursor-pointer"
-              >
-                <LuCloud className="size-3 shrink-0" />
-              </button>
-            )}
-          </>
-        )}
+        {kind === 'local' && <LocalBranchStatusBadges ahead={ahead} behind={behind} upstream={upstream} onSetUpstream={onSetUpstream} />}
         {isSolo ? <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span> : null}
         {notice ? <span className="size-1.5 shrink-0 rounded-full bg-accent select-none" aria-label={t('git.sidebar.remoteNewAria')} /> : null}
       </div>

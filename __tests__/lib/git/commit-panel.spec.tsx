@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { getGitDriver } from '@/lib/git/driver'
+import { GIT_FOCUS_FLASH_CLASS } from '@/lib/git/focus-flash'
 import { GIT_WORKTREE_COMMIT, type GitCommit } from '@/lib/git/types'
 import { readGitUiPref, writeGitUiPref } from '@/lib/git/ui-prefs'
 
@@ -160,11 +161,14 @@ describe('conflict file controls', () => {
     }))
   })
 
-  const conflictProps: Pick<ComponentProps<typeof GitCommitPanel>, 'conflictFiles' | 'conflictFileCounts'> = {
+  const conflictProps: Pick<ComponentProps<typeof GitCommitPanel>, 'conflictFiles' | 'conflictFileCounts' | 'conflictFileResolutions'> = {
     conflictFiles: ['theme/a.txt', 'theme/nested/b.txt'],
     conflictFileCounts: { 'theme/a.txt': 2, 'theme/nested/b.txt': 3 },
   }
-  function conflictedPanel(selected = commit, props = conflictProps) {
+  function conflictedPanel(
+    selected = commit,
+    props: Partial<Pick<ComponentProps<typeof GitCommitPanel>, 'conflictFiles' | 'conflictFileCounts' | 'conflictFileResolutions'>> = conflictProps
+  ) {
     return <GitCommitPanel repo="edge_test" commit={selected} width={540} selectedPath="" onSelect={jest.fn()} onClose={jest.fn()} {...props} />
   }
   async function toggle() {
@@ -189,14 +193,216 @@ describe('conflict file controls', () => {
     expect(container.textContent).toContain('clean.txt')
   })
 
+  it('filters conflicts-only and multi-select severities from the header icon popover', async () => {
+    await act(async () =>
+      root.render(
+        conflictedPanel(commit, {
+          ...conflictProps,
+          conflictFileResolutions: {
+            'theme/a.txt': {
+              critical: 1,
+              high: 0,
+              medium: 0,
+              low: 0,
+              unresolved: 1,
+              newEdit: 0,
+              keepOurs: 0,
+              keepTheirs: 0,
+              bothMerged: 0,
+              extraEdits: 0,
+              structural: 0,
+              highestSeverity: 'critical',
+            },
+            'theme/nested/b.txt': {
+              critical: 0,
+              high: 0,
+              medium: 1,
+              low: 0,
+              unresolved: 0,
+              newEdit: 0,
+              keepOurs: 1,
+              keepTheirs: 0,
+              bothMerged: 0,
+              extraEdits: 0,
+              structural: 0,
+              highestSeverity: 'medium',
+            },
+          },
+        })
+      )
+    )
+    expect(container.textContent).toContain('clean.txt')
+    const iconBtn = container.querySelector<HTMLButtonElement>('header button[aria-label="git.commit.conflictsOnly"]')!
+    expect(iconBtn).not.toBeNull()
+    expect(iconBtn.querySelectorAll('svg')).toHaveLength(1)
+    await act(async () => iconBtn.click())
+    const severityOptions = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-severity-option]'))
+    expect(severityOptions.map((el) => el.dataset.severityOption)).toEqual(['critical', 'high', 'medium', 'low'])
+    expect(document.body.querySelector<HTMLButtonElement>('[data-severity-option="high"]')?.disabled).toBe(true)
+    expect(document.body.querySelector<HTMLButtonElement>('[data-severity-option="low"]')?.disabled).toBe(true)
+    const toggleItem = document.body.querySelector<HTMLButtonElement>('[data-filter-item="conflicts-only"]')!
+    await act(async () => toggleItem.click())
+    expect(container.textContent).not.toContain('clean.txt')
+    expect(container.textContent).toContain('a.txt')
+    expect(container.textContent).toContain('b.txt')
+
+    // Multi-select critical severity only
+    const criticalItem = document.body.querySelector<HTMLButtonElement>('[data-severity-option="critical"]')!
+    await act(async () => criticalItem.click())
+    expect(container.textContent).toContain('a.txt')
+    expect(container.textContent).not.toContain('b.txt')
+    expect(container.querySelector('[data-testid="severity-selected-count"]')?.textContent).toBe('1')
+  })
+
+  it('defaults conflicts-only filter on when entering in conflict view mode', async () => {
+    await act(async () =>
+      root.render(<GitCommitPanel repo="edge_test" commit={commit} width={540} selectedPath="" onSelect={jest.fn()} onClose={jest.fn()} defaultConflictsOnly {...conflictProps} />)
+    )
+    expect(container.textContent).not.toContain('clean.txt')
+    expect(container.textContent).toContain('a.txt')
+    expect(container.textContent).toContain('b.txt')
+
+    const iconBtn = container.querySelector<HTMLButtonElement>('header button[aria-label="git.commit.conflictsOnly"]')!
+    expect(iconBtn.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => iconBtn.click())
+    const toggleItem = document.body.querySelector<HTMLButtonElement>('[data-filter-item="conflicts-only"]')!
+    expect(toggleItem.getAttribute('aria-checked')).toBe('true')
+
+    // User can manually turn conflicts-only off
+    await act(async () => toggleItem.click())
+    expect(container.textContent).toContain('clean.txt')
+  })
+
+  it('locates the selected file with the shared focus flash animation', async () => {
+    jest.useFakeTimers()
+    const scrollSpy = jest.fn()
+    const scrollToSpy = jest.fn()
+    const originalScrollIntoView = Element.prototype.scrollIntoView
+    const originalScrollTo = Element.prototype.scrollTo
+    Element.prototype.scrollIntoView = scrollSpy
+    Element.prototype.scrollTo = scrollToSpy
+    try {
+      await act(async () =>
+        root.render(<GitCommitPanel repo="edge_test" commit={commit} width={540} selectedPath="theme/a.txt" onSelect={jest.fn()} onClose={jest.fn()} {...conflictProps} />)
+      )
+      const locateBtn = container.querySelector<HTMLButtonElement>('header button[aria-label="git.operations.locateCurrentFile"]')!
+      expect(locateBtn).not.toBeNull()
+      await act(async () => locateBtn.click())
+      await act(async () => {
+        jest.advanceTimersByTime(60)
+      })
+      const row = container.querySelector<HTMLElement>('[data-git-file-path="theme/a.txt"]')!
+      const rowButton = row.querySelector('button')!
+      expect(scrollSpy).toHaveBeenCalledTimes(1)
+      expect(rowButton.classList.contains(GIT_FOCUS_FLASH_CLASS)).toBe(true)
+      await act(async () => {
+        jest.advanceTimersByTime(800)
+      })
+      expect(rowButton.classList.contains(GIT_FOCUS_FLASH_CLASS)).toBe(false)
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView
+      Element.prototype.scrollTo = originalScrollTo
+      jest.useRealTimers()
+    }
+  })
+
   it('shows conflict regions per file and aggregates them on ancestor folders', async () => {
-    await act(async () => root.render(conflictedPanel()))
+    await act(async () =>
+      root.render(
+        conflictedPanel(commit, {
+          ...conflictProps,
+          conflictFileResolutions: {
+            'theme/a.txt': {
+              critical: 0,
+              high: 1,
+              medium: 0,
+              low: 0,
+              unresolved: 0,
+              newEdit: 1,
+              keepOurs: 0,
+              keepTheirs: 0,
+              bothMerged: 0,
+              extraEdits: 0,
+              structural: 0,
+              highestSeverity: 'high',
+            },
+            'theme/nested/b.txt': {
+              critical: 0,
+              high: 0,
+              medium: 0,
+              low: 1,
+              unresolved: 0,
+              newEdit: 0,
+              keepOurs: 0,
+              keepTheirs: 0,
+              bothMerged: 1,
+              extraEdits: 0,
+              structural: 0,
+              highestSeverity: 'low',
+            },
+          },
+        })
+      )
+    )
     const folder = container.querySelector('[data-git-tree-id="theme"]')!
-    expect(folder.querySelector('[aria-label="git.commit.conflictLocations:5"]')?.textContent).toBe('5')
+    const folderConflictMark = folder.querySelector('[aria-label^="git.commit.conflictLocations:5"]')!
+    expect(folderConflictMark.textContent).toBe('5')
+    // Highest severity among descendants ('high' vs 'low') wins on the parent folder
+    expect(folderConflictMark.className).toContain('text-red-600')
+    expect(folderConflictMark.getAttribute('aria-label')).toContain('git.commit.kindNewEdit:1')
+
+    const nestedFolder = container.querySelector('[data-git-tree-id="theme/nested"]')!
+    expect(nestedFolder.querySelector('[aria-label^="git.commit.conflictLocations:3"]')?.className).toContain('text-ok')
+
     const file = container.querySelector('[aria-label="git.status.modify a.txt"]')!
-    expect(file.querySelector('[aria-label="git.commit.conflictLocations:2"]')?.textContent).toBe('2')
+    const fileConflictMark = file.querySelector('[aria-label^="git.commit.conflictLocations:2"]')!
+    expect(fileConflictMark.textContent).toBe('2')
+    expect(fileConflictMark.className).toContain('text-red-600')
+    expect(fileConflictMark.getAttribute('aria-label')).toContain('git.commit.kindNewEdit:1')
     expect(container.textContent).not.toContain('冲突')
     expect(container.querySelector('header')?.textContent).not.toContain('5')
+
+    // Path view also picks the highest severity among files inside each directory group
+    await act(async () => {
+      writeGitUiPref('commit.fileView', 'path')
+      root.render(
+        conflictedPanel(commit, {
+          ...conflictProps,
+          conflictFileResolutions: {
+            'theme/a.txt': {
+              critical: 0,
+              high: 1,
+              medium: 0,
+              low: 0,
+              unresolved: 0,
+              newEdit: 1,
+              keepOurs: 0,
+              keepTheirs: 0,
+              bothMerged: 0,
+              extraEdits: 0,
+              structural: 0,
+              highestSeverity: 'high',
+            },
+            'theme/nested/b.txt': {
+              critical: 0,
+              high: 0,
+              medium: 0,
+              low: 1,
+              unresolved: 0,
+              newEdit: 0,
+              keepOurs: 0,
+              keepTheirs: 0,
+              bothMerged: 1,
+              extraEdits: 0,
+              structural: 0,
+              highestSeverity: 'low',
+            },
+          },
+        })
+      )
+    })
+    expect(container.querySelector('[title="theme/"] [aria-label^="git.commit.conflictLocations:2"]')?.className).toContain('text-red-600')
+    expect(container.querySelector('[title="theme/nested/"] [aria-label^="git.commit.conflictLocations:3"]')?.className).toContain('text-ok')
   })
 
   it('keeps conflict files omitted from the regular diff and resets filtering on a new commit', async () => {

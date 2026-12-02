@@ -6,6 +6,7 @@ import { LuCloud, LuGitBranch, LuMonitor, LuTag } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
+import { Tooltip } from '@/components/sk'
 import { quotePromptToAgent } from '@/lib/agent/agent-quote'
 import { buildBranchContextMenu } from '@/lib/git/branch-context-menu'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
@@ -23,8 +24,42 @@ const BADGE_H = DOT
 
 type RefChip = { name: string; label: string; kind: 'head' | 'local' | 'remote' | 'tag' }
 
-function RefChipView({ chip, checkedOut, color, dimmed = false, full = false }: { chip: RefChip; checkedOut: Set<string>; color?: string; dimmed?: boolean; full?: boolean }) {
-  const Icon = chip.kind === 'tag' ? LuTag : chip.kind === 'remote' ? LuCloud : checkedOut.has(chip.name) ? LuMonitor : LuGitBranch
+function resolveRefIconMeta(chip: RefChip, checkedOut: Set<string>, t: ReturnType<typeof useT>) {
+  if (chip.kind === 'tag') {
+    return { Icon: LuTag, label: t('git.graph.refTag', { name: chip.name }) }
+  }
+  if (chip.kind === 'remote') {
+    return { Icon: LuCloud, label: t('git.graph.refRemoteBranch', { name: chip.name }) }
+  }
+  if (checkedOut.has(chip.name)) {
+    return {
+      Icon: LuMonitor,
+      label: chip.kind === 'head' ? t('git.graph.refCheckedOutHead', { name: chip.name }) : t('git.graph.refCheckedOutWorktree', { name: chip.name }),
+    }
+  }
+  return {
+    Icon: LuGitBranch,
+    label: chip.kind === 'head' ? t('git.graph.refCheckedOutHead', { name: chip.name }) : t('git.graph.refLocalBranch', { name: chip.name }),
+  }
+}
+
+function RefChipView({
+  chip,
+  checkedOut,
+  color,
+  dimmed = false,
+  full = false,
+  suppressTooltip = false,
+}: {
+  chip: RefChip
+  checkedOut: Set<string>
+  color?: string
+  dimmed?: boolean
+  full?: boolean
+  suppressTooltip?: boolean
+}) {
+  const t = useT()
+  const { Icon, label: iconLabel } = resolveRefIconMeta(chip, checkedOut, t)
   const tint = color || 'var(--accent)'
   return (
     <span
@@ -42,7 +77,11 @@ function RefChipView({ chip, checkedOut, color, dimmed = false, full = false }: 
       }}
     >
       <span className={full ? 'whitespace-nowrap' : 'truncate'}>{chip.label}</span>
-      <Icon className="size-3.5 shrink-0" style={{ color: tint }} aria-hidden />
+      <Tooltip content={iconLabel} placement="top" suppressed={suppressTooltip}>
+        <span data-git-ref-icon="" className="inline-flex shrink-0 items-center" aria-label={iconLabel}>
+          <Icon className="size-3.5 shrink-0" style={{ color: tint }} aria-hidden />
+        </span>
+      </Tooltip>
     </span>
   )
 }
@@ -261,7 +300,7 @@ export function RefChipsCell({
         }}
       >
         <span className={cn('flex h-full max-w-full min-w-0 items-stretch gap-0.5 transition-opacity duration-100', dimmed && 'opacity-[0.32]', dropdownOpen && 'opacity-0')}>
-          <RefChipView chip={first} checkedOut={checkedOut} color={color} />
+          <RefChipView chip={first} checkedOut={checkedOut} color={color} suppressTooltip={dropdownOpen} />
           {extra > 0 ? (
             <span
               className="inline-flex shrink-0 items-center self-center rounded-sm px-1.5 text-[12px] leading-none font-medium tabular-nums"
@@ -283,7 +322,7 @@ export function RefChipsCell({
         ? createPortal(
             <div
               data-git-ref-badges-hover=""
-              className="fixed z-[100] flex flex-col gap-1 items-start outline-none"
+              className="fixed z-[85] flex flex-col gap-1 items-start outline-none"
               style={{
                 left: dropdownAnchor.x,
                 top: dropdownAnchor.y,

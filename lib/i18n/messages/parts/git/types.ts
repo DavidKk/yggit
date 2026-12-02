@@ -83,6 +83,11 @@ export type GitMessages = {
     workingTree: string
     filesCount: string
     extraRefs: string
+    refCheckedOutHead: string
+    refCheckedOutWorktree: string
+    refLocalBranch: string
+    refRemoteBranch: string
+    refTag: string
     noCommits: string
     noCommitsMessage: string
     copyBranchName: string
@@ -156,6 +161,24 @@ export type GitMessages = {
     mergeResult: string
     missingVersion: string
     noRemerge: string
+    conflictAll: string
+    askAgentVerify: string
+    conflictAdopted: string
+    conflictDropped: string
+    evilMergeCount: string
+    diagUnresolved: string
+    diagNewEdit: string
+    diagDroppedTheirs: string
+    diagDroppedOurs: string
+    diagBothMerged: string
+    diagLockfile: string
+    diagExtraEdit: string
+    regionUnresolved: string
+    regionNewEdit: string
+    regionKeepOurs: string
+    regionKeepTheirs: string
+    regionBothMerged: string
+    askConflictPrompt: string
     before: string
     after: string
     aria: string
@@ -180,6 +203,8 @@ export type GitMessages = {
     noChanges: string
     noTextDiff: string
     truncated: string
+    loadMoreSegment: string
+    loadingMoreSegment: string
     prevFile: string
     nextFile: string
     prevChange: string
@@ -201,6 +226,20 @@ export type GitMessages = {
     conflictsOnly: string
     conflictLocations: string
     conflictCountUnknown: string
+    conflictFilterAll: string
+    severityCritical: string
+    severityHigh: string
+    severityMedium: string
+    severityLow: string
+    severityFilterTitle: string
+    resetFilter: string
+    kindUnresolved: string
+    kindNewEdit: string
+    kindExtraEdit: string
+    kindKeepOurs: string
+    kindKeepTheirs: string
+    kindBothMerged: string
+    kindStructural: string
     pathView: string
     treeView: string
     allFiles: string
@@ -256,6 +295,8 @@ export type GitMessages = {
     sourceAssociate: string
     switcher: string
     reauthorizeLocal: string
+    reauthorizeWrite: string
+    reauthorizeWriteFailed: string
     addLocal: string
     addLocalTip: string
     addRemote: string

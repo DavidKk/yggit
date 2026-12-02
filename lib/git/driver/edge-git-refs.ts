@@ -1,11 +1,13 @@
 import git from 'isomorphic-git'
 
+import { ensureEdgeWritePermission, isBrowserGitPolicyBlockedError } from '@/lib/git/edge-permission'
 import { isPrivateRemote } from '@/lib/git/project-access'
 import type { GitBranch, GitRemoteBranch, GitRemoteSource, GitTag } from '@/lib/git/types'
 
 import { readGitConfigData } from './edge-git-config'
 import { computeBranchAheadBehind } from './edge-log-walker'
 import type { EdgeRepositoryReader } from './edge-repository-reader'
+import type { GitCheckoutOptions } from './types'
 
 export interface EdgeRefsSnapshot {
   currentBranch: string
@@ -129,32 +131,112 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promis
   return { currentBranch, headOid, branches, tags, remotes, remoteSources, remoteUrl }
 }
 
-/** Checkout an existing ref while preserving reader object cache and refreshing worktree state. */
-export async function checkoutEdgeBranch(reader: EdgeRepositoryReader, branch: string): Promise<{ ok: boolean; message: string }> {
+async function resolveRemoteTrackingTarget(reader: EdgeRepositoryReader, rawBranch: string): Promise<{ remote: string; localBranch: string }> {
+  const cleaned = rawBranch.replace(/^refs\/remotes\//, '').trim()
+  const { remotes } = await readGitConfigData(reader.fs)
+  const matchedRemote = remotes
+    .map((r) => r.remote)
+    .filter((name) => Boolean(name) && cleaned.startsWith(`${name}/`))
+    .sort((a, b) => b.length - a.length)[0]
+
+  if (matchedRemote) {
+    return {
+      remote: matchedRemote,
+      localBranch: cleaned.slice(matchedRemote.length + 1),
+    }
+  }
+  const slash = cleaned.indexOf('/')
+  if (slash > 0 && slash < cleaned.length - 1) {
+    return {
+      remote: cleaned.slice(0, slash),
+      localBranch: cleaned.slice(slash + 1),
+    }
+  }
+  throw new Error(`Invalid remote tracking branch "${rawBranch}"`)
+}
+
+/** Checkout an existing local branch, create `-b` branch, or track a remote branch in Edge mode. */
+export async function checkoutEdgeBranch(reader: EdgeRepositoryReader, branch: string, options?: GitCheckoutOptions): Promise<{ ok: boolean; message: string }> {
+  const targetRef = branch.trim()
+  if (!targetRef) {
+    throw new Error('Branch name is required')
+  }
+  if (options?.create) {
+    return createEdgeBranch(reader, targetRef, options.startPoint, true)
+  }
+  await ensureEdgeWritePermission(reader.handle)
   try {
-    await git.checkout({ fs: reader.fs, dir: '/', ref: branch, cache: reader.cache })
+    if (options?.track) {
+      const { remote, localBranch } = await resolveRemoteTrackingTarget(reader, targetRef)
+      const exists = await git
+        .resolveRef({ fs: reader.fs, dir: '/', ref: `refs/heads/${localBranch}` })
+        .then(() => true)
+        .catch(() => false)
+      if (exists) {
+        throw new Error(`A branch named '${localBranch}' already exists`)
+      }
+      let trackingPersisted = true
+      await reader.runInternalIndexWrite(async () => {
+        try {
+          await git.checkout({ fs: reader.fs, dir: '/', ref: localBranch, remote, track: true, cache: reader.cache })
+        } catch (checkoutErr) {
+          if (!isBrowserGitPolicyBlockedError(checkoutErr)) {
+            throw checkoutErr
+          }
+          // Chromium blocks writes to `.git/config`; create and check out the local branch without persisting upstream config.
+          trackingPersisted = false
+          await git.checkout({ fs: reader.fs, dir: '/', ref: localBranch, remote, track: false, cache: reader.cache })
+        }
+      })
+      reader.invalidateWorktree()
+      return {
+        ok: true,
+        message: trackingPersisted ? `Switched to ${localBranch}` : `Switched to ${localBranch} (upstream config skipped by browser policy)`,
+      }
+    }
+
+    const cleanLocal = targetRef.replace(/^refs\/heads\//, '')
+    await reader.runInternalIndexWrite(async () => {
+      await git.checkout({ fs: reader.fs, dir: '/', ref: cleanLocal, cache: reader.cache })
+    })
     reader.invalidateWorktree()
-    return { ok: true, message: `Switched to ${branch}` }
+    return { ok: true, message: `Switched to ${cleanLocal}` }
   } catch (err) {
     throw new Error(`Failed to checkout branch: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
-/** Create a branch without discarding reader caches unless checkout alters working tree files. */
+/** Create a branch and, when `checkout` is enabled, update both HEAD and working tree files cleanly. */
 export async function createEdgeBranch(reader: EdgeRepositoryReader, branch: string, startPoint?: string, checkout = true): Promise<{ ok: boolean; message: string }> {
+  const cleanBranch = branch.trim().replace(/^refs\/heads\//, '')
+  if (!cleanBranch) {
+    throw new Error('Branch name is required')
+  }
+  await ensureEdgeWritePermission(reader.handle)
+  const start = startPoint?.trim() || undefined
   try {
-    await git.branch({ fs: reader.fs, dir: '/', ref: branch, object: startPoint, checkout })
-    if (checkout) {
-      reader.invalidateWorktree()
-    }
-    return { ok: true, message: `Created branch ${branch}` }
+    await git.branch({ fs: reader.fs, dir: '/', ref: cleanBranch, object: start, checkout: false })
   } catch (err) {
+    throw new Error(`Failed to create branch: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  if (!checkout) {
+    return { ok: true, message: `Created branch ${cleanBranch}` }
+  }
+  try {
+    await reader.runInternalIndexWrite(async () => {
+      await git.checkout({ fs: reader.fs, dir: '/', ref: cleanBranch, cache: reader.cache })
+    })
+    reader.invalidateWorktree()
+    return { ok: true, message: `Created and switched to ${cleanBranch}` }
+  } catch (err) {
+    await git.deleteBranch({ fs: reader.fs, dir: '/', ref: cleanBranch }).catch(() => {})
     throw new Error(`Failed to create branch: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
 /** Delete a local branch without resetting pack/object or worktree caches. */
 export async function deleteEdgeBranch(reader: EdgeRepositoryReader, branch: string): Promise<{ ok: boolean; message: string }> {
+  await ensureEdgeWritePermission(reader.handle)
   try {
     await git.deleteBranch({ fs: reader.fs, dir: '/', ref: branch })
     return { ok: true, message: `Deleted branch ${branch}` }
@@ -165,6 +247,7 @@ export async function deleteEdgeBranch(reader: EdgeRepositoryReader, branch: str
 
 /** Create a tag without discarding repository reader caches. */
 export async function createEdgeTag(reader: EdgeRepositoryReader, tag: string, options?: { target?: string; message?: string }): Promise<{ ok: boolean; message: string }> {
+  await ensureEdgeWritePermission(reader.handle)
   try {
     await git.tag({ fs: reader.fs, dir: '/', ref: tag, object: options?.target })
     return { ok: true, message: `Created tag ${tag}` }
@@ -175,6 +258,7 @@ export async function createEdgeTag(reader: EdgeRepositoryReader, tag: string, o
 
 /** Delete a tag without discarding repository reader caches. */
 export async function deleteEdgeTag(reader: EdgeRepositoryReader, tag: string): Promise<{ ok: boolean; message: string }> {
+  await ensureEdgeWritePermission(reader.handle)
   try {
     await git.deleteTag({ fs: reader.fs, dir: '/', ref: tag })
     return { ok: true, message: `Deleted tag ${tag}` }
@@ -201,6 +285,7 @@ export async function getEdgeRemoteUrl(reader: EdgeRepositoryReader, remote: str
 
 export async function addEdgeRemote(reader: EdgeRepositoryReader, name: string, url: string): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     await git.addRemote({ fs: reader.fs, dir: '/', remote: name, url, force: true })
     return { ok: true, message: `Added remote ${name}` }
   } catch (err) {
@@ -210,6 +295,7 @@ export async function addEdgeRemote(reader: EdgeRepositoryReader, name: string, 
 
 export async function setEdgeRemoteUrl(reader: EdgeRepositoryReader, remote: string, url: string): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     await git.deleteRemote({ fs: reader.fs, dir: '/', remote }).catch(() => {})
     await git.addRemote({ fs: reader.fs, dir: '/', remote, url, force: true })
     return { ok: true, message: `Updated remote ${remote}` }
@@ -220,6 +306,7 @@ export async function setEdgeRemoteUrl(reader: EdgeRepositoryReader, remote: str
 
 export async function renameEdgeRemote(reader: EdgeRepositoryReader, oldName: string, newName: string): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     const url = await getEdgeRemoteUrl(reader, oldName)
     if (!url) throw new Error(`Remote not found: ${oldName}`)
     await git.deleteRemote({ fs: reader.fs, dir: '/', remote: oldName })
@@ -232,6 +319,7 @@ export async function renameEdgeRemote(reader: EdgeRepositoryReader, oldName: st
 
 export async function removeEdgeRemote(reader: EdgeRepositoryReader, remote: string): Promise<{ ok: boolean; message: string }> {
   try {
+    await ensureEdgeWritePermission(reader.handle)
     await git.deleteRemote({ fs: reader.fs, dir: '/', remote })
     return { ok: true, message: `Removed remote ${remote}` }
   } catch (err) {

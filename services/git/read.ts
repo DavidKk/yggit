@@ -178,11 +178,11 @@ export async function readWorktree(repo: string): Promise<GitWorktree | null> {
   }
   const files = porcelain
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => line.replace(/\r$/, ''))
     .filter((line) => {
-      if (!line) return false
+      if (line.length < 4) return false
       const pathPart = line.slice(3).trim().replace(/^"|"$/g, '')
-      return !pathPart.endsWith('/')
+      return Boolean(pathPart) && !pathPart.endsWith('/')
     })
   if (files.length === 0) return null
   let addedFiles = 0

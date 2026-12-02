@@ -1,15 +1,14 @@
 'use client'
 
 import React from 'react'
-import { LuChevronDown, LuChevronRight, LuCloud, LuFolder } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuFolder } from 'react-icons/lu'
 
-import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
-import { SidebarRow } from './SidebarRow'
+import { LocalBranchStatusBadges, SidebarRow } from './SidebarRow'
 import type { BranchItem, BranchNode } from './sidebarUtils'
 
 export interface BranchTreeProps {
@@ -177,37 +176,13 @@ export function BranchTree({
               {node.item ? (
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
                   {kind === 'local' && (
-                    <>
-                      {node.item.ahead !== undefined && node.item.ahead > 0 && (
-                        <span
-                          className="font-mono text-[11px] text-ink-soft select-none flex items-center gap-0.5"
-                          title={t('git.operations.aheadCommits', { count: node.item.ahead }) || `Ahead by ${node.item.ahead} commit${node.item.ahead > 1 ? 's' : ''}`}
-                        >
-                          <AnimatedCounter value={node.item.ahead} max={99} suffix=" ↑" />
-                        </span>
-                      )}
-                      {node.item.behind !== undefined && node.item.behind > 0 && (
-                        <span
-                          className="font-mono text-[11px] text-ink-soft select-none flex items-center gap-0.5"
-                          title={t('git.operations.behindCommits', { count: node.item.behind }) || `Behind by ${node.item.behind} commit${node.item.behind > 1 ? 's' : ''}`}
-                        >
-                          <AnimatedCounter value={node.item.behind} max={99} suffix=" ↓" />
-                        </span>
-                      )}
-                      {!node.item.upstream && onSetUpstream && (
-                        <button
-                          type="button"
-                          title={t('git.operations.setUpstream') || 'Set upstream branch'}
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation()
-                            onSetUpstream(node.item!.name)
-                          }}
-                          className="opacity-0 group-hover/folder:opacity-100 hover:text-accent rounded px-1 text-[11px] text-ink-soft select-none transition-opacity flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <LuCloud className="size-3 shrink-0" />
-                        </button>
-                      )}
-                    </>
+                    <LocalBranchStatusBadges
+                      ahead={node.item.ahead}
+                      behind={node.item.behind}
+                      upstream={node.item.upstream}
+                      onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}
+                      hoverVisibleClass="group-hover/folder:opacity-100"
+                    />
                   )}
                   {soloBranch === node.item.name ? (
                     <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>

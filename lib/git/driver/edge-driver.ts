@@ -1,6 +1,8 @@
 import git from 'isomorphic-git'
 
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import { DEFAULT_CONTENT_SEGMENT_BYTES, DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment, sliceContentSegment } from '@/lib/git/content-segments'
+import { EDGE_HANDLE_UPDATED_EVENT } from '@/lib/git/edge-permission'
 import {
   clearEdgeFolder,
   createEdgeFolder,
@@ -59,6 +61,7 @@ import type {
   GitWriteTarget,
   IGitDriver,
   ReadBlobOptions,
+  ReadBlobSegmentOptions,
   ReadCommitDiffOptions,
   ReadLogOptions,
   SearchLogOptions,
@@ -68,6 +71,14 @@ export class EdgeGitDriver implements IGitDriver {
   readonly mode = 'edge' as const
   private readonly repositories = new Map<string, Promise<EdgeRepositoryReader>>()
 
+  constructor() {
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener(EDGE_HANDLE_UPDATED_EVENT, () => {
+        this.clearCache()
+      })
+    }
+  }
+
   async isAvailable(): Promise<boolean> {
     return typeof window !== 'undefined' || typeof global !== 'undefined'
   }
@@ -75,6 +86,11 @@ export class EdgeGitDriver implements IGitDriver {
   clearCache(repo?: string): void {
     if (repo) {
       this.repoPathCache.delete(repo)
+      const pending = this.repositories.get(repo)
+      if (pending) {
+        this.repositories.delete(repo)
+        void pending.then((r) => r.dispose()).catch(() => {})
+      }
     } else {
       for (const pending of this.repositories.values()) {
         void pending.then((r) => r.dispose()).catch(() => {})
@@ -212,6 +228,15 @@ export class EdgeGitDriver implements IGitDriver {
     })
   }
 
+  async readBlobSegment(options: ReadBlobSegmentOptions): Promise<GitBlobSegment> {
+    const blob = await this.readBlob(options)
+    if (blob.binary) {
+      return { content: '', startLine: options.startLine, endLine: options.startLine - 1, totalLines: 0, hasMore: false, binary: true }
+    }
+    const seg = sliceContentSegment(blob.content, options.startLine, options.maxLines ?? DEFAULT_CONTENT_SEGMENT_LINES, DEFAULT_CONTENT_SEGMENT_BYTES)
+    return { ...seg, binary: false }
+  }
+
   async readWriteSnapshot(repo: string, { action, paths, branch, oid }: GitWriteTarget): Promise<GitWriteSnapshot> {
     const { fs } = new EdgeRepositoryReader((await this.repository(repo)).handle)
     const dir = '/'
@@ -333,22 +358,30 @@ export class EdgeGitDriver implements IGitDriver {
     }
   }
 
-  async checkoutBranch(repo: string, branch: string, _options?: GitCheckoutOptions): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await checkoutEdgeBranch(reader, branch)
+  private async writableRepository(repo: string, action: string): Promise<EdgeRepositoryReader> {
+    const resolved = await this.resolveRepo(repo)
+    if (parseGitHubRepo(resolved) && !resolved.startsWith('edge_')) {
+      throw new Error(`${action} requires a mounted local folder in Edge mode`)
+    }
+    return this.repository(resolved)
+  }
+
+  async checkoutBranch(repo: string, branch: string, options?: GitCheckoutOptions): Promise<{ ok: boolean; message: string }> {
+    const reader = await this.writableRepository(repo, 'Checking out branch')
+    const res = await checkoutEdgeBranch(reader, branch, options)
     reader.invalidateLogCaches()
     return res
   }
 
   async createBranch(repo: string, branch: string, startPoint?: string, checkout = true): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
+    const reader = await this.writableRepository(repo, 'Creating branch')
     const res = await createEdgeBranch(reader, branch, startPoint, checkout)
     reader.invalidateLogCaches()
     return res
   }
 
   async deleteBranch(repo: string, branch: string, _force = false): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
+    const reader = await this.writableRepository(repo, 'Deleting branch')
     const res = await deleteEdgeBranch(reader, branch)
     reader.invalidateLogCaches()
     return res
@@ -535,6 +568,7 @@ export class EdgeGitDriver implements IGitDriver {
       }
 
       await saveDirectoryHandle(id, payload.handle, payload.name, group)
+      this.clearCache()
       const { saveRepoAlias } = await import('@/lib/git/indexeddb-handles')
       await saveRepoAlias(payload.handle.name, id).catch(() => {})
       await saveRepoAlias(id, payload.handle.name).catch(() => {})

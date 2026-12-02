@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { getCachedConflictsBatch, type MergeConflictRecord, queryConflictsBatch } from '@/lib/git/conflict-cache'
+import { CONFLICT_RECORD_UPDATED_EVENT, getCachedConflictsBatch, type MergeConflictRecord, needsConflictRecordRefresh, queryConflictsBatch } from '@/lib/git/conflict-cache'
 import { getDriverMode } from '@/lib/git/driver'
 import type { GitCommit } from '@/lib/git/types'
 import { hasActiveForegroundWork, markForegroundActivity, runWithForegroundPriority, subscribeForegroundPause } from '@/lib/workdesk/scheduler'
@@ -53,6 +53,18 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
     window.addEventListener('yggit:driver_mode_changed', handleModeChange)
     return () => window.removeEventListener('yggit:driver_mode_changed', handleModeChange)
   }, [])
+
+  // Sync enriched legacy conflict records produced when opening a merge file remerge view
+  useEffect(() => {
+    if (typeof window === 'undefined' || !repo) return
+    const handleUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ repo?: string; record?: MergeConflictRecord }>).detail
+      if (!detail?.record || detail.repo !== repo) return
+      setConflicts((prev) => ({ ...prev, [detail.record!.hash]: detail.record! }))
+    }
+    window.addEventListener(CONFLICT_RECORD_UPDATED_EVENT, handleUpdated)
+    return () => window.removeEventListener(CONFLICT_RECORD_UPDATED_EVENT, handleUpdated)
+  }, [repo])
 
   useEffect(() => {
     setConflicts({})
@@ -115,10 +127,12 @@ export function useMergeConflicts({ repo = '', commits, loading = false, scrollR
     for (const commit of slice) {
       if (commit && commit.parents && commit.parents.length >= 2) {
         const existing = currentConflicts[commit.hash]
-        if (!existing || (existing.hasConflict && (!existing.conflictFileCounts || existing.unresolvedConflictFiles === undefined))) {
+        if (existing?.status === 'error') {
+          if ((errorAttemptsRef.current.get(commit.hash) ?? 0) < 1) {
+            errorRetries.push({ hash: commit.hash, parents: commit.parents })
+          }
+        } else if (needsConflictRecordRefresh(existing)) {
           freshUncached.push({ hash: commit.hash, parents: commit.parents })
-        } else if (existing.status === 'error' && (errorAttemptsRef.current.get(commit.hash) ?? 0) < 1) {
-          errorRetries.push({ hash: commit.hash, parents: commit.parents })
         }
       }
     }

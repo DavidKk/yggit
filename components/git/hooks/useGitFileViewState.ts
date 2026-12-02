@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react'
 
 import { readInitialUrlFileView, resolveGitShareView } from '@/components/git/log-page/gitLogUtils'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import { pickHighestRiskConflictFile } from '@/lib/git/conflict-severity-ui'
 import type { GitShareViewMode } from '@/lib/git/resolver'
 import type { GitFileChange } from '@/lib/git/types'
 
@@ -129,12 +130,13 @@ export function useGitFileViewState({
     [fileStateKey, preferredFileMode]
   )
 
-  const openConflictView = useCallback((hash?: string, file?: string, fallbackFiles?: string[]) => {
+  const openConflictView = useCallback((hash?: string, file?: string, fallback?: string[] | MergeConflictRecord) => {
     if (hash) {
       setSelectedHash(hash)
       setFocusRequest({ hash })
     }
-    const targetFile = file || fallbackFiles?.[0] || ''
+    const fallbackFile = Array.isArray(fallback) ? fallback[0] : pickHighestRiskConflictFile(fallback)
+    const targetFile = file || fallbackFile || ''
     if (targetFile) {
       setSelectedFile(targetFile)
       setSelectedStatus('M')

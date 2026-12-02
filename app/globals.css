@@ -368,7 +368,7 @@
   text-underline-offset: 3px !important;
 }
 
-@keyframes git-sidebar-focus-flash {
+@keyframes git-focus-flash {
   0%,
   100% {
     background-color: transparent;
@@ -380,12 +380,14 @@
   }
 }
 
+.git-focus-flash,
 .git-sidebar-focus-flash {
   background-color: transparent;
-  animation: git-sidebar-focus-flash 0.24s ease-in-out 3;
+  animation: git-focus-flash 0.24s ease-in-out 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .git-focus-flash,
   .git-sidebar-focus-flash {
     animation: none;
     background-color: color-mix(in oklab, var(--accent) 44%, var(--panel));

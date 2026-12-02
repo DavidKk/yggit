@@ -20,6 +20,7 @@ export function useGitLogRepoLoader({
   selectedHash,
   selectedFile,
   shareView,
+  branchQuery,
   applyView,
   onLoadStart,
   setView,
@@ -43,6 +44,7 @@ export function useGitLogRepoLoader({
   selectedHash: string
   selectedFile: string
   shareView?: GitShareViewMode
+  branchQuery?: string
   applyView: (next: GitLogView) => void
   onLoadStart: (repo: string) => void
   setView: Dispatch<SetStateAction<GitLogView | null>>
@@ -242,13 +244,14 @@ export function useGitLogRepoLoader({
       remoteUrl: view.remoteUrl,
       file: selectedFile || undefined,
       view: shareView,
+      branch: branchQuery || undefined,
     })
     saveLastGitUrl(canonicalUrl)
     const current = window.location.pathname + window.location.search
     if (current !== canonicalUrl) {
       window.history.replaceState(window.history.state, '', canonicalUrl)
     }
-  }, [selectedHash, selectedFile, shareView, view?.repo, view?.remoteUrl])
+  }, [branchQuery, selectedHash, selectedFile, shareView, view?.repo, view?.remoteUrl])
 
   useEffect(() => {
     function onOpenProject(e: Event) {
