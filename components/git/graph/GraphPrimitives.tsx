@@ -29,6 +29,8 @@ export type GitGraphProps = {
   onBranchHoverEnd?: () => void
   findNeedle?: string
   scrollRef?: Ref<HTMLDivElement>
+  focusRequest?: { hash: string } | null
+  revealHash?: string
   header?: ReactNode
   footer?: ReactNode
   conflicts?: Record<string, MergeConflictRecord>

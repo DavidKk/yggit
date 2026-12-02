@@ -53,7 +53,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     remoteUrl,
     isRemote,
     soloBranch,
-    config,
+    config: _config,
     onCheckoutBranch,
     onCreateBranch,
     onDeleteBranch,
@@ -297,7 +297,8 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     'undo-commit': {
       key: 'undo-commit',
       label: tr('git.operations.undoCommitSimple', 'Undo commit'),
-      icon: <LuUndo2 className="size-4 shrink-0 text-warn" />,
+      icon: <LuUndo2 className="size-4 shrink-0 text-fail" />,
+      danger: true,
       onSelect: () => {
         onUndoCommit?.()
       },
@@ -319,8 +320,6 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
       label: branchName ? tr('git.operations.deleteBranchAction', `Delete branch ${branchName}`, { branch: branchName }) : tr('git.operations.deleteBranch', 'Delete branch'),
       icon: <LuTrash2 className="size-4 shrink-0 text-fail" />,
       danger: true,
-      needsConfirm: config?.dangerConfirm,
-      confirmText: tr('git.operations.deleteConfirmText', 'Delete this branch? Click again to confirm'),
       onSelect: () => {
         if (branchName && onDeleteBranch) {
           onDeleteBranch(branchName)
@@ -380,7 +379,8 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
         {
           key: 'reset-soft',
           label: tr('git.operations.resetSoftDesc', 'Soft (keep working tree and staged index)'),
-          icon: <LuUndo2 className="size-3.5 shrink-0" />,
+          icon: <LuUndo2 className="size-3.5 shrink-0 text-fail" />,
+          danger: true,
           onSelect: () => {
             if (onResetBranch && (commit?.hash || shortHash)) {
               onResetBranch(commit?.hash || shortHash, 'soft')
@@ -392,7 +392,8 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
         {
           key: 'reset-mixed',
           label: tr('git.operations.resetMixedDesc', 'Mixed (keep working tree, reset staged index)'),
-          icon: <LuUndo2 className="size-3.5 shrink-0" />,
+          icon: <LuUndo2 className="size-3.5 shrink-0 text-fail" />,
+          danger: true,
           onSelect: () => {
             if (onResetBranch && (commit?.hash || shortHash)) {
               onResetBranch(commit?.hash || shortHash, 'mixed')
@@ -406,7 +407,8 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     'revert-commit': {
       key: 'revert-commit',
       label: shortHash ? tr('git.operations.revertCommit', `Revert commit (${shortHash})`, { hash: shortHash }) : tr('git.operations.revertCommit', 'Revert commit'),
-      icon: <LuUndo2 className="size-4 shrink-0 text-warn" />,
+      icon: <LuUndo2 className="size-4 shrink-0 text-fail" />,
+      danger: true,
       onSelect: () => {
         if (onRevertCommit && (commit?.hash || shortHash)) {
           onRevertCommit(commit?.hash || shortHash)

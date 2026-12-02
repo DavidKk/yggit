@@ -102,6 +102,7 @@ export function RefChipsCell({
   onCreateBranch,
   onDeleteBranch,
   onRenameBranch,
+  currentBranch,
   soloBranch,
   onSoloBranch,
 }: {
@@ -120,6 +121,7 @@ export function RefChipsCell({
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
   onDeleteBranch?: (branch: string) => Promise<void> | void
   onRenameBranch?: (oldName: string) => Promise<void> | void
+  currentBranch?: string
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
 }) {
@@ -212,11 +214,13 @@ export function RefChipsCell({
 
   function contextItems(chip: RefChip): FloatingMenuItem[] {
     const isRemote = chip.kind === 'remote'
+    const isCurrentBranch = !isRemote && Boolean(currentBranch ? chip.label === currentBranch : checkedOut.has(chip.label))
     return buildBranchContextMenu({
       branchName: chip.label,
       rawBranchName: chip.name,
       commit,
       isRemote,
+      isCurrentBranch,
       remoteNames,
       soloBranch,
       onSoloBranch,

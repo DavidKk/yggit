@@ -153,7 +153,7 @@ describe('branch context menu & config', () => {
       openSpy.mockRestore()
     })
 
-    it('places dangerous operations at the bottom of branch submenu with confirmation requirements', () => {
+    it('places dangerous operations at the bottom of branch submenu without inline click-twice state', () => {
       const items = buildBranchContextMenu({
         branchName: 'feat/danger',
         commit: mockCommit,
@@ -169,8 +169,8 @@ describe('branch context menu & config', () => {
 
       expect(deleteAction.key).toBe('delete-branch')
       expect(deleteAction.danger).toBe(true)
-      expect(deleteAction.needsConfirm).toBe(true)
-      expect(deleteAction.confirmText).toBe('Delete this branch? Click again to confirm')
+      expect(deleteAction).not.toHaveProperty('needsConfirm')
+      expect(deleteAction).not.toHaveProperty('confirmText')
     })
 
     it('dynamically hides mutating operations in read-only mode', () => {

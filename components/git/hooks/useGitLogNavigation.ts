@@ -210,15 +210,26 @@ export function useGitLogNavigation({
 
     if (!targetHash) return
 
-    const existing = findCommitInSegments(segmentsRef.current, targetHash)
-    if (existing) {
+    const selectLoadedRow = (hash: string) => {
       cancelLocate()
-      setSelectedHash(existing.commit.hash)
+      setSelectedHash(hash)
       setSelectedFile('')
       setSelectedStatus('')
       setLineageHashes(null)
       setConflictViewActive(false)
-      setFocusRequest({ hash: existing.commit.hash })
+      setFocusRequest({ hash })
+    }
+
+    const stashEntry = next.kind === 'stash' ? view?.stashes.find((item) => item.name === next.name || item.hash === targetHash) : undefined
+    const rootSegmentLoaded = segmentsRef.current.length <= 1 && (segmentsRef.current[0]?.startIndex ?? 0) === 0
+    if (stashEntry && (rootSegmentLoaded || (stashEntry.base && findCommitInSegments(segmentsRef.current, stashEntry.base)))) {
+      selectLoadedRow(stashEntry.hash)
+      return
+    }
+
+    const existing = findCommitInSegments(segmentsRef.current, targetHash)
+    if (existing) {
+      selectLoadedRow(existing.commit.hash)
       return
     }
 
@@ -232,6 +243,7 @@ export function useGitLogNavigation({
 
     if (!view?.repo) return
 
+    const locateTargetHash = stashEntry?.base || targetHash
     locateAbortRef.current?.abort()
     const controller = new AbortController()
     locateAbortRef.current = controller
@@ -246,23 +258,24 @@ export function useGitLogNavigation({
         const res = await driver.readLog({
           repo: view.repo,
           ref: scope,
-          locate: targetHash,
+          locate: locateTargetHash,
           take: 50,
           signal: controller.signal,
         })
         if (controller.signal.aborted || locateSeqRef.current !== seq || !isCurrentHistory()) return
 
-        const clean = targetHash.trim().toLowerCase()
+        const clean = locateTargetHash.trim().toLowerCase()
         const matched = res.commits.find((c) => c.hash.toLowerCase() === clean || (clean.length >= 7 && c.hash.toLowerCase().startsWith(clean)))
 
         if (matched && res.commits.length > 0) {
           onMergeSegment(res.commits, Boolean(res.hasMore), res.startIndex ?? 0)
+          const focusHash = stashEntry ? stashEntry.hash : matched.hash
           if (userInteractedRef.current) {
-            setLocateStatus({ id: seq, hash: matched.hash, target: label, phase: 'ready' })
+            setLocateStatus({ id: seq, hash: focusHash, target: label, phase: 'ready' })
           } else {
             setLocateStatus(null)
-            setSelectedHash(matched.hash)
-            setFocusRequest({ hash: matched.hash })
+            setSelectedHash(focusHash)
+            setFocusRequest({ hash: focusHash })
           }
         } else {
           setLocateStatus({ id: seq, hash: targetHash, target: label, phase: 'not_found' })

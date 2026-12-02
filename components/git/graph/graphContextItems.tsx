@@ -6,6 +6,8 @@ import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { quotePromptToAgent, quoteStashToAgent, quoteWorktreeToAgent } from '@/lib/agent/agent-quote'
 import { buildBranchContextMenu } from '@/lib/git/branch-context-menu'
+import { createCommitContextHandlers } from '@/lib/git/commit-context-handlers'
+import { type OptionalConfirmFn, requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitCommit, GitStash, GitWorktree } from '@/lib/git/types'
 
@@ -149,6 +151,8 @@ export function buildCommitContextItems(params: {
   onDeleteBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   onRenameBranch?: (branch: string) => Promise<void> | void
   headCommitHash?: string
+  currentBranch?: string
+  confirmModal?: OptionalConfirmFn
   onRefresh?: () => Promise<void> | void
 }): FloatingMenuItem[] {
   const {
@@ -172,11 +176,23 @@ export function buildCommitContextItems(params: {
     onDeleteBranch,
     onRenameBranch,
     headCommitHash,
+    currentBranch,
+    confirmModal = null,
     onRefresh,
   } = params
   const rawList = Array.isArray(branchNames) ? branchNames : branchNames ? [branchNames] : []
   const branches = Array.from(new Set(rawList.filter(Boolean)))
   const primaryBranch = branches[0]
+  const isRemote = Boolean(primaryBranch && remoteNames.some((r) => primaryBranch.startsWith(`${r}/`)))
+  const isCurrentBranch = Boolean(primaryBranch && !isRemote && (currentBranch ? primaryBranch === currentBranch : worktreeBranches.includes(primaryBranch)))
+  const { onCherryPick, onResetBranch, onRevertCommit } = createCommitContextHandlers({
+    repo: repo || '',
+    currentBranch,
+    confirmModal,
+    t,
+    notify,
+    onRefresh,
+  })
 
   return buildBranchContextMenu({
     target,
@@ -186,6 +202,8 @@ export function buildCommitContextItems(params: {
     remoteUrl,
     remoteNames,
     isReadOnly: false,
+    isRemote,
+    isCurrentBranch,
     hasWorktrees: worktreeBranches.length > 0 || Boolean(worktree),
     soloBranch,
     onSoloBranch,
@@ -195,9 +213,9 @@ export function buildCommitContextItems(params: {
       if (type === 'success') notify.success(msg)
       else notify.error(msg)
     },
-    onCheckoutBranch: (branch, isRemote) => {
+    onCheckoutBranch: (branch, remoteFlag) => {
       if (onCheckoutBranch) {
-        void onCheckoutBranch(branch, isRemote)
+        void onCheckoutBranch(branch, remoteFlag)
       } else {
         quotePromptToAgent(`${t('git.operations.checkoutBranch') || 'Switch to'} ${branch}`)
       }
@@ -207,6 +225,9 @@ export function buildCommitContextItems(params: {
     onCreateBranch,
     onDeleteBranch,
     onRenameBranch,
+    onCherryPick,
+    onResetBranch,
+    onRevertCommit,
     onAgentPrompt: (prompt) => {
       quotePromptToAgent(prompt)
     },
@@ -214,6 +235,14 @@ export function buildCommitContextItems(params: {
       commit.hash === headCommitHash
         ? async () => {
             if (!repo) return
+            const short = commit.short || commit.hash.slice(0, 7)
+            const confirmed = await requestDangerConfirm(confirmModal, {
+              title: t('git.operations.undoLastCommit') || 'Undo last commit',
+              description: t('git.operations.undoCommitConfirm', { repo, hash: short }) || `Undo the latest commit (${short}) in ${repo}?`,
+              confirmLabel: t('git.operations.undoCommitSimple') || 'Undo commit',
+              confirmVariant: 'fail',
+            })
+            if (!confirmed) return
             try {
               const driver = getGitDriver()
               const res = await driver.undo(repo)

@@ -4,9 +4,11 @@ import React from 'react'
 import { LuArchive, LuBot, LuChevronDown, LuChevronRight, LuCopy, LuFileClock, LuFileCode, LuFilePlus, LuFileText, LuFingerprint, LuFolderOpen, LuUndo2 } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quoteFileToAgent, quoteFolderToAgent } from '@/lib/agent/agent-quote'
+import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitCommit, GitFileChange } from '@/lib/git/types'
 
@@ -60,6 +62,7 @@ export function useCommitPanelContextMenus({
   notify,
 }: UseCommitPanelContextMenusOptions) {
   const t = useT()
+  const confirmModal = useOptionalConfirm()
 
   const handleFileContextMenu = (e: React.MouseEvent, filePath: string, name: string, status: string) => {
     const targetFile = isWorktree ? changedFiles.find((f) => f.path === filePath) : null
@@ -166,17 +169,25 @@ export function useCommitPanelContextMenus({
       items.push({
         key: 'restore-file',
         label: t('git.operations.restoreFileFromCommit') || 'Restore file from this commit',
-        icon: <LuUndo2 className="size-3.5 text-warn" />,
+        icon: <LuUndo2 className="size-3.5 text-fail" />,
+        danger: true,
         dividerBefore: true,
         onSelect: async () => {
           if (!repo || !commit?.hash) return
+          const shortHash = commit.short || commit.hash.slice(0, 7)
+          const confirmed = await requestDangerConfirm(confirmModal, {
+            title: t('git.operations.restoreFileFromCommit') || 'Restore file from this commit',
+            description:
+              t('git.operations.restoreFileConfirm', { hash: shortHash, path: filePath }) ||
+              `Restore ${filePath} from commit ${shortHash}? Uncommitted changes to this file will be overwritten.`,
+            confirmLabel: t('git.operations.restoreFileFromCommit') || 'Restore',
+            confirmVariant: 'fail',
+          })
+          if (!confirmed) return
           try {
             const driver = getGitDriver()
             await driver.restoreFile?.(repo, commit.hash, filePath)
-            notify.success(
-              t('git.operations.restoreFileSuccess', { hash: commit.short || commit.hash.slice(0, 7), path: filePath }) ||
-                `Restored file ${filePath} from commit ${commit.short || commit.hash.slice(0, 7)}`
-            )
+            notify.success(t('git.operations.restoreFileSuccess', { hash: shortHash, path: filePath }) || `Restored file ${filePath} from commit ${shortHash}`)
             await reloadDiff()
             await onRefresh?.()
           } catch (err) {

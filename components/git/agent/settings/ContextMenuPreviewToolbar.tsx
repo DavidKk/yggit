@@ -133,7 +133,7 @@ export function ContextMenuPreviewToolbar() {
           {config.dangerConfirm && (
             <div className="flex items-center gap-1.5 text-[11px] text-fail/90 bg-fail/10 border border-fail/20 rounded p-2">
               <LuShieldAlert className="size-3.5 shrink-0 text-fail" />
-              <span>Two-step confirmation enabled for destructive actions</span>
+              <span>Confirmation dialog enabled for destructive actions</span>
             </div>
           )}
           {config.hideUnavailableCapabilities && (

@@ -611,15 +611,15 @@ export function MenuSettingsSection() {
           <div className="flex items-start justify-between gap-3 py-3 first:pt-0">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                <span>Two-Step Confirmation for Destructive Actions</span>
+                <span>Confirmation Dialog for Destructive Actions</span>
                 <LuShieldAlert className="size-3.5 text-fail shrink-0" aria-hidden="true" />
               </div>
               <p className="text-xs text-ink-soft leading-relaxed mt-0.5">
-                When enabled, irreversible actions such as Delete Branch switch to a confirmation state on first click and require a second click to execute.
+                When enabled, irreversible actions such as Delete Branch prompt with a confirmation dialog before executing.
               </p>
             </div>
             <div className="shrink-0 pt-0.5">
-              <SwitchToggle checked={config.dangerConfirm} onCheckedChange={handleToggleDangerConfirm} size="sm" aria-label="Two-step confirmation for destructive actions" />
+              <SwitchToggle checked={config.dangerConfirm} onCheckedChange={handleToggleDangerConfirm} size="sm" aria-label="Confirmation dialog for destructive actions" />
             </div>
           </div>
 

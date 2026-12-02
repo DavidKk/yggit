@@ -18,8 +18,6 @@ export type FloatingMenuItem = {
   dividerBefore?: boolean
   children?: FloatingMenuItem[]
   danger?: boolean
-  needsConfirm?: boolean
-  confirmText?: string
   shortcut?: string
   checked?: boolean
   badge?: string
@@ -37,6 +35,7 @@ export interface BuildBranchMenuOptions {
   worktree?: GitWorktree
   isReadOnly?: boolean
   isRemote?: boolean
+  isCurrentBranch?: boolean
   hasWorktrees?: boolean
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   config: ContextMenuUserConfig
@@ -130,6 +129,7 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     remoteUrl,
     isReadOnly = false,
     isRemote = false,
+    isCurrentBranch = false,
     hasWorktrees = false,
     config,
     t,
@@ -202,10 +202,15 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     return 'other'
   }
 
-  // 2. Quick Actions Area: Pinned top-level items filtered by target focus and grouped by category
-  const filteredQuickActionIds = (config.quickActions || []).filter((actionId) => {
+  const isActionAllowed = (actionId: string): boolean => {
     if (!allActions[actionId]) return false
-    if (config.hideUnavailableCapabilities && isReadOnly && ['checkout-branch', 'rename-branch', 'delete-branch'].includes(actionId)) {
+    if (config.hideUnavailableCapabilities && isReadOnly && ['checkout-branch', 'rename-branch', 'delete-branch', 'cherry-pick', 'new-branch'].includes(actionId)) {
+      return false
+    }
+    if (resolvedTarget === 'branch' && !isRemote && actionId === 'new-branch') {
+      return false
+    }
+    if (isCurrentBranch && !isRemote && actionId === 'checkout-branch') {
       return false
     }
     if (resolvedTarget === 'commit' && ['rename-branch', 'delete-branch'].includes(actionId)) {
@@ -215,7 +220,15 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
       return false
     }
     return true
-  })
+  }
+
+  // 2. Quick Actions Area: Pinned top-level items filtered by target focus and grouped by category
+  const filteredQuickActionIds = (config.quickActions || []).filter(isActionAllowed)
+
+  // Ensure Cherry-pick is surfaced directly when right-clicking a commit
+  if (resolvedTarget !== 'branch' && commit?.hash && !isReadOnly && !filteredQuickActionIds.includes('cherry-pick')) {
+    filteredQuickActionIds.push('cherry-pick')
+  }
 
   // Group quick actions by logical categories with dividers between categories
   const categoryOrder: Record<string, number> = {
@@ -299,7 +312,9 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     if (resolvedTarget !== 'branch') {
       checkoutGroup.push({ ...quoteBranchAction, dividerBefore: false })
     }
-    checkoutGroup.push(allActions['checkout-branch'], allActions['new-branch'], allActions['rename-branch'])
+    if (isActionAllowed('checkout-branch')) checkoutGroup.push(allActions['checkout-branch'])
+    if (isActionAllowed('new-branch')) checkoutGroup.push(allActions['new-branch'])
+    checkoutGroup.push(allActions['rename-branch'])
     branchChildren.push(...checkoutGroup)
 
     // Sub-group 2: Merge & rebase
@@ -376,8 +391,12 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
       })
     }
 
-    // Sub-group 4: Tag management
-    const tagGroup: FloatingMenuItem[] = [allActions['create-tag'], allActions['create-annotated-tag']]
+    // Sub-group 4: Tag & branch management from commit
+    const tagGroup: FloatingMenuItem[] = [
+      ...(resolvedTarget !== 'branch' && commit?.hash && isActionAllowed('new-branch') ? [allActions['new-branch']] : []),
+      allActions['create-tag'],
+      allActions['create-annotated-tag'],
+    ]
     tagGroup.forEach((act, idx) => {
       commitChildren.push({
         ...act,

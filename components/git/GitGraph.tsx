@@ -2,6 +2,7 @@
 
 import { type CSSProperties, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { measureCellsFit } from '@/components/git/fitColumn'
 import { setGitUiDebugHoldGapLoading, setGitUiDebugPreviewGapStrip, useGitUiDebugHoldGapLoading, useGitUiDebugPreviewGapStrip } from '@/components/git/git-ui-debug'
 import { GitGapStrip } from '@/components/git/graph/GitGapStrip'
@@ -10,6 +11,7 @@ import type { GraphOverlayHoverNode } from '@/components/git/graph/GraphNodesOve
 import { BRANCH_DEFAULT, BRANCH_MIN, type GitGraphProps, GRAPH_DEFAULT_WIDTH, GRAPH_MIN, type GraphContextMenu, MESSAGE_MIN } from '@/components/git/graph/GraphPrimitives'
 import { GraphSegmentView } from '@/components/git/graph/GraphSegmentView'
 import { useGraphPanning } from '@/components/git/graph/useGraphPanning'
+import { useGraphVirtualViewport } from '@/components/git/graph/useGraphVirtualViewport'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
@@ -17,6 +19,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { EmptyState, ScrollArea } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { copyToClipboard } from '@/lib/clipboard'
+import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
 import { COL, graphScene, PAD } from '@/lib/git/graph-scene'
@@ -57,6 +60,8 @@ function GitGraphComponent({
   onBranchHoverEnd,
   findNeedle = '',
   scrollRef,
+  focusRequest,
+  revealHash,
   header,
   footer,
   conflicts,
@@ -79,6 +84,7 @@ function GitGraphComponent({
   const t = useT()
   const locale = useLocaleCode()
   const notify = useNotification()
+  const confirmModal = useOptionalConfirm()
   const [contextConfig] = useContextMenuConfig()
   const spotlight = useOptionalSpotlight()
   const isSpotlightActive = Boolean(spotlight?.active && spotlight.targets.length > 0)
@@ -88,16 +94,6 @@ function GitGraphComponent({
   const [hoveredNode, setHoveredNode] = useState<GraphOverlayHoverNode | null>(null)
   const isScrollingRef = useRef(false)
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const handleListScroll = useCallback(() => {
-    isScrollingRef.current = true
-    if (scrollTimerRef.current !== null) {
-      clearTimeout(scrollTimerRef.current)
-    }
-    scrollTimerRef.current = setTimeout(() => {
-      isScrollingRef.current = false
-    }, 120)
-  }, [])
 
   const [internalHoverBranch, setInternalHoverBranch] = useState<string | null>(null)
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -137,6 +133,7 @@ function GitGraphComponent({
   useEffect(() => {
     return () => {
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current)
+      if (scrollTimerRef.current !== null) clearTimeout(scrollTimerRef.current)
     }
   }, [])
 
@@ -181,6 +178,8 @@ function GitGraphComponent({
       onDeleteBranch,
       onRenameBranch,
       headCommitHash: commits[0]?.hash,
+      currentBranch,
+      confirmModal,
       onRefresh,
     })
 
@@ -188,6 +187,22 @@ function GitGraphComponent({
 
   const handleStashAction = async (action: 'apply' | 'pop' | 'drop' | 'edit', index: number, message?: string) => {
     if (!repo) return
+    if (action === 'drop') {
+      const targetStash = stashes.find((s) => Number(s.name.match(/\d+/)?.[0] ?? -1) === index)
+      const stashName = targetStash?.name || `stash@{${index}}`
+      const confirmed = await requestDangerConfirm(confirmModal, {
+        title: t('git.operations.deleteStash') || 'Delete Stash',
+        description:
+          t('git.operations.confirmDropStash', {
+            repo,
+            stash: stashName,
+            subject: targetStash?.subject || '',
+          }) || `Permanently delete ${stashName} from ${repo}?`,
+        confirmLabel: t('git.operations.deleteStash') || 'Delete Stash',
+        confirmVariant: 'fail',
+      })
+      if (!confirmed) return
+    }
     try {
       const driver = getGitDriver()
       const res = await driver.stash(repo, { action, index, message })
@@ -253,6 +268,24 @@ function GitGraphComponent({
 
   const contentWidth = useMemo(() => Math.max(...segmentScenes.map((entry) => PAD + entry.scene.laneCount * COL), GRAPH_MIN), [segmentScenes])
 
+  const { setScrollViewportRef, registerSegmentEl, measureViewport, segmentRanges } = useGraphVirtualViewport({
+    segmentScenes,
+    forwardedScrollRef: scrollRef,
+    focusRequest,
+    revealHash,
+  })
+
+  const handleListScroll = useCallback(() => {
+    isScrollingRef.current = true
+    if (scrollTimerRef.current !== null) {
+      clearTimeout(scrollTimerRef.current)
+    }
+    scrollTimerRef.current = setTimeout(() => {
+      isScrollingRef.current = false
+    }, 120)
+    measureViewport()
+  }, [measureViewport])
+
   const [branchWidth, setBranchWidth] = useGitUiPref('graph.branchWidth', BRANCH_DEFAULT, isPositiveNumber)
   const [graphView, setGraphView] = useGitUiPref('graph.viewWidth', GRAPH_DEFAULT_WIDTH, isPositiveNumber)
   const prefsReady = useGitUiReady()
@@ -278,12 +311,15 @@ function GitGraphComponent({
     const node = graphScrollRef.current || frameRef.current?.querySelector<HTMLDivElement>('[data-git-graph-pan]')
     if (!node) return
     const max = Math.max(0, node.scrollWidth - node.clientWidth)
-    setGraphEdge({ left: node.scrollLeft > 1, right: node.scrollLeft < max - 1, scrollLeft: node.scrollLeft })
-    frameRef.current?.style.setProperty('--git-graph-scroll-x', `${node.scrollLeft}px`)
+    const left = node.scrollLeft > 1
+    const right = node.scrollLeft < max - 1
+    const scrollLeft = node.scrollLeft
+    setGraphEdge((prev) => (prev.left === left && prev.right === right && prev.scrollLeft === scrollLeft ? prev : { left, right, scrollLeft }))
+    frameRef.current?.style.setProperty('--git-graph-scroll-x', `${scrollLeft}px`)
     if (frameRef.current) {
       for (const el of frameRef.current.querySelectorAll<HTMLElement>('[data-git-graph-pan]')) {
-        if (el !== node && Math.abs(el.scrollLeft - node.scrollLeft) > 0.5) {
-          el.scrollLeft = node.scrollLeft
+        if (el !== node && Math.abs(el.scrollLeft - scrollLeft) > 0.5) {
+          el.scrollLeft = scrollLeft
         }
       }
     }
@@ -428,7 +464,7 @@ function GitGraphComponent({
         className="min-h-0 min-w-0 flex-1"
         indicator="both"
         reserveGutter={false}
-        scrollRef={scrollRef}
+        scrollRef={setScrollViewportRef}
         scrollProps={{ 'aria-label': t('git.graph.historyAria'), onScroll: handleListScroll }}
       >
         <div className="relative min-w-0" style={{ overflowAnchor: 'none' }}>
@@ -476,6 +512,8 @@ function GitGraphComponent({
                 ) : null}
                 <GraphSegmentView
                   segmentId={entry.segment.id}
+                  registerSegmentEl={registerSegmentEl}
+                  visibleRange={segmentRanges[entry.segment.id]}
                   commits={entry.segment.commits}
                   scene={entry.scene}
                   worktree={entry.worktree}

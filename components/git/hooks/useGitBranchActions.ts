@@ -2,8 +2,10 @@
 
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import { applyOptimisticBranchCreate, applyOptimisticBranchDelete } from '@/lib/git/optimistic-updates'
@@ -29,6 +31,7 @@ export function useGitBranchActions({
   runWithGraphRollback?: RunWithGraphRollback
 }) {
   const t = useT()
+  const confirmModal = useOptionalConfirm()
 
   const reportBranchError = useCallback(
     (repoId: string, err: unknown, fallbackMessage: string, onRetry?: () => Promise<void>) => {
@@ -152,7 +155,12 @@ export function useGitBranchActions({
     async (branchName: string) => {
       if (!view?.repo) return
       const repo = view.repo
-      const confirmed = window.confirm(t('git.operations.deleteBranchConfirm', { branch: branchName }) || `Are you sure you want to delete branch ${branchName}?`)
+      const confirmed = await requestDangerConfirm(confirmModal, {
+        title: t('git.operations.deleteBranch') || 'Delete branch',
+        description: t('git.operations.deleteBranchConfirm', { branch: branchName }) || `Are you sure you want to delete branch ${branchName}?`,
+        confirmLabel: t('git.operations.deleteBranch') || 'Delete branch',
+        confirmVariant: 'fail',
+      })
       if (!confirmed) return
       const fallbackMsg = t('git.errors.deleteBranchFailed') || 'Failed to delete branch'
       if (runWithGraphRollback) {
@@ -175,7 +183,7 @@ export function useGitBranchActions({
         () => ''
       )
     },
-    [view, runWithGraphRollback, runBranchWrite, t]
+    [confirmModal, view, runWithGraphRollback, runBranchWrite, t]
   )
 
   const handleRenameBranch = useCallback(

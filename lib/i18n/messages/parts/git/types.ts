@@ -352,6 +352,7 @@ export type GitMessages = {
     deleteFolderConfirmTitle: string
     deleteFolderConfirmWithProjects: string
     deleteFolderConfirmEmpty: string
+    clearFolderConfirm: string
     errFolderName: string
     errRepoUrl: string
     errTokenRequired: string
@@ -748,6 +749,7 @@ export type GitMessages = {
     quoteStashToAgent: string
     copyFilePath: string
     restoreFileFromCommit: string
+    restoreFileConfirm: string
     restoreFileSuccess: string
     restoreFileFail: string
     fastForwardTagTo: string
@@ -757,13 +759,16 @@ export type GitMessages = {
     explainTagChanges: string
     createBranchHere: string
     cherryPickCommitAction: string
+    cherryPickSuccess: string
     resetBranchToCommit: string
     resetSoftDesc: string
     resetMixedDesc: string
     resetHardDesc: string
     revertCommitAction: string
     deleteTagLocally: string
+    deleteTagConfirm: string
     deleteTagFromOrigin: string
+    undoCommitConfirm: string
     copyTagName: string
     copyTagRemoteLink: string
     hideTag: string
@@ -774,10 +779,15 @@ export type GitMessages = {
     applyStash: string
     popStash: string
     deleteStash: string
+    deleteSelectedStashes: string
+    hideSelectedStashes: string
+    clearStashSelection: string
+    deleteSelectedStashesSuccess: string
     editStashMessage: string
     confirmApplyStash: string
     confirmPopStash: string
     confirmDropStash: string
+    confirmDropSelectedStashes: string
     confirmAgentWrite: string
     confirmAgentCheckout: string
     confirmAgentBranch: string

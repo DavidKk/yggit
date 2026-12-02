@@ -114,13 +114,12 @@ export function WorktreeRow({
         <span className="flex h-[26px] min-h-0 items-center justify-end bg-transparent">
           <span className="w-0.5 shrink-0" style={{ height: DOT, background: color }} aria-hidden />
         </span>
-        <span className="flex h-[26px] min-h-0 min-w-0 items-center">
+        <span className="flex h-[26px] min-h-0 min-w-0 items-center overflow-hidden pl-2 pr-4">
           <span
             className={cn(
-              'flex min-w-0 flex-1 items-center truncate pr-3 pl-2 text-sm leading-none font-normal select-text cursor-pointer transition-colors duration-150',
+              'block min-w-0 flex-1 truncate text-sm leading-[1.35] font-normal select-text cursor-pointer transition-colors duration-150',
               isSelected || isContextActive ? 'text-ink' : 'text-ink-soft'
             )}
-            style={{ height: DOT }}
             title={titleText}
           >
             {t('git.graph.workingTree')}
@@ -212,10 +211,9 @@ export function StashRow({
         <span className="flex h-[26px] min-h-0 items-center justify-end bg-transparent">
           <span className="w-0.5 shrink-0" style={{ height: DOT, background: color }} aria-hidden />
         </span>
-        <span className="flex h-[26px] min-h-0 min-w-0 items-center">
+        <span className={cn('flex h-[26px] min-h-0 min-w-0 items-center overflow-hidden pl-2 pr-4', rowTintClass)}>
           <span
-            className={cn('flex min-w-0 flex-1 items-center truncate pr-3 pl-2 text-sm leading-none font-normal text-ink select-text cursor-pointer', rowTintClass)}
-            style={{ height: DOT }}
+            className="block min-w-0 flex-1 truncate text-sm leading-[1.35] font-normal text-ink select-text cursor-pointer"
             title={stash.date ? `${stash.subject || stash.name} (${stash.date})` : stash.subject || stash.name}
           >
             {stash.subject || stash.name}

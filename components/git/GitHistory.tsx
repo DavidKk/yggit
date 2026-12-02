@@ -12,7 +12,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
-import { type GitCommit, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
 
 type Props = {
   repo: string
@@ -376,12 +376,14 @@ export function GitHistory({
     if (!root) return
     const targetHash = focusRequest.hash.trim().toLowerCase()
     const targetCommit = commits.find((c) => c.hash.toLowerCase() === targetHash || c.short.toLowerCase() === targetHash || c.hash.toLowerCase().startsWith(targetHash))
-    const fullHash = targetCommit ? targetCommit.hash : focusRequest.hash
+    const targetStash = stashes?.find((s) => s.hash.toLowerCase() === targetHash || s.hash.toLowerCase().startsWith(targetHash))
+    const hasLoadedTarget = Boolean(targetCommit || targetStash || targetHash === GIT_WORKTREE_HASH.toLowerCase())
+    const fullHash = targetCommit ? targetCommit.hash : targetStash ? targetStash.hash : focusRequest.hash
 
     const safeHash = CSS.escape(fullHash)
     const row = root.querySelector<HTMLElement>(`[data-git-commit-hash="${safeHash}"]`) || root.querySelector<HTMLElement>(`[data-git-commit-hash^="${CSS.escape(targetHash)}"]`)
     if (!row) {
-      if (hasMore && locateStatus?.phase !== 'loading') loadMore()
+      if (!hasLoadedTarget && hasMore && locateStatus?.phase !== 'loading') loadMore()
       return
     }
     focusedRequestRef.current = focusRequest
@@ -620,6 +622,8 @@ export function GitHistory({
         onBranchHoverEnd={onBranchHoverEnd}
         findNeedle={needle}
         scrollRef={rootRef}
+        focusRequest={focusRequest}
+        revealHash={showFind ? selectedHash : undefined}
         footer={
           hasMore ? (
             <div ref={sentinelRef} className="flex min-h-[56px] w-full items-center justify-center border-t border-[color-mix(in_oklab,var(--ink)_8%,transparent)]">

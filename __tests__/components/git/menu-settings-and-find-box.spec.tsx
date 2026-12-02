@@ -108,7 +108,7 @@ describe('MenuSettingsSection component', () => {
 
     // Zone 3: Safety & Adaptive Filtering
     expect(host.textContent).toContain('Safety & Adaptive Filtering')
-    expect(host.textContent).toContain('Two-Step Confirmation for Destructive Actions')
+    expect(host.textContent).toContain('Confirmation Dialog for Destructive Actions')
     expect(host.textContent).toContain('Adaptive Repository Capability Filtering')
 
     // Zone 4: Agent 扩展

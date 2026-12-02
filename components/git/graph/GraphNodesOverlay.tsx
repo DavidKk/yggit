@@ -1,11 +1,12 @@
 'use client'
 
 import Image from 'next/image'
-import { type Dispatch, type MutableRefObject, type Ref, type SetStateAction, useLayoutEffect, useRef, useState } from 'react'
+import { type Dispatch, memo, type MutableRefObject, type Ref, type SetStateAction, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuInbox } from 'react-icons/lu'
 
 import { GraphHoverCard, type GraphHoverNode } from '@/components/git/graph/GraphHoverCard'
 import { type GraphContextMenu, GraphDefs, GraphStrokes, initials, isCommitCurrentBranch, MERGE_NODE_DOT, NODE_DOT } from '@/components/git/graph/GraphPrimitives'
+import type { GraphRowRange } from '@/components/git/graph/useGraphVirtualViewport'
 import { refChips } from '@/components/git/RefChipsCell'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
@@ -79,6 +80,7 @@ interface GraphNodesOverlayProps {
   visibleStashes: GitStash[]
   conflicts?: Record<string, MergeConflictRecord>
   isScrollingRef: MutableRefObject<boolean>
+  visibleRange?: GraphRowRange
   hoveredNode: GraphOverlayHoverNode | null
   setHoveredHash: Dispatch<SetStateAction<string | null>>
   setHoveredNode: Dispatch<SetStateAction<GraphOverlayHoverNode | null>>
@@ -88,7 +90,7 @@ interface GraphNodesOverlayProps {
   t: ReturnType<typeof useT>
 }
 
-export function GraphNodesOverlay({
+export const GraphNodesOverlay = memo(function GraphNodesOverlay({
   graphScrollRef,
   syncGraphEdge,
   contentWidth,
@@ -114,6 +116,7 @@ export function GraphNodesOverlay({
   visibleStashes,
   conflicts,
   isScrollingRef,
+  visibleRange,
   hoveredNode,
   setHoveredHash,
   setHoveredNode,
@@ -123,6 +126,28 @@ export function GraphNodesOverlay({
   t,
 }: GraphNodesOverlayProps) {
   const { points } = scene
+  const minRow = Math.max(0, visibleRange?.start ?? 0)
+  const maxRow = Math.min(scene.rows.length, visibleRange?.end ?? scene.rows.length)
+  const minY = minRow * ROW
+  const maxY = maxRow * ROW
+
+  const visibleStrokes = useMemo(
+    () => scene.strokes.filter((s) => (s.y2 ?? Number.POSITIVE_INFINITY) >= minY && (s.y1 ?? Number.NEGATIVE_INFINITY) <= maxY),
+    [scene.strokes, minY, maxY]
+  )
+
+  const visibleCommitIndices = useMemo(() => {
+    const indices: number[] = []
+    for (let r = minRow; r < maxRow; r++) {
+      const row = scene.rows[r]
+      if (row?.kind === 'commit') indices.push(row.index)
+    }
+    return indices
+  }, [scene.rows, minRow, maxRow])
+
+  const visibleWipDots = useMemo(() => scene.dots.filter((dot) => dot.key === 'wip' && dot.y >= minY && dot.y <= maxY), [scene.dots, minY, maxY])
+
+  const visibleStashMarks = useMemo(() => scene.stashMarks.filter((mark) => mark.y >= minY && mark.y <= maxY), [scene.stashMarks, minY, maxY])
 
   return (
     <div
@@ -134,9 +159,11 @@ export function GraphNodesOverlay({
     >
       <div className="relative" style={{ width: contentWidth, height: scene.height }}>
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={contentWidth} height={scene.height} aria-hidden>
-          <GraphDefs strokes={scene.strokes} />
-          <GraphStrokes strokes={scene.strokes} lineageHashes={lineageHashes} spotlightHashes={spotlightHashes} />
-          {commits.map((commit, index) => {
+          <GraphDefs strokes={visibleStrokes} />
+          <GraphStrokes strokes={visibleStrokes} lineageHashes={lineageHashes} spotlightHashes={spotlightHashes} />
+          {visibleCommitIndices.map((index) => {
+            const commit = commits[index]
+            if (!commit) return null
             const chips = refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
             const branch = branchAt.get(commit.hash) || ''
             const point = points[index]
@@ -168,25 +195,23 @@ export function GraphNodesOverlay({
               />
             )
           })}
-          {scene.dots
-            .filter((dot) => dot.key === 'wip')
-            .map((dot) => {
-              const isSelected = selectedHash === GIT_WORKTREE_HASH
-              return (
-                <circle
-                  key={dot.key}
-                  cx={dot.x}
-                  cy={dot.y}
-                  r={isSelected ? dot.radius + 1 : dot.radius}
-                  fill="var(--panel)"
-                  stroke={dot.color}
-                  strokeWidth={isSelected ? 2.5 : 2}
-                  style={isSelected ? { filter: `drop-shadow(0 0 4px ${dot.color})` } : undefined}
-                />
-              )
-            })}
+          {visibleWipDots.map((dot) => {
+            const isSelected = selectedHash === GIT_WORKTREE_HASH
+            return (
+              <circle
+                key={dot.key}
+                cx={dot.x}
+                cy={dot.y}
+                r={isSelected ? dot.radius + 1 : dot.radius}
+                fill="var(--panel)"
+                stroke={dot.color}
+                strokeWidth={isSelected ? 2.5 : 2}
+                style={isSelected ? { filter: `drop-shadow(0 0 4px ${dot.color})` } : undefined}
+              />
+            )
+          })}
         </svg>
-        {scene.stashMarks.map((mark) => {
+        {visibleStashMarks.map((mark) => {
           const stash = visibleStashes.find((item) => item.hash === mark.hash)
           if (!stash) return null
           const tint = mark.color || 'var(--accent)'
@@ -217,7 +242,9 @@ export function GraphNodesOverlay({
             </span>
           )
         })}
-        {commits.map((commit, index) => {
+        {visibleCommitIndices.map((index) => {
+          const commit = commits[index]
+          if (!commit) return null
           const point = points[index]
           if (!point) return null
           const y = scene.commitRow[index] * ROW + ROW / 2
@@ -358,4 +385,4 @@ export function GraphNodesOverlay({
       </div>
     </div>
   )
-}
+})

@@ -30,7 +30,7 @@ export interface FloatingMenuProps {
  * - Direct coordinate positioning with boundary clamps
  * - Multi-level grouped items with separator lines
  * - Cascading submenus with automatic left/right overflow flip
- * - Secondary confirmation for dangerous operations
+ * - Single-click execution with modal confirmation handled by action handlers
  */
 export function FloatingMenu({ anchor, ariaLabel, color, onClose, children, items, variant = 'context', ignoreRef, onMouseEnter, onMouseLeave }: FloatingMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -224,7 +224,6 @@ function FloatingMenuItemRow({
   onClickItem?: (item: FloatingMenuItem, el: HTMLElement) => void
 }) {
   const rowRef = useRef<HTMLButtonElement | null>(null)
-  const [confirming, setConfirming] = useState(false)
   const hasChildren = Boolean(item.children && item.children.length > 0)
 
   const handlePointerEnter = () => {
@@ -234,7 +233,6 @@ function FloatingMenuItemRow({
   }
 
   const handlePointerLeave = () => {
-    setConfirming(false)
     onLeaveItem?.()
   }
 
@@ -242,11 +240,6 @@ function FloatingMenuItemRow({
     e.stopPropagation()
     if (hasChildren && rowRef.current) {
       onClickItem?.(item, rowRef.current)
-      return
-    }
-
-    if (item.danger && item.needsConfirm && !confirming) {
-      setConfirming(true)
       return
     }
 
@@ -267,13 +260,13 @@ function FloatingMenuItemRow({
         className={cn(
           'relative flex h-[34px] w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-xs font-medium transition-colors select-none',
           isSubmenuActive ? 'bg-[var(--overlay-10)] text-ink' : '',
-          item.danger ? (confirming ? 'bg-fail text-white font-semibold' : 'text-fail hover:bg-fail/15 hover:text-fail') : 'text-ink hover:bg-[var(--overlay-10)] hover:text-ink',
+          item.danger ? 'text-fail hover:bg-fail/15 hover:text-fail' : 'text-ink hover:bg-[var(--overlay-10)] hover:text-ink',
           item.disabled && 'opacity-40 cursor-not-allowed'
         )}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1 truncate">
           {item.icon}
-          <span className="truncate">{confirming ? item.confirmText || '确定执行？再次点击确认' : item.label}</span>
+          <span className="truncate">{item.label}</span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 ml-1">

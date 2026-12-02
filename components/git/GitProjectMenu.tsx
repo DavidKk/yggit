@@ -149,6 +149,27 @@ export function GitProjectMenu({
     }
   }
 
+  const requestClearFolder = async (group: string): Promise<string> => {
+    if (!onClearFolder) return ''
+    let errMsg = ''
+    setFolderDeleting(true)
+    try {
+      await confirm({
+        title: t('git.project.clearFolder') || 'Clear folder',
+        description: t('git.project.clearFolderConfirm', { name: group }) || `Move all projects out of folder "${group}"?`,
+        confirmLabel: t('common.confirm') || 'Confirm',
+        confirmVariant: 'warn',
+        onConfirm: async () => {
+          errMsg = await onClearFolder(group)
+          if (errMsg) throw new Error(errMsg)
+        },
+      })
+    } finally {
+      setFolderDeleting(false)
+    }
+    return errMsg
+  }
+
   const handleFolderContextMenu = (e: React.MouseEvent, group: string) => {
     e.preventDefault()
     e.stopPropagation()
@@ -163,7 +184,7 @@ export function GitProjectMenu({
       copyValue,
       startRenameFolder,
       onToggleExpand: (grp, next) => setOpenGroups((prev) => ({ ...prev, [grp]: next })),
-      onClearFolder,
+      onClearFolder: onClearFolder ? requestClearFolder : undefined,
       requestDeleteFolder,
     })
     setContextMenu({ anchor: { x: e.clientX, y: e.clientY }, ariaLabel: group, items })

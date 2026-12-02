@@ -2,11 +2,13 @@
 
 import React from 'react'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quotePromptToAgent } from '@/lib/agent/agent-quote'
 import { buildBranchContextMenu } from '@/lib/git/branch-context-menu'
+import { createCommitContextHandlers } from '@/lib/git/commit-context-handlers'
 import type { ContextMenuUserConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticTagCreate } from '@/lib/git/optimistic-updates'
@@ -70,6 +72,7 @@ export function useBranchContextMenu({
   setContextMenu,
 }: UseBranchContextMenuOptions) {
   const t = useT()
+  const confirmModal = useOptionalConfirm()
 
   return (e: React.MouseEvent, item: BranchItem, kind: 'local' | 'remote') => {
     e.preventDefault()
@@ -92,6 +95,16 @@ export function useBranchContextMenu({
 
     const remoteNames = Array.from(new Set(view.remotes.map((r) => r.remote)))
     const remoteUrl = view.remoteUrl
+    const currentBranchName = view.head || view.branch
+    const isCurrentBranch = kind === 'local' && Boolean(item.current || (currentBranchName && item.name === currentBranchName))
+    const { onCherryPick, onResetBranch, onRevertCommit } = createCommitContextHandlers({
+      repo: view.repo,
+      currentBranch: currentBranchName,
+      confirmModal,
+      t,
+      notify,
+      onRefresh,
+    })
 
     const actionItems = buildBranchContextMenu({
       branchName: item.name,
@@ -102,6 +115,7 @@ export function useBranchContextMenu({
       remoteUrl,
       isReadOnly: false,
       isRemote: kind === 'remote',
+      isCurrentBranch,
       hasWorktrees: view.worktrees.length > 0,
       soloBranch,
       config: contextConfig,
@@ -118,40 +132,9 @@ export function useBranchContextMenu({
       onRebaseBranch: (name) => void onRebaseBranch?.(name),
       onPushBranch: (name) => void onPushBranch?.(name),
       onPullBranch: (name) => void onPullBranch?.(name),
-      onCherryPick: async (hash) => {
-        try {
-          const driver = getGitDriver()
-          await driver.cherryPick(view.repo, hash)
-          notify.success(`Cherry-picked commit ${hash.slice(0, 7)}`)
-          await onRefresh?.()
-        } catch (err) {
-          notify.error(err instanceof Error ? err.message : 'Cherry-pick failed')
-        }
-      },
-      onResetBranch: async (hash: string, mode: 'soft' | 'mixed') => {
-        try {
-          const driver = getGitDriver()
-          if (driver.reset) {
-            await driver.reset(view.repo, hash, mode)
-            notify.success(`${mode === 'soft' ? 'Soft ' : ''}Reset to ${hash.slice(0, 7)}`)
-            await onRefresh?.()
-          }
-        } catch (err) {
-          notify.error(err instanceof Error ? err.message : 'Reset failed')
-        }
-      },
-      onRevertCommit: async (hash) => {
-        try {
-          const driver = getGitDriver()
-          if (driver.revert) {
-            await driver.revert(view.repo, hash)
-            notify.success(`Reverted commit ${hash.slice(0, 7)}`)
-            await onRefresh?.()
-          }
-        } catch (err) {
-          notify.error(err instanceof Error ? err.message : 'Revert failed')
-        }
-      },
+      onCherryPick,
+      onResetBranch,
+      onRevertCommit,
       onSetUpstream: (b) => setSetUpstreamBranch(b),
       onSoloBranch,
       onPinBranch: (b) => {

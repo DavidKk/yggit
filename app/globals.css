@@ -147,11 +147,11 @@
   }
   30% {
     opacity: 1;
-    max-height: 28px;
+    max-height: 32px;
   }
   100% {
     opacity: 1;
-    max-height: 28px;
+    max-height: 32px;
     transform: translateY(0);
   }
 }
@@ -159,7 +159,7 @@
 @keyframes git-row-remove {
   0% {
     opacity: 1;
-    max-height: 28px;
+    max-height: 32px;
     transform: translateX(0);
   }
   35% {

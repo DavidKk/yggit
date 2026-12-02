@@ -27,6 +27,7 @@ import { useBranchContextMenu } from '@/components/git/sidebar/useBranchContextM
 import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarContextMenus'
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
+import { useStashMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
 import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
 import { WorktreeModals } from '@/components/git/sidebar/WorktreeModals'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
@@ -235,6 +236,12 @@ export function GitSidebar({
     () => view.stashes.filter((stash) => !isStashHidden(hiddenStashes, stash) && (nameMatch(stash.name, stashNeedle) || nameMatch(stash.subject, stashNeedle))),
     [stashNeedle, view.stashes, hiddenStashes]
   )
+  const { selectedStashes, selectedStashSet, handleStashClick, clearStashSelection } = useStashMultiSelect({
+    prefRepo,
+    selection,
+    filteredStashes,
+    onSelect,
+  })
   const filteredTags = useMemo(() => view.tags.filter((tag) => !hiddenTags.includes(tag.name)).filter((tag) => nameMatch(tag.name, tagNeedle)), [tagNeedle, view.tags, hiddenTags])
   const filteredWorktrees = useMemo(
     () => view.worktrees.filter((entry) => nameMatch(entry.branch || '', worktreeNeedle) || nameMatch(entry.path, worktreeNeedle)),
@@ -407,6 +414,8 @@ export function GitSidebar({
     onSoloRemote,
     onToggleHideRemote,
     onStashAction,
+    selectedStashes,
+    onClearStashSelection: clearStashSelection,
     soloRemote,
     hiddenRemotes,
     openRemotes,
@@ -458,6 +467,8 @@ export function GitSidebar({
     hiddenRemotes,
     updateByName,
     filteredStashes,
+    selectedStashes: selectedStashSet,
+    onStashClick: handleStashClick,
     active,
     handleStashContextMenu,
     filteredTags,
@@ -656,7 +667,7 @@ export function GitSidebar({
                 ) : (
                   <VirtualList
                     key={section.id}
-                    className="px-2"
+                    className="pl-3 pr-2"
                     count={section.rows.length}
                     rowHeight={32}
                     revealIndex={focusIndex}

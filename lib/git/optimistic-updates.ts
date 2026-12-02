@@ -69,6 +69,24 @@ export function applyOptimisticTagCreate(state: OptimisticGraphState, tagName: s
 }
 
 /**
+ * Optimistically remove dropped stash entries by name and re-index remaining `stash@{n}` names.
+ */
+export function applyOptimisticStashDrop(state: OptimisticGraphState, targetNames: string[]): OptimisticGraphState {
+  const dropped = new Set(targetNames)
+  if (dropped.size === 0) return state
+  const remaining = state.view.stashes.filter((item) => !dropped.has(item.name))
+  if (remaining.length === state.view.stashes.length) return state
+  const reindexed = remaining.map((item, idx) => ({ ...item, name: `stash@{${idx}}` }))
+  return {
+    ...state,
+    view: {
+      ...state.view,
+      stashes: reindexed,
+    },
+  }
+}
+
+/**
  * Optimistically remove a tag from `view.tags` and all commit `refs`.
  */
 export function applyOptimisticTagDelete(state: OptimisticGraphState, tagName: string): OptimisticGraphState {

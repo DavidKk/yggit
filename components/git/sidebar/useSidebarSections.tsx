@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { BranchTree } from './BranchTree'
 import { SidebarRow } from './SidebarRow'
 import { type BranchItem, type BranchNode, type BranchRow, openFolderInHost, type SectionId, type SidebarRowType, visibleBranchRows } from './sidebarUtils'
+import { useAnimatedStashList } from './useAnimatedStashList'
 
 const MAX_SIDEBAR_BRANCHES = 300
 
@@ -70,6 +71,8 @@ export interface UseSidebarSectionsOptions {
   hiddenRemotes?: string[]
   updateByName: Map<string, GitRemoteProbe>
   filteredStashes: GitLogView['stashes']
+  selectedStashes?: Set<string>
+  onStashClick?: (e: React.MouseEvent | undefined, stash: GitLogView['stashes'][number]) => void
   active: string
   handleStashContextMenu: (e: React.MouseEvent, stash: { name: string; subject?: string; hash: string }) => void
   filteredTags: GitLogView['tags']
@@ -118,6 +121,8 @@ export function useSidebarSections({
   hiddenRemotes,
   updateByName,
   filteredStashes,
+  selectedStashes,
+  onStashClick,
   active,
   handleStashContextMenu,
   filteredTags,
@@ -131,6 +136,7 @@ export function useSidebarSections({
 }: UseSidebarSectionsOptions): SidebarSectionItem[] {
   const t = useT()
   const notify = useNotification()
+  const animatedStashes = useAnimatedStashList(filteredStashes, view.repo)
 
   const openWorktreeFolder = useCallback(
     (targetPath: string) => openFolderInHost(targetPath, () => notify.error(t('git.errors.openFolder') || 'Could not open folder')),
@@ -326,20 +332,37 @@ export function useSidebarSections({
         matchCount: filteredStashes.length,
         icon: LuArchive,
         searchPlaceholder: t('git.sidebar.search.stash'),
-        rows: filteredStashes.map((stash) => ({
-          id: stash.name,
-          render: () => (
-            <SidebarRow
-              key={stash.name}
-              label={stash.subject || stash.name}
-              title={stash.name}
-              active={active === `stash:${stash.name}`}
-              parentId="section:stash"
-              onClick={() => onSelect({ kind: 'stash', name: stash.name })}
-              onContextMenu={(e) => handleStashContextMenu(e, stash)}
-            />
-          ),
-        })),
+        rows: animatedStashes.map((stash, index) => {
+          const isExiting = Boolean(stash.isExiting)
+          const isSelected = !isExiting && (Boolean(selectedStashes?.has(stash.name)) || active === `stash:${stash.name}`)
+          const prevStash = index > 0 ? animatedStashes[index - 1] : null
+          const prevSelected = Boolean(prevStash && !prevStash.isExiting && (Boolean(selectedStashes?.has(prevStash.name)) || active === `stash:${prevStash.name}`))
+          return {
+            id: isExiting ? `exiting:${stash.hash || stash.name}` : stash.hash || stash.name,
+            render: () => (
+              <SidebarRow
+                key={isExiting ? `exiting:${stash.hash || stash.name}` : stash.hash || stash.name}
+                label={stash.subject || stash.name}
+                title={stash.name}
+                depth={1}
+                multiSelectable
+                className={cn(stash.isEntering && 'git-row-enter', isExiting && 'git-row-exit')}
+                active={isSelected}
+                adjacentPrevActive={isSelected && prevSelected}
+                parentId="section:stash"
+                onClick={(event) => {
+                  if (isExiting) return
+                  if (onStashClick) onStashClick(event, stash)
+                  else onSelect({ kind: 'stash', name: stash.name })
+                }}
+                onContextMenu={(e) => {
+                  if (isExiting) return
+                  handleStashContextMenu(e, stash)
+                }}
+              />
+            ),
+          }
+        }),
       },
       {
         id: 'tag',
@@ -354,6 +377,7 @@ export function useSidebarSections({
             <SidebarRow
               key={tag.name}
               label={tag.name}
+              depth={1}
               active={active === `tag:${tag.name}`}
               parentId="section:tag"
               onClick={() => onSelect({ kind: 'tag', name: tag.name })}
@@ -458,6 +482,7 @@ export function useSidebarSections({
                 key={entry.path}
                 label={branchLabel}
                 title={rowTitle}
+                depth={1}
                 current={entry.current}
                 active={active === `worktree:${entry.path}`}
                 parentId="section:worktree"
@@ -480,7 +505,15 @@ export function useSidebarSections({
         rows: filteredSubmodules.map((sub) => ({
           id: sub.path,
           render: () => (
-            <SidebarRow key={sub.path} label={sub.path} title={sub.describe || sub.hash} active={false} parentId="section:submodule" onClick={() => onOpenRepo(sub.repo)} />
+            <SidebarRow
+              key={sub.path}
+              label={sub.path}
+              title={sub.describe || sub.hash}
+              depth={1}
+              active={false}
+              parentId="section:submodule"
+              onClick={() => onOpenRepo(sub.repo)}
+            />
           ),
         })),
       },

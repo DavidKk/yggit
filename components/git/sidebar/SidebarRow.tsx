@@ -73,6 +73,7 @@ export interface SidebarRowProps {
   current?: boolean
   isSolo?: boolean
   active: boolean
+  adjacentPrevActive?: boolean
   depth?: number
   parentId?: string
   notice?: boolean
@@ -80,9 +81,11 @@ export interface SidebarRowProps {
   behind?: number
   upstream?: string
   kind?: 'local' | 'remote'
+  multiSelectable?: boolean
+  className?: string
   rightSlot?: React.ReactNode
   onSetUpstream?: () => void
-  onClick: () => void
+  onClick: (e?: React.MouseEvent) => void
   onDoubleClick?: () => void
   onContextMenu?: (e: React.MouseEvent) => void
   onPointerEnter?: () => void
@@ -96,6 +99,7 @@ export function SidebarRow({
   current,
   isSolo,
   active,
+  adjacentPrevActive = false,
   depth = 0,
   parentId,
   notice,
@@ -103,6 +107,8 @@ export function SidebarRow({
   behind,
   upstream,
   kind,
+  multiSelectable,
+  className,
   rightSlot,
   onSetUpstream,
   onClick,
@@ -124,13 +130,24 @@ export function SidebarRow({
       data-current={current ? 'true' : undefined}
       className={cn(
         'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
-        sidebarRowStateClass({ current, active })
+        sidebarRowStateClass({ current, active, adjacentPrevActive }),
+        className
       )}
       style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
-      onClick={() => {
+      onMouseDown={(event) => {
+        if (multiSelectable && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+          event.preventDefault()
+        }
+      }}
+      onClick={(event) => {
+        const hasModifier = Boolean(event.shiftKey || event.metaKey || event.ctrlKey)
         const sel = typeof window !== 'undefined' ? window.getSelection() : null
-        if (sel && sel.toString().trim().length > 0) return
-        onClick()
+        if (multiSelectable && hasModifier) {
+          sel?.removeAllRanges()
+        } else if (sel && sel.toString().trim().length > 0) {
+          return
+        }
+        onClick(event)
       }}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}

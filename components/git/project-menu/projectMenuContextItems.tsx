@@ -79,6 +79,7 @@ export function buildFolderContextItems({
       key: 'delete-folder',
       label: t('git.project.deleteFolder') || 'Delete folder',
       icon: <LuTrash2 className="size-3.5 text-fail" />,
+      danger: true,
       onSelect: () => void requestDeleteFolder(group),
     },
   ]
