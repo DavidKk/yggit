@@ -1,11 +1,11 @@
 'use client'
 
-import { type CSSProperties, memo, useMemo } from 'react'
+import { type CSSProperties, memo } from 'react'
 
 import { AnnotationBadge } from '@/components/git/agent/spotlight/AnnotationBadge'
 import { CommitStatusBadge } from '@/components/git/CommitStatusBadge'
 import { BADGE_H, commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
-import { refChips, RefChipsCell } from '@/components/git/RefChipsCell'
+import { type RefChip, RefChipsCell } from '@/components/git/RefChipsCell'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DOT, type graphScene, laneColor, xAt } from '@/lib/git/graph-scene'
 import type { GitHistoryBranch } from '@/lib/git/scope'
@@ -31,9 +31,8 @@ export interface GraphCommitRowProps {
   isHoverBranchActive: boolean
   isBranchActive: boolean
   isHoverBranchMember: boolean
+  chips: RefChip[]
   remoteNames: string[]
-  hiddenRemotes?: string[]
-  soloRemote?: string | null
   soloBranch?: GitHistoryBranch | null
   checkedOut: Set<string>
   currentBranch?: string
@@ -73,9 +72,8 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   isHoverBranchActive,
   isBranchActive,
   isHoverBranchMember,
+  chips,
   remoteNames,
-  hiddenRemotes,
-  soloRemote,
   soloBranch,
   checkedOut,
   currentBranch,
@@ -95,7 +93,6 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   onRowPointerLeave,
   onRowContextMenu,
 }: GraphCommitRowProps) {
-  const chips = useMemo(() => refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote }), [commit.refs, remoteNames, hiddenRemotes, soloRemote])
   const findHit = commitFindHit(commit, findNeedle)
   const color = point ? laneColor(point.color) : 'var(--accent)'
   const isSpotlightHit = Boolean(spotlightTarget)

@@ -7,7 +7,9 @@ import { LuInbox } from 'react-icons/lu'
 import { GraphHoverCard, type GraphHoverNode } from '@/components/git/graph/GraphHoverCard'
 import { type GraphContextMenu, GraphDefs, GraphStrokes, initials, isCommitCurrentBranch, MERGE_NODE_DOT, NODE_DOT } from '@/components/git/graph/GraphPrimitives'
 import type { GraphRowRange } from '@/components/git/graph/useGraphVirtualViewport'
-import { refChips } from '@/components/git/RefChipsCell'
+import { type RefChip, refChips } from '@/components/git/RefChipsCell'
+
+const EMPTY_CHIPS: RefChip[] = []
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { formatConflictBreakdown, resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
@@ -70,6 +72,7 @@ interface GraphNodesOverlayProps {
   remoteNames: string[]
   hiddenRemotes?: string[]
   soloRemote?: string | null
+  chipsByHash?: Map<string, RefChip[]>
   branchAt: Map<string, string>
   contextMenu: GraphContextMenu | null
   hoveredHash: string | null
@@ -106,6 +109,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
   remoteNames,
   hiddenRemotes,
   soloRemote,
+  chipsByHash,
   branchAt,
   contextMenu,
   hoveredHash,
@@ -164,7 +168,11 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
           {visibleCommitIndices.map((index) => {
             const commit = commits[index]
             if (!commit) return null
-            const chips = refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
+            const chips = chipsByHash
+              ? (chipsByHash.get(commit.hash) ?? EMPTY_CHIPS)
+              : commit.refs.length > 0
+                ? refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
+                : EMPTY_CHIPS
             const branch = branchAt.get(commit.hash) || ''
             const point = points[index]
             if (!point) return null
@@ -269,7 +277,11 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
             (lineageHashes && lineageHashes.size > 0 && !isLineageHit && !isHead) || isSpotlightDimmed || isHoverBranchDimmed || isRemoteSoloDimmed || isRemoteHiddenDimmed
           )
           const isSelected = selectedHash === commit.hash
-          const chips = refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
+          const chips = chipsByHash
+            ? (chipsByHash.get(commit.hash) ?? EMPTY_CHIPS)
+            : commit.refs.length > 0
+              ? refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
+              : EMPTY_CHIPS
           const branch = branchAt.get(commit.hash) || ''
           const nodeX = xAt(point.lane)
           return (

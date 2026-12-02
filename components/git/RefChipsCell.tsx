@@ -22,7 +22,7 @@ export type { FloatingAnchor, FloatingMenuItem }
 
 const BADGE_H = DOT
 
-type RefChip = { name: string; label: string; kind: 'head' | 'local' | 'remote' | 'tag' }
+export type RefChip = { name: string; label: string; kind: 'head' | 'local' | 'remote' | 'tag' }
 
 function resolveRefIconMeta(chip: RefChip, checkedOut: Set<string>, t: ReturnType<typeof useT>) {
   if (chip.kind === 'tag') {
@@ -418,7 +418,7 @@ export function branchAtCommits(commits: GitCommit[], points: ReturnType<typeof 
   commits.forEach((commit, index) => {
     const point = points[index]
     if (!point) return
-    const tip = tipBranchLabel(refChips(commit.refs, remoteNames))
+    const tip = commit.refs.length > 0 ? tipBranchLabel(refChips(commit.refs, remoteNames)) : ''
     if (tip) {
       byColor.set(point.color, tip)
       byHash.set(commit.hash, tip)

@@ -7,12 +7,14 @@ import { GraphNodesOverlay, type GraphOverlayHoverNode } from '@/components/git/
 import { type GraphContextMenu, toDateKey } from '@/components/git/graph/GraphPrimitives'
 import { DateBoundaryDividers, StashRow, WorktreeRow } from '@/components/git/graph/GraphSpecialRows'
 import type { GraphRowRange } from '@/components/git/graph/useGraphVirtualViewport'
-import { branchAtCommits } from '@/components/git/RefChipsCell'
+import { branchAtCommits, type RefChip, refChips } from '@/components/git/RefChipsCell'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { graphScene, ROW } from '@/lib/git/graph-scene'
 import { type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
+
+const EMPTY_CHIPS: RefChip[] = []
 
 export interface GraphSegmentViewProps {
   segmentId: string
@@ -123,6 +125,16 @@ export const GraphSegmentView = memo(function GraphSegmentView({
 }: GraphSegmentViewProps) {
   const { points, headIndex } = scene
   const branchAt = useMemo(() => branchAtCommits(commits, points, remoteNames), [commits, points, remoteNames])
+  const chipsByHash = useMemo(() => {
+    const map = new Map<string, RefChip[]>()
+    const filterOpts = { hiddenRemotes, soloRemote }
+    for (const commit of commits) {
+      if (commit.refs.length === 0) continue
+      const chips = refChips(commit.refs, remoteNames, filterOpts)
+      if (chips.length > 0) map.set(commit.hash, chips)
+    }
+    return map
+  }, [commits, remoteNames, hiddenRemotes, soloRemote])
 
   const dateBoundaries = useMemo(() => {
     const boundaries: Array<{ rowIndex: number; date: string }> = []
@@ -251,9 +263,8 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               isHoverBranchActive={isHoverBranchActive}
               isBranchActive={isBranchActive}
               isHoverBranchMember={isHoverBranchMember}
+              chips={chipsByHash.get(commit.hash) ?? EMPTY_CHIPS}
               remoteNames={remoteNames}
-              hiddenRemotes={hiddenRemotes}
-              soloRemote={soloRemote}
               soloBranch={soloBranch}
               checkedOut={checkedOut}
               currentBranch={currentBranch}
@@ -292,6 +303,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
         remoteNames={remoteNames}
         hiddenRemotes={hiddenRemotes}
         soloRemote={soloRemote}
+        chipsByHash={chipsByHash}
         branchAt={branchAt}
         contextMenu={contextMenu}
         hoveredHash={hoveredHash}
