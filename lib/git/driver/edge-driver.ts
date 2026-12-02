@@ -100,6 +100,31 @@ export class EdgeGitDriver implements IGitDriver {
     }
   }
 
+  prepareRefresh(repo?: string): void {
+    const refreshReader = (pending: Promise<EdgeRepositoryReader> | undefined) => {
+      if (!pending) return
+      void pending
+        .then((reader) => {
+          reader.invalidateLogCaches()
+          reader.fs.invalidatePath('.git/refs')
+          reader.fs.invalidatePath('.git/HEAD')
+        })
+        .catch(() => {})
+    }
+
+    if (!repo) {
+      for (const pending of this.repositories.values()) {
+        refreshReader(pending)
+      }
+      return
+    }
+
+    const candidates = new Set([repo, this.repoPathCache.get(repo)].filter((item): item is string => Boolean(item)))
+    for (const key of candidates) {
+      refreshReader(this.repositories.get(key))
+    }
+  }
+
   private readonly repoPathCache = new Map<string, string>()
 
   async resolveRepo(repo: string): Promise<string> {
@@ -487,6 +512,18 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async addWorktree(_repo: string, _path: string, _branch?: string): Promise<{ ok: boolean; message: string }> {
+    this.unsupportedInEdge('Worktree')
+  }
+
+  async repairWorktree(_repo: string, _oldPath: string, _newPath: string): Promise<{ ok: boolean; message: string; path?: string }> {
+    this.unsupportedInEdge('Worktree')
+  }
+
+  async removeWorktree(_repo: string, _worktreePath: string): Promise<{ ok: boolean; message: string }> {
+    this.unsupportedInEdge('Worktree')
+  }
+
+  async pruneWorktrees(_repo: string, _paths?: string[]): Promise<{ ok: boolean; message: string; count?: number }> {
     this.unsupportedInEdge('Worktree')
   }
 

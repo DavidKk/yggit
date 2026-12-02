@@ -7,7 +7,8 @@ import type { useT } from '@/components/i18n/LocaleProvider'
 import { getDriverMode } from '@/lib/git/driver'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
-import { type GitShareViewMode, makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
+import { reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
+import { type GitShareViewMode, makeShareUrl, parseRepoSlug, secondaryWorktreeParam } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { addTemporaryRepo, parseRemoteUrl } from '@/lib/git/temporary-store'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitProjectView, type GitSelection } from '@/lib/git/types'
@@ -64,6 +65,8 @@ export function useGitLogRepoLoader({
 }) {
   const loadGenRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const viewRef = useRef(view)
+  viewRef.current = view
 
   useLayoutEffect(
     () => () => {
@@ -74,8 +77,76 @@ export function useGitLogRepoLoader({
     []
   )
 
-  async function load(repo: string, loadOptions?: { locate?: string }) {
+  async function load(repo: string, loadOptions?: { locate?: string; worktreeSwitch?: boolean }) {
     const mode = getDriverMode()
+    const currentView = viewRef.current
+    const targetWt = loadOptions?.worktreeSwitch && currentView ? currentView.worktrees.find((w) => w.path === repo) : undefined
+    if (targetWt && currentView) {
+      loadGenRef.current += 1
+      const gen = loadGenRef.current
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+
+      const cached = getCachedRepoLog(repo, mode)
+      const targetBranch = targetWt.branch || currentView.branch
+      const targetDisplayPath = cached?.view.displayPath || targetWt.path
+      const optimisticView: GitLogView = {
+        ...currentView,
+        repo: targetWt.path,
+        displayPath: targetDisplayPath,
+        head: targetWt.branch || targetWt.head.slice(0, 7) || currentView.head,
+        headOid: targetWt.head || currentView.headOid,
+        branch: targetBranch,
+        branches: currentView.branches.map((b) => ({ ...b, current: Boolean(targetWt.branch && b.name === targetWt.branch) })),
+        worktrees: currentView.worktrees.map((w) => ({ ...w, current: w.path === targetWt.path })),
+        worktree: cached?.view.worktree ?? null,
+      }
+
+      setError('')
+      setBusy(false)
+      setProgressStage('')
+      setConflictViewActive(false)
+      setSelectedFile('')
+      setSelectedStatus('')
+      setLineageHashes(null)
+      setView(optimisticView)
+      if (cached?.view.commits.length) {
+        setCommits((prev) => reconcileCommitsPreservingRefs(prev, cached.view.commits))
+        setHasMore(cached.view.hasMore)
+      }
+      if (optimisticView.worktree && optimisticView.worktree.files > 0) {
+        setSelection({ kind: 'worktree', path: targetWt.path })
+        setSelectedHash(GIT_WORKTREE_HASH)
+      } else {
+        setSelection(targetWt.branch ? { kind: 'local', name: targetWt.branch } : { kind: 'worktree', path: targetWt.path })
+        setSelectedHash(targetWt.head || '')
+      }
+
+      try {
+        const fresh = await fetchRepoLogDeduplicated(repo, { mode, signal: controller.signal })
+        if (gen !== loadGenRef.current || mode !== getDriverMode()) return
+        setView(fresh)
+        setCommits((prev) => reconcileCommitsPreservingRefs(prev, fresh.commits))
+        setHasMore(fresh.hasMore)
+        if (fresh.worktree && fresh.worktree.files > 0) {
+          setSelection({ kind: 'worktree', path: fresh.repo })
+          setSelectedHash(GIT_WORKTREE_HASH)
+        } else if (fresh.branch) {
+          setSelection({ kind: 'local', name: fresh.branch })
+          setSelectedHash(fresh.headOid || targetWt.head || '')
+        }
+        prefetchTopCommitDiff(fresh)
+      } catch (switchError) {
+        if (gen !== loadGenRef.current || mode !== getDriverMode() || isAbortError(switchError)) return
+        const msg = switchError instanceof Error ? switchError.message : t('git.errors.readGit')
+        onError?.(msg)
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null
+      }
+      return
+    }
+
     onLoadStart(repo)
     loadGenRef.current += 1
     const gen = loadGenRef.current
@@ -245,13 +316,14 @@ export function useGitLogRepoLoader({
       file: selectedFile || undefined,
       view: shareView,
       branch: branchQuery || undefined,
+      worktree: secondaryWorktreeParam({ repo: view.repo, worktrees: view.worktrees }),
     })
     saveLastGitUrl(canonicalUrl)
     const current = window.location.pathname + window.location.search
     if (current !== canonicalUrl) {
       window.history.replaceState(window.history.state, '', canonicalUrl)
     }
-  }, [branchQuery, selectedHash, selectedFile, shareView, view?.repo, view?.remoteUrl])
+  }, [branchQuery, selectedHash, selectedFile, shareView, view?.repo, view?.remoteUrl, view?.worktrees])
 
   useEffect(() => {
     function onOpenProject(e: Event) {

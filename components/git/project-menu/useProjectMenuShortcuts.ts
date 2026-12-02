@@ -72,6 +72,7 @@ export function useProjectMenuShortcuts({
 
   const navItems = useMemo<ProjectNavItem[]>(() => {
     if (!open) return []
+    const needle = Boolean(query.trim())
     const items: ProjectNavItem[] = []
     if (!query) {
       items.push({ key: 'workdesk', kind: 'workdesk' })
@@ -81,12 +82,13 @@ export function useProjectMenuShortcuts({
         items.push({ key: `temp:${temp.id}`, kind: 'temp', temp })
       }
     }
-    const needle = Boolean(query.trim())
     for (const group of visibleFolders) {
       const groupProjects = listed.filter((project) => project.group === group)
       if (needle && groupProjects.length === 0) continue
       const expanded = needle || openGroups[group] !== false
-      items.push({ key: `folder:${group}`, kind: 'folder', group, expanded })
+      if (!needle) {
+        items.push({ key: `folder:${group}`, kind: 'folder', group, expanded })
+      }
       if (!expanded) continue
       for (const project of groupProjects) {
         items.push({ key: `project:${project.id}`, kind: 'project', project, group })
@@ -136,12 +138,22 @@ export function useProjectMenuShortcuts({
     }
   }, [open])
 
+  const trimmedQuery = query.trim()
+
   useEffect(() => {
+    if (!open) return
+    if (trimmedQuery) {
+      // Auto-highlight the first matching result while filtering so ArrowDown/Enter act immediately.
+      if (!highlightedKey || !navItems.some((item) => item.key === highlightedKey)) {
+        setHighlightedKey(navItems[0]?.key ?? null)
+      }
+      return
+    }
     if (!highlightedKey || navItems.length === 0) return
     if (!navItems.some((item) => item.key === highlightedKey)) {
       setHighlightedKey(navItems[0]?.key ?? null)
     }
-  }, [highlightedKey, navItems])
+  }, [open, trimmedQuery, highlightedKey, navItems])
 
   useEffect(() => {
     if (!open || !highlightedKey) return

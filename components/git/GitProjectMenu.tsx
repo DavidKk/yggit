@@ -367,7 +367,7 @@ export function GitProjectMenu({
     open,
     busy,
     modalOpen,
-    suppressListNav: Boolean(contextMenu || remotesMenuAnchor || editingFolder || editingLabelProjectId || searchMenuOpen),
+    suppressListNav: Boolean(contextMenu || remotesMenuAnchor || editingFolder || editingLabelProjectId),
     query,
     visibleFolders,
     openGroups,

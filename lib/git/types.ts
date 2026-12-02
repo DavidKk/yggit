@@ -102,6 +102,11 @@ export type GitWorktreeEntry = {
   head: string
   branch: string
   current: boolean
+  detached?: boolean
+  bare?: boolean
+  locked?: boolean
+  prunable?: boolean
+  prunableReason?: string
 }
 
 export type GitSubmodule = {

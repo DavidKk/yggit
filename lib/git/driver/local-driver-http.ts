@@ -29,3 +29,24 @@ export async function postLocalCatalogAction(payload: Record<string, unknown>, f
     folders: data.folders || [],
   }
 }
+
+export async function postLocalWorktreeAction<T extends Record<string, unknown> = Record<string, never>>(
+  payload: Record<string, unknown>,
+  fallbackError: string,
+  fallbackSuccess: string
+): Promise<{ ok: boolean; message: string } & Partial<T>> {
+  const res = await fetch('/api/git/worktree', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string } & Partial<T>
+  if (!res.ok || data.ok === false) {
+    throw new Error(readApiErrorMessage(data, data.message || fallbackError))
+  }
+  return {
+    ...data,
+    ok: true,
+    message: data.message || fallbackSuccess,
+  }
+}

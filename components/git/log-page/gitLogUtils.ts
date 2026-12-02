@@ -1,5 +1,5 @@
 import { gitFileKind } from '@/components/git/fileKind'
-import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
+import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence, secondaryWorktreeParam } from '@/lib/git/resolver'
 import type { GitLogView, GitProjectView, GitSelection } from '@/lib/git/types'
 
 export type GitLogPageProps = {
@@ -105,6 +105,7 @@ export function syncApplyViewUrl({
     file: isRepoSwitch ? undefined : selectedFile || undefined,
     view: isRepoSwitch ? undefined : shareView,
     branch: isRepoSwitch ? undefined : branch,
+    worktree: secondaryWorktreeParam(next),
   })
   const currentTarget = `${window.location.pathname}${window.location.search}`
   if (canonical && currentTarget !== canonical) {

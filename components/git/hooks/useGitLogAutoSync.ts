@@ -72,7 +72,11 @@ export function useGitLogAutoSync({
     task = (async () => {
       try {
         const driver = getGitDriver()
-        driver.clearCache?.(currentRepo)
+        if (driver.prepareRefresh) {
+          driver.prepareRefresh(currentRepo)
+        } else {
+          driver.clearCache?.(currentRepo)
+        }
         const next = await driver.readLog({ repo: currentRepo })
         if (viewRef.current?.repo !== currentRepo || scopeRef.current !== activeScope || driverMode !== getDriverMode()) return
 

@@ -2,10 +2,10 @@ export type NotificationType = 'success' | 'error' | 'warning' | 'info'
 
 /** 与右上角 toast 保持一致 */
 export const NOTIFICATION_DURATION_MS = {
-  success: 2400,
-  error: 0,
-  warning: 3600,
-  info: 4800,
+  success: 3000,
+  error: 3000,
+  warning: 3000,
+  info: 3000,
 } as const
 
 export interface NotificationAction {

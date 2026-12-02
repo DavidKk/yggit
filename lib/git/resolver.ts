@@ -33,6 +33,16 @@ export interface MakeShareUrlOptions {
   lines?: string
   remoteUrl?: string
   mode?: RouteDriverMode
+  worktree?: string
+}
+
+/** Return the linked worktree path for `?wt=` URL persistence when viewing a secondary local worktree. */
+export function secondaryWorktreeParam(view: { repo: string; worktrees?: Array<{ path: string }> } | null | undefined): string | undefined {
+  if (!view?.repo || !view.worktrees || view.worktrees.length <= 1) return undefined
+  if (!view.repo.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(view.repo)) return undefined
+  const mainPath = view.worktrees[0]?.path
+  if (!mainPath || mainPath === view.repo) return undefined
+  return view.worktrees.some((entry) => entry.path === view.repo) ? view.repo : undefined
 }
 
 export function parseRepoSlug(slugParts: string[], remoteQueryParam?: string): ParsedRepoSlug | null {
@@ -173,6 +183,9 @@ export function makeShareUrl(repoPathOrUrl: string, optionsOrHash?: string | Mak
   // Include explicit remote clone url for corporate or custom self-hosted GitLab/Git hosts
   if (identity && identity.host !== 'github.com' && identity.host !== 'gitlab.com') {
     url.searchParams.set('remote', identity.httpsUrl)
+  }
+  if (options.worktree?.trim()) {
+    url.searchParams.set('wt', options.worktree.trim())
   }
 
   const activeMode: RouteDriverMode = options.mode ?? (typeof window !== 'undefined' ? driverModeFromPathname(window.location?.pathname) : 'edge')

@@ -683,6 +683,27 @@ export type GitMessages = {
     deleteFolderBranchesPartialFail: string
     confirmDeleteCount: string
     branchesToBeDeleted: string
+    missingWorktreeTitle: string
+    missingWorktreeDesc: string
+    missingWorktreeHint: string
+    missingWorktreeBranch: string
+    missingWorktreePath: string
+    missingWorktreeReason: string
+    missingWorktreeRelink: string
+    missingWorktreeRemove: string
+    missingWorktreeAction: string
+    repairWorktreeSuccess: string
+    repairWorktreeFailed: string
+    removeWorktreeSuccess: string
+    removeWorktreeFailed: string
+    pruneWorktreesAction: string
+    pruneWorktreesConfirmTitle: string
+    pruneWorktreesConfirmDesc: string
+    pruneWorktreesConfirmBtn: string
+    pruneWorktreesSelectAll: string
+    pruneWorktreesSelectedCount: string
+    pruneWorktreesSuccess: string
+    pruneWorktreesFailed: string
     remotePullUrlRequired: string
     remotePullUrlLabel: string
     remotePushUrlLabel: string

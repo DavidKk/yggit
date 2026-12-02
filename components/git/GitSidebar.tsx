@@ -1,7 +1,7 @@
 'use client'
 
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuPlus } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuEraser, LuPlus } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { GitLocateButton } from '@/components/git/GitLocateButton'
@@ -28,6 +28,7 @@ import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarConte
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
 import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
+import { WorktreeModals } from '@/components/git/sidebar/WorktreeModals'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -38,7 +39,7 @@ import { useGitDriver } from '@/lib/git/driver'
 import { triggerFocusFlash } from '@/lib/git/focus-flash'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
-import type { GitLogView, GitRemoteProbe, GitSelection } from '@/lib/git/types'
+import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { isBoolean, isRecordBoolean, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
 
@@ -52,6 +53,7 @@ type Props = {
   onProbeRemotes?: () => void
   onSelect: (selection: GitSelection) => void
   onOpenRepo: (repo: string) => void
+  onSwitchWorktree?: (worktreePath: string) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => void
   onDeleteBranch?: (branch: string) => void
@@ -82,6 +84,7 @@ export function GitSidebar({
   remoteUpdates = [],
   onSelect,
   onOpenRepo,
+  onSwitchWorktree,
   onCheckoutBranch,
   onCreateBranch,
   onDeleteBranch,
@@ -115,13 +118,16 @@ export function GitSidebar({
   const [editRemoteState, setEditRemoteState] = useState<{ open: boolean; remote: string; url: string }>({ open: false, remote: '', url: '' })
   const [addRemoteOpen, setAddRemoteOpen] = useState(false)
   const [setUpstreamBranch, setSetUpstreamBranch] = useState<string | null>(null)
-  const [openRaw, setOpen] = useGitUiPref(repoPrefKey(view.repo, 'sections'), SECTION_DEFAULT, isSectionMap)
+  const [missingWorktreeEntry, setMissingWorktreeEntry] = useState<GitWorktreeEntry | null>(null)
+  const [pruneWorktreesOpen, setPruneWorktreesOpen] = useState(false)
+  const prefRepo = view.worktrees[0]?.path || view.repo
+  const [openRaw, setOpen] = useGitUiPref(repoPrefKey(prefRepo, 'sections'), SECTION_DEFAULT, isSectionMap)
   const open = sectionsOf(openRaw)
-  const [openRemotes, setOpenRemotes] = useGitUiPref(repoPrefKey(view.repo, 'remotes'), {} as Record<string, boolean>, isRecordBoolean)
-  const [openFolders, setOpenFolders] = useGitUiPref(repoPrefKey(view.repo, 'folders'), {} as Record<string, boolean>, isRecordBoolean)
-  const [folderDefault, setFolderDefault] = useGitUiPref(repoPrefKey(view.repo, 'folderDefault'), true, isBoolean)
-  const [remoteDefault, setRemoteDefault] = useGitUiPref(repoPrefKey(view.repo, 'remoteDefault'), true, isBoolean)
-  const [queries, setQueries] = useGitUiPref(repoPrefKey(view.repo, 'sectionQueries'), {} as Partial<Record<SectionId, string>>, isSectionQueries)
+  const [openRemotes, setOpenRemotes] = useGitUiPref(repoPrefKey(prefRepo, 'remotes'), {} as Record<string, boolean>, isRecordBoolean)
+  const [openFolders, setOpenFolders] = useGitUiPref(repoPrefKey(prefRepo, 'folders'), {} as Record<string, boolean>, isRecordBoolean)
+  const [folderDefault, setFolderDefault] = useGitUiPref(repoPrefKey(prefRepo, 'folderDefault'), true, isBoolean)
+  const [remoteDefault, setRemoteDefault] = useGitUiPref(repoPrefKey(prefRepo, 'remoteDefault'), true, isBoolean)
+  const [queries, setQueries] = useGitUiPref(repoPrefKey(prefRepo, 'sectionQueries'), {} as Partial<Record<SectionId, string>>, isSectionQueries)
   const [searchMenuOpen, setSearchMenuOpen] = useState<Partial<Record<SectionId, boolean>>>({})
   const [branchFocus, setBranchFocus] = useState<{ branch: GitHistoryBranch; rowId: string } | null>(null)
   const active = selectionKey(selection)
@@ -139,7 +145,7 @@ export function GitSidebar({
   useEffect(() => {
     setQueries({})
     setSearchMenuOpen({})
-  }, [view.repo, setQueries])
+  }, [prefRepo, setQueries])
 
   useEffect(() => {
     function onUiNavigate(e: Event) {
@@ -234,6 +240,7 @@ export function GitSidebar({
     () => view.worktrees.filter((entry) => nameMatch(entry.branch || '', worktreeNeedle) || nameMatch(entry.path, worktreeNeedle)),
     [view.worktrees, worktreeNeedle]
   )
+  const prunableWorktrees = useMemo(() => view.worktrees.filter((entry) => entry.prunable && !entry.bare), [view.worktrees])
   const filteredSubmodules = useMemo(
     () => view.submodules.filter((sub) => nameMatch(sub.path, submoduleNeedle) || nameMatch(sub.describe || '', submoduleNeedle)),
     [submoduleNeedle, view.submodules]
@@ -388,7 +395,14 @@ export function GitSidebar({
   })
   const { handleTagContextMenu, handleStashContextMenu, handleWorktreeContextMenu, handleFolderContextMenu, handleRemoteGroupContextMenu } = useSidebarContextMenus({
     view,
+    isEdge,
     onRefresh,
+    onOpenRepo,
+    onSwitchWorktree,
+    onManagePrunableWorktree: setMissingWorktreeEntry,
+    onOpenPruneWorktrees: () => setPruneWorktreesOpen(true),
+    prunableWorktreeCount: prunableWorktrees.length,
+    onSelect,
     onCheckoutBranch,
     onSoloRemote,
     onToggleHideRemote,
@@ -410,6 +424,7 @@ export function GitSidebar({
 
   const sections = useSidebarSections({
     view,
+    isEdge,
     localMatchCount,
     localAllOpen,
     localFolderIds,
@@ -451,6 +466,8 @@ export function GitSidebar({
     handleWorktreeContextMenu,
     filteredSubmodules,
     onOpenRepo,
+    onSwitchWorktree,
+    onManagePrunableWorktree: setMissingWorktreeEntry,
   })
   const expandedOf = (id: SectionId) => {
     if (!ready) return false
@@ -489,7 +506,7 @@ export function GitSidebar({
           const focusIndex = branchFocus?.branch.kind === section.id ? section.rows.findIndex((row) => row.id === branchFocus.rowId) : -1
           const noMatch = !empty && Boolean(needle) && section.matchCount === 0 && focusIndex < 0
           const badgeCount = ready && needle ? section.matchCount : section.total
-          const toolsPinned = Boolean(needle) || Boolean(searchMenuOpen[section.id])
+          const toolsPinned = Boolean(needle) || Boolean(searchMenuOpen[section.id]) || (section.id === 'worktree' && !isEdge && prunableWorktrees.length > 0)
           return (
             <section
               key={section.id}
@@ -585,6 +602,21 @@ export function GitSidebar({
                       <LuPlus className="size-3.5" aria-hidden />
                     </Button>
                   )}
+                  {section.id === 'worktree' && !isEdge && prunableWorktrees.length > 0 ? (
+                    <Button
+                      variant="plain"
+                      size="icon"
+                      className="size-6 shrink-0 text-warn hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-fail"
+                      aria-label={t('git.operations.pruneWorktreesAction', { count: prunableWorktrees.length }) || `Clean missing worktrees (${prunableWorktrees.length})`}
+                      tooltip={t('git.operations.pruneWorktreesAction', { count: prunableWorktrees.length }) || `Clean missing worktrees (${prunableWorktrees.length})`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setPruneWorktreesOpen(true)
+                      }}
+                    >
+                      <LuEraser className="size-3.5" aria-hidden />
+                    </Button>
+                  ) : null}
                   {section.id === 'worktree' && onAddWorktree ? (
                     <Button
                       variant="plain"
@@ -655,6 +687,16 @@ export function GitSidebar({
         setAddRemoteOpen={setAddRemoteOpen}
         setUpstreamBranch={setUpstreamBranch}
         setSetUpstreamBranch={setSetUpstreamBranch}
+      />
+      <WorktreeModals
+        repo={view.repo}
+        missingEntry={missingWorktreeEntry}
+        onCloseMissing={() => setMissingWorktreeEntry(null)}
+        pruneOpen={pruneWorktreesOpen}
+        prunableWorktrees={prunableWorktrees}
+        onClosePrune={() => setPruneWorktreesOpen(false)}
+        onRefresh={onRefresh}
+        notify={notify}
       />
     </aside>
   )

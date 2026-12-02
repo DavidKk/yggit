@@ -140,9 +140,7 @@ export function useGitBranchActions({
         t('git.operations.pullingBranch', { branch: branchName }) || `Pulling branch ${branchName}...`,
         t('git.errors.pullFailed') || 'Pull failed',
         async () => {
-          const driver = getGitDriver()
-          await driver.fetch(repoId, { prune: true }).catch(() => {})
-          return driver.pull(repoId, { branch: branchName, ffOnly: true })
+          return getGitDriver().pull(repoId, { branch: branchName, ffOnly: true })
         },
         (message) => t('git.operations.pullSuccess') || message || 'Pulled successfully'
       )

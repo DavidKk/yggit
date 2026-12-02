@@ -204,4 +204,107 @@ describe('Project menu shortcuts', () => {
     })
     expect(el().dataset.open).toBe('false')
   })
+
+  it('navigates matching search results with ArrowUp/ArrowDown and opens on Enter while focused inside search input', async () => {
+    const onOpenTarget = jest.fn()
+    const onCloneProject = jest.fn()
+    const searchProjects: GitProjectView[] = [
+      {
+        id: 's1',
+        name: 'layout-scripts-sline',
+        group: '个人项目',
+        host: 'gitlab',
+        localPath: '/repos/layout-scripts-sline',
+        httpsUrl: '',
+        local: true,
+        remote: false,
+        authorized: false,
+      },
+      {
+        id: 's2',
+        name: 'sline-theme-editor',
+        group: '个人项目',
+        host: 'gitlab',
+        localPath: '/repos/sline-theme-editor',
+        httpsUrl: '',
+        local: true,
+        remote: false,
+        authorized: false,
+      },
+    ]
+
+    function SearchHarness() {
+      const panelRef = useRef<HTMLDivElement>(null)
+      const [query, setQuery] = useState('')
+      const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ 个人项目: true })
+      const listed = searchProjects.filter((p) => p.name.includes(query.trim().toLowerCase()))
+      const { highlightedKey } = useProjectMenuShortcuts({
+        open: true,
+        busy: false,
+        modalOpen: false,
+        suppressListNav: false,
+        query,
+        visibleFolders: ['个人项目'],
+        openGroups,
+        setOpenGroups,
+        listed,
+        listedTemporary: [],
+        temporaryExpanded: false,
+        panelRef,
+        onShow: jest.fn(),
+        onClose: jest.fn(),
+        onAddLocal: jest.fn(),
+        onOpenAddRemote: jest.fn(),
+        onOpenImportGroup: jest.fn(),
+        onOpenCreateFolder: jest.fn(),
+        onActivateWorkdesk: jest.fn(),
+        onOpenTarget,
+        onCloneProject,
+      })
+      return (
+        <div ref={panelRef} data-highlighted={highlightedKey || ''}>
+          <div data-git-search-dropdown="">
+            <input data-testid="search-input" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+        </div>
+      )
+    }
+
+    await act(async () => {
+      root.render(<SearchHarness />)
+    })
+
+    const el = () => host.firstElementChild as HTMLElement
+    const searchInput = host.querySelector('[data-testid="search-input"]') as HTMLInputElement
+
+    // Simulate typing "sline" in search box
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(searchInput, 'sline')
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    // Auto-highlights the first matching project
+    expect(el().dataset.highlighted).toBe('project:s1')
+
+    // ArrowDown moves cleanly to second project (skipping folder header)
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(el().dataset.highlighted).toBe('project:s2')
+
+    // ArrowUp moves back to first project
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    expect(el().dataset.highlighted).toBe('project:s1')
+
+    // ArrowDown again selects second project, Enter opens it
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(onOpenTarget).toHaveBeenCalledWith('/repos/sline-theme-editor')
+  })
 })

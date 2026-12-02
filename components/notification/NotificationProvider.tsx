@@ -25,14 +25,25 @@ const iconTone: Record<NotificationType, string> = {
   info: 'text-accent',
 }
 
-function NotificationToast({ notification, onClose, onExpandDetails }: { notification: NotificationItem; onClose: () => void; onExpandDetails?: () => void }) {
+function NotificationToast({ notification, onClose, onDetailsChange }: { notification: NotificationItem; onClose: () => void; onDetailsChange?: (expanded: boolean) => void }) {
   const [visible, setVisible] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setVisible(true))
     return () => cancelAnimationFrame(frame)
   }, [])
+
+  useEffect(() => {
+    if (hovered || showDetails || notification.duration <= 0) return
+    const timer = setTimeout(() => {
+      onCloseRef.current()
+    }, notification.duration)
+    return () => clearTimeout(timer)
+  }, [hovered, showDetails, notification.duration])
 
   const cleanMessage = stripAnsi(notification.message).trim()
   const lines = cleanMessage.split(/\r?\n/).filter(Boolean)
@@ -59,6 +70,8 @@ function NotificationToast({ notification, onClose, onExpandDetails }: { notific
       )}
       role={notification.type === 'error' ? 'alert' : 'status'}
       aria-live={notification.type === 'error' ? 'assertive' : 'polite'}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       <div className="flex items-start gap-2">
         <Icon className={cn('shrink-0 mt-0.5', iconTone[notification.type])} size={16} aria-hidden />
@@ -79,7 +92,7 @@ function NotificationToast({ notification, onClose, onExpandDetails }: { notific
             onClick={() => {
               setShowDetails((prev) => {
                 const next = !prev
-                if (next) onExpandDetails?.()
+                onDetailsChange?.(next)
                 return next
               })
             }}
@@ -113,61 +126,17 @@ function NotificationToast({ notification, onClose, onExpandDetails }: { notific
   )
 }
 
-function NotificationHost({ notifications, onRemove, portalContainer }: { notifications: NotificationItem[]; onRemove: (id: string) => void; portalContainer?: Element | null }) {
-  const timeoutRefs = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
-  const pinnedIdsRef = useRef<Set<string>>(new Set())
-
-  const pinNotification = useCallback((id: string) => {
-    pinnedIdsRef.current.add(id)
-    const active = timeoutRefs.current.get(id)
-    if (active) {
-      clearTimeout(active)
-      timeoutRefs.current.delete(id)
-    }
-  }, [])
-
-  useEffect(() => {
-    notifications.forEach((notification) => {
-      if (notification.type === 'error' || notification.duration <= 0 || pinnedIdsRef.current.has(notification.id)) {
-        const existing = timeoutRefs.current.get(notification.id)
-        if (existing) {
-          clearTimeout(existing)
-          timeoutRefs.current.delete(notification.id)
-        }
-        return
-      }
-      if (timeoutRefs.current.has(notification.id)) return
-
-      const timeout = setTimeout(() => {
-        onRemove(notification.id)
-        timeoutRefs.current.delete(notification.id)
-      }, notification.duration)
-
-      timeoutRefs.current.set(notification.id, timeout)
-    })
-
-    const activeIds = new Set(notifications.map((item) => item.id))
-    timeoutRefs.current.forEach((timeout, id) => {
-      if (!activeIds.has(id)) {
-        clearTimeout(timeout)
-        timeoutRefs.current.delete(id)
-      }
-    })
-    pinnedIdsRef.current.forEach((id) => {
-      if (!activeIds.has(id)) {
-        pinnedIdsRef.current.delete(id)
-      }
-    })
-  }, [notifications, onRemove])
-
-  useEffect(
-    () => () => {
-      timeoutRefs.current.forEach((timeout) => clearTimeout(timeout))
-      timeoutRefs.current.clear()
-    },
-    []
-  )
-
+function NotificationHost({
+  notifications,
+  onRemove,
+  onDetailsChange,
+  portalContainer,
+}: {
+  notifications: NotificationItem[]
+  onRemove: (id: string) => void
+  onDetailsChange: (id: string, expanded: boolean) => void
+  portalContainer?: Element | null
+}) {
   if (notifications.length === 0) return null
 
   const mount = portalContainer ?? (typeof document !== 'undefined' ? document.body : null)
@@ -176,7 +145,12 @@ function NotificationHost({ notifications, onRemove, portalContainer }: { notifi
   return createPortal(
     <div className="pointer-events-none fixed inset-x-3 top-28 z-[60] flex w-auto max-w-none flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-[min(calc(100vw-2rem),20rem)]">
       {notifications.map((notification) => (
-        <NotificationToast key={notification.id} notification={notification} onClose={() => onRemove(notification.id)} onExpandDetails={() => pinNotification(notification.id)} />
+        <NotificationToast
+          key={notification.id}
+          notification={notification}
+          onClose={() => onRemove(notification.id)}
+          onDetailsChange={(expanded) => onDetailsChange(notification.id, expanded)}
+        />
       ))}
     </div>,
     mount
@@ -192,13 +166,20 @@ export function NotificationProvider({
   portalContainer?: Element | null
 }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const expandedIdsRef = useRef<Set<string>>(new Set())
 
   const removeNotification = useCallback((id: string) => {
+    expandedIdsRef.current.delete(id)
     setNotifications((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
+  const handleDetailsChange = useCallback((id: string, expanded: boolean) => {
+    if (expanded) expandedIdsRef.current.add(id)
+    else expandedIdsRef.current.delete(id)
+  }, [])
+
   const notify = useCallback((type: NotificationType, message: string, duration?: number, action?: NotificationAction) => {
-    const resolvedDuration = type === 'error' ? 0 : (duration ?? NOTIFICATION_DURATION_MS[type])
+    const resolvedDuration = duration ?? NOTIFICATION_DURATION_MS[type]
     const item: NotificationItem = {
       id: createNotificationId(),
       type,
@@ -210,11 +191,10 @@ export function NotificationProvider({
     setNotifications((prev) => {
       const next = [...prev, item]
       if (next.length <= 4) return next
-      // Keep sticky error notifications visible until dismissed by the user.
       const overflow = next.length - 4
       let dropped = 0
       const kept = next.filter((entry) => {
-        if (dropped < overflow && entry.type !== 'error' && entry.duration > 0) {
+        if (dropped < overflow && entry.duration > 0 && !expandedIdsRef.current.has(entry.id)) {
           dropped += 1
           return false
         }
@@ -229,7 +209,9 @@ export function NotificationProvider({
   return (
     <NotificationContext.Provider value={value}>
       {children}
-      {typeof document !== 'undefined' ? <NotificationHost notifications={notifications} onRemove={removeNotification} portalContainer={portalContainer} /> : null}
+      {typeof document !== 'undefined' ? (
+        <NotificationHost notifications={notifications} onRemove={removeNotification} onDetailsChange={handleDetailsChange} portalContainer={portalContainer} />
+      ) : null}
     </NotificationContext.Provider>
   )
 }

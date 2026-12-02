@@ -7,6 +7,7 @@ import type { GitBranch, GitRemoteBranch, GitRemoteSource, GitTag } from '@/lib/
 import { readGitConfigData } from './edge-git-config'
 import { computeBranchAheadBehind } from './edge-log-walker'
 import type { EdgeRepositoryReader } from './edge-repository-reader'
+import { checkoutEdgeWorktreeTarget } from './edge-worktree-checkout'
 import type { GitCheckoutOptions } from './types'
 
 export interface EdgeRefsSnapshot {
@@ -166,6 +167,7 @@ export async function checkoutEdgeBranch(reader: EdgeRepositoryReader, branch: s
   }
   await ensureEdgeWritePermission(reader.handle)
   try {
+    const previousOid = await git.resolveRef({ fs: reader.fs, dir: '/', ref: 'HEAD' }).catch(() => undefined)
     if (options?.track) {
       const { remote, localBranch } = await resolveRemoteTrackingTarget(reader, targetRef)
       const exists = await git
@@ -175,17 +177,18 @@ export async function checkoutEdgeBranch(reader: EdgeRepositoryReader, branch: s
       if (exists) {
         throw new Error(`A branch named '${localBranch}' already exists`)
       }
+      const nextOid = await git.resolveRef({ fs: reader.fs, dir: '/', ref: `refs/remotes/${remote}/${localBranch}` }).catch(() => undefined)
       let trackingPersisted = true
       await reader.runInternalIndexWrite(async () => {
         try {
-          await git.checkout({ fs: reader.fs, dir: '/', ref: localBranch, remote, track: true, cache: reader.cache })
+          await checkoutEdgeWorktreeTarget(reader, { ref: localBranch, remote, track: true, previousOid, nextOid })
         } catch (checkoutErr) {
           if (!isBrowserGitPolicyBlockedError(checkoutErr)) {
             throw checkoutErr
           }
           // Chromium blocks writes to `.git/config`; create and check out the local branch without persisting upstream config.
           trackingPersisted = false
-          await git.checkout({ fs: reader.fs, dir: '/', ref: localBranch, remote, track: false, cache: reader.cache })
+          await checkoutEdgeWorktreeTarget(reader, { ref: localBranch, remote, track: false, previousOid, nextOid })
         }
       })
       reader.invalidateWorktree()
@@ -196,8 +199,9 @@ export async function checkoutEdgeBranch(reader: EdgeRepositoryReader, branch: s
     }
 
     const cleanLocal = targetRef.replace(/^refs\/heads\//, '')
+    const nextOid = await git.resolveRef({ fs: reader.fs, dir: '/', ref: `refs/heads/${cleanLocal}` }).catch(() => undefined)
     await reader.runInternalIndexWrite(async () => {
-      await git.checkout({ fs: reader.fs, dir: '/', ref: cleanLocal, cache: reader.cache })
+      await checkoutEdgeWorktreeTarget(reader, { ref: cleanLocal, previousOid, nextOid })
     })
     reader.invalidateWorktree()
     return { ok: true, message: `Switched to ${cleanLocal}` }
@@ -214,6 +218,7 @@ export async function createEdgeBranch(reader: EdgeRepositoryReader, branch: str
   }
   await ensureEdgeWritePermission(reader.handle)
   const start = startPoint?.trim() || undefined
+  const previousOid = checkout ? await git.resolveRef({ fs: reader.fs, dir: '/', ref: 'HEAD' }).catch(() => undefined) : undefined
   try {
     await git.branch({ fs: reader.fs, dir: '/', ref: cleanBranch, object: start, checkout: false })
   } catch (err) {
@@ -223,8 +228,9 @@ export async function createEdgeBranch(reader: EdgeRepositoryReader, branch: str
     return { ok: true, message: `Created branch ${cleanBranch}` }
   }
   try {
+    const nextOid = await git.resolveRef({ fs: reader.fs, dir: '/', ref: `refs/heads/${cleanBranch}` }).catch(() => undefined)
     await reader.runInternalIndexWrite(async () => {
-      await git.checkout({ fs: reader.fs, dir: '/', ref: cleanBranch, cache: reader.cache })
+      await checkoutEdgeWorktreeTarget(reader, { ref: cleanBranch, previousOid, nextOid })
     })
     reader.invalidateWorktree()
     return { ok: true, message: `Created and switched to ${cleanBranch}` }

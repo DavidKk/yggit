@@ -1,5 +1,5 @@
 import { projectId } from '@/lib/git/identity'
-import { makeShareUrl, parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
+import { makeShareUrl, parseGitShareViewMode, parseRepoSlug, secondaryWorktreeParam } from '@/lib/git/resolver'
 import { resolveRepoSlug } from '@/services/git/resolver'
 
 describe('resolver', () => {
@@ -103,5 +103,18 @@ describe('resolver', () => {
       expect(res.resolved.name).toBe('ticket-janitor')
       expect(res.resolved.persistence).toBe('saved')
     }
+  })
+
+  it('tracks secondary linked worktree path via ?wt= share parameter cleanly', () => {
+    const worktrees = [{ path: '/repo/main' }, { path: '/tmp/wt-r1' }]
+    expect(secondaryWorktreeParam({ repo: '/repo/main', worktrees })).toBeUndefined()
+    expect(secondaryWorktreeParam({ repo: '/tmp/wt-r1', worktrees })).toBe('/tmp/wt-r1')
+
+    const url = makeShareUrl('/tmp/wt-r1', {
+      remoteUrl: 'https://git.internal.corp/team/service.git',
+      worktree: '/tmp/wt-r1',
+      mode: 'local',
+    })
+    expect(url).toBe('/local/git/git.internal.corp/team/service?remote=https%3A%2F%2Fgit.internal.corp%2Fteam%2Fservice.git&wt=%2Ftmp%2Fwt-r1')
   })
 })

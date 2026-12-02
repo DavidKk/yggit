@@ -9,7 +9,7 @@ import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 import { LocalBranchStatusBadges, SidebarRow } from './SidebarRow'
-import type { BranchItem, BranchNode } from './sidebarUtils'
+import { type BranchItem, type BranchNode, sidebarRowStateClass } from './sidebarUtils'
 
 export interface BranchTreeProps {
   nodes: BranchNode[]
@@ -108,15 +108,10 @@ export function BranchTree({
               aria-expanded={expanded}
               aria-selected={branchActive}
               aria-current={branchActive ? 'true' : undefined}
+              data-current={isCurrentBranch ? 'true' : undefined}
               className={cn(
-                'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-accent',
-                isCurrentBranch && branchActive
-                  ? 'bg-[color-mix(in_oklab,var(--accent)_22%,var(--ok)_12%)] text-accent font-semibold hover:bg-[color-mix(in_oklab,var(--accent)_28%,var(--ok)_16%)]'
-                  : isCurrentBranch
-                    ? 'bg-[color-mix(in_oklab,var(--ok)_16%,transparent)] text-ink font-medium hover:bg-[color-mix(in_oklab,var(--ok)_22%,transparent)]'
-                    : branchActive
-                      ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] text-accent font-medium hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]'
-                      : 'text-ink-soft hover:bg-[color-mix(in_oklab,var(--accent)_9%,transparent)]'
+                'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
+                sidebarRowStateClass({ current: isCurrentBranch, active: branchActive, muted: true })
               )}
               style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
               onClick={() => {

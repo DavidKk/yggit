@@ -118,7 +118,7 @@ export function ProjectMenuItemRow({
           current
             ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] text-accent font-medium hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]'
             : 'hover:bg-[color-mix(in_oklab,var(--accent)_8%,transparent)]',
-          highlighted && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55',
+          highlighted && 'bg-[var(--focus-contrast-bg)] ring-1 ring-inset ring-[color-mix(in_oklab,var(--focus-contrast)_55%,transparent)]',
           draggingId === project.id && 'opacity-50'
         )}
         onContextMenu={(e) => onProjectContextMenu(e, project)}

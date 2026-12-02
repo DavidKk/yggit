@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 
 import { cleanGitMessage } from '@/lib/git/clean-git-message'
 import type { GitStashOptions } from '@/lib/git/driver/types'
+import { parseGitWorktrees } from '@/lib/git/parse'
 
 import { resolveGitRepo } from './read'
 
@@ -66,8 +67,20 @@ export async function gitCreateBranch(repoInput: string, branch: string, startPo
 export async function gitDeleteBranch(repoInput: string, branch: string, force = false): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveGitRepo(repoInput)
   const args = ['branch', force ? '-D' : '-d', branch]
-  const { stdout, stderr } = await runGit(repo, args)
-  return { ok: true, message: stdout || stderr || `已删除分支 ${branch}` }
+  try {
+    const { stdout, stderr } = await runGit(repo, args)
+    return { ok: true, message: stdout || stderr || `已删除分支 ${branch}` }
+  } catch (err) {
+    // Only auto-prune when a stale/missing linked worktree (`prunable`) still pins this branch.
+    const worktreeOut = await runGit(repo, ['worktree', 'list', '--porcelain']).catch(() => ({ stdout: '', stderr: '' }))
+    const hasPrunableOwner = parseGitWorktrees(worktreeOut.stdout).some((entry) => entry.prunable && entry.branch === branch)
+    if (hasPrunableOwner) {
+      await runGit(repo, ['worktree', 'prune']).catch(() => undefined)
+      const { stdout, stderr } = await runGit(repo, args)
+      return { ok: true, message: stdout || stderr || `已删除分支 ${branch}` }
+    }
+    throw err
+  }
 }
 
 export async function gitRenameBranch(repoInput: string, oldName: string, newName: string): Promise<{ ok: boolean; message: string }> {

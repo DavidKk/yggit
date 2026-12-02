@@ -611,7 +611,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
             ) : (
               <>
                 <GitSidebar
-                  key={view.repo}
+                  key={view.worktrees[0]?.path || view.repo}
                   controlsRef={sidebarControls}
                   view={view}
                   selection={selection}
@@ -625,6 +625,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onToggleHideRemote={(remote) => setHiddenRemotes((prev) => (prev.includes(remote) ? prev.filter((r) => r !== remote) : [...prev, remote]))}
                   onSelect={select}
                   onOpenRepo={(repo) => void load(repo)}
+                  onSwitchWorktree={(worktreePath) => void load(worktreePath, { worktreeSwitch: true })}
                   onAddWorktree={handleAddWorktree}
                   onCheckoutBranch={handleCheckoutBranch}
                   onCreateBranch={handleCreateBranch}

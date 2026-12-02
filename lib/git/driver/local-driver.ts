@@ -3,7 +3,7 @@ import { DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment } from '@/lib/git/co
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitLogView, type GitProjectCatalog, type GitProjectView, type GitRemoteSource } from '@/lib/git/types'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
-import { postLocalCatalogAction, postLocalCommitAction } from './local-driver-http'
+import { postLocalCatalogAction, postLocalCommitAction, postLocalWorktreeAction } from './local-driver-http'
 import type {
   AddProjectPayload,
   AddRemoteProjectOptions,
@@ -32,6 +32,10 @@ export class LocalGitDriver implements IGitDriver {
 
   clearCache(_repo?: string): void {
     commitDiffClientCache.clear()
+  }
+
+  prepareRefresh(_repo?: string): void {
+    // Commit diffs are keyed by immutable OIDs, so periodic refreshes only need fresh log data.
   }
 
   async isAvailable(): Promise<boolean> {
@@ -729,16 +733,19 @@ export class LocalGitDriver implements IGitDriver {
   }
 
   async addWorktree(repo: string, path: string, branch?: string): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/worktree', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repo, path, branch }),
-    })
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.message || 'Failed to add worktree')
-    }
-    return { ok: true, message: data.message || `Added worktree ${path}` }
+    return postLocalWorktreeAction({ action: 'add', repo, path, branch }, 'Failed to add worktree', `Added worktree ${path}`)
+  }
+
+  async repairWorktree(repo: string, oldPath: string, newPath: string): Promise<{ ok: boolean; message: string; path?: string }> {
+    return postLocalWorktreeAction<{ path?: string }>({ action: 'repair', repo, path: oldPath, newPath }, 'Failed to repair worktree', `Repaired worktree ${newPath}`)
+  }
+
+  async removeWorktree(repo: string, worktreePath: string): Promise<{ ok: boolean; message: string }> {
+    return postLocalWorktreeAction({ action: 'remove', repo, path: worktreePath }, 'Failed to remove worktree', `Removed worktree ${worktreePath}`)
+  }
+
+  async pruneWorktrees(repo: string, paths?: string[]): Promise<{ ok: boolean; message: string; count?: number }> {
+    return postLocalWorktreeAction<{ count?: number }>({ action: 'prune', repo, ...(paths ? { paths } : {}) }, 'Failed to prune worktrees', 'Pruned missing worktrees')
   }
 
   async createTag(repo: string, tag: string, options?: { target?: string; message?: string }): Promise<{ ok: boolean; message: string }> {

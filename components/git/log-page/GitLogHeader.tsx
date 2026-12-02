@@ -21,6 +21,7 @@ import { maskUserHomePath } from '@/lib/format-home-path'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
+import { buildWorktreeLabelMap } from '@/lib/git/parse'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -88,7 +89,10 @@ export function GitLogHeader({
   const { isEdge } = useGitDriver()
   const modeHref = useModeHref()
   const shortcuts = useProjectMenuShortcutLabels()
+  const worktreeLabels = view?.worktrees?.length ? buildWorktreeLabelMap(view.worktrees) : null
+  const activeRepoLabel = view ? worktreeLabels?.get(view.repo) || repoName(view.repo, view.displayPath) : t('git.header.noRepo')
   const switcherTip = `${maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.project.switcher')} (${shortcuts.toggleMenu})`
+  const activeProjectPath = (!isEdge && view?.worktrees?.find((entry) => !entry.bare)?.path) || view?.repo || ''
   const projectSwitcher = (
     <div ref={projectFindRef} data-git-find="project-switcher" className="relative min-w-0">
       <Tooltip content={switcherTip} placement="bottom" suppressed={menuOpen}>
@@ -106,16 +110,14 @@ export function GitLogHeader({
           onClick={() => setMenuOpen((open) => !open)}
         >
           {busy ? <Spinner className="size-3.5 shrink-0 text-accent" /> : <LuFolderGit2 className="size-3.5 shrink-0 text-ink-soft" aria-hidden />}
-          <span className="min-w-0 truncate text-[0.8125rem] font-semibold">
-            {busy ? t('common.loading') : view ? repoName(view.repo, view.displayPath) : t('git.header.noRepo')}
-          </span>
+          <span className="min-w-0 truncate text-[0.8125rem] font-semibold">{busy ? t('common.loading') : activeRepoLabel}</span>
           <LuChevronsUpDown className="size-3.5 shrink-0 text-ink-soft" aria-hidden />
         </Button>
       </Tooltip>
       <GitProjectMenu
         open={menuOpen}
         anchorRef={anchorRef}
-        currentPath={view?.repo || ''}
+        currentPath={activeProjectPath}
         projects={projects}
         folders={folders}
         busy={busy || picking}

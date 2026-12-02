@@ -51,7 +51,7 @@ describe('NotificationProvider', () => {
     jest.useRealTimers()
   })
 
-  it('keeps error notifications visible until explicitly closed by the user', async () => {
+  it('auto-dismisses toasts without details or unexpanded details after 3s', async () => {
     await act(async () => {
       root.render(
         <NotificationProvider portalContainer={portal}>
@@ -60,31 +60,32 @@ describe('NotificationProvider', () => {
       )
     })
 
-    clickButtonByText(host, 'trigger-error')
-    const alert = portal.querySelector('[role="alert"]')
-    expect(alert?.textContent).toContain('Failed to push')
-
-    // Advancing well beyond normal toast durations must not auto-dismiss error notifications.
+    // 1. Toast without details closes after 3000ms
+    clickButtonByText(host, 'trigger-success')
+    expect(portal.textContent).toContain('Push completed')
     await act(async () => {
-      jest.advanceTimersByTime(60_000)
+      jest.advanceTimersByTime(2999)
     })
-    expect(portal.querySelector('[role="alert"]')?.textContent).toContain('Failed to push')
+    expect(portal.textContent).toContain('Push completed')
+    await act(async () => {
+      jest.advanceTimersByTime(1)
+    })
+    expect(portal.textContent).not.toContain('Push completed')
 
-    // Subsequent success toasts must not evict an unclosed error toast.
-    for (let i = 0; i < 4; i += 1) {
-      clickButtonByText(host, 'trigger-success')
-    }
+    // 2. Error toast with collapsed details also auto-closes after 3000ms when not expanded/hovered
+    clickButtonByText(host, 'trigger-error')
     expect(portal.querySelector('[role="alert"]')?.textContent).toContain('Failed to push')
-
-    const closeBtn = portal.querySelector('[role="alert"] button[aria-label="关闭通知"]') as HTMLButtonElement | null
-    expect(closeBtn).not.toBeNull()
-    act(() => {
-      closeBtn?.click()
+    await act(async () => {
+      jest.advanceTimersByTime(2999)
+    })
+    expect(portal.querySelector('[role="alert"]')).not.toBeNull()
+    await act(async () => {
+      jest.advanceTimersByTime(1)
     })
     expect(portal.querySelector('[role="alert"]')).toBeNull()
   })
 
-  it('auto-dismisses success notifications unless expanded details are pinned open', async () => {
+  it('pauses auto-dismiss while hovered and closes 3s after mouse leaves', async () => {
     await act(async () => {
       root.render(
         <NotificationProvider portalContainer={portal}>
@@ -94,11 +95,44 @@ describe('NotificationProvider', () => {
     })
 
     clickButtonByText(host, 'trigger-success')
+    const toast = portal.querySelector('[role="status"]') as HTMLElement | null
+    expect(toast).not.toBeNull()
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000)
+    })
+
+    // Hovering pauses the 3s countdown
+    await act(async () => {
+      toast!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    await act(async () => {
+      jest.advanceTimersByTime(10_000)
+    })
+    expect(portal.textContent).toContain('Push completed')
+
+    // Leaving resets the countdown to 3000ms
+    await act(async () => {
+      toast!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    })
+    await act(async () => {
+      jest.advanceTimersByTime(2999)
+    })
     expect(portal.textContent).toContain('Push completed')
     await act(async () => {
-      jest.advanceTimersByTime(3000)
+      jest.advanceTimersByTime(1)
     })
     expect(portal.textContent).not.toContain('Push completed')
+  })
+
+  it('keeps toast open while expanded details are open and closes 3s after collapsing', async () => {
+    await act(async () => {
+      root.render(
+        <NotificationProvider portalContainer={portal}>
+          <Harness />
+        </NotificationProvider>
+      )
+    })
 
     clickButtonByText(host, 'trigger-warning')
     clickButtonByText(portal, '查看详情')
@@ -107,5 +141,15 @@ describe('NotificationProvider', () => {
     })
     expect(portal.textContent).toContain('Warning summary')
     expect(portal.textContent).toContain('more details')
+
+    clickButtonByText(portal, '收起详情')
+    await act(async () => {
+      jest.advanceTimersByTime(2999)
+    })
+    expect(portal.textContent).toContain('Warning summary')
+    await act(async () => {
+      jest.advanceTimersByTime(1)
+    })
+    expect(portal.textContent).not.toContain('Warning summary')
   })
 })

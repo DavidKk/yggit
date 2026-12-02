@@ -73,18 +73,15 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       if (op === 'fetch-all') {
         const res = await driver.fetch(repo, { all: true, prune: true })
         notify.success(t('git.operations.fetchSuccess') || res.message || 'Fetch complete')
+      } else if (op === 'pull-ff-only') {
+        const res = await driver.pull(repo, { ffOnly: true })
+        notify.success(t('git.operations.pullSuccess') || res.message || 'Pull successful')
+      } else if (op === 'pull-rebase') {
+        const res = await driver.pull(repo, { rebase: true })
+        notify.success(t('git.operations.pullSuccess') || res.message || 'Pull successful')
       } else {
-        await driver.fetch(repo, { all: true, prune: true }).catch(() => {})
-        if (op === 'pull-ff-only') {
-          const res = await driver.pull(repo, { ffOnly: true })
-          notify.success(t('git.operations.pullSuccess') || res.message || 'Pull successful')
-        } else if (op === 'pull-rebase') {
-          const res = await driver.pull(repo, { rebase: true })
-          notify.success(t('git.operations.pullSuccess') || res.message || 'Pull successful')
-        } else {
-          const res = await driver.pull(repo)
-          notify.success(t('git.operations.pullSuccess') || res.message || 'Pull successful')
-        }
+        const res = await driver.pull(repo)
+        notify.success(t('git.operations.pullSuccess') || res.message || 'Pull successful')
       }
       await onRefresh()
     } catch (error) {

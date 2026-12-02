@@ -20,8 +20,14 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({
   useLocaleCode: () => 'en',
 }))
 
+let mockSessionState = {
+  authEnabled: false,
+  user: null as null | { id: string; username: string; displayName: string; role: 'admin' | 'developer' | 'viewer'; source: 'builtin' | 'external' },
+  needsSetup: false,
+}
+
 jest.mock('@/components/auth/AuthSessionProvider', () => ({
-  useAuthSession: () => ({ session: { authEnabled: false, user: null, needsSetup: false }, logout: jest.fn() }),
+  useAuthSession: () => ({ session: mockSessionState, logout: jest.fn() }),
 }))
 
 jest.mock('@/components/downloads/DownloadCenter', () => ({
@@ -86,6 +92,7 @@ let host: HTMLDivElement
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   mockPathname = '/git'
+  mockSessionState = { authEnabled: false, user: null, needsSetup: false }
   window.history.replaceState(null, '', '/git')
   host = document.createElement('div')
   document.body.append(host)
@@ -213,5 +220,37 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     expect(header!.parentElement).not.toBe(agentSidebar!.parentElement)
     expect(header!.parentElement!.parentElement).toBe(agentSidebar!.parentElement)
     expect(agentSidebar!.parentElement?.className).toContain('flex-row')
+  })
+
+  it('renders auth control as a compact circular avatar to the right of Settings without text labels', async () => {
+    await act(async () => {
+      root.render(<Harness />)
+    })
+
+    const header = host.querySelector('header')!
+    const settingsLink = header.querySelector('a[aria-label="gitAgent.settingsTitle"]')
+    const loginLink = header.querySelector('a[href^="/login?"]')
+    expect(settingsLink).not.toBeNull()
+    expect(loginLink).not.toBeNull()
+    expect(settingsLink!.compareDocumentPosition(loginLink!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(loginLink?.textContent?.trim()).toBe('')
+    expect(loginLink?.className).toContain('rounded-full')
+    expect(loginLink?.getAttribute('aria-label')).toBe('gitAgent.authLoginSubmit')
+
+    mockSessionState = {
+      authEnabled: true,
+      needsSetup: false,
+      user: { id: 'u1', username: 'david', displayName: 'David', role: 'admin', source: 'builtin' },
+    }
+    await act(async () => {
+      root.render(<Harness />)
+    })
+
+    expect(header.querySelector('a[href^="/login?"]')).toBeNull()
+    const userAvatarBtn = header.querySelector('button[aria-label="David"]')
+    expect(userAvatarBtn).not.toBeNull()
+    expect(settingsLink!.compareDocumentPosition(userAvatarBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(userAvatarBtn?.textContent?.trim()).toBe('D')
+    expect(userAvatarBtn?.className).toContain('rounded-full')
   })
 })

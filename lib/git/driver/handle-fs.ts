@@ -218,6 +218,7 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
 
   return {
     clearCache,
+    invalidatePath,
     promises: {
       async readFile(filepath: string, opts?: unknown): Promise<Uint8Array | string> {
         const cleanFromSegments = toSegments(filepath).join('/')

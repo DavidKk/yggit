@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { LuCircleAlert, LuGitBranch } from 'react-icons/lu'
 
 import { AddRemoteModal, EditRemoteModal, SetUpstreamModal } from '@/components/git/GitRemoteModal'
@@ -58,36 +58,49 @@ export function SidebarModals({
 }: SidebarModalsProps) {
   const t = useT()
   const [deletingFolderBranches, setDeletingFolderBranches] = useState(false)
+  const deletingFolderRef = useRef(false)
   const [editRemoteBusy, setEditRemoteBusy] = useState(false)
   const [addRemoteBusy, setAddRemoteBusy] = useState(false)
   const [setUpstreamBusy, setSetUpstreamBusy] = useState(false)
 
   const handleConfirmDeleteFolderBranches = async () => {
-    if (!deleteFolderModal || deletingFolderBranches) return
+    if (!deleteFolderModal || deletingFolderRef.current || deletingFolderBranches) return
+    deletingFolderRef.current = true
     setDeletingFolderBranches(true)
     const { branchesToDelete } = deleteFolderModal
     const driver = getGitDriver()
     let successCount = 0
-    let failedCount = 0
+    const failedReasons: string[] = []
 
-    for (const b of branchesToDelete) {
-      try {
-        await driver.deleteBranch(view.repo, b, true)
-        successCount++
-      } catch {
-        failedCount++
+    try {
+      for (const b of branchesToDelete) {
+        try {
+          const res = await driver.deleteBranch(view.repo, b, true)
+          if (res.ok === false) {
+            failedReasons.push(`${b}: ${res.message || 'Failed to delete branch'}`)
+          } else {
+            successCount++
+          }
+        } catch (err) {
+          failedReasons.push(`${b}: ${err instanceof Error ? err.message : String(err)}`)
+        }
       }
-    }
 
-    setDeletingFolderBranches(false)
-    setDeleteFolderModal(null)
+      setDeleteFolderModal(null)
 
-    if (successCount > 0) {
-      notify.success(t('git.operations.deleteFolderBranchesSuccess', { count: successCount }) || `Successfully deleted ${successCount} branch${successCount > 1 ? 'es' : ''}`)
-      await onRefresh?.()
-    }
-    if (failedCount > 0) {
-      notify.error(t('git.operations.deleteFolderBranchesPartialFail', { count: failedCount }) || `Failed to delete ${failedCount} branch${failedCount > 1 ? 'es' : ''}`)
+      if (successCount > 0) {
+        notify.success(t('git.operations.deleteFolderBranchesSuccess', { count: successCount }) || `Successfully deleted ${successCount} branch${successCount > 1 ? 'es' : ''}`)
+        await onRefresh?.()
+      }
+      if (failedReasons.length > 0) {
+        const headline =
+          t('git.operations.deleteFolderBranchesPartialFail', { count: failedReasons.length }) ||
+          `Failed to delete ${failedReasons.length} branch${failedReasons.length > 1 ? 'es' : ''}`
+        notify.error([headline, ...failedReasons].join('\n'))
+      }
+    } finally {
+      deletingFolderRef.current = false
+      setDeletingFolderBranches(false)
     }
   }
 
@@ -186,6 +199,7 @@ export function SidebarModals({
       {deleteFolderModal?.open ? (
         <Modal
           open={deleteFolderModal.open}
+          busy={deletingFolderBranches}
           title={t('git.operations.deleteFolderBranchesConfirmTitle') || 'Delete Folder Branches'}
           description={
             t('git.operations.deleteFolderBranchesConfirmDesc', {

@@ -146,3 +146,34 @@ export const SECTION_EMPTY_KEY: Record<SectionId, `git.sidebar.empty.${SectionId
   worktree: 'git.sidebar.empty.worktree',
   submodule: 'git.sidebar.empty.submodule',
 }
+
+/**
+ * Resolve visually distinct sidebar row classes for idle/hover, current (checked-out/active worktree),
+ * selected, and combined states using semantic palette tokens.
+ */
+export function sidebarRowStateClass({ current, active, muted }: { current?: boolean; active: boolean; muted?: boolean }): string {
+  if (current && active) {
+    return 'bg-[var(--focus-contrast-bg)] text-focus-contrast font-semibold shadow-[inset_3px_0_0_0_var(--ok),inset_0_0_0_1px_color-mix(in_oklab,var(--focus-contrast)_45%,transparent)] hover:bg-[color-mix(in_oklab,var(--focus-contrast)_22%,transparent)]'
+  }
+  if (current) {
+    return 'bg-[color-mix(in_oklab,var(--ok)_7%,transparent)] text-ink font-medium shadow-[inset_3px_0_0_0_var(--ok)] hover:bg-[color-mix(in_oklab,var(--ok)_12%,transparent)]'
+  }
+  if (active) {
+    return 'bg-[var(--focus-contrast-bg)] text-focus-contrast font-medium shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--focus-contrast)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--focus-contrast)_20%,transparent)]'
+  }
+  return muted ? 'text-ink-soft hover:text-ink hover:bg-[var(--overlay-06)]' : 'text-ink hover:bg-[var(--overlay-06)]'
+}
+
+/** Reveal/open a local folder in the native host file manager (Finder / File Explorer). */
+export async function openFolderInHost(targetPath: string, onError: () => void): Promise<void> {
+  try {
+    const res = await fetch('/api/reveal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: targetPath, reveal: false }),
+    })
+    if (!res.ok) onError()
+  } catch {
+    onError()
+  }
+}

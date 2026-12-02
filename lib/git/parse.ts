@@ -125,10 +125,63 @@ export function parseGitWorktrees(raw: string): GitWorktreeEntry[] {
     else if (line.startsWith('branch ')) {
       const ref = line.slice('branch '.length)
       current.branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref
+    } else if (line === 'detached') {
+      current.detached = true
+    } else if (line === 'bare') {
+      current.bare = true
+    } else if (line === 'locked' || line.startsWith('locked ')) {
+      current.locked = true
+    } else if (line === 'prunable' || line.startsWith('prunable ')) {
+      current.prunable = true
+      const reason = line.slice('prunable'.length).trim()
+      if (reason) current.prunableReason = reason
     }
   }
   flush()
   return entries
+}
+
+/**
+ * Compute minimal unique trailing path labels for worktree entries so duplicate folder basenames
+ * (e.g. `.../JZY-3091/sline-theme-editor` vs `.../sl/sline-theme-editor`) remain distinguishable.
+ */
+export function buildWorktreeLabelMap(entries: Array<{ path: string }>): Map<string, string> {
+  const splitParts = entries.map((entry) => ({
+    path: entry.path,
+    parts: entry.path.split(/[/\\]/).filter(Boolean),
+  }))
+  const depths = new Map<string, number>()
+  const labels = new Map<string, string>()
+
+  for (const item of splitParts) {
+    const d = item.parts.length > 0 ? 1 : 0
+    depths.set(item.path, d)
+    labels.set(item.path, d > 0 ? item.parts.slice(-d).join('/') : item.path)
+  }
+
+  for (;;) {
+    const counts = new Map<string, number>()
+    for (const item of splitParts) {
+      const label = labels.get(item.path) || item.path
+      counts.set(label, (counts.get(label) || 0) + 1)
+    }
+
+    let expanded = false
+    for (const item of splitParts) {
+      const label = labels.get(item.path) || item.path
+      if ((counts.get(label) || 0) <= 1) continue
+      const currentDepth = depths.get(item.path) || 0
+      if (currentDepth < item.parts.length) {
+        const nextDepth = currentDepth + 1
+        depths.set(item.path, nextDepth)
+        labels.set(item.path, item.parts.slice(-nextDepth).join('/'))
+        expanded = true
+      }
+    }
+    if (!expanded) break
+  }
+
+  return labels
 }
 
 /** `git submodule status` */

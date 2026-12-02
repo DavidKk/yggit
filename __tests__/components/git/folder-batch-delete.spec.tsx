@@ -4,7 +4,16 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { NotificationProvider } from '@/components/notification/NotificationProvider'
+import { getGitDriver } from '@/lib/git/driver'
 import type { GitLogView } from '@/lib/git/types'
+
+jest.mock('@/lib/git/driver', () => {
+  const actual = jest.requireActual<typeof import('@/lib/git/driver')>('@/lib/git/driver')
+  return {
+    ...actual,
+    getGitDriver: jest.fn(actual.getGitDriver),
+  }
+})
 
 let root: Root
 let host: HTMLDivElement
@@ -105,5 +114,73 @@ describe('GitSidebar folder batch deletion & menu order', () => {
       const deleteBtn = document.querySelector('[data-menu-key="delete-folder-branches"]')
       expect(deleteBtn).toBeNull()
     }
+  })
+
+  it('deletes all branches across nested subfolders once (preventing double submit) while skipping current branch', async () => {
+    let resolveFirst!: (val: { ok: boolean; message: string }) => void
+    const firstPromise = new Promise<{ ok: boolean; message: string }>((r) => {
+      resolveFirst = r
+    })
+    const deleteBranch = jest
+      .fn()
+      .mockImplementationOnce(() => firstPromise)
+      .mockResolvedValue({ ok: true, message: 'deleted' })
+    jest.mocked(getGitDriver).mockReturnValue({ deleteBranch } as never)
+
+    const nestedView: GitLogView = {
+      ...mockView,
+      head: 'feature/sub/current',
+      branch: 'feature/sub/current',
+      branches: [
+        { name: 'feature/sub/current', current: true, tip: '1111111', upstream: '' },
+        { name: 'feature/sub/a', current: false, tip: '2222222', upstream: '' },
+        { name: 'feature/sub/deep/b', current: false, tip: '3333333', upstream: '' },
+        { name: 'feature/top-c', current: false, tip: '4444444', upstream: '' },
+      ],
+    }
+    const onRefresh = jest.fn(async () => {})
+
+    await act(async () => {
+      root.render(
+        <NotificationProvider>
+          <GitSidebar view={nestedView} selection={{ kind: 'all' }} width={250} onSelect={jest.fn()} onOpenRepo={jest.fn()} onRefresh={onRefresh} />
+        </NotificationProvider>
+      )
+    })
+
+    const rootFolder = host.querySelector('[data-git-tree-id="local:feature"]') as HTMLElement
+    expect(rootFolder).not.toBeNull()
+    await act(async () => {
+      rootFolder.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+    })
+
+    const deleteMenuBtn = document.querySelector('[data-menu-key="delete-folder-branches"]') as HTMLElement
+    expect(deleteMenuBtn).not.toBeNull()
+    expect(deleteMenuBtn.textContent).toContain('3')
+
+    await act(async () => {
+      deleteMenuBtn.click()
+    })
+
+    const confirmBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('3')) as HTMLButtonElement
+    expect(confirmBtn).toBeDefined()
+
+    // Rapid double-click must not launch duplicate deletion loop
+    await act(async () => {
+      confirmBtn.click()
+      confirmBtn.click()
+    })
+    expect(deleteBranch).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveFirst({ ok: true, message: 'deleted' })
+    })
+
+    expect(deleteBranch).toHaveBeenCalledTimes(3)
+    expect(deleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature/sub/a', true)
+    expect(deleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature/sub/deep/b', true)
+    expect(deleteBranch).toHaveBeenCalledWith('/path/to/repo', 'feature/top-c', true)
+    expect(deleteBranch).not.toHaveBeenCalledWith('/path/to/repo', 'feature/sub/current', true)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 })

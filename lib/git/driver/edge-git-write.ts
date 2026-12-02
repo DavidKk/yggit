@@ -4,6 +4,7 @@ import { prepareEdgeRemoteTransport } from '@/lib/git/edge-auth'
 import { ensureEdgeWritePermission } from '@/lib/git/edge-permission'
 
 import type { EdgeRepositoryReader } from './edge-repository-reader'
+import { checkoutEdgeWorktreeTarget } from './edge-worktree-checkout'
 import type { GitCommitOptions, GitFetchOptions, GitPullOptions, GitPushOptions } from './types'
 
 async function pathExistsOnDisk(reader: EdgeRepositoryReader, filepath: string): Promise<boolean> {
@@ -134,16 +135,21 @@ async function readEdgeAuthor(reader: EdgeRepositoryReader): Promise<{ name: str
   }
 }
 
-async function resolveEdgeRemoteConfig(reader: EdgeRepositoryReader, preferredRemote?: string, branch?: string): Promise<{ remoteName: string; remoteUrl: string }> {
+async function resolveEdgeRemoteConfig(
+  reader: EdgeRepositoryReader,
+  preferredRemote?: string,
+  branch?: string,
+  preferPull = false
+): Promise<{ remoteName: string; remoteUrl: string }> {
   const remotes = await git.listRemotes({ fs: reader.fs, dir: '/' })
   let remoteName = preferredRemote?.trim() || undefined
 
   if (!remoteName && branch) {
-    const pushRemote = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.pushRemote` }).catch(() => undefined)
+    const pushRemote = preferPull ? undefined : await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.pushRemote` }).catch(() => undefined)
     const branchRemote = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.remote` }).catch(() => undefined)
     remoteName = (typeof pushRemote === 'string' && pushRemote.trim()) || (typeof branchRemote === 'string' && branchRemote.trim()) || undefined
   }
-  if (!remoteName) {
+  if (!remoteName && !preferPull) {
     const pushDefault = await git.getConfig({ fs: reader.fs, dir: '/', path: 'remote.pushDefault' }).catch(() => undefined)
     remoteName = typeof pushDefault === 'string' && pushDefault.trim() ? pushDefault.trim() : undefined
   }
@@ -151,7 +157,7 @@ async function resolveEdgeRemoteConfig(reader: EdgeRepositoryReader, preferredRe
     remoteName = remotes.find((r) => r.remote === 'origin')?.remote || (remotes.length === 1 ? remotes[0].remote : 'origin')
   }
 
-  const pushUrl = await git.getConfig({ fs: reader.fs, dir: '/', path: `remote.${remoteName}.pushurl` }).catch(() => undefined)
+  const pushUrl = preferPull ? undefined : await git.getConfig({ fs: reader.fs, dir: '/', path: `remote.${remoteName}.pushurl` }).catch(() => undefined)
   const matching = remotes.find((r) => r.remote === remoteName)
   const remoteUrl = (typeof pushUrl === 'string' && pushUrl.trim()) || matching?.url?.trim()
   if (!remoteUrl) {
@@ -267,33 +273,90 @@ export async function pushEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
 export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPullOptions): Promise<{ ok: boolean; message: string }> {
   try {
     await ensureEdgeWritePermission(reader.handle)
-    const branch = options?.branch?.trim() || (await git.currentBranch({ fs: reader.fs, dir: '/' }))
-    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote, branch || undefined)
+    const currentBranch = (await git.currentBranch({ fs: reader.fs, dir: '/' })) || undefined
+    const branch = options?.branch?.trim() || currentBranch
+    if (!branch) {
+      throw new Error('Cannot pull from a detached HEAD in Edge mode')
+    }
+    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote, branch, true)
+    const configuredMerge = await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.merge` }).catch(() => undefined)
+    const remoteRef = typeof configuredMerge === 'string' && configuredMerge.trim() ? configuredMerge.trim() : undefined
     const transport = await prepareEdgeRemoteTransport({
       operation: 'pull',
       remoteName,
       remoteUrl,
     })
-    const author = await readEdgeAuthor(reader)
     const http = (await import('isomorphic-git/http/web')).default
-    await git.pull({
-      fs: reader.fs,
-      http,
-      dir: '/',
-      remote: remoteName,
-      url: transport.effectiveUrl,
-      ref: options?.branch || branch || undefined,
-      singleBranch: true,
-      fastForwardOnly: true,
-      corsProxy: transport.corsProxy,
-      cache: reader.cache,
-      author,
-      onAuth: transport.callbacks.onAuth,
-      onAuthFailure: transport.callbacks.onAuthFailure,
-      onAuthSuccess: transport.callbacks.onAuthSuccess,
+    const beforeOid = await git.resolveRef({ fs: reader.fs, dir: '/', ref: `refs/heads/${branch}` }).catch(() => undefined)
+
+    return await reader.runInternalIndexWrite(async () => {
+      const fetchResult = await git.fetch({
+        fs: reader.fs,
+        http,
+        dir: '/',
+        remote: remoteName,
+        url: transport.effectiveUrl,
+        ref: branch,
+        ...(remoteRef ? { remoteRef } : {}),
+        singleBranch: true,
+        tags: false,
+        prune: true,
+        corsProxy: transport.corsProxy,
+        cache: reader.cache,
+        onAuth: transport.callbacks.onAuth,
+        onAuthFailure: transport.callbacks.onAuthFailure,
+        onAuthSuccess: transport.callbacks.onAuthSuccess,
+      })
+
+      if (!fetchResult.fetchHead || (beforeOid && fetchResult.fetchHead === beforeOid)) {
+        return { ok: true, message: 'Already up to date' }
+      }
+
+      if (!beforeOid) {
+        const isCurrentBranch = !currentBranch || currentBranch === branch
+        if (isCurrentBranch) {
+          await checkoutEdgeWorktreeTarget(reader, {
+            ref: branch,
+            remote: remoteName,
+            track: true,
+            nextOid: fetchResult.fetchHead,
+          })
+          reader.invalidateWorktree()
+        } else {
+          await git.branch({ fs: reader.fs, dir: '/', ref: branch, object: fetchResult.fetchHead, checkout: false })
+        }
+        return { ok: true, message: 'Pulled successfully' }
+      }
+
+      const author = await readEdgeAuthor(reader)
+      const mergeResult = await git.merge({
+        fs: reader.fs,
+        dir: '/',
+        ours: branch,
+        theirs: fetchResult.fetchHead,
+        fastForward: true,
+        fastForwardOnly: Boolean(options?.ffOnly || options?.rebase),
+        message: `Merge ${fetchResult.fetchHeadDescription || fetchResult.fetchHead}`,
+        author,
+        cache: reader.cache,
+      })
+
+      if (mergeResult.alreadyMerged || mergeResult.oid === beforeOid) {
+        return { ok: true, message: 'Already up to date' }
+      }
+
+      if (!currentBranch || currentBranch === branch) {
+        await checkoutEdgeWorktreeTarget(reader, {
+          ref: branch,
+          previousOid: beforeOid,
+          nextOid: mergeResult.oid,
+          noUpdateHead: true,
+        })
+        reader.invalidateWorktree()
+      }
+
+      return { ok: true, message: 'Pulled successfully' }
     })
-    reader.invalidateWorktree()
-    return { ok: true, message: 'Pulled successfully' }
   } catch (error) {
     throw new Error(`Failed to pull: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -302,27 +365,33 @@ export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
 export async function fetchEdgeRepo(reader: EdgeRepositoryReader, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }> {
   try {
     await ensureEdgeWritePermission(reader.handle)
-    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote)
+    const currentBranch = (await git.currentBranch({ fs: reader.fs, dir: '/' }).catch(() => undefined)) || undefined
+    const { remoteName, remoteUrl } = await resolveEdgeRemoteConfig(reader, options?.remote, currentBranch, true)
     const transport = await prepareEdgeRemoteTransport({
       operation: 'fetch',
       remoteName,
       remoteUrl,
     })
     const http = (await import('isomorphic-git/http/web')).default
-    await git.fetch({
-      fs: reader.fs,
-      http,
-      dir: '/',
-      remote: remoteName,
-      url: transport.effectiveUrl,
-      prune: options?.prune !== false,
-      tags: true,
-      corsProxy: transport.corsProxy,
-      cache: reader.cache,
-      onAuth: transport.callbacks.onAuth,
-      onAuthFailure: transport.callbacks.onAuthFailure,
-      onAuthSuccess: transport.callbacks.onAuthSuccess,
-    })
+    const fetchAll = Boolean(options?.all)
+    await reader.runInternalIndexWrite(() =>
+      git.fetch({
+        fs: reader.fs,
+        http,
+        dir: '/',
+        remote: remoteName,
+        url: transport.effectiveUrl,
+        ...(fetchAll || !currentBranch ? {} : { ref: currentBranch }),
+        singleBranch: !fetchAll && Boolean(currentBranch),
+        prune: options?.prune !== false,
+        tags: fetchAll,
+        corsProxy: transport.corsProxy,
+        cache: reader.cache,
+        onAuth: transport.callbacks.onAuth,
+        onAuthFailure: transport.callbacks.onAuthFailure,
+        onAuthSuccess: transport.callbacks.onAuthSuccess,
+      })
+    )
     return { ok: true, message: 'Fetch completed' }
   } catch (error) {
     throw new Error(`Failed to fetch: ${error instanceof Error ? error.message : String(error)}`)

@@ -1,18 +1,20 @@
 'use client'
 
-import React, { useMemo } from 'react'
-import { LuArchive, LuBoxes, LuChevronDown, LuChevronRight, LuCloud, LuEyeOff, LuFolderGit2, LuGitBranch, LuTag } from 'react-icons/lu'
+import React, { useCallback, useMemo } from 'react'
+import { LuArchive, LuArrowRightLeft, LuBoxes, LuChevronDown, LuChevronRight, LuCloud, LuEyeOff, LuFolder, LuFolderGit2, LuGitBranch, LuTag, LuTriangleAlert } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge } from '@/components/sk'
-import type { GitLogView, GitRemoteProbe, GitSelection } from '@/lib/git/types'
+import { useNotification } from '@/components/notification/useNotification'
+import { Badge, Tooltip } from '@/components/sk'
+import { maskUserHomePath } from '@/lib/format-home-path'
+import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 import { BranchTree } from './BranchTree'
 import { SidebarRow } from './SidebarRow'
-import { type BranchItem, type BranchNode, type BranchRow, type SectionId, type SidebarRowType, visibleBranchRows } from './sidebarUtils'
+import { type BranchItem, type BranchNode, type BranchRow, openFolderInHost, type SectionId, type SidebarRowType, visibleBranchRows } from './sidebarUtils'
 
 const MAX_SIDEBAR_BRANCHES = 300
 
@@ -34,6 +36,7 @@ export interface SidebarSectionItem {
 
 export interface UseSidebarSectionsOptions {
   view: GitLogView
+  isEdge?: boolean
   localMatchCount: number
   localAllOpen: boolean
   localFolderIds: string[]
@@ -72,13 +75,16 @@ export interface UseSidebarSectionsOptions {
   filteredTags: GitLogView['tags']
   handleTagContextMenu: (e: React.MouseEvent, tag: { name: string; tip: string }) => void
   filteredWorktrees: GitLogView['worktrees']
-  handleWorktreeContextMenu: (e: React.MouseEvent, entry: { path: string; branch?: string; head: string }) => void
+  handleWorktreeContextMenu: (e: React.MouseEvent, entry: GitWorktreeEntry) => void
   filteredSubmodules: GitLogView['submodules']
   onOpenRepo: (repo: string) => void
+  onSwitchWorktree?: (worktreePath: string) => void
+  onManagePrunableWorktree?: (entry: GitWorktreeEntry) => void
 }
 
 export function useSidebarSections({
   view,
+  isEdge = false,
   localMatchCount,
   localAllOpen,
   localFolderIds,
@@ -120,8 +126,16 @@ export function useSidebarSections({
   handleWorktreeContextMenu,
   filteredSubmodules,
   onOpenRepo,
+  onSwitchWorktree,
+  onManagePrunableWorktree,
 }: UseSidebarSectionsOptions): SidebarSectionItem[] {
   const t = useT()
+  const notify = useNotification()
+
+  const openWorktreeFolder = useCallback(
+    (targetPath: string) => openFolderInHost(targetPath, () => notify.error(t('git.errors.openFolder') || 'Could not open folder')),
+    [notify, t]
+  )
 
   return useMemo(
     (): SidebarSectionItem[] => [
@@ -206,7 +220,7 @@ export function useSidebarSections({
                   aria-expanded={expanded}
                   aria-selected={false}
                   className={cn(
-                    'group/remote flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 px-2 font-normal text-xs text-ink transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_9%,transparent)] focus-visible:ring-1 focus-visible:ring-accent outline-none'
+                    'group/remote flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 px-2 font-normal text-xs text-ink transition-colors hover:bg-[var(--overlay-06)] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast outline-none'
                   )}
                   onClick={() => setOpenRemotes((prev) => ({ ...prev, [group.source]: !(prev[group.source] ?? remoteDefault) }))}
                   onContextMenu={(e) => handleRemoteGroupContextMenu(e, group)}
@@ -355,21 +369,106 @@ export function useSidebarSections({
         matchCount: filteredWorktrees.length,
         icon: LuFolderGit2,
         searchPlaceholder: t('git.sidebar.search.worktree'),
-        rows: filteredWorktrees.map((entry) => ({
-          id: entry.path,
-          render: () => (
-            <SidebarRow
-              key={entry.path}
-              label={entry.branch || t('git.sidebar.detached')}
-              title={entry.path}
-              current={entry.current}
-              active={active === `worktree:${entry.path}`}
-              parentId="section:worktree"
-              onClick={() => onSelect({ kind: 'worktree', path: entry.path })}
-              onContextMenu={(e) => handleWorktreeContextMenu(e, entry)}
-            />
-          ),
-        })),
+        rows: filteredWorktrees.map((entry) => {
+          const branchLabel = entry.branch || t('git.sidebar.detached')
+          const maskedPath = maskUserHomePath(entry.path)
+          const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare
+          const manageMissing = !isEdge && Boolean(entry.prunable) && !entry.bare && Boolean(onManagePrunableWorktree)
+          const canOpenFolder = !isEdge && !entry.prunable && !entry.bare
+          const openFolderLabel = `${t('git.operations.openFolder') || 'Open folder'}: ${maskedPath}`
+          const switchWorktreeLabel = t('git.operations.openWorktree') || 'Open linked worktree workspace'
+          const missingActionLabel = `${t('git.operations.missingWorktreeAction') || 'Repair or Remove Worktree…'}: ${maskedPath}`
+          const rowTitle = switchable
+            ? `${switchWorktreeLabel} (${branchLabel}): ${maskedPath}`
+            : entry.prunable
+              ? `${maskedPath} (${branchLabel}${entry.prunableReason ? `, ${entry.prunableReason}` : ''})`
+              : `${branchLabel}: ${maskedPath}`
+
+          const actionButtonClass =
+            'inline-flex items-center justify-center rounded p-0.5 text-ink-soft opacity-0 transition-[opacity,color,background-color] group-hover/row:opacity-100 group-focus-visible/row:opacity-100 focus-visible:opacity-100 hover:text-focus-contrast hover:bg-[var(--overlay-08)] cursor-pointer select-none'
+
+          const missingBadgeTip = entry.prunableReason ? `${maskedPath} (${entry.prunableReason})` : maskedPath
+          const rightSlot = entry.prunable ? (
+            manageMissing ? (
+              <Tooltip content={`${missingBadgeTip} — ${t('git.operations.missingWorktreeAction') || 'Repair or Remove Worktree…'}`} placement="top">
+                <button
+                  type="button"
+                  title=""
+                  aria-label={missingActionLabel}
+                  className="inline-flex items-center justify-center rounded p-0.5 text-warn hover:bg-warn/15 cursor-pointer select-none transition-colors"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onManagePrunableWorktree?.(entry)
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  <LuTriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                </button>
+              </Tooltip>
+            ) : (
+              <Tooltip content={missingBadgeTip} placement="top">
+                <span className="inline-flex items-center text-warn select-none" aria-label={entry.prunableReason || maskedPath}>
+                  <LuTriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                </span>
+              </Tooltip>
+            )
+          ) : canOpenFolder || switchable ? (
+            <span className="inline-flex items-center gap-0.5">
+              {canOpenFolder && (
+                <Tooltip content={openFolderLabel} placement="top">
+                  <button
+                    type="button"
+                    title=""
+                    aria-label={openFolderLabel}
+                    className={actionButtonClass}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void openWorktreeFolder(entry.path)
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    <LuFolder className="size-3 shrink-0" aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
+              {switchable && (
+                <Tooltip content={switchWorktreeLabel} placement="top">
+                  <button
+                    type="button"
+                    title=""
+                    aria-label={switchWorktreeLabel}
+                    className={actionButtonClass}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      ;(onSwitchWorktree ?? onOpenRepo)(entry.path)
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    <LuArrowRightLeft className="size-3 shrink-0" aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
+            </span>
+          ) : undefined
+
+          return {
+            id: entry.path,
+            render: () => (
+              <SidebarRow
+                key={entry.path}
+                label={branchLabel}
+                title={rowTitle}
+                current={entry.current}
+                active={active === `worktree:${entry.path}`}
+                parentId="section:worktree"
+                rightSlot={rightSlot}
+                onClick={() => onSelect({ kind: 'worktree', path: entry.path })}
+                onDoubleClick={switchable ? () => (onSwitchWorktree ?? onOpenRepo)(entry.path) : manageMissing ? () => onManagePrunableWorktree?.(entry) : undefined}
+                onContextMenu={(e) => handleWorktreeContextMenu(e, entry)}
+              />
+            ),
+          }
+        }),
       },
       {
         id: 'submodule',
@@ -415,6 +514,11 @@ export function useSidebarSections({
       filteredTags,
       filteredWorktrees,
       filteredSubmodules,
+      isEdge,
+      onOpenRepo,
+      openWorktreeFolder,
+      onSwitchWorktree,
+      onManagePrunableWorktree,
       soloRemote,
       hiddenRemotes,
     ]

@@ -9,6 +9,8 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { cn } from '@/lib/utils'
 
+import { sidebarRowStateClass } from './sidebarUtils'
+
 /** Shared ahead/behind counters and set-upstream cloud icon trigger with instant tooltips for local branches. */
 export function LocalBranchStatusBadges({
   ahead,
@@ -78,6 +80,7 @@ export interface SidebarRowProps {
   behind?: number
   upstream?: string
   kind?: 'local' | 'remote'
+  rightSlot?: React.ReactNode
   onSetUpstream?: () => void
   onClick: () => void
   onDoubleClick?: () => void
@@ -100,6 +103,7 @@ export function SidebarRow({
   behind,
   upstream,
   kind,
+  rightSlot,
   onSetUpstream,
   onClick,
   onDoubleClick,
@@ -117,15 +121,10 @@ export function SidebarRow({
       title={title && title !== label ? title : undefined}
       aria-selected={active}
       aria-current={active ? 'true' : undefined}
+      data-current={current ? 'true' : undefined}
       className={cn(
-        'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-accent',
-        current && active
-          ? 'bg-[color-mix(in_oklab,var(--accent)_22%,var(--ok)_12%)] text-accent font-semibold hover:bg-[color-mix(in_oklab,var(--accent)_28%,var(--ok)_16%)]'
-          : current
-            ? 'bg-[color-mix(in_oklab,var(--ok)_16%,transparent)] text-ink font-medium hover:bg-[color-mix(in_oklab,var(--ok)_22%,transparent)]'
-            : active
-              ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] text-accent font-medium hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]'
-              : 'text-ink hover:bg-[color-mix(in_oklab,var(--accent)_9%,transparent)]'
+        'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
+        sidebarRowStateClass({ current, active })
       )}
       style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
       onClick={() => {
@@ -138,6 +137,7 @@ export function SidebarRow({
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onKeyDown={(event: React.KeyboardEvent) => {
+        if (event.target instanceof HTMLElement && event.target !== event.currentTarget && event.target.closest('button')) return
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && onDoubleClick) {
           event.preventDefault()
           event.stopPropagation()
@@ -158,6 +158,7 @@ export function SidebarRow({
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
         {kind === 'local' && <LocalBranchStatusBadges ahead={ahead} behind={behind} upstream={upstream} onSetUpstream={onSetUpstream} />}
+        {rightSlot}
         {isSolo ? <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span> : null}
         {notice ? <span className="size-1.5 shrink-0 rounded-full bg-accent select-none" aria-label={t('git.sidebar.remoteNewAria')} /> : null}
       </div>

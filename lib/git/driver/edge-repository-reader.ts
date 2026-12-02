@@ -6,6 +6,7 @@ import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange, type GitL
 import type { EdgeRefsSnapshot } from './edge-git-refs'
 import type { MultiBranchLogSession } from './edge-log-walker'
 import { type EdgeMergeBaseContext, findEdgeMergeBases } from './edge-merge-base'
+import { PRUNED_WORKTREE_DIRS } from './edge-worktree-checkout'
 import { createDirectoryHandleFs } from './handle-fs'
 import type { ReadCommitDiffOptions } from './types'
 
@@ -58,8 +59,7 @@ function blobsEqual(a: Uint8Array | null, b: Uint8Array | null): boolean {
   }
   return true
 }
-const IGNORED_WORKTREE_TOP_DIRS = new Set(['node_modules', '.next', '.git', 'dist', 'build', '.turbo', '.cache', 'coverage', '.temp', '.playwright-mcp', 'test-results'])
-const PRUNED_WORKTREE_REFS_DIRS = new Set(['node_modules', '.next', 'dist', 'build', '.turbo', '.cache', 'coverage', '.temp', '.playwright-mcp', 'test-results'])
+const IGNORED_WORKTREE_TOP_DIRS = new Set(['.git', ...PRUNED_WORKTREE_DIRS])
 
 function mapStatusMatrixRows(matrix: Array<[string, number, number, number]>): GitFileChange[] {
   return matrix
@@ -373,7 +373,7 @@ export class EdgeRepositoryReader {
             return
           }
           const top = parts[0]
-          if (PRUNED_WORKTREE_REFS_DIRS.has(top)) continue
+          if (PRUNED_WORKTREE_DIRS.has(top)) continue
           const relPath = parts.join('/')
           if (top === '.git') {
             if (relPath === '.git/FETCH_HEAD') {
@@ -450,7 +450,7 @@ export class EdgeRepositoryReader {
           },
           readdir: async (dirpath: string): Promise<string[]> => {
             const top = typeof dirpath === 'string' ? dirpath.replace(/^\/+/, '').split('/')[0] : ''
-            if (top && PRUNED_WORKTREE_REFS_DIRS.has(top)) {
+            if (top && PRUNED_WORKTREE_DIRS.has(top)) {
               return []
             }
             return this.fs.promises.readdir(dirpath)

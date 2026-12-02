@@ -76,7 +76,7 @@ export function TemporaryReposSection({
                 data-highlighted={highlightedKey === `temp:${temp.id}` ? 'true' : undefined}
                 className={cn(
                   'group/temp relative flex h-8 w-full items-center pr-1 hover:bg-[var(--overlay-06)]',
-                  highlightedKey === `temp:${temp.id}` && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55'
+                  highlightedKey === `temp:${temp.id}` && 'bg-[var(--focus-contrast-bg)] ring-1 ring-inset ring-[color-mix(in_oklab,var(--focus-contrast)_55%,transparent)]'
                 )}
               >
                 <Button

@@ -5,11 +5,13 @@ import {
   LuArchive,
   LuArchiveRestore,
   LuArrowDownToLine,
+  LuArrowRightLeft,
   LuBot,
   LuChevronDown,
   LuChevronRight,
   LuCopy,
   LuCornerDownRight,
+  LuEraser,
   LuExternalLink,
   LuEye,
   LuEyeOff,
@@ -21,6 +23,7 @@ import {
   LuPencil,
   LuText,
   LuTrash2,
+  LuTriangleAlert,
 } from 'react-icons/lu'
 
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
@@ -28,16 +31,24 @@ import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quoteRemoteToAgent, quoteStashToAgent, quoteTagToAgent, quoteWorktreeToAgent } from '@/lib/agent/agent-quote'
 import { copyToClipboard } from '@/lib/clipboard'
+import { maskUserHomePath } from '@/lib/format-home-path'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteRemove, applyOptimisticTagDelete } from '@/lib/git/optimistic-updates'
 import { setStashHidden } from '@/lib/git/stash-visibility'
-import type { GitLogView } from '@/lib/git/types'
+import type { GitLogView, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 
-import { type BranchNode, collectAllBranchItems } from './sidebarUtils'
+import { type BranchNode, collectAllBranchItems, openFolderInHost } from './sidebarUtils'
 
 export interface UseSidebarContextMenusOptions {
   view: GitLogView
+  isEdge?: boolean
   onRefresh?: () => Promise<void> | void
+  onOpenRepo?: (repo: string) => void
+  onSwitchWorktree?: (worktreePath: string) => void
+  onManagePrunableWorktree?: (entry: GitWorktreeEntry) => void
+  onOpenPruneWorktrees?: () => void
+  prunableWorktreeCount?: number
+  onSelect?: (selection: GitSelection) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   onSoloRemote?: (remote: string | null) => void
   onToggleHideRemote?: (remote: string) => void
@@ -63,7 +74,14 @@ export interface UseSidebarContextMenusOptions {
 
 export function useSidebarContextMenus({
   view,
+  isEdge,
   onRefresh,
+  onOpenRepo,
+  onSwitchWorktree,
+  onManagePrunableWorktree,
+  onOpenPruneWorktrees,
+  prunableWorktreeCount = 0,
+  onSelect,
   onCheckoutBranch,
   onSoloRemote,
   onToggleHideRemote,
@@ -264,47 +282,112 @@ export function useSidebarContextMenus({
     })
   }
 
-  const handleWorktreeContextMenu = (e: React.MouseEvent, entry: { path: string; branch?: string; head: string }) => {
+  const handleWorktreeContextMenu = (e: React.MouseEvent, entry: GitWorktreeEntry) => {
     e.preventDefault()
     e.stopPropagation()
-    const items: FloatingMenuItem[] = [
-      {
-        key: 'quote-worktree-to-agent',
-        label: t('git.operations.quoteWorktreeToAgent') || 'Quote Worktree to Agent',
-        icon: <LuBot className="size-3.5 shrink-0 text-accent" />,
-        shortcut: '⌥A',
-        onSelect: () => {
-          quoteWorktreeToAgent(entry.path, entry.branch, view.repo)
-        },
+    const switchTarget = onSwitchWorktree ?? onOpenRepo
+    const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare && Boolean(switchTarget)
+    const groupWorktree = t('git.operations.groupWorktree') || 'Worktree'
+    const groupView = t('git.operations.groupView') || 'View'
+    const groupCopy = t('git.operations.groupCopy') || 'Copy'
+    const maskedPath = maskUserHomePath(entry.path)
+    const items: FloatingMenuItem[] = []
+
+    if (switchable && switchTarget) {
+      items.push({
+        key: 'switch-worktree',
+        label: t('git.operations.openWorktree') || 'Open linked worktree workspace',
+        icon: <LuArrowRightLeft className="size-3.5 shrink-0 text-accent" />,
+        group: groupWorktree,
+        onSelect: () => switchTarget(entry.path),
+      })
+    }
+    if (!isEdge && !entry.prunable && !entry.bare) {
+      items.push({
+        key: 'open-folder',
+        label: t('git.operations.openFolder') || 'Open folder',
+        icon: <LuFolder className="size-3.5 shrink-0 text-ink-soft" />,
+        group: groupWorktree,
+        onSelect: () => void openFolderInHost(entry.path, () => notify.error(t('git.errors.openFolder') || 'Could not open folder')),
+      })
+    }
+    if (!isEdge && entry.prunable && !entry.bare && onManagePrunableWorktree) {
+      items.push({
+        key: 'manage-missing-worktree',
+        label: t('git.operations.missingWorktreeAction') || 'Repair or Remove Worktree…',
+        icon: <LuTriangleAlert className="size-3.5 shrink-0 text-warn" />,
+        group: groupWorktree,
+        onSelect: () => onManagePrunableWorktree(entry),
+      })
+    }
+    if (!isEdge && prunableWorktreeCount > 0 && onOpenPruneWorktrees && entry.prunable && !entry.bare) {
+      items.push({
+        key: 'prune-missing-worktrees',
+        label: t('git.operations.pruneWorktreesAction', { count: prunableWorktreeCount }) || `Clean missing worktrees (${prunableWorktreeCount})`,
+        icon: <LuEraser className="size-3.5 shrink-0 text-warn" />,
+        group: groupWorktree,
+        onSelect: () => onOpenPruneWorktrees(),
+      })
+    }
+    if (onSelect) {
+      items.push({
+        key: 'locate-worktree-commit',
+        label: t('git.diff.locateInGraph') || 'Locate in commit graph',
+        icon: <LuGitCommitHorizontal className="size-3.5 shrink-0 text-ink-soft" />,
+        group: groupView,
+        dividerBefore: items.length > 0,
+        onSelect: () => onSelect({ kind: 'worktree', path: entry.path }),
+      })
+    }
+
+    items.push({
+      key: 'quote-worktree-to-agent',
+      label: t('git.operations.quoteWorktreeToAgent') || 'Quote Worktree to Agent',
+      icon: <LuBot className="size-3.5 shrink-0 text-accent" />,
+      shortcut: '⌥A',
+      group: 'agent',
+      dividerBefore: items.length > 0,
+      onSelect: () => {
+        quoteWorktreeToAgent(entry.path, entry.branch, view.repo)
       },
+    })
+
+    const copyChildren: FloatingMenuItem[] = [
       {
         key: 'copy-path',
-        label: t('git.operations.copyLocalPathAction', { path: entry.path }),
+        label: t('git.operations.copyLocalPathAction', { path: maskedPath }),
         icon: <LuFolder className="size-3.5 shrink-0 text-accent" />,
         onSelect: () => void copyValue(entry.path),
-        group: t('git.operations.groupCopy'),
       },
     ]
     if (entry.branch) {
       const br = entry.branch
-      items.push({
+      copyChildren.push({
         key: 'copy-branch',
         label: `${t('git.graph.copyBranchName')} (${br})`,
         icon: <LuGitBranch className="size-3.5 shrink-0 text-accent" />,
         onSelect: () => void copyValue(br),
-        group: t('git.operations.groupCopy'),
       })
     }
-    items.push({
+    copyChildren.push({
       key: 'copy-head',
       label: `${t('git.graph.copyCommitHash')} (${entry.head.slice(0, 7)})`,
       icon: <LuHash className="size-3.5 shrink-0 text-ink-soft" />,
       onSelect: () => void copyValue(entry.head),
-      group: t('git.operations.groupCopy'),
     })
+
+    items.push({
+      key: 'menu-copy-group',
+      label: groupCopy,
+      icon: <LuCopy className="size-3.5 shrink-0 text-ink-soft" />,
+      group: groupCopy,
+      dividerBefore: items.length > 0,
+      children: copyChildren,
+    })
+
     setContextMenu({
       anchor: { x: e.clientX, y: e.clientY },
-      ariaLabel: entry.branch || entry.path,
+      ariaLabel: entry.branch || maskedPath,
       items,
     })
   }
@@ -391,10 +474,9 @@ export function useSidebarContextMenus({
     }
 
     if (kind === 'local' && branchItems.length > 0) {
-      const allBranchNames = branchItems.map((b) => b.name)
       const currentBranch = view.head || view.branch
-      const isCurrentInFolder = allBranchNames.includes(currentBranch)
-      const branchesToDelete = allBranchNames.filter((b) => b !== currentBranch)
+      const skipped = branchItems.find((b) => b.current || (Boolean(currentBranch) && b.name === currentBranch))
+      const branchesToDelete = branchItems.filter((b) => !b.current && (!currentBranch || b.name !== currentBranch)).map((b) => b.name)
 
       if (branchesToDelete.length > 0) {
         items.push({
@@ -408,7 +490,7 @@ export function useSidebarContextMenus({
               open: true,
               folderLabel: node.label,
               branchesToDelete,
-              skippedCurrentBranch: isCurrentInFolder ? currentBranch : null,
+              skippedCurrentBranch: skipped ? skipped.name : null,
             })
           },
         })

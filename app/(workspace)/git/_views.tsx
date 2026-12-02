@@ -3,7 +3,7 @@ import { GitLogPage } from '@/components/git/GitLogPage'
 import { GitUiBootScript } from '@/components/git/GitUiBootScript'
 import { parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
 import type { RouteDriverMode } from '@/lib/git/route-mode'
-import { readGitLog } from '@/services/git/read'
+import { readGitLog, resolveWorktreeOverride } from '@/services/git/read'
 import { resolveRepoSlug } from '@/services/git/resolver'
 
 export async function renderGitWorkspacePage({ mode, searchParams }: { mode: RouteDriverMode; searchParams?: Promise<{ repo?: string; branch?: string; url?: string }> }) {
@@ -83,10 +83,12 @@ export async function renderGitSlugPage({
     )
   }
 
+  const targetRepo = await resolveWorktreeOverride(resolved.repoPathOrUrl, search.wt)
+
   let initial: Awaited<ReturnType<typeof readGitLog>> | { error: string; repo: string }
   try {
     initial = await readGitLog({
-      repo: resolved.repoPathOrUrl,
+      repo: targetRepo,
       branch: parsed.resourceType === 'branch' ? parsed.resourceId : undefined,
       ref: '*',
       locate: parsed.resourceType === 'commit' ? parsed.resourceId : undefined,
@@ -94,7 +96,7 @@ export async function renderGitSlugPage({
   } catch (error) {
     initial = {
       error: error instanceof Error ? error.message : '无法读取 Git 仓库',
-      repo: resolved.repoPathOrUrl,
+      repo: targetRepo,
     }
   }
 
@@ -105,7 +107,7 @@ export async function renderGitSlugPage({
     <>
       <GitUiBootScript />
       <GitLogPage
-        key={resolved.repoPathOrUrl || slug.join('/')}
+        key={targetRepo || slug.join('/')}
         initial={initial}
         initialCommitHash={initialCommitHash}
         initialFilePath={initialFilePath}

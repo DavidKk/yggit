@@ -130,9 +130,9 @@ export interface IGitDriver {
   clearCache?(repo?: string): void
 
   /**
-   * Optional cache invalidation for driver instances
+   * Lightly invalidate mutable log/ref caches before a UI refresh without tearing down pack caches or observers.
    */
-  clearCache?(repo?: string): void
+  prepareRefresh?(repo?: string): void
 
   /**
    * Check if this driver is supported and operational in the current environment
@@ -355,6 +355,21 @@ export interface IGitDriver {
    * Add a new worktree
    */
   addWorktree?(repo: string, path: string, branch?: string): Promise<{ ok: boolean; message: string }>
+
+  /**
+   * Re-link a moved/renamed linked worktree to a new folder path
+   */
+  repairWorktree?(repo: string, oldPath: string, newPath: string): Promise<{ ok: boolean; message: string; path?: string }>
+
+  /**
+   * Remove a single missing (`prunable`) worktree entry
+   */
+  removeWorktree?(repo: string, worktreePath: string): Promise<{ ok: boolean; message: string }>
+
+  /**
+   * Prune missing (`prunable`) worktree entries (all when `paths` is omitted, or only selected paths)
+   */
+  pruneWorktrees?(repo: string, paths?: string[]): Promise<{ ok: boolean; message: string; count?: number }>
 
   /**
    * Create a git tag

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { ROOT_PATH } from '@/constants/paths'
@@ -103,6 +104,24 @@ export async function readHead(repo: string): Promise<string> {
   } catch {
     return ''
   }
+}
+
+/**
+ * Resolve `?wt=` override safely against the repository's registered `git worktree list`,
+ * falling back to `primaryRepo` when the candidate path is absent, bare, prunable, or unrelated.
+ */
+export async function resolveWorktreeOverride(primaryRepo: string, candidateWt?: string): Promise<string> {
+  const raw = candidateWt?.trim()
+  if (!raw || !primaryRepo) return primaryRepo
+  const candidates = new Set<string>([raw, path.resolve(raw)])
+  try {
+    candidates.add(fs.realpathSync(raw))
+  } catch {
+    // Missing or unreadable candidate path falls back to primaryRepo
+  }
+  const worktreeText = await gitOptional(primaryRepo, ['worktree', 'list', '--porcelain'])
+  const matched = parseGitWorktrees(worktreeText).find((entry) => !entry.bare && !entry.prunable && candidates.has(entry.path) && fs.existsSync(entry.path))
+  return matched ? matched.path : primaryRepo
 }
 
 function historyRevisions(ref: string): string[] {

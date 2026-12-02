@@ -12,7 +12,7 @@ import type { GitProjectCatalog, GitProjectGroup, GitProjectHost, GitProjectView
 import { assertSafeGitRemoteUrl, assertSafeOutboundUrl } from '@/lib/security/ssrf'
 
 import { cleanupRemovedProjectsData } from './cleanup'
-import { discoverGitRepos } from './discover'
+import { canonicalRepoPathKey, consolidateWorktreeProjects, discoverGitRepos, resolveMainWorktreePath } from './discover'
 import { isEphemeralRepoPath } from './ephemeral'
 
 const execFileAsync = promisify(execFile)
@@ -167,8 +167,12 @@ export function writeLastOpenedRepo(repo: string) {
 export function listGitProjects(): GitProjectView[] {
   const folders = readFolders()
   const folderRank = new Map(folders.map((name, index) => [name, index]))
+  const consolidated = consolidateWorktreeProjects(readCatalog())
+  if (consolidated.changed) {
+    writeCatalog(consolidated.projects, folders)
+  }
   // Keep catalog array order within a folder so drag-reorder can persist.
-  return readCatalog()
+  return consolidated.projects
     .filter((item) => !(item.localPath && isEphemeralRepoPath(item.localPath) && !fs.existsSync(item.localPath)))
     .map(toView)
     .slice()
@@ -375,14 +379,16 @@ function toTransientView(absolute: string, label: string, remote: ReturnType<typ
 }
 
 export async function rememberLocalProject(repo: string, options?: { create?: boolean }): Promise<GitProjectView> {
-  const absolute = path.resolve(repo.trim())
+  const absolute = resolveMainWorktreePath(path.resolve(repo.trim()))
   const origin = await originUrl(absolute)
   const remote = normalizeRemote(origin)
   const remotesList = await getProjectRemotes(absolute)
-  const projects = readCatalog()
+  const consolidated = consolidateWorktreeProjects(readCatalog())
+  const projects = consolidated.projects
   const label = folderName(absolute)
-  // Identity is the local worktree path. Linked worktrees share origin but must stay distinct.
-  const byPath = projects.find((item) => item.localPath === absolute)
+  // Identity is the main working tree path; linked worktrees share one main project entry.
+  const targetKey = canonicalRepoPathKey(absolute)
+  const byPath = projects.find((item) => Boolean(item.localPath) && canonicalRepoPathKey(item.localPath) === targetKey)
   if (byPath) {
     byPath.name = label
     if (remote) {

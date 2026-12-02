@@ -223,6 +223,8 @@ export async function readRemoteCommitChanges(urlOrPath: string, ref: string, op
     files?: Array<{ filename: string; status: string; previous_filename?: string; patch?: string }>
   }
   // Commit file lists are paginated independently of the history API.
+  const isShaRef = /^[0-9a-f]{40}$/i.test(ref)
+  const prefetchedBlobPromise = options.file && !options.tree && isShaRef ? readRemoteBlobData(urlOrPath, ref, options.file).catch((error) => ({ error })) : null
   const changed: NonNullable<GHCommitDetail['files']> = []
   let page = 1
   while (true) {
@@ -253,7 +255,15 @@ export async function readRemoteCommitChanges(urlOrPath: string, ref: string, op
   if (options.file && !options.tree) {
     if (selected[0]?.status === 'removed') result.contentMissing = true
     else {
-      const blob = await readRemoteBlobData(urlOrPath, ref, options.file)
+      const prefetched = prefetchedBlobPromise ? await prefetchedBlobPromise : null
+      let blob: { bytes: Uint8Array; contentType: string }
+      if (prefetched && !('error' in prefetched)) {
+        blob = prefetched
+      } else if (prefetched && 'error' in prefetched) {
+        throw prefetched.error
+      } else {
+        blob = await readRemoteBlobData(urlOrPath, ref, options.file)
+      }
       result.contentBinary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
       result.content = result.contentBinary ? '' : new TextDecoder().decode(blob.bytes)
     }
@@ -264,11 +274,19 @@ export async function readRemoteCommitChanges(urlOrPath: string, ref: string, op
 export async function readRemoteBlobData(urlOrPath: string, ref: string, filePath: string): Promise<{ bytes: Uint8Array; contentType: string }> {
   const gh = parseGitHubRepo(urlOrPath)
   if (!gh) throw new Error(`Unsupported remote URL: ${urlOrPath}`)
+  const isShaRef = /^[0-9a-f]{40}$/i.test(ref)
+  const blobCacheKey = isShaRef ? `gh-blob:${gh.owner}/${gh.repo}:${ref}:${filePath}`.toLowerCase() : null
+  if (blobCacheKey) {
+    const cached = getCached<{ bytes: Uint8Array; contentType: string }>(blobCacheKey)
+    if (cached) return cached
+  }
   const path = filePath.split('/').map(encodeURIComponent).join('/')
   const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(ref)}/${path}`
   const res = await fetch(rawUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) })
   if (!res.ok) throw new Error(`Failed to load blob (${res.status}): ${filePath}`)
-  return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') || 'application/octet-stream' }
+  const data = { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') || 'application/octet-stream' }
+  if (blobCacheKey) setCached(blobCacheKey, data)
+  return data
 }
 
 export async function fetchGitHubCommitAvatars(remoteCandidates: Array<string | undefined>, hashes: string[], ref?: string): Promise<Record<string, string>> {
