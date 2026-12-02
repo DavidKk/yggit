@@ -13,7 +13,7 @@ const args = process.argv.slice(2)
 const isLoopback = args.includes('--loopback')
 const host = isLoopback ? '127.0.0.1' : '0.0.0.0'
 const apiLan = isLoopback ? '0' : '1'
-const port = process.env.PORT || '3927'
+const port = process.env.PORT || '9009'
 
 await ensureListenPort(port)
 

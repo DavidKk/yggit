@@ -44,7 +44,7 @@ const lanIp = listenAddress.detectLanIpv4()
 const hostIndex = args.findIndex((argument) => argument === '-H' || argument === '--hostname')
 const host = hostIndex >= 0 ? args[hostIndex + 1] : '0.0.0.0'
 const portIndex = args.findIndex((a) => a === '-p' || a === '--port')
-const port = portIndex >= 0 ? args[portIndex + 1] : process.env.PORT || 3927
+const port = portIndex >= 0 ? args[portIndex + 1] : process.env.PORT || 9009
 // The server derives the compat `/api/mcp` URL from PORT (`toolkitListenPort`).
 process.env.PORT = String(port)
 

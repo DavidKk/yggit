@@ -11,7 +11,7 @@ const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const PORT = Number(process.env.PORT || process.env.YGGIT_PORT || process.env.CHAYA_PORT || 3927)
+const PORT = Number(process.env.PORT || process.env.YGGIT_PORT || process.env.CHAYA_PORT || 9009)
 const HOST = process.env.YGGIT_HOST || process.env.CHAYA_HOST || '127.0.0.1'
 const ROOT_URL = `http://${HOST}:${PORT}`
 const REPO_ROOT = path.join(__dirname, '..')

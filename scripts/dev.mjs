@@ -25,7 +25,7 @@ const isSymlinkNodeModules = (() => {
   }
 })()
 const webpackFlag = args.includes('--webpack') || isSymlinkNodeModules ? '--webpack ' : ''
-const port = process.env.PORT || '3001'
+const port = process.env.PORT || '9009'
 
 // 1. Ensure target port is free
 await ensureListenPort(port)
