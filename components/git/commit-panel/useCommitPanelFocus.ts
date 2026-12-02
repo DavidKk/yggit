@@ -29,7 +29,11 @@ export function useCommitPanelFocus({
       const rowTop = idx * 28
       const rowBottom = rowTop + 28
       if (rowTop < scrollEl.scrollTop || rowBottom > scrollEl.scrollTop + scrollEl.clientHeight) {
-        scrollEl.scrollTo({ top: Math.max(0, rowTop - scrollEl.clientHeight / 2 + 14), behavior: 'smooth' })
+        if (typeof scrollEl.scrollTo === 'function') {
+          scrollEl.scrollTo({ top: Math.max(0, rowTop - scrollEl.clientHeight / 2 + 14), behavior: 'smooth' })
+        } else {
+          scrollEl.scrollTop = Math.max(0, rowTop - scrollEl.clientHeight / 2 + 14)
+        }
       }
     }, 60)
     return () => clearTimeout(timer)
