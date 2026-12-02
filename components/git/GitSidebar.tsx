@@ -1,6 +1,6 @@
 'use client'
 
-import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { type Ref, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuEraser, LuPlus } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
@@ -166,18 +166,24 @@ export function GitSidebar({
     return () => window.removeEventListener('yggit:ui_navigate', onUiNavigate)
   }, [setOpen])
 
-  function needleOf(id: SectionId) {
-    return (queries[id] || '').trim().toLowerCase()
-  }
+  const rawQuery = (id: SectionId) => (queries[id] || '').trim().toLowerCase()
 
-  const rawLocalNeedle = needleOf('local')
-  const rawRemoteNeedle = needleOf('remote')
-  const localNeedle = rawLocalNeedle || rawRemoteNeedle
-  const remoteNeedle = rawRemoteNeedle || rawLocalNeedle
-  const stashNeedle = needleOf('stash')
-  const tagNeedle = needleOf('tag')
-  const worktreeNeedle = needleOf('worktree')
-  const submoduleNeedle = needleOf('submodule')
+  const rawLocalNeedle = rawQuery('local')
+  const rawRemoteNeedle = rawQuery('remote')
+  const localNeedle = useDeferredValue(rawLocalNeedle || rawRemoteNeedle)
+  const remoteNeedle = useDeferredValue(rawRemoteNeedle || rawLocalNeedle)
+  const stashNeedle = useDeferredValue(rawQuery('stash'))
+  const tagNeedle = useDeferredValue(rawQuery('tag'))
+  const worktreeNeedle = useDeferredValue(rawQuery('worktree'))
+  const submoduleNeedle = useDeferredValue(rawQuery('submodule'))
+  const deferredNeedles: Record<SectionId, string> = {
+    local: localNeedle,
+    remote: remoteNeedle,
+    stash: stashNeedle,
+    tag: tagNeedle,
+    worktree: worktreeNeedle,
+    submodule: submoduleNeedle,
+  }
 
   const localTree = useMemo(
     () =>
@@ -482,8 +488,7 @@ export function GitSidebar({
   })
   const expandedOf = (id: SectionId) => {
     if (!ready) return false
-    const needle = id === 'local' ? localNeedle : id === 'remote' ? remoteNeedle : needleOf(id)
-    if (needle) return true
+    if (deferredNeedles[id]) return true
     return Boolean(open[id])
   }
 
@@ -511,13 +516,13 @@ export function GitSidebar({
           const expanded = expandedOf(section.id)
           const Icon = section.icon
           const sectionId = `section:${section.id}`
-          const rawNeedle = needleOf(section.id)
-          const needle = section.id === 'local' ? localNeedle : section.id === 'remote' ? remoteNeedle : rawNeedle
+          const needle = deferredNeedles[section.id]
           const empty = section.total === 0
           const focusIndex = branchFocus?.branch.kind === section.id ? section.rows.findIndex((row) => row.id === branchFocus.rowId) : -1
           const noMatch = !empty && Boolean(needle) && section.matchCount === 0 && focusIndex < 0
           const badgeCount = ready && needle ? section.matchCount : section.total
-          const toolsPinned = Boolean(needle) || Boolean(searchMenuOpen[section.id]) || (section.id === 'worktree' && !isEdge && prunableWorktrees.length > 0)
+          const toolsPinned =
+            Boolean((queries[section.id] || '').trim() || needle) || Boolean(searchMenuOpen[section.id]) || (section.id === 'worktree' && !isEdge && prunableWorktrees.length > 0)
           return (
             <section
               key={section.id}
