@@ -38,7 +38,7 @@ interface GitLogHistoryPaneProps {
   historyScrollRef: RefObject<HTMLDivElement | null>
   focusRequest: { hash: string } | null
   locateStatus: LocateStatusState | null
-  activeHoverBranch: string | null
+  activeHoverBranch?: string | null
   soloBranch: GitHistoryBranch | null
   soloRemote: string | null
   hiddenRemotes: string[]

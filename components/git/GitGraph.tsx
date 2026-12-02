@@ -19,6 +19,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { EmptyState, ScrollArea } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { copyToClipboard } from '@/lib/clipboard'
+import { clearBranchHoverPreview, getBranchHoverPreviewSnapshot, scheduleBranchHoverPreview, useBranchHoverPreview } from '@/lib/git/branch-hover-store'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
@@ -95,54 +96,46 @@ function GitGraphComponent({
   const isScrollingRef = useRef(false)
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [internalHoverBranch, setInternalHoverBranch] = useState<string | null>(null)
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const storeHoverBranch = useBranchHoverPreview()
 
   const handleBranchPointerEnter = useCallback(
     (branchName: string) => {
       if (!branchName) return
-      onBranchHoverStart?.(branchName)
-      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current)
-      hoverTimerRef.current = setTimeout(() => {
-        setInternalHoverBranch(branchName)
-      }, 1000)
+      if (onBranchHoverStart) {
+        onBranchHoverStart(branchName)
+        return
+      }
+      scheduleBranchHoverPreview(branchName)
     },
     [onBranchHoverStart]
   )
 
   const handleBranchPointerLeave = useCallback(() => {
-    onBranchHoverEnd?.()
-    if (hoverTimerRef.current) {
-      clearTimeout(hoverTimerRef.current)
-      hoverTimerRef.current = null
+    if (onBranchHoverEnd) {
+      onBranchHoverEnd()
+      return
     }
-    setInternalHoverBranch(null)
+    clearBranchHoverPreview()
   }, [onBranchHoverEnd])
 
   const handleClearBranchHover = useCallback(() => {
-    if (internalHoverBranch || activeHoverBranch) {
-      if (hoverTimerRef.current) {
-        clearTimeout(hoverTimerRef.current)
-        hoverTimerRef.current = null
-      }
-      setInternalHoverBranch(null)
-      onBranchHoverEnd?.()
-    }
-  }, [activeHoverBranch, internalHoverBranch, onBranchHoverEnd])
+    if (!getBranchHoverPreviewSnapshot() && !activeHoverBranch) return
+    clearBranchHoverPreview()
+    onBranchHoverEnd?.()
+  }, [activeHoverBranch, onBranchHoverEnd])
 
   useEffect(() => {
     return () => {
-      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current)
       if (scrollTimerRef.current !== null) clearTimeout(scrollTimerRef.current)
     }
   }, [])
 
-  const isHoverBranchActive = Boolean(activeHoverBranch ?? internalHoverBranch)
-  const activeBranch = activeHoverBranch ?? internalHoverBranch ?? currentBranch
+  const effectiveHoverBranch = activeHoverBranch ?? storeHoverBranch
+  const isHoverBranchActive = Boolean(effectiveHoverBranch)
   const branchHashes = useMemo(() => {
-    if (!activeBranch) return null
-    return getBranchCommitHashes(activeBranch, commits)
-  }, [activeBranch, commits])
+    if (!effectiveHoverBranch) return null
+    return getBranchCommitHashes(effectiveHoverBranch, commits)
+  }, [effectiveHoverBranch, commits])
   const isBranchActive = Boolean(branchHashes && branchHashes.size > 0)
 
   const spotlightHashes = useMemo(() => {

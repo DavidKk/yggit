@@ -157,8 +157,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   // 3-second hover timer for branch spotlight
   const scope = historyFilter.filter?.scope ?? (view ? '*' : '')
   const soloBranch = historyFilter.filter?.branches.length === 1 ? historyFilter.filter.branches[0] : null
-  const { activeHoverBranch, handleBranchHoverStart, handleBranchHoverEnd, select, locateStatus, cancelLocate, dismissLocate, jumpToLocated, jumpToTop, markHistoryInteraction } =
-    useGitLogNavigation({
+  const { handleBranchHoverStart, handleBranchHoverEnd, select, locateStatus, cancelLocate, dismissLocate, jumpToLocated, jumpToTop, markHistoryInteraction } = useGitLogNavigation(
+    {
       view,
       scope,
       isCurrentHistory: historyFilter.isCurrent,
@@ -174,7 +174,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       setLineageHashes,
       setConflictViewActive,
       setFocusRequest,
-    })
+    }
+  )
   function setBranchFilter(branches: GitHistoryBranch[], options?: { preserveSelection?: boolean }) {
     return historyFilter.setBranchFilter(branches, () => {
       cancelLocate()
@@ -674,7 +675,6 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   historyScrollRef={historyScrollRef}
                   focusRequest={focusRequest}
                   locateStatus={locateStatus}
-                  activeHoverBranch={activeHoverBranch}
                   soloBranch={soloBranch}
                   soloRemote={soloRemote}
                   hiddenRemotes={hiddenRemotes}

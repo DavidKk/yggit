@@ -186,8 +186,9 @@ export function getBranchCommitHashes(branchName: string, commits: GitCommit[]):
   for (const c of commits) commitMap.set(c.hash, c)
 
   const queue = [...startHashes]
-  while (queue.length > 0) {
-    const hash = queue.shift()!
+  let head = 0
+  while (head < queue.length) {
+    const hash = queue[head++]
     if (result.has(hash)) continue
     result.add(hash)
     const commit = commitMap.get(hash)

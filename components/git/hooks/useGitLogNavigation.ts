@@ -3,6 +3,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 
 import type { LocateStatusState } from '@/components/git/GitLocateBanner'
+import { clearBranchHoverPreview, scheduleBranchHoverPreview } from '@/lib/git/branch-hover-store'
 import { getGitDriver } from '@/lib/git/driver'
 import { findCommitInSegments, type GitHistorySegment } from '@/lib/git/history-segments'
 import { gitSelectionHash } from '@/lib/git/scope'
@@ -56,9 +57,7 @@ export function useGitLogNavigation({
   setConflictViewActive,
   setFocusRequest,
 }: UseGitLogNavigationOptions) {
-  const [activeHoverBranch, setActiveHoverBranch] = useState<string | null>(null)
   const [locateStatus, setLocateStatus] = useState<LocateStatusState | null>(null)
-  const hoverBranchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const locateAbortRef = useRef<AbortController | null>(null)
   const jumpTopAbortRef = useRef<AbortController | null>(null)
   const locateSeqRef = useRef(0)
@@ -67,19 +66,11 @@ export function useGitLogNavigation({
   segmentsRef.current = segments
 
   const handleBranchHoverStart = useCallback((branchName: string) => {
-    if (!branchName) return
-    if (hoverBranchTimerRef.current) clearTimeout(hoverBranchTimerRef.current)
-    hoverBranchTimerRef.current = setTimeout(() => {
-      setActiveHoverBranch(branchName)
-    }, 1000)
+    scheduleBranchHoverPreview(branchName)
   }, [])
 
   const handleBranchHoverEnd = useCallback(() => {
-    if (hoverBranchTimerRef.current) {
-      clearTimeout(hoverBranchTimerRef.current)
-      hoverBranchTimerRef.current = null
-    }
-    setActiveHoverBranch(null)
+    clearBranchHoverPreview()
   }, [])
 
   const cancelLocate = useCallback(() => {
@@ -101,7 +92,7 @@ export function useGitLogNavigation({
 
   useEffect(() => {
     return () => {
-      if (hoverBranchTimerRef.current) clearTimeout(hoverBranchTimerRef.current)
+      clearBranchHoverPreview()
       locateAbortRef.current?.abort()
       jumpTopAbortRef.current?.abort()
     }
@@ -109,6 +100,7 @@ export function useGitLogNavigation({
 
   useEffect(() => {
     // Cancel active background locate when switching repositories or clearing view.
+    clearBranchHoverPreview()
     cancelLocate()
   }, [view?.repo, cancelLocate])
 
@@ -288,7 +280,6 @@ export function useGitLogNavigation({
   }
 
   return {
-    activeHoverBranch,
     handleBranchHoverStart,
     handleBranchHoverEnd,
     select,
