@@ -1,4 +1,4 @@
-import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalStashCandidate } from './local-server-sync'
+import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate, ClientServerPendingApprovalStashCandidate } from './local-server-sync'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, runWithAgentBatchPreapproval } from './permissions'
 import type { ToolExecutionResponse } from './tools'
 
@@ -13,12 +13,12 @@ export type TurnToolExecOptions = {
   approved: boolean
 }
 
-function applyStashSelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string[]): { adjustedCalls: TurnBatchCallInput[]; skippedDropIndices: Set<number> } {
+function applySelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string[]): { adjustedCalls: TurnBatchCallInput[]; skippedIndices: Set<number> } {
   if (!selectedIds) {
-    return { adjustedCalls: calls, skippedDropIndices: new Set() }
+    return { adjustedCalls: calls, skippedIndices: new Set() }
   }
   const selectedSet = new Set(selectedIds)
-  const skippedDropIndices = new Set<number>()
+  const skippedIndices = new Set<number>()
   const adjustedCalls = calls.map((call, idx) => {
     if (call.toolName === 'yggit_cleanup_stale_stashes') {
       return {
@@ -29,12 +29,24 @@ function applyStashSelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: s
         },
       }
     }
+    if (call.toolName === 'yggit_cleanup_branches') {
+      return {
+        ...call,
+        parsedArgs: {
+          ...call.parsedArgs,
+          names: selectedIds,
+        },
+      }
+    }
     if (call.toolName === 'yggit_drop_stash' && typeof call.parsedArgs.id === 'string' && !selectedSet.has(call.parsedArgs.id)) {
-      skippedDropIndices.add(idx)
+      skippedIndices.add(idx)
+    }
+    if (call.toolName === 'yggit_delete_branch' && typeof call.parsedArgs.branch === 'string' && !selectedSet.has(call.parsedArgs.branch)) {
+      skippedIndices.add(idx)
     }
     return call
   })
-  return { adjustedCalls, skippedDropIndices }
+  return { adjustedCalls, skippedIndices }
 }
 
 export interface DeferredApprovalPayload {
@@ -52,11 +64,12 @@ export async function executeTurnBatchWithApproval(params: {
   navigated: boolean
   permissionConfig: AgentRuntimePermissionConfig
   resolveStashPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
+  resolveBranchPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
   onDeferApproval?: (payload: DeferredApprovalPayload) => void
   requestApproval?: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
-  const { calls, navigated, permissionConfig, resolveStashPreview, onDeferApproval, requestApproval, executeCall } = params
+  const { calls, navigated, permissionConfig, resolveStashPreview, resolveBranchPreview, onDeferApproval, requestApproval, executeCall } = params
   if (calls.length === 0) return []
   if (navigated) {
     return calls.map(() => ({ ok: false, result: 'The active page changed. Start a new request on the destination page.' }))
@@ -84,6 +97,7 @@ export async function executeTurnBatchWithApproval(params: {
   if (needsBatchGate) {
     const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
     const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
+    const branchCandidates = resolveBranchPreview ? await resolveBranchPreview(calls) : undefined
     const approval: ClientServerPendingApproval = {
       id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tool: primaryAsk?.tool ?? calls[0].toolName,
@@ -103,6 +117,7 @@ export async function executeTurnBatchWithApproval(params: {
         summary: item.summary,
       })),
       ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
+      ...(branchCandidates && branchCandidates.length > 0 ? { branchCandidates } : {}),
       createdAt: Date.now(),
     }
 
@@ -139,18 +154,22 @@ export async function executeDeferredApprovalCalls(params: {
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
   const { calls, selectedIds, execOptions, preapprove = true, executeCall } = params
-  const { adjustedCalls, skippedDropIndices } = applyStashSelectionToCalls(calls, selectedIds)
+  const { adjustedCalls, skippedIndices } = applySelectionToCalls(calls, selectedIds)
 
   const runSteps = async () => {
     const results: ToolExecutionResponse[] = []
     for (let i = 0; i < adjustedCalls.length; i += 1) {
       const stepCall = adjustedCalls[i]
-      if (skippedDropIndices.has(i)) {
-        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'skipped_by_user', id: stepCall.parsedArgs.id }) })
+      if (skippedIndices.has(i)) {
+        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'skipped_by_user', id: stepCall.parsedArgs.id ?? stepCall.parsedArgs.branch }) })
         continue
       }
       if (stepCall.toolName === 'yggit_cleanup_stale_stashes' && selectedIds && selectedIds.length === 0) {
         results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'cancelled', droppedCount: 0, droppedIds: [] }) })
+        continue
+      }
+      if (stepCall.toolName === 'yggit_cleanup_branches' && selectedIds && selectedIds.length === 0) {
+        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'cancelled', deletedCount: 0, deletedNames: [] }) })
         continue
       }
       results.push(await executeCall(stepCall, i, execOptions))

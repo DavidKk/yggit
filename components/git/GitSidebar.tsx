@@ -9,7 +9,7 @@ import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useBranchShortcutLabels } from '@/components/git/gitShortcuts'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
-import { SidebarModals } from '@/components/git/sidebar/SidebarModals'
+import { type BatchDeleteBranchesModalState, SidebarModals } from '@/components/git/sidebar/SidebarModals'
 import {
   buildBranchTree,
   collectFolderIds,
@@ -22,13 +22,14 @@ import {
   type SectionId,
   sectionsOf,
   selectionKey,
+  visibleBranchRows,
 } from '@/components/git/sidebar/sidebarUtils'
 import { useBranchContextMenu } from '@/components/git/sidebar/useBranchContextMenu'
 import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarContextMenus'
 import { useSidebarLocate } from '@/components/git/sidebar/useSidebarLocate'
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
-import { useStashMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
+import { useSidebarMultiSelect, useStashMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
 import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
 import { WorktreeModals } from '@/components/git/sidebar/WorktreeModals'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
@@ -112,12 +113,7 @@ export function GitSidebar({
   const t = useT()
   const ready = useGitUiReady()
   const { isEdge } = useGitDriver()
-  const [deleteFolderModal, setDeleteFolderModal] = useState<{
-    open: boolean
-    folderLabel: string
-    branchesToDelete: string[]
-    skippedCurrentBranch: string | null
-  } | null>(null)
+  const [deleteFolderModal, setDeleteFolderModal] = useState<BatchDeleteBranchesModalState | null>(null)
   const [editRemoteState, setEditRemoteState] = useState<{ open: boolean; remote: string; url: string }>({ open: false, remote: '', url: '' })
   const [addRemoteOpen, setAddRemoteOpen] = useState(false)
   const [setUpstreamBranch, setSetUpstreamBranch] = useState<string | null>(null)
@@ -271,10 +267,60 @@ export function GitSidebar({
   const remoteFolderIds = useMemo(() => remoteTrees.flatMap((group) => collectFolderIds(group.tree, `remote:${group.source}`)), [remoteTrees])
 
   const isBranchSearching = Boolean(localNeedle || remoteNeedle || rawLocalNeedle || rawRemoteNeedle)
-  const folderOpen = (id: string) => {
-    if (isBranchSearching) return true
-    return openFolders[id] ?? folderDefault
-  }
+  const folderOpen = useCallback(
+    (id: string) => {
+      if (isBranchSearching) return true
+      return openFolders[id] ?? folderDefault
+    },
+    [folderDefault, isBranchSearching, openFolders]
+  )
+  const visibleLocalBranchItems = useMemo(
+    () =>
+      visibleBranchRows(localTree, 'local', folderOpen, 0, 'section:local')
+        .map((row) => row.node.item)
+        .filter((item): item is NonNullable<typeof item> => Boolean(item)),
+    [folderOpen, localTree]
+  )
+  const visibleRemoteBranchItems = useMemo(
+    () =>
+      remoteTrees.flatMap((group) =>
+        visibleBranchRows(group.tree, `remote:${group.source}`, folderOpen, 1, `remote-source:${group.source}`)
+          .map((row) => row.node.item)
+          .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      ),
+    [folderOpen, remoteTrees]
+  )
+  const {
+    selectedItems: selectedLocalBranches,
+    selectedNameSet: selectedLocalBranchSet,
+    handleItemClick: handleLocalBranchClick,
+    clearSelection: clearLocalBranchSelection,
+  } = useSidebarMultiSelect({
+    kind: 'local',
+    prefRepo,
+    selection,
+    items: visibleLocalBranchItems,
+    onSelect,
+  })
+  const {
+    selectedItems: selectedRemoteBranches,
+    selectedNameSet: selectedRemoteBranchSet,
+    handleItemClick: handleRemoteBranchClick,
+    clearSelection: clearRemoteBranchSelection,
+  } = useSidebarMultiSelect({
+    kind: 'remote',
+    prefRepo,
+    selection,
+    items: visibleRemoteBranchItems,
+    onSelect,
+  })
+  const handleBranchMultiClick = useCallback(
+    (event: React.MouseEvent | undefined, item: (typeof visibleLocalBranchItems)[number], kind: 'local' | 'remote') => {
+      if (kind === 'local') handleLocalBranchClick(event, item)
+      else handleRemoteBranchClick(event, item)
+    },
+    [handleLocalBranchClick, handleRemoteBranchClick]
+  )
   const setFolderOpen = (id: string, next: boolean) => setOpenFolders((prev) => ({ ...prev, [id]: next }))
   const toggleFolder = (id: string) => setFolderOpen(id, !(openFolders[id] ?? folderDefault))
 
@@ -418,6 +464,11 @@ export function GitSidebar({
     pinnedBranches,
     setHiddenBranches,
     hiddenBranches,
+    selectedLocalBranches,
+    selectedRemoteBranches,
+    onClearLocalBranchSelection: clearLocalBranchSelection,
+    onClearRemoteBranchSelection: clearRemoteBranchSelection,
+    setDeleteFolderModal,
     onSelect,
     setContextMenu,
   })
@@ -465,6 +516,9 @@ export function GitSidebar({
     setFolderOpen,
     onSelect,
     focusRowId: branchFocus?.rowId,
+    selectedLocalBranches: selectedLocalBranchSet,
+    selectedRemoteBranches: selectedRemoteBranchSet,
+    onBranchClick: handleBranchMultiClick,
     handleBranchContextMenu,
     handleFolderContextMenu,
     onCheckoutBranch,

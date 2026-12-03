@@ -663,6 +663,7 @@ export type GitAgentMessages = {
   approvalScopeLocal: string
   approvalScopeRemote: string
   approvalStashPreviewTitle: string
+  approvalBranchPreviewTitle: string
   approvalStashSelectAll: string
   approvalStashClearAll: string
   approvalApproveSelected: string
@@ -821,6 +822,7 @@ export type GitAgentMessages = {
   sidebarSpotlightNext: string
   sidebarSpotlightJump: string
   locateStashTooltip: string
+  locateBranchTooltip: string
   stashAuditCompleteHeader: string
   stashAuditSummaryHeader: string
   sessionMenuTooltip: string

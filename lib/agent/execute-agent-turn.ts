@@ -13,6 +13,7 @@ import { listSkills } from '@/lib/skills/storage'
 
 import { applyToolExecutionSideEffects, buildAgentSystemMessages, resolveFallbackUiRoute, type useOptionalRouter } from './agent-context-types'
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
+import { type AuditedBranchEntry, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
 import { createAgentRunId } from './chat-storage'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from './context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -148,7 +149,15 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   let skillsPrompt = ''
   try {
     const skills = await listSkills()
-    const matched = matchSkillsForPrompt(trimmed, skills)
+    let matched = matchSkillsForPrompt(trimmed, skills)
+    if (matched.length === 0 && updatedHistory.length > 1) {
+      const priorPrompts = updatedHistory
+        .slice(-6)
+        .filter((m) => m.role === 'user' && m.content)
+        .map((m) => m.content)
+        .join('\n')
+      if (priorPrompts) matched = matchSkillsForPrompt(priorPrompts, skills)
+    }
     if (matched.length > 0) {
       matchedSkillNames = matched.map((s) => s.name)
       skillsPrompt = buildSkillsSystemPrompt(matched)
@@ -178,7 +187,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
   const budgetTier = resolveModelBudgetTier(config)
   const budgetSpec = getContextBudgetSpec(budgetTier)
-  const activeTools = selectRelevantTools(trimmed, combinedTools, budgetTier)
+  const activeTools = selectRelevantTools(trimmed, combinedTools, budgetTier, updatedHistory)
   const activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
   const allowedToolNames = new Set(combinedTools.map((tool) => tool.function.name))
   const toolParamNames = new Map(combinedTools.map((tool) => [tool.function.name, Object.keys(tool.function.parameters?.properties || {})]))
@@ -334,6 +343,37 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         return collected.size > 0 ? Array.from(collected.values()) : undefined
       }
 
+      const resolveBranchPreview = async (batchCalls: Array<{ toolName: string; parsedArgs: Record<string, unknown> }>) => {
+        if (!allowedToolNames.has('yggit_audit_branches')) return undefined
+        const collected = new Map<string, AuditedBranchEntry>()
+        const deleteNames: string[] = []
+        for (const call of batchCalls) {
+          if (call.toolName === 'yggit_cleanup_branches') {
+            const auditRes = await session.execute('yggit_audit_branches', { ...call.parsedArgs, limit: 100 }, traceLog.traceId, allowedToolNames, {
+              permissionMode: 'skip_all',
+              permissionConfig,
+              approved: true,
+            })
+            for (const entry of extractAuditedBranchesFromToolResult(auditRes.result)) {
+              if (!entry.current) collected.set(entry.name, entry)
+            }
+          } else if (call.toolName === 'yggit_delete_branch' && typeof call.parsedArgs.branch === 'string' && call.parsedArgs.branch.trim()) {
+            deleteNames.push(call.parsedArgs.branch.trim())
+          }
+        }
+        if (deleteNames.length > 0) {
+          const auditDeletes = await session.execute('yggit_audit_branches', { names: deleteNames, kind: 'local', limit: 100 }, traceLog.traceId, allowedToolNames, {
+            permissionMode: 'skip_all',
+            permissionConfig,
+            approved: true,
+          })
+          for (const entry of extractAuditedBranchesFromToolResult(auditDeletes.result)) {
+            if (!entry.current) collected.set(entry.name, entry)
+          }
+        }
+        return collected.size > 0 ? Array.from(collected.values()) : undefined
+      }
+
       const regularCalls = preparedCalls.filter((c) => c.toolName !== SUBTASK_TOOL_NAME && c.toolName !== QUERY_SESSION_LOGS_TOOL_NAME)
       const regularResults =
         regularCalls.length > 0
@@ -342,6 +382,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
               navigated,
               permissionConfig,
               resolveStashPreview,
+              resolveBranchPreview,
               onDeferApproval: (payload) => {
                 deferredApproval = payload
                 deferredProse = effectiveContent

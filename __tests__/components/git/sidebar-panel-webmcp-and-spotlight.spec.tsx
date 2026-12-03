@@ -212,7 +212,7 @@ describe('Sidebar panel WebMCP tools and Spotlight annotations', () => {
     expect(openRepo).toHaveBeenCalledWith('/private/alpha/packages/shared-ui')
   })
 
-  it('marks stash, tag, worktree, and submodule rows in GitSidebar with annotation badges and popovers', async () => {
+  it('highlights spotlit stash, tag, worktree, and submodule rows in GitSidebar without clutter badges', async () => {
     const view = createRichView()
     await renderHarness(view)
 
@@ -237,19 +237,13 @@ describe('Sidebar panel WebMCP tools and Spotlight annotations', () => {
     expect(JSON.stringify(markResult)).not.toContain('/private/')
     expect(markResult).toMatchObject({ ok: true, count: 4 })
 
-    // Sections expanded automatically and spotlit badges rendered on matching rows
+    // Sections expanded automatically and matching rows highlighted without inline annotation badges
     const spotlitRows = host.querySelectorAll('[data-sidebar-spotlit="true"]')
     expect(spotlitRows.length).toBe(4)
+    expect(spotlitRows[0].querySelector('button[aria-label^="Agent Annotation"]')).toBeNull()
+    expect(spotlitRows[1].getAttribute('title')).toContain('Baseline release tag for hotfix')
 
-    // Clicking a badge reveals the diagnostic reason in AnnotationPopover
-    const firstBadge = spotlitRows[0].querySelector('button[aria-label^="Agent Annotation"]') as HTMLButtonElement
-    expect(firstBadge).not.toBeNull()
-    await act(async () => {
-      firstBadge.click()
-    })
-    expect(host.textContent).toContain('Uncommitted hotfix stashed here')
-
-    // Clearing removes all sidebar marks
+    // Clearing removes all sidebar highlights
     await act(async () => {
       await registeredTools.get('yggit_mark_sidebar_items')!.execute({ targets: [] })
     })

@@ -642,8 +642,6 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
     const truncated = totalMergedCount > visibleEntries.length
 
     const mergedBranches: MergedBranchItem[] = []
-    const spotlightTargets: SpotlightTarget[] = []
-
     for (const item of visibleEntries) {
       const latestCommit = await resolveLatestCommitSummary(repo, item.name)
       mergedBranches.push({
@@ -651,19 +649,6 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
         isRemote: item.isRemote,
         latestCommit,
       })
-
-      if (latestCommit?.hash && spotlightTargets.length < 20) {
-        spotlightTargets.push({
-          hash: latestCommit.hash,
-          shortHash: latestCommit.shortHash,
-          role: 'candidate',
-          evidenceGrade: 'Fact',
-          reason: `已合并到 ${resolvedTarget} 的分支 ${item.name}`,
-          subject: latestCommit.subject,
-          author: latestCommit.author,
-          date: latestCommit.date,
-        })
-      }
     }
 
     const summary =
@@ -681,7 +666,8 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
       truncated,
       mergedBranches,
       summary,
-      spotlightTargets,
+      // Branch lists map directly to sidebar branch chips in chat rather than graph commit spotlights.
+      spotlightTargets: [],
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

@@ -20,6 +20,8 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
       'get_unmerged_branches',
       'check_branch_containment',
       'get_today_merges',
+      'yggit_audit_branches',
+      'yggit_cleanup_branches',
       'sync_branch',
       'yggit_focus_branch',
       'yggit_locate_current_branch',
@@ -48,6 +50,7 @@ const BROAD_FALLBACK_TOOLS = new Set([
   'yggit_get_project_context',
   'yggit_list_sidebar_items',
   'yggit_audit_stashes',
+  'yggit_audit_branches',
   'get_branches',
   'get_merged_branches',
   'get_unmerged_branches',
@@ -61,8 +64,9 @@ const BROAD_FALLBACK_TOOLS = new Set([
 /**
  * Prune tool schemas for compact / low-tier models so irrelevant JSON tool definitions
  * do not consume context budget or confuse tool selection.
+ * Preserves prior-turn intent groups & tool names when handling contextual follow-ups.
  */
-export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[], tier: ModelBudgetTier): AgentToolDefinition[] {
+export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[], tier: ModelBudgetTier, history?: AgentChatMessage[]): AgentToolDefinition[] {
   if (tier === 'large' || tools.length <= 10) return tools
 
   const selected = new Set<string>(CORE_ANCHOR_TOOLS)
@@ -77,6 +81,44 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
     if (group.pattern.test(prompt)) {
       matchedGroup = true
       for (const name of group.tools) selected.add(name)
+    }
+  }
+
+  // On contextual follow-ups (e.g. "帮我删除上面的几个"), retain domain tools from recent turns instead of falling back blindly.
+  if (!matchedGroup && history && history.length > 0) {
+    const recentSlice = history.slice(-8)
+    const contextText = recentSlice
+      .map((msg) => {
+        const cardText = msg.approvalCard ? `${msg.approvalCard.approval.tool} ${msg.approvalCard.approval.summary}` : ''
+        return `${msg.content || ''} ${cardText}`.trim()
+      })
+      .filter(Boolean)
+      .join('\n')
+
+    for (const group of TOOL_INTENT_GROUPS) {
+      if (group.pattern.test(contextText)) {
+        matchedGroup = true
+        for (const name of group.tools) selected.add(name)
+      }
+    }
+
+    for (const msg of recentSlice) {
+      if (msg.role === 'tool' && msg.name) {
+        matchedGroup = true
+        selected.add(msg.name)
+      }
+      if (Array.isArray(msg.tool_calls)) {
+        for (const tc of msg.tool_calls) {
+          if (tc.function?.name) {
+            matchedGroup = true
+            selected.add(tc.function.name)
+          }
+        }
+      }
+      if (msg.approvalCard?.approval.tool) {
+        matchedGroup = true
+        selected.add(msg.approvalCard.approval.tool)
+      }
     }
   }
 

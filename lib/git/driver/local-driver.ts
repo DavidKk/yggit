@@ -230,11 +230,11 @@ export class LocalGitDriver implements IGitDriver {
     return { ok: true, message: data.message || `Created branch ${branch}` }
   }
 
-  async deleteBranch(repo: string, branch: string, force = false): Promise<{ ok: boolean; message: string }> {
+  async deleteBranch(repo: string, branch: string, force = false, options?: { isRemote?: boolean; remote?: string }): Promise<{ ok: boolean; message: string }> {
     const res = await fetch('/api/git/branch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'delete', repo, branch, force }),
+      body: JSON.stringify({ action: 'delete', repo, branch, force, ...(options?.isRemote ? { isRemote: true, remote: options.remote } : {}) }),
     })
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
     if (!res.ok || data.ok === false) {

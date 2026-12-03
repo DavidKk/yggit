@@ -3,7 +3,6 @@
 import React from 'react'
 import { LuChevronDown, LuChevronRight, LuFolder } from 'react-icons/lu'
 
-import { AnnotationBadge } from '@/components/git/agent/spotlight/AnnotationBadge'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
@@ -33,6 +32,9 @@ export interface BranchTreeProps {
   updateByName?: Map<string, GitRemoteProbe>
   sidebarSpotlightMap?: Map<string, AgentSidebarAnnotation>
   onClearSidebarSpotlight?: () => void
+  selectedBranches?: Set<string>
+  adjacentPrevActive?: boolean
+  onBranchClick?: (event: React.MouseEvent | undefined, item: BranchItem, kind: 'local' | 'remote') => void
   onBranchHoverStart?: (branchName: string) => void
   onBranchHoverEnd?: () => void
 }
@@ -57,6 +59,9 @@ export function BranchTree({
   updateByName,
   sidebarSpotlightMap,
   onClearSidebarSpotlight,
+  selectedBranches,
+  adjacentPrevActive = false,
+  onBranchClick,
   onBranchHoverStart,
   onBranchHoverEnd,
 }: BranchTreeProps) {
@@ -69,6 +74,7 @@ export function BranchTree({
           const probe = updateByName?.get(node.item.name)
           const itemKey = `${kind}:${node.item.name}`
           const spotlightTarget = sidebarSpotlightMap?.get(itemKey)
+          const isSelected = Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}`
           return (
             <SidebarRow
               key={folderId}
@@ -77,6 +83,8 @@ export function BranchTree({
               sidebarItemKey={itemKey}
               spotlightTarget={spotlightTarget}
               onClearSpotlight={onClearSidebarSpotlight}
+              multiSelectable
+              adjacentPrevActive={adjacentPrevActive && isSelected}
               title={
                 probe
                   ? t('git.sidebar.remoteNewTip', {
@@ -87,7 +95,7 @@ export function BranchTree({
               }
               current={node.item.current}
               isSolo={soloBranch === node.item.name}
-              active={active === `${kind}:${node.item.name}`}
+              active={isSelected}
               depth={depth}
               parentId={parentId}
               notice={Boolean(probe)}
@@ -96,7 +104,10 @@ export function BranchTree({
               upstream={node.item.upstream}
               kind={kind}
               onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}
-              onClick={() => onSelect({ kind, name: node.item!.name })}
+              onClick={(event) => {
+                if (onBranchClick) onBranchClick(event, node.item!, kind)
+                else onSelect({ kind, name: node.item!.name })
+              }}
               onDoubleClick={() => onCheckoutBranch?.(node.item!.name, kind === 'remote')}
               onContextMenu={(e) => onContextMenu?.(e, node.item!, kind)}
               onPointerEnter={() => onBranchHoverStart?.(node.item!.name)}
@@ -107,7 +118,7 @@ export function BranchTree({
 
         const expanded = folderOpen(folderId)
         const isCurrentBranch = node.item ? Boolean(node.item.current) : false
-        const branchActive = node.item ? active === `${kind}:${node.item.name}` : false
+        const branchActive = node.item ? Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}` : false
         const folderItemKey = node.item ? `${kind}:${node.item.name}` : undefined
         const folderSpotlight = folderItemKey ? sidebarSpotlightMap?.get(folderItemKey) : undefined
         return (
@@ -119,22 +130,36 @@ export function BranchTree({
               data-git-sidebar-branch={node.item ? node.item.name : undefined}
               data-sidebar-item-key={folderItemKey}
               data-sidebar-spotlit={folderSpotlight ? 'true' : undefined}
-              title={node.item?.title && node.item.title !== node.label ? node.item.title : undefined}
+              title={folderSpotlight?.reason || (node.item?.title && node.item.title !== node.label ? node.item.title : undefined)}
               aria-expanded={expanded}
               aria-selected={branchActive}
               aria-current={branchActive ? 'true' : undefined}
               data-current={isCurrentBranch ? 'true' : undefined}
               className={cn(
                 'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
-                sidebarRowStateClass({ current: isCurrentBranch, active: branchActive, muted: true }),
+                sidebarRowStateClass({ current: isCurrentBranch, active: branchActive, adjacentPrevActive: adjacentPrevActive && branchActive, muted: true }),
                 folderSpotlight && (folderSpotlight.role === 'primary' ? 'bg-accent/15 ring-1 ring-inset ring-accent/45' : 'bg-accent/8 ring-1 ring-inset ring-accent/25')
               )}
               style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
-              onClick={() => {
+              onMouseDown={(event) => {
+                if (node.item && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+                  event.preventDefault()
+                }
+              }}
+              onClick={(event) => {
+                const hasModifier = Boolean(event.shiftKey || event.metaKey || event.ctrlKey)
                 const sel = typeof window !== 'undefined' ? window.getSelection() : null
-                if (sel && sel.toString().trim().length > 0) return
-                if (node.item) onSelect({ kind, name: node.item.name })
-                else onToggleFolder(folderId)
+                if (node.item && hasModifier) {
+                  sel?.removeAllRanges()
+                } else if (sel && sel.toString().trim().length > 0) {
+                  return
+                }
+                if (node.item) {
+                  if (onBranchClick) onBranchClick(event, node.item, kind)
+                  else onSelect({ kind, name: node.item.name })
+                } else {
+                  onToggleFolder(folderId)
+                }
               }}
               onDoubleClick={() => {
                 if (node.item) onCheckoutBranch?.(node.item.name, kind === 'remote')
@@ -195,7 +220,6 @@ export function BranchTree({
                       hoverVisibleClass="group-hover/folder:opacity-100"
                     />
                   )}
-                  {folderSpotlight && <AnnotationBadge target={folderSpotlight} compact onClear={onClearSidebarSpotlight} />}
                   {soloBranch === node.item.name ? (
                     <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
                   ) : null}

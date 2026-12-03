@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { AgentFormattedMessage } from '@/components/git/agent/AgentFormattedMessage'
 import { AgentSpotlightNavigator } from '@/components/git/agent/spotlight/AgentSpotlightNavigator'
+import { buildGitBranchAuditTools } from '@/components/git/sidebar/branch-audit-webmcp-tools'
 import { buildGitStashTools } from '@/components/git/sidebar/stash-webmcp-tools'
 import { useSidebarLocate } from '@/components/git/sidebar/useSidebarLocate'
 import { buildGitSidebarTools } from '@/components/git/sidebar/webmcp-tools'
@@ -451,6 +452,157 @@ describe('Stash audit completeness, Sidebar Stash Spotlight, and clickable stash
       expect(smallFiles.items[0]?.id).toBe('stash@{1}')
     } finally {
       getDriverSpy.mockRestore()
+    }
+  })
+
+  it('turns mentioned local and remote branches into clickable locate chips that focus the sidebar branch', () => {
+    const onSelect = jest.fn()
+    const setOpen = jest.fn()
+    const setOpenFolders = jest.fn()
+    const setOpenRemotes = jest.fn()
+    const setQueries = jest.fn()
+
+    const fakeView: GitLogView = {
+      repo: '/tmp/test-branch-focus-repo',
+      displayPath: '/tmp/test-branch-focus-repo',
+      head: 'master',
+      branch: 'master',
+      branches: [
+        { name: 'master', current: true, ahead: 0, behind: 0 },
+        { name: 'hotfix/2026-11-20-local-render-paid-theme-access', current: false, ahead: 0, behind: 0 },
+      ],
+      remotes: [{ name: 'origin/feature/JZY-3011/metaobject', remote: 'origin', branch: 'feature/JZY-3011/metaobject', ahead: 0, behind: 0 }],
+      tags: [],
+      worktrees: [],
+      submodules: [],
+      commits: [],
+      stashes: [],
+    } as unknown as GitLogView
+
+    function BranchLocateHarness() {
+      const spotlight = useSpotlight()
+      const asideRef = React.useRef<HTMLElement | null>(null)
+      const { locateFocus } = useSidebarLocate({
+        asideRef,
+        ready: true,
+        view: fakeView,
+        spotlight,
+        setOpen,
+        setOpenFolders,
+        setOpenRemotes,
+        setQueries,
+        onSelect,
+      })
+
+      return (
+        <aside ref={asideRef} data-locate-key={locateFocus?.itemKey || ''}>
+          <AgentFormattedMessage
+            content={[
+              '以下是已合并到 master 分支的分支列表：',
+              '',
+              '- hotfix/2026-11-20-local-render-paid-theme-access',
+              '- `origin/feature/JZY-3011/metaobject`',
+              '- 非分支文件路径 lib/agent/tools.ts 不会被误识别。',
+            ].join('\n')}
+          />
+        </aside>
+      )
+    }
+
+    act(() => {
+      root.render(
+        <SpotlightProvider>
+          <BranchLocateHarness />
+        </SpotlightProvider>
+      )
+    })
+
+    const buttons = [...host.querySelectorAll('button')]
+    const localBtn = buttons.find((b) => b.textContent?.includes('hotfix/2026-11-20-local-render-paid-theme-access'))
+    const remoteBtn = buttons.find((b) => b.textContent?.includes('origin/feature/JZY-3011/metaobject'))
+    const filePathBtn = buttons.find((b) => b.textContent?.includes('lib/agent/tools.ts'))
+
+    expect(localBtn).toBeDefined()
+    expect(remoteBtn).toBeDefined()
+    expect(filePathBtn).toBeUndefined()
+
+    act(() => {
+      localBtn!.click()
+    })
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'local', name: 'hotfix/2026-11-20-local-render-paid-theme-access' })
+    expect(host.querySelector('aside')?.getAttribute('data-locate-key')).toBe('local:hotfix/2026-11-20-local-render-paid-theme-access')
+
+    act(() => {
+      remoteBtn!.click()
+    })
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'remote', name: 'origin/feature/JZY-3011/metaobject' })
+    expect(host.querySelector('aside')?.getAttribute('data-locate-key')).toBe('remote:origin/feature/JZY-3011/metaobject')
+  })
+
+  it('audits and batch-cleans local and remote branches via WebMCP while protecting the checked-out branch', async () => {
+    const nowIso = new Date().toISOString()
+    const oldIso = new Date(Date.now() - 45 * 86_400_000).toISOString()
+    const fakeView: GitLogView = {
+      repo: '/tmp/test-branch-audit-repo',
+      displayPath: 'test-branch-audit-repo',
+      head: 'master',
+      branch: 'master',
+      branches: [
+        { name: 'master', current: true, tip: '1'.repeat(40), ahead: 0, behind: 0 },
+        { name: 'hotfix/stale-one', current: false, tip: '2'.repeat(40), ahead: 0, behind: 0 },
+        { name: 'feat/fresh-two', current: false, tip: '1'.repeat(40), ahead: 1, behind: 0 },
+      ],
+      remotes: [{ name: 'origin/hotfix/stale-remote', remote: 'origin', branch: 'hotfix/stale-remote', tip: '2'.repeat(40) }],
+      tags: [],
+      stashes: [],
+      worktrees: [],
+      submodules: [],
+      commits: [
+        { hash: '1'.repeat(40), short: '1111111', subject: 'recent', author: 'Dev', date: nowIso, parents: [], refs: [] },
+        { hash: '2'.repeat(40), short: '2222222', subject: 'old', author: 'Dev', date: oldIso, parents: [], refs: [] },
+      ],
+    } as unknown as GitLogView
+
+    const driverMod = await import('@/lib/git/driver')
+    const deleteBranchSpy = jest.fn(async () => ({ ok: true, message: 'deleted' }))
+    const spyDriver = jest.spyOn(driverMod, 'getGitDriver').mockReturnValue({ deleteBranch: deleteBranchSpy } as unknown as ReturnType<typeof driverMod.getGitDriver>)
+    try {
+      const tools = new Map(
+        buildGitBranchAuditTools('local', () => ({
+          view: fakeView,
+          confirmCleanupBranches: async () => true,
+          refreshAfterBranchAction: async () => {},
+        })).map((t) => [t.name, t])
+      )
+
+      const audited = (await tools.get('yggit_audit_branches')!.execute({ minAgeDays: 30, prefix: 'hotfix/' })) as {
+        ok: boolean
+        matching: number
+        items: Array<{ name: string; kind: string }>
+        sidebarSpotlightTargets: Array<{ section: string; id: string }>
+      }
+      expect(audited.ok).toBe(true)
+      expect(audited.matching).toBe(2)
+      expect(audited.items.map((i) => `${i.kind}:${i.name}`)).toEqual(['local:hotfix/stale-one', 'remote:origin/hotfix/stale-remote'])
+      expect(audited.sidebarSpotlightTargets).toHaveLength(2)
+
+      const cleaned = (await tools.get('yggit_cleanup_branches')!.execute({ names: ['master', 'hotfix/stale-one', 'origin/hotfix/stale-remote'] })) as {
+        ok: boolean
+        deletedCount: number
+        deletedNames: string[]
+        skippedCurrentBranch?: string
+      }
+      expect(cleaned.ok).toBe(true)
+      expect(cleaned.skippedCurrentBranch).toBe('master')
+      expect(cleaned.deletedCount).toBe(2)
+      expect(cleaned.deletedNames).toEqual(['hotfix/stale-one', 'origin/hotfix/stale-remote'])
+      expect(deleteBranchSpy).toHaveBeenNthCalledWith(1, '/tmp/test-branch-audit-repo', 'hotfix/stale-one', false, undefined)
+      expect(deleteBranchSpy).toHaveBeenNthCalledWith(2, '/tmp/test-branch-audit-repo', 'origin/hotfix/stale-remote', false, {
+        isRemote: true,
+        remote: 'origin',
+      })
+    } finally {
+      spyDriver.mockRestore()
     }
   })
 })

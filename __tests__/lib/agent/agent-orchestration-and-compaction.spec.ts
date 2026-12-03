@@ -86,6 +86,8 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
       'get_unmerged_branches',
       'check_branch_containment',
       'get_today_merges',
+      'yggit_audit_branches',
+      'yggit_cleanup_branches',
       'yggit_merge_branch',
       'navigate_ui',
       'set_ui_theme',
@@ -118,6 +120,16 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     expect(mergedQueryPruned).toContain('check_branch_containment')
     expect(mergedQueryPruned).toContain('get_today_merges')
     expect(mergedQueryPruned).not.toContain('yggit_merge_branch')
+
+    // Contextual follow-up without explicit keywords preserves domain branch tools from prior turns
+    const followUpPruned = selectRelevantTools('帮我删除上面列出的前两个', sampleTools, 'compact', [
+      { id: 'u1', role: 'user', content: '查已经合并到 master 的分支', createdAt: 1 },
+      { id: 'a1', role: 'assistant', content: '已找到 8 个分支...', createdAt: 2 },
+      { id: 'u2', role: 'user', content: '帮我删除上面列出的前两个', createdAt: 3 },
+    ]).map((t) => t.function.name)
+    expect(followUpPruned).toContain('yggit_audit_branches')
+    expect(followUpPruned).toContain('yggit_cleanup_branches')
+    expect(followUpPruned).toContain('get_merged_branches')
 
     const stashDef = sampleTools.find((t) => t.function.name === 'yggit_audit_stashes')
     const coerced = normalizeToolArgsForExecution({ minAgeDays: '10', onlyOrphanBranch: 'false' }, stashDef)

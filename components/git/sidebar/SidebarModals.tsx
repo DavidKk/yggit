@@ -11,6 +11,15 @@ import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteAdd, applyOptimisticRemoteUpdate } from '@/lib/git/optimistic-updates'
 import type { GitLogView } from '@/lib/git/types'
 
+export interface BatchDeleteBranchesModalState {
+  open: boolean
+  folderLabel: string
+  branchesToDelete: string[]
+  skippedCurrentBranch: string | null
+  isRemote?: boolean
+  onCompleted?: () => void
+}
+
 export interface SidebarModalsProps {
   view: GitLogView
   onRefresh?: () => Promise<void> | void
@@ -20,20 +29,8 @@ export interface SidebarModalsProps {
     error: (msg: string) => void
     info: (msg: string) => void
   }
-  deleteFolderModal: {
-    open: boolean
-    folderLabel: string
-    branchesToDelete: string[]
-    skippedCurrentBranch: string | null
-  } | null
-  setDeleteFolderModal: (
-    v: {
-      open: boolean
-      folderLabel: string
-      branchesToDelete: string[]
-      skippedCurrentBranch: string | null
-    } | null
-  ) => void
+  deleteFolderModal: BatchDeleteBranchesModalState | null
+  setDeleteFolderModal: (v: BatchDeleteBranchesModalState | null) => void
   editRemoteState: { open: boolean; remote: string; url: string }
   setEditRemoteState: React.Dispatch<React.SetStateAction<{ open: boolean; remote: string; url: string }>>
   addRemoteOpen: boolean
@@ -67,7 +64,7 @@ export function SidebarModals({
     if (!deleteFolderModal || deletingFolderRef.current || deletingFolderBranches) return
     deletingFolderRef.current = true
     setDeletingFolderBranches(true)
-    const { branchesToDelete } = deleteFolderModal
+    const { branchesToDelete, isRemote, onCompleted } = deleteFolderModal
     const driver = getGitDriver()
     let successCount = 0
     const failedReasons: string[] = []
@@ -75,7 +72,7 @@ export function SidebarModals({
     try {
       for (const b of branchesToDelete) {
         try {
-          const res = await driver.deleteBranch(view.repo, b, true)
+          const res = isRemote ? await driver.deleteBranch(view.repo, b, true, { isRemote: true }) : await driver.deleteBranch(view.repo, b, true)
           if (res.ok === false) {
             failedReasons.push(`${b}: ${res.message || 'Failed to delete branch'}`)
           } else {
@@ -87,8 +84,8 @@ export function SidebarModals({
       }
 
       setDeleteFolderModal(null)
-
       if (successCount > 0) {
+        onCompleted?.()
         notify.success(t('git.operations.deleteFolderBranchesSuccess', { count: successCount }) || `Successfully deleted ${successCount} branch${successCount > 1 ? 'es' : ''}`)
         await onRefresh?.()
       }
@@ -202,10 +199,14 @@ export function SidebarModals({
           busy={deletingFolderBranches}
           title={t('git.operations.deleteFolderBranchesConfirmTitle') || 'Delete Folder Branches'}
           description={
-            t('git.operations.deleteFolderBranchesConfirmDesc', {
-              folder: deleteFolderModal.folderLabel,
-              count: deleteFolderModal.branchesToDelete.length,
-            }) || `Are you sure you want to delete ${deleteFolderModal.branchesToDelete.length} local branches in "${deleteFolderModal.folderLabel}"? This action cannot be undone.`
+            deleteFolderModal.isRemote
+              ? t('git.operations.deleteSelectedRemoteBranchesConfirmDesc', { count: deleteFolderModal.branchesToDelete.length }) ||
+                `Are you sure you want to delete ${deleteFolderModal.branchesToDelete.length} selected remote branches? This will push branch deletions to the remote repository and cannot be undone.`
+              : t('git.operations.deleteFolderBranchesConfirmDesc', {
+                  folder: deleteFolderModal.folderLabel,
+                  count: deleteFolderModal.branchesToDelete.length,
+                }) ||
+                `Are you sure you want to delete ${deleteFolderModal.branchesToDelete.length} local branches in "${deleteFolderModal.folderLabel}"? This action cannot be undone.`
           }
           onClose={() => {
             if (!deletingFolderBranches) setDeleteFolderModal(null)

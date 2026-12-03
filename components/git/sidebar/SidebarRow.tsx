@@ -3,7 +3,6 @@
 import React from 'react'
 import { LuCloud, LuGitBranch } from 'react-icons/lu'
 
-import { AnnotationBadge } from '@/components/git/agent/spotlight/AnnotationBadge'
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -122,7 +121,7 @@ export function SidebarRow({
   sidebarItemKey,
   tooltipContent,
   tooltipPlacement = 'right',
-  onClearSpotlight,
+  onClearSpotlight: _onClearSpotlight,
   onSetUpstream,
   onClick,
   onDoubleClick,
@@ -139,7 +138,7 @@ export function SidebarRow({
       data-git-sidebar-branch={branchName || (kind === 'local' ? label : undefined)}
       data-sidebar-item-key={sidebarItemKey}
       data-sidebar-spotlit={spotlightTarget ? 'true' : undefined}
-      title={!tooltipContent && title && title !== label ? title : undefined}
+      title={!tooltipContent ? spotlightTarget?.reason || (title && title !== label ? title : undefined) : undefined}
       aria-selected={active}
       aria-current={active ? 'true' : undefined}
       data-current={current ? 'true' : undefined}
@@ -192,7 +191,6 @@ export function SidebarRow({
       <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
         {kind === 'local' && <LocalBranchStatusBadges ahead={ahead} behind={behind} upstream={upstream} onSetUpstream={onSetUpstream} />}
         {rightSlot}
-        {spotlightTarget && <AnnotationBadge target={spotlightTarget} compact onClear={onClearSpotlight} />}
         {isSolo ? <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span> : null}
         {notice ? <span className="size-1.5 shrink-0 rounded-full bg-accent select-none" aria-label={t('git.sidebar.remoteNewAria')} /> : null}
       </div>

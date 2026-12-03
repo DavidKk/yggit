@@ -2,7 +2,6 @@
 
 import { type CSSProperties, memo } from 'react'
 
-import { AnnotationBadge } from '@/components/git/agent/spotlight/AnnotationBadge'
 import { CommitStatusBadge } from '@/components/git/CommitStatusBadge'
 import { BADGE_H, commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
 import { type RefChip, RefChipsCell } from '@/components/git/RefChipsCell'
@@ -205,7 +204,6 @@ export const GraphCommitRow = memo(function GraphCommitRow({
                 soloBranch={soloBranch}
                 onSoloBranch={onSoloBranch}
               />
-              {spotlightTarget && <AnnotationBadge target={spotlightTarget} className="ml-1 shrink-0" />}
               <span
                 className={cn('min-w-2 flex-1', isCommitCurrent ? 'h-0.5' : 'h-px')}
                 style={{
@@ -238,22 +236,10 @@ export const GraphCommitRow = memo(function GraphCommitRow({
               >
                 {branch}
               </span>
-              {spotlightTarget && <AnnotationBadge target={spotlightTarget} className="ml-1 shrink-0" />}
               <span
                 className={cn('h-px min-w-2 flex-1', isHovered ? 'inline-flex opacity-70' : 'hidden opacity-30 group-hover/commit:inline-flex')}
                 style={{
                   backgroundImage: `repeating-linear-gradient(to right, ${color} 0, ${color} 3px, transparent 3px, transparent 6px)`,
-                }}
-              />
-            </>
-          ) : spotlightTarget ? (
-            <>
-              <AnnotationBadge target={spotlightTarget} className="ml-1 shrink-0" />
-              <span
-                className="h-0.5 min-w-2 flex-1"
-                style={{
-                  background: `linear-gradient(to right, ${color}, color-mix(in oklab, ${color} 20%, transparent))`,
-                  opacity: 0.25,
                 }}
               />
             </>

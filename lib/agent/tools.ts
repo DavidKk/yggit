@@ -70,7 +70,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
           },
           includeRemote: {
             type: 'boolean',
-            description: 'Whether to include remote-tracking branches in the unmerged branch check. Defaults to true.',
+            description: 'Whether to include remote-tracking branches in the unmerged branch check. Set to false when the user asks only about local branches. Defaults to true.',
           },
         },
       },
@@ -91,7 +91,8 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
           },
           includeRemote: {
             type: 'boolean',
-            description: 'Whether to include remote-tracking branches in the merged branch check. Defaults to true.',
+            description:
+              'Whether to include remote-tracking branches in the merged branch check. Set to false when the user asks only about local branches (e.g. "本地有哪些分支"). Defaults to true.',
           },
           limit: {
             type: 'integer',

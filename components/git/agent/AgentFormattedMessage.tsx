@@ -10,8 +10,37 @@ import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
 const INLINE_TOKEN_RE = /(`[^`]+`|\*\*[^*]+\*\*|\bstash@\{\d+\})/g
 const STASH_TEXT_RE = /(\bstash@\{\d+\})/g
+const BRANCH_DELIM_RE = /([\s,，。；;：:（）()[\]【】「」"'<>、]+)/
 
 const JSON_SUFFIX_RE = /(\{\s*"(?:ok|total|matching|returned|items|error|data)"\s*:[\s\S]*)$/
+
+type BranchLookupTarget = { section: 'local' | 'remote'; name: string }
+
+function locateChipClassName(inlineCode: boolean, bold: boolean): string {
+  return inlineCode
+    ? 'mx-0.5 inline m-0 border-0 bg-accent/12 rounded px-1.5 py-0.5 text-left whitespace-normal break-words [overflow-wrap:anywhere] [box-decoration-clone] [font-size:inherit] [line-height:inherit] align-baseline font-medium text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:bg-accent/20 hover:decoration-accent transition-colors cursor-pointer'
+    : `inline m-0 border-0 bg-transparent p-0 text-left whitespace-normal break-words [overflow-wrap:anywhere] [font-size:inherit] [line-height:inherit] align-baseline ${bold ? 'font-semibold' : 'font-medium'} text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer`
+}
+
+function triggerSidebarLocate(spotlight: ReturnType<typeof useOptionalSpotlight>, section: 'local' | 'remote' | 'stash', id: string) {
+  if (spotlight?.locateSidebarItem) {
+    spotlight.locateSidebarItem(section, id)
+  } else if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section, id } }))
+  }
+}
+
+function resolveBranchToken(token: string, branchLookup?: Map<string, BranchLookupTarget>): { match: BranchLookupTarget; suffix: string } | null {
+  if (!branchLookup || branchLookup.size === 0 || !token) return null
+  const exact = branchLookup.get(token)
+  if (exact) return { match: exact, suffix: '' }
+  if (token.length > 1 && /[.,:;]$/.test(token)) {
+    const trimmed = token.slice(0, -1)
+    const hit = branchLookup.get(trimmed)
+    if (hit) return { match: hit, suffix: token.slice(-1) }
+  }
+  return null
+}
 
 function isRawJsonLikeLine(line: string): boolean {
   const trimmed = line.trim()
@@ -45,52 +74,82 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
     const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
     if (sel) return
     e.stopPropagation()
-    if (spotlight?.locateSidebarItem) {
-      spotlight.locateSidebarItem('stash', stashId)
-    } else if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section: 'stash', id: stashId } }))
-    }
+    triggerSidebarLocate(spotlight, 'stash', stashId)
   }
 
   return (
     <Tooltip content={tooltipNode} placement="top">
-      <button
-        type="button"
-        onClick={handleClick}
-        className={
-          inlineCode
-            ? 'mx-0.5 inline m-0 border-0 bg-accent/12 rounded px-1.5 py-0.5 text-left whitespace-normal break-words [overflow-wrap:anywhere] [box-decoration-clone] [font-size:inherit] [line-height:inherit] align-baseline font-medium text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:bg-accent/20 hover:decoration-accent transition-colors cursor-pointer'
-            : `inline m-0 border-0 bg-transparent p-0 text-left whitespace-normal break-words [overflow-wrap:anywhere] [font-size:inherit] [line-height:inherit] align-baseline ${bold ? 'font-semibold' : 'font-medium'} text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer`
-        }
-        aria-label={ariaLabel}
-      >
+      <button type="button" onClick={handleClick} className={locateChipClassName(inlineCode, bold)} aria-label={ariaLabel}>
         <span className="break-words [overflow-wrap:anywhere]">{displayName}</span>
       </button>
     </Tooltip>
   )
 }
 
-function TextWithStashLinks({ text, bold = false }: { text: string; bold?: boolean }) {
-  const chunks = useMemo(() => text.split(STASH_TEXT_RE).filter(Boolean), [text])
+function BranchLocateChip({ branchName, section, bold = false, inlineCode = false }: { branchName: string; section: 'local' | 'remote'; bold?: boolean; inlineCode?: boolean }) {
+  const t = useT()
+  const spotlight = useOptionalSpotlight()
+  const ariaLabel = t('gitAgent.locateBranchTooltip', { branch: branchName }) || `Focus branch ${branchName} in sidebar`
+
+  const handleClick = (e: React.MouseEvent) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
+    if (sel) return
+    e.stopPropagation()
+    triggerSidebarLocate(spotlight, section, branchName)
+  }
+
   return (
-    <>
-      {chunks.map((chunk, idx) =>
-        STASH_REF_EXACT_RE.test(chunk) ? (
-          <StashLocateChip key={idx} stashId={chunk} bold={bold} />
-        ) : bold ? (
-          <strong key={idx} className="font-semibold text-ink">
-            {chunk}
-          </strong>
-        ) : (
-          <span key={idx}>{chunk}</span>
-        )
-      )}
-    </>
+    <Tooltip content={ariaLabel} placement="top">
+      <button type="button" onClick={handleClick} className={locateChipClassName(inlineCode, bold)} aria-label={ariaLabel}>
+        <span className="break-words [overflow-wrap:anywhere]">{branchName}</span>
+      </button>
+    </Tooltip>
   )
 }
 
-/** Formats inline bold, inline code, and clickable `stash@{N}` panel locate chips. */
+function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: boolean }) {
+  const spotlight = useOptionalSpotlight()
+  const branchLookup = spotlight?.sidebarBranchLookup
+  const chunks = useMemo(() => text.split(STASH_TEXT_RE).filter(Boolean), [text])
+
+  const renderPlain = (keyPrefix: string, segment: string) => {
+    if (!branchLookup || branchLookup.size === 0) {
+      return bold ? (
+        <strong key={keyPrefix} className="font-semibold text-ink">
+          {segment}
+        </strong>
+      ) : (
+        <span key={keyPrefix}>{segment}</span>
+      )
+    }
+    const parts = segment.split(BRANCH_DELIM_RE).filter(Boolean)
+    return parts.map((part, pIdx) => {
+      const resolved = resolveBranchToken(part, branchLookup)
+      if (resolved) {
+        return (
+          <React.Fragment key={`${keyPrefix}-${pIdx}`}>
+            <BranchLocateChip branchName={resolved.match.name} section={resolved.match.section} bold={bold} />
+            {resolved.suffix}
+          </React.Fragment>
+        )
+      }
+      return bold ? (
+        <strong key={`${keyPrefix}-${pIdx}`} className="font-semibold text-ink">
+          {part}
+        </strong>
+      ) : (
+        <span key={`${keyPrefix}-${pIdx}`}>{part}</span>
+      )
+    })
+  }
+
+  return <>{chunks.map((chunk, idx) => (STASH_REF_EXACT_RE.test(chunk) ? <StashLocateChip key={idx} stashId={chunk} bold={bold} /> : renderPlain(`seg-${idx}`, chunk)))}</>
+}
+
+/** Formats inline bold, inline code, and clickable stash / branch panel locate chips. */
 function InlineFormatted({ text }: { text: string }) {
+  const spotlight = useOptionalSpotlight()
+  const branchLookup = spotlight?.sidebarBranchLookup
   const tokens = useMemo(() => text.split(INLINE_TOKEN_RE).filter(Boolean), [text])
 
   return (
@@ -98,8 +157,13 @@ function InlineFormatted({ text }: { text: string }) {
       {tokens.map((token, idx) => {
         if (token.startsWith('`') && token.endsWith('`')) {
           const inner = token.slice(1, -1)
-          if (STASH_REF_EXACT_RE.test(inner.trim())) {
-            return <StashLocateChip key={idx} stashId={inner.trim()} inlineCode />
+          const trimmedInner = inner.trim()
+          if (STASH_REF_EXACT_RE.test(trimmedInner)) {
+            return <StashLocateChip key={idx} stashId={trimmedInner} inlineCode />
+          }
+          const branchHit = branchLookup?.get(trimmedInner)
+          if (branchHit) {
+            return <BranchLocateChip key={idx} branchName={branchHit.name} section={branchHit.section} inlineCode />
           }
           return (
             <code key={idx} className="rounded bg-[var(--overlay-10)] px-1 py-0.5 font-mono text-[11px] text-accent font-medium mx-0.5">
@@ -108,12 +172,12 @@ function InlineFormatted({ text }: { text: string }) {
           )
         }
         if (token.startsWith('**') && token.endsWith('**')) {
-          return <TextWithStashLinks key={idx} text={token.slice(2, -2)} bold />
+          return <TextWithInteractiveRefs key={idx} text={token.slice(2, -2)} bold />
         }
         if (STASH_REF_EXACT_RE.test(token)) {
           return <StashLocateChip key={idx} stashId={token} />
         }
-        return <span key={idx}>{token}</span>
+        return <TextWithInteractiveRefs key={idx} text={token} />
       })}
     </>
   )

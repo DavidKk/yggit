@@ -39,6 +39,7 @@ export function useSidebarLocate({ asideRef, ready, view, spotlight, setOpen, se
   const focusedSidebarItem = spotlight?.focusedSidebarItem
   const registerSidebarLocateHandler = spotlight?.registerSidebarLocateHandler
   const setSidebarStashes = spotlight?.setSidebarStashes
+  const setSidebarBranches = spotlight?.setSidebarBranches
 
   const [locateFocus, setLocateFocus] = useState<SidebarLocateFocus | null>(null)
   const latestRef = useRef({ asideRef, view, setOpen, setOpenFolders, setOpenRemotes, setQueries, onSelect })
@@ -51,6 +52,10 @@ export function useSidebarLocate({ asideRef, ready, view, spotlight, setOpen, se
   useEffect(() => {
     setSidebarStashes?.(view.stashes)
   }, [setSidebarStashes, view.stashes])
+
+  useEffect(() => {
+    setSidebarBranches?.(view.branches, view.remotes)
+  }, [setSidebarBranches, view.branches, view.remotes])
 
   const revealItemRef = useRef<(section: SidebarSpotlightSection, id: string, selectRow: boolean) => void>(() => {})
   revealItemRef.current = (section: SidebarSpotlightSection, id: string, selectRow: boolean) => {

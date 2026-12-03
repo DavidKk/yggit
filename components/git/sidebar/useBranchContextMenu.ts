@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { LuBot, LuEraser, LuTrash2 } from 'react-icons/lu'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
@@ -14,6 +15,7 @@ import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticTagCreate } from '@/lib/git/optimistic-updates'
 import type { GitCommit, GitLogView, GitSelection } from '@/lib/git/types'
 
+import type { BatchDeleteBranchesModalState } from './SidebarModals'
 import type { BranchItem } from './sidebarUtils'
 
 export interface UseBranchContextMenuOptions {
@@ -42,6 +44,11 @@ export interface UseBranchContextMenuOptions {
   pinnedBranches: string[]
   setHiddenBranches: React.Dispatch<React.SetStateAction<string[]>>
   hiddenBranches: string[]
+  selectedLocalBranches?: BranchItem[]
+  selectedRemoteBranches?: BranchItem[]
+  onClearLocalBranchSelection?: () => void
+  onClearRemoteBranchSelection?: () => void
+  setDeleteFolderModal?: (v: BatchDeleteBranchesModalState | null) => void
   onSelect: (selection: GitSelection) => void
   setContextMenu: (m: { anchor: { x: number; y: number }; ariaLabel: string; items: FloatingMenuItem[] } | null) => void
 }
@@ -68,6 +75,11 @@ export function useBranchContextMenu({
   pinnedBranches,
   setHiddenBranches,
   hiddenBranches,
+  selectedLocalBranches = [],
+  selectedRemoteBranches = [],
+  onClearLocalBranchSelection,
+  onClearRemoteBranchSelection,
+  setDeleteFolderModal,
   onSelect,
   setContextMenu,
 }: UseBranchContextMenuOptions) {
@@ -77,6 +89,77 @@ export function useBranchContextMenu({
   return (e: React.MouseEvent, item: BranchItem, kind: 'local' | 'remote') => {
     e.preventDefault()
     e.stopPropagation()
+
+    const activeSelected = kind === 'local' ? selectedLocalBranches : selectedRemoteBranches
+    const clearActiveSelection = kind === 'local' ? onClearLocalBranchSelection : onClearRemoteBranchSelection
+
+    if (activeSelected.length > 1 && activeSelected.some((b) => b.name === item.name)) {
+      const currentBranchName = view.head || view.branch
+      const skipped = kind === 'local' ? activeSelected.find((b) => b.current || (Boolean(currentBranchName) && b.name === currentBranchName)) : undefined
+      const branchesToDelete =
+        kind === 'local' ? activeSelected.filter((b) => !b.current && (!currentBranchName || b.name !== currentBranchName)).map((b) => b.name) : activeSelected.map((b) => b.name)
+
+      const multiItems: FloatingMenuItem[] = []
+      if (branchesToDelete.length > 0 && (!_isEdge || kind === 'local')) {
+        multiItems.push({
+          key: 'delete-selected-branches',
+          label:
+            t('git.operations.deleteSelectedBranches', { count: branchesToDelete.length }) ||
+            `Delete ${branchesToDelete.length} selected ${kind === 'remote' ? 'remote ' : ''}branches`,
+          icon: React.createElement(LuTrash2, { className: 'size-3.5 shrink-0 text-fail' }),
+          danger: true,
+          onSelect: () => {
+            if (setDeleteFolderModal) {
+              setDeleteFolderModal({
+                open: true,
+                folderLabel: `${activeSelected.length}`,
+                branchesToDelete,
+                skippedCurrentBranch: skipped ? skipped.name : null,
+                ...(kind === 'remote' ? { isRemote: true } : {}),
+                onCompleted: () => clearActiveSelection?.(),
+              })
+            } else {
+              for (const b of branchesToDelete) {
+                void onDeleteBranch?.(b)
+              }
+              clearActiveSelection?.()
+            }
+          },
+        })
+      }
+
+      multiItems.push(
+        {
+          key: 'ask-agent-selected-branches',
+          label: t('git.operations.askAgentSelectedBranches', { count: activeSelected.length }) || `Ask Yggi about ${activeSelected.length} branches`,
+          icon: React.createElement(LuBot, { className: 'size-3.5 shrink-0 text-ink-soft' }),
+          dividerBefore: multiItems.length > 0,
+          onSelect: () => {
+            const branchList = activeSelected.map((b) => `- ${b.name}`).join('\n')
+            const scopeLabel = kind === 'remote' ? '远程' : '本地'
+            quotePromptToAgent(`请帮我分析以下 ${activeSelected.length} 个${scopeLabel}分支（是否已合并、提交状态与清理建议）：\n${branchList}`)
+          },
+        },
+        {
+          key: 'clear-branch-selection',
+          label: t('git.operations.clearStashSelection') || 'Clear selection',
+          icon: React.createElement(LuEraser, { className: 'size-3.5 shrink-0 text-ink-soft' }),
+          dividerBefore: true,
+          onSelect: () => clearActiveSelection?.(),
+        }
+      )
+
+      setContextMenu({
+        anchor: { x: e.clientX, y: e.clientY },
+        ariaLabel: `${activeSelected.length} branches`,
+        items: multiItems,
+      })
+      return
+    }
+
+    if (activeSelected.length > 1) {
+      clearActiveSelection?.()
+    }
 
     const foundCommit = item.tip ? view.commits.find((c) => c.hash === item.tip) : undefined
     const commit: GitCommit | undefined =

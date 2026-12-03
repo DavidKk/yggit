@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
-import type { GitStash } from '@/lib/git/types'
+import type { GitBranch, GitRemoteBranch, GitStash } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 export type SidebarSpotlightSection = 'local' | 'remote' | 'stash' | 'tag' | 'worktree' | 'submodule'
@@ -55,6 +55,7 @@ export interface SpotlightContextValue {
   focusedSidebarItem?: AgentSidebarAnnotation | null
   sidebarStashes?: GitStash[]
   sidebarStashesMap?: Map<string, GitStash>
+  sidebarBranchLookup?: Map<string, { section: 'local' | 'remote'; name: string }>
   setSidebarSpotlightTargets?: (targets: AgentSidebarAnnotation[]) => void
   clearSidebarSpotlight?: () => void
   nextSidebarTarget?: () => void
@@ -63,6 +64,7 @@ export interface SpotlightContextValue {
   locateSidebarItem?: (section: SidebarSpotlightSection, id: string) => void
   registerSidebarLocateHandler?: (handler: (section: SidebarSpotlightSection, id: string) => void) => () => void
   setSidebarStashes?: (stashes: GitStash[]) => void
+  setSidebarBranches?: (local: GitBranch[], remotes: GitRemoteBranch[]) => void
 }
 
 export const SpotlightContext = createContext<SpotlightContextValue | null>(null)
@@ -76,6 +78,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const [sidebarCurrentIndex, setSidebarCurrentIndex] = useState(0)
   const [focusedSidebarItem, setFocusedSidebarItem] = useState<AgentSidebarAnnotation | null>(null)
   const [sidebarStashes, setSidebarStashesState] = useState<GitStash[]>([])
+  const [sidebarBranches, setSidebarBranchesState] = useState<{ local: GitBranch[]; remotes: GitRemoteBranch[] }>({ local: [], remotes: [] })
 
   const setSidebarStashes = useCallback((nextStashes: GitStash[]) => {
     setSidebarStashesState((prev) => {
@@ -89,6 +92,20 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
         return prev
       }
       return nextStashes
+    })
+  }, [])
+
+  const setSidebarBranches = useCallback((local: GitBranch[], remotes: GitRemoteBranch[]) => {
+    setSidebarBranchesState((prev) => {
+      if (
+        prev.local.length === local.length &&
+        prev.remotes.length === remotes.length &&
+        prev.local.every((b, idx) => b.name === local[idx]?.name) &&
+        prev.remotes.every((r, idx) => r.name === remotes[idx]?.name)
+      ) {
+        return prev
+      }
+      return { local, remotes }
     })
   }, [])
   const clearCodeAnnotation = useCallback(() => setCodeAnnotation(null), [])
@@ -192,6 +209,17 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
     }
     return map
   }, [sidebarStashes])
+
+  const sidebarBranchLookup = useMemo(() => {
+    const map = new Map<string, { section: 'local' | 'remote'; name: string }>()
+    for (const remote of sidebarBranches.remotes) {
+      map.set(remote.name, { section: 'remote', name: remote.name })
+    }
+    for (const branch of sidebarBranches.local) {
+      map.set(branch.name, { section: 'local', name: branch.name })
+    }
+    return map
+  }, [sidebarBranches])
 
   const currentSidebarTarget = useMemo(() => {
     if (sidebarTargets.length === 0) return null
@@ -314,6 +342,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       focusedSidebarItem,
       sidebarStashes,
       sidebarStashesMap,
+      sidebarBranchLookup,
       setSidebarSpotlightTargets,
       clearSidebarSpotlight,
       nextSidebarTarget,
@@ -322,6 +351,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       locateSidebarItem,
       registerSidebarLocateHandler,
       setSidebarStashes,
+      setSidebarBranches,
     }),
     [
       active,
@@ -345,6 +375,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       focusedSidebarItem,
       sidebarStashes,
       sidebarStashesMap,
+      sidebarBranchLookup,
       setSidebarSpotlightTargets,
       clearSidebarSpotlight,
       nextSidebarTarget,
@@ -353,6 +384,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       locateSidebarItem,
       registerSidebarLocateHandler,
       setSidebarStashes,
+      setSidebarBranches,
     ]
   )
 

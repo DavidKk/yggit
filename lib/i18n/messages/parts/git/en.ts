@@ -800,6 +800,10 @@ export const gitEn: GitMessages = {
     popStash: 'Pop Stash',
     deleteStash: 'Delete Stash',
     deleteSelectedStashes: 'Delete {count} selected stashes',
+    deleteSelectedBranches: 'Delete {count} selected branches',
+    deleteSelectedRemoteBranchesConfirmDesc:
+      'Are you sure you want to delete {count} selected remote branches? This will push deletions to the remote repository and cannot be undone.',
+    askAgentSelectedBranches: 'Ask Yggi about {count} selected branches',
     hideSelectedStashes: 'Hide {count} selected stashes',
     clearStashSelection: 'Clear selection',
     deleteSelectedStashesSuccess: 'Deleted {count} stashes',

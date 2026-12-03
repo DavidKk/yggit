@@ -780,6 +780,9 @@ export type GitMessages = {
     popStash: string
     deleteStash: string
     deleteSelectedStashes: string
+    deleteSelectedBranches: string
+    deleteSelectedRemoteBranchesConfirmDesc: string
+    askAgentSelectedBranches: string
     hideSelectedStashes: string
     clearStashSelection: string
     deleteSelectedStashesSuccess: string

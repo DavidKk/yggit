@@ -525,6 +525,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         if (resObj && Array.isArray(resObj.droppedNames)) {
           const names = (resObj.droppedNames as string[]).filter(Boolean)
           summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
+        } else if (resObj && Array.isArray(resObj.deletedNames)) {
+          const names = (resObj.deletedNames as string[]).filter(Boolean)
+          summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
         } else if (resObj && Array.isArray(resObj.droppedIds)) {
           const names = (resObj.droppedIds as string[]).map((id) => candidateLabels.get(id) ?? id)
           summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')

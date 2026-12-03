@@ -64,8 +64,35 @@ export async function gitCreateBranch(repoInput: string, branch: string, startPo
   return { ok: true, message: stdout || stderr || `已创建分支 ${branch}` }
 }
 
-export async function gitDeleteBranch(repoInput: string, branch: string, force = false): Promise<{ ok: boolean; message: string }> {
+export async function gitDeleteBranch(
+  repoInput: string,
+  branch: string,
+  force = false,
+  options?: { isRemote?: boolean; remote?: string }
+): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveGitRepo(repoInput)
+  if (options?.isRemote) {
+    const trimmed = branch.trim()
+    const explicitRemote = options.remote?.trim()
+    let remote = explicitRemote || ''
+    let remoteBranch = trimmed
+    if (explicitRemote) {
+      remoteBranch = trimmed.startsWith(`${explicitRemote}/`) ? trimmed.slice(explicitRemote.length + 1) : trimmed
+    } else {
+      const slashIdx = trimmed.indexOf('/')
+      if (slashIdx <= 0 || slashIdx >= trimmed.length - 1) {
+        throw new Error(`Invalid remote branch "${branch}"`)
+      }
+      remote = trimmed.slice(0, slashIdx)
+      remoteBranch = trimmed.slice(slashIdx + 1)
+    }
+    if (!remote || !remoteBranch) {
+      throw new Error(`Invalid remote branch "${branch}"`)
+    }
+    const { stdout, stderr } = await runGit(repo, ['push', remote, '--delete', remoteBranch])
+    return { ok: true, message: stdout || stderr || `已删除远程分支 ${remote}/${remoteBranch}` }
+  }
+
   const args = ['branch', force ? '-D' : '-d', branch]
   try {
     const { stdout, stderr } = await runGit(repo, args)

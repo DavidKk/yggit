@@ -104,5 +104,6 @@ describe('Agent Git Branches & Repo Summary Tools', () => {
     expect(mergedNames).not.toContain('feature/test-branch')
     expect(mergedNames).not.toContain('main')
     expect(mergedAfter.summary).toContain('feature/already-merged')
+    expect(mergedAfter.spotlightTargets).toEqual([])
   })
 })

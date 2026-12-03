@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { LuArchive, LuCheck, LuShieldAlert, LuShieldCheck, LuTerminal } from 'react-icons/lu'
+import { LuArchive, LuCheck, LuCloud, LuGitBranch, LuShieldAlert, LuShieldCheck, LuTerminal } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -29,16 +29,22 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
   const isPersistedCard = Boolean(approvalCard && messageId)
   const cardStatus = approvalCard?.status ?? 'pending'
   const stashCandidates = useMemo(() => activeApproval?.stashCandidates ?? [], [activeApproval?.stashCandidates])
-  const [selectedStashIds, setSelectedStashIds] = useState<string[]>([])
+  const branchCandidates = useMemo(() => activeApproval?.branchCandidates ?? [], [activeApproval?.branchCandidates])
+  const allCandidateIds = useMemo(
+    () => (stashCandidates.length > 0 ? stashCandidates.map((item) => item.id) : branchCandidates.map((item) => item.id)),
+    [branchCandidates, stashCandidates]
+  )
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([])
   const selectAllRef = useRef<HTMLInputElement | null>(null)
-  const selectedSet = new Set(selectedStashIds)
-  const selectedCount = stashCandidates.filter((item) => selectedSet.has(item.id)).length
-  const allStashesSelected = stashCandidates.length > 0 && selectedCount === stashCandidates.length
-  const partiallySelected = selectedCount > 0 && selectedCount < stashCandidates.length
+  const selectedSet = new Set(selectedCandidateIds)
+  const totalCandidates = stashCandidates.length > 0 ? stashCandidates.length : branchCandidates.length
+  const selectedCount = allCandidateIds.filter((id) => selectedSet.has(id)).length
+  const allCandidatesSelected = totalCandidates > 0 && selectedCount === totalCandidates
+  const partiallySelected = selectedCount > 0 && selectedCount < totalCandidates
 
   useEffect(() => {
-    setSelectedStashIds(approvalCard?.selectedIds ?? stashCandidates.map((item) => item.id))
-  }, [activeApproval?.id, approvalCard?.selectedIds, stashCandidates])
+    setSelectedCandidateIds(approvalCard?.selectedIds ?? allCandidateIds)
+  }, [activeApproval?.id, allCandidateIds, approvalCard?.selectedIds])
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -54,18 +60,20 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
   const steps = activeApproval.steps && activeApproval.steps.length > 1 ? activeApproval.steps : null
   const askCount = steps ? steps.filter((step) => step.decision === 'ask').length : 1
   const hasStashChecklist = stashCandidates.length > 0
+  const hasBranchChecklist = !hasStashChecklist && branchCandidates.length > 0
+  const hasChecklist = hasStashChecklist || hasBranchChecklist
 
-  const toggleStashId = (id: string) => {
-    setSelectedStashIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  const toggleCandidateId = (id: string) => {
+    setSelectedCandidateIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
   }
 
-  const locateStash = (e: React.MouseEvent, stashId: string) => {
+  const locateItem = (e: React.MouseEvent, section: 'stash' | 'local' | 'remote', id: string) => {
     e.preventDefault()
     e.stopPropagation()
     if (spotlight?.locateSidebarItem) {
-      spotlight.locateSidebarItem('stash', stashId)
+      spotlight.locateSidebarItem(section, id)
     } else if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section: 'stash', id: stashId } }))
+      window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section, id } }))
     }
   }
 
@@ -73,7 +81,7 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     if (submitting) return
     setSubmitting(approved ? 'approve' : 'deny')
     try {
-      const options = approved && hasStashChecklist ? { selectedIds: selectedStashIds } : undefined
+      const options = approved && hasChecklist ? { selectedIds: selectedCandidateIds } : undefined
       if (isPersistedCard && messageId && resolveApprovalCard) {
         await resolveApprovalCard(messageId, approved, options)
       } else if (options) {
@@ -94,8 +102,9 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
         : cardStatus === 'rejected'
           ? t('gitAgent.approvalCardStatusRejected') || 'Rejected'
           : t('gitAgent.approvalCardStatusError') || 'Failed'
-    const selectedSetResolved = new Set(approvalCard?.selectedIds ?? stashCandidates.map((c) => c.id))
+    const selectedSetResolved = new Set(approvalCard?.selectedIds ?? allCandidateIds)
     const resolvedStashItems = cardStatus === 'approved' ? stashCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
+    const resolvedBranchItems = cardStatus === 'approved' && resolvedStashItems.length === 0 ? branchCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
     return (
       <div className={cn('flex flex-col gap-1.5 rounded-xl border border-line/80 bg-panel-2/60 p-2.5 text-xs', className)}>
         <div className="flex items-center justify-between gap-2">
@@ -110,6 +119,14 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
             {resolvedStashItems.map((item) => (
               <li key={item.id} className="truncate">
                 {formatConciseStashLabel(item.subject, item.sourceBranch, item.id)}
+              </li>
+            ))}
+          </ul>
+        ) : resolvedBranchItems.length > 0 ? (
+          <ul className="space-y-0.5 pl-5 text-[11px] text-ink-soft list-disc">
+            {resolvedBranchItems.map((item) => (
+              <li key={item.id} className="truncate font-mono">
+                {item.name}
               </li>
             ))}
           </ul>
@@ -152,69 +169,117 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
 
       <p className="text-[11px] leading-relaxed text-ink-soft">{steps ? t('gitAgent.approvalBatchSummary', { count: steps.length, askCount }) : activeApproval.summary}</p>
 
-      {hasStashChecklist && (
+      {hasChecklist && (
         <div className="overflow-hidden rounded-lg border border-line/70 bg-panel">
           <div className="flex items-center justify-between border-b border-line bg-panel-2/60 px-2.5 py-1.5 text-[11px] text-ink-soft">
             <label className="inline-flex items-center gap-2 cursor-pointer select-none font-medium text-ink">
               <input
                 ref={selectAllRef}
                 type="checkbox"
-                checked={allStashesSelected}
+                checked={allCandidatesSelected}
                 disabled={submitting !== null}
                 aria-label={t('gitAgent.approvalStashSelectAll')}
                 className="size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
                 onChange={() => {
-                  setSelectedStashIds(allStashesSelected ? [] : stashCandidates.map((item) => item.id))
+                  setSelectedCandidateIds(allCandidatesSelected ? [] : allCandidateIds)
                 }}
               />
               <span>{t('gitAgent.approvalStashSelectAll')}</span>
             </label>
             <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-ink">
-              <LuArchive className="size-3 text-ink" aria-hidden="true" />
-              <span>{t('gitAgent.approvalStashPreviewTitle', { selected: selectedCount, total: stashCandidates.length })}</span>
+              {hasStashChecklist ? (
+                <>
+                  <LuArchive className="size-3 text-ink" aria-hidden="true" />
+                  <span>{t('gitAgent.approvalStashPreviewTitle', { selected: selectedCount, total: stashCandidates.length })}</span>
+                </>
+              ) : (
+                <>
+                  <LuGitBranch className="size-3 text-ink" aria-hidden="true" />
+                  <span>
+                    {t('gitAgent.approvalBranchPreviewTitle', { selected: selectedCount, total: branchCandidates.length }) ||
+                      `Branches to delete (${selectedCount}/${branchCandidates.length})`}
+                  </span>
+                </>
+              )}
             </span>
           </div>
           <div className="max-h-48 overflow-y-auto divide-y divide-line/50">
-            {stashCandidates.map((item) => {
-              const checked = selectedSet.has(item.id)
-              const resolved = spotlight?.sidebarStashesMap?.get(item.id)
-              const fullSubject = resolved?.subject?.trim() || item.subject?.trim() || item.id
-              const displayName = formatConciseStashLabel(fullSubject, item.sourceBranch, item.id)
-              const tooltipStash: GitStash = resolved ?? {
-                name: item.id,
-                hash: '',
-                base: '',
-                date: item.date || '',
-                subject: item.subject || item.id,
-              }
-              const meta = [item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
-              const locateAria = t('gitAgent.locateStashTooltip', { stash: item.id }) || `Locate ${item.id} in Stash panel`
-              return (
-                <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={submitting !== null}
-                    onChange={() => toggleStashId(item.id)}
-                    aria-label={displayName}
-                    className="mt-0.5 size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
-                  />
-                  <div className="min-w-0 flex-1 leading-tight">
-                    <Tooltip content={<StashTooltipContent stash={tooltipStash} />} placement="left">
-                      <button
-                        type="button"
-                        onClick={(e) => locateStash(e, item.id)}
-                        aria-label={locateAria}
-                        className="block w-full truncate text-left font-medium text-ink underline decoration-ink/35 underline-offset-2 hover:text-ink/80 hover:decoration-ink transition-colors cursor-pointer"
-                      >
-                        {displayName}
-                      </button>
-                    </Tooltip>
-                    <div className="truncate font-mono text-[10px] text-ink-soft mt-0.5">{meta}</div>
-                  </div>
-                </div>
-              )
-            })}
+            {hasStashChecklist
+              ? stashCandidates.map((item) => {
+                  const checked = selectedSet.has(item.id)
+                  const resolved = spotlight?.sidebarStashesMap?.get(item.id)
+                  const fullSubject = resolved?.subject?.trim() || item.subject?.trim() || item.id
+                  const displayName = formatConciseStashLabel(fullSubject, item.sourceBranch, item.id)
+                  const tooltipStash: GitStash = resolved ?? {
+                    name: item.id,
+                    hash: '',
+                    base: '',
+                    date: item.date || '',
+                    subject: item.subject || item.id,
+                  }
+                  const meta = [item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
+                  const locateAria = t('gitAgent.locateStashTooltip', { stash: item.id }) || `Locate ${item.id} in Stash panel`
+                  return (
+                    <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={submitting !== null}
+                        onChange={() => toggleCandidateId(item.id)}
+                        aria-label={displayName}
+                        className="mt-0.5 size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+                      />
+                      <div className="min-w-0 flex-1 leading-tight">
+                        <Tooltip content={<StashTooltipContent stash={tooltipStash} />} placement="left">
+                          <button
+                            type="button"
+                            onClick={(e) => locateItem(e, 'stash', item.id)}
+                            aria-label={locateAria}
+                            className="block w-full truncate text-left font-medium text-ink underline decoration-ink/35 underline-offset-2 hover:text-ink/80 hover:decoration-ink transition-colors cursor-pointer"
+                          >
+                            {displayName}
+                          </button>
+                        </Tooltip>
+                        <div className="truncate font-mono text-[10px] text-ink-soft mt-0.5">{meta}</div>
+                      </div>
+                    </div>
+                  )
+                })
+              : branchCandidates.map((item) => {
+                  const checked = selectedSet.has(item.id)
+                  const meta = [item.kind === 'remote' ? 'remote' : 'local', item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.upstream]
+                    .filter(Boolean)
+                    .join(' · ')
+                  const locateAria = t('gitAgent.locateBranchTooltip', { branch: item.name }) || `Focus branch ${item.name} in sidebar`
+                  return (
+                    <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={submitting !== null}
+                        onChange={() => toggleCandidateId(item.id)}
+                        aria-label={item.name}
+                        className="mt-0.5 size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+                      />
+                      <div className="min-w-0 flex-1 leading-tight">
+                        <button
+                          type="button"
+                          onClick={(e) => locateItem(e, item.kind, item.name)}
+                          aria-label={locateAria}
+                          className="inline-flex max-w-full items-center gap-1.5 truncate text-left font-medium text-ink underline decoration-ink/35 underline-offset-2 hover:text-ink/80 hover:decoration-ink transition-colors cursor-pointer"
+                        >
+                          {item.kind === 'remote' ? (
+                            <LuCloud className="size-3 shrink-0 text-ink-soft" aria-hidden />
+                          ) : (
+                            <LuGitBranch className="size-3 shrink-0 text-ink-soft" aria-hidden />
+                          )}
+                          <span className="truncate font-mono">{item.name}</span>
+                        </button>
+                        <div className="truncate font-mono text-[10px] text-ink-soft mt-0.5">{meta}</div>
+                      </div>
+                    </div>
+                  )
+                })}
           </div>
         </div>
       )}
@@ -261,10 +326,10 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
           type="button"
           size="sm"
           variant={isDestructive ? 'fail' : 'accent'}
-          disabled={submitting !== null || (hasStashChecklist && selectedStashIds.length === 0)}
+          disabled={submitting !== null || (hasChecklist && selectedCandidateIds.length === 0)}
           onClick={() => void handleDecision(true)}
         >
-          {hasStashChecklist ? (
+          {hasChecklist ? (
             <span>{t('gitAgent.approvalApproveSelected') || 'Delete'}</span>
           ) : (
             <>

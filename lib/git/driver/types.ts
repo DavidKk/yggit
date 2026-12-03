@@ -172,9 +172,9 @@ export interface IGitDriver {
   createBranch(repo: string, branch: string, startPoint?: string, checkout?: boolean): Promise<{ ok: boolean; message: string }>
 
   /**
-   * Delete local branch
+   * Delete local or remote branch
    */
-  deleteBranch(repo: string, branch: string, force?: boolean): Promise<{ ok: boolean; message: string }>
+  deleteBranch(repo: string, branch: string, force?: boolean, options?: { isRemote?: boolean; remote?: string }): Promise<{ ok: boolean; message: string }>
 
   /**
    * Rename branch

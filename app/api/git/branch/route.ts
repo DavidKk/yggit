@@ -16,6 +16,8 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
     create?: unknown
     track?: unknown
     force?: unknown
+    isRemote?: unknown
+    remote?: unknown
     abort?: unknown
     continue?: unknown
   } | null
@@ -45,7 +47,10 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
     if (action === 'delete') {
       const branch = String(body?.branch || '').trim()
       if (!branch) return apiBadRequest('缺少分支名称')
-      return await gitDeleteBranch(repo, branch, Boolean(body?.force))
+      return await gitDeleteBranch(repo, branch, Boolean(body?.force), {
+        isRemote: Boolean(body?.isRemote),
+        remote: typeof body?.remote === 'string' ? body.remote : undefined,
+      })
     }
 
     if (action === 'rename') {

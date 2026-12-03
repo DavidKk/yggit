@@ -30,6 +30,16 @@ export interface ClientServerPendingApprovalStashCandidate {
   sourceBranchExists?: boolean | null
 }
 
+export interface ClientServerPendingApprovalBranchCandidate {
+  id: string
+  name: string
+  kind: 'local' | 'remote'
+  date?: string
+  ageDays?: number | null
+  upstream?: string
+  mergedIntoTarget?: boolean | null
+}
+
 export type AgentApprovalDecision = boolean | { approved: boolean; selectedIds?: string[] }
 
 export interface ClientServerPendingApproval {
@@ -43,6 +53,7 @@ export interface ClientServerPendingApproval {
   summary: string
   steps?: ClientServerPendingApprovalStep[]
   stashCandidates?: ClientServerPendingApprovalStashCandidate[]
+  branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
   createdAt: number
 }
 

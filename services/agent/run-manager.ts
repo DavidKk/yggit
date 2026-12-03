@@ -275,7 +275,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       .slice()
       .reverse()
       .find((m) => m.role === 'user')?.content || ''
-  const tools = selectRelevantTools(latestPrompt, allTools, budgetTier)
+  const tools = selectRelevantTools(latestPrompt, allTools, budgetTier, seedThread.messages)
   const toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
   const allowedToolNames = new Set(allTools.map((tDef) => tDef.function.name))
   const toolParamNames = new Map(allTools.map((tDef) => [tDef.function.name, Object.keys(tDef.function.parameters?.properties || {})]))

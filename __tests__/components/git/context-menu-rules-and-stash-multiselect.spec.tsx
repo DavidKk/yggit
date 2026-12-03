@@ -320,4 +320,120 @@ describe('Context menu rules, Cherry-pick wiring, and Stash multi-select batch d
 
     jest.useRealTimers()
   })
+
+  it('supports Ctrl/Cmd multi-select and batch delete for both local and remote branches in GitSidebar', async () => {
+    window.history.replaceState(null, '', '/local/git/demo')
+    const deleteBranch = jest.fn(async () => ({ ok: true, message: 'deleted' }))
+    ;(getGitDriver as jest.Mock).mockReturnValue({
+      mode: 'local',
+      isEdge: false,
+      deleteBranch,
+    })
+
+    const onSelect = jest.fn()
+    const onRefresh = jest.fn(async () => {})
+    const view: GitLogView = {
+      repo: '/repo/demo',
+      displayPath: 'demo',
+      head: 'main',
+      branch: 'main',
+      branches: [
+        { name: 'main', tip: mockCommit.hash, ahead: 0, behind: 0, upstream: '', current: true },
+        { name: 'feat/alpha', tip: mockCommit.hash, ahead: 0, behind: 0, upstream: '', current: false },
+        { name: 'feat/beta', tip: mockCommit.hash, ahead: 0, behind: 0, upstream: '', current: false },
+      ],
+      remotes: [
+        { name: 'origin/feat/remote-1', remote: 'origin', branch: 'feat/remote-1', tip: mockCommit.hash },
+        { name: 'origin/feat/remote-2', remote: 'origin', branch: 'feat/remote-2', tip: mockCommit.hash },
+      ],
+      tags: [],
+      stashes: [],
+      worktrees: [],
+      submodules: [],
+      commits: [mockCommit],
+      hasMore: false,
+      marks: {},
+      worktree: null,
+    }
+
+    await act(async () => {
+      root.render(
+        <NotificationProvider>
+          <ConfirmProvider>
+            <GitSidebar view={view} width={280} selection={{ kind: 'local', name: 'main' }} onSelect={onSelect} onOpenRepo={() => {}} onRefresh={onRefresh} />
+          </ConfirmProvider>
+        </NotificationProvider>
+      )
+    })
+
+    const remoteSectionBtn = host.querySelector<HTMLButtonElement>('[data-git-tree-id="section:remote"]')
+    if (remoteSectionBtn?.getAttribute('aria-expanded') === 'false') {
+      await act(async () => {
+        remoteSectionBtn.click()
+      })
+    }
+
+    const findBranchRow = (key: string) => host.querySelector<HTMLElement>(`[data-sidebar-item-key="${key}"]`)!
+    expect(findBranchRow('local:feat/alpha')).not.toBeNull()
+    expect(findBranchRow('local:feat/beta')).not.toBeNull()
+    expect(findBranchRow('remote:origin/feat/remote-1')).not.toBeNull()
+    expect(findBranchRow('remote:origin/feat/remote-2')).not.toBeNull()
+
+    // Select two local branches via Ctrl/Cmd+Click and batch delete them via context menu
+    await act(async () => {
+      findBranchRow('local:feat/alpha').click()
+      findBranchRow('local:feat/beta').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+    })
+    expect(findBranchRow('local:feat/alpha').getAttribute('aria-selected')).toBe('true')
+    expect(findBranchRow('local:feat/beta').getAttribute('aria-selected')).toBe('true')
+
+    await act(async () => {
+      findBranchRow('local:feat/beta').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))
+    })
+    const localDeleteBtn = document.querySelector<HTMLElement>('[data-menu-key="delete-selected-branches"]')
+    expect(localDeleteBtn).not.toBeNull()
+    await act(async () => {
+      localDeleteBtn!.click()
+    })
+    const confirmLocalBtn = [...document.body.querySelectorAll('button')].find((el) => el.closest('[role="dialog"]') && el.textContent?.includes('2')) as
+      HTMLButtonElement | undefined
+    expect(confirmLocalBtn).toBeDefined()
+    await act(async () => {
+      confirmLocalBtn!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(deleteBranch).toHaveBeenNthCalledWith(1, '/repo/demo', 'feat/alpha', true)
+    expect(deleteBranch).toHaveBeenNthCalledWith(2, '/repo/demo', 'feat/beta', true)
+
+    // Select two remote branches via Ctrl/Cmd+Click and batch delete them
+    deleteBranch.mockClear()
+    await act(async () => {
+      findBranchRow('remote:origin/feat/remote-1').click()
+      findBranchRow('remote:origin/feat/remote-2').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+    })
+    expect(findBranchRow('remote:origin/feat/remote-1').getAttribute('aria-selected')).toBe('true')
+    expect(findBranchRow('remote:origin/feat/remote-2').getAttribute('aria-selected')).toBe('true')
+
+    await act(async () => {
+      findBranchRow('remote:origin/feat/remote-2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }))
+    })
+    const remoteDeleteBtn = document.querySelector<HTMLElement>('[data-menu-key="delete-selected-branches"]')
+    expect(remoteDeleteBtn).not.toBeNull()
+    await act(async () => {
+      remoteDeleteBtn!.click()
+    })
+    const confirmRemoteBtn = [...document.body.querySelectorAll('button')].find((el) => el.closest('[role="dialog"]') && el.textContent?.includes('2')) as
+      HTMLButtonElement | undefined
+    expect(confirmRemoteBtn).toBeDefined()
+    await act(async () => {
+      confirmRemoteBtn!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(deleteBranch).toHaveBeenNthCalledWith(1, '/repo/demo', 'origin/feat/remote-1', true, { isRemote: true })
+    expect(deleteBranch).toHaveBeenNthCalledWith(2, '/repo/demo', 'origin/feat/remote-2', true, { isRemote: true })
+  })
 })

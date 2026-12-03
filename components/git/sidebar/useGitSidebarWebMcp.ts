@@ -16,6 +16,7 @@ import type { GitLogView } from '@/lib/git/types'
 import { usePageWebMcp } from '@/lib/mcp/usePageWebMcp'
 import type { WebMcpToolDefinition } from '@/lib/mcp/webmcp'
 
+import { type BranchAuditToolContext, buildGitBranchAuditTools } from './branch-audit-webmcp-tools'
 import { buildGitPanelWebMcpTools, type GitPanelToolContext, type PanelConfirmRequest } from './panel-webmcp-tools'
 import { buildGitStashTools, type StashToolContext } from './stash-webmcp-tools'
 import { buildGitSidebarTools, type GitSidebarControls, type GitSidebarToolContext, type SidebarToolSource, sidebarToolSource } from './webmcp-tools'
@@ -155,7 +156,35 @@ function createStashAndPanelContexts(params: {
     }
   }
 
-  return { buildStashCtx, buildPanelCtx }
+  return {
+    buildStashCtx,
+    buildPanelCtx,
+    buildBranchAuditCtx: (): BranchAuditToolContext | null => {
+      const active = getActive()
+      if (!active) return null
+      return {
+        view: active.context.view,
+        refreshAfterBranchAction: active.refreshAfterStash,
+        confirmCleanupBranches({ repo, kind, count, filterDesc, previewNames }) {
+          const risk = 'destructive'
+          const category: AgentPermissionCategory = kind === 'remote' || kind === 'all' ? 'remote_force_delete' : 'branch_delete'
+          const decision = evaluateAgentOperationDecision(readAgentPermissionConfig(), risk, category)
+          if (decision === 'deny') return Promise.resolve(false)
+          if (isAgentBatchPreapproved() || decision === 'allow') return Promise.resolve(true)
+          const { t: tr, confirm: showConfirm } = confirmProject.current
+          const listPreview = `${previewNames.join(', ')}${count > previewNames.length ? ', ...' : ''}`
+          return (
+            showConfirm?.({
+              signal,
+              title: tr('git.operations.deleteFolderBranchesConfirmTitle') || 'Batch Delete Branches',
+              description: `Delete ${count} branch(es) (${filterDesc}) in ${repo}: ${listPreview}?`,
+              confirmVariant: 'fail',
+            }) ?? Promise.resolve(false)
+          )
+        },
+      }
+    },
+  }
 }
 
 export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchWorktree, historyBranches, setBranchFilter, cancelLocate, refreshAfterStash }: Options): {
@@ -261,7 +290,7 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
       const active = current.current
       return !signal.aborted && active?.scope === scope ? { ...active.context, sidebar: sidebarControls.current } : null
     }, getWorktreeId)
-    const { buildStashCtx, buildPanelCtx } = createStashAndPanelContexts({
+    const { buildStashCtx, buildPanelCtx, buildBranchAuditCtx } = createStashAndPanelContexts({
       getActive: () => (signal.aborted || current.current?.scope !== scope || getDriverMode() !== mode || !isGitPage(window.location.pathname) ? null : current.current),
       signal,
       confirmProject,
@@ -270,9 +299,10 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
     const activeSource = current.current && source ? source : null
     const agentStashTools = activeSource ? buildGitStashTools(activeSource, buildStashCtx) : []
     const agentPanelTools = activeSource ? buildGitPanelWebMcpTools(activeSource, buildPanelCtx) : []
+    const agentBranchTools = activeSource ? buildGitBranchAuditTools(activeSource, buildBranchAuditCtx, writable) : []
     const unpublish = publishAgentProject({
       getProject,
-      tools: [...tools, ...sidebarTools, ...agentStashTools, ...agentPanelTools],
+      tools: [...tools, ...sidebarTools, ...agentStashTools, ...agentPanelTools, ...agentBranchTools],
     })
     const stop = () => {
       controller.abort()
@@ -295,7 +325,7 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
       const active = getActive()
       return active ? { ...active.context, sidebar: sidebarControls.current } : null
     }, getWorktreeId)
-    const { buildStashCtx, buildPanelCtx } = createStashAndPanelContexts({
+    const { buildStashCtx, buildPanelCtx, buildBranchAuditCtx } = createStashAndPanelContexts({
       getActive,
       signal,
       confirmProject,
@@ -303,7 +333,8 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
     })
     const stashTools = source ? buildGitStashTools(source, buildStashCtx) : []
     const panelTools = source ? buildGitPanelWebMcpTools(source, buildPanelCtx) : []
-    return [...sidebarTools, ...stashTools, ...panelTools, ...(projectSession.current?.tools ?? [])]
+    const branchTools = source ? buildGitBranchAuditTools(source, buildBranchAuditCtx, writable) : []
+    return [...sidebarTools, ...stashTools, ...panelTools, ...branchTools, ...(projectSession.current?.tools ?? [])]
   })
 
   function onLoadStart(repo: string) {

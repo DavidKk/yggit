@@ -60,6 +60,12 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
       'For batch stash deletion by month, branch, query, date range, minAgeDays, or arbitrary filtered ids=[...], call yggit_cleanup_stale_stashes(...) instead of yggit_drop_stash.'
     )
   }
+  if (names.has('yggit_audit_branches')) {
+    hints.push('For filtering/inspecting local or remote branches by merge status, age, prefix, or query, use yggit_audit_branches(...).')
+  }
+  if (names.has('yggit_cleanup_branches')) {
+    hints.push('For deleting multiple matching or named local/remote branches, call yggit_cleanup_branches(...) instead of calling yggit_delete_branch repeatedly.')
+  }
   if (names.has('run_git_command')) {
     hints.push('In LOCAL mode, run_git_command(args=[...]) is always available as a fallback for any Git/stash query or action not covered by specialized tools.')
   }

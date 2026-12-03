@@ -410,5 +410,58 @@ describe('Agent permissions settings page, Local/Remote fine-grained rules, popo
     expect(host.textContent).toContain('已执行')
     expect(host.textContent).toContain('keep exception')
     expect(host.textContent).not.toContain('stash@{18}')
+
+    // Interactive branch cleanup checklist mirrors stash cleanup checklist (locate click + exclude checkbox + selectedIds)
+    const resolveBranchCard = jest.fn(async () => {})
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard: resolveBranchCard })}>
+            <AgentApprovalBanner
+              messageId="msg-branch-card"
+              approvalCard={{
+                approval: {
+                  id: 'app-branches',
+                  tool: 'yggit_cleanup_branches',
+                  args: { prefix: 'hotfix/' },
+                  commandPreview: 'yggit_cleanup_branches({"prefix":"hotfix/"})',
+                  risk: 'destructive',
+                  scope: 'local',
+                  category: 'branch_delete',
+                  summary: 'Delete branches matching prefix=hotfix/',
+                  branchCandidates: [
+                    { id: 'hotfix/a', name: 'hotfix/a', kind: 'local', date: '2026-10-01', ageDays: 63 },
+                    { id: 'origin/hotfix/b', name: 'origin/hotfix/b', kind: 'remote', date: '2026-10-02', ageDays: 62 },
+                  ],
+                  createdAt: Date.now(),
+                },
+                calls: [{ toolName: 'yggit_cleanup_branches', parsedArgs: { prefix: 'hotfix/' } }],
+                status: 'pending',
+              }}
+            />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('待删除分支（已选 2/2）')
+    const branchLocateSpy = jest.fn()
+    window.addEventListener('yggit:locate_sidebar_item', branchLocateSpy)
+    const remoteLocateBtn = host.querySelector<HTMLButtonElement>('button[aria-label*="origin/hotfix/b"]')
+    await act(async () => {
+      remoteLocateBtn?.click()
+    })
+    expect(branchLocateSpy).toHaveBeenCalledTimes(1)
+    window.removeEventListener('yggit:locate_sidebar_item', branchLocateSpy)
+
+    const branchCheckboxes = Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    await act(async () => {
+      branchCheckboxes[1].click()
+    })
+    const deleteBranchesBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '删除')
+    await act(async () => {
+      deleteBranchesBtn!.click()
+    })
+    expect(resolveBranchCard).toHaveBeenCalledWith('msg-branch-card', true, { selectedIds: ['origin/hotfix/b'] })
   })
 })

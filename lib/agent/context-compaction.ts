@@ -159,6 +159,15 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
   }
 
   const compactedNonSystem = nonSystem.map((msg, idx) => {
+    if (msg.role === 'assistant' && msg.approvalCard) {
+      const card = msg.approvalCard
+      const note = `[Approval Card (${card.status}): ${card.approval.summary}${card.resultSummary ? ` -> ${card.resultSummary}` : ''}]`
+      const baseContent = msg.content || ''
+      if (!baseContent.includes(card.approval.summary)) {
+        return { ...msg, content: baseContent ? `${baseContent}\n${note}` : note }
+      }
+      return msg
+    }
     if (msg.role !== 'tool') return msg
     if (recentToolIndices.has(idx)) {
       const content = compactToolResultForModel(msg.content, budget.maxToolResultChars)
@@ -182,6 +191,10 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
       if (tail.length >= 2 && budgetUsed + len > budget.maxContextChars) break
       tail.unshift(candidate)
       budgetUsed += len
+    }
+    // Never leave orphaned leading `tool` messages whose preceding `assistant(tool_calls)` was trimmed out.
+    while (tail.length > 0 && tail[0]?.role === 'tool') {
+      tail.shift()
     }
     return [...systemMsgs, ...pinnedStart, ...tail]
   }

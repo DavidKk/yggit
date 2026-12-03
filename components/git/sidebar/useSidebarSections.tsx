@@ -50,6 +50,9 @@ export interface UseSidebarSectionsOptions {
   setFolderOpen: (id: string, next: boolean) => void
   onSelect: (selection: GitSelection) => void
   focusRowId?: string
+  selectedLocalBranches?: Set<string>
+  selectedRemoteBranches?: Set<string>
+  onBranchClick?: (e: React.MouseEvent | undefined, item: BranchItem, kind: 'local' | 'remote') => void
   handleBranchContextMenu: (e: React.MouseEvent, item: BranchItem, kind: 'local' | 'remote') => void
   handleFolderContextMenu: (e: React.MouseEvent, node: BranchNode, kind: 'local' | 'remote', folderId: string, expanded: boolean) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
@@ -102,6 +105,9 @@ export function useSidebarSections({
   setFolderOpen,
   onSelect,
   focusRowId,
+  selectedLocalBranches,
+  selectedRemoteBranches,
+  onBranchClick,
   handleBranchContextMenu,
   handleFolderContextMenu,
   onCheckoutBranch,
@@ -162,32 +168,39 @@ export function useSidebarSections({
         rows: (() => {
           const allRows = visibleBranchRows(localTree, 'local', folderOpen, 0, 'section:local')
           const visibleRows = limitRows(allRows, 'local', focusRowId)
-          const rows: SidebarRowType[] = visibleRows.map((row) => ({
-            id: `local:${row.node.id}`,
-            render: () => (
-              <BranchTree
-                nodes={[row.node]}
-                depth={row.depth}
-                active={active}
-                kind="local"
-                folderOpen={folderOpen}
-                onToggleFolder={toggleFolder}
-                onSetFolder={setFolderOpen}
-                onSelect={onSelect}
-                onContextMenu={handleBranchContextMenu}
-                onFolderContextMenu={handleFolderContextMenu}
-                onCheckoutBranch={onCheckoutBranch}
-                onSetUpstream={(b) => setSetUpstreamBranch(b)}
-                soloBranch={soloBranch?.kind === 'local' ? soloBranch.name : null}
-                parentId={row.parentId}
-                repo={view.repo}
-                sidebarSpotlightMap={sidebarSpotlightMap}
-                onClearSidebarSpotlight={onClearSidebarSpotlight}
-                onBranchHoverStart={onBranchHoverStart}
-                onBranchHoverEnd={onBranchHoverEnd}
-              />
-            ),
-          }))
+          const rows: SidebarRowType[] = visibleRows.map((row, idx) => {
+            const prevItem = idx > 0 ? visibleRows[idx - 1]?.node.item : undefined
+            const adjacentPrevActive = Boolean(prevItem && (selectedLocalBranches?.has(prevItem.name) || active === `local:${prevItem.name}`))
+            return {
+              id: `local:${row.node.id}`,
+              render: () => (
+                <BranchTree
+                  nodes={[row.node]}
+                  depth={row.depth}
+                  active={active}
+                  kind="local"
+                  folderOpen={folderOpen}
+                  onToggleFolder={toggleFolder}
+                  onSetFolder={setFolderOpen}
+                  onSelect={onSelect}
+                  selectedBranches={selectedLocalBranches}
+                  adjacentPrevActive={adjacentPrevActive}
+                  onBranchClick={onBranchClick}
+                  onContextMenu={handleBranchContextMenu}
+                  onFolderContextMenu={handleFolderContextMenu}
+                  onCheckoutBranch={onCheckoutBranch}
+                  onSetUpstream={(b) => setSetUpstreamBranch(b)}
+                  soloBranch={soloBranch?.kind === 'local' ? soloBranch.name : null}
+                  parentId={row.parentId}
+                  repo={view.repo}
+                  sidebarSpotlightMap={sidebarSpotlightMap}
+                  onClearSidebarSpotlight={onClearSidebarSpotlight}
+                  onBranchHoverStart={onBranchHoverStart}
+                  onBranchHoverEnd={onBranchHoverEnd}
+                />
+              ),
+            }
+          })
           if (allRows.length > MAX_SIDEBAR_BRANCHES) {
             rows.push({
               id: 'local:truncated_notice',
@@ -287,33 +300,40 @@ export function useSidebarSections({
               ? (() => {
                   const allRows = visibleBranchRows(group.tree, `remote:${group.source}`, folderOpen, 1, sourceId)
                   const visibleRows = limitRows(allRows, `remote:${group.source}`, focusRowId)
-                  const branchRows = visibleRows.map((row) => ({
-                    id: `remote:${group.source}:${row.node.id}`,
-                    render: () => (
-                      <BranchTree
-                        nodes={[row.node]}
-                        depth={row.depth}
-                        active={active}
-                        kind="remote"
-                        folderOpen={folderOpen}
-                        onToggleFolder={toggleFolder}
-                        onSetFolder={setFolderOpen}
-                        onSelect={onSelect}
-                        onContextMenu={handleBranchContextMenu}
-                        onFolderContextMenu={handleFolderContextMenu}
-                        onCheckoutBranch={onCheckoutBranch}
-                        soloBranch={soloBranch?.kind === 'remote' ? soloBranch.name : null}
-                        idPrefix={`remote:${group.source}`}
-                        parentId={row.parentId}
-                        repo={view.repo}
-                        updateByName={updateByName}
-                        sidebarSpotlightMap={sidebarSpotlightMap}
-                        onClearSidebarSpotlight={onClearSidebarSpotlight}
-                        onBranchHoverStart={onBranchHoverStart}
-                        onBranchHoverEnd={onBranchHoverEnd}
-                      />
-                    ),
-                  }))
+                  const branchRows = visibleRows.map((row, idx) => {
+                    const prevItem = idx > 0 ? visibleRows[idx - 1]?.node.item : undefined
+                    const adjacentPrevActive = Boolean(prevItem && (selectedRemoteBranches?.has(prevItem.name) || active === `remote:${prevItem.name}`))
+                    return {
+                      id: `remote:${group.source}:${row.node.id}`,
+                      render: () => (
+                        <BranchTree
+                          nodes={[row.node]}
+                          depth={row.depth}
+                          active={active}
+                          kind="remote"
+                          folderOpen={folderOpen}
+                          onToggleFolder={toggleFolder}
+                          onSetFolder={setFolderOpen}
+                          onSelect={onSelect}
+                          selectedBranches={selectedRemoteBranches}
+                          adjacentPrevActive={adjacentPrevActive}
+                          onBranchClick={onBranchClick}
+                          onContextMenu={handleBranchContextMenu}
+                          onFolderContextMenu={handleFolderContextMenu}
+                          onCheckoutBranch={onCheckoutBranch}
+                          soloBranch={soloBranch?.kind === 'remote' ? soloBranch.name : null}
+                          idPrefix={`remote:${group.source}`}
+                          parentId={row.parentId}
+                          repo={view.repo}
+                          updateByName={updateByName}
+                          sidebarSpotlightMap={sidebarSpotlightMap}
+                          onClearSidebarSpotlight={onClearSidebarSpotlight}
+                          onBranchHoverStart={onBranchHoverStart}
+                          onBranchHoverEnd={onBranchHoverEnd}
+                        />
+                      ),
+                    }
+                  })
                   if (allRows.length > MAX_SIDEBAR_BRANCHES) {
                     branchRows.push({
                       id: `remote:${group.source}:truncated_notice`,
