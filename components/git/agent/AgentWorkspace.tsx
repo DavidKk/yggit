@@ -23,14 +23,16 @@ import {
 
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Spinner, Tooltip } from '@/components/sk'
+import { Button, Select, type SelectOption, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isModelAllowed } from '@/lib/agent/model-filter'
+import type { AgentPermissionMode } from '@/lib/agent/permissions'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { copyToClipboard } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 
+import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
@@ -67,7 +69,16 @@ function clampSidebarWidth(width: number): number {
 
 export function AgentWorkspace({ repoPath, className }: Props) {
   const t = useT()
-  const { dockMode, setDockMode, messages, sendMessage, retryMessage, clearMessages, isProcessing, activeRepo, config, modelFilter } = useAgent()
+  const { dockMode, setDockMode, messages, sendMessage, retryMessage, clearMessages, isProcessing, activeRepo, config, modelFilter, permissionMode, setPermissionMode } = useAgent()
+
+  const permissionOptions: SelectOption[] = useMemo(
+    () => [
+      { value: 'ask_all', label: t('gitAgent.permissionsModeAskAll') },
+      { value: 'ask_dangerous', label: t('gitAgent.permissionsModeAskDangerous') },
+      { value: 'skip_all', label: t('gitAgent.permissionsModeSkipAll') },
+    ],
+    [t]
+  )
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -490,6 +501,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                 )
               })
             )}
+            <AgentApprovalBanner />
             <GitAgentAssistiveReminder variant="embedded" />
             <div ref={messagesEndRef} />
           </div>
@@ -543,7 +555,16 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               placeholder={reference ? 'Ask Yggi a follow-up or press Enter to send...' : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.inputPlaceholder')}
               className="w-full resize-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-ink placeholder:text-ink-soft/60 outline-none disabled:opacity-60 disabled:cursor-not-allowed"
             />
-            <div className="flex items-center justify-end px-2.5 pb-2 pt-0.5">
+            <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-0.5">
+              <div className="min-w-0 flex items-center">
+                <Select
+                  aria-label={t('gitAgent.permissionsModeLabel')}
+                  className="max-w-[180px]"
+                  value={permissionMode}
+                  options={permissionOptions}
+                  onChange={(val) => setPermissionMode(val as AgentPermissionMode)}
+                />
+              </div>
               <Tooltip content={isModelBlocked ? t('gitAgent.modelBlockedNotice') : 'Send message'}>
                 <span className="inline-flex shrink-0">
                   <Button type="submit" variant="accent" size="icon" disabled={(!input.trim() && !reference) || isProcessing || isModelBlocked} aria-label="Send message">

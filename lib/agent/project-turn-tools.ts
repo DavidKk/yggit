@@ -30,9 +30,10 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
   const localReads = Boolean(project?.cwd && !isCli)
   const projectTools = new Map(project?.tools.map((tool) => [tool.name, tool]))
   const repo = project?.repo || requestedRepo
-  const definitions: AgentToolDefinition[] = AGENT_GIT_TOOLS.filter(
-    ({ function: { name } }) => applicationTools.has(name) || (localReads && name !== 'focus_branch' && name !== 'apply_project_grouping')
-  )
+  const definitions: AgentToolDefinition[] = AGENT_GIT_TOOLS.filter(({ function: { name } }) => {
+    if (name === 'run_git_command') return mode === 'local' && !isCli
+    return applicationTools.has(name) || (localReads && name !== 'focus_branch' && name !== 'apply_project_grouping')
+  })
   for (const tool of projectTools.values()) {
     definitions.push({
       type: 'function',
@@ -48,12 +49,18 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     return getDriverMode() === mode && (!project || project.isActive())
   }
 
-  async function execute(name: string, args: Record<string, unknown>, traceId: string, allowed: Set<string>): Promise<ToolExecutionResponse> {
+  async function execute(
+    name: string,
+    args: Record<string, unknown>,
+    traceId: string,
+    allowed: Set<string>,
+    options?: Parameters<typeof executeAgentTool>[4]
+  ): Promise<ToolExecutionResponse> {
     if (!allowed.has(name)) return { ok: false, result: 'This tool is unavailable in the current session.' }
     if (!isActive()) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
     const pageTool = projectTools.get(name)
     if (!pageTool) {
-      const response = await executeAgentTool(name, args, repo, traceId)
+      const response = await executeAgentTool(name, args, repo, traceId, options)
       if (name === 'sync_branch' && response.ok && project?.refresh) {
         await project.refresh(isActive).catch(() => undefined)
       }

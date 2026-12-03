@@ -9,6 +9,7 @@ import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/st
 import type { AgentChatMessage } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
 
+import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { FormattedMessage } from './AgentWorkspace'
 
 export interface GitAgentQuickCardProps {
@@ -134,6 +135,7 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
             </span>
           </div>
         ) : null}
+        <AgentApprovalBanner compact className="mt-2" />
       </div>
     </div>
   )

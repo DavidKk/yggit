@@ -45,7 +45,7 @@ When repository action or data is needed, output ONLY a fenced \`\`\`tool_code b
 \`\`\`tool_code
 {"name": "sync_branch", "arguments": {"branch": "master"}}
 \`\`\`
-Answer concisely in the user's language (2-5 short lines, cite concrete branch names or counts directly).`
+Use yggit_audit_stashes when evaluating stale or obsolete stashes. Reply in Simplified Chinese if the user writes in Chinese; keep answers concise (2-5 short lines, cite concrete branch names, stash IDs, or counts directly).`
 
 /** Compact JSON tool payloads cleanly without amputating `total` / `count` summary fields. */
 function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
@@ -90,7 +90,8 @@ function buildCompactBrowserAiInput(
     .join('\n')
     .slice(0, 4800)
 
-  const systemPrompt = extraSystem ? `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\n\n${extraSystem}` : COMPACT_BROWSER_AI_SYSTEM_PROMPT
+  const today = new Date().toISOString().slice(0, 10)
+  const systemPrompt = extraSystem ? `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\nToday: ${today}\n\n${extraSystem}` : `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\nToday: ${today}`
 
   const nonSystem = messages.filter((m) => m.role !== 'system').slice(-maxMessages)
   const formatted: string[] = []
@@ -440,10 +441,10 @@ export async function runBrowserAiCompletion(options: {
   }
 
   try {
-    return await runAttempt(6, 2400)
+    return await runAttempt(8, 6000)
   } catch (err) {
     if (isInputTooLargeError(err)) {
-      return await runAttempt(2, 1000)
+      return await runAttempt(3, 1800)
     }
     throw err
   }

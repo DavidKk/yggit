@@ -18,10 +18,11 @@ import { extractRepoHintFromLocation } from './chat-storage'
 import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
 import { getLocalModelSpec } from './local-models'
-import { type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
+import { approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
 import { isLocalRuntimeWarmedUp } from './local-warmup'
 import { isModelAllowed } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
+import { type AgentPermissionMode, DEFAULT_AGENT_PERMISSION_MODE, readAgentPermissionMode, subscribeAgentPermissionMode, writeAgentPermissionMode } from './permissions'
 import { projectTurnTools } from './project-turn-tools'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
@@ -29,6 +30,7 @@ import { type AgentCodeAnnotation, type AgentSidebarAnnotation, useOptionalSpotl
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
 import { buildMcpToolDefinitions } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
+import { executeTurnToolWithApproval } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
 import { useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentProfiles } from './use-agent-profiles'
@@ -47,6 +49,21 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     useAgentProfiles(pathname)
   const [redactionOptions, setRedactionOptions] = useState<RedactionOptions>(DEFAULT_REDACTION_OPTIONS)
   const [redactionLoaded, setRedactionLoaded] = useState(false)
+  const [permissionMode, setPermissionModeState] = useState<AgentPermissionMode>(DEFAULT_AGENT_PERMISSION_MODE)
+  const permissionModeRef = useRef<AgentPermissionMode>(permissionMode)
+  permissionModeRef.current = permissionMode
+  const [clientPendingApproval, setClientPendingApproval] = useState<ClientServerPendingApproval | null>(null)
+  const clientApprovalResolverRef = useRef<((approved: boolean) => void) | null>(null)
+
+  useEffect(() => {
+    setPermissionModeState(readAgentPermissionMode())
+    return subscribeAgentPermissionMode((next) => setPermissionModeState(next))
+  }, [])
+
+  const setPermissionMode = useCallback((mode: AgentPermissionMode) => {
+    const saved = writeAgentPermissionMode(mode)
+    setPermissionModeState(saved)
+  }, [])
 
   useEffect(() => {
     try {
@@ -153,9 +170,16 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     refreshServerThread,
     clearThread,
     messagesRef,
+    serverPendingApproval,
   } = useAgentChatSync(activeRepo, currentRepo, pathname, { onUiEffects: applyServerUiEffects })
 
   const clearMessages = useCallback(() => {
+    if (clientApprovalResolverRef.current) {
+      const resolve = clientApprovalResolverRef.current
+      clientApprovalResolverRef.current = null
+      setClientPendingApproval(null)
+      resolve(false)
+    }
     clearThread()
     redactionSessionRef.current = createRedactionSession()
     if (spotlightCtx) {
@@ -282,6 +306,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           config: effectiveConfig,
           profileId: activeProfileId,
           cwd: session.cwd,
+          permissionMode: permissionModeRef.current,
           messages: requestHistory,
           tools: combinedTools,
           redactionEngine: engine,
@@ -345,9 +370,18 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: tc.function.name, branch: branchArg } } : m)))
 
             const toolStartedAt = Date.now()
-            const toolExec = navigated
-              ? { ok: false as const, result: 'The active page changed. Start a new request on the destination page.' }
-              : await session.execute(tc.function.name, parsedArgs, traceLog.traceId, allowedToolNames)
+            const toolExec = await executeTurnToolWithApproval({
+              toolName: tc.function.name,
+              parsedArgs,
+              navigated,
+              permissionMode: permissionModeRef.current,
+              requestApproval: (approvalItem) =>
+                new Promise<boolean>((resolve) => {
+                  clientApprovalResolverRef.current = resolve
+                  setClientPendingApproval(approvalItem)
+                }),
+              executeTool: (execOptions) => session.execute(tc.function.name, parsedArgs, traceLog.traceId, allowedToolNames, execOptions),
+            })
             const rawResultStr = typeof toolExec.result === 'string' ? toolExec.result : JSON.stringify(toolExec.result ?? '')
             const toolDurationMs = Date.now() - toolStartedAt
             if (!toolExec.ok) {
@@ -390,6 +424,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
                   settings_models_new: '/settings/models/new',
                   settings_models: '/settings/models',
                   settings_privacy: '/settings/privacy',
+                  settings_permissions: '/settings/permissions',
                   settings_general: '/settings/general',
                   settings_menus: '/settings/menus',
                   git_home: '/git',
@@ -468,6 +503,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             config: effectiveConfig,
             profileId: activeProfileId,
             cwd: session.cwd,
+            permissionMode: permissionModeRef.current,
             messages: buildSystemHistory(history),
             tools: allowMoreTools ? combinedTools : [],
             redactionEngine: engine,
@@ -596,6 +632,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             branch: activeBranch || undefined,
             redactionOptions,
             extraSystemPrompt: extraSystemPrompt || undefined,
+            permissionMode: permissionModeRef.current,
           })
           if (serverRes && serverRes.ok) {
             applyServerThread(serverRes.thread)
@@ -718,6 +755,38 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     [isProcessing, messagesRef, resolveRepoTarget, dispatchAgentTurn]
   )
 
+  const pendingApproval = useMemo<AgentContextValue['pendingApproval']>(() => {
+    if (serverPendingApproval) {
+      return {
+        ...serverPendingApproval,
+        source: 'server',
+      }
+    }
+    if (clientPendingApproval) {
+      return {
+        ...clientPendingApproval,
+        source: 'client',
+      }
+    }
+    return null
+  }, [serverPendingApproval, clientPendingApproval])
+
+  const resolvePendingApproval = useCallback(
+    async (approved: boolean) => {
+      if (serverPendingApproval) {
+        await approveLocalServerRun(serverPendingApproval.runId, serverPendingApproval.id, approved)
+        return
+      }
+      if (clientApprovalResolverRef.current) {
+        const resolve = clientApprovalResolverRef.current
+        clientApprovalResolverRef.current = null
+        setClientPendingApproval(null)
+        resolve(approved)
+      }
+    },
+    [serverPendingApproval]
+  )
+
   const value = useMemo(
     () => ({
       config,
@@ -729,6 +798,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       toggleProfileEnabled,
       redactionOptions,
       setRedactionOptions,
+      permissionMode,
+      setPermissionMode,
+      pendingApproval,
+      resolvePendingApproval,
       dockMode,
       setDockMode,
       messages,
@@ -753,6 +826,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       selectProfile,
       toggleProfileEnabled,
       redactionOptions,
+      permissionMode,
+      setPermissionMode,
+      pendingApproval,
+      resolvePendingApproval,
       dockMode,
       messages,
       isProcessing,

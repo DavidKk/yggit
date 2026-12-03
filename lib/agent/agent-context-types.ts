@@ -3,8 +3,10 @@
 import { usePathname, useRouter } from 'next/navigation'
 import type React from 'react'
 
+import type { ClientServerPendingApproval } from './local-server-sync'
 import type { ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
+import type { AgentPermissionMode } from './permissions'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
 import { withSystemPrompt } from './system-prompt'
 import type { AgentChatMessage, AgentDockMode, EphemeralAgentConfig } from './types'
@@ -63,6 +65,9 @@ export function resolveFallbackUiRoute(userPrompt: string, responseContent: stri
   if (contentLower.includes('settings_privacy') || userLower.includes('隐私设置') || userLower.includes('脱敏设置')) {
     return '/settings/privacy'
   }
+  if (contentLower.includes('settings_permissions') || userLower.includes('操作权限') || userLower.includes('权限控制') || userLower.includes('权限设置')) {
+    return '/settings/permissions'
+  }
   if (contentLower.includes('settings_general') || userLower.includes('通用设置')) {
     return '/settings/general'
   }
@@ -82,6 +87,10 @@ export interface AgentContextValue {
   toggleProfileEnabled: (id: string, enabled: boolean) => void
   redactionOptions: RedactionOptions
   setRedactionOptions: React.Dispatch<React.SetStateAction<RedactionOptions>>
+  permissionMode: AgentPermissionMode
+  setPermissionMode: (mode: AgentPermissionMode) => void
+  pendingApproval: (ClientServerPendingApproval & { source: 'server' | 'client'; runId?: string }) | null
+  resolvePendingApproval: (approved: boolean) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
   messages: AgentChatMessage[]

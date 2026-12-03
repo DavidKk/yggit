@@ -3,7 +3,7 @@
 import { Popover } from '@base-ui/react/popover'
 import Link from 'next/link'
 import React, { useEffect, useMemo, useState } from 'react'
-import { LuBot, LuSettings, LuShieldAlert, LuSlidersHorizontal } from 'react-icons/lu'
+import { LuBot, LuLock, LuSettings, LuShieldAlert, LuSlidersHorizontal } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Select, type SelectOption, Spinner, Tooltip } from '@/components/sk'
@@ -11,6 +11,7 @@ import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
 import { useAgent } from '@/lib/agent/agent-context'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { fetchModelsCatalogForMode } from '@/lib/agent/models-catalog'
+import type { AgentPermissionMode } from '@/lib/agent/permissions'
 import { AGENT_PRESETS } from '@/lib/agent/types'
 import { useLocalProfileReadiness } from '@/lib/agent/use-local-readiness'
 import { getDriverMode, useModeHref } from '@/lib/git/driver'
@@ -28,7 +29,7 @@ interface Props {
 export function AgentQuickModelPopover({ tabIndex, className, side = 'top' }: Props) {
   const t = useT()
   const modeHref = useModeHref()
-  const { profiles, activeProfileId, selectProfile, saveProfile, modelFilter } = useAgent()
+  const { profiles, activeProfileId, selectProfile, saveProfile, modelFilter, permissionMode, setPermissionMode } = useAgent()
   const readinessMap = useLocalProfileReadiness(profiles)
   const [open, setOpen] = useState(false)
   const [remoteModelsByProfile, setRemoteModelsByProfile] = useState<Record<string, Array<{ id: string; name: string }>>>({})
@@ -140,6 +141,19 @@ export function AgentQuickModelPopover({ tabIndex, className, side = 'top' }: Pr
     })
   }
 
+  const permissionOptions: SelectOption[] = useMemo(
+    () => [
+      { value: 'ask_all', label: t('gitAgent.permissionsModeAskAll') },
+      { value: 'ask_dangerous', label: t('gitAgent.permissionsModeAskDangerous') },
+      { value: 'skip_all', label: t('gitAgent.permissionsModeSkipAll') },
+    ],
+    [t]
+  )
+
+  const handlePermissionChange = (value: string) => {
+    setPermissionMode(value as AgentPermissionMode)
+  }
+
   const isCurrentModelBlocked = !isModelAllowed(activeProfile?.config.model || '', modelFilter)
   const isFetchingModels = Boolean(activeProfile && fetchingProfileId === activeProfile.id)
 
@@ -221,6 +235,31 @@ export function AgentQuickModelPopover({ tabIndex, className, side = 'top' }: Pr
                 {isFetchingModels && <Spinner className="size-3 text-accent" />}
               </div>
               <Select aria-label={t('gitAgent.modelName')} className="w-full" value={activeProfile?.config.model || ''} options={modelOptions} onChange={handleModelChange} />
+            </div>
+
+            {/* Dropdown 3: Global Operation Permission */}
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-ink-soft" id="agent-permission-label">
+                  {t('gitAgent.permissionsModeLabel')}
+                </span>
+                <Tooltip content={t('gitAgent.permissionsManageLink')} placement="top">
+                  <Link
+                    href={modeHref('/settings/permissions')}
+                    onClick={() => {
+                      setOpen(false)
+                      if (typeof window !== 'undefined' && stripLocalPrefix(window.location.pathname).startsWith('/git')) {
+                        saveLastGitUrl(window.location.pathname + window.location.search)
+                      }
+                    }}
+                    className="flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-06)] hover:text-accent transition-colors cursor-pointer"
+                    aria-label={t('gitAgent.permissionsManageLink')}
+                  >
+                    <LuLock className="size-3" />
+                  </Link>
+                </Tooltip>
+              </div>
+              <Select aria-label={t('gitAgent.permissionsModeLabel')} className="w-full" value={permissionMode} options={permissionOptions} onChange={handlePermissionChange} />
             </div>
 
             {/* Blocked model alert */}

@@ -1,6 +1,7 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
 import { detectInstalledClis, discoverCliModels, runCliCompletion, testCliConnection } from '@/lib/agent/cli-runner'
+import { normalizeAgentPermissionMode } from '@/lib/agent/permissions'
 import type { AgentChatMessage, AgentProviderType } from '@/lib/agent/types'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
 import { resolveStoredApiKey } from '@/lib/security/credential-vault'
@@ -21,6 +22,7 @@ export const POST = defineApiRoute('post:/api/git/agent/cli', async ({ request }
       profileId?: string
       messages?: AgentChatMessage[]
       cwd?: string
+      permissionMode?: unknown
     }
 
     const action = body?.action || 'detect'
@@ -64,6 +66,7 @@ export const POST = defineApiRoute('post:/api/git/agent/cli', async ({ request }
         apiKey: resolvedApiKey,
         messages,
         cwd: body.cwd,
+        permissionMode: body.permissionMode !== undefined ? normalizeAgentPermissionMode(body.permissionMode) : undefined,
       })
       return apiOk(result)
     }

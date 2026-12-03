@@ -629,4 +629,35 @@ export type GitAgentMessages = {
   menuActStashMultiDropDesc: string
   menuActStashMultiHideDesc: string
   menuActStashMultiClearDesc: string
+  tabPermissions: string
+  permissionsSectionTitle: string
+  permissionsSectionDesc: string
+  permissionsGlobalScopeHint: string
+  permissionsModeLabel: string
+  permissionsModeAskAll: string
+  permissionsModeAskAllDesc: string
+  permissionsModeAskDangerous: string
+  permissionsModeAskDangerousDesc: string
+  permissionsModeSkipAll: string
+  permissionsModeSkipAllDesc: string
+  permissionsRecommendedBadge: string
+  permissionsHighRiskBadge: string
+  permissionsMatrixTitle: string
+  permissionsMatrixDesc: string
+  permissionsRiskReadonly: string
+  permissionsRiskWrite: string
+  permissionsRiskDestructive: string
+  permissionsRiskBlocked: string
+  permissionsActionAsk: string
+  permissionsActionAuto: string
+  permissionsActionBlocked: string
+  permissionsSkipAllWarning: string
+  permissionsLocalFallbackNote: string
+  permissionsManageLink: string
+  approvalTitle: string
+  approvalApprove: string
+  approvalDeny: string
+  approvalRiskDestructive: string
+  approvalRiskWrite: string
+  approvalRiskReadonly: string
 }

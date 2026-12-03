@@ -1,5 +1,6 @@
 import { runCliCompletion } from '@/lib/agent/cli-runner'
 import { withBrowserToolInstructions } from '@/lib/agent/openapi-client'
+import { type AgentPermissionMode } from '@/lib/agent/permissions'
 import { RedactionEngine } from '@/lib/agent/redact/engine'
 import { StreamingUnmasker, unmaskText, unmaskToolArguments } from '@/lib/agent/redact/unmask'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCompletionResponse, type AgentToolCall, type AgentToolDefinition, type EphemeralAgentConfig } from '@/lib/agent/types'
@@ -16,6 +17,7 @@ export interface ServerLlmStepOptions {
   onDelta?: (delta: string) => void
   signal?: AbortSignal
   cwd?: string
+  permissionMode?: AgentPermissionMode
 }
 
 /**
@@ -23,7 +25,7 @@ export interface ServerLlmStepOptions {
  * Honors Zero-Storage by resolving API keys from credential-vault when only `profileId` is given.
  */
 export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<AgentCompletionResponse> {
-  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd } = options
+  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd, permissionMode } = options
   const start = performance.now()
   const isCli = AGENT_PRESETS[config.provider]?.isCli
 
@@ -56,6 +58,7 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
       apiKey: resolvedApiKey,
       messages: sanitizedMessages as AgentChatMessage[],
       cwd,
+      permissionMode,
     })
     let content = cliRes.content || ''
     if (redactionEngine && content) {

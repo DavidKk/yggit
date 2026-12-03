@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import React from 'react'
-import { LuArrowLeft, LuCpu, LuInfo, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles, LuUsers } from 'react-icons/lu'
+import { LuArrowLeft, LuCpu, LuInfo, LuLock, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles, LuUsers } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -23,6 +23,7 @@ import { McpServerEditor } from './McpServerEditor'
 import { McpSettingsSection } from './McpSettingsSection'
 import { MenuSettingsSection } from './MenuSettingsSection'
 import { ModelChannelSection } from './ModelChannelSection'
+import { PermissionsSettingsSection } from './PermissionsSettingsSection'
 import { PrivacyRedactSection } from './PrivacyRedactSection'
 import { SettingsColumns } from './SettingsColumns'
 import { SettingsSectionCard } from './SettingsSectionCard'
@@ -61,7 +62,7 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
 
   // Canonical path redirection: if accessed with legacy ?tab= query parameter, redirect to path route
   React.useEffect(() => {
-    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'users', 'general', 'menus', 'about'].includes(tabParam)) {
+    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'permissions', 'users', 'general', 'menus', 'about'].includes(tabParam)) {
       if (tabParam === 'users' && !canViewUsersAdmin) {
         router.replace(modeHref('/settings/models'))
         return
@@ -120,6 +121,11 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       title: t('gitAgent.tabPrivacy'),
       desc: t('gitAgent.privacySettingsDesc'),
       icon: <LuShieldCheck className="size-4 text-accent" aria-hidden="true" />,
+    },
+    permissions: {
+      title: t('gitAgent.permissionsSectionTitle'),
+      desc: t('gitAgent.permissionsSectionDesc'),
+      icon: <LuLock className="size-4 text-accent" aria-hidden="true" />,
     },
     users: {
       title: t('gitAgent.tabUsers') || 'Users & Access',
@@ -216,6 +222,11 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
               {activeSection === 'skills' && <div className="max-w-4xl">{skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />}</div>}
               {activeSection === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
               {activeSection === 'privacy' && <PrivacyRedactSection />}
+              {activeSection === 'permissions' && (
+                <div className="max-w-4xl">
+                  <PermissionsSettingsSection />
+                </div>
+              )}
               {activeSection === 'users' &&
                 (canViewUsersAdmin ? (
                   <UsersSettingsSection />

@@ -5,6 +5,7 @@ import { type MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef,
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { readAgentPermissionMode, shouldRequireAgentApproval } from '@/lib/agent/permissions'
 import { type AgentSidebarAnnotation, useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { publishAgentProject } from '@/lib/git/active-agent-project'
 import { type AgentProject, buildAgentProjectTools, canWriteEdgeRepository } from '@/lib/git/agent-project-tools'
@@ -67,6 +68,10 @@ function createStashAndPanelContexts(params: {
       view: active.context.view,
       refreshAfterStash: active.refreshAfterStash,
       confirmStash(action, stash, repoLabel, message) {
+        const risk = action === 'drop' || action === 'pop' || action === 'apply' ? 'destructive' : 'write'
+        if (!shouldRequireAgentApproval(readAgentPermissionMode(), risk)) {
+          return Promise.resolve(true)
+        }
         const { t: tr, confirm: showConfirm } = confirmProject.current
         if (action === 'save') {
           return (
@@ -101,6 +106,10 @@ function createStashAndPanelContexts(params: {
       switchWorktree: active.switchWorktree,
       refreshAfterAction: active.refreshAfterStash,
       confirmAction(req: PanelConfirmRequest) {
+        const risk = req.action === 'delete_tag' || req.action === 'remove_worktree' || req.action === 'prune_worktrees' ? 'destructive' : 'write'
+        if (!shouldRequireAgentApproval(readAgentPermissionMode(), risk)) {
+          return Promise.resolve(true)
+        }
         const { t: tr, confirm: showConfirm } = confirmProject.current
         const variant = req.action === 'delete_tag' || req.action === 'remove_worktree' || req.action === 'prune_worktrees' ? 'fail' : 'warn'
         let title = tr('git.operations.confirmAgentWrite') || 'Confirm Agent Git operation'
@@ -215,6 +224,9 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
         mode,
         refresh: active.refreshAfterStash,
         confirmWrite(action, target, branch) {
+          if (!shouldRequireAgentApproval(readAgentPermissionMode(), 'write')) {
+            return Promise.resolve(true)
+          }
           const { t, confirm } = confirmProject.current
           return (
             confirm?.({

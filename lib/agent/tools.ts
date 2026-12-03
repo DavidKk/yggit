@@ -7,6 +7,7 @@ import type { McpServerConfig } from '@/lib/mcp/types'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
+import { type AgentPermissionMode } from './permissions'
 import { classifyProjects } from './project-categorizer'
 import type { AgentCodeAnnotation } from './spotlight-context'
 import type { AgentToolDefinition } from './types'
@@ -267,6 +268,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
               'settings_models_new',
               'settings_models',
               'settings_privacy',
+              'settings_permissions',
               'settings_general',
               'settings_menus',
               'panel_commit',
@@ -278,7 +280,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
               'git_home',
             ],
             description:
-              'The page or panel destination: "settings_models_new" (新增模型接入界面，当用户说"接入新模型"、"新增模型"、"接入CHATGPT/OPENAI/CLAUDE模型"时调用此目标), "settings_models" (模型接入与配置设置列表), "settings_privacy" (隐私与脱敏设置), "settings_general" (通用设置), "settings_menus" (右键菜单设置), "panel_commit" (工作区/未提交改动/提交面板), "panel_conflicts" (三向合并冲突解决面板), "panel_worktree" (Worktree 工作树管理), "panel_branches" (分支面板), "panel_stash" (Stash 暂存记录), "git_home" (仓库首页). Default is "settings_models" for general settings requests.',
+              'The page or panel destination: "settings_models_new" (新增模型接入界面，当用户说"接入新模型"、"新增模型"、"接入CHATGPT/OPENAI/CLAUDE模型"时调用此目标), "settings_models" (模型接入与配置设置列表), "settings_privacy" (隐私与脱敏设置), "settings_permissions" (Agent 操作权限设置), "settings_general" (通用设置), "settings_menus" (右键菜单设置), "panel_commit" (工作区/未提交改动/提交面板), "panel_conflicts" (三向合并冲突解决面板), "panel_worktree" (Worktree 工作树管理), "panel_branches" (分支面板), "panel_stash" (Stash 暂存记录), "git_home" (仓库首页). Default is "settings_models" for general settings requests.',
           },
           reason: {
             type: 'string',
@@ -384,6 +386,25 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'run_git_command',
+      description:
+        'LOCAL-only fallback tool to run a git subcommand directly on the active repository when specialized tools do not cover the query or action (e.g. git stash list --format=..., git branch --merged master, git merge-base, git status, or confirmed git mutations). Never include shell syntax; pass an explicit args array without the leading git binary.',
+      parameters: {
+        type: 'object',
+        properties: {
+          args: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Git CLI argument tokens without leading "git" or "-C", e.g. ["stash", "list", "--date=iso"]',
+          },
+        },
+        required: ['args'],
+      },
+    },
+  },
 ]
 
 export interface ToolExecutionResponse {
@@ -449,7 +470,13 @@ export function buildMcpToolDefinitions(servers: McpServerConfig[]): AgentToolDe
 /**
  * Executes a tool called by the LLM.
  */
-export async function executeAgentTool(toolName: string, args: Record<string, unknown>, repo?: string, traceId?: string): Promise<ToolExecutionResponse> {
+export async function executeAgentTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  repo?: string,
+  traceId?: string,
+  options?: { permissionMode?: AgentPermissionMode; approved?: boolean }
+): Promise<ToolExecutionResponse> {
   // If the tool is an external MCP tool:
   if (toolName.startsWith('mcp__')) {
     const parts = toolName.split('__')
@@ -705,6 +732,8 @@ export async function executeAgentTool(toolName: string, args: Record<string, un
         tool: toolName,
         args,
         repo,
+        ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}),
+        ...(options?.approved !== undefined ? { approved: options.approved } : {}),
       }),
     })
 

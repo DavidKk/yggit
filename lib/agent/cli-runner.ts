@@ -6,6 +6,8 @@ import { promisify } from 'node:util'
 
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCliAdapter, type AgentProviderType } from '@/lib/agent/types'
 
+import { type AgentPermissionMode } from './permissions'
+
 const execFileAsync = promisify(execFile)
 
 const CLI_CANDIDATES: Record<AgentCliAdapter, string[]> = {
@@ -143,13 +145,26 @@ function formatMessagesPrompt(messages: AgentChatMessage[]): string {
   return parts.join('\n\n')
 }
 
-function buildCliInvocation(adapter: AgentCliAdapter, prompt: string, model?: string): string[] {
+export function buildCliInvocation(adapter: AgentCliAdapter, prompt: string, model?: string, permissionMode?: AgentPermissionMode): string[] {
   const m = model?.trim()
   switch (adapter) {
     case 'claude':
-      return ['-p', prompt, ...(m ? ['--model', m] : []), '--output-format', 'text']
+      return [
+        '-p',
+        prompt,
+        ...(m ? ['--model', m] : []),
+        ...(permissionMode === 'skip_all' ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'default']),
+        '--output-format',
+        'text',
+      ]
     case 'codex':
-      return ['exec', '--skip-git-repo-check', ...(m ? ['-m', m] : []), prompt]
+      return [
+        'exec',
+        '--skip-git-repo-check',
+        ...(permissionMode === 'skip_all' ? ['--full-auto'] : permissionMode === 'ask_all' ? ['--sandbox', 'read-only'] : []),
+        ...(m ? ['-m', m] : []),
+        prompt,
+      ]
     case 'antigravity':
       return ['-p', prompt, ...(m ? ['--model', m] : []), '--output-format', 'json']
     case 'cursor':
@@ -166,6 +181,7 @@ export async function runCliCompletion(options: {
   apiKey?: string
   messages: AgentChatMessage[]
   cwd?: string
+  permissionMode?: AgentPermissionMode
 }): Promise<{ content: string; latencyMs: number }> {
   const start = Date.now()
   const adapter = getCliAdapterForProvider(options.provider)
@@ -175,7 +191,7 @@ export async function runCliCompletion(options: {
 
   const { command } = resolveCliBinary(adapter, options.cliCommand)
   const prompt = formatMessagesPrompt(options.messages)
-  const args = buildCliInvocation(adapter, prompt, options.model)
+  const args = buildCliInvocation(adapter, prompt, options.model, options.permissionMode)
   const env = buildCliEnv(adapter, options.apiKey)
   if (options.cwd !== undefined && (!path.isAbsolute(options.cwd) || !existsSync(options.cwd))) {
     throw new Error('The selected Git working directory is unavailable.')

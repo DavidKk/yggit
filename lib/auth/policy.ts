@@ -60,6 +60,7 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'delete:/api/git/agent/profiles': 'agent:use',
   'post:/api/git/agent/runs': 'agent:use',
   'get:/api/git/agent/runs/[runId]/stream': 'agent:use',
+  'post:/api/git/agent/runs/[runId]/approve': 'agent:use',
   'post:/api/git/agent/runs/[runId]/cancel': 'agent:use',
   'get:/api/git/agent/threads': 'agent:use',
   'delete:/api/git/agent/threads': 'agent:use',

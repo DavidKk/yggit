@@ -134,10 +134,11 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
         return view.remotes.map((item) => ({ ...item, id: item.name }))
       case 'stash': {
         const hidden = readGitUiPref(repoPrefKey(view.repo, 'hiddenStashes'), Array.isArray) ?? []
-        return view.stashes.map(({ name, hash, date, subject }) => ({
+        return view.stashes.map(({ name, hash, base, date, subject }) => ({
           id: name,
           name,
           hash,
+          ...(base ? { base } : {}),
           date,
           subject,
           hidden: isStashHidden(hidden, { name, hash }),
@@ -216,6 +217,67 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
           const pageItems = matches.slice(offset, offset + limit)
           const nextOffset = offset + limit < matches.length ? offset + limit : null
           return { ok: true, section, total: matches.length, returned: pageItems.length, offset, nextOffset, items: pageItems }
+        })
+    ),
+    define(
+      'yggit_audit_stashes',
+      'Audit all stashes concisely with age in days, parsed source branch, branch existence, base visibility, and hidden flag to find stale or obsolete stashes.',
+      readOnly,
+      {
+        minAgeDays: { type: 'integer', minimum: 0, maximum: 3650 },
+        onlyOrphanBranch: { type: 'boolean' },
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 100 },
+      },
+      [],
+      (context, input) =>
+        withSection(context, 'stash', () => {
+          const minAgeDays = typeof input.minAgeDays === 'number' && Number.isSafeInteger(input.minAgeDays) && input.minAgeDays >= 0 ? input.minAgeDays : 0
+          const onlyOrphanBranch = input.onlyOrphanBranch === true
+          const offset = typeof input.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0
+          const limit = typeof input.limit === 'number' && Number.isInteger(input.limit) && input.limit >= 1 && input.limit <= 100 ? input.limit : 100
+          const hidden = readGitUiPref(repoPrefKey(context.view.repo, 'hiddenStashes'), Array.isArray) ?? []
+          const localBranches = new Set(context.view.branches.map((b) => b.name))
+          const remoteBranches = new Set(context.view.remotes.map((r) => r.branch || r.name.replace(/^[^/]+\//, '')))
+          const loadedCommits = new Set(context.view.commits.map((c) => c.hash))
+          const nowMs = Date.now()
+          const dayMs = 86_400_000
+
+          const audited = context.view.stashes.map((stash) => {
+            const parsedTs = Date.parse(stash.date)
+            const ageDays = Number.isFinite(parsedTs) ? Math.max(0, Math.floor((nowMs - parsedTs) / dayMs)) : null
+            const branchMatch = /^(?:WIP on|On)\s+([^:\s]+):/i.exec(stash.subject || '')
+            const sourceBranch = branchMatch?.[1] || null
+            const sourceBranchExists = sourceBranch ? localBranches.has(sourceBranch) || remoteBranches.has(sourceBranch) : null
+            return {
+              id: stash.name,
+              date: stash.date ? stash.date.slice(0, 10) : '',
+              ageDays,
+              subject: stash.subject,
+              ...(sourceBranch ? { sourceBranch, sourceBranchExists } : {}),
+              baseKnown: stash.base ? loadedCommits.has(stash.base) : false,
+              hidden: isStashHidden(hidden, stash),
+            }
+          })
+
+          const filtered = audited.filter((entry) => {
+            if (minAgeDays > 0 && (entry.ageDays === null || entry.ageDays < minAgeDays)) return false
+            if (onlyOrphanBranch && entry.sourceBranchExists !== false) return false
+            return true
+          })
+
+          const pageItems = filtered.slice(offset, offset + limit)
+          const nextOffset = offset + limit < filtered.length ? offset + limit : null
+          return {
+            ok: true,
+            referenceDate: new Date(nowMs).toISOString().slice(0, 10),
+            total: context.view.stashes.length,
+            matching: filtered.length,
+            returned: pageItems.length,
+            offset,
+            nextOffset,
+            items: pageItems,
+          }
         })
     ),
     define(

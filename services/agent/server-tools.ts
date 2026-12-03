@@ -1,5 +1,6 @@
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
+import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
   checkBranchContainment,
   findGitCommits,
@@ -96,6 +97,18 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         const remote = typeof args.remote === 'string' ? args.remote : undefined
         const data = await gitSyncBranch(repo || '', { branch, remote })
         return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'run_git_command': {
+        const res = await executeAgentFallbackGitCommand({ repo, args: args.args })
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: res.error || 'Git fallback command failed',
+            data: res as unknown as Record<string, unknown>,
+          }
+        }
+        return { ok: true, data: res as unknown as Record<string, unknown> }
       }
 
       default:

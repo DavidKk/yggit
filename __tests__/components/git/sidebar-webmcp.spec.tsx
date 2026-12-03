@@ -136,12 +136,12 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
   Object.defineProperty(navigator, 'modelContext', { configurable: true, value: { registerTool: legacyRegister, unregisterTool } })
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(23)
+  expect(tools.size).toBe(24)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   window.history.replaceState(null, '', '/local/settings')
   unregisterTool.mockClear()
   await render(view)
-  expect(unregisterTool).toHaveBeenCalledTimes(23)
+  expect(unregisterTool).toHaveBeenCalledTimes(24)
   expect(unregisterTool).toHaveBeenCalledWith(stateTool.name)
   expect(tools.size).toBe(0)
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
@@ -150,7 +150,7 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
 it('keeps live tools through canonical URL and selection changes, and unregisters on route changes', async () => {
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(23)
+  expect(tools.size).toBe(24)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   const registrations = registerTool.mock.calls.length
   window.history.replaceState(null, '', '/local/git/alpha/commit/abcdef1')
@@ -164,7 +164,7 @@ it('keeps live tools through canonical URL and selection changes, and unregister
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
   window.history.replaceState(null, '', '/local/git/alpha')
   await render(view)
-  expect(tools.size).toBe(23)
+  expect(tools.size).toBe(24)
 })
 
 it('returns the local repository context with sanitized remotes when workspace status is unavailable', async () => {
@@ -298,7 +298,7 @@ it('invalidates previous handles synchronously at repository load start and re-r
   await render(makeView('/private/beta'))
   expect(tools.size).toBe(0)
   await act(async () => controls.onViewLoaded())
-  expect(tools.size).toBe(23)
+  expect(tools.size).toBe(24)
   await expect(tools.get(stateTool.name)!.execute({})).resolves.toMatchObject({ repository: 'beta' })
 })
 
@@ -363,7 +363,8 @@ it.each([
 ] as const)('advertises supported stash operations for %s and %s', async (pathname, repo, expected) => {
   window.history.replaceState(null, '', pathname)
   await render({ ...makeView(repo), stashes: [stash] })
-  expect([...tools.keys()].filter((name) => name.includes('stash'))).toEqual(expected)
+  expect(tools.get('yggit_audit_stashes')?.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true, consequentialHint: false })
+  expect([...tools.keys()].filter((name) => name.includes('stash') && name !== 'yggit_audit_stashes')).toEqual(expected)
   for (const name of expected) {
     expect(tools.get(name)?.annotations).toEqual({ readOnlyHint: false, untrustedContentHint: true, consequentialHint: name !== 'yggit_set_stash_hidden' })
   }
@@ -515,6 +516,37 @@ it('lists paginated IDs without filesystem paths and distinguishes unsupported s
 
   await render(makeView('https://github.com/example/project'))
   await expect(tools.get(list.name)!.execute({ section: 'tag' })).resolves.toMatchObject({ error: { code: 'unsupported_section' } })
+})
+
+it('audits stashes concisely with ageDays and source branch existence', async () => {
+  const view = {
+    ...makeView('/private/alpha'),
+    stashes: [
+      {
+        name: 'stash@{0}',
+        hash: '1'.repeat(40),
+        base: 'abcdef1',
+        date: new Date(Date.now() - 45 * 86_400_000).toISOString(),
+        subject: 'On feature/gone: old wip',
+      },
+      {
+        name: 'stash@{1}',
+        hash: '2'.repeat(40),
+        base: 'abcdef2',
+        date: new Date().toISOString(),
+        subject: 'WIP on main: recent change',
+      },
+    ],
+  }
+  await render(view)
+  const audit = tools.get('yggit_audit_stashes')!
+  expect(audit).toBeDefined()
+  await expect(audit.execute({ onlyOrphanBranch: true, minAgeDays: 30 })).resolves.toMatchObject({
+    ok: true,
+    total: 2,
+    matching: 1,
+    items: [{ id: 'stash@{0}', sourceBranch: 'feature/gone', sourceBranchExists: false }],
+  })
 })
 
 it('leaves the new same-name registration active when an earlier registration rejects after cleanup', async () => {

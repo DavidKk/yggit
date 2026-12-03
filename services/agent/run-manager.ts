@@ -1,10 +1,21 @@
+import crypto from 'node:crypto'
+
 import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
+import { type AgentPermissionMode, assessAgentToolCall, DEFAULT_AGENT_PERMISSION_MODE, normalizeAgentPermissionMode, shouldRequireAgentApproval } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { withSystemPrompt } from '@/lib/agent/system-prompt'
 import type { AgentChatMessage, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
-import { deleteServerAgentThread, type LocalAgentRunRecord, type LocalAgentUiEffect, type LocalServerAgentThread, readServerAgentThread, writeServerAgentThread } from './run-store'
+import {
+  deleteServerAgentThread,
+  type LocalAgentPendingApproval,
+  type LocalAgentRunRecord,
+  type LocalAgentUiEffect,
+  type LocalServerAgentThread,
+  readServerAgentThread,
+  writeServerAgentThread,
+} from './run-store'
 import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
 import { executeBackgroundRunTool, getServerExecutableTools } from './server-tools'
 
@@ -18,8 +29,14 @@ export interface StartServerAgentRunInput {
   branch?: string
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
+  permissionMode?: AgentPermissionMode
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
+}
+
+interface PendingApprovalWaiter {
+  approvalId: string
+  resolve: (approved: boolean) => void
 }
 
 interface ActiveRunHandle {
@@ -34,10 +51,12 @@ type ThreadListener = (thread: LocalServerAgentThread) => void
 const globalState = globalThis as typeof globalThis & {
   __yggitServerAgentActiveRuns?: Map<string, ActiveRunHandle>
   __yggitServerAgentListeners?: Map<string, Set<ThreadListener>>
+  __yggitServerAgentApprovals?: Map<string, PendingApprovalWaiter>
 }
 
 const activeRuns = (globalState.__yggitServerAgentActiveRuns ??= new Map())
 const threadListeners = (globalState.__yggitServerAgentListeners ??= new Map())
+const pendingApprovals = (globalState.__yggitServerAgentApprovals ??= new Map())
 
 const MAX_TOOL_STEPS = 8
 const DISK_FLUSH_INTERVAL_MS = 120
@@ -65,10 +84,10 @@ function finalizeStreamingMessages(messages: AgentChatMessage[]): AgentChatMessa
   return messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
 }
 
-/** Read a project thread, reconciling any orphaned `running` marker from a previous server lifetime. */
+/** Read a project thread, reconciling any orphaned `running` or `awaiting_approval` marker from a previous server lifetime. */
 export function getServerAgentThread(projectKey: string, options?: { dataDir?: string }): LocalServerAgentThread {
   const thread = readServerAgentThread(projectKey, options)
-  if (thread.activeRun?.status === 'running' && !activeRuns.has(thread.activeRun.runId)) {
+  if ((thread.activeRun?.status === 'running' || thread.activeRun?.status === 'awaiting_approval') && !activeRuns.has(thread.activeRun.runId)) {
     const recovered: LocalServerAgentThread = {
       ...thread,
       updatedAt: Date.now(),
@@ -77,6 +96,7 @@ export function getServerAgentThread(projectKey: string, options?: { dataDir?: s
       activeRun: {
         ...thread.activeRun,
         status: 'failed',
+        pendingApproval: null,
         updatedAt: Date.now(),
         error: 'Server restarted while background run was active',
       },
@@ -102,9 +122,25 @@ export function subscribeServerAgentThread(projectKey: string, listener: ThreadL
 
 /** Abort a running LOCAL background task by `runId`. Does not trigger unless explicitly cancelled. */
 export function cancelServerAgentRun(runId: string): boolean {
+  const waiter = pendingApprovals.get(runId)
+  if (waiter) {
+    pendingApprovals.delete(runId)
+    waiter.resolve(false)
+  }
   const handle = activeRuns.get(runId)
   if (!handle) return false
   handle.controller.abort()
+  return true
+}
+
+/** Resolve a pending interactive approval on an awaiting LOCAL background run. */
+export function resolveServerAgentApproval(runId: string, approvalId: string, approved: boolean): boolean {
+  const waiter = pendingApprovals.get(runId)
+  if (!waiter || (approvalId && waiter.approvalId !== approvalId)) {
+    return false
+  }
+  pendingApprovals.delete(runId)
+  waiter.resolve(approved)
   return true
 }
 
@@ -155,12 +191,15 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
 
   const prev = getServerAgentThread(projectKey, { dataDir })
   const now = Date.now()
+  const permissionMode = normalizeAgentPermissionMode(input.permissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
   const runRecord: LocalAgentRunRecord = {
     runId: assistantMsgId,
     projectKey,
     status: 'running',
     startedAt: now,
     updatedAt: now,
+    permissionMode,
+    pendingApproval: null,
     uiEffects: [],
   }
 
@@ -188,6 +227,7 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
 
 async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, signal: AbortSignal): Promise<void> {
   const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, dataDir, llmRunner } = input
+  const permissionMode = normalizeAgentPermissionMode(input.permissionMode ?? seedThread.activeRun?.permissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
   const runLlm = llmRunner ?? callServerLlmStep
   const tools = getServerExecutableTools()
   const allowedToolNames = new Set(tools.map((t) => t.function.name))
@@ -231,6 +271,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         redactionEngine,
         signal,
         cwd: repo || undefined,
+        permissionMode,
         onDelta: (delta) => {
           streamedText += delta
           commitThread((prev) => ({
@@ -306,6 +347,78 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
           }),
           { forceDisk: true }
         )
+
+        const assessment = assessAgentToolCall(tc.function.name, parsedArgs)
+        if (assessment.risk === 'blocked') {
+          const blockedText = JSON.stringify({ ok: false, blocked: true, error: assessment.summary })
+          toolMessages.push({
+            id: `tool_${tc.id}_${Date.now()}`,
+            role: 'tool',
+            content: blockedText,
+            tool_call_id: tc.id,
+            createdAt: Date.now(),
+          })
+          continue
+        }
+
+        if (shouldRequireAgentApproval(permissionMode, assessment.risk)) {
+          const approvalId = crypto.randomUUID()
+          const pendingApproval: LocalAgentPendingApproval = {
+            id: approvalId,
+            tool: tc.function.name,
+            args: parsedArgs,
+            commandPreview: assessment.commandPreview,
+            risk: assessment.risk,
+            summary: assessment.summary,
+            createdAt: Date.now(),
+          }
+          commitThread(
+            (prev) => ({
+              ...prev,
+              activeRun: prev.activeRun ? { ...prev.activeRun, status: 'awaiting_approval', pendingApproval, updatedAt: Date.now() } : null,
+            }),
+            { forceDisk: true }
+          )
+
+          const approved = await new Promise<boolean>((resolve) => {
+            if (signal.aborted) {
+              resolve(false)
+              return
+            }
+            const onAbort = () => {
+              pendingApprovals.delete(assistantMsgId)
+              resolve(false)
+            }
+            signal.addEventListener('abort', onAbort, { once: true })
+            pendingApprovals.set(assistantMsgId, {
+              approvalId,
+              resolve: (decision: boolean) => {
+                signal.removeEventListener('abort', onAbort)
+                resolve(decision)
+              },
+            })
+          })
+
+          if (signal.aborted) throw new Error('Run cancelled by user')
+          commitThread(
+            (prev) => ({
+              ...prev,
+              activeRun: prev.activeRun ? { ...prev.activeRun, status: 'running', pendingApproval: null, updatedAt: Date.now() } : null,
+            }),
+            { forceDisk: true }
+          )
+
+          if (!approved) {
+            toolMessages.push({
+              id: `tool_${tc.id}_${Date.now()}`,
+              role: 'tool',
+              content: JSON.stringify({ ok: false, rejectedByUser: true, error: 'User declined permission for this operation.' }),
+              tool_call_id: tc.id,
+              createdAt: Date.now(),
+            })
+            continue
+          }
+        }
 
         const execRes = await executeBackgroundRunTool(tc.function.name, parsedArgs, repo)
         if (execRes.uiEffect) {
@@ -393,6 +506,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       { forceDisk: true }
     )
   } finally {
+    pendingApprovals.delete(assistantMsgId)
     activeRuns.delete(assistantMsgId)
   }
 }

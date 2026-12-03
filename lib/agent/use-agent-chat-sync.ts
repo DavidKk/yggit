@@ -22,7 +22,14 @@ import {
 } from './chat-storage'
 import type { EdgeStoredAgentThread } from './edge-idb'
 import { clearEdgeWorkerThread, fetchEdgeWorkerThread, subscribeEdgeWorkerThreads } from './edge-worker-sync'
-import { clearLocalServerThread, type ClientServerThreadPayload, type ClientServerUiEffect, fetchLocalServerThread, subscribeLocalServerRunStream } from './local-server-sync'
+import {
+  clearLocalServerThread,
+  type ClientServerPendingApproval,
+  type ClientServerThreadPayload,
+  type ClientServerUiEffect,
+  fetchLocalServerThread,
+  subscribeLocalServerRunStream,
+} from './local-server-sync'
 import type { AgentChatMessage } from './types'
 
 interface ActiveLocalRun {
@@ -70,6 +77,7 @@ export interface AgentChatSyncController {
   refreshServerThread: () => Promise<void>
   clearThread: () => void
   messagesRef: React.MutableRefObject<AgentChatMessage[]>
+  serverPendingApproval: (ClientServerPendingApproval & { runId: string; projectKey: string }) | null
 }
 
 /**
@@ -104,6 +112,7 @@ export function useAgentChatSync(
   const [localRunProjectKey, setLocalRunProjectKey] = useState<string | null>(null)
   const [remoteRunning, setRemoteRunning] = useState<AgentChatRunState | null>(null)
   const [serverActiveRun, setServerActiveRun] = useState<{ projectKey: string; runId: string } | null>(null)
+  const [serverPendingApproval, setServerPendingApproval] = useState<(ClientServerPendingApproval & { runId: string; projectKey: string }) | null>(null)
   const [edgeWorkerActiveRun, setEdgeWorkerActiveRun] = useState<{ projectKey: string; runId: string } | null>(null)
 
   const onUiEffectsRef = useRef(options?.onUiEffects)
@@ -204,12 +213,18 @@ export function useAgentChatSync(
         seq: number
         messages: AgentChatMessage[]
         activeResultSummary: string | null
-        activeRun: { runId: string; status: string; startedAt: number; uiEffects?: ClientServerUiEffect[] } | null
+        activeRun: {
+          runId: string
+          status: string
+          startedAt: number
+          pendingApproval?: ClientServerPendingApproval | null
+          uiEffects?: ClientServerUiEffect[]
+        } | null
       },
       managedBy: 'server' | 'shared-worker'
     ) => {
       const targetKey = payload.projectKey
-      const runningRecord = payload.activeRun?.status === 'running' ? payload.activeRun : null
+      const runningRecord = payload.activeRun?.status === 'running' || payload.activeRun?.status === 'awaiting_approval' ? payload.activeRun : null
       const storedThread = publishAgentChatThread({
         projectKey: targetKey,
         tabId,
@@ -243,6 +258,11 @@ export function useAgentChatSync(
         setRemoteRunning(null)
         if (managedBy === 'server') {
           setServerActiveRun(runningRecord ? { projectKey: targetKey, runId: runningRecord.runId } : null)
+          if (runningRecord?.status === 'awaiting_approval' && runningRecord.pendingApproval) {
+            setServerPendingApproval({ ...runningRecord.pendingApproval, runId: runningRecord.runId, projectKey: targetKey })
+          } else {
+            setServerPendingApproval((prev) => (prev && prev.projectKey === targetKey ? null : prev))
+          }
         } else {
           setEdgeWorkerActiveRun(runningRecord ? { projectKey: targetKey, runId: runningRecord.runId } : null)
         }
@@ -526,6 +546,7 @@ export function useAgentChatSync(
       setLocalRunProjectKey(null)
     }
     setServerActiveRun((prev) => (prev?.projectKey === currentKey ? null : prev))
+    setServerPendingApproval((prev) => (prev?.projectKey === currentKey ? null : prev))
     setEdgeWorkerActiveRun((prev) => (prev?.projectKey === currentKey ? null : prev))
     messagesRef.current = []
     activeResultSummaryRef.current = null
@@ -570,5 +591,6 @@ export function useAgentChatSync(
     refreshServerThread,
     clearThread,
     messagesRef,
+    serverPendingApproval: serverPendingApproval && serverPendingApproval.projectKey === chatProjectKey ? serverPendingApproval : null,
   }
 }

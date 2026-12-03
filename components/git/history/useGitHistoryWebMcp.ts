@@ -8,6 +8,7 @@ import { buildGitHistoryTools, type GitHistoryToolContext } from '@/components/g
 import { buildGitHistoryWriteTools, type CenterWriteConfirmKind, type CenterWriteConfirmPayload } from '@/components/git/history/history-write-webmcp-tools'
 import type { sidebarToolSource } from '@/components/git/sidebar/webmcp-tools'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { readAgentPermissionMode, shouldRequireAgentApproval } from '@/lib/agent/permissions'
 import { getDriverMode } from '@/lib/git/driver'
 import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 import { usePageWebMcp } from '@/lib/mcp/usePageWebMcp'
@@ -76,6 +77,10 @@ export function useGitHistoryWebMcp({ scope, source, writable, refresh, ...conte
         writable,
         refresh: active.refresh,
         confirmWrite(payload: CenterWriteConfirmPayload) {
+          const risk = ['resetBranch', 'deleteBranch', 'rebaseAbort', 'cherryPickAbort'].includes(payload.kind) || payload.variant === 'fail' ? 'destructive' : 'write'
+          if (!shouldRequireAgentApproval(readAgentPermissionMode(), risk)) {
+            return Promise.resolve(true)
+          }
           const { t, confirm } = i18nRef.current
           return (
             confirm?.({

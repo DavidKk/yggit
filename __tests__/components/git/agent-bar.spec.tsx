@@ -470,6 +470,10 @@ describe('GitAgentBar', () => {
       toggleProfileEnabled: jest.fn(),
       redactionOptions: DEFAULT_REDACTION_OPTIONS,
       setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
       dockMode: 'collapsed',
       setDockMode: jest.fn(),
       messages: [
@@ -572,6 +576,10 @@ describe('GitAgentBar', () => {
       toggleProfileEnabled: jest.fn(),
       redactionOptions: DEFAULT_REDACTION_OPTIONS,
       setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
       dockMode: 'collapsed',
       setDockMode: setDockModeMock,
       messages: [
@@ -686,6 +694,10 @@ describe('GitAgentBar', () => {
       toggleProfileEnabled: jest.fn(),
       redactionOptions: DEFAULT_REDACTION_OPTIONS,
       setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
       dockMode: 'dock-right', // Sidebar is open
       setDockMode: jest.fn(),
       messages: [],

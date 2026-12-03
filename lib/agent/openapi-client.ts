@@ -2,6 +2,7 @@ import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
 
 import { ensureBrowserAiSession, runBrowserAiCompletion } from './browser-ai'
 import { ensureBrowserLocalModel, runBrowserLocalCompletion } from './browser-local'
+import { type AgentPermissionMode } from './permissions'
 import { RedactionEngine } from './redact/engine'
 import { StreamingUnmasker, unmaskText, unmaskToolArguments } from './redact/unmask'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCompletionResponse, type AgentToolCall, type AgentToolDefinition, type EphemeralAgentConfig } from './types'
@@ -17,6 +18,7 @@ export interface CompletionOptions {
   purpose?: 'chat' | 'diagnostic' | 'git_action' | 'task'
   taskId?: string
   cwd?: string
+  permissionMode?: AgentPermissionMode
 }
 
 function formatBrowserToolSignature(tool: AgentToolDefinition['function']): string {
@@ -41,6 +43,14 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   }
   if (names.has('yggit_focus_branch')) {
     hints.push('Use yggit_focus_branch(kind="local"|"remote", name="...") ONLY to jump/highlight in the UI (never to pull/sync).')
+  }
+  if (names.has('yggit_audit_stashes')) {
+    hints.push(
+      'For stash (暂存) inspection, stale/unused checks, or cleanup candidates: ALWAYS call yggit_audit_stashes() first (and optionally yggit_mark_sidebar_items(targets=[{section:"stash",...}])). NEVER call get_unmerged_branches or sync_branch for stash queries.'
+    )
+  }
+  if (names.has('run_git_command')) {
+    hints.push('In LOCAL mode, run_git_command(args=[...]) runs safe fallback git subcommands directly against the active repo.')
   }
   const instructions: AgentChatMessage = {
     id: 'available_tools',
@@ -145,7 +155,7 @@ export async function testAgentConnection(config: EphemeralAgentConfig, profileI
  * and real-time streaming unmasking.
  */
 export async function sendAgentCompletion(options: CompletionOptions): Promise<AgentCompletionResponse> {
-  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd } = options
+  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd, permissionMode } = options
   const start = performance.now()
   const mode = getDriverMode()
   const isCli = AGENT_PRESETS[config.provider]?.isCli
@@ -201,6 +211,7 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
         ...(profileId ? { profileId } : {}),
         messages: sanitizedMessages,
         cwd,
+        ...(permissionMode ? { permissionMode } : {}),
       }),
       signal,
     })
