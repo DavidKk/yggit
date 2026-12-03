@@ -59,7 +59,13 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
       { id: 'u1', role: 'user', content: 'Check old stashes', createdAt: 1 },
     ]
     for (let i = 0; i < 6; i += 1) {
-      longHistory.push({ id: `a_${i}`, role: 'assistant', content: '', createdAt: i * 2 + 2 })
+      longHistory.push({
+        id: `a_${i}`,
+        role: 'assistant',
+        content: '',
+        tool_calls: [{ id: `tc_${i}`, type: 'function', function: { name: 'yggit_audit_stashes', arguments: '{}' } }],
+        createdAt: i * 2 + 2,
+      })
       longHistory.push({
         id: `t_${i}`,
         role: 'tool',
@@ -187,6 +193,36 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     const compactedQuotedUser = compactedFollowUp.find((m) => m.id === 'u2')
     expect(compactedQuotedUser?.content).toContain('[Quoted assistant message]')
     expect(compactedQuotedUser?.content).toContain('Drop stashes matching month=9')
+
+    // Self-healing of corrupted existing sessions: recovers missing tool.name, drops isError turns, and strips incomplete tool_calls
+    const healed = compactHistoryForModel(
+      [
+        { id: 'u1', role: 'user', content: '查已合并分支', createdAt: 1 },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_merged_branches', arguments: '{}' } }],
+          createdAt: 2,
+        },
+        { id: 't1', role: 'tool', tool_call_id: 'c1', content: '{"mergedBranches":[]}', createdAt: 3 },
+        { id: 'a_err', role: 'assistant', content: 'Gateway error (400)', isError: true, createdAt: 4 },
+        {
+          id: 'a_broken',
+          role: 'assistant',
+          content: 'Interrupted turn',
+          tool_calls: [{ id: 'c_missing', type: 'function', function: { name: 'yggit_audit_branches', arguments: '{}' } }],
+          createdAt: 5,
+        },
+        { id: 't_orphan', role: 'tool', tool_call_id: 'c_other', content: 'orphan', createdAt: 6 },
+        { id: 'u2', role: 'user', content: '再查一次', createdAt: 7 },
+      ],
+      'standard'
+    )
+    expect(healed.find((m) => m.id === 't1')?.name).toBe('get_merged_branches')
+    expect(healed.some((m) => m.id === 'a_err')).toBe(false)
+    expect(healed.some((m) => m.id === 't_orphan')).toBe(false)
+    expect(healed.find((m) => m.id === 'a_broken')?.tool_calls).toBeUndefined()
 
     const stashDef = sampleTools.find((t) => t.function.name === 'yggit_audit_stashes')
     const coerced = normalizeToolArgsForExecution({ minAgeDays: '10', onlyOrphanBranch: 'false' }, stashDef)

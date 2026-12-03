@@ -140,13 +140,65 @@ function summarizeCompactedToolMessage(msg: AgentChatMessage): string {
 }
 
 /**
+ * Remove broken/partial error turns and ensure every `assistant.tool_calls` is backed
+ * by complete `tool` responses (and vice-versa), recovering missing `tool.name` when possible.
+ */
+function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMessage[] {
+  const sanitized: AgentChatMessage[] = []
+  let i = 0
+  while (i < messages.length) {
+    const msg = messages[i]
+    if (msg.isError) {
+      i += 1
+      continue
+    }
+    if (msg.role === 'tool') {
+      // Orphaned tool result without preceding matching assistant(tool_calls)
+      i += 1
+      continue
+    }
+    if (msg.role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+      const expectedIds = new Map(msg.tool_calls.map((tc) => [tc.id, tc.function?.name || '']))
+      const matchingTools: AgentChatMessage[] = []
+      let j = i + 1
+      while (j < messages.length && messages[j]?.role === 'tool') {
+        const tm = messages[j]
+        if (tm.tool_call_id && expectedIds.has(tm.tool_call_id)) {
+          const recoveredName = tm.name || expectedIds.get(tm.tool_call_id) || undefined
+          matchingTools.push(recoveredName && recoveredName !== tm.name ? { ...tm, name: recoveredName } : tm)
+        }
+        j += 1
+      }
+      const respondedIds = new Set(matchingTools.map((tm) => tm.tool_call_id))
+      const allMatched = msg.tool_calls.every((tc) => respondedIds.has(tc.id))
+      if (allMatched) {
+        sanitized.push(msg, ...matchingTools)
+      } else if (msg.content?.trim() || msg.approvalCard) {
+        // Keep visible assistant prose/card while stripping broken partial tool_calls so OpenAI/Gemini don't reject with 400
+        const { tool_calls: _dropped, ...rest } = msg
+        sanitized.push(rest)
+      }
+      i = j
+      continue
+    }
+    if (msg.role === 'assistant' && !msg.content?.trim() && !msg.approvalCard) {
+      i += 1
+      continue
+    }
+    sanitized.push(msg)
+    i += 1
+  }
+  return sanitized
+}
+
+/**
  * Apply sliding-window compaction to multi-round tool histories so neither LLM context limits
  * nor client/server working memory explode across 10+ sequential tool steps.
  */
 export function compactHistoryForModel(messages: AgentChatMessage[], tier: ModelBudgetTier): AgentChatMessage[] {
   const budget = getContextBudgetSpec(tier)
   const systemMsgs = messages.filter((m) => m.role === 'system')
-  const nonSystem = messages.filter((m) => m.role !== 'system')
+  const nonSystem = sanitizeConversationForModel(messages.filter((m) => m.role !== 'system'))
 
   // Identify the most recent N tool messages to preserve verbatim
   const recentToolIndices = new Set<number>()
@@ -202,11 +254,7 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
       tail.unshift(candidate)
       budgetUsed += len
     }
-    // Never leave orphaned leading `tool` messages whose preceding `assistant(tool_calls)` was trimmed out.
-    while (tail.length > 0 && tail[0]?.role === 'tool') {
-      tail.shift()
-    }
-    return [...systemMsgs, ...pinnedStart, ...tail]
+    return [...systemMsgs, ...pinnedStart, ...sanitizeConversationForModel(tail)]
   }
 
   return result

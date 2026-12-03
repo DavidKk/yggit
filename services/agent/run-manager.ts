@@ -573,6 +573,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             toolMessages.push({
               id: `tool_${tc.id}_${Date.now()}`,
               role: 'tool',
+              name: tc.function.name,
               content: shapedText,
               tool_call_id: tc.id,
               createdAt: Date.now(),
