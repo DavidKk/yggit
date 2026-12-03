@@ -12,6 +12,11 @@ export interface SkillSource {
   directory?: string
 }
 
+export interface SkillTriggerSpec {
+  keywords?: string[]
+  afterTools?: string[]
+}
+
 export interface SkillDescriptor {
   id: string
   name: string
@@ -21,6 +26,11 @@ export interface SkillDescriptor {
   references?: Record<string, string> // Optional reference documents (path -> text)
   version?: string
   commitSha?: string
+  presetId?: string
+  presetVersion?: number
+  isCustomized?: boolean
+  triggers?: SkillTriggerSpec
+  compactHint?: string
   enabled: boolean
   trusted: boolean
   createdAt: number
@@ -31,5 +41,7 @@ export interface ParsedSkillMd {
   name: string
   description: string
   body: string
+  triggers?: SkillTriggerSpec
+  compactHint?: string
   metadata: Record<string, unknown>
 }

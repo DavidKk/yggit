@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
+import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { FormattedMessage } from './AgentWorkspace'
 
 export interface GitAgentQuickCardProps {
@@ -147,6 +148,9 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
         ) : null}
         {lastAssistantMessage?.approvalCard && (
           <AgentApprovalBanner compact messageId={lastAssistantMessage.id} approvalCard={lastAssistantMessage.approvalCard} className="mt-2" />
+        )}
+        {lastAssistantMessage?.suggestionCard && (
+          <AgentSuggestionCard compact messageId={lastAssistantMessage.id} suggestionCard={lastAssistantMessage.suggestionCard} className="mt-2" />
         )}
         <AgentApprovalBanner compact className="mt-2" />
       </div>

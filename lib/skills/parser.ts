@@ -1,20 +1,35 @@
-import type { ParsedSkillMd } from './types'
+import type { ParsedSkillMd, SkillTriggerSpec } from './types'
+
+function parseListValue(raw: string): string[] {
+  const cleaned = raw.trim().replace(/^\[|\]$/g, '')
+  if (!cleaned) return []
+  return cleaned
+    .split(',')
+    .map((item) => item.trim().replace(/^['"]|['"]$/g, ''))
+    .filter(Boolean)
+}
+
+function assignTriggerKey(triggers: SkillTriggerSpec, key: string, values: string[]): void {
+  if (values.length === 0) return
+  if (key === 'keywords' || key === 'triggers.keywords') {
+    triggers.keywords = [...(triggers.keywords ?? []), ...values]
+  } else if (key === 'afterTools' || key === 'after_tools' || key === 'triggers.afterTools') {
+    triggers.afterTools = [...(triggers.afterTools ?? []), ...values]
+  }
+}
 
 /**
  * Parses SKILL.md containing optional YAML frontmatter.
- * Format:
- * ---
- * name: skill-name
- * description: Short summary of what this skill teaches the agent
- * ---
- * # Skill Content / Instructions
+ * Supports triggers (keywords / afterTools) and compactHint alongside name & description.
  */
 export function parseSkillMarkdown(raw: string): ParsedSkillMd {
   const trimmed = raw.trim()
   let name = ''
   let description = ''
+  let compactHint = ''
   let body = trimmed
   const metadata: Record<string, unknown> = {}
+  const triggers: SkillTriggerSpec = {}
 
   if (trimmed.startsWith('---')) {
     const endMatch = trimmed.indexOf('\n---', 3)
@@ -23,17 +38,68 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
       body = trimmed.slice(endMatch + 4).trim()
 
       const lines = frontmatter.split('\n')
-      for (const line of lines) {
-        const colonIdx = line.indexOf(':')
-        if (colonIdx !== -1) {
-          const key = line.slice(0, colonIdx).trim()
-          const val = line
-            .slice(colonIdx + 1)
+      let activeListKey: string | null = null
+      let inTriggersBlock = false
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim()
+        if (!line) continue
+
+        if (line.startsWith('- ') && activeListKey) {
+          const item = line
+            .slice(2)
             .trim()
             .replace(/^['"]|['"]$/g, '')
-          metadata[key] = val
-          if (key === 'name') name = val
-          if (key === 'description') description = val
+          if (item) {
+            assignTriggerKey(triggers, activeListKey, [item])
+          }
+          continue
+        }
+
+        const indent = rawLine.search(/\S/)
+        const colonIdx = line.indexOf(':')
+        if (colonIdx === -1) continue
+
+        const key = line.slice(0, colonIdx).trim()
+        const rawVal = line.slice(colonIdx + 1).trim()
+        const val = rawVal.replace(/^['"]|['"]$/g, '')
+
+        if (indent === 0) {
+          inTriggersBlock = key === 'triggers'
+          activeListKey = null
+        }
+
+        const qualifiedKey = indent > 0 && inTriggersBlock && !key.startsWith('triggers.') ? `triggers.${key}` : key
+
+        if (!rawVal) {
+          if (
+            qualifiedKey === 'keywords' ||
+            qualifiedKey === 'triggers.keywords' ||
+            qualifiedKey === 'afterTools' ||
+            qualifiedKey === 'after_tools' ||
+            qualifiedKey === 'triggers.afterTools'
+          ) {
+            activeListKey = qualifiedKey
+          }
+          continue
+        }
+
+        activeListKey = null
+        metadata[qualifiedKey] = val
+
+        if (qualifiedKey === 'name') name = val
+        else if (qualifiedKey === 'description') description = val
+        else if (qualifiedKey === 'compactHint' || qualifiedKey === 'compact_hint') compactHint = val
+        else if (
+          qualifiedKey === 'keywords' ||
+          qualifiedKey === 'triggers.keywords' ||
+          qualifiedKey === 'afterTools' ||
+          qualifiedKey === 'after_tools' ||
+          qualifiedKey === 'triggers.afterTools'
+        ) {
+          const items = parseListValue(rawVal)
+          metadata[qualifiedKey] = items
+          assignTriggerKey(triggers, qualifiedKey, items)
         }
       }
     }
@@ -62,5 +128,15 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
     }
   }
 
-  return { name, description, body, metadata }
+  const hasTriggers = Boolean(triggers.keywords?.length || triggers.afterTools?.length)
+  if (hasTriggers) metadata.triggers = triggers
+
+  return {
+    name,
+    description,
+    body,
+    ...(hasTriggers ? { triggers } : {}),
+    ...(compactHint ? { compactHint } : {}),
+    metadata,
+  }
 }

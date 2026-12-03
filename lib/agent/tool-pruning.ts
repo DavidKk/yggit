@@ -11,7 +11,15 @@ Keep final answers concise, factual, and in the user's language (Simplified Chin
 const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly string[] }> = [
   {
     pattern: /stash|暂存|스태시|スタッシュ|过期|旧/i,
-    tools: ['yggit_audit_stashes', 'yggit_inspect_stashes_files', 'yggit_cleanup_stale_stashes', 'yggit_list_sidebar_items', 'yggit_drop_stash', 'run_git_command'],
+    tools: [
+      'yggit_audit_stashes',
+      'yggit_inspect_stashes_files',
+      'yggit_cleanup_stale_stashes',
+      'yggit_list_sidebar_items',
+      'yggit_drop_stash',
+      'propose_follow_up_actions',
+      'run_git_command',
+    ],
   },
   {
     pattern: /branch|分支|合并|合入|merge|rebase|sync|pull|push|branc|브랜치|ブランチ/i,
@@ -26,6 +34,7 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
       'sync_branch',
       'yggit_focus_branch',
       'yggit_locate_current_branch',
+      'propose_follow_up_actions',
       'run_git_command',
     ],
   },
@@ -38,8 +47,8 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
     tools: ['yggit_list_sidebar_items', 'run_git_command'],
   },
   {
-    pattern: /project|仓库|项目|打开|切换|open|switch/i,
-    tools: ['open_project', 'list_projects', 'analyze_project_groups'],
+    pattern: /project|仓库|项目|打开|切换|open|switch|分组|整理/i,
+    tools: ['open_project', 'list_projects', 'analyze_project_groups', 'apply_project_grouping', 'propose_follow_up_actions'],
   },
   {
     pattern: /setting|设置|模型|model|theme|主题|深色|浅色|隐私|权限|菜单/i,
@@ -57,6 +66,7 @@ const BROAD_FALLBACK_TOOLS = new Set([
   'get_unmerged_branches',
   'get_recent_commits',
   'find_commits',
+  'propose_follow_up_actions',
   'run_git_command',
   'run_subtask',
   'query_session_logs',

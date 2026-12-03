@@ -7,13 +7,14 @@ import { getDriverMode } from '@/lib/git/driver'
 import { extractRepoSlugFromPathname } from '@/lib/git/route-mode'
 import { currentLocale, tNow } from '@/lib/i18n/current'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
-import { buildSkillsSystemPrompt, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { type AgentContextValue, applyToolExecutionSideEffects, DEFAULT_REDACTION_OPTIONS, useOptionalPathname, useOptionalRouter } from './agent-context-types'
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
+import { resolveModelBudgetTier } from './context-compaction'
 import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { executeClientAgentTurn } from './execute-agent-turn'
 import { type AgentApprovalDecision, approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
@@ -24,8 +25,8 @@ import { createRedactionSession } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
 import { type AgentCodeAnnotation, type AgentSidebarAnnotation, useOptionalSpotlight } from './spotlight-context'
 import { formatConciseStashLabel } from './stash-audit-helper'
-import { executeDeferredApprovalCalls } from './turn-tool-executor'
-import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
+import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeDeferredApprovalCalls, executeTurnBatchWithApproval } from './turn-tool-executor'
+import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode, type AgentPersistedApprovalCard } from './types'
 import { useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
 import { useAgentProfiles } from './use-agent-profiles'
@@ -298,8 +299,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         let extraSystemPrompt = ''
         try {
           const allSkills = await listSkills()
-          const matched = matchSkillsForPrompt(promptForLlm, allSkills)
-          extraSystemPrompt = buildSkillsSystemPrompt(matched)
+          const matched = matchSkillsForPrompt(promptForLlm, allSkills, extractSkillMatchContext(baseHistoryForLlm))
+          const tier = resolveModelBudgetTier(config)
+          extraSystemPrompt = buildSkillsSystemPrompt(matched, tier === 'compact' ? 'compact' : 'full')
         } catch {
           // Ignore skill lookup failure
         }
@@ -571,6 +573,106 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     [activeRepo, messagesRef, router, setMessages, spotlightCtx]
   )
 
+  const dismissSuggestionCard = useCallback(
+    (messageId: string) => {
+      setMessages((prev) => prev.map((m) => (m.id === messageId && m.suggestionCard ? { ...m, suggestionCard: { ...m.suggestionCard, status: 'dismissed' } } : m)))
+    },
+    [setMessages]
+  )
+
+  const triggerSuggestionAction = useCallback(
+    async (messageId: string, actionId: string) => {
+      const targetMsg = messagesRef.current.find((m) => m.id === messageId)
+      const card = targetMsg?.suggestionCard
+      const action = card?.actions.find((a) => a.id === actionId)
+      if (!card || !action || card.status === 'triggered') return
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId && m.suggestionCard ? { ...m, suggestionCard: { ...m.suggestionCard, status: 'triggered', triggeredActionId: actionId } } : m))
+      )
+
+      if (action.kind === 'send_prompt' && action.prompt) {
+        await sendMessage(action.prompt, activeRepo)
+        return
+      }
+
+      if (action.kind === 'invoke_tool' && action.toolName) {
+        const mode = getDriverMode()
+        const toolSession = projectTurnTools(mode, activeRepo, false)
+        const allowedNames = new Set(toolSession.definitions.map((d) => d.function.name))
+        if (!allowedNames.has(action.toolName)) return
+
+        const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
+          allowedToolNames: allowedNames,
+          traceId: card.id,
+          permissionConfig: permissionConfigRef.current,
+          executeTool: toolSession.execute,
+        })
+
+        let deferredPayload: DeferredApprovalPayload | null = null
+        const results = await executeTurnBatchWithApproval({
+          calls: [{ toolName: action.toolName, parsedArgs: action.toolArgs ?? {} }],
+          navigated: false,
+          permissionConfig: permissionConfigRef.current,
+          resolveStashPreview,
+          resolveBranchPreview,
+          onDeferApproval: (payload) => {
+            deferredPayload = payload
+          },
+          executeCall: async (call, _idx, execOpts) => {
+            const toolExec = await toolSession.execute(call.toolName, call.parsedArgs, card.id, allowedNames, execOpts)
+            applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
+            return toolExec
+          },
+        })
+
+        const followUpId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+        if (deferredPayload) {
+          const payload = deferredPayload as DeferredApprovalPayload
+          const deferredCard: AgentPersistedApprovalCard = {
+            approval: payload.approval,
+            calls: payload.calls,
+            repo: activeRepo || undefined,
+            status: 'pending',
+          }
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: followUpId,
+              role: 'assistant',
+              content: tNow('gitAgent.approvalCardPrompt') || 'Please confirm the operation in the card below.',
+              approvalCard: deferredCard,
+              sessionId: targetMsg?.sessionId || sessionId,
+              isStreaming: false,
+              createdAt: Date.now(),
+            },
+          ])
+        } else {
+          const first = results[0]
+          const resObj = first?.result && typeof first.result === 'object' ? (first.result as Record<string, unknown>) : null
+          const summary =
+            (resObj && typeof resObj.message === 'string' && resObj.message) ||
+            (resObj && typeof resObj.summary === 'string' && resObj.summary) ||
+            (typeof first?.result === 'string' && first.result) ||
+            action.label
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: followUpId,
+              role: 'assistant',
+              content: summary,
+              sessionId: targetMsg?.sessionId || sessionId,
+              isStreaming: false,
+              isError: !first?.ok || undefined,
+              createdAt: Date.now(),
+            },
+          ])
+        }
+      }
+    },
+    [activeRepo, messagesRef, router, sendMessage, sessionId, setMessages, spotlightCtx]
+  )
+
   const value = useMemo(
     () => ({
       config,
@@ -592,6 +694,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       pendingApproval,
       resolvePendingApproval,
       resolveApprovalCard,
+      dismissSuggestionCard,
+      triggerSuggestionAction,
       dockMode,
       setDockMode,
       sessionId,
@@ -634,6 +738,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       pendingApproval,
       resolvePendingApproval,
       resolveApprovalCard,
+      dismissSuggestionCard,
+      triggerSuggestionAction,
       dockMode,
       sessionId,
       sessions,

@@ -72,7 +72,7 @@ export function SkillsSettingsSection() {
           )}
 
           {skills.map((s) => {
-            const isBuiltin = s.source.type === 'builtin'
+            const isPreset = Boolean(s.presetId || s.source.type === 'builtin')
             return (
               <div
                 key={s.id}
@@ -88,9 +88,18 @@ export function SkillsSettingsSection() {
                     aria-label={s.name}
                   >
                     <span className="text-xs font-bold text-ink group-hover:text-accent transition-colors truncate">{s.name}</span>
-                    <Badge tone={isBuiltin ? 'info' : s.source.type === 'github' ? 'accent' : 'neutral'} size="mini">
-                      {isBuiltin ? t('gitAgent.skillsBadgeBuiltin') || 'Built-in' : s.source.type === 'github' ? 'GitHub' : t('gitAgent.skillsBadgeLocal') || 'Local'}
+                    <Badge tone={isPreset ? 'info' : s.source.type === 'github' ? 'accent' : 'neutral'} size="mini">
+                      {isPreset
+                        ? t('gitAgent.skillsBadgePreset') || t('gitAgent.skillsBadgeBuiltin') || 'Preset'
+                        : s.source.type === 'github'
+                          ? 'GitHub'
+                          : t('gitAgent.skillsBadgeLocal') || 'Local'}
                     </Badge>
+                    {isPreset && s.isCustomized && (
+                      <Badge tone="neutral" size="mini">
+                        {t('gitAgent.skillsBadgeModified') || 'Modified'}
+                      </Badge>
+                    )}
                   </Link>
 
                   <SwitchToggle

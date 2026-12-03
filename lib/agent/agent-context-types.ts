@@ -166,6 +166,8 @@ export interface AgentContextValue {
   pendingApproval: (ClientServerPendingApproval & { source: 'server' | 'client'; runId?: string }) | null
   resolvePendingApproval: (approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   resolveApprovalCard?: (messageId: string, approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
+  dismissSuggestionCard?: (messageId: string) => void
+  triggerSuggestionAction?: (messageId: string, actionId: string) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
   sessionId?: string

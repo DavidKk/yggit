@@ -1,9 +1,12 @@
 import { SKILLS_DATABASE } from '@/lib/storage/databases'
 
-import { PRESET_SKILLS } from './presets'
+import { PRESET_SKILL_BY_ID, PRESET_SKILLS } from './presets'
 import type { SkillDescriptor } from './types'
 
+const DISMISSED_PRESETS_KEY = 'yggit.skills.dismissed_presets.v1'
+
 let memorySkills: SkillDescriptor[] | null = null
+let memoryDismissedPresets = new Set<string>()
 type SkillsChangeListener = () => void
 const listeners = new Set<SkillsChangeListener>()
 
@@ -15,6 +18,89 @@ function notifyListeners() {
       // Ignore
     }
   }
+}
+
+function readDismissedPresetIds(): Set<string> {
+  const result = new Set(memoryDismissedPresets)
+  if (typeof window === 'undefined') return result
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_PRESETS_KEY)
+    if (!raw) return result
+    const parsed = JSON.parse(raw) as unknown
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === 'string' && item.trim()) result.add(item.trim())
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return result
+}
+
+function writeDismissedPresetIds(ids: Set<string>): void {
+  memoryDismissedPresets = new Set(ids)
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(DISMISSED_PRESETS_KEY, JSON.stringify(Array.from(ids)))
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+/**
+ * Pure reconciliation helper: adds missing presets (unless dismissed by the user)
+ * and updates non-customized presets to newer presetVersion definitions while preserving user enabled state.
+ */
+export function reconcilePresetSkills(
+  existing: SkillDescriptor[],
+  dismissedPresetIds: ReadonlySet<string> = new Set(),
+  presets: SkillDescriptor[] = PRESET_SKILLS
+): { merged: SkillDescriptor[]; changed: SkillDescriptor[] } {
+  const byKey = new Map<string, SkillDescriptor>()
+  const merged = existing.map((item) => {
+    const key = item.presetId || (PRESET_SKILL_BY_ID.has(item.id) ? item.id : '')
+    const normalized = key && !item.presetId ? { ...item, presetId: key } : item
+    if (key) byKey.set(key, normalized)
+    return normalized
+  })
+  const changed: SkillDescriptor[] = []
+
+  for (const preset of presets) {
+    const presetKey = preset.presetId || preset.id
+    if (dismissedPresetIds.has(presetKey)) continue
+
+    const current = byKey.get(presetKey)
+    if (!current) {
+      const fresh: SkillDescriptor = { ...preset }
+      merged.push(fresh)
+      changed.push(fresh)
+      continue
+    }
+
+    if (current.isCustomized) continue
+
+    const currentVersion = current.presetVersion ?? 0
+    const nextVersion = preset.presetVersion ?? 1
+    if (currentVersion < nextVersion || !current.triggers || !current.compactHint) {
+      const updated: SkillDescriptor = {
+        ...current,
+        name: preset.name,
+        description: preset.description,
+        content: preset.content,
+        triggers: preset.triggers,
+        compactHint: preset.compactHint,
+        presetId: presetKey,
+        presetVersion: nextVersion,
+        isCustomized: false,
+      }
+      const idx = merged.findIndex((s) => s.id === current.id)
+      if (idx !== -1) merged[idx] = updated
+      changed.push(updated)
+    }
+  }
+
+  return { merged, changed }
 }
 
 function openSkillsDb(): Promise<IDBDatabase | null> {
@@ -36,11 +122,27 @@ function openSkillsDb(): Promise<IDBDatabase | null> {
   })
 }
 
+async function persistSkillsBatch(items: SkillDescriptor[], db: IDBDatabase | null): Promise<void> {
+  if (!db || items.length === 0) return
+  try {
+    const tx = db.transaction('skills', 'readwrite')
+    const store = tx.objectStore('skills')
+    for (const item of items) {
+      store.put(item)
+    }
+  } catch {
+    // Fallback cleanly in constrained browser contexts
+  }
+}
+
 export async function listSkills(): Promise<SkillDescriptor[]> {
+  const dismissed = readDismissedPresetIds()
   const db = await openSkillsDb()
   if (!db) {
-    if (!memorySkills) memorySkills = [...PRESET_SKILLS]
-    return memorySkills
+    const base = memorySkills ?? [...PRESET_SKILLS]
+    const { merged } = reconcilePresetSkills(base, dismissed)
+    memorySkills = merged
+    return merged
   }
 
   return new Promise((resolve) => {
@@ -49,18 +151,17 @@ export async function listSkills(): Promise<SkillDescriptor[]> {
       const store = tx.objectStore('skills')
       const req = store.getAll()
       req.onsuccess = async () => {
-        let skills = req.result as SkillDescriptor[]
-        if (!skills || skills.length === 0) {
-          // Initialize with presets
-          await initializePresetSkills()
-          skills = [...PRESET_SKILLS]
+        const raw = (req.result as SkillDescriptor[]) || []
+        const { merged, changed } = reconcilePresetSkills(raw, dismissed)
+        if (changed.length > 0) {
+          await persistSkillsBatch(changed, db)
         }
-        memorySkills = skills
-        resolve(skills)
+        memorySkills = merged
+        resolve(merged)
       }
-      req.onerror = () => resolve([...PRESET_SKILLS])
+      req.onerror = () => resolve(reconcilePresetSkills([], dismissed).merged)
     } catch {
-      resolve([...PRESET_SKILLS])
+      resolve(reconcilePresetSkills([], dismissed).merged)
     }
   })
 }
@@ -68,15 +169,7 @@ export async function listSkills(): Promise<SkillDescriptor[]> {
 export async function initializePresetSkills(): Promise<void> {
   const db = await openSkillsDb()
   if (!db) return
-  try {
-    const tx = db.transaction('skills', 'readwrite')
-    const store = tx.objectStore('skills')
-    for (const preset of PRESET_SKILLS) {
-      store.put(preset)
-    }
-  } catch {
-    // Ignore
-  }
+  await persistSkillsBatch(PRESET_SKILLS, db)
 }
 
 export async function saveSkill(skill: SkillDescriptor): Promise<void> {
@@ -85,14 +178,16 @@ export async function saveSkill(skill: SkillDescriptor): Promise<void> {
     updatedAt: Date.now(),
   }
 
+  if (updated.presetId) {
+    const dismissed = readDismissedPresetIds()
+    if (dismissed.delete(updated.presetId)) {
+      writeDismissedPresetIds(dismissed)
+    }
+  }
+
   const db = await openSkillsDb()
   if (db) {
-    try {
-      const tx = db.transaction('skills', 'readwrite')
-      tx.objectStore('skills').put(updated)
-    } catch {
-      // Fallback
-    }
+    await persistSkillsBatch([updated], db)
   }
 
   if (memorySkills) {
@@ -108,6 +203,14 @@ export async function saveSkill(skill: SkillDescriptor): Promise<void> {
 }
 
 export async function deleteSkill(id: string): Promise<void> {
+  const target = memorySkills?.find((s) => s.id === id)
+  const presetKey = target?.presetId || (PRESET_SKILL_BY_ID.has(id) ? id : undefined)
+  if (presetKey) {
+    const dismissed = readDismissedPresetIds()
+    dismissed.add(presetKey)
+    writeDismissedPresetIds(dismissed)
+  }
+
   const db = await openSkillsDb()
   if (db) {
     try {
@@ -123,6 +226,29 @@ export async function deleteSkill(id: string): Promise<void> {
   }
 
   notifyListeners()
+}
+
+export async function resetPresetSkill(id: string): Promise<SkillDescriptor | null> {
+  const skills = await listSkills()
+  const existing = skills.find((s) => s.id === id)
+  const presetKey = existing?.presetId || (PRESET_SKILL_BY_ID.has(id) ? id : '')
+  const preset = presetKey ? PRESET_SKILL_BY_ID.get(presetKey) : undefined
+  if (!preset) return null
+
+  const restored: SkillDescriptor = {
+    ...preset,
+    id: existing?.id || preset.id,
+    enabled: existing?.enabled ?? preset.enabled,
+    isCustomized: false,
+    updatedAt: Date.now(),
+  }
+  await saveSkill(restored)
+  return restored
+}
+
+export async function restoreAllPresetSkills(): Promise<SkillDescriptor[]> {
+  writeDismissedPresetIds(new Set())
+  return listSkills()
 }
 
 export async function toggleSkill(id: string, enabled: boolean): Promise<void> {

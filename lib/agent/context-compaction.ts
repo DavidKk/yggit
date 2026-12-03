@@ -173,7 +173,7 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
       const allMatched = msg.tool_calls.every((tc) => respondedIds.has(tc.id))
       if (allMatched) {
         sanitized.push(msg, ...matchingTools)
-      } else if (msg.content?.trim() || msg.approvalCard) {
+      } else if (msg.content?.trim() || msg.approvalCard || msg.suggestionCard) {
         // Keep visible assistant prose/card while stripping broken partial tool_calls so OpenAI/Gemini don't reject with 400
         const { tool_calls: _dropped, ...rest } = msg
         sanitized.push(rest)
@@ -181,7 +181,7 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
       i = j
       continue
     }
-    if (msg.role === 'assistant' && !msg.content?.trim() && !msg.approvalCard) {
+    if (msg.role === 'assistant' && !msg.content?.trim() && !msg.approvalCard && !msg.suggestionCard) {
       i += 1
       continue
     }
@@ -226,6 +226,16 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
       const note = `[Approval Card (${card.status}): ${card.approval.summary}${card.resultSummary ? ` -> ${card.resultSummary}` : ''}]`
       const baseContent = msg.content || ''
       if (!baseContent.includes(card.approval.summary)) {
+        return { ...msg, content: baseContent ? `${baseContent}\n${note}` : note }
+      }
+      return msg
+    }
+    if (msg.role === 'assistant' && msg.suggestionCard) {
+      const card = msg.suggestionCard
+      const labels = card.actions.map((a) => a.label).join(', ')
+      const note = `[Suggestion Card (${card.status}): ${card.title}${labels ? ` (${labels})` : ''}]`
+      const baseContent = msg.content || ''
+      if (!baseContent.includes(note)) {
         return { ...msg, content: baseContent ? `${baseContent}\n${note}` : note }
       }
       return msg

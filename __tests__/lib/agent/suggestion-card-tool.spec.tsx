@@ -1,0 +1,125 @@
+/** @jest-environment jsdom */
+
+import React, { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+import { AgentSuggestionCard } from '@/components/git/agent/AgentSuggestionCard'
+import { AgentContext, type AgentContextValue } from '@/lib/agent/agent-context'
+import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { compactHistoryForModel } from '@/lib/agent/context-compaction'
+import { assessAgentToolCall } from '@/lib/agent/permissions'
+import { executeSuggestionCardTool, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
+import type { AgentPersistedSuggestionCard } from '@/lib/agent/types'
+
+// @ts-expect-error global flag for react act
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+jest.mock('@/components/i18n/LocaleProvider', () => ({
+  useT: () => translateForLocale('zh'),
+  useLocaleCode: () => 'zh',
+}))
+
+describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
+  it('validates tool names, caps actions at 3, and classifies risk as readonly', () => {
+    expect(assessAgentToolCall(SUGGESTION_CARD_TOOL_NAME).risk).toBe('readonly')
+
+    const allowed = new Set(['yggit_cleanup_branches', 'sync_branch', SUGGESTION_CARD_TOOL_NAME])
+    const res = executeSuggestionCardTool(
+      {
+        title: '发现 2 个已合入 origin/master 的本地分支',
+        reason: '代码均已进入远端主干，可安全清理。',
+        actions: [
+          { label: '清理这 2 个本地分支', kind: 'invoke_tool', toolName: 'yggit_cleanup_branches', toolArgs: { kind: 'local', onlyMerged: true } },
+          { label: '越权工具过滤测试', kind: 'invoke_tool', toolName: 'non_existent_tool' },
+          { label: '禁止自递归', kind: 'invoke_tool', toolName: SUGGESTION_CARD_TOOL_NAME },
+          { label: '同步本地 master', kind: 'invoke_tool', toolName: 'sync_branch', toolArgs: { branch: 'master' } },
+          { label: '查看详情', kind: 'send_prompt', prompt: '查看最后一次合入提交' },
+          { label: '超出上限项', kind: 'send_prompt', prompt: 'extra item' },
+        ],
+      },
+      allowed
+    )
+
+    expect(res.ok).toBe(true)
+    expect(res.suggestionCard?.actions).toHaveLength(3)
+    expect(res.suggestionCard?.actions.map((a) => a.label)).toEqual(['清理这 2 个本地分支', '同步本地 master', '查看详情'])
+    expect(res.suggestionCard?.actions[0].tone).toBe('danger')
+  })
+
+  it('summarizes dismissed suggestion cards during model history compaction', () => {
+    const compacted = compactHistoryForModel(
+      [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '以上为已合并分支。',
+          suggestionCard: {
+            id: 'sug_1',
+            title: '清理 7 个本地已合并分支',
+            actions: [{ id: 'act_1', label: '立即清理', kind: 'invoke_tool', toolName: 'yggit_cleanup_branches' }],
+            status: 'dismissed',
+            createdAt: 1,
+          },
+          createdAt: 1,
+        },
+        { id: 'u2', role: 'user', content: '继续看看其他分支', createdAt: 2 },
+      ],
+      'standard'
+    )
+
+    expect(compacted[0]?.content).toContain('[Suggestion Card (dismissed): 清理 7 个本地已合并分支 (立即清理)]')
+  })
+
+  it('triggers and dismisses suggestion actions in UI cleanly', async () => {
+    const triggerSuggestionAction = jest.fn().mockResolvedValue(undefined)
+    const dismissSuggestionCard = jest.fn()
+    const card: AgentPersistedSuggestionCard = {
+      id: 'sug_ui_1',
+      title: '建议清理已合入 origin/master 的本地分支',
+      reason: '共发现 2 个已合入本地分支。',
+      actions: [
+        { id: 'act_clean', label: '清理本地分支', tone: 'danger', kind: 'invoke_tool', toolName: 'yggit_cleanup_branches' },
+        { id: 'act_sync', label: '同步 master', tone: 'primary', kind: 'invoke_tool', toolName: 'sync_branch' },
+      ],
+      status: 'active',
+      createdAt: 1,
+    }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root: Root = createRoot(host)
+
+    try {
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction, dismissSuggestionCard } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_1" suggestionCard={card} />
+          </AgentContext.Provider>
+        )
+      })
+
+      expect(host.textContent).toContain('建议清理已合入 origin/master 的本地分支')
+      const buttons = Array.from(host.querySelectorAll('button'))
+      const cleanBtn = buttons.find((b) => b.textContent?.includes('清理本地分支'))
+      const dismissBtn = host.querySelector('button[aria-label="忽略建议"]')
+
+      expect(cleanBtn).toBeTruthy()
+      expect(dismissBtn).toBeTruthy()
+
+      await act(async () => {
+        cleanBtn?.click()
+      })
+      expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_1', 'act_clean')
+
+      await act(async () => {
+        ;(dismissBtn as HTMLButtonElement | null)?.click()
+      })
+      expect(dismissSuggestionCard).toHaveBeenCalledWith('msg_1')
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      host.remove()
+    }
+  })
+})

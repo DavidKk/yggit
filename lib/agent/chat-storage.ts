@@ -342,6 +342,7 @@ function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMess
     if (msg.runId) clean.runId = msg.runId
     if (msg.traceId) clean.traceId = msg.traceId
     if (msg.approvalCard) clean.approvalCard = msg.approvalCard
+    if (msg.suggestionCard) clean.suggestionCard = msg.suggestionCard
     if (msg.quotedMessage) {
       clean.quotedMessage = {
         id: msg.quotedMessage.id,

@@ -20,6 +20,29 @@ export interface AgentPersistedApprovalCard {
   resolvedAt?: number
 }
 
+export type SuggestionActionKind = 'invoke_tool' | 'send_prompt'
+export type SuggestionActionTone = 'primary' | 'danger' | 'neutral'
+
+export interface SuggestionActionItem {
+  id: string
+  label: string
+  tone?: SuggestionActionTone
+  kind: SuggestionActionKind
+  toolName?: string
+  toolArgs?: Record<string, unknown>
+  prompt?: string
+}
+
+export interface AgentPersistedSuggestionCard {
+  id: string
+  title: string
+  reason?: string
+  actions: SuggestionActionItem[]
+  status: 'active' | 'dismissed' | 'triggered'
+  triggeredActionId?: string
+  createdAt: number
+}
+
 /** Maximum number of chat messages retained per persisted project thread. */
 export const AGENT_CHAT_MAX_MESSAGES = 80
 
@@ -426,6 +449,7 @@ export interface AgentChatMessage {
   traceId?: string
   statusTool?: { name: string; branch?: string }
   approvalCard?: AgentPersistedApprovalCard
+  suggestionCard?: AgentPersistedSuggestionCard
 }
 
 export interface AgentToolDefinition {

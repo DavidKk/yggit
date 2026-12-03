@@ -8,12 +8,11 @@ import { tNow } from '@/lib/i18n/current'
 import { createScopedLogger } from '@/lib/logger'
 import { listMcpServers } from '@/lib/mcp/storage'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
-import { buildSkillsSystemPrompt, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
 
 import { applyToolExecutionSideEffects, buildAgentSystemMessages, resolveFallbackUiRoute, type useOptionalRouter } from './agent-context-types'
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
-import { type AuditedBranchEntry, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
 import { createAgentRunId } from './chat-storage'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from './context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -32,6 +31,7 @@ import type { AgentSidebarAnnotation } from './spotlight-context'
 import type { useOptionalSpotlight } from './spotlight-context'
 import { type AuditedStashEntry, buildDirectStashAuditReply, ensureCompleteStashAuditReply, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from './subtask-orchestrator'
+import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from './suggestion-card-tool'
 
 function executeClientSessionLogQuery(parsedArgs: Record<string, unknown>, fallbackSessionId: string): ToolExecutionResponse {
   const resolvedSessionId = typeof parsedArgs.sessionId === 'string' && parsedArgs.sessionId.trim() ? parsedArgs.sessionId.trim() : fallbackSessionId
@@ -48,8 +48,8 @@ import { addStepToTask, completeTask, createTask, failTask } from './tasks/stora
 import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution, selectRelevantTools } from './tool-pruning'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
-import { type DeferredApprovalPayload, executeTurnBatchWithApproval } from './turn-tool-executor'
-import { AGENT_PRESETS, type AgentChatMessage, type EphemeralAgentConfig } from './types'
+import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeTurnBatchWithApproval } from './turn-tool-executor'
+import { AGENT_PRESETS, type AgentChatMessage, type AgentPersistedSuggestionCard, type EphemeralAgentConfig } from './types'
 
 export interface ExecuteClientAgentTurnParams {
   updatedHistory: AgentChatMessage[]
@@ -144,23 +144,18 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     // Fallback
   }
 
+  const budgetTier = resolveModelBudgetTier(config)
+  const budgetSpec = getContextBudgetSpec(budgetTier)
   const runStartedAt = Date.now()
   let matchedSkillNames: string[] = []
   let skillsPrompt = ''
   try {
     const skills = await listSkills()
-    let matched = matchSkillsForPrompt(trimmed, skills)
-    if (matched.length === 0 && updatedHistory.length > 1) {
-      const priorPrompts = updatedHistory
-        .slice(-6)
-        .filter((m) => m.role === 'user' && m.content)
-        .map((m) => m.content)
-        .join('\n')
-      if (priorPrompts) matched = matchSkillsForPrompt(priorPrompts, skills)
-    }
+    const skillContext = extractSkillMatchContext(updatedHistory)
+    const matched = matchSkillsForPrompt(trimmed, skills, skillContext)
     if (matched.length > 0) {
       matchedSkillNames = matched.map((s) => s.name)
-      skillsPrompt = buildSkillsSystemPrompt(matched)
+      skillsPrompt = buildSkillsSystemPrompt(matched, budgetTier === 'compact' ? 'compact' : 'full')
       if (activeTaskId) {
         await addStepToTask(activeTaskId, {
           type: 'skill_match',
@@ -174,7 +169,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     // Fallback
   }
 
-  let combinedTools = [...session.definitions, SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION]
+  let combinedTools = [...session.definitions, SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
   try {
     const mcpServers = await listMcpServers()
     const mcpTools = buildMcpToolDefinitions(mcpServers)
@@ -185,8 +180,6 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     // Fallback
   }
 
-  const budgetTier = resolveModelBudgetTier(config)
-  const budgetSpec = getContextBudgetSpec(budgetTier)
   const activeTools = selectRelevantTools(trimmed, combinedTools, budgetTier, updatedHistory)
   const activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
   const allowedToolNames = new Set(combinedTools.map((tool) => tool.function.name))
@@ -269,7 +262,9 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let navigated = false
     let hitLoopGuard = false
     let latestAuditedStashes: AuditedStashEntry[] = []
+    let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     let deferredApproval: DeferredApprovalPayload | null = null
+    const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
     let deferredProse = ''
     const stuckDetector = createStuckLoopDetector()
 
@@ -312,69 +307,14 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
       const toolMessages: AgentChatMessage[] = []
       const stepStartTimes = new Map<number, number>()
-      const resolveStashPreview = async (batchCalls: Array<{ toolName: string; parsedArgs: Record<string, unknown> }>) => {
-        if (!allowedToolNames.has('yggit_audit_stashes')) return undefined
-        const collected = new Map<string, AuditedStashEntry>()
-        const dropIds: string[] = []
-        for (const call of batchCalls) {
-          if (call.toolName === 'yggit_cleanup_stale_stashes') {
-            const auditRes = await session.execute('yggit_audit_stashes', { ...call.parsedArgs, limit: 100 }, traceLog.traceId, allowedToolNames, {
-              permissionMode: 'skip_all',
-              permissionConfig,
-              approved: true,
-            })
-            for (const entry of extractAuditedStashesFromToolResult(auditRes.result)) {
-              collected.set(entry.id, entry)
-            }
-          } else if (call.toolName === 'yggit_drop_stash' && typeof call.parsedArgs.id === 'string' && /^stash@\{\d+\}$/.test(call.parsedArgs.id)) {
-            dropIds.push(call.parsedArgs.id)
-          }
-        }
-        if (dropIds.length > 0) {
-          const auditDrops = await session.execute('yggit_audit_stashes', { ids: dropIds, limit: 100 }, traceLog.traceId, allowedToolNames, {
-            permissionMode: 'skip_all',
-            permissionConfig,
-            approved: true,
-          })
-          for (const entry of extractAuditedStashesFromToolResult(auditDrops.result)) {
-            collected.set(entry.id, entry)
-          }
-        }
-        return collected.size > 0 ? Array.from(collected.values()) : undefined
-      }
+      const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
+        allowedToolNames,
+        traceId: traceLog.traceId,
+        permissionConfig,
+        executeTool: session.execute,
+      })
 
-      const resolveBranchPreview = async (batchCalls: Array<{ toolName: string; parsedArgs: Record<string, unknown> }>) => {
-        if (!allowedToolNames.has('yggit_audit_branches')) return undefined
-        const collected = new Map<string, AuditedBranchEntry>()
-        const deleteNames: string[] = []
-        for (const call of batchCalls) {
-          if (call.toolName === 'yggit_cleanup_branches') {
-            const auditRes = await session.execute('yggit_audit_branches', { ...call.parsedArgs, limit: 100 }, traceLog.traceId, allowedToolNames, {
-              permissionMode: 'skip_all',
-              permissionConfig,
-              approved: true,
-            })
-            for (const entry of extractAuditedBranchesFromToolResult(auditRes.result)) {
-              if (!entry.current) collected.set(entry.name, entry)
-            }
-          } else if (call.toolName === 'yggit_delete_branch' && typeof call.parsedArgs.branch === 'string' && call.parsedArgs.branch.trim()) {
-            deleteNames.push(call.parsedArgs.branch.trim())
-          }
-        }
-        if (deleteNames.length > 0) {
-          const auditDeletes = await session.execute('yggit_audit_branches', { names: deleteNames, kind: 'local', limit: 100 }, traceLog.traceId, allowedToolNames, {
-            permissionMode: 'skip_all',
-            permissionConfig,
-            approved: true,
-          })
-          for (const entry of extractAuditedBranchesFromToolResult(auditDeletes.result)) {
-            if (!entry.current) collected.set(entry.name, entry)
-          }
-        }
-        return collected.size > 0 ? Array.from(collected.values()) : undefined
-      }
-
-      const regularCalls = preparedCalls.filter((c) => c.toolName !== SUBTASK_TOOL_NAME && c.toolName !== QUERY_SESSION_LOGS_TOOL_NAME)
+      const regularCalls = preparedCalls.filter((c) => c.toolName !== SUBTASK_TOOL_NAME && c.toolName !== QUERY_SESSION_LOGS_TOOL_NAME && c.toolName !== SUGGESTION_CARD_TOOL_NAME)
       const regularResults =
         regularCalls.length > 0
           ? await executeTurnBatchWithApproval({
@@ -401,6 +341,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         preparedCalls.map(async ({ toolName, parsedArgs }): Promise<ToolExecutionResponse> => {
           if (toolName === QUERY_SESSION_LOGS_TOOL_NAME) {
             return executeClientSessionLogQuery(parsedArgs, sessionId)
+          }
+          if (toolName === SUGGESTION_CARD_TOOL_NAME) {
+            const cardOut = executeSuggestionCardTool(parsedArgs, allowedToolNames)
+            if (cardOut.ok && cardOut.suggestionCard && !dismissedTitles.has(cardOut.suggestionCard.title)) {
+              latestSuggestionCard = cardOut.suggestionCard
+            }
+            return { ok: cardOut.ok, result: cardOut.result }
           }
           if (toolName !== SUBTASK_TOOL_NAME) {
             return regularResults[regularCursor++]
@@ -623,7 +570,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           ? {
               ...m,
               content: cleanedContent,
-              ...(deferredCard ? { approvalCard: deferredCard } : {}),
+              ...(deferredCard ? { approvalCard: deferredCard } : latestSuggestionCard ? { suggestionCard: latestSuggestionCard } : {}),
               sessionId,
               runId,
               traceId: traceLog.traceId,

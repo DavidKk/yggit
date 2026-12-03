@@ -22,6 +22,7 @@ import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
+import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -418,6 +419,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     </div>
 
                     {!isUser && m.approvalCard && <AgentApprovalBanner compact messageId={m.id} approvalCard={m.approvalCard} className="w-full mt-1" />}
+                    {!isUser && m.suggestionCard && <AgentSuggestionCard compact messageId={m.id} suggestionCard={m.suggestionCard} className="w-full mt-1" />}
 
                     {m.content && !m.isStreaming && (
                       <div

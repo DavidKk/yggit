@@ -398,9 +398,18 @@ export type GitAgentMessages = {
   skillsEmptyTitle?: string
   skillsEmptyDesc?: string
   skillsBadgeBuiltin?: string
+  skillsBadgePreset?: string
+  skillsBadgeModified?: string
   skillsBadgeLocal?: string
   skillsToggleDisable?: string
   skillsToggleEnable?: string
+  skillResetPresetBtn?: string
+  skillResetPresetConfirmTitle?: string
+  skillResetPresetConfirmDesc?: string
+  skillResetPresetSuccess?: string
+  toolStatusSuggestionCard?: string
+  suggestionDismissBtn?: string
+  suggestionDismissedLabel?: string
   mcpSectionDesc?: string
   mcpCardDesc?: string
   mcpCardTooltip?: string

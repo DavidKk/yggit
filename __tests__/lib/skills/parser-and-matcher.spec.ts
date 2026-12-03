@@ -1,6 +1,8 @@
-import { buildSkillsSystemPrompt, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
+import { PRESET_SKILLS } from '@/lib/skills/presets'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
+import { reconcilePresetSkills } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
 
 describe('Agent Skills Parser & Matcher', () => {
@@ -154,6 +156,82 @@ Focus on memory allocations and database indexes.
       expect(updateCheck.hasUpdate).toBe(true)
       expect(updateCheck.updatedSkill?.name).toBe('Go Review v2')
       expect(updateCheck.updatedSkill?.description).toBe('Updated description')
+    })
+  })
+
+  describe('Declarative triggers, graded injection, and editable preset reconciliation', () => {
+    it('parses triggers.keywords, triggers.afterTools, and compactHint from SKILL.md frontmatter', () => {
+      const raw = `---
+name: Custom Branch Advisory
+description: Recommends branch cleanup.
+triggers:
+  keywords:
+    - 已合并
+    - 本地分支
+  afterTools: [get_merged_branches, yggit_audit_branches]
+compactHint: Check localMergedBranches and propose cleanup.
+---
+
+# Advisory Steps
+1. List all local branches clearly.
+`
+      const parsed = parseSkillMarkdown(raw)
+      expect(parsed.triggers?.keywords).toEqual(['已合并', '本地分支'])
+      expect(parsed.triggers?.afterTools).toEqual(['get_merged_branches', 'yggit_audit_branches'])
+      expect(parsed.compactHint).toBe('Check localMergedBranches and propose cleanup.')
+    })
+
+    it('matches skills via afterTools context on short follow-ups and supports compact vs full injection', () => {
+      const context = extractSkillMatchContext([
+        { role: 'user', content: '找出已经合并到 master 的' },
+        { role: 'tool', name: 'get_merged_branches', content: '{}' },
+      ])
+      const matched = matchSkillsForPrompt('本地的分支有哪些？', PRESET_SKILLS, context)
+      expect(matched.some((s) => s.presetId === 'builtin_branch_hygiene_advisory')).toBe(true)
+
+      const compactPrompt = buildSkillsSystemPrompt(matched, 'compact')
+      expect(compactPrompt).toContain('[Active Agent Skills (Compact)]')
+      expect(compactPrompt.length).toBeLessThan(700)
+
+      const fullPrompt = buildSkillsSystemPrompt(matched, 'full')
+      expect(fullPrompt).toContain('[Active Agent Skills]')
+      expect(fullPrompt).toContain('propose_follow_up_actions')
+    })
+
+    it('reconciles new and upgraded presets without overwriting customized or dismissed user skills', () => {
+      const existing: SkillDescriptor[] = [
+        {
+          ...PRESET_SKILLS[0],
+          content: 'User edited rules: do not delete hotfix/*',
+          isCustomized: true,
+          enabled: false,
+        },
+        {
+          ...PRESET_SKILLS[2],
+          presetVersion: 0,
+          content: 'Stale default content',
+          isCustomized: false,
+          enabled: false,
+        },
+      ]
+      const dismissed = new Set(['builtin_stash_hygiene_advisory'])
+      const { merged, changed } = reconcilePresetSkills(existing, dismissed, PRESET_SKILLS)
+
+      // Customized skill stays untouched
+      const customized = merged.find((s) => s.id === PRESET_SKILLS[0].id)
+      expect(customized?.content).toBe('User edited rules: do not delete hotfix/*')
+      expect(customized?.enabled).toBe(false)
+
+      // Uncustomized older preset upgrades cleanly while keeping user enabled=false preference
+      const upgraded = merged.find((s) => s.id === PRESET_SKILLS[2].id)
+      expect(upgraded?.presetVersion).toBe(PRESET_SKILLS[2].presetVersion)
+      expect(upgraded?.content).toBe(PRESET_SKILLS[2].content)
+      expect(upgraded?.enabled).toBe(false)
+
+      // Dismissed preset is not resurrected while missing presets are added
+      expect(merged.some((s) => s.presetId === 'builtin_stash_hygiene_advisory')).toBe(false)
+      expect(merged.some((s) => s.presetId === 'builtin_conflict_resolution')).toBe(true)
+      expect(changed.length).toBeGreaterThanOrEqual(3)
     })
   })
 })

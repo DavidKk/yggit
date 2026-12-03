@@ -66,6 +66,11 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   if (names.has('yggit_cleanup_branches')) {
     hints.push('For deleting multiple matching or named local/remote branches, call yggit_cleanup_branches(...) instead of calling yggit_delete_branch repeatedly.')
   }
+  if (names.has('propose_follow_up_actions')) {
+    hints.push(
+      'Use propose_follow_up_actions(title, reason, actions) to attach an optional interactive follow-up card when active Skills advise next steps based on verified tool results.'
+    )
+  }
   if (names.has('run_git_command')) {
     hints.push('In LOCAL mode, run_git_command(args=[...]) is always available as a fallback for any Git/stash query or action not covered by specialized tools.')
   }

@@ -82,6 +82,8 @@ export function getToolExecutionStatus(toolName: string, args?: Record<string, u
       return tr('gitAgent.toolStatusTheme', 'Switching appearance theme...')
     case 'inspect_code_issue':
       return tr('gitAgent.toolStatusInspectCode', 'Locating code diff...')
+    case 'propose_follow_up_actions':
+      return tr('gitAgent.toolStatusSuggestionCard', 'Preparing follow-up recommendation...')
     default:
       return tr('gitAgent.toolStatusGeneric', `Running ${toolName}...`, { tool: toolName })
   }

@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useRef, useState } from 'react'
-import { LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, LuPlus, LuRefreshCw, LuSparkles, LuTrash2 } from 'react-icons/lu'
+import { LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, LuPlus, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -11,7 +11,7 @@ import { Badge, Button, PasswordInput, SwitchToggle } from '@/components/sk'
 import { useModeHref } from '@/lib/git/driver'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
-import { deleteSkill, listSkills, saveSkill, toggleSkill } from '@/lib/skills/storage'
+import { deleteSkill, listSkills, resetPresetSkill, saveSkill, toggleSkill } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
 import { cn } from '@/lib/utils'
 
@@ -114,6 +114,8 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         uri: `local://${finalName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
       },
       content: localContent,
+      ...(parsed.triggers ? { triggers: parsed.triggers } : {}),
+      ...(parsed.compactHint ? { compactHint: parsed.compactHint } : {}),
       enabled: true,
       trusted: true,
       createdAt: now,
@@ -187,20 +189,42 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     }
   }
 
-  // Save edits for local/custom skill content
+  // Save edits for custom or preset skill content
   const handleSaveContentEdit = async () => {
     if (!skill) return
     const parsed = parseSkillMarkdown(editedContent)
+    const isPreset = Boolean(skill.presetId || skill.source.type === 'builtin')
     const updated: SkillDescriptor = {
       ...skill,
       name: parsed.name || skill.name,
       description: parsed.description || skill.description,
+      triggers: parsed.triggers,
+      compactHint: parsed.compactHint,
+      ...(isPreset ? { presetId: skill.presetId || skill.id, isCustomized: true } : {}),
       content: editedContent,
       updatedAt: Date.now(),
     }
     await saveSkill(updated)
     setSkill(updated)
     notify.success(t('gitAgent.skillSaved') || 'Skill content saved')
+  }
+
+  // Restore a customized preset Skill back to factory default content
+  const handleResetPreset = () => {
+    if (!skill) return
+    confirm({
+      title: t('gitAgent.skillResetPresetConfirmTitle') || 'Reset Preset Skill',
+      description: t('gitAgent.skillResetPresetConfirmDesc') || 'Discard custom edits and restore this preset Skill to its default specification?',
+      confirmLabel: t('gitAgent.skillResetPresetBtn') || 'Reset to Default',
+      onConfirm: async () => {
+        const restored = await resetPresetSkill(skill.id)
+        if (restored) {
+          setSkill(restored)
+          setEditedContent(restored.content || '')
+          notify.success(t('gitAgent.skillResetPresetSuccess') || 'Preset skill restored to default')
+        }
+      },
+    })
   }
 
   // Delete skill
@@ -408,10 +432,10 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     )
   }
 
-  // 2. Existing Skill Detail & Configuration Subpage (Single Merged Card)
-  const isBuiltin = skill?.source.type === 'builtin'
+  // 2. Existing Skill Detail & Configuration Subpage (Unified Editable Model)
+  const isPreset = Boolean(skill?.presetId || skill?.source.type === 'builtin')
   const isGitHub = skill?.source.type === 'github'
-  const activeContent = isBuiltin ? skill?.content || '' : editedContent
+  const activeContent = editedContent
 
   return (
     <div className="flex flex-col gap-3">
@@ -419,9 +443,14 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         title={
           <div className="flex items-center gap-2">
             <span>{skill?.name}</span>
-            <Badge tone={isBuiltin ? 'info' : isGitHub ? 'accent' : 'neutral'} size="mini">
-              {isBuiltin ? 'Built-in' : isGitHub ? 'GitHub' : 'Local'}
+            <Badge tone={isPreset ? 'info' : isGitHub ? 'accent' : 'neutral'} size="mini">
+              {isPreset ? t('gitAgent.skillsBadgePreset') || t('gitAgent.skillsBadgeBuiltin') || 'Preset' : isGitHub ? 'GitHub' : t('gitAgent.skillsBadgeLocal') || 'Local'}
             </Badge>
+            {isPreset && skill?.isCustomized && (
+              <Badge tone="neutral" size="mini">
+                {t('gitAgent.skillsBadgeModified') || 'Modified'}
+              </Badge>
+            )}
           </div>
         }
         description={skill?.description}
@@ -479,11 +508,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           </div>
 
           {/* Unboxed Preview or Highlighted Code Editor */}
-          {viewMode === 'preview' ? (
-            <SkillMarkdownPreview value={activeContent} />
-          ) : (
-            <SkillMarkdownEditor value={activeContent} onChange={isBuiltin ? undefined : setEditedContent} readOnly={isBuiltin} height={420} />
-          )}
+          {viewMode === 'preview' ? <SkillMarkdownPreview value={activeContent} /> : <SkillMarkdownEditor value={activeContent} onChange={setEditedContent} height={420} />}
 
           {/* Clean bottom footer for Source, UpdatedAt & custom skill actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3">
@@ -502,18 +527,22 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
               )}
             </div>
 
-            {!isBuiltin && (
-              <div className="flex items-center gap-2 ml-auto">
-                <Button variant="outline-fail" onClick={handleDelete}>
-                  <LuTrash2 className="size-3.5 mr-1" />
-                  <span>Delete</span>
+            <div className="flex items-center gap-2 ml-auto">
+              {isPreset && skill?.isCustomized && (
+                <Button variant="default" onClick={handleResetPreset}>
+                  <LuRotateCcw className="size-3.5 mr-1" />
+                  <span>{t('gitAgent.skillResetPresetBtn') || 'Reset to Default'}</span>
                 </Button>
-                <Button variant="accent" onClick={() => void handleSaveContentEdit()}>
-                  <LuCheck className="size-3.5 mr-1" />
-                  <span>Save</span>
-                </Button>
-              </div>
-            )}
+              )}
+              <Button variant="outline-fail" onClick={handleDelete}>
+                <LuTrash2 className="size-3.5 mr-1" />
+                <span>{t('gitAgent.modelDeleteBtn') || 'Delete'}</span>
+              </Button>
+              <Button variant="accent" onClick={() => void handleSaveContentEdit()}>
+                <LuCheck className="size-3.5 mr-1" />
+                <span>{t('common.save') || 'Save'}</span>
+              </Button>
+            </div>
           </div>
         </div>
       </SettingsSectionCard>
