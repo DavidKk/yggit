@@ -17,6 +17,26 @@ export interface AuditedStashEntry {
 
 export const MAX_SIDEBAR_SPOTLIGHT_ITEMS = 100
 
+/**
+ * Condense verbose `On <branch>: WIP on <branch>: <note>` stash subjects into a short scannable label.
+ */
+export function formatConciseStashLabel(subject: string | undefined, sourceBranch?: string, fallbackId = ''): string {
+  const raw = (subject || '').trim()
+  if (!raw) return sourceBranch || fallbackId
+  let text = raw
+  // Strip repeated `On <branch>:` / `WIP on <branch>:` prefixes produced by git stash / Yggit auto-stash
+  for (let i = 0; i < 2; i += 1) {
+    const stripped = text.replace(/^(?:WIP on|On|auto-stash(?:ed)? on)\s+[^:\s]+:\s*/i, '').trim()
+    if (!stripped || stripped === text) break
+    text = stripped
+  }
+  // If stripped message only repeats `WIP on <branch>` with no note, fall back concisely to branch or message
+  const wipOnly = /^(?:WIP on|On)\s+(.+)$/i.exec(text)
+  const concise = wipOnly ? wipOnly[1].trim() : text
+  const finalLabel = concise || sourceBranch || raw || fallbackId
+  return finalLabel.length <= 56 ? finalLabel : `${finalLabel.slice(0, 56)}...`
+}
+
 export const STASH_FILTER_INPUT_PROPERTIES = {
   minAgeDays: { type: 'integer', minimum: 0, maximum: 3650 },
   maxAgeDays: { type: 'integer', minimum: 0, maximum: 3650 },

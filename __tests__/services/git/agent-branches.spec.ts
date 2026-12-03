@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { getGitBranches, getGitRepoSummary, getGitUnmergedBranches } from '@/services/git/agent-impact'
+import { getGitBranches, getGitMergedBranches, getGitRepoSummary, getGitUnmergedBranches } from '@/services/git/agent-impact'
 
 describe('Agent Git Branches & Repo Summary Tools', () => {
   let repo: string
@@ -80,5 +80,29 @@ describe('Agent Git Branches & Repo Summary Tools', () => {
     expect(fallbackMasterResult.totalUnmergedCount).toBe(1)
     expect(fallbackMasterResult.unmergedBranches[0].name).toBe('feature/test-branch')
     expect(fallbackMasterResult.summary).toContain('feature/test-branch')
+  })
+
+  it('accurately lists branches already merged into targetBranch without returning unmerged branches', async () => {
+    // bugfix/patch-1 shares main's initial commit, while feature/test-branch already has an unmerged commit from the previous test
+    const mergedInitial = await getGitMergedBranches({ repo, targetBranch: 'MASTER' })
+    expect(mergedInitial.resolvedTargetBranch).toBe('main')
+    expect(mergedInitial.mergedBranches.map((b) => b.name)).toContain('bugfix/patch-1')
+    expect(mergedInitial.mergedBranches.map((b) => b.name)).not.toContain('feature/test-branch')
+
+    // Create a new branch, add a commit, and merge it into main
+    git('checkout', '-b', 'feature/already-merged')
+    fs.writeFileSync(path.join(repo, 'merged.txt'), 'merged code\n')
+    git('add', '.')
+    git('commit', '-qm', 'merged feature commit')
+    git('checkout', 'main')
+    git('merge', '--no-ff', 'feature/already-merged', '-m', 'merge feature/already-merged')
+
+    const mergedAfter = await getGitMergedBranches({ repo, targetBranch: 'MASTER', includeRemote: false })
+    const mergedNames = mergedAfter.mergedBranches.map((b) => b.name)
+    expect(mergedNames).toContain('bugfix/patch-1')
+    expect(mergedNames).toContain('feature/already-merged')
+    expect(mergedNames).not.toContain('feature/test-branch')
+    expect(mergedNames).not.toContain('main')
+    expect(mergedAfter.summary).toContain('feature/already-merged')
   })
 })

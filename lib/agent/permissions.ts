@@ -660,6 +660,7 @@ export function classifyLocalGitArgs(rawArgs: unknown): ClassifiedGitCommand {
 const READONLY_TOOL_NAMES = new Set([
   'focus_branch',
   'get_unmerged_branches',
+  'get_merged_branches',
   'get_branches',
   'get_repo_summary',
   'check_branch_containment',

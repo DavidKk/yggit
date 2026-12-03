@@ -409,17 +409,29 @@ export interface GetUnmergedBranchesParams {
   includeRemote?: boolean
 }
 
+export interface GetMergedBranchesParams extends GetUnmergedBranchesParams {
+  limit?: number
+}
+
+export interface BranchCommitSummary {
+  hash: string
+  shortHash: string
+  subject: string
+  author: string
+  date: string
+}
+
 export interface UnmergedBranchItem {
   name: string
   isRemote: boolean
   unmergedCommitsCount: number
-  latestCommit?: {
-    hash: string
-    shortHash: string
-    subject: string
-    author: string
-    date: string
-  }
+  latestCommit?: BranchCommitSummary
+}
+
+export interface MergedBranchItem {
+  name: string
+  isRemote: boolean
+  latestCommit?: BranchCommitSummary
 }
 
 export interface UnmergedBranchesResult {
@@ -429,6 +441,19 @@ export interface UnmergedBranchesResult {
   localUnmergedCount: number
   remoteUnmergedCount: number
   unmergedBranches: UnmergedBranchItem[]
+  summary: string
+  spotlightTargets: SpotlightTarget[]
+}
+
+export interface MergedBranchesResult {
+  targetBranch: string
+  resolvedTargetBranch: string
+  totalMergedCount: number
+  localMergedCount: number
+  remoteMergedCount: number
+  returnedCount: number
+  truncated: boolean
+  mergedBranches: MergedBranchItem[]
   summary: string
   spotlightTargets: SpotlightTarget[]
 }
@@ -502,29 +527,49 @@ async function resolveTargetBranch(repo: string, candidate?: string): Promise<st
 /**
  * Finds all branches (local and optionally remote) that have not been merged into the target branch.
  */
+async function listBranchesByMergeFlag(repo: string, resolvedTarget: string, includeRemote: boolean, merged: boolean): Promise<Array<{ name: string; isRemote: boolean }>> {
+  const flag = merged ? '--merged' : '--no-merged'
+  const localRaw = await gitExec(repo, ['branch', flag, resolvedTarget]).catch(() => '')
+  const localNames = localRaw
+    .split('\n')
+    .map((l) => l.replace(/^[*+\s]+/, '').trim())
+    .filter((b) => Boolean(b) && b !== resolvedTarget && !b.startsWith('(HEAD detached'))
+
+  let remoteNames: string[] = []
+  if (includeRemote) {
+    const remoteRaw = await gitExec(repo, ['branch', '-r', flag, resolvedTarget]).catch(() => '')
+    remoteNames = remoteRaw
+      .split('\n')
+      .map((l) => l.replace(/^[*+\s]+/, '').trim())
+      .filter((b) => Boolean(b) && !b.includes('->') && !b.endsWith('/HEAD') && b !== resolvedTarget && b !== `origin/${resolvedTarget}`)
+  }
+
+  return [...localNames.map((name) => ({ name, isRemote: false })), ...remoteNames.map((name) => ({ name, isRemote: true }))]
+}
+
+async function resolveLatestCommitSummary(repo: string, refName: string): Promise<BranchCommitSummary | undefined> {
+  try {
+    const rawMeta = await gitExec(repo, ['log', '-1', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ad', '--date=iso', refName])
+    if (!rawMeta) return undefined
+    const [hash, shortHash, subject, author, date] = rawMeta.split('\x1f')
+    return {
+      hash: hash || '',
+      shortHash: shortHash || '',
+      subject: subject || '',
+      author: author || '',
+      date: date || '',
+    }
+  } catch {
+    return undefined
+  }
+}
+
 export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams): Promise<UnmergedBranchesResult> {
   const { repo = '', targetBranch = 'master', includeRemote = true } = params
   const resolvedTarget = await resolveTargetBranch(repo, targetBranch)
 
   try {
-    // 1. Local unmerged branches
-    const localRaw = await gitExec(repo, ['branch', '--no-merged', resolvedTarget]).catch(() => '')
-    const localBranchNames = localRaw
-      .split('\n')
-      .map((l) => l.replace(/^[*+\s]+/, '').trim())
-      .filter((b) => Boolean(b) && b !== resolvedTarget && !b.startsWith('(HEAD detached'))
-
-    // 2. Remote unmerged branches if enabled
-    let remoteBranchNames: string[] = []
-    if (includeRemote) {
-      const remoteRaw = await gitExec(repo, ['branch', '-r', '--no-merged', resolvedTarget]).catch(() => '')
-      remoteBranchNames = remoteRaw
-        .split('\n')
-        .map((l) => l.replace(/^[*+\s]+/, '').trim())
-        .filter((b) => Boolean(b) && !b.includes('->') && !b.endsWith('/HEAD') && b !== resolvedTarget && b !== `origin/${resolvedTarget}`)
-    }
-
-    const allBranchEntries = [...localBranchNames.map((name) => ({ name, isRemote: false })), ...remoteBranchNames.map((name) => ({ name, isRemote: true }))]
+    const allBranchEntries = await listBranchesByMergeFlag(repo, resolvedTarget, includeRemote, false)
 
     const unmergedBranches: UnmergedBranchItem[] = []
     const spotlightTargets: SpotlightTarget[] = []
@@ -532,21 +577,7 @@ export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams):
     for (const item of allBranchEntries) {
       const countRaw = await gitExec(repo, ['rev-list', '--count', `${resolvedTarget}..${item.name}`]).catch(() => '0')
       const unmergedCommitsCount = parseInt(countRaw, 10) || 0
-
-      let latestCommit: UnmergedBranchItem['latestCommit'] = undefined
-      try {
-        const rawMeta = await gitExec(repo, ['log', '-1', '--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ad', '--date=iso', item.name])
-        if (rawMeta) {
-          const [hash, shortHash, subject, author, date] = rawMeta.split('\x1f')
-          latestCommit = {
-            hash: hash || '',
-            shortHash: shortHash || '',
-            subject: subject || '',
-            author: author || '',
-            date: date || '',
-          }
-        }
-      } catch {}
+      const latestCommit = await resolveLatestCommitSummary(repo, item.name)
 
       unmergedBranches.push({
         name: item.name,
@@ -594,6 +625,67 @@ export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams):
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     throw new Error(`Failed to check unmerged branches: ${msg}`)
+  }
+}
+
+export async function getGitMergedBranches(params: GetMergedBranchesParams): Promise<MergedBranchesResult> {
+  const { repo = '', targetBranch = 'master', includeRemote = true, limit = 50 } = params
+  const resolvedTarget = await resolveTargetBranch(repo, targetBranch)
+
+  try {
+    const allBranchEntries = await listBranchesByMergeFlag(repo, resolvedTarget, includeRemote, true)
+    const localMergedCount = allBranchEntries.filter((b) => !b.isRemote).length
+    const remoteMergedCount = allBranchEntries.filter((b) => b.isRemote).length
+    const totalMergedCount = allBranchEntries.length
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 50
+    const visibleEntries = allBranchEntries.slice(0, safeLimit)
+    const truncated = totalMergedCount > visibleEntries.length
+
+    const mergedBranches: MergedBranchItem[] = []
+    const spotlightTargets: SpotlightTarget[] = []
+
+    for (const item of visibleEntries) {
+      const latestCommit = await resolveLatestCommitSummary(repo, item.name)
+      mergedBranches.push({
+        name: item.name,
+        isRemote: item.isRemote,
+        latestCommit,
+      })
+
+      if (latestCommit?.hash && spotlightTargets.length < 20) {
+        spotlightTargets.push({
+          hash: latestCommit.hash,
+          shortHash: latestCommit.shortHash,
+          role: 'candidate',
+          evidenceGrade: 'Fact',
+          reason: `已合并到 ${resolvedTarget} 的分支 ${item.name}`,
+          subject: latestCommit.subject,
+          author: latestCommit.author,
+          date: latestCommit.date,
+        })
+      }
+    }
+
+    const summary =
+      totalMergedCount === 0
+        ? `当前没有除 ${resolvedTarget} 以外已合并到 ${resolvedTarget} 的其他分支。`
+        : `当前共有 ${totalMergedCount} 个分支已合并到 ${resolvedTarget}（本地 ${localMergedCount} 个，远程 ${remoteMergedCount} 个）${truncated ? `，已列出前 ${mergedBranches.length} 个` : ''}：${mergedBranches.map((b) => b.name).join('、')}。`
+
+    return {
+      targetBranch,
+      resolvedTargetBranch: resolvedTarget,
+      totalMergedCount,
+      localMergedCount,
+      remoteMergedCount,
+      returnedCount: mergedBranches.length,
+      truncated,
+      mergedBranches,
+      summary,
+      spotlightTargets,
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new Error(`Failed to check merged branches: ${msg}`)
   }
 }
 

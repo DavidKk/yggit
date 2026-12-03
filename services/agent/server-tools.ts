@@ -7,6 +7,7 @@ import {
   focusGitBranch,
   getGitBranches,
   getGitCommitDetails,
+  getGitMergedBranches,
   getGitRepoSummary,
   getGitUnmergedBranches,
   getTodayMerges,
@@ -49,6 +50,14 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch : undefined
         const includeRemote = typeof args.includeRemote === 'boolean' ? args.includeRemote : undefined
         const data = await getGitUnmergedBranches({ repo, targetBranch, includeRemote })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'get_merged_branches': {
+        const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch : undefined
+        const includeRemote = typeof args.includeRemote === 'boolean' ? args.includeRemote : undefined
+        const limit = typeof args.limit === 'number' ? args.limit : undefined
+        const data = await getGitMergedBranches({ repo, targetBranch, includeRemote, limit })
         return { ok: true, data: data as unknown as Record<string, unknown> }
       }
 

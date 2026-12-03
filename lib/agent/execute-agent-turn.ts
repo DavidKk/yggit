@@ -47,7 +47,7 @@ import { addStepToTask, completeTask, createTask, failTask } from './tasks/stora
 import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution, selectRelevantTools } from './tool-pruning'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
-import { executeTurnBatchWithApproval } from './turn-tool-executor'
+import { type DeferredApprovalPayload, executeTurnBatchWithApproval } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type EphemeralAgentConfig } from './types'
 
 export interface ExecuteClientAgentTurnParams {
@@ -260,6 +260,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let navigated = false
     let hitLoopGuard = false
     let latestAuditedStashes: AuditedStashEntry[] = []
+    let deferredApproval: DeferredApprovalPayload | null = null
+    let deferredProse = ''
     const stuckDetector = createStuckLoopDetector()
 
     for (let round = 0; !deadline.signal.aborted; round++) {
@@ -340,11 +342,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
               navigated,
               permissionConfig,
               resolveStashPreview,
-              requestApproval: (approvalItem) =>
-                new Promise<AgentApprovalDecision>((resolve) => {
-                  clientApprovalResolverRef.current = resolve
-                  setClientPendingApproval(approvalItem)
-                }),
+              onDeferApproval: (payload) => {
+                deferredApproval = payload
+                deferredProse = effectiveContent
+              },
               executeCall: async ({ toolName, parsedArgs }, index, execOptions) => {
                 const branchArg = typeof parsedArgs.branch === 'string' && parsedArgs.branch.trim() ? parsedArgs.branch.trim() : undefined
                 setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: toolName, branch: branchArg } } : m)))
@@ -477,6 +478,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         })
       }
 
+      if (deferredApproval) {
+        break
+      }
+
       if (stuckDetector.recordRound(currentSig, outcomeDigests.join('|'))) {
         hitLoopGuard = true
         break
@@ -547,17 +552,28 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       if (!allowToolsNext) break
     }
 
+    const resolvedDeferred = deferredApproval as DeferredApprovalPayload | null
     const strippedContent = stripToolCodeBlocks(res.content)
     const isEmptyModelReply = !strippedContent.trim()
-    const resolvedFromStashAudit = isEmptyModelReply && latestAuditedStashes.length > 0
-    const isFallbackReply = isEmptyModelReply && !resolvedFromStashAudit
-    const cleanedContent = resolvedFromStashAudit
-      ? buildDirectStashAuditReply(latestAuditedStashes, tNow)
-      : !isEmptyModelReply
-        ? latestAuditedStashes.length > 0
-          ? ensureCompleteStashAuditReply(strippedContent, latestAuditedStashes, tNow)
-          : strippedContent
-        : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
+    const resolvedFromStashAudit = !resolvedDeferred && isEmptyModelReply && latestAuditedStashes.length > 0
+    const isFallbackReply = !resolvedDeferred && isEmptyModelReply && !resolvedFromStashAudit
+    const cleanedContent = resolvedDeferred
+      ? deferredProse.trim() || tNow('gitAgent.approvalCardPrompt') || 'Please confirm the operation in the card below.'
+      : resolvedFromStashAudit
+        ? buildDirectStashAuditReply(latestAuditedStashes, tNow)
+        : !isEmptyModelReply
+          ? latestAuditedStashes.length > 0
+            ? ensureCompleteStashAuditReply(strippedContent, latestAuditedStashes, tNow)
+            : strippedContent
+          : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
+    const deferredCard = resolvedDeferred
+      ? {
+          approval: resolvedDeferred.approval,
+          calls: resolvedDeferred.calls,
+          repo: session.repo || repo || undefined,
+          status: 'pending' as const,
+        }
+      : undefined
     const totalDurationMs = Date.now() - runStartedAt
     if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
     setMessages((prev) =>
@@ -566,6 +582,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           ? {
               ...m,
               content: cleanedContent,
+              ...(deferredCard ? { approvalCard: deferredCard } : {}),
               sessionId,
               runId,
               traceId: traceLog.traceId,

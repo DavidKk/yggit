@@ -258,6 +258,22 @@ describe('Agent run approval API and detached approval gate', () => {
     })
     expect(subsetRes[0]?.ok).toBe(true)
     expect(executedCleanupArgs).toEqual({ month: '2026-09', ids: ['stash@{19}'] })
+
+    // 5. Deferred approval mode finishes turn immediately without blocking any Promise
+    let capturedDeferredTool = ''
+    const deferredRes = await executeTurnBatchWithApproval({
+      calls: [{ toolName: 'yggit_cleanup_stale_stashes', parsedArgs: { month: '2026-09' } }],
+      navigated: false,
+      permissionConfig: customConfig,
+      onDeferApproval: (payload) => {
+        capturedDeferredTool = payload.approval.tool
+      },
+      executeCall: async () => {
+        throw new Error('Must not execute before user confirms card')
+      },
+    })
+    expect(capturedDeferredTool).toBe('yggit_cleanup_stale_stashes')
+    expect(deferredRes[0]?.ok).toBe(true)
   })
 
   it('supports more than 8 consecutive distinct tool rounds and preserves sessionId & runId', async () => {

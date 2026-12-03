@@ -297,15 +297,16 @@ describe('Agent permissions settings page, Local/Remote fine-grained rules, popo
       )
     })
 
-    expect(host.textContent).toContain('On feat/a: keep exception')
-    expect(host.textContent).toContain('stash@{18}')
-    expect(host.textContent).toContain('stash@{19}')
+    expect(host.textContent).toContain('keep exception')
+    expect(host.textContent).not.toContain('On feat/a:')
+    expect(host.textContent).not.toContain('stash@{18}')
+    expect(host.textContent).not.toContain('stash@{19}')
     expect(host.textContent).toContain('待删除暂存（已选 2/2）')
 
     const locateSpy = jest.fn()
     window.addEventListener('yggit:locate_sidebar_item', locateSpy)
     const locateTitleBtn = host.querySelector<HTMLButtonElement>('button[aria-label*="stash@{18}"]')
-    expect(locateTitleBtn?.textContent).toContain('On feat/a: keep exception')
+    expect(locateTitleBtn?.textContent).toBe('keep exception')
     await act(async () => {
       locateTitleBtn?.click()
     })
@@ -328,11 +329,86 @@ describe('Agent permissions settings page, Local/Remote fine-grained rules, popo
     const approveSelectedBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '删除')
     expect(approveSelectedBtn).toBeDefined()
     expect(approveSelectedBtn?.querySelector('svg')).toBeNull()
-    const rejectBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('拒绝'))
+    const rejectBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '拒绝')
     expect(rejectBtn?.getAttribute('data-variant')).toBe('neutral')
+    expect(rejectBtn?.querySelector('svg')).toBeNull()
     await act(async () => {
       approveSelectedBtn!.click()
     })
     expect(resolvePendingApproval).toHaveBeenCalledWith(true, { selectedIds: ['stash@{19}'] })
+
+    // Persisted message approvalCard also resolves asynchronously via resolveApprovalCard and shows completed state
+    const resolveApprovalCard = jest.fn(async () => {})
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <AgentContext.Provider
+            value={buildAgentCtx({
+              resolveApprovalCard,
+            })}
+          >
+            <AgentApprovalBanner
+              messageId="msg-card-1"
+              approvalCard={{
+                approval: {
+                  id: 'app-persisted',
+                  tool: 'yggit_cleanup_stale_stashes',
+                  args: { month: '2026-09' },
+                  commandPreview: 'yggit_cleanup_stale_stashes({"month":"2026-09"})',
+                  risk: 'destructive',
+                  scope: 'local',
+                  category: 'stash_drop',
+                  summary: 'Drop stashes matching month=2026-09',
+                  stashCandidates: [{ id: 'stash@{18}', date: '2026-09-28', ageDays: 66, subject: 'On feat/a: sep' }],
+                  createdAt: Date.now(),
+                },
+                calls: [{ toolName: 'yggit_cleanup_stale_stashes', parsedArgs: { month: '2026-09' } }],
+                status: 'pending',
+              }}
+            />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const persistedDeleteBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '删除')
+    expect(persistedDeleteBtn).toBeDefined()
+    await act(async () => {
+      persistedDeleteBtn!.click()
+    })
+    expect(resolveApprovalCard).toHaveBeenCalledWith('msg-card-1', true, { selectedIds: ['stash@{18}'] })
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <AgentContext.Provider value={buildAgentCtx({})}>
+            <AgentApprovalBanner
+              messageId="msg-card-1"
+              approvalCard={{
+                approval: {
+                  id: 'app-persisted',
+                  tool: 'yggit_cleanup_stale_stashes',
+                  args: { month: '2026-09' },
+                  commandPreview: 'yggit_cleanup_stale_stashes({"month":"2026-09"})',
+                  risk: 'destructive',
+                  scope: 'local',
+                  category: 'stash_drop',
+                  summary: 'Drop stashes matching month=2026-09',
+                  stashCandidates: [{ id: 'stash@{18}', date: '2026-09-28', ageDays: 66, subject: 'On feat/a: keep exception', sourceBranch: 'feat/a' }],
+                  createdAt: Date.now(),
+                },
+                calls: [],
+                status: 'approved',
+                selectedIds: ['stash@{18}'],
+                resultSummary: '1: keep exception',
+              }}
+            />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+    expect(host.textContent).toContain('已执行')
+    expect(host.textContent).toContain('keep exception')
+    expect(host.textContent).not.toContain('stash@{18}')
   })
 })

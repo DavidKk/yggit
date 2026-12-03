@@ -666,6 +666,11 @@ export type GitAgentMessages = {
   approvalStashSelectAll: string
   approvalStashClearAll: string
   approvalApproveSelected: string
+  approvalCardPrompt: string
+  approvalCardStatusApproved: string
+  approvalCardStatusRejected: string
+  approvalCardStatusError: string
+  approvalCardRejectedNote: string
   permissionsModeCustom: string
   permissionsRuntimeLocal: string
   permissionsRuntimeEdge: string
@@ -821,7 +826,12 @@ export type GitAgentMessages = {
   sessionMenuTooltip: string
   newSession: string
   newSessionTooltip: string
+  renameSessionTooltip: string
+  renameSessionPlaceholder: string
   deleteSessionTooltip: string
+  archiveSessionTooltip: string
+  sessionArchivedNotice: string
+  undoArchiveSession: string
   emptySession: string
   copyIdTooltip: string
   traceIdLabel: string

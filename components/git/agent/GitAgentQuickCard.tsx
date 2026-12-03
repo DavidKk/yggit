@@ -145,6 +145,9 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
             </span>
           </div>
         ) : null}
+        {lastAssistantMessage?.approvalCard && (
+          <AgentApprovalBanner compact messageId={lastAssistantMessage.id} approvalCard={lastAssistantMessage.approvalCard} className="mt-2" />
+        )}
         <AgentApprovalBanner compact className="mt-2" />
       </div>
     </div>

@@ -54,6 +54,8 @@ export function getToolExecutionStatus(toolName: string, args?: Record<string, u
         : tr('gitAgent.toolStatusSync', 'Syncing local and remote branches...')
     case 'get_unmerged_branches':
       return tr('gitAgent.toolStatusUnmerged', 'Checking unmerged branches...')
+    case 'get_merged_branches':
+      return tr('gitAgent.toolStatusMerged', 'Checking merged branches...')
     case 'check_branch_containment':
       return tr('gitAgent.toolStatusContainment', 'Verifying branch merge status...')
     case 'get_branches':

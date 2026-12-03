@@ -7,7 +7,15 @@ import { AgentTraceDetailCard } from '@/components/dev/logs/AgentTraceDetailCard
 import { AgentRunInfoPopover } from '@/components/git/agent/AgentRunInfoPopover'
 import { AgentSessionPopover } from '@/components/git/agent/AgentSessionPopover'
 import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
-import { clearStoredAgentSessions, deriveAgentSessionTitle, listStoredAgentSessions, upsertStoredAgentSession } from '@/lib/agent/session-history'
+import {
+  archiveStoredAgentSession,
+  clearStoredAgentSessions,
+  deriveAgentSessionTitle,
+  listStoredAgentSessions,
+  renameStoredAgentSession,
+  restoreStoredAgentSession,
+  upsertStoredAgentSession,
+} from '@/lib/agent/session-history'
 import * as clipboardMod from '@/lib/clipboard'
 
 // @ts-expect-error global flag for react act
@@ -15,11 +23,15 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const mockCreateNewSession = jest.fn()
 const mockSwitchSession = jest.fn()
+const mockRenameSession = jest.fn()
+const mockArchiveSession = jest.fn()
+const mockRestoreSession = jest.fn()
 const mockDeleteSession = jest.fn()
+const mockNotifyInfo = jest.fn()
 
 jest.mock('@/components/i18n/LocaleProvider', () => ({ useT: () => translateForLocale('zh') }))
 jest.mock('@/components/notification/useNotification', () => ({
-  useNotification: () => ({ success: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() }),
+  useNotification: () => ({ success: jest.fn(), error: jest.fn(), info: mockNotifyInfo, warn: jest.fn() }),
 }))
 jest.mock('@/components/dev/logs/TraceMarkdownView', () => ({
   TraceMarkdownView: ({ content }: { content: string }) => <div>{content}</div>,
@@ -32,6 +44,14 @@ jest.mock('@/components/sk', () => ({
       {children}
     </button>
   ),
+  Modal: ({ open, title, children, footer }: { open: boolean; title: string; children?: React.ReactNode; footer?: React.ReactNode }) =>
+    open ? (
+      <div role="dialog" aria-label={title}>
+        <div>{title}</div>
+        <div>{children}</div>
+        <div>{footer}</div>
+      </div>
+    ) : null,
   ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
@@ -101,6 +121,9 @@ jest.mock('@/lib/agent/agent-context', () => ({
     ],
     createNewSession: mockCreateNewSession,
     switchSession: mockSwitchSession,
+    renameSession: mockRenameSession,
+    archiveSession: mockArchiveSession,
+    restoreSession: mockRestoreSession,
     deleteSession: mockDeleteSession,
   }),
 }))
@@ -142,9 +165,28 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
     const listed = listStoredAgentSessions('local:test_proj')
     expect(listed.map((s) => s.sessionId)).toEqual(['sess_2', 'sess_1'])
+
+    const renamed = renameStoredAgentSession('local:test_proj', 'sess_1', '九月 Stash 清理')
+    expect(renamed.find((s) => s.sessionId === 'sess_1')?.title).toBe('九月 Stash 清理')
+    // Subsequent message updates must keep custom session title
+    const afterUpdate = upsertStoredAgentSession('local:test_proj', {
+      sessionId: 'sess_1',
+      title: deriveAgentSessionTitle([{ id: 'm1', role: 'user', content: 'First prompt' }]),
+      updatedAt: 300,
+      messages: [{ id: 'm1', role: 'user', content: 'First prompt' }],
+      activeResultSummary: null,
+    })
+    expect(afterUpdate.find((s) => s.sessionId === 'sess_1')?.title).toBe('九月 Stash 清理')
+
+    // Archiving hides session from default active list without destroying it, and restore brings it back
+    const afterArchive = archiveStoredAgentSession('local:test_proj', 'sess_1')
+    expect(afterArchive.map((s) => s.sessionId)).toEqual(['sess_2'])
+    expect(listStoredAgentSessions('local:test_proj', { includeArchived: true }).some((s) => s.sessionId === 'sess_1')).toBe(true)
+    const { sessions: afterRestore } = restoreStoredAgentSession('local:test_proj', 'sess_1')
+    expect(afterRestore.map((s) => s.sessionId)).toContain('sess_1')
   })
 
-  it('opens Session Popover with click-ID-to-copy, icon-only New & Trash actions, and switchable session menu', async () => {
+  it('opens Session Popover with header Copy/Rename/New (no Close), non-copying switchable row IDs, and Trash per row', async () => {
     const copySpy = jest.spyOn(clipboardMod, 'copyToClipboard').mockResolvedValue(true)
 
     act(() => {
@@ -160,37 +202,62 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     const dialog = host.querySelector('[role="dialog"]')
     expect(dialog?.textContent).toContain('sess_active_1')
     expect(dialog?.textContent).toContain('排查未合入分支')
+    // No Close button in header
+    expect(dialog?.querySelector('button[aria-label="关闭"]')).toBeNull()
 
-    // Click Session ID text directly to copy (no standalone copy icon needed)
+    // Click Session ID text in header directly to copy
     const headerIdBtn = dialog?.querySelector<HTMLButtonElement>('button[aria-label="复制 ID"]')
     act(() => {
       headerIdBtn?.click()
     })
     expect(copySpy).toHaveBeenCalledWith('sess_active_1')
 
-    // Click row Session ID directly to copy without switching
-    const rowIdBtn = dialog?.querySelector<HTMLButtonElement>('button[aria-label="复制 ID: sess_older_2"]')
+    // Clicking the row sessionId text switches directly to that session (does not copy)
+    const rowIdText = Array.from(dialog?.querySelectorAll('span') ?? []).find((el) => el.textContent === 'sess_older_2')
+    expect(rowIdText).toBeTruthy()
+    expect(rowIdText?.closest('button')).toBeNull()
     act(() => {
-      rowIdBtn?.click()
-    })
-    expect(copySpy).toHaveBeenCalledWith('sess_older_2')
-    expect(mockSwitchSession).not.toHaveBeenCalled()
-
-    // Click Trash button on archived row to delete that session
-    const deleteRowBtn = dialog?.querySelector<HTMLButtonElement>('button[aria-label="清理并删除此会话: sess_older_2"]')
-    act(() => {
-      deleteRowBtn?.click()
-    })
-    expect(mockDeleteSession).toHaveBeenCalledWith('sess_older_2')
-
-    // Switch session via menu item
-    const secondItem = [...(dialog?.querySelectorAll('[role="menuitem"]') ?? [])].find((el) => el.textContent?.includes('sess_older_2')) as HTMLElement | undefined
-    act(() => {
-      secondItem?.click()
+      rowIdText?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(mockSwitchSession).toHaveBeenCalledWith('sess_older_2')
 
-    // Reopen and verify header has New icon + no redundant header Trash button (deletion stays on row items)
+    // Reopen and archive row via Archive icon -> triggers Undo toast restoring that session
+    act(() => {
+      trigger?.click()
+    })
+    const archiveRowBtn = host.querySelector<HTMLButtonElement>('button[aria-label="归档此会话: sess_older_2"]')
+    act(() => {
+      archiveRowBtn?.click()
+    })
+    expect(mockArchiveSession).toHaveBeenCalledWith('sess_older_2')
+    expect(mockNotifyInfo).toHaveBeenCalledWith('已归档会话「排查未合入分支」', 6000, expect.objectContaining({ label: '撤销', onClick: expect.any(Function) }))
+    const undoAction = mockNotifyInfo.mock.calls[0]?.[2] as { onClick?: () => void } | undefined
+    undoAction?.onClick?.()
+    expect(mockRestoreSession).toHaveBeenCalledWith('sess_older_2')
+
+    // Rename session row via row pencil icon -> opens Modal dialog (zero list layout shift)
+    expect(host.querySelector('button[aria-label="重命名当前会话"]')).toBeNull()
+    const renameBtn = host.querySelector<HTMLButtonElement>('button[aria-label="重命名当前会话: sess_older_2"]')
+    expect(renameBtn).toBeTruthy()
+    act(() => {
+      renameBtn?.click()
+    })
+    const renameInput = host.querySelector<HTMLInputElement>('input[aria-label="重命名当前会话"]')
+    expect(renameInput).toBeTruthy()
+    act(() => {
+      if (renameInput) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+        setter?.call(renameInput, '自定义会话名称')
+        renameInput.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })
+    const saveRenameBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '保存')
+    act(() => {
+      saveRenameBtn?.click()
+    })
+    expect(mockRenameSession).toHaveBeenCalledWith('sess_older_2', '自定义会话名称')
+
+    // Reopen popover: header only has Copy ID + New icon (no header Close, Trash, or Rename buttons)
     act(() => {
       trigger?.click()
     })

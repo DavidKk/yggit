@@ -1,27 +1,34 @@
 'use client'
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { LuArchive, LuCheck, LuShieldAlert, LuShieldCheck, LuTerminal, LuX } from 'react-icons/lu'
+import { LuArchive, LuCheck, LuShieldAlert, LuShieldCheck, LuTerminal } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
+import { formatConciseStashLabel } from '@/lib/agent/stash-audit-helper'
+import type { AgentPersistedApprovalCard } from '@/lib/agent/types'
 import type { GitStash } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 interface Props {
   compact?: boolean
   className?: string
+  messageId?: string
+  approvalCard?: AgentPersistedApprovalCard
 }
 
-export function AgentApprovalBanner({ compact = false, className }: Props) {
+export function AgentApprovalBanner({ compact = false, className, messageId, approvalCard }: Props) {
   const t = useT()
-  const { pendingApproval, resolvePendingApproval } = useAgent()
+  const { pendingApproval, resolvePendingApproval, resolveApprovalCard } = useAgent()
   const spotlight = useOptionalSpotlight()
   const [submitting, setSubmitting] = useState<'approve' | 'deny' | null>(null)
-  const stashCandidates = useMemo(() => pendingApproval?.stashCandidates ?? [], [pendingApproval?.stashCandidates])
+  const activeApproval = approvalCard?.approval ?? (approvalCard ? null : pendingApproval)
+  const isPersistedCard = Boolean(approvalCard && messageId)
+  const cardStatus = approvalCard?.status ?? 'pending'
+  const stashCandidates = useMemo(() => activeApproval?.stashCandidates ?? [], [activeApproval?.stashCandidates])
   const [selectedStashIds, setSelectedStashIds] = useState<string[]>([])
   const selectAllRef = useRef<HTMLInputElement | null>(null)
   const selectedSet = new Set(selectedStashIds)
@@ -30,8 +37,8 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
   const partiallySelected = selectedCount > 0 && selectedCount < stashCandidates.length
 
   useEffect(() => {
-    setSelectedStashIds(stashCandidates.map((item) => item.id))
-  }, [pendingApproval?.id, stashCandidates])
+    setSelectedStashIds(approvalCard?.selectedIds ?? stashCandidates.map((item) => item.id))
+  }, [activeApproval?.id, approvalCard?.selectedIds, stashCandidates])
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -39,12 +46,12 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
     }
   }, [partiallySelected])
 
-  if (!pendingApproval) return null
+  if (!activeApproval) return null
 
-  const isDestructive = pendingApproval.risk === 'destructive'
-  const isReadonly = pendingApproval.risk === 'readonly'
+  const isDestructive = activeApproval.risk === 'destructive'
+  const isReadonly = activeApproval.risk === 'readonly'
   const riskLabel = isDestructive ? t('gitAgent.approvalRiskDestructive') : isReadonly ? t('gitAgent.approvalRiskReadonly') : t('gitAgent.approvalRiskWrite')
-  const steps = pendingApproval.steps && pendingApproval.steps.length > 1 ? pendingApproval.steps : null
+  const steps = activeApproval.steps && activeApproval.steps.length > 1 ? activeApproval.steps : null
   const askCount = steps ? steps.filter((step) => step.decision === 'ask').length : 1
   const hasStashChecklist = stashCandidates.length > 0
 
@@ -66,14 +73,51 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
     if (submitting) return
     setSubmitting(approved ? 'approve' : 'deny')
     try {
-      if (approved && hasStashChecklist) {
-        await resolvePendingApproval(approved, { selectedIds: selectedStashIds })
+      const options = approved && hasStashChecklist ? { selectedIds: selectedStashIds } : undefined
+      if (isPersistedCard && messageId && resolveApprovalCard) {
+        await resolveApprovalCard(messageId, approved, options)
+      } else if (options) {
+        await resolvePendingApproval(approved, options)
       } else {
         await resolvePendingApproval(approved)
       }
     } finally {
       setSubmitting(null)
     }
+  }
+
+  if (isPersistedCard && cardStatus !== 'pending') {
+    const statusTone = cardStatus === 'approved' ? 'ok' : cardStatus === 'rejected' ? 'neutral' : 'fail'
+    const statusLabel =
+      cardStatus === 'approved'
+        ? t('gitAgent.approvalCardStatusApproved') || 'Executed'
+        : cardStatus === 'rejected'
+          ? t('gitAgent.approvalCardStatusRejected') || 'Rejected'
+          : t('gitAgent.approvalCardStatusError') || 'Failed'
+    const selectedSetResolved = new Set(approvalCard?.selectedIds ?? stashCandidates.map((c) => c.id))
+    const resolvedStashItems = cardStatus === 'approved' ? stashCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
+    return (
+      <div className={cn('flex flex-col gap-1.5 rounded-xl border border-line/80 bg-panel-2/60 p-2.5 text-xs', className)}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-medium text-ink">
+            <LuShieldCheck className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+            <span className="truncate">{activeApproval.summary}</span>
+          </div>
+          <Badge tone={statusTone}>{statusLabel}</Badge>
+        </div>
+        {resolvedStashItems.length > 0 ? (
+          <ul className="space-y-0.5 pl-5 text-[11px] text-ink-soft list-disc">
+            {resolvedStashItems.map((item) => (
+              <li key={item.id} className="truncate">
+                {formatConciseStashLabel(item.subject, item.sourceBranch, item.id)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          approvalCard?.resultSummary && <p className="text-[11px] text-ink-soft break-words">{approvalCard.resultSummary}</p>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -97,16 +141,16 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
           <span>{t('gitAgent.approvalTitle')}</span>
         </div>
         <div className="flex items-center gap-1">
-          {pendingApproval.scope && (
-            <Badge tone={pendingApproval.scope === 'remote' ? 'warn' : 'neutral'}>
-              {pendingApproval.scope === 'remote' ? t('gitAgent.approvalScopeRemote') : t('gitAgent.approvalScopeLocal')}
+          {activeApproval.scope && (
+            <Badge tone={activeApproval.scope === 'remote' ? 'warn' : 'neutral'}>
+              {activeApproval.scope === 'remote' ? t('gitAgent.approvalScopeRemote') : t('gitAgent.approvalScopeLocal')}
             </Badge>
           )}
           <Badge tone={isDestructive ? 'fail' : isReadonly ? 'accent' : 'warn'}>{riskLabel}</Badge>
         </div>
       </div>
 
-      <p className="text-[11px] leading-relaxed text-ink-soft">{steps ? t('gitAgent.approvalBatchSummary', { count: steps.length, askCount }) : pendingApproval.summary}</p>
+      <p className="text-[11px] leading-relaxed text-ink-soft">{steps ? t('gitAgent.approvalBatchSummary', { count: steps.length, askCount }) : activeApproval.summary}</p>
 
       {hasStashChecklist && (
         <div className="overflow-hidden rounded-lg border border-line/70 bg-panel">
@@ -134,7 +178,8 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
             {stashCandidates.map((item) => {
               const checked = selectedSet.has(item.id)
               const resolved = spotlight?.sidebarStashesMap?.get(item.id)
-              const displayName = resolved?.subject?.trim() || item.subject?.trim() || item.id
+              const fullSubject = resolved?.subject?.trim() || item.subject?.trim() || item.id
+              const displayName = formatConciseStashLabel(fullSubject, item.sourceBranch, item.id)
               const tooltipStash: GitStash = resolved ?? {
                 name: item.id,
                 hash: '',
@@ -142,7 +187,7 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
                 date: item.date || '',
                 subject: item.subject || item.id,
               }
-              const meta = [item.id, item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
+              const meta = [item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
               const locateAria = t('gitAgent.locateStashTooltip', { stash: item.id }) || `Locate ${item.id} in Stash panel`
               return (
                 <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
@@ -204,13 +249,12 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
       ) : (
         <div className="flex items-start gap-1.5 rounded-md border border-line/70 bg-panel px-2.5 py-1.5 font-mono text-[11px] text-ink break-all">
           <LuTerminal className="mt-0.5 size-3.5 shrink-0 text-ink" aria-hidden="true" />
-          <span>{pendingApproval.commandPreview}</span>
+          <span>{activeApproval.commandPreview}</span>
         </div>
       )}
 
       <div className="flex items-center justify-end gap-2 pt-0.5">
         <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(false)}>
-          {submitting === 'deny' ? <Spinner className="size-3" /> : <LuX className="size-3.5" aria-hidden="true" />}
           <span>{t('gitAgent.approvalDeny')}</span>
         </Button>
         <Button

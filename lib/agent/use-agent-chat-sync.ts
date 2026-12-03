@@ -34,10 +34,13 @@ import {
 } from './local-server-sync'
 import {
   type AgentSessionSnapshot,
+  archiveStoredAgentSession,
   clearStoredAgentSessions,
   deleteStoredAgentSession,
   deriveAgentSessionTitle,
   listStoredAgentSessions,
+  renameStoredAgentSession,
+  restoreStoredAgentSession,
   setActiveAgentSessionId,
   upsertStoredAgentSession,
 } from './session-history'
@@ -80,6 +83,9 @@ export interface AgentChatSyncController {
   sessions: AgentSessionSnapshot[]
   createNewSession: () => void
   switchSession: (targetSessionId: string) => void
+  renameSession: (targetSessionId: string, title: string) => void
+  archiveSession: (targetSessionId: string) => void
+  restoreSession: (targetSessionId: string) => void
   deleteSession: (targetSessionId: string) => void
   messages: AgentChatMessage[]
   setMessages: Dispatch<SetStateAction<AgentChatMessage[]>>
@@ -670,15 +676,15 @@ export function useAgentChatSync(
     [clearRunTimers, tabId, recordRevision]
   )
 
-  const deleteSession = useCallback(
-    (targetSessionId: string) => {
-      const currentKey = currentProjectKeyRef.current
-      if (!targetSessionId) return
-      const remaining = deleteStoredAgentSession(currentKey, targetSessionId)
-      if (targetSessionId !== sessionIdRef.current) {
-        setSessions(remaining)
-        return
-      }
+  const renameSession = useCallback((targetSessionId: string, title: string) => {
+    const currentKey = currentProjectKeyRef.current
+    if (!targetSessionId) return
+    const nextList = renameStoredAgentSession(currentKey, targetSessionId, title)
+    setSessions(nextList)
+  }, [])
+
+  const resetActiveToFreshSession = useCallback(
+    (currentKey: string, nextSessions: AgentSessionSnapshot[]) => {
       if (activeRunRef.current && activeRunRef.current.projectKey === currentKey) {
         clearRunTimers()
         activeRunRef.current = null
@@ -695,7 +701,7 @@ export function useAgentChatSync(
       setMessagesState([])
       setActiveResultSummaryState(null)
       setRemoteRunning(null)
-      setSessions(remaining)
+      setSessions(nextSessions)
       const prevSeq = lastRevisionRef.current.get(currentKey)?.seq ?? 0
       const thread = publishAgentChatThread({
         projectKey: currentKey,
@@ -713,6 +719,56 @@ export function useAgentChatSync(
       }
     },
     [clearRunTimers, tabId, recordRevision]
+  )
+
+  const archiveSession = useCallback(
+    (targetSessionId: string) => {
+      const currentKey = currentProjectKeyRef.current
+      if (!targetSessionId) return
+      if (targetSessionId === sessionIdRef.current && messagesRef.current.length > 0) {
+        upsertStoredAgentSession(currentKey, {
+          sessionId: targetSessionId,
+          title: deriveAgentSessionTitle(messagesRef.current),
+          updatedAt: Date.now(),
+          messages: messagesRef.current,
+          activeResultSummary: activeResultSummaryRef.current,
+        })
+      }
+      const remaining = archiveStoredAgentSession(currentKey, targetSessionId)
+      if (targetSessionId !== sessionIdRef.current) {
+        setSessions(remaining)
+        return
+      }
+      resetActiveToFreshSession(currentKey, remaining)
+    },
+    [resetActiveToFreshSession]
+  )
+
+  const restoreSession = useCallback(
+    (targetSessionId: string) => {
+      const currentKey = currentProjectKeyRef.current
+      if (!targetSessionId) return
+      const { sessions: nextList, restored } = restoreStoredAgentSession(currentKey, targetSessionId)
+      setSessions(nextList)
+      if (restored) {
+        switchSession(restored.sessionId)
+      }
+    },
+    [switchSession]
+  )
+
+  const deleteSession = useCallback(
+    (targetSessionId: string) => {
+      const currentKey = currentProjectKeyRef.current
+      if (!targetSessionId) return
+      const remaining = deleteStoredAgentSession(currentKey, targetSessionId)
+      if (targetSessionId !== sessionIdRef.current) {
+        setSessions(remaining)
+        return
+      }
+      resetActiveToFreshSession(currentKey, remaining)
+    },
+    [resetActiveToFreshSession]
   )
 
   const clearThread = useCallback(() => {
@@ -763,6 +819,9 @@ export function useAgentChatSync(
     sessions,
     createNewSession,
     switchSession,
+    renameSession,
+    archiveSession,
+    restoreSession,
     deleteSession,
     messages,
     setMessages,

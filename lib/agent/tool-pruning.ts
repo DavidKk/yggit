@@ -4,7 +4,7 @@ import type { AgentChatMessage, AgentToolDefinition } from './types'
 const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command'])
 
 const COMPACT_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
-Call tools whenever repository data or actions are needed. You may break complex questions into multiple steps across consecutive turns or call run_subtask for isolated sub-tasks.
+Call tools whenever repository data or actions are needed. Use read-only query tools (get_merged_branches, get_unmerged_branches, check_branch_containment) when the user asks which branches are merged or unmerged; NEVER invoke yggit_merge_branch or sync_branch unless the user explicitly asks to perform a merge or sync. You may break complex questions into multiple steps across consecutive turns or call run_subtask for isolated sub-tasks.
 Keep final answers concise, factual, and in the user's language (Simplified Chinese if asked in Chinese). Cite exact branch names, stash IDs, commits, or counts.`
 
 const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly string[] }> = [
@@ -14,7 +14,17 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
   },
   {
     pattern: /branch|分支|合并|合入|merge|rebase|sync|pull|push|branc|브랜치|ブランチ/i,
-    tools: ['get_branches', 'get_unmerged_branches', 'sync_branch', 'yggit_focus_branch', 'yggit_locate_current_branch', 'run_git_command'],
+    tools: [
+      'get_branches',
+      'get_merged_branches',
+      'get_unmerged_branches',
+      'check_branch_containment',
+      'get_today_merges',
+      'sync_branch',
+      'yggit_focus_branch',
+      'yggit_locate_current_branch',
+      'run_git_command',
+    ],
   },
   {
     pattern: /commit|提交|log|history|diff|作者|author|变更|改动|审查|review|커밋|コミット/i,
@@ -39,6 +49,8 @@ const BROAD_FALLBACK_TOOLS = new Set([
   'yggit_list_sidebar_items',
   'yggit_audit_stashes',
   'get_branches',
+  'get_merged_branches',
+  'get_unmerged_branches',
   'get_recent_commits',
   'find_commits',
   'run_git_command',

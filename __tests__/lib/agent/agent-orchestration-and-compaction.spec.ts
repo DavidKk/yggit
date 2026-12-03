@@ -82,7 +82,11 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
       'yggit_get_project_context',
       'yggit_audit_stashes',
       'get_branches',
+      'get_merged_branches',
       'get_unmerged_branches',
+      'check_branch_containment',
+      'get_today_merges',
+      'yggit_merge_branch',
       'navigate_ui',
       'set_ui_theme',
       'open_project',
@@ -109,6 +113,12 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     expect(prunedNames).not.toContain('set_ui_theme')
     expect(prunedNames).not.toContain('open_project')
 
+    const mergedQueryPruned = selectRelevantTools('查已经合并到 MASTER 的分支', sampleTools, 'compact').map((t) => t.function.name)
+    expect(mergedQueryPruned).toContain('get_merged_branches')
+    expect(mergedQueryPruned).toContain('check_branch_containment')
+    expect(mergedQueryPruned).toContain('get_today_merges')
+    expect(mergedQueryPruned).not.toContain('yggit_merge_branch')
+
     const stashDef = sampleTools.find((t) => t.function.name === 'yggit_audit_stashes')
     const coerced = normalizeToolArgsForExecution({ minAgeDays: '10', onlyOrphanBranch: 'false' }, stashDef)
     expect(coerced).toEqual({ minAgeDays: 10, onlyOrphanBranch: false })
@@ -122,6 +132,7 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
 
     // Orchestrator meta-tools must be treated as readonly so main-thread batches never block behind write approvals.
     expect(assessAgentToolCall('query_session_logs').risk).toBe('readonly')
+    expect(assessAgentToolCall('get_merged_branches').risk).toBe('readonly')
     expect(assessAgentToolCall('run_subtask').risk).toBe('readonly')
 
     const availableTools: AgentToolDefinition[] = [

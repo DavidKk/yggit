@@ -165,12 +165,16 @@ export interface AgentContextValue {
   setPermissionGroupRule?: (categories: readonly AgentPermissionCategory[], action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
   pendingApproval: (ClientServerPendingApproval & { source: 'server' | 'client'; runId?: string }) | null
   resolvePendingApproval: (approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
+  resolveApprovalCard?: (messageId: string, approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
   sessionId?: string
   sessions?: AgentSessionSnapshot[]
   createNewSession?: () => void
   switchSession?: (sessionId: string) => void
+  renameSession?: (sessionId: string, title: string) => void
+  archiveSession?: (sessionId: string) => void
+  restoreSession?: (sessionId: string) => void
   deleteSession?: (sessionId: string) => void
   messages: AgentChatMessage[]
   isProcessing: boolean

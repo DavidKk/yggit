@@ -39,6 +39,11 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   const signatures = tools.map(({ function: tool }) => formatBrowserToolSignature(tool))
   const names = new Set(tools.map(({ function: tool }) => tool.name))
   const hints: string[] = []
+  if (names.has('get_merged_branches')) {
+    hints.push(
+      'Use get_merged_branches(targetBranch="master") for read-only queries asking which branches have already been merged into master/main (NEVER call yggit_merge_branch for read-only merge-status questions).'
+    )
+  }
   if (names.has('sync_branch')) {
     hints.push('Use sync_branch(branch="master") to pull/fast-forward sync a local branch with remote.')
   }

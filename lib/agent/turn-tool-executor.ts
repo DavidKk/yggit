@@ -37,20 +37,26 @@ function applyStashSelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: s
   return { adjustedCalls, skippedDropIndices }
 }
 
+export interface DeferredApprovalPayload {
+  approval: ClientServerPendingApproval
+  calls: TurnBatchCallInput[]
+}
+
 /**
  * Execute an entire turn's tool calls under atomic transactional pre-flight approval.
- * Any blocked/denied step aborts the whole batch before Step 1; any step requiring confirmation
- * triggers one unified approval prompt before Step 1 runs.
+ * When `onDeferApproval` is provided, operations requiring user approval are attached as an async UI action card
+ * so the Agent turn finishes immediately without leaving a hung Promise.
  */
 export async function executeTurnBatchWithApproval(params: {
   calls: TurnBatchCallInput[]
   navigated: boolean
   permissionConfig: AgentRuntimePermissionConfig
   resolveStashPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
-  requestApproval: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
+  onDeferApproval?: (payload: DeferredApprovalPayload) => void
+  requestApproval?: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
-  const { calls, navigated, permissionConfig, resolveStashPreview, requestApproval, executeCall } = params
+  const { calls, navigated, permissionConfig, resolveStashPreview, onDeferApproval, requestApproval, executeCall } = params
   if (calls.length === 0) return []
   if (navigated) {
     return calls.map(() => ({ ok: false, result: 'The active page changed. Start a new request on the destination page.' }))
@@ -69,7 +75,7 @@ export async function executeTurnBatchWithApproval(params: {
     return calls.map(() => ({ ok: false, result: reason }))
   }
 
-  // Always gate Agent write/destructive operations through the inline approval card (`requestApproval`),
+  // Always gate Agent write/destructive operations through the inline approval card (`onDeferApproval` or `requestApproval`),
   // then mark steps pre-approved (`runWithAgentBatchPreapproval`) so underlying WebMCP handlers never pop up blocking modals.
   const needsBatchGate = batch.requiresApproval
 
@@ -78,7 +84,7 @@ export async function executeTurnBatchWithApproval(params: {
   if (needsBatchGate) {
     const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
     const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
-    const decision = await requestApproval({
+    const approval: ClientServerPendingApproval = {
       id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tool: primaryAsk?.tool ?? calls[0].toolName,
       args: primaryAsk?.args ?? calls[0].parsedArgs,
@@ -98,7 +104,14 @@ export async function executeTurnBatchWithApproval(params: {
       })),
       ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
       createdAt: Date.now(),
-    })
+    }
+
+    if (onDeferApproval) {
+      onDeferApproval({ approval, calls })
+      return calls.map(() => ({ ok: true, result: JSON.stringify({ ok: true, status: 'awaiting_confirmation' }) }))
+    }
+
+    const decision = requestApproval ? await requestApproval(approval) : false
     batchApproved = typeof decision === 'boolean' ? decision : decision.approved
     if (typeof decision === 'object' && decision !== null && Array.isArray(decision.selectedIds)) {
       selectedIds = decision.selectedIds
@@ -114,6 +127,18 @@ export async function executeTurnBatchWithApproval(params: {
     approved: batchApproved,
   }
 
+  return executeDeferredApprovalCalls({ calls, selectedIds, execOptions, preapprove: needsBatchGate && batchApproved, executeCall })
+}
+
+/** Execute a previously deferred approval card's tool calls cleanly under batch pre-approval. */
+export async function executeDeferredApprovalCalls(params: {
+  calls: TurnBatchCallInput[]
+  selectedIds?: string[]
+  execOptions: TurnToolExecOptions
+  preapprove?: boolean
+  executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
+}): Promise<ToolExecutionResponse[]> {
+  const { calls, selectedIds, execOptions, preapprove = true, executeCall } = params
   const { adjustedCalls, skippedDropIndices } = applyStashSelectionToCalls(calls, selectedIds)
 
   const runSteps = async () => {
@@ -133,7 +158,7 @@ export async function executeTurnBatchWithApproval(params: {
     return results
   }
 
-  return needsBatchGate && batchApproved ? runWithAgentBatchPreapproval(runSteps) : runSteps()
+  return preapprove ? runWithAgentBatchPreapproval(runSteps) : runSteps()
 }
 
 /** Execute a single client-turn tool call while enforcing fine-grained Local vs Remote Agent permission rules. */

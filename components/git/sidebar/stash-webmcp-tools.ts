@@ -2,6 +2,7 @@ import {
   buildStashSidebarAnnotations,
   describeStashFilterCriteria,
   evaluateAndFilterStashes,
+  formatConciseStashLabel,
   parseStashFilterCriteria,
   STASH_FILTER_INPUT_PROPERTIES,
 } from '@/lib/agent/stash-audit-helper'
@@ -203,6 +204,7 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
 
       const descending = [...matched].sort((a, b) => b.index - a.index)
       const droppedIds: string[] = []
+      const droppedNames: string[] = []
       const failed: Array<{ id: string; error: string }> = []
       const driver = getGitDriver()
 
@@ -211,6 +213,7 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
           const result = await driver.stash(repo, { action: 'drop', index: item.index, expectedHash: item.stash.hash })
           if (result.ok) {
             droppedIds.push(item.stash.name)
+            droppedNames.push(formatConciseStashLabel(item.audited.subject, item.audited.sourceBranch, item.stash.name))
           } else {
             failed.push({ id: item.stash.name, error: result.message })
           }
@@ -222,6 +225,7 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
           matchedCount: matched.length,
           droppedCount: droppedIds.length,
           droppedIds,
+          droppedNames,
           ...(failed.length > 0 ? { failed } : {}),
         }
       } finally {

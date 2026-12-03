@@ -417,6 +417,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                       ) : null}
                     </div>
 
+                    {!isUser && m.approvalCard && <AgentApprovalBanner compact messageId={m.id} approvalCard={m.approvalCard} className="w-full mt-1" />}
+
                     {m.content && !m.isStreaming && (
                       <div
                         className={cn(

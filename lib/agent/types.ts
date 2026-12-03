@@ -3,6 +3,22 @@
  */
 
 import { LOCAL_BROWSER_MODELS } from './local-models'
+import type { ClientServerPendingApproval } from './local-server-sync'
+
+export interface AgentApprovalCardCall {
+  toolName: string
+  parsedArgs: Record<string, unknown>
+}
+
+export interface AgentPersistedApprovalCard {
+  approval: ClientServerPendingApproval
+  calls: AgentApprovalCardCall[]
+  repo?: string
+  status: 'pending' | 'approved' | 'rejected' | 'error'
+  selectedIds?: string[]
+  resultSummary?: string
+  resolvedAt?: number
+}
 
 /** Maximum number of chat messages retained per persisted project thread. */
 export const AGENT_CHAT_MAX_MESSAGES = 80
@@ -409,6 +425,7 @@ export interface AgentChatMessage {
   runId?: string
   traceId?: string
   statusTool?: { name: string; branch?: string }
+  approvalCard?: AgentPersistedApprovalCard
 }
 
 export interface AgentToolDefinition {

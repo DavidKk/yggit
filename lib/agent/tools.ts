@@ -79,6 +79,31 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'get_merged_branches',
+      description:
+        'Read-only query: list branches that have ALREADY been merged into a target base branch (e.g. "master" or "main"). Use this whenever the user asks which branches are already merged into a target branch; never invoke yggit_merge_branch or sync_branch for read-only merge status queries.',
+      parameters: {
+        type: 'object',
+        properties: {
+          targetBranch: {
+            type: 'string',
+            description: 'The target base branch to check against, e.g. "master", "MASTER", or "main". If omitted, defaults to "master" or the repository default branch.',
+          },
+          includeRemote: {
+            type: 'boolean',
+            description: 'Whether to include remote-tracking branches in the merged branch check. Defaults to true.',
+          },
+          limit: {
+            type: 'integer',
+            description: 'Optional maximum number of merged branches to return (defaults to 50, max 200).',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'get_branches',
       description: 'Get all Git branches in the repository, including branch count, local branches, remote branches, and the currently checked out branch.',
       parameters: {

@@ -3,24 +3,28 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
+import { getDriverMode } from '@/lib/git/driver'
 import { extractRepoSlugFromPathname } from '@/lib/git/route-mode'
-import { currentLocale } from '@/lib/i18n/current'
+import { currentLocale, tNow } from '@/lib/i18n/current'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
 import { buildSkillsSystemPrompt, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import { type AgentContextValue, DEFAULT_REDACTION_OPTIONS, useOptionalPathname, useOptionalRouter } from './agent-context-types'
+import { type AgentContextValue, applyToolExecutionSideEffects, DEFAULT_REDACTION_OPTIONS, useOptionalPathname, useOptionalRouter } from './agent-context-types'
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
 import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { executeClientAgentTurn } from './execute-agent-turn'
 import { type AgentApprovalDecision, approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
 import { isModelAllowed } from './model-filter'
 import type { AgentRuntimeScope } from './permissions'
+import { projectTurnTools } from './project-turn-tools'
 import { createRedactionSession } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
 import { type AgentCodeAnnotation, type AgentSidebarAnnotation, useOptionalSpotlight } from './spotlight-context'
+import { formatConciseStashLabel } from './stash-audit-helper'
+import { executeDeferredApprovalCalls } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
 import { useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
@@ -145,6 +149,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     sessions,
     createNewSession,
     switchSession,
+    renameSession,
+    archiveSession,
+    restoreSession,
     deleteSession,
     messages,
     setMessages,
@@ -174,6 +181,27 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       spotlightCtx?.clearSpotlight()
     },
     [switchSession, spotlightCtx]
+  )
+
+  const handleArchiveSession = useCallback(
+    (targetSessionId: string) => {
+      const archivingActive = targetSessionId === sessionId
+      archiveSession(targetSessionId)
+      if (archivingActive) {
+        redactionSessionRef.current = createRedactionSession()
+        spotlightCtx?.clearSpotlight()
+      }
+    },
+    [archiveSession, sessionId, spotlightCtx]
+  )
+
+  const handleRestoreSession = useCallback(
+    (targetSessionId: string) => {
+      restoreSession(targetSessionId)
+      redactionSessionRef.current = createRedactionSession()
+      spotlightCtx?.clearSpotlight()
+    },
+    [restoreSession, spotlightCtx]
   )
 
   const handleDeleteSession = useCallback(
@@ -446,6 +474,89 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     [serverPendingApproval]
   )
 
+  const resolveApprovalCard = useCallback(
+    async (messageId: string, approved: boolean, options?: { selectedIds?: string[] }) => {
+      const targetMsg = messagesRef.current.find((m) => m.id === messageId)
+      const card = targetMsg?.approvalCard
+      if (!card || card.status !== 'pending') return
+
+      if (!approved) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId && m.approvalCard
+              ? {
+                  ...m,
+                  approvalCard: {
+                    ...m.approvalCard,
+                    status: 'rejected',
+                    resolvedAt: Date.now(),
+                    resultSummary: tNow('gitAgent.approvalCardRejectedNote') || 'Cancelled by user.',
+                  },
+                }
+              : m
+          )
+        )
+        return
+      }
+
+      const mode = getDriverMode()
+      const cardSession = projectTurnTools(mode, card.repo || activeRepo, false)
+      const allowedNames = new Set(cardSession.definitions.map((d) => d.function.name))
+      const results = await executeDeferredApprovalCalls({
+        calls: card.calls,
+        selectedIds: options?.selectedIds,
+        execOptions: {
+          permissionMode: 'skip_all',
+          permissionConfig: permissionConfigRef.current,
+          approved: true,
+        },
+        executeCall: async (call, _idx, execOpts) => {
+          const toolExec = await cardSession.execute(call.toolName, call.parsedArgs, card.approval.id, allowedNames, execOpts)
+          applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
+          return toolExec
+        },
+      })
+
+      const allOk = results.every((r) => r.ok)
+      const candidateLabels = new Map((card.approval.stashCandidates ?? []).map((c) => [c.id, formatConciseStashLabel(c.subject, c.sourceBranch, c.id)]))
+      const summaries: string[] = []
+      for (const r of results) {
+        const resObj = r.result && typeof r.result === 'object' ? (r.result as Record<string, unknown>) : null
+        if (resObj && Array.isArray(resObj.droppedNames)) {
+          const names = (resObj.droppedNames as string[]).filter(Boolean)
+          summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
+        } else if (resObj && Array.isArray(resObj.droppedIds)) {
+          const names = (resObj.droppedIds as string[]).map((id) => candidateLabels.get(id) ?? id)
+          summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
+        } else if (!r.ok && typeof r.result === 'string') {
+          summaries.push(r.result)
+        } else if (resObj && typeof resObj.message === 'string') {
+          summaries.push(resObj.message)
+        }
+      }
+      const fallbackSummary = allOk ? tNow('gitAgent.approvalCardStatusApproved') || 'Executed' : tNow('gitAgent.approvalCardStatusError') || 'Execution failed'
+      const resultSummary = summaries.filter(Boolean).join(' · ') || fallbackSummary
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId && m.approvalCard
+            ? {
+                ...m,
+                approvalCard: {
+                  ...m.approvalCard,
+                  status: allOk ? 'approved' : 'error',
+                  ...(options?.selectedIds ? { selectedIds: options.selectedIds } : {}),
+                  resultSummary,
+                  resolvedAt: Date.now(),
+                },
+              }
+            : m
+        )
+      )
+    },
+    [activeRepo, messagesRef, router, setMessages, spotlightCtx]
+  )
+
   const value = useMemo(
     () => ({
       config,
@@ -466,12 +577,16 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setPermissionGroupRule,
       pendingApproval,
       resolvePendingApproval,
+      resolveApprovalCard,
       dockMode,
       setDockMode,
       sessionId,
       sessions,
       createNewSession: handleCreateNewSession,
       switchSession: handleSwitchSession,
+      renameSession,
+      archiveSession: handleArchiveSession,
+      restoreSession: handleRestoreSession,
       deleteSession: handleDeleteSession,
       messages,
       isProcessing,
@@ -504,11 +619,15 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setPermissionGroupRule,
       pendingApproval,
       resolvePendingApproval,
+      resolveApprovalCard,
       dockMode,
       sessionId,
       sessions,
       handleCreateNewSession,
       handleSwitchSession,
+      renameSession,
+      handleArchiveSession,
+      handleRestoreSession,
       handleDeleteSession,
       messages,
       isProcessing,
