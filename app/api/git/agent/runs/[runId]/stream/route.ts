@@ -5,7 +5,7 @@ import { getServerAgentThread, subscribeServerAgentThread } from '@/services/age
 
 export const runtime = 'nodejs'
 
-export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', async ({ request, params }) => {
+export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', async ({ request, context }) => {
   const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
 
@@ -15,7 +15,8 @@ export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', asyn
     return apiBadRequest('projectKey is required')
   }
 
-  const runId = typeof params?.runId === 'string' ? params.runId : ''
+  const resolvedParams = await (context as { params?: Promise<{ runId?: string }> | { runId?: string } }).params
+  const runId = typeof resolvedParams?.runId === 'string' ? resolvedParams.runId : ''
   const encoder = new TextEncoder()
 
   let cleanup: (() => void) | null = null

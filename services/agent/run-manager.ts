@@ -1,5 +1,5 @@
 import { DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context-types'
-import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
+import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import type { RedactionOptions } from '@/lib/agent/redact/types'
 import { withSystemPrompt } from '@/lib/agent/system-prompt'
@@ -191,6 +191,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
   const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, dataDir, llmRunner } = input
   const runLlm = llmRunner ?? callServerLlmStep
   const tools = getServerExecutableTools()
+  const allowedToolNames = new Set(tools.map((t) => t.function.name))
   const toolParamNames = new Map(tools.map((t) => [t.function.name, Object.keys(t.function.parameters?.properties || {})]))
 
   let currentThread = seedThread
@@ -244,10 +245,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       let toolCalls: AgentToolCall[] | undefined = response.toolCalls
 
       if (!toolCalls?.length && rawContent) {
-        const parsed = parseFallbackToolCalls(rawContent, toolParamNames)
-        if (parsed.length > 0) {
-          toolCalls = parsed
-          rawContent = stripToolCodeBlocks(rawContent)
+        const parsed = parseFallbackToolCalls(rawContent, allowedToolNames, toolParamNames)
+        if (parsed.toolCalls.length > 0) {
+          toolCalls = parsed.toolCalls
+          rawContent = parsed.cleanedContent
         }
       }
 

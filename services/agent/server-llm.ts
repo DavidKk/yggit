@@ -92,12 +92,16 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
     ...(tools && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
   }
 
+  if (signal?.aborted) {
+    throw new Error('Run cancelled by user')
+  }
+
   const response = await executePinnedOutboundResponse(parsedUrl.toString(), {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
     timeoutMs: 120_000,
-    signal,
+    fetchImpl: signal ? (input, init) => fetch(input, { ...init, signal }) : undefined,
   })
 
   if (!response.ok) {
