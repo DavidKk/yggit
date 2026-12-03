@@ -1,0 +1,54 @@
+import { NextResponse } from 'next/server'
+
+import { defineApiRoute } from '@/initializer/controller'
+import { apiBadRequest, apiOk } from '@/initializer/response'
+import type { RedactionOptions } from '@/lib/agent/redact/types'
+import type { AgentChatMessage, EphemeralAgentConfig } from '@/lib/agent/types'
+import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
+import { startServerAgentRun } from '@/services/agent/run-manager'
+
+export const runtime = 'nodejs'
+
+export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request }) => {
+  const denied = assertAgentRequestAllowed(request, 'local')
+  if (denied) return denied
+
+  try {
+    const body = (await request.json()) as {
+      projectKey?: string
+      messages?: AgentChatMessage[]
+      assistantMsgId?: string
+      config?: EphemeralAgentConfig
+      profileId?: string
+      repo?: string
+      branch?: string
+      redactionOptions?: RedactionOptions
+      extraSystemPrompt?: string
+    }
+
+    const projectKey = typeof body.projectKey === 'string' ? body.projectKey.trim() : ''
+    if (!projectKey || !Array.isArray(body.messages) || !body.assistantMsgId || !body.config) {
+      return apiBadRequest('projectKey, messages, assistantMsgId, and config are required')
+    }
+
+    const { runId, thread } = startServerAgentRun({
+      projectKey,
+      messages: body.messages,
+      assistantMsgId: body.assistantMsgId,
+      config: body.config,
+      profileId: body.profileId,
+      repo: body.repo,
+      branch: body.branch,
+      redactionOptions: body.redactionOptions,
+      extraSystemPrompt: body.extraSystemPrompt,
+    })
+
+    return apiOk({ runId, thread })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to start background run'
+    if (msg.includes('already active')) {
+      return NextResponse.json({ ok: false, error: { code: 'CONFLICT', message: msg } }, { status: 409 })
+    }
+    return apiBadRequest(msg)
+  }
+})

@@ -1,0 +1,398 @@
+import { DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context-types'
+import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
+import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
+import type { RedactionOptions } from '@/lib/agent/redact/types'
+import { withSystemPrompt } from '@/lib/agent/system-prompt'
+import type { AgentChatMessage, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
+
+import { deleteServerAgentThread, type LocalAgentRunRecord, type LocalAgentUiEffect, type LocalServerAgentThread, readServerAgentThread, writeServerAgentThread } from './run-store'
+import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
+import { executeBackgroundRunTool, getServerExecutableTools } from './server-tools'
+
+export interface StartServerAgentRunInput {
+  projectKey: string
+  messages: AgentChatMessage[]
+  assistantMsgId: string
+  config: EphemeralAgentConfig
+  profileId?: string
+  repo?: string
+  branch?: string
+  redactionOptions?: RedactionOptions
+  extraSystemPrompt?: string
+  dataDir?: string
+  llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
+}
+
+interface ActiveRunHandle {
+  runId: string
+  projectKey: string
+  controller: AbortController
+  dataDir?: string
+}
+
+type ThreadListener = (thread: LocalServerAgentThread) => void
+
+const globalState = globalThis as typeof globalThis & {
+  __yggitServerAgentActiveRuns?: Map<string, ActiveRunHandle>
+  __yggitServerAgentListeners?: Map<string, Set<ThreadListener>>
+}
+
+const activeRuns = (globalState.__yggitServerAgentActiveRuns ??= new Map())
+const threadListeners = (globalState.__yggitServerAgentListeners ??= new Map())
+
+const MAX_TOOL_STEPS = 8
+const DISK_FLUSH_INTERVAL_MS = 120
+
+function emitThread(thread: LocalServerAgentThread): void {
+  const listeners = threadListeners.get(thread.projectKey)
+  if (!listeners) return
+  for (const listener of listeners) {
+    try {
+      listener(thread)
+    } catch {
+      // Ignore individual listener errors
+    }
+  }
+}
+
+function getActiveRunForProject(projectKey: string): ActiveRunHandle | undefined {
+  for (const handle of activeRuns.values()) {
+    if (handle.projectKey === projectKey) return handle
+  }
+  return undefined
+}
+
+function finalizeStreamingMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
+  return messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
+}
+
+/** Read a project thread, reconciling any orphaned `running` marker from a previous server lifetime. */
+export function getServerAgentThread(projectKey: string, options?: { dataDir?: string }): LocalServerAgentThread {
+  const thread = readServerAgentThread(projectKey, options)
+  if (thread.activeRun?.status === 'running' && !activeRuns.has(thread.activeRun.runId)) {
+    const recovered: LocalServerAgentThread = {
+      ...thread,
+      updatedAt: Date.now(),
+      seq: thread.seq + 1,
+      messages: finalizeStreamingMessages(thread.messages),
+      activeRun: {
+        ...thread.activeRun,
+        status: 'failed',
+        updatedAt: Date.now(),
+        error: 'Server restarted while background run was active',
+      },
+    }
+    return writeServerAgentThread(recovered, options)
+  }
+  return thread
+}
+
+/** Subscribe to real-time updates for a LOCAL project thread; emits immediately on change until unsubscribed. */
+export function subscribeServerAgentThread(projectKey: string, listener: ThreadListener): () => void {
+  let set = threadListeners.get(projectKey)
+  if (!set) {
+    set = new Set()
+    threadListeners.set(projectKey, set)
+  }
+  set.add(listener)
+  return () => {
+    set!.delete(listener)
+    if (set!.size === 0) threadListeners.delete(projectKey)
+  }
+}
+
+/** Abort a running LOCAL background task by `runId`. Does not trigger unless explicitly cancelled. */
+export function cancelServerAgentRun(runId: string): boolean {
+  const handle = activeRuns.get(runId)
+  if (!handle) return false
+  handle.controller.abort()
+  return true
+}
+
+/** Clear all stored messages for a project and cancel any active run for it. */
+export function clearServerAgentThread(projectKey: string, options?: { dataDir?: string }): LocalServerAgentThread {
+  const existing = getActiveRunForProject(projectKey)
+  if (existing) existing.controller.abort()
+  deleteServerAgentThread(projectKey, options)
+  const cleared: LocalServerAgentThread = {
+    version: 1,
+    projectKey,
+    updatedAt: Date.now(),
+    seq: Date.now(),
+    messages: [],
+    activeResultSummary: null,
+    activeRun: null,
+    lastCompletedRunId: null,
+  }
+  emitThread(cleared)
+  return cleared
+}
+
+function buildSystemMessagesForRun(history: AgentChatMessage[], repo?: string, branch?: string, extraSystemPrompt?: string): AgentChatMessage[] {
+  const base = withSystemPrompt(history)
+  const parts: string[] = []
+  if (repo || branch) {
+    parts.push(`[Active Repository Context]\n- Repository: ${repo || ''}\n- Active Branch: ${branch || ''}`)
+  }
+  if (extraSystemPrompt) {
+    parts.push(extraSystemPrompt)
+  }
+  if (parts.length > 0 && base[0]) {
+    return [{ ...base[0], content: `${base[0].content}\n\n${parts.join('\n\n')}` }, ...base.slice(1)]
+  }
+  return base
+}
+
+/**
+ * Start a detached background Agent run in Node.js for LOCAL mode.
+ * Returns immediately with `{ runId, thread }`; closing the initiating browser tab
+ * does not interrupt execution, and any tab can reconnect to the SSE stream.
+ */
+export function startServerAgentRun(input: StartServerAgentRunInput): { runId: string; thread: LocalServerAgentThread } {
+  const { projectKey, assistantMsgId, dataDir } = input
+  if (getActiveRunForProject(projectKey)) {
+    throw new Error('A background run is already active for this project')
+  }
+
+  const prev = getServerAgentThread(projectKey, { dataDir })
+  const now = Date.now()
+  const runRecord: LocalAgentRunRecord = {
+    runId: assistantMsgId,
+    projectKey,
+    status: 'running',
+    startedAt: now,
+    updatedAt: now,
+    uiEffects: [],
+  }
+
+  const initialThread = writeServerAgentThread(
+    {
+      version: 1,
+      projectKey,
+      updatedAt: now,
+      seq: prev.seq + 1,
+      messages: input.messages,
+      activeResultSummary: null,
+      activeRun: runRecord,
+      lastCompletedRunId: prev.lastCompletedRunId,
+    },
+    { dataDir }
+  )
+
+  const controller = new AbortController()
+  activeRuns.set(assistantMsgId, { runId: assistantMsgId, projectKey, controller, dataDir })
+  emitThread(initialThread)
+
+  void executeDetachedRun(input, initialThread, controller.signal)
+  return { runId: assistantMsgId, thread: initialThread }
+}
+
+async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, signal: AbortSignal): Promise<void> {
+  const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, dataDir, llmRunner } = input
+  const runLlm = llmRunner ?? callServerLlmStep
+  const tools = getServerExecutableTools()
+  const toolParamNames = new Map(tools.map((t) => [t.function.name, Object.keys(t.function.parameters?.properties || {})]))
+
+  let currentThread = seedThread
+  let lastDiskFlush = Date.now()
+
+  const commitThread = (updater: (prev: LocalServerAgentThread) => LocalServerAgentThread, options?: { forceDisk?: boolean }) => {
+    const next = updater(currentThread)
+    currentThread = {
+      ...next,
+      updatedAt: Date.now(),
+      seq: currentThread.seq + 1,
+    }
+    const now = Date.now()
+    if (options?.forceDisk || now - lastDiskFlush >= DISK_FLUSH_INTERVAL_MS) {
+      currentThread = writeServerAgentThread(currentThread, { dataDir })
+      lastDiskFlush = now
+    }
+    emitThread(currentThread)
+  }
+
+  try {
+    const redactionOpts = redactionOptions ?? DEFAULT_REDACTION_OPTIONS
+    const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
+    let activeAssistantId = assistantMsgId
+    let loopHistory = currentThread.messages.slice(0, -1)
+
+    for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+      if (signal.aborted) throw new Error('Run cancelled by user')
+
+      const systemMessages = buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt)
+      let streamedText = ''
+
+      const response = await runLlm({
+        config,
+        profileId,
+        messages: systemMessages,
+        tools,
+        redactionEngine,
+        signal,
+        cwd: repo || undefined,
+        onDelta: (delta) => {
+          streamedText += delta
+          commitThread((prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: streamedText } : m)),
+          }))
+        },
+      })
+
+      let rawContent = response.content || streamedText
+      let toolCalls: AgentToolCall[] | undefined = response.toolCalls
+
+      if (!toolCalls?.length && rawContent) {
+        const parsed = parseFallbackToolCalls(rawContent, toolParamNames)
+        if (parsed.length > 0) {
+          toolCalls = parsed
+          rawContent = stripToolCodeBlocks(rawContent)
+        }
+      }
+
+      if (!toolCalls?.length) {
+        const finalSummary =
+          rawContent
+            .split('\n')
+            .find((line) => line.trim())
+            ?.slice(0, 120) || 'Completed'
+        commitThread(
+          (prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: rawContent, isStreaming: false } : m)),
+            activeResultSummary: finalSummary,
+            lastCompletedRunId: assistantMsgId,
+            activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
+          }),
+          { forceDisk: true }
+        )
+        return
+      }
+
+      commitThread(
+        (prev) => ({
+          ...prev,
+          messages: prev.messages.map((m) =>
+            m.id === activeAssistantId
+              ? {
+                  ...m,
+                  content: rawContent,
+                  tool_calls: toolCalls,
+                  statusTool: { name: toolCalls[0]?.function.name || '' },
+                }
+              : m
+          ),
+        }),
+        { forceDisk: true }
+      )
+
+      const toolMessages: AgentChatMessage[] = []
+      const newEffects: LocalAgentUiEffect[] = []
+
+      for (const tc of toolCalls) {
+        if (signal.aborted) throw new Error('Run cancelled by user')
+        let parsedArgs: Record<string, unknown> = {}
+        try {
+          parsedArgs = tc.function.arguments ? JSON.parse(tc.function.arguments) : {}
+        } catch {
+          parsedArgs = {}
+        }
+        const toolBranch = typeof parsedArgs.branchName === 'string' ? parsedArgs.branchName : typeof parsedArgs.branch === 'string' ? parsedArgs.branch : undefined
+        commitThread(
+          (prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, statusTool: { name: tc.function.name, branch: toolBranch } } : m)),
+          }),
+          { forceDisk: true }
+        )
+
+        const execRes = await executeBackgroundRunTool(tc.function.name, parsedArgs, repo)
+        if (execRes.uiEffect) {
+          newEffects.push({
+            id: `eff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            ...execRes.uiEffect,
+            createdAt: Date.now(),
+          })
+        }
+
+        const resultText = execRes.ok ? JSON.stringify(execRes.data ?? { ok: true }) : JSON.stringify({ ok: false, error: execRes.error || 'Tool error' })
+        toolMessages.push({
+          id: `tool_${tc.id}_${Date.now()}`,
+          role: 'tool',
+          content: resultText,
+          tool_call_id: tc.id,
+          createdAt: Date.now(),
+        })
+      }
+
+      const assistantCompleted: AgentChatMessage = {
+        id: activeAssistantId,
+        role: 'assistant',
+        content: rawContent,
+        tool_calls: toolCalls,
+        isStreaming: false,
+        createdAt: Date.now(),
+      }
+      const nextAssistantId = `msg_${Date.now()}_${step + 1}`
+      const nextAssistantPlaceholder: AgentChatMessage = {
+        id: nextAssistantId,
+        role: 'assistant',
+        content: '',
+        isStreaming: true,
+        createdAt: Date.now() + 1,
+      }
+
+      loopHistory = [...loopHistory, assistantCompleted, ...toolMessages]
+      activeAssistantId = nextAssistantId
+
+      commitThread(
+        (prev) => ({
+          ...prev,
+          messages: [...loopHistory, nextAssistantPlaceholder],
+          activeRun: prev.activeRun
+            ? {
+                ...prev.activeRun,
+                updatedAt: Date.now(),
+                uiEffects: [...prev.activeRun.uiEffects, ...newEffects],
+              }
+            : null,
+        }),
+        { forceDisk: true }
+      )
+    }
+
+    // Reached step limit cleanly
+    commitThread(
+      (prev) => ({
+        ...prev,
+        messages: finalizeStreamingMessages(prev.messages),
+        lastCompletedRunId: assistantMsgId,
+        activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
+      }),
+      { forceDisk: true }
+    )
+  } catch (err) {
+    const cancelled = signal.aborted
+    const errMsg = err instanceof Error ? err.message : 'Background run failed'
+    commitThread(
+      (prev) => ({
+        ...prev,
+        messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content && !cancelled ? { ...m, content: errMsg, isError: true } : m
+        ),
+        activeRun: prev.activeRun
+          ? {
+              ...prev.activeRun,
+              status: cancelled ? 'cancelled' : 'failed',
+              updatedAt: Date.now(),
+              error: errMsg,
+            }
+          : null,
+      }),
+      { forceDisk: true }
+    )
+  } finally {
+    activeRuns.delete(assistantMsgId)
+  }
+}

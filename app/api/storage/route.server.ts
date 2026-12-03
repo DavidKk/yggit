@@ -61,6 +61,11 @@ const KNOWN_CATEGORIES: Record<string, { label: string; desc: string; clearable:
     desc: '本地交互式终端进程历史会话缓存',
     clearable: true,
   },
+  'agent-chats': {
+    label: 'Git AI 对话记录',
+    desc: 'LOCAL 模式下按项目持久化的 Git AI 对话上下文与后台任务结果',
+    clearable: true,
+  },
 }
 
 function getDirectorySize(dirPath: string): number {

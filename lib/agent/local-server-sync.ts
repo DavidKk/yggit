@@ -1,0 +1,149 @@
+'use client'
+
+import type { RedactionOptions } from './redact/types'
+import type { AgentChatMessage, EphemeralAgentConfig } from './types'
+
+export interface ClientServerUiEffect {
+  id: string
+  tool: string
+  args: Record<string, unknown>
+  createdAt: number
+}
+
+export interface ClientServerRunRecord {
+  runId: string
+  projectKey: string
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  startedAt: number
+  updatedAt: number
+  error?: string
+  uiEffects: ClientServerUiEffect[]
+}
+
+export interface ClientServerThreadPayload {
+  version: 1
+  projectKey: string
+  updatedAt: number
+  seq: number
+  messages: AgentChatMessage[]
+  activeResultSummary: string | null
+  activeRun: ClientServerRunRecord | null
+  lastCompletedRunId: string | null
+}
+
+/** Fetch persisted LOCAL project thread and active run state from Node server. */
+export async function fetchLocalServerThread(projectKey: string): Promise<ClientServerThreadPayload | null> {
+  if (typeof fetch !== 'function' || !projectKey) return null
+  try {
+    const res = await fetch(`/api/git/agent/threads?projectKey=${encodeURIComponent(projectKey)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    })
+    if (!res.ok) return null
+    const json = (await res.json()) as { data?: { thread?: ClientServerThreadPayload }; thread?: ClientServerThreadPayload }
+    return json?.data?.thread ?? json?.thread ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Submit a detached LOCAL background run to Node server; returns `'conflict'` on 409 or `null` when unavailable. */
+export async function startLocalServerRun(params: {
+  projectKey: string
+  messages: AgentChatMessage[]
+  assistantMsgId: string
+  config: EphemeralAgentConfig
+  profileId?: string
+  repo?: string
+  branch?: string
+  redactionOptions?: RedactionOptions
+  extraSystemPrompt?: string
+}): Promise<{ ok: true; runId: string; thread: ClientServerThreadPayload } | { ok: false; conflict: boolean } | null> {
+  if (typeof fetch !== 'function') return null
+  try {
+    // Strip plaintext apiKey when a saved profileId exists so credential lookup happens strictly server-side.
+    const safeConfig: EphemeralAgentConfig = params.profileId ? { ...params.config, apiKey: undefined } : params.config
+    const res = await fetch('/api/git/agent/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, config: safeConfig }),
+    })
+    if (res.status === 409) {
+      return { ok: false, conflict: true }
+    }
+    if (!res.ok) return null
+    const json = (await res.json()) as {
+      data?: { runId?: string; thread?: ClientServerThreadPayload }
+      runId?: string
+      thread?: ClientServerThreadPayload
+    }
+    const runId = json?.data?.runId ?? json?.runId
+    const thread = json?.data?.thread ?? json?.thread
+    if (!runId || !thread) return null
+    return { ok: true, runId, thread }
+  } catch {
+    return null
+  }
+}
+
+/** Subscribe to real-time SSE snapshots for an active LOCAL server run. Disconnecting does not cancel the run. */
+export function subscribeLocalServerRunStream(params: {
+  projectKey: string
+  runId: string
+  onThread: (thread: ClientServerThreadPayload) => void
+  onEnd?: () => void
+}): () => void {
+  if (typeof EventSource === 'undefined') return () => {}
+  const url = `/api/git/agent/runs/${encodeURIComponent(params.runId)}/stream?projectKey=${encodeURIComponent(params.projectKey)}`
+  const es = new EventSource(url)
+  let closed = false
+
+  const close = () => {
+    if (closed) return
+    closed = true
+    es.close()
+    params.onEnd?.()
+  }
+
+  es.onmessage = (event) => {
+    try {
+      const parsed = JSON.parse(event.data) as { type?: string; thread?: ClientServerThreadPayload }
+      if (parsed?.type === 'thread' && parsed.thread) {
+        params.onThread(parsed.thread)
+        const run = parsed.thread.activeRun
+        if (!run || (run.runId === params.runId && run.status !== 'running')) {
+          close()
+        }
+      }
+    } catch {
+      // Ignore malformed SSE message
+    }
+  }
+
+  es.onerror = () => {
+    close()
+  }
+
+  return close
+}
+
+/** Explicitly cancel an active LOCAL server background run. */
+export async function cancelLocalServerRun(runId: string): Promise<boolean> {
+  if (typeof fetch !== 'function' || !runId) return false
+  try {
+    const res = await fetch(`/api/git/agent/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST' })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** Delete persisted LOCAL server thread for a project. */
+export async function clearLocalServerThread(projectKey: string): Promise<void> {
+  if (typeof fetch !== 'function' || !projectKey) return
+  try {
+    await fetch(`/api/git/agent/threads?projectKey=${encodeURIComponent(projectKey)}`, { method: 'DELETE' })
+  } catch {
+    // Ignore network cleanup failure
+  }
+}

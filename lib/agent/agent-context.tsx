@@ -11,19 +11,20 @@ import { openEdgeSecret } from '@/lib/security/edge-vault'
 import { buildSkillsSystemPrompt, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
+import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { type AgentContextValue, buildAgentSystemMessages, DEFAULT_REDACTION_OPTIONS, resolveFallbackUiRoute, useOptionalPathname, useOptionalRouter } from './agent-context-types'
 import { extractRepoHintFromLocation } from './chat-storage'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
 import { getLocalModelSpec } from './local-models'
+import { type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
 import { isLocalRuntimeWarmedUp } from './local-warmup'
 import { isModelAllowed } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
 import { projectTurnTools } from './project-turn-tools'
-import { createRedactionSession } from './redact/engine'
-import { RedactionEngine } from './redact/engine'
+import { createRedactionSession, RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
-import { useOptionalSpotlight } from './spotlight-context'
+import { type AgentCodeAnnotation, useOptionalSpotlight } from './spotlight-context'
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
 import { buildMcpToolDefinitions } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
@@ -107,14 +108,48 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     }
   }, [currentRepo, pathname])
 
-  const { messages, setMessages, activeResultSummary, setActiveResultSummary, isProcessing, setIsProcessing, beginLocalTurn, clearThread, messagesRef } = useAgentChatSync(
-    activeRepo,
-    currentRepo,
-    pathname
+  const spotlightCtx = useOptionalSpotlight()
+  const redactionSessionRef = useRef<RedactionSession>(createRedactionSession())
+
+  const applyServerUiEffects = useCallback(
+    (effects: ClientServerUiEffect[]) => {
+      for (const eff of effects) {
+        if (eff.tool === 'spotlight_commits' && Array.isArray(eff.args.targets)) {
+          spotlightCtx?.setSpotlightTargets(eff.args.targets as SpotlightTarget[])
+        } else if (eff.tool === 'inspect_code_issue' && spotlightCtx) {
+          spotlightCtx.setCodeAnnotation({
+            file: String(eff.args.file || ''),
+            startLine: Number(eff.args.startLine) || 1,
+            endLine: eff.args.endLine ? Number(eff.args.endLine) : undefined,
+            commitHash: eff.args.commitHash ? String(eff.args.commitHash) : undefined,
+            title: eff.args.title ? String(eff.args.title) : undefined,
+            message: String(eff.args.message || ''),
+            severity: 'agent',
+            author: 'Git Agent',
+          } satisfies AgentCodeAnnotation)
+        } else if (eff.tool === 'set_ui_theme' && typeof eff.args.theme === 'string') {
+          writeStoredTheme(eff.args.theme as ThemePreference)
+        }
+      }
+    },
+    [spotlightCtx]
   )
 
-  const redactionSessionRef = useRef<RedactionSession>(createRedactionSession())
-  const spotlightCtx = useOptionalSpotlight()
+  const {
+    chatMode,
+    chatProjectKey,
+    messages,
+    setMessages,
+    activeResultSummary,
+    setActiveResultSummary,
+    isProcessing,
+    setIsProcessing,
+    beginLocalTurn,
+    applyServerThread,
+    refreshServerThread,
+    clearThread,
+    messagesRef,
+  } = useAgentChatSync(activeRepo, currentRepo, pathname, { onUiEffects: applyServerUiEffects })
 
   const clearMessages = useCallback(() => {
     clearThread()
@@ -529,6 +564,47 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     [currentRepo]
   )
 
+  const dispatchAgentTurn = useCallback(
+    async (baseHistory: AgentChatMessage[], initialAssistantMessage: AgentChatMessage, promptForLlm: string, repo: string) => {
+      const canUseDetachedServerRun = chatMode === 'local' && config.provider !== 'browser-ai' && config.provider !== 'browser-local' && isModelAllowed(config.model, modelFilter)
+
+      if (canUseDetachedServerRun) {
+        let extraSystemPrompt = ''
+        try {
+          const allSkills = await listSkills()
+          const matched = matchSkillsForPrompt(promptForLlm, allSkills)
+          extraSystemPrompt = buildSkillsSystemPrompt(matched)
+        } catch {
+          // Ignore skill lookup failure before detached run
+        }
+
+        const serverRes = await startLocalServerRun({
+          projectKey: chatProjectKey,
+          messages: [...baseHistory, initialAssistantMessage],
+          assistantMsgId: initialAssistantMessage.id,
+          config,
+          profileId: activeProfileId || undefined,
+          repo,
+          branch: activeBranch || undefined,
+          redactionOptions,
+          extraSystemPrompt: extraSystemPrompt || undefined,
+        })
+        if (serverRes && serverRes.ok) {
+          applyServerThread(serverRes.thread)
+          return
+        }
+        if (serverRes && !serverRes.ok && serverRes.conflict) {
+          await refreshServerThread()
+          return
+        }
+      }
+
+      beginLocalTurn(repo, [...baseHistory, initialAssistantMessage], initialAssistantMessage.id)
+      await executeAgentTurn(baseHistory, promptForLlm, initialAssistantMessage.id, repo)
+    },
+    [chatMode, chatProjectKey, config, modelFilter, activeProfileId, activeBranch, redactionOptions, applyServerThread, refreshServerThread, beginLocalTurn, executeAgentTurn]
+  )
+
   const sendMessage = useCallback(
     async (userText: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage']; llmPrompt?: string }) => {
       const trimmed = userText.trim()
@@ -554,11 +630,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
 
       const updatedHistory = [...messagesRef.current, userMessage]
-      beginLocalTurn(repo, [...updatedHistory, initialAssistantMessage], assistantMsgId)
       const promptForLlm = options?.llmPrompt?.trim() || trimmed
-      await executeAgentTurn(updatedHistory, promptForLlm, assistantMsgId, repo)
+      await dispatchAgentTurn(updatedHistory, initialAssistantMessage, promptForLlm, repo)
     },
-    [isProcessing, messagesRef, resolveRepoTarget, beginLocalTurn, executeAgentTurn]
+    [isProcessing, messagesRef, resolveRepoTarget, dispatchAgentTurn]
   )
 
   const retryMessage = useCallback(
@@ -590,10 +665,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
 
       const targetRepo = resolveRepoTarget()
-      beginLocalTurn(targetRepo, [...baseHistory, initialAssistantMessage], nextAssistantId)
-      await executeAgentTurn(baseHistory, userMsg.content, nextAssistantId, targetRepo)
+      await dispatchAgentTurn(baseHistory, initialAssistantMessage, userMsg.content, targetRepo)
     },
-    [isProcessing, messagesRef, resolveRepoTarget, beginLocalTurn, executeAgentTurn]
+    [isProcessing, messagesRef, resolveRepoTarget, dispatchAgentTurn]
   )
 
   const value = useMemo(

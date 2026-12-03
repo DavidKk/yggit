@@ -32,6 +32,7 @@ export interface AgentChatRunState {
   runId: string
   startedAt: number
   heartbeatAt: number
+  managedBy?: 'tab' | 'server' | 'shared-worker'
 }
 
 export interface AgentStoredChatThread {

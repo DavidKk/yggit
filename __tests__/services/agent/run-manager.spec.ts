@@ -1,0 +1,142 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { DEFAULT_AGENT_CONFIG } from '@/lib/agent/types'
+import { cancelServerAgentRun, clearServerAgentThread, getServerAgentThread, startServerAgentRun, subscribeServerAgentThread } from '@/services/agent/run-manager'
+import { writeServerAgentThread } from '@/services/agent/run-store'
+
+describe('LOCAL server agent RunManager', () => {
+  let tempDir: string
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yggit-agent-runs-'))
+  })
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  it('keeps executing and persists final messages even after all subscribers disconnect', async () => {
+    const projectKey = 'local:remote:git.example.com/team/repo'
+    let resolveLlm!: (val: { id: string; content: string; latencyMs: number }) => void
+    let triggerDelta!: (chunk: string) => void
+
+    const { runId, thread } = startServerAgentRun({
+      projectKey,
+      messages: [
+        { id: 'u1', role: 'user', content: 'Summarize status', createdAt: 1 },
+        { id: 'a1', role: 'assistant', content: '', isStreaming: true, createdAt: 2 },
+      ],
+      assistantMsgId: 'a1',
+      config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+      dataDir: tempDir,
+      llmRunner: async ({ onDelta }) => {
+        triggerDelta = (c) => onDelta?.(c)
+        return new Promise((resolve) => {
+          resolveLlm = resolve
+        })
+      },
+    })
+
+    expect(runId).toBe('a1')
+    expect(thread.activeRun?.status).toBe('running')
+
+    // Reject duplicate concurrent run for same project
+    expect(() =>
+      startServerAgentRun({
+        projectKey,
+        messages: [
+          { id: 'u2', role: 'user', content: 'Concurrent', createdAt: 3 },
+          { id: 'a2', role: 'assistant', content: '', isStreaming: true, createdAt: 4 },
+        ],
+        assistantMsgId: 'a2',
+        config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+        dataDir: tempDir,
+      })
+    ).toThrow(/already active/)
+
+    // Subscribe like Tab B, receive live delta, then unsubscribe (simulates closing all browser tabs mid-run)
+    const seen: string[] = []
+    const unsubscribe = subscribeServerAgentThread(projectKey, (t) => {
+      seen.push(t.messages[1]?.content || '')
+    })
+
+    triggerDelta('Checking ')
+    await new Promise((r) => setTimeout(r, 15))
+    unsubscribe()
+
+    // LLM finishes after subscriber already disconnected
+    resolveLlm({ id: 'resp_done', content: 'Checking Done! Branch is clean.', latencyMs: 12 })
+    await new Promise((r) => setTimeout(r, 30))
+
+    // Reopening later reads completed thread cleanly from disk
+    const persisted = getServerAgentThread(projectKey, { dataDir: tempDir })
+    expect(persisted.activeRun?.status).toBe('completed')
+    expect(persisted.messages).toHaveLength(2)
+    expect(persisted.messages[1]?.content).toBe('Checking Done! Branch is clean.')
+    expect(Boolean(persisted.messages[1]?.isStreaming)).toBe(false)
+    expect(seen.some((s) => s.includes('Checking'))).toBe(true)
+
+    clearServerAgentThread(projectKey, { dataDir: tempDir })
+    expect(getServerAgentThread(projectKey, { dataDir: tempDir }).messages).toEqual([])
+  })
+
+  it('cancels an active run explicitly and reconciles stale interrupted runs on restart', async () => {
+    const projectKey = 'local:path:/tmp/test-cancel'
+    let capturedSignal: AbortSignal | undefined
+
+    startServerAgentRun({
+      projectKey,
+      messages: [
+        { id: 'u1', role: 'user', content: 'Long task', createdAt: 1 },
+        { id: 'a_cancel', role: 'assistant', content: '', isStreaming: true, createdAt: 2 },
+      ],
+      assistantMsgId: 'a_cancel',
+      config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+      dataDir: tempDir,
+      llmRunner: ({ signal }) => {
+        capturedSignal = signal
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true })
+        })
+      },
+    })
+
+    await new Promise((r) => setTimeout(r, 15))
+    expect(cancelServerAgentRun('a_cancel')).toBe(true)
+    expect(capturedSignal?.aborted).toBe(true)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(getServerAgentThread(projectKey, { dataDir: tempDir }).activeRun?.status).toBe('cancelled')
+
+    // Simulate orphaned running state left on disk across a server restart
+    const orphanedKey = 'local:path:/tmp/orphaned'
+    writeServerAgentThread(
+      {
+        version: 1,
+        projectKey: orphanedKey,
+        updatedAt: Date.now(),
+        seq: 1,
+        messages: [
+          { id: 'u1', role: 'user', content: 'Hi', createdAt: 1 },
+          { id: 'a_orphan', role: 'assistant', content: 'Partial...', isStreaming: true, createdAt: 2 },
+        ],
+        activeResultSummary: null,
+        activeRun: {
+          runId: 'a_orphan',
+          projectKey: orphanedKey,
+          status: 'running',
+          startedAt: Date.now() - 5000,
+          updatedAt: Date.now() - 5000,
+          uiEffects: [],
+        },
+        lastCompletedRunId: null,
+      },
+      { dataDir: tempDir }
+    )
+
+    const recovered = getServerAgentThread(orphanedKey, { dataDir: tempDir })
+    expect(recovered.activeRun?.status).toBe('failed')
+    expect(Boolean(recovered.messages[1]?.isStreaming)).toBe(false)
+  })
+})

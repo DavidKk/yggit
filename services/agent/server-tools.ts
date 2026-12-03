@@ -1,0 +1,149 @@
+import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
+import type { AgentToolDefinition } from '@/lib/agent/types'
+import {
+  checkBranchContainment,
+  findGitCommits,
+  focusGitBranch,
+  getGitBranches,
+  getGitCommitDetails,
+  getGitRepoSummary,
+  getGitUnmergedBranches,
+  getTodayMerges,
+} from '@/services/git/agent-impact'
+import { gitSyncBranch } from '@/services/git/operations'
+import { listGitCatalog } from '@/services/git/projects'
+
+import type { LocalAgentUiEffect } from './run-store'
+
+export interface ServerToolDispatchResult {
+  ok: boolean
+  data?: Record<string, unknown>
+  error?: string
+  uiEffect?: Omit<LocalAgentUiEffect, 'id' | 'createdAt'>
+}
+
+const SERVER_ONLY_UI_EFFECT_TOOLS = new Set(['spotlight_commits', 'navigate_ui', 'inspect_code_issue', 'set_ui_theme'])
+
+/** Return tool definitions safe for autonomous server execution in LOCAL mode. */
+export function getServerExecutableTools(): AgentToolDefinition[] {
+  return AGENT_GIT_TOOLS
+}
+
+/** Execute core server-side Git tools shared by `/api/git/agent/tools` and background runs. */
+export async function executeLocalServerGitTool(tool: string, args: Record<string, unknown> = {}, repo?: string): Promise<ServerToolDispatchResult> {
+  if (!tool) {
+    return { ok: false, error: 'Missing tool name' }
+  }
+
+  try {
+    switch (tool) {
+      case 'focus_branch': {
+        const branchName = typeof args.branchName === 'string' ? args.branchName : ''
+        if (!branchName) return { ok: false, error: 'branchName is required' }
+        const data = await focusGitBranch({ repo, branchName })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'get_unmerged_branches': {
+        const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch : undefined
+        const includeRemote = typeof args.includeRemote === 'boolean' ? args.includeRemote : undefined
+        const data = await getGitUnmergedBranches({ repo, targetBranch, includeRemote })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'get_branches': {
+        const data = await getGitBranches({ repo })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'get_repo_summary': {
+        const data = await getGitRepoSummary({ repo })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'check_branch_containment': {
+        const sourceBranch = typeof args.sourceBranch === 'string' ? args.sourceBranch : ''
+        const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch : ''
+        if (!sourceBranch || !targetBranch) return { ok: false, error: 'sourceBranch and targetBranch are required' }
+        const data = await checkBranchContainment({ repo, sourceBranch, targetBranch })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'get_today_merges': {
+        const since = typeof args.since === 'string' ? args.since : undefined
+        const data = await getTodayMerges({ repo, since })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'find_commits': {
+        const query = typeof args.query === 'string' ? args.query : undefined
+        const author = typeof args.author === 'string' ? args.author : undefined
+        const since = typeof args.since === 'string' ? args.since : undefined
+        const maxCount = typeof args.maxCount === 'number' ? args.maxCount : undefined
+        const data = await findGitCommits({ repo, query, author, since, maxCount })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'get_commit_details': {
+        const commitHash = typeof args.commitHash === 'string' ? args.commitHash : ''
+        if (!commitHash) return { ok: false, error: 'commitHash is required' }
+        const data = await getGitCommitDetails({ repo, commitHash })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case 'sync_branch': {
+        const branch = typeof args.branch === 'string' ? args.branch : undefined
+        const remote = typeof args.remote === 'string' ? args.remote : undefined
+        const data = await gitSyncBranch(repo || '', { branch, remote })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      default:
+        return { ok: false, error: `Unsupported agent tool: ${tool}` }
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Tool execution failed',
+    }
+  }
+}
+
+/** Execute any tool available during a detached LOCAL background run. */
+export async function executeBackgroundRunTool(tool: string, args: Record<string, unknown> = {}, repo?: string): Promise<ServerToolDispatchResult> {
+  if (tool === 'list_projects') {
+    const catalog = await listGitCatalog()
+    const projects = (catalog.projects || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      group: p.group || '',
+      localPath: p.localPath || '',
+      httpsUrl: p.httpsUrl || '',
+      isLocal: Boolean(p.localPath),
+    }))
+    return {
+      ok: true,
+      data: { total: projects.length, projects },
+    }
+  }
+
+  if (SERVER_ONLY_UI_EFFECT_TOOLS.has(tool)) {
+    return {
+      ok: true,
+      data: { scheduledOnClientUi: true, tool },
+      uiEffect: { tool, args },
+    }
+  }
+
+  const gitResult = await executeLocalServerGitTool(tool, args, repo)
+  if (gitResult.ok && gitResult.data && Array.isArray((gitResult.data as { spotlightTargets?: unknown }).spotlightTargets)) {
+    return {
+      ...gitResult,
+      uiEffect: {
+        tool: 'spotlight_commits',
+        args: { targets: (gitResult.data as { spotlightTargets: unknown[] }).spotlightTargets },
+      },
+    }
+  }
+  return gitResult
+}

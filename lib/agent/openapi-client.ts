@@ -31,7 +31,7 @@ function formatBrowserToolSignature(tool: AgentToolDefinition['function']): stri
   return `${tool.name}(${params})`
 }
 
-function withBrowserToolInstructions(messages: AgentChatMessage[], tools: AgentToolDefinition[] | undefined): AgentChatMessage[] {
+export function withBrowserToolInstructions(messages: AgentChatMessage[], tools: AgentToolDefinition[] | undefined): AgentChatMessage[] {
   if (!tools?.length) return messages
   const signatures = tools.map(({ function: tool }) => formatBrowserToolSignature(tool))
   const names = new Set(tools.map(({ function: tool }) => tool.name))
