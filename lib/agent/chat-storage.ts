@@ -1,11 +1,19 @@
 'use client'
 
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
+import { type GitDriverMode } from '@/lib/git/driver'
 import { remoteIdentity } from '@/lib/git/project-access'
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 
 import type { AgentChatMessage } from './types'
 
 type ActiveAgentProject = NonNullable<ReturnType<typeof getActiveAgentProject>>
+
+/** Resolve driver mode (`local` vs `edge`) from pathname or browser location. */
+export function resolveAgentChatMode(pathname?: string | null): GitDriverMode {
+  const path = pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/')
+  return driverModeFromPathname(path)
+}
 
 const CHAT_STORAGE_PREFIX = 'yggit.agent.chat.v1:'
 const CHAT_ALIAS_STORAGE_KEY = 'yggit.agent.chat.aliases.v1'
@@ -121,12 +129,26 @@ function writeAliases(aliases: Record<string, string>): void {
   }
 }
 
-/** Associate a local checkout key with its canonical remote key so path- and slug-based tabs share one thread. */
-export function registerAgentChatProjectAlias(localRepoPath: string, canonicalRemoteKey: string): void {
+function formatCanonicalRemoteKey(mode: GitDriverMode, remoteIdOrKey: string): string {
+  const stripped = remoteIdOrKey
+    .trim()
+    .replace(/^(?:local|edge):/, '')
+    .replace(/^remote:/, '')
+  return stripped ? `${mode}:remote:${stripped}` : ''
+}
+
+function formatRawRepoKey(mode: GitDriverMode, repoOrSlug: string): string {
+  const trimmed = repoOrSlug.trim()
+  if (!trimmed) return `${mode}:global`
+  return isLocalPathLike(trimmed) ? `${mode}:path:${normalizeLocalPathKey(trimmed)}` : `${mode}:repo:${trimmed}`
+}
+
+/** Associate a local checkout key with its canonical remote key within a driver mode. */
+export function registerAgentChatProjectAlias(localRepoPath: string, canonicalRemoteKey: string, mode: GitDriverMode = resolveAgentChatMode()): void {
   const trimmedPath = localRepoPath.trim()
-  const remoteKey = canonicalRemoteKey.startsWith('remote:') ? canonicalRemoteKey : `remote:${canonicalRemoteKey}`
-  if (!trimmedPath || !remoteKey || remoteKey === 'remote:') return
-  const aliasKey = isLocalPathLike(trimmedPath) ? `local:${normalizeLocalPathKey(trimmedPath)}` : `repo:${trimmedPath}`
+  const remoteKey = formatCanonicalRemoteKey(mode, canonicalRemoteKey)
+  if (!trimmedPath || !remoteKey) return
+  const aliasKey = formatRawRepoKey(mode, trimmedPath)
   if (aliasKey === remoteKey) return
 
   const aliases = readAliases()
@@ -134,7 +156,7 @@ export function registerAgentChatProjectAlias(localRepoPath: string, canonicalRe
   aliases[aliasKey] = remoteKey
   writeAliases(aliases)
 
-  // If a thread already exists under the raw local key while the canonical remote key is empty, migrate it seamlessly.
+  // If a thread already exists under the raw path key while the canonical remote key is empty, migrate it seamlessly.
   if (typeof window !== 'undefined') {
     const localThread = readRawThreadByStorageKey(toStorageKey(aliasKey))
     const remoteThread = readRawThreadByStorageKey(toStorageKey(remoteKey))
@@ -165,7 +187,8 @@ export function subscribeAgentChatAliases(listener: () => void): () => void {
   }
 }
 
-function matchesActiveProject(candidate: string, project: ActiveAgentProject): boolean {
+function matchesActiveProject(candidate: string, project: ActiveAgentProject, mode: GitDriverMode): boolean {
+  if (project.mode && project.mode !== mode) return false
   const trimmed = candidate.trim()
   if (!trimmed) return true
   if (project.repo && normalizeLocalPathKey(project.repo) === normalizeLocalPathKey(trimmed)) return true
@@ -179,34 +202,34 @@ function matchesActiveProject(candidate: string, project: ActiveAgentProject): b
 
 /**
  * Resolve any repository identifier (filesystem path, remote URL, URL slug, or empty global context)
- * into a deterministic per-project storage key so same-project tabs stay linked and distinct projects stay isolated.
+ * into a mode-scoped deterministic per-project key (`edge:...` vs `local:...`) so EDGE and LOCAL stay isolated.
  */
-export function resolveAgentChatProjectKey(repoOrSlug?: string | null, activeProject?: ActiveAgentProject | null): string {
+export function resolveAgentChatProjectKey(repoOrSlug?: string | null, activeProject?: ActiveAgentProject | null, mode: GitDriverMode = resolveAgentChatMode()): string {
   const raw = (repoOrSlug || '').trim()
   const project = activeProject === undefined ? getActiveAgentProject() : activeProject
 
-  if (project && matchesActiveProject(raw, project)) {
+  if (project && matchesActiveProject(raw, project, mode)) {
     const projectRemote = project.remoteKey || resolveRemoteIdentityKey(project.remoteUrl || '')
     if (projectRemote) {
-      const canonical = `remote:${projectRemote}`
+      const canonical = formatCanonicalRemoteKey(mode, projectRemote)
       if (project.repo) {
-        registerAgentChatProjectAlias(project.repo, canonical)
+        registerAgentChatProjectAlias(project.repo, canonical, mode)
       }
       return canonical
     }
     if (project.repo) {
-      return isLocalPathLike(project.repo) ? `local:${normalizeLocalPathKey(project.repo)}` : `repo:${project.repo}`
+      return formatRawRepoKey(mode, project.repo)
     }
   }
 
-  if (!raw) return 'global'
+  if (!raw) return `${mode}:global`
 
   const remoteKey = resolveRemoteIdentityKey(raw)
   if (remoteKey) {
-    return `remote:${remoteKey}`
+    return formatCanonicalRemoteKey(mode, remoteKey)
   }
 
-  const candidateKey = isLocalPathLike(raw) ? `local:${normalizeLocalPathKey(raw)}` : `repo:${raw}`
+  const candidateKey = formatRawRepoKey(mode, raw)
   const aliases = readAliases()
   if (aliases[candidateKey]) {
     return aliases[candidateKey]

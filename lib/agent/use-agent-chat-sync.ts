@@ -13,6 +13,7 @@ import {
   loadAgentChatSnapshot,
   normalizeThreadForTab,
   publishAgentChatThread,
+  resolveAgentChatMode,
   resolveAgentChatProjectKey,
   subscribeAgentChatAliases,
   subscribeAgentChatSync,
@@ -78,10 +79,11 @@ export function useAgentChatSync(activeRepo: string, currentRepo?: string, pathn
 
   const urlRepoHint = extractRepoHintFromLocation(pathname)
   const rawRepoHint = (activeRepo || currentRepo || urlRepoHint || '').trim()
+  const chatMode = resolveAgentChatMode(pathname)
   const chatProjectKey = useMemo(() => {
     void aliasVersion
-    return resolveAgentChatProjectKey(rawRepoHint)
-  }, [rawRepoHint, aliasVersion])
+    return resolveAgentChatProjectKey(rawRepoHint, undefined, chatMode)
+  }, [rawRepoHint, aliasVersion, chatMode])
 
   const [messages, setMessagesState] = useState<AgentChatMessage[]>([])
   const [activeResultSummary, setActiveResultSummaryState] = useState<string | null>(null)
@@ -276,7 +278,7 @@ export function useAgentChatSync(activeRepo: string, currentRepo?: string, pathn
   const beginLocalTurn = useCallback(
     (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string) => {
       clearRunTimers()
-      const turnKey = resolveAgentChatProjectKey((repoTarget || rawRepoHint || '').trim())
+      const turnKey = resolveAgentChatProjectKey((repoTarget || rawRepoHint || '').trim(), undefined, chatMode)
       const now = Date.now()
       const runState: AgentChatRunState = {
         tabId,
@@ -313,7 +315,7 @@ export function useAgentChatSync(activeRepo: string, currentRepo?: string, pathn
         flushActiveRun()
       }, AGENT_CHAT_HEARTBEAT_MS)
     },
-    [clearRunTimers, rawRepoHint, tabId, recordRevision, flushActiveRun]
+    [clearRunTimers, rawRepoHint, chatMode, tabId, recordRevision, flushActiveRun]
   )
 
   const setMessages: Dispatch<SetStateAction<AgentChatMessage[]>> = useCallback(

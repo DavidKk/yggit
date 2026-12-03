@@ -73,22 +73,28 @@ describe('Agent chat local persistence and cross-tab sync', () => {
     localStorage.clear()
   })
 
-  it('unifies slug, remote URL, and aliased local path into one project key while separating different repos', () => {
+  it('unifies slug, remote URL, and aliased local path per driver mode while isolating edge from local', () => {
     const slug = 'git.inshopline.com/shopline/center-1/website/backend/admin'
     const remoteUrl = 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git'
     const localPath = '/Users/dev/sl-backend/admin'
 
-    const slugKey = resolveAgentChatProjectKey(slug, null)
-    const urlKey = resolveAgentChatProjectKey(remoteUrl, null)
-    expect(slugKey).toBe('remote:git.inshopline.com/shopline/center-1/website/backend/admin')
-    expect(urlKey).toBe(slugKey)
+    const edgeSlugKey = resolveAgentChatProjectKey(slug, null, 'edge')
+    const edgeUrlKey = resolveAgentChatProjectKey(remoteUrl, null, 'edge')
+    const localSlugKey = resolveAgentChatProjectKey(slug, null, 'local')
 
-    registerAgentChatProjectAlias(localPath, slug)
-    expect(resolveAgentChatProjectKey(localPath, null)).toBe(slugKey)
+    expect(edgeSlugKey).toBe('edge:remote:git.inshopline.com/shopline/center-1/website/backend/admin')
+    expect(edgeUrlKey).toBe(edgeSlugKey)
+    expect(localSlugKey).toBe('local:remote:git.inshopline.com/shopline/center-1/website/backend/admin')
+    expect(localSlugKey).not.toBe(edgeSlugKey)
+
+    registerAgentChatProjectAlias(localPath, slug, 'local')
+    expect(resolveAgentChatProjectKey(localPath, null, 'local')).toBe(localSlugKey)
+    // Edge mode must not inherit a local-only path alias
+    expect(resolveAgentChatProjectKey(localPath, null, 'edge')).toBe('edge:path:/Users/dev/sl-backend/admin')
 
     // Unrelated projects must never collide
-    expect(resolveAgentChatProjectKey('/Users/dev/other/frontend', null)).not.toBe(slugKey)
-    expect(resolveAgentChatProjectKey('git.inshopline.com/shopline/center-1/website/front/admin', null)).not.toBe(slugKey)
+    expect(resolveAgentChatProjectKey('/Users/dev/other/frontend', null, 'local')).not.toBe(localSlugKey)
+    expect(resolveAgentChatProjectKey('git.inshopline.com/shopline/center-1/website/front/admin', null, 'local')).not.toBe(localSlugKey)
   })
 
   it('extracts repo hint from git URL path and query params', () => {
@@ -226,7 +232,7 @@ describe('Agent chat local persistence and cross-tab sync', () => {
 
     const storagePayload = {
       version: 1 as const,
-      projectKey: 'local:/repo/storage-event-test',
+      projectKey: 'edge:path:/repo/storage-event-test',
       updatedAt: Date.now(),
       seq: 3,
       ownerTabId: 'external_tab_xyz',
@@ -244,11 +250,11 @@ describe('Agent chat local persistence and cross-tab sync', () => {
     }
 
     const serialized = JSON.stringify(storagePayload)
-    localStorage.setItem('yggit.agent.chat.v1:local:/repo/storage-event-test', serialized)
+    localStorage.setItem('yggit.agent.chat.v1:edge:path:/repo/storage-event-test', serialized)
     act(() => {
       window.dispatchEvent(
         new StorageEvent('storage', {
-          key: 'yggit.agent.chat.v1:local:/repo/storage-event-test',
+          key: 'yggit.agent.chat.v1:edge:path:/repo/storage-event-test',
           newValue: serialized,
         })
       )
@@ -260,7 +266,7 @@ describe('Agent chat local persistence and cross-tab sync', () => {
 
     // Verify stale run detection clears dangling streaming state when heartbeat expires
     const staleNow = storagePayload.running.heartbeatAt + AGENT_CHAT_RUN_STALE_MS + 1000
-    const normalized = normalizeThreadForTab(storagePayload, 'local:/repo/storage-event-test', 'viewer_tab', staleNow)
+    const normalized = normalizeThreadForTab(storagePayload, 'edge:path:/repo/storage-event-test', 'viewer_tab', staleNow)
     expect(normalized.isRemoteRunning).toBe(false)
     expect(normalized.messages[1]?.isStreaming).toBe(false)
   })
