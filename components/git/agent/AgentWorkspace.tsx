@@ -2,23 +2,7 @@
 
 import Link from 'next/link'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  LuBot,
-  LuCheck,
-  LuCircleAlert,
-  LuClock,
-  LuCopy,
-  LuCpu,
-  LuFileText,
-  LuFolderGit2,
-  LuGitBranch,
-  LuReply,
-  LuSearch,
-  LuSend,
-  LuShieldAlert,
-  LuTrash2,
-  LuX,
-} from 'react-icons/lu'
+import { LuBot, LuCheck, LuCircleAlert, LuClock, LuCopy, LuCpu, LuFileText, LuFolderGit2, LuGitBranch, LuReply, LuSearch, LuSend, LuShieldAlert, LuX } from 'react-icons/lu'
 
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -74,7 +58,7 @@ function clampSidebarWidth(width: number): number {
 
 export function AgentWorkspace({ repoPath, className }: Props) {
   const t = useT()
-  const { dockMode, setDockMode, sessionId, messages, sendMessage, retryMessage, clearMessages, isProcessing, activeRepo, config, modelFilter } = useAgent()
+  const { dockMode, setDockMode, sessionId, messages, sendMessage, retryMessage, isProcessing, activeRepo, config, modelFilter } = useAgent()
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -275,18 +259,6 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
             <div className="flex items-center gap-0.5 shrink-0">
               {sessionId && <AgentSessionPopover />}
-
-              {/* Clear Messages */}
-              <Tooltip content={t('gitAgent.clearHistory')} placement="bottom">
-                <button
-                  type="button"
-                  onClick={clearMessages}
-                  className="flex size-6 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink active:scale-95 transition-all cursor-pointer"
-                  aria-label={t('gitAgent.clearHistory')}
-                >
-                  <LuTrash2 className="size-3.5" />
-                </button>
-              </Tooltip>
 
               {/* Quick Model & Channel Popover */}
               <AgentQuickModelPopover side="bottom" className="size-6 rounded hover:bg-[var(--overlay-06)] hover:text-ink" />
