@@ -22,9 +22,12 @@ export function getActiveAgentProject() {
   if (!session || !project) return null
   return {
     repo: project.view.repo,
+    remoteUrl: project.view.remoteUrl,
+    remoteKey: project.view.remoteKey,
     mode: project.mode,
     cwd: localGitDirectory(project),
     tools: session.tools,
+    refresh: project.refresh,
     isActive: () => active === session && Boolean(session.getProject()),
   }
 }

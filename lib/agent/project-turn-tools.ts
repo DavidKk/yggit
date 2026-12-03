@@ -1,20 +1,37 @@
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
 import { repoLogCacheKey } from '@/lib/git/log-view-cache'
+import { remoteIdentity } from '@/lib/git/project-access'
 
 import { AGENT_GIT_TOOLS, executeAgentTool, type ToolExecutionResponse } from './tools'
 import type { AgentToolDefinition } from './types'
 
 const applicationTools = new Set(['open_project', 'list_projects', 'navigate_ui', 'set_ui_theme', 'analyze_project_groups', 'spotlight_commits', 'inspect_code_issue'])
 
+function matchesRequestedRepo(active: NonNullable<ReturnType<typeof getActiveAgentProject>>, requestedRepo: string): boolean {
+  if (!requestedRepo) return true
+  if (repoLogCacheKey(active.repo) === repoLogCacheKey(requestedRepo)) return true
+  const trimmed = requestedRepo
+    .trim()
+    .replace(/\.git$/i, '')
+    .replace(/^\/+/, '')
+  if (active.remoteKey && active.remoteKey === trimmed) return true
+  if (active.remoteUrl) {
+    const activeIdentity = remoteIdentity(active.remoteUrl)
+    const reqIdentity = remoteIdentity(trimmed.includes('://') ? trimmed : `https://${trimmed}`)
+    if (activeIdentity && (activeIdentity === reqIdentity || activeIdentity === trimmed)) return true
+  }
+  return false
+}
+
 export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isCli: boolean) {
   const active = getActiveAgentProject()
-  const project = active?.mode === mode && (!requestedRepo || repoLogCacheKey(active.repo) === repoLogCacheKey(requestedRepo)) ? active : null
+  const project = active?.mode === mode && matchesRequestedRepo(active, requestedRepo) ? active : null
   const localReads = Boolean(project?.cwd && !isCli)
   const projectTools = new Map(project?.tools.map((tool) => [tool.name, tool]))
   const repo = project?.repo || requestedRepo
   const definitions: AgentToolDefinition[] = AGENT_GIT_TOOLS.filter(
-    ({ function: { name } }) => applicationTools.has(name) || (localReads && name !== 'sync_branch' && name !== 'focus_branch' && name !== 'apply_project_grouping')
+    ({ function: { name } }) => applicationTools.has(name) || (localReads && name !== 'focus_branch' && name !== 'apply_project_grouping')
   )
   for (const tool of projectTools.values()) {
     definitions.push({
@@ -35,7 +52,13 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     if (!allowed.has(name)) return { ok: false, result: 'This tool is unavailable in the current session.' }
     if (!isActive()) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
     const pageTool = projectTools.get(name)
-    if (!pageTool) return executeAgentTool(name, args, repo, traceId)
+    if (!pageTool) {
+      const response = await executeAgentTool(name, args, repo, traceId)
+      if (name === 'sync_branch' && response.ok && project?.refresh) {
+        await project.refresh(isActive).catch(() => undefined)
+      }
+      return response
+    }
     const result = await pageTool.execute(args)
     return { ok: !(result && typeof result === 'object' && 'ok' in result && result.ok === false), result }
   }

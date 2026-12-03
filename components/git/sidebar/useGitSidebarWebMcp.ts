@@ -119,7 +119,12 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, history
     })
     const unpublish = publishAgentProject({
       getProject,
-      tools: [...tools, ...sidebarTools.filter(({ name }) => ['yggit_focus_branch', 'yggit_locate_current_branch', 'yggit_set_branch_history_filter'].includes(name))],
+      tools: [
+        ...tools,
+        ...sidebarTools.filter(({ name }) =>
+          ['yggit_get_sidebar_state', 'yggit_list_sidebar_items', 'yggit_focus_branch', 'yggit_locate_current_branch', 'yggit_set_branch_history_filter'].includes(name)
+        ),
+      ],
     })
     const stop = () => {
       controller.abort()

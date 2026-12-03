@@ -461,8 +461,11 @@ export async function gitSyncBranch(
   const repo = await resolveGitRepo(repoInput)
   const { stdout: headOut } = await runGit(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
   const currentBranch = headOut.trim()
-  const targetBranch = options?.branch?.trim() || (currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'master')
-  const targetRemote = await getTargetRemote(repo, targetBranch, options?.remote)
+  const rawBranch = options?.branch?.trim().replace(/^refs\/heads\//, '') || (currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'master')
+  const remoteHint = options?.remote?.trim()
+  const normalizedBranch = remoteHint && rawBranch.startsWith(`${remoteHint}/`) ? rawBranch.slice(remoteHint.length + 1) : rawBranch.replace(/^refs\/remotes\/[^/]+\//, '')
+  const targetRemote = await getTargetRemote(repo, normalizedBranch, remoteHint)
+  const targetBranch = normalizedBranch.startsWith(`${targetRemote}/`) ? normalizedBranch.slice(targetRemote.length + 1) : normalizedBranch
 
   await runGit(repo, ['fetch', '--prune', targetRemote])
 

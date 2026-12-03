@@ -39,6 +39,30 @@ function findBranch(view: GitLogView, input: unknown): GitHistoryBranch | null {
   return (kind === 'local' ? view.branches : view.remotes).some((branch) => branch.name === name) ? { kind, name } : null
 }
 
+function branchNotFoundError(view: GitLogView, input: unknown) {
+  const rawName = input && typeof input === 'object' && 'name' in input && typeof input.name === 'string' ? input.name.trim() : ''
+  const needle = rawName.toLowerCase()
+  const baseNeedle = needle.includes('/') ? needle.slice(needle.indexOf('/') + 1) : needle
+  const candidates: string[] = []
+  if (baseNeedle) {
+    for (const branch of view.branches) {
+      if (branch.name.toLowerCase() === baseNeedle || branch.name.toLowerCase().endsWith(`/${baseNeedle}`)) {
+        candidates.push(`local "${branch.name}"`)
+      }
+    }
+    for (const remote of view.remotes) {
+      const remoteLower = remote.name.toLowerCase()
+      const branchLower = (remote.branch || '').toLowerCase()
+      if (remoteLower === needle || branchLower === baseNeedle || remoteLower.endsWith(`/${baseNeedle}`)) {
+        candidates.push(`remote "${remote.name}"`)
+      }
+    }
+  }
+  const unique = Array.from(new Set(candidates)).slice(0, 4)
+  const hint = unique.length > 0 ? ` Matching branches: ${unique.join(', ')}.` : ''
+  return webMcpError('branch_not_found', `Use an exact local or remote branch name from the sidebar list.${hint}`)
+}
+
 export type SidebarToolSource = 'github-remote' | 'local' | 'edge-mounted'
 
 export function sidebarToolSource(view: GitLogView, mode: GitDriverMode): SidebarToolSource {
@@ -219,7 +243,7 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
       ['kind', 'name'],
       ({ view, sidebar, select }, input) => {
         const branch = findBranch(view, input)
-        if (!branch) return webMcpError('branch_not_found', 'Use an exact local or remote branch name from the sidebar list.')
+        if (!branch) return branchNotFoundError(view, input)
         if (!sidebar) return webMcpError('sidebar_unavailable', 'Return to the repository overview to focus the sidebar.')
         sidebar.focusBranch(branch)
         select(branch)
@@ -245,7 +269,7 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
         const branches: GitHistoryBranch[] = []
         for (const value of input.branches) {
           const branch = findBranch(view, value)
-          if (!branch) return webMcpError('branch_not_found', 'Use exact local or remote branch names from the sidebar list.')
+          if (!branch) return branchNotFoundError(view, value)
           if (!branches.some((entry) => entry.kind === branch.kind && entry.name === branch.name)) branches.push(branch)
         }
         return setBranchFilter(branches)
