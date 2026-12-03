@@ -29,7 +29,7 @@ import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetec
 import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME, querySessionLogs, recordSessionLog, type SessionLogKind } from './session-log-store'
 import type { AgentSidebarAnnotation } from './spotlight-context'
 import type { useOptionalSpotlight } from './spotlight-context'
-import { type AuditedStashEntry, ensureCompleteStashAuditReply, extractAuditedStashesFromToolResult } from './stash-audit-helper'
+import { type AuditedStashEntry, buildDirectStashAuditReply, ensureCompleteStashAuditReply, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from './subtask-orchestrator'
 
 function executeClientSessionLogQuery(parsedArgs: Record<string, unknown>, fallbackSessionId: string): ToolExecutionResponse {
@@ -515,9 +515,16 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     }
 
     const strippedContent = stripToolCodeBlocks(res.content)
-    const isFallbackReply = !strippedContent.trim()
-    const baseContent = !isFallbackReply ? strippedContent : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
-    const cleanedContent = !isFallbackReply && latestAuditedStashes.length > 0 ? ensureCompleteStashAuditReply(baseContent, latestAuditedStashes, tNow) : baseContent
+    const isEmptyModelReply = !strippedContent.trim()
+    const resolvedFromStashAudit = isEmptyModelReply && latestAuditedStashes.length > 0
+    const isFallbackReply = isEmptyModelReply && !resolvedFromStashAudit
+    const cleanedContent = resolvedFromStashAudit
+      ? buildDirectStashAuditReply(latestAuditedStashes, tNow)
+      : !isEmptyModelReply
+        ? latestAuditedStashes.length > 0
+          ? ensureCompleteStashAuditReply(strippedContent, latestAuditedStashes, tNow)
+          : strippedContent
+        : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
     const totalDurationMs = Date.now() - runStartedAt
     if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
     setMessages((prev) =>

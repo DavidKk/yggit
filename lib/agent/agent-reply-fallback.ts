@@ -69,7 +69,7 @@ export function localizeAgentError(error: unknown, t: TranslateFn, options?: { d
   return raw
 }
 
-function summarizeToolPreview(preview: string | undefined): string {
+function summarizeToolPreview(preview: string | undefined, ok: boolean): string {
   const trimmed = (preview || '').trim()
   if (!trimmed) return ''
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
@@ -80,7 +80,15 @@ function summarizeToolPreview(preview: string | undefined): string {
         for (const k of ['total', 'matching', 'returned', 'count'] as const) {
           if (typeof parsed[k] === 'number') metaParts.push(`${k}=${parsed[k]}`)
         }
-        const items = Array.isArray(parsed.items) ? parsed.items : Array.isArray(parsed.commits) ? parsed.commits : Array.isArray(parsed.branches) ? parsed.branches : null
+        const items = Array.isArray(parsed.items)
+          ? parsed.items
+          : Array.isArray(parsed.compactSummaryRows)
+            ? parsed.compactSummaryRows
+            : Array.isArray(parsed.commits)
+              ? parsed.commits
+              : Array.isArray(parsed.branches)
+                ? parsed.branches
+                : null
         if (items && items.length > 0) {
           const sample = items
             .slice(0, 5)
@@ -89,17 +97,34 @@ function summarizeToolPreview(preview: string | undefined): string {
                 const rec = item as Record<string, unknown>
                 const label = rec.id || rec.branch || rec.name || rec.hash || rec.sha || ''
                 const subj = rec.subject || rec.message || rec.title || ''
-                return [label, subj].filter(Boolean).join(': ') || JSON.stringify(rec)
+                return [label, subj].filter(Boolean).join(': ')
               }
               return String(item)
             })
+            .filter(Boolean)
             .join(' | ')
           return `${metaParts.length ? `${metaParts.join(', ')}; ` : ''}${sample}`.slice(0, 360)
         }
+        if (metaParts.length > 0) return metaParts.join(', ')
+        if (typeof parsed.error === 'string' && parsed.error.trim()) return parsed.error.trim().slice(0, 260)
+        if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim().slice(0, 260)
+        return ''
       }
     } catch {
-      // Non-JSON or partial JSON output falls back to plain excerpt below
+      // Partial clipped JSON still exposes readable counts/errors without dumping raw JSON fragments
+      const counts: string[] = []
+      for (const k of ['total', 'matching', 'returned', 'count'] as const) {
+        const match = new RegExp(`"${k}"\\s*:\\s*(\\d+)`).exec(trimmed)
+        if (match) counts.push(`${k}=${match[1]}`)
+      }
+      if (counts.length > 0) {
+        return counts.join(', ')
+      }
+      const errMatch = /"(?:error|message)"\s*:\s*"([^"]+)"/.exec(trimmed)
+      if (errMatch?.[1]) return errMatch[1].slice(0, 260)
+      return ok ? '' : trimmed.replace(/\s+/g, ' ').slice(0, 200)
     }
+    return ''
   }
   return trimmed.replace(/\s+/g, ' ').slice(0, 320)
 }
@@ -109,7 +134,7 @@ function formatToolDigest(toolExecutions: readonly ToolExecutionSummary[], t: Tr
   const recent = toolExecutions.slice(-3)
   const lines = recent.map((exec) => {
     const status = exec.ok ? t('gitAgent.agentFallbackDigestToolOk') : t('gitAgent.agentFallbackDigestToolErr')
-    const preview = summarizeToolPreview(exec.outputPreview)
+    const preview = summarizeToolPreview(exec.outputPreview, exec.ok)
     return `- \`${exec.name}\` (${status})${preview ? `: ${preview}` : ''}`
   })
   return `\n\n${lines.join('\n')}`

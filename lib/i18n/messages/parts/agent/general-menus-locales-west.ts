@@ -167,6 +167,7 @@ export const generalMenusFr: GeneralMenusSubset = {
   sidebarSpotlightJump: 'Localiser dans le panneau latéral',
   locateStashTooltip: 'Localiser {stash} dans le panneau Stash',
   stashAuditCompleteHeader: 'Liste complète des stashs correspondants ({count} au total, dont {omitted} supplémentaires) :',
+  stashAuditSummaryHeader: '{count} entrées de stash correspondantes trouvées :',
 }
 
 export const generalMenusDe: GeneralMenusSubset = {
@@ -296,6 +297,7 @@ export const generalMenusDe: GeneralMenusSubset = {
   sidebarSpotlightJump: 'In Seitenleiste fokussieren',
   locateStashTooltip: '{stash} im Stash-Panel fokussieren',
   stashAuditCompleteHeader: 'Vollständige Liste passender Stashes ({count} gesamt, {omitted} ergänzte Einträge):',
+  stashAuditSummaryHeader: '{count} passende Stash-Einträge gefunden:',
 }
 
 export const generalMenusEs: GeneralMenusSubset = {
@@ -424,6 +426,7 @@ export const generalMenusEs: GeneralMenusSubset = {
   sidebarSpotlightJump: 'Ubicar en el panel lateral',
   locateStashTooltip: 'Ubicar {stash} en el panel de Stash',
   stashAuditCompleteHeader: 'Lista completa de stashes coincidentes ({count} en total, {omitted} adicionales):',
+  stashAuditSummaryHeader: 'Se encontraron {count} entradas de stash coincidentes:',
 }
 
 export const generalMenusPtBr: GeneralMenusSubset = {
@@ -494,6 +497,7 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   sidebarSpotlightJump: 'Localizar no painel lateral',
   locateStashTooltip: 'Localizar {stash} no painel de Stash',
   stashAuditCompleteHeader: 'Lista completa de stashes correspondentes ({count} no total, incluindo {omitted} adicionais):',
+  stashAuditSummaryHeader: 'Foram encontradas {count} entradas de stash correspondentes:',
 }
 
 export const generalMenusRu: GeneralMenusSubset = {
@@ -575,4 +579,5 @@ export const generalMenusRu: GeneralMenusSubset = {
   sidebarSpotlightJump: 'Перейти в боковой панели',
   locateStashTooltip: 'Найти {stash} в панели Stash',
   stashAuditCompleteHeader: 'Полный список найденных stash ({count} всего, дополнено {omitted} пропущенных):',
+  stashAuditSummaryHeader: 'Найдено подходящих записей stash: {count}:',
 }

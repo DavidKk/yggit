@@ -11,6 +11,28 @@ const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
 const INLINE_TOKEN_RE = /(`[^`]+`|\*\*[^*]+\*\*|\bstash@\{\d+\})/g
 const STASH_TEXT_RE = /(\bstash@\{\d+\})/g
 
+const JSON_SUFFIX_RE = /(\{\s*"(?:ok|total|matching|returned|items|error|data)"\s*:[\s\S]*)$/
+
+function isRawJsonLikeLine(line: string): boolean {
+  const trimmed = line.trim()
+  return (trimmed.startsWith('{') || trimmed.startsWith('[')) && /"[^"]+"\s*:/.test(trimmed)
+}
+
+function renderInlineWithOptionalJsonSuffix(text: string): React.ReactNode {
+  const match = JSON_SUFFIX_RE.exec(text)
+  if (!match || match.index <= 0) {
+    return <InlineFormatted text={text} />
+  }
+  const prefix = text.slice(0, match.index)
+  const jsonPart = match[1]
+  return (
+    <>
+      <InlineFormatted text={prefix} />
+      <code className="font-mono text-[11px] text-ink-soft break-all whitespace-pre-wrap">{jsonPart}</code>
+    </>
+  )
+}
+
 function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashId: string; bold?: boolean; inlineCode?: boolean }) {
   const t = useT()
   const spotlight = useOptionalSpotlight()
@@ -37,12 +59,12 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
         onClick={handleClick}
         className={
           inlineCode
-            ? 'mx-0.5 inline-flex max-w-full items-center rounded bg-accent/12 px-1.5 py-0.5 text-left text-[11px] font-medium text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:bg-accent/20 hover:decoration-accent transition-colors cursor-pointer'
-            : `inline max-w-full items-baseline border-0 bg-transparent p-0 text-left text-xs ${bold ? 'font-semibold' : 'font-medium'} text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer`
+            ? 'mx-0.5 inline m-0 border-0 bg-accent/12 rounded px-1.5 py-0.5 text-left whitespace-normal break-words [overflow-wrap:anywhere] [box-decoration-clone] [font-size:inherit] [line-height:inherit] align-baseline font-medium text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:bg-accent/20 hover:decoration-accent transition-colors cursor-pointer'
+            : `inline m-0 border-0 bg-transparent p-0 text-left whitespace-normal break-words [overflow-wrap:anywhere] [font-size:inherit] [line-height:inherit] align-baseline ${bold ? 'font-semibold' : 'font-medium'} text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer`
         }
         aria-label={ariaLabel}
       >
-        <span className="truncate">{displayName}</span>
+        <span className="break-words [overflow-wrap:anywhere]">{displayName}</span>
       </button>
     </Tooltip>
   )
@@ -102,23 +124,30 @@ export function AgentFormattedMessage({ content }: { content: string }) {
   const parts = useMemo(() => {
     const lines = content.split('\n')
     return lines.map((line, index) => {
+      if (isRawJsonLikeLine(line)) {
+        return (
+          <p key={index} className="my-0.5 font-mono text-[11px] text-ink-soft break-all whitespace-pre-wrap">
+            {line}
+          </p>
+        )
+      }
       if (/^[-*]\s+/.test(line)) {
         return (
-          <li key={index} className="ml-3.5 list-disc my-0.5">
-            <InlineFormatted text={line.replace(/^[-*]\s+/, '')} />
+          <li key={index} className="ml-3.5 list-disc my-0.5 break-words [overflow-wrap:anywhere]">
+            {renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}
           </li>
         )
       }
       if (/^\d+\.\s+/.test(line)) {
         return (
-          <li key={index} className="ml-3.5 list-decimal my-0.5">
-            <InlineFormatted text={line.replace(/^\d+\.\s+/, '')} />
+          <li key={index} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
+            {renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}
           </li>
         )
       }
       if (/^#{1,3}\s+/.test(line)) {
         return (
-          <p key={index} className="font-semibold text-ink my-1">
+          <p key={index} className="font-semibold text-ink my-1 break-words [overflow-wrap:anywhere]">
             <InlineFormatted text={line.replace(/^#{1,3}\s+/, '')} />
           </p>
         )
@@ -127,12 +156,12 @@ export function AgentFormattedMessage({ content }: { content: string }) {
         return <div key={index} className="h-1.5" />
       }
       return (
-        <p key={index} className="my-0.5">
-          <InlineFormatted text={line} />
+        <p key={index} className="my-0.5 break-words [overflow-wrap:anywhere]">
+          {renderInlineWithOptionalJsonSuffix(line)}
         </p>
       )
     })
   }, [content])
 
-  return <div className="space-y-0.5 leading-relaxed">{parts}</div>
+  return <div className="min-w-0 space-y-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">{parts}</div>
 }

@@ -73,5 +73,22 @@ describe('agent-reply-fallback: error localization and non-empty fallback conten
     expect(isFallbackAssistantMessage(aborted)).toBe(true)
     expect(isFallbackAssistantMessage('')).toBe(true)
     expect(isFallbackAssistantMessage('Normal summarized answer about 3 stashes.')).toBe(false)
+
+    // Clipped partial JSON from large tool results never leaks raw JSON fragments in fallback digests
+    const clippedFallback = resolveFallbackAssistantContent(
+      {
+        rawContent: '',
+        toolExecutions: [
+          {
+            name: 'yggit_audit_stashes',
+            ok: true,
+            outputPreview: '{"ok":true,"referenceDate":"2026-12-03","total":41,"matching":40,"returned":40,"items":[{"id":"stash@{1}"',
+          },
+        ],
+      },
+      tZh
+    )
+    expect(clippedFallback).toContain('total=41, matching=40, returned=40')
+    expect(clippedFallback).not.toContain('"ok":true')
   })
 })

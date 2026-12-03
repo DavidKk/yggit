@@ -174,6 +174,7 @@ export const generalMenusCht: GeneralMenusSubset = {
   sidebarSpotlightJump: '定位到側欄對應項目',
   locateStashTooltip: '點擊定位到暫存面板中的 {stash}',
   stashAuditCompleteHeader: '完整符合暫存清單（共 {count} 筆，以下補充未完整列出的 {omitted} 筆）：',
+  stashAuditSummaryHeader: '共查詢到 {count} 筆符合條件的暫存紀錄：',
 }
 
 export const generalMenusKo: GeneralMenusSubset = {
@@ -403,6 +404,7 @@ export const generalMenusKo: GeneralMenusSubset = {
   sidebarSpotlightJump: '사이드바에서 항목 찾기',
   locateStashTooltip: '스태시 패널에서 {stash} 위치로 이동',
   stashAuditCompleteHeader: '일치하는 전체 스태시 목록(총 {count}개, 누락된 {omitted}개 포함):',
+  stashAuditSummaryHeader: '조건에 일치하는 스태시 항목 {count}개를 찾았습니다:',
 }
 
 export const generalMenusJa: GeneralMenusSubset = {
@@ -632,4 +634,5 @@ export const generalMenusJa: GeneralMenusSubset = {
   sidebarSpotlightJump: 'サイドバーの対象項目へ移動',
   locateStashTooltip: 'スタッシュパネルで {stash} を表示',
   stashAuditCompleteHeader: '一致する全スタッシュ一覧（全 {count} 件、省略された {omitted} 件を補完）:',
+  stashAuditSummaryHeader: '条件に一致するスタッシュが {count} 件見つかりました:',
 }

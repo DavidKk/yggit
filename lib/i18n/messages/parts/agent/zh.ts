@@ -815,5 +815,6 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     sidebarSpotlightJump: '定位到侧栏对应项',
     locateStashTooltip: '点击定位到暂存面板中的 {stash}',
     stashAuditCompleteHeader: '完整匹配暂存列表（共 {count} 条，以下补充未完整展示的 {omitted} 条）：',
+    stashAuditSummaryHeader: '共查询到 {count} 条符合条件的暂存记录：',
   },
 }

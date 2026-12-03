@@ -818,5 +818,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     sidebarSpotlightJump: 'Locate in sidebar panel',
     locateStashTooltip: 'Locate {stash} in Stash panel',
     stashAuditCompleteHeader: 'Complete matching stash entries ({count} total, including {omitted} additional entries):',
+    stashAuditSummaryHeader: 'Found {count} matching stash entries:',
   },
 }

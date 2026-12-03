@@ -813,4 +813,5 @@ export type GitAgentMessages = {
   sidebarSpotlightJump: string
   locateStashTooltip: string
   stashAuditCompleteHeader: string
+  stashAuditSummaryHeader: string
 }

@@ -60,6 +60,22 @@ export function extractAuditedStashesFromToolResult(result: unknown): AuditedSta
   return entries
 }
 
+function formatStashBulletRows(items: AuditedStashEntry[]): string[] {
+  return items.map((item) => {
+    const meta = [item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
+    return `- \`${item.id}\`${meta ? ` (${meta})` : ''}`
+  })
+}
+
+/**
+ * Format a clean Markdown stash inventory directly when a compact model returns an empty final synthesis
+ * after successfully calling `yggit_audit_stashes`, preventing raw JSON fallback noise.
+ */
+export function buildDirectStashAuditReply(auditedItems: AuditedStashEntry[], t: TranslateFn): string {
+  const header = t('gitAgent.stashAuditSummaryHeader', { count: auditedItems.length }) || `Found ${auditedItems.length} matching stash entries:`
+  return `${header}\n\n${formatStashBulletRows(auditedItems).join('\n')}`
+}
+
 /**
  * Ensure compact/weak models do not silently drop matching stale stashes (e.g. >7 months old).
  * When the assistant prose omits any audited `stash@{N}` items, append the full missing inventory cleanly.
@@ -79,10 +95,7 @@ export function ensureCompleteStashAuditReply(reply: string, auditedItems: Audit
     t('gitAgent.stashAuditCompleteHeader', { count: auditedItems.length, omitted: missing.length }) ||
     `Complete list of matching stashes (${auditedItems.length} total, adding ${missing.length} omitted entries):`
 
-  const rows = missing.map((item) => {
-    const meta = [item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
-    return `- \`${item.id}\`${meta ? ` (${meta})` : ''}`
-  })
+  const rows = formatStashBulletRows(missing)
 
   return `${reply.trimEnd()}\n\n${header}\n${rows.join('\n')}`
 }

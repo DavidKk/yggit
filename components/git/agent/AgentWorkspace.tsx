@@ -414,7 +414,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     )}
                     <div
                       className={cn(
-                        'relative max-w-[90%] px-3.5 py-2 text-xs leading-relaxed select-text break-words',
+                        'relative min-w-0 max-w-[90%] px-3.5 py-2 text-xs leading-relaxed select-text break-words [overflow-wrap:anywhere]',
                         isUser
                           ? 'rounded-2xl rounded-tr-xs bg-accent text-white shadow-xs selection:bg-black/30 selection:text-white'
                           : isError
