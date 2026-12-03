@@ -15,6 +15,7 @@ import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { type AgentContextValue, buildAgentSystemMessages, DEFAULT_REDACTION_OPTIONS, resolveFallbackUiRoute, useOptionalPathname, useOptionalRouter } from './agent-context-types'
 import { extractRepoHintFromLocation } from './chat-storage'
+import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
 import { getLocalModelSpec } from './local-models'
 import { type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
@@ -146,6 +147,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     setIsProcessing,
     beginLocalTurn,
     applyServerThread,
+    applyEdgeWorkerThread,
     refreshServerThread,
     clearThread,
     messagesRef,
@@ -566,43 +568,87 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
   const dispatchAgentTurn = useCallback(
     async (baseHistory: AgentChatMessage[], initialAssistantMessage: AgentChatMessage, promptForLlm: string, repo: string) => {
-      const canUseDetachedServerRun = chatMode === 'local' && config.provider !== 'browser-ai' && config.provider !== 'browser-local' && isModelAllowed(config.model, modelFilter)
+      const isBrowserOnly = config.provider === 'browser-ai' || config.provider === 'browser-local'
+      const isAllowed = isModelAllowed(config.model, modelFilter)
+      const shouldTryServer = !isBrowserOnly && isAllowed && chatMode === 'local'
+      const shouldTryEdgeWorker = !isBrowserOnly && isAllowed && chatMode === 'edge' && !AGENT_PRESETS[config.provider]?.isCli && isEdgeSharedWorkerSupported()
 
-      if (canUseDetachedServerRun) {
+      if (shouldTryServer || shouldTryEdgeWorker) {
         let extraSystemPrompt = ''
         try {
           const allSkills = await listSkills()
           const matched = matchSkillsForPrompt(promptForLlm, allSkills)
           extraSystemPrompt = buildSkillsSystemPrompt(matched)
         } catch {
-          // Ignore skill lookup failure before detached run
+          // Ignore skill lookup failure
         }
 
-        const serverRes = await startLocalServerRun({
-          projectKey: chatProjectKey,
-          messages: [...baseHistory, initialAssistantMessage],
-          assistantMsgId: initialAssistantMessage.id,
-          config,
-          profileId: activeProfileId || undefined,
-          repo,
-          branch: activeBranch || undefined,
-          redactionOptions,
-          extraSystemPrompt: extraSystemPrompt || undefined,
-        })
-        if (serverRes && serverRes.ok) {
-          applyServerThread(serverRes.thread)
-          return
-        }
-        if (serverRes && !serverRes.ok && serverRes.conflict) {
-          await refreshServerThread()
-          return
+        if (shouldTryServer) {
+          const serverRes = await startLocalServerRun({
+            projectKey: chatProjectKey,
+            messages: [...baseHistory, initialAssistantMessage],
+            assistantMsgId: initialAssistantMessage.id,
+            config,
+            profileId: activeProfileId || undefined,
+            repo,
+            branch: activeBranch || undefined,
+            redactionOptions,
+            extraSystemPrompt: extraSystemPrompt || undefined,
+          })
+          if (serverRes && serverRes.ok) {
+            applyServerThread(serverRes.thread)
+            return
+          }
+          if (serverRes && !serverRes.ok && serverRes.conflict) {
+            await refreshServerThread()
+            return
+          }
+        } else if (shouldTryEdgeWorker) {
+          let effectiveConfig = config
+          if (!config.apiKey && config.hasApiKey) {
+            const ephemeralKey = await openEdgeSecret(activeProfileId).catch(() => null)
+            if (ephemeralKey) {
+              effectiveConfig = { ...config, apiKey: ephemeralKey }
+            }
+          }
+          const edgeRes = await startEdgeWorkerRun({
+            projectKey: chatProjectKey,
+            messages: [...baseHistory, initialAssistantMessage],
+            assistantMsgId: initialAssistantMessage.id,
+            config: effectiveConfig,
+            repo,
+            branch: activeBranch || undefined,
+            redactionOptions,
+            extraSystemPrompt: extraSystemPrompt || undefined,
+          })
+          if (edgeRes && edgeRes.ok) {
+            applyEdgeWorkerThread(edgeRes.thread)
+            return
+          }
+          if (edgeRes && !edgeRes.ok && edgeRes.conflict && edgeRes.thread) {
+            applyEdgeWorkerThread(edgeRes.thread)
+            return
+          }
         }
       }
 
       beginLocalTurn(repo, [...baseHistory, initialAssistantMessage], initialAssistantMessage.id)
       await executeAgentTurn(baseHistory, promptForLlm, initialAssistantMessage.id, repo)
     },
-    [chatMode, chatProjectKey, config, modelFilter, activeProfileId, activeBranch, redactionOptions, applyServerThread, refreshServerThread, beginLocalTurn, executeAgentTurn]
+    [
+      chatMode,
+      chatProjectKey,
+      config,
+      modelFilter,
+      activeProfileId,
+      activeBranch,
+      redactionOptions,
+      applyServerThread,
+      applyEdgeWorkerThread,
+      refreshServerThread,
+      beginLocalTurn,
+      executeAgentTurn,
+    ]
   )
 
   const sendMessage = useCallback(

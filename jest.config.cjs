@@ -17,6 +17,7 @@ module.exports = {
     // Specific mocks before `@/*` so they win (Jest uses first matching pattern)
     '^@/constants/paths$': '<rootDir>/__tests__/mocks/constants-paths.ts',
     '.*[/\\\\]browser-local$': '<rootDir>/__tests__/mocks/browser-local.ts',
+    '.*[/\\\\]edge-shared-worker-factory$': '<rootDir>/__tests__/mocks/edge-shared-worker-factory.ts',
     '^shiki$': '<rootDir>/__tests__/mocks/shiki.ts',
     '^marked$': '<rootDir>/__tests__/mocks/marked.ts',
     ...pathsToModuleNameMapper(paths, { prefix: '<rootDir>/' }),

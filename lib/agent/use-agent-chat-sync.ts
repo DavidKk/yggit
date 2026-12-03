@@ -20,6 +20,8 @@ import {
   subscribeAgentChatAliases,
   subscribeAgentChatSync,
 } from './chat-storage'
+import type { EdgeStoredAgentThread } from './edge-idb'
+import { clearEdgeWorkerThread, fetchEdgeWorkerThread, subscribeEdgeWorkerThreads } from './edge-worker-sync'
 import { clearLocalServerThread, type ClientServerThreadPayload, type ClientServerUiEffect, fetchLocalServerThread, subscribeLocalServerRunStream } from './local-server-sync'
 import type { AgentChatMessage } from './types'
 
@@ -64,6 +66,7 @@ export interface AgentChatSyncController {
   setIsProcessing: Dispatch<SetStateAction<boolean>>
   beginLocalTurn: (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string) => void
   applyServerThread: (thread: ClientServerThreadPayload) => void
+  applyEdgeWorkerThread: (thread: EdgeStoredAgentThread) => void
   refreshServerThread: () => Promise<void>
   clearThread: () => void
   messagesRef: React.MutableRefObject<AgentChatMessage[]>
@@ -101,6 +104,7 @@ export function useAgentChatSync(
   const [localRunProjectKey, setLocalRunProjectKey] = useState<string | null>(null)
   const [remoteRunning, setRemoteRunning] = useState<AgentChatRunState | null>(null)
   const [serverActiveRun, setServerActiveRun] = useState<{ projectKey: string; runId: string } | null>(null)
+  const [edgeWorkerActiveRun, setEdgeWorkerActiveRun] = useState<{ projectKey: string; runId: string } | null>(null)
 
   const onUiEffectsRef = useRef(options?.onUiEffects)
   onUiEffectsRef.current = options?.onUiEffects
@@ -193,30 +197,39 @@ export function useAgentChatSync(
     setRemoteRunning(snap.isRemoteRunning ? snap.running : null)
   }, [tabId])
 
-  const applyServerThread = useCallback(
-    (serverThread: ClientServerThreadPayload) => {
-      const targetKey = serverThread.projectKey
-      const runningRecord = serverThread.activeRun?.status === 'running' ? serverThread.activeRun : null
+  const applyExternalThread = useCallback(
+    (
+      payload: {
+        projectKey: string
+        seq: number
+        messages: AgentChatMessage[]
+        activeResultSummary: string | null
+        activeRun: { runId: string; status: string; startedAt: number; uiEffects?: ClientServerUiEffect[] } | null
+      },
+      managedBy: 'server' | 'shared-worker'
+    ) => {
+      const targetKey = payload.projectKey
+      const runningRecord = payload.activeRun?.status === 'running' ? payload.activeRun : null
       const storedThread = publishAgentChatThread({
         projectKey: targetKey,
         tabId,
-        messages: serverThread.messages,
-        activeResultSummary: serverThread.activeResultSummary,
+        messages: payload.messages,
+        activeResultSummary: payload.activeResultSummary,
         running: runningRecord
           ? {
               tabId,
               runId: runningRecord.runId,
               startedAt: runningRecord.startedAt,
               heartbeatAt: Date.now(),
-              managedBy: 'server',
+              managedBy,
             }
           : null,
-        minSeq: serverThread.seq,
+        minSeq: payload.seq,
       })
       recordRevision(targetKey, storedThread.seq, storedThread.updatedAt)
 
-      if (serverThread.activeRun?.uiEffects?.length) {
-        const unseen = serverThread.activeRun.uiEffects.filter((eff) => !appliedEffectIdsRef.current.has(eff.id))
+      if (payload.activeRun?.uiEffects?.length) {
+        const unseen = payload.activeRun.uiEffects.filter((eff) => !appliedEffectIdsRef.current.has(eff.id))
         if (unseen.length > 0) {
           for (const eff of unseen) appliedEffectIdsRef.current.add(eff.id)
           onUiEffectsRef.current?.(unseen)
@@ -228,11 +241,19 @@ export function useAgentChatSync(
         setMessagesState(storedThread.messages)
         setActiveResultSummaryState(storedThread.activeResultSummary)
         setRemoteRunning(null)
-        setServerActiveRun(runningRecord ? { projectKey: targetKey, runId: runningRecord.runId } : null)
+        if (managedBy === 'server') {
+          setServerActiveRun(runningRecord ? { projectKey: targetKey, runId: runningRecord.runId } : null)
+        } else {
+          setEdgeWorkerActiveRun(runningRecord ? { projectKey: targetKey, runId: runningRecord.runId } : null)
+        }
       }
     },
     [tabId, recordRevision]
   )
+
+  const applyServerThread = useCallback((serverThread: ClientServerThreadPayload) => applyExternalThread(serverThread, 'server'), [applyExternalThread])
+
+  const applyEdgeWorkerThread = useCallback((edgeThread: EdgeStoredAgentThread) => applyExternalThread(edgeThread, 'shared-worker'), [applyExternalThread])
 
   const refreshServerThread = useCallback(async () => {
     if (currentModeRef.current !== 'local') return
@@ -244,15 +265,40 @@ export function useAgentChatSync(
     }
   }, [applyServerThread])
 
-  // Restore stored chat state whenever switching to another project (plus server catch-up in LOCAL mode)
+  const refreshEdgeWorkerThread = useCallback(async () => {
+    if (currentModeRef.current !== 'edge') return
+    const key = currentProjectKeyRef.current
+    const idbThread = await fetchEdgeWorkerThread(key)
+    if (!idbThread) return
+    if (idbThread.messages.length > 0 || idbThread.activeRun) {
+      const localRev = lastRevisionRef.current.get(key)
+      if (!localRev || idbThread.seq >= localRev.seq || idbThread.updatedAt > localRev.updatedAt) {
+        applyEdgeWorkerThread(idbThread)
+      }
+    }
+  }, [applyEdgeWorkerThread])
+
+  // Restore stored chat state whenever switching to another project (plus server / Edge IndexedDB catch-up)
   useEffect(() => {
     applyCurrentProjectFromStorage()
     if (chatMode === 'local') {
+      setEdgeWorkerActiveRun(null)
       void refreshServerThread()
     } else {
       setServerActiveRun(null)
+      void refreshEdgeWorkerThread()
     }
-  }, [chatMode, chatProjectKey, applyCurrentProjectFromStorage, refreshServerThread])
+  }, [chatMode, chatProjectKey, applyCurrentProjectFromStorage, refreshServerThread, refreshEdgeWorkerThread])
+
+  // Subscribe to EDGE SharedWorker broadcasts so closing a peer tab leaves active runs alive across remaining tabs
+  useEffect(() => {
+    if (chatMode !== 'edge') return
+    return subscribeEdgeWorkerThreads((edgeThread) => {
+      if (edgeThread.projectKey === currentProjectKeyRef.current) {
+        applyEdgeWorkerThread(edgeThread)
+      }
+    })
+  }, [chatMode, applyEdgeWorkerThread])
 
   // Subscribe to SSE stream when viewing an active LOCAL server background run
   useEffect(() => {
@@ -480,6 +526,7 @@ export function useAgentChatSync(
       setLocalRunProjectKey(null)
     }
     setServerActiveRun((prev) => (prev?.projectKey === currentKey ? null : prev))
+    setEdgeWorkerActiveRun((prev) => (prev?.projectKey === currentKey ? null : prev))
     messagesRef.current = []
     activeResultSummaryRef.current = null
     setMessagesState([])
@@ -497,11 +544,16 @@ export function useAgentChatSync(
     recordRevision(currentKey, thread.seq, thread.updatedAt)
     if (currentModeRef.current === 'local') {
       void clearLocalServerThread(currentKey)
+    } else {
+      void clearEdgeWorkerThread(currentKey)
     }
   }, [clearRunTimers, tabId, recordRevision])
 
   const isProcessing =
-    (localRunProjectKey !== null && localRunProjectKey === chatProjectKey) || Boolean(serverActiveRun && serverActiveRun.projectKey === chatProjectKey) || Boolean(remoteRunning)
+    (localRunProjectKey !== null && localRunProjectKey === chatProjectKey) ||
+    (serverActiveRun !== null && serverActiveRun.projectKey === chatProjectKey) ||
+    (edgeWorkerActiveRun !== null && edgeWorkerActiveRun.projectKey === chatProjectKey) ||
+    Boolean(remoteRunning)
 
   return {
     chatMode,
@@ -514,6 +566,7 @@ export function useAgentChatSync(
     setIsProcessing,
     beginLocalTurn,
     applyServerThread,
+    applyEdgeWorkerThread,
     refreshServerThread,
     clearThread,
     messagesRef,
