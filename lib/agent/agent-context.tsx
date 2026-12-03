@@ -187,6 +187,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
 
       const allowedToolNames = new Set(combinedTools.map((tool) => tool.function.name))
+      const toolParamNames = new Map(combinedTools.map((tool) => [tool.function.name, Object.keys(tool.function.parameters?.properties || {})]))
       const buildSystemHistory = (history: AgentChatMessage[]) => buildAgentSystemMessages(history, skillsPrompt)
 
       const requestHistory = buildSystemHistory(updatedHistory)
@@ -258,7 +259,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         const maxToolRounds = 4
         for (let round = 0; round < maxToolRounds; round++) {
           const native = res.toolCalls ?? []
-          const fallback = native.length ? undefined : parseFallbackToolCalls(res.content || '', allowedToolNames)
+          const fallback = native.length ? undefined : parseFallbackToolCalls(res.content || '', allowedToolNames, toolParamNames)
           const toolCalls = native.length ? native : (fallback?.toolCalls ?? [])
           if (!toolCalls.length) break
           for (const call of native) nativeToolCalls.push({ name: call.function.name, arguments: call.function.arguments })

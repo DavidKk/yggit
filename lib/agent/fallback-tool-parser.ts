@@ -4,7 +4,11 @@ import type { AgentToolCall } from './types'
  * Extracts structured tool calls from fenced text blocks (e.g. `tool_code`, `tool_call`, `json`)
  * emitted by models/providers that do not support native OpenAI `tool_calls` (such as Browser AI or local LLMs).
  */
-export function parseFallbackToolCalls(content: string, allowedToolNames: Set<string>): { toolCalls: AgentToolCall[]; cleanedContent: string } {
+export function parseFallbackToolCalls(
+  content: string,
+  allowedToolNames: Set<string>,
+  toolParamNames?: ReadonlyMap<string, readonly string[]>
+): { toolCalls: AgentToolCall[]; cleanedContent: string } {
   if (!content || allowedToolNames.size === 0) {
     return { toolCalls: [], cleanedContent: content }
   }
@@ -17,7 +21,7 @@ export function parseFallbackToolCalls(content: string, allowedToolNames: Set<st
       const trimmedBody = body.trim()
       if (!trimmedBody) return fullMatch
 
-      const parsedFromBlock = parseToolBlockBody(trimmedBody, allowedToolNames, toolCalls.length)
+      const parsedFromBlock = parseToolBlockBody(trimmedBody, allowedToolNames, toolCalls.length, toolParamNames)
       if (parsedFromBlock.length > 0) {
         toolCalls.push(...parsedFromBlock)
         return ''
@@ -41,7 +45,7 @@ export function stripToolCodeBlocks(content: string): string {
     .trim()
 }
 
-function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIndex: number): AgentToolCall[] {
+function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIndex: number, toolParamNames?: ReadonlyMap<string, readonly string[]>): AgentToolCall[] {
   const results: AgentToolCall[] = []
 
   // 1. Try JSON object or array: {"name": "...", "arguments": {...}} or {"tool": "...", "args": {...}}
@@ -84,7 +88,7 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
     if (!allowedToolNames.has(name)) continue
 
     const rawArgs = (match[2] || '').trim()
-    const argsObj = parseKeywordOrJsonArgs(rawArgs)
+    const argsObj = parseKeywordOrJsonArgs(rawArgs, toolParamNames?.get(name))
     results.push({
       id: `fallback_tc_${Date.now()}_${startIndex + results.length}`,
       type: 'function',
@@ -98,7 +102,18 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
   return results
 }
 
-function parseKeywordOrJsonArgs(rawArgs: string): Record<string, unknown> {
+function parseLiteralArg(token: string): unknown {
+  const trimmed = token.trim()
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1)
+  }
+  if (trimmed === 'true') return true
+  if (trimmed === 'false') return false
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed)
+  return trimmed
+}
+
+function parseKeywordOrJsonArgs(rawArgs: string, paramNames?: readonly string[]): Record<string, unknown> {
   if (!rawArgs) return {}
   if (rawArgs.startsWith('{')) {
     try {
@@ -121,6 +136,15 @@ function parseKeywordOrJsonArgs(rawArgs: string): Record<string, unknown> {
     else if (match[4] === 'true') result[key] = true
     else if (match[4] === 'false') result[key] = false
     else if (match[4] !== undefined) result[key] = Number(match[4])
+  }
+  if (Object.keys(result).length > 0 || !paramNames || paramNames.length === 0) {
+    return result
+  }
+
+  // Fallback for positional literal calls emitted by compact models (e.g. `sync_branch("master")`).
+  const positional = rawArgs.match(/(?:"[^"]*"|'[^']*'|[^,\s]+)/g) || []
+  for (let i = 0; i < positional.length && i < paramNames.length; i++) {
+    result[paramNames[i]] = parseLiteralArg(positional[i])
   }
   return result
 }

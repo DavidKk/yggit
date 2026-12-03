@@ -19,13 +19,33 @@ export interface CompletionOptions {
   cwd?: string
 }
 
+function formatBrowserToolSignature(tool: AgentToolDefinition['function']): string {
+  const props = tool.parameters?.properties || {}
+  const keys = Object.keys(props)
+  const params = keys
+    .map((key) => {
+      const schema = props[key] as { enum?: unknown[] } | undefined
+      return Array.isArray(schema?.enum) && schema.enum.length > 0 ? `${key}: ${schema.enum.join('|')}` : key
+    })
+    .join(', ')
+  return `${tool.name}(${params})`
+}
+
 function withBrowserToolInstructions(messages: AgentChatMessage[], tools: AgentToolDefinition[] | undefined): AgentChatMessage[] {
   if (!tools?.length) return messages
-  const signatures = tools.map(({ function: tool }) => `${tool.name}(${Object.keys(tool.parameters.properties).join(', ')})`)
+  const signatures = tools.map(({ function: tool }) => formatBrowserToolSignature(tool))
+  const names = new Set(tools.map(({ function: tool }) => tool.name))
+  const hints: string[] = []
+  if (names.has('sync_branch')) {
+    hints.push('Use sync_branch(branch="master") to pull/fast-forward sync a local branch with remote.')
+  }
+  if (names.has('yggit_focus_branch')) {
+    hints.push('Use yggit_focus_branch(kind="local"|"remote", name="...") ONLY to jump/highlight in the UI (never to pull/sync).')
+  }
   const instructions: AgentChatMessage = {
     id: 'available_tools',
     role: 'system',
-    content: `Available tools: ${signatures.join(', ')}.\nTo call a tool, output a fenced tool_code block using a JSON object with "name" and "arguments". Batch independent calls only. Use yggit_focus_branch for visual focus and checkout only when explicitly requested.`,
+    content: `Available tools: ${signatures.join(', ')}.\nCall a tool inside a fenced tool_code block using {"name": "...", "arguments": {...}} or tool_name(key="value"). Batch independent calls only.${hints.length ? ` ${hints.join(' ')}` : ''}`,
     createdAt: 0,
   }
   return [...messages.filter(({ role }) => role === 'system'), instructions, ...messages.filter(({ role }) => role !== 'system')]

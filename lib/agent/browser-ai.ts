@@ -41,11 +41,11 @@ interface LanguageModelApi {
 const BROWSER_AI_DOWNLOAD_ID = 'browser-ai:gemini-nano'
 
 const COMPACT_BROWSER_AI_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
-When repository data or UI action is needed, output ONLY a fenced \`\`\`tool_code block with the tool call, e.g.:
+When repository action or data is needed, output ONLY a fenced \`\`\`tool_code block using JSON {"name": "...", "arguments": {...}}, e.g.:
 \`\`\`tool_code
-yggit_get_project_context()
+{"name": "sync_branch", "arguments": {"branch": "master"}}
 \`\`\`
-Answer very concisely in the user's language (2-5 short lines, cite concrete branch names, file paths, or counts directly; no verbose tutorials).`
+Answer concisely in the user's language (2-5 short lines, cite concrete branch names or counts directly).`
 
 function buildCompactBrowserAiInput(
   messages: Array<Pick<AgentChatMessage, 'role' | 'content'>>,

@@ -40,6 +40,20 @@ describe('parseFallbackToolCalls', () => {
     expect(cleanedContent).toBe(input)
   })
 
+  it('maps positional arguments cleanly when schema parameter order is provided', () => {
+    const syncAllowed = new Set(['sync_branch', 'yggit_focus_branch'])
+    const schemaParams = new Map<string, readonly string[]>([
+      ['sync_branch', ['branch', 'remote']],
+      ['yggit_focus_branch', ['kind', 'name']],
+    ])
+    const res1 = parseFallbackToolCalls('```tool_code\nsync_branch("master")\n```', syncAllowed, schemaParams)
+    expect(res1.toolCalls).toHaveLength(1)
+    expect(JSON.parse(res1.toolCalls[0].function.arguments)).toEqual({ branch: 'master' })
+
+    const res2 = parseFallbackToolCalls('```tool_code\nyggit_focus_branch("local", "master")\n```', syncAllowed, schemaParams)
+    expect(JSON.parse(res2.toolCalls[0].function.arguments)).toEqual({ kind: 'local', name: 'master' })
+  })
+
   it('strips closed and unclosed streaming tool_code blocks from user-facing text', () => {
     expect(stripToolCodeBlocks('总共有281个分支。\n\n```tool_code\nget_branches()\n```')).toBe('总共有281个分支。')
     expect(stripToolCodeBlocks('正在统计...\n```tool_code\nget_branches')).toBe('正在统计...')
