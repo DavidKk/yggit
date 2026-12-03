@@ -11,6 +11,13 @@ jest.mock('@/services/disk-ops', () => ({
 }))
 
 const ctx = { params: Promise.resolve({}) }
+const LOCAL_HEADERS = {
+  'Content-Type': 'application/json',
+  host: 'localhost:3000',
+  origin: 'http://localhost:3000',
+  referer: 'http://localhost:3000/local/git/demo',
+  'sec-fetch-site': 'same-origin',
+}
 
 describe('POST /api/reveal', () => {
   beforeEach(() => {
@@ -18,10 +25,32 @@ describe('POST /api/reveal', () => {
     ;(diskOps.requireDisk as jest.Mock).mockReturnValue(null)
   })
 
+  it('rejects Edge-mode and missing-Referer requests with 403', async () => {
+    const edgeReq = new Request('http://localhost:3000/api/reveal', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        referer: 'http://localhost:3000/git/demo',
+        'sec-fetch-site': 'same-origin',
+      },
+      body: JSON.stringify({ path: '/tmp' }),
+    })
+    expect((await POST(edgeReq, ctx)).status).toBe(403)
+
+    const noRefererReq = new Request('http://localhost:3000/api/reveal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', host: 'localhost:3000', origin: 'http://localhost:3000' },
+      body: JSON.stringify({ path: '/tmp' }),
+    })
+    expect((await POST(noRefererReq, ctx)).status).toBe(403)
+  })
+
   it('returns 400 when path is missing', async () => {
     const req = new Request('http://localhost:3000/api/reveal', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: LOCAL_HEADERS,
       body: JSON.stringify({}),
     })
     const res = await POST(req, ctx)
@@ -33,7 +62,7 @@ describe('POST /api/reveal', () => {
   it('returns 404 when requested path does not exist', async () => {
     const req = new Request('http://localhost:3000/api/reveal', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: LOCAL_HEADERS,
       body: JSON.stringify({ path: '/non/existent/path/for/sure' }),
     })
     const res = await POST(req, ctx)
@@ -47,7 +76,7 @@ describe('POST /api/reveal', () => {
     try {
       const req = new Request('http://localhost:3000/api/reveal', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: LOCAL_HEADERS,
         body: JSON.stringify({ path: tmpDir }),
       })
       const res = await POST(req, ctx)
@@ -68,7 +97,7 @@ describe('POST /api/reveal', () => {
     try {
       const req = new Request('http://localhost:3000/api/reveal', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: LOCAL_HEADERS,
         body: JSON.stringify({ path: tmpFile }),
       })
       const res = await POST(req, ctx)

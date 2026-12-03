@@ -1,12 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { defineApiRoute } from '@/initializer/controller'
 import { resolveGitRepo } from '@/services/git/read'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(request: Request) {
+export const GET = defineApiRoute('get:/api/git/watch', async ({ request }) => {
   const url = new URL(request.url)
   const repoInput = url.searchParams.get('repo')?.trim()
   if (!repoInput) {
@@ -103,4 +104,4 @@ export async function GET(request: Request) {
       Connection: 'keep-alive',
     },
   })
-}
+})

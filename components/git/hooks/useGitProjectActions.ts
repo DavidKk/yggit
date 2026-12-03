@@ -68,6 +68,10 @@ export function useGitProjectActions({
   }
 
   async function pickFolders(prompt: string, multiple = false) {
+    if (getDriverMode() === 'edge') {
+      reportError(t('git.errors.unsupportedFileSystemAccess'))
+      return [] as string[]
+    }
     setPicking(true)
     try {
       const response = await fetch('/api/pick', {

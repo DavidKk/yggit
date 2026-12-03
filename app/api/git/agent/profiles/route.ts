@@ -7,14 +7,14 @@ import { deleteStoredProfile, listStoredProfiles, saveStoredProfile, setActiveSt
 export const runtime = 'nodejs'
 
 export const GET = defineApiRoute('get:/api/git/agent/profiles', async ({ request }) => {
-  const denied = assertAgentRequestAllowed(request)
+  const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
   const data = listStoredProfiles()
   return apiOk({ stored: data })
 })
 
 export const POST = defineApiRoute('post:/api/git/agent/profiles', async ({ request }) => {
-  const denied = assertAgentRequestAllowed(request)
+  const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
   try {
     const body = (await request.json()) as {
@@ -45,7 +45,7 @@ export const POST = defineApiRoute('post:/api/git/agent/profiles', async ({ requ
 })
 
 export const DELETE = defineApiRoute('delete:/api/git/agent/profiles', async ({ request }) => {
-  const denied = assertAgentRequestAllowed(request)
+  const denied = assertAgentRequestAllowed(request, 'local')
   if (denied) return denied
   const url = new URL(request.url)
   const id = url.searchParams.get('id')?.trim()

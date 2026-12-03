@@ -6,7 +6,7 @@ import { LuEraser, LuFolderSearch, LuGitBranch, LuTrash2, LuTriangleAlert } from
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Modal } from '@/components/sk'
 import { maskUserHomePath } from '@/lib/format-home-path'
-import { getGitDriver } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import type { GitWorktreeEntry } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -59,6 +59,11 @@ export function WorktreeModals({ repo, missingEntry, onCloseMissing, pruneOpen, 
 
   const handleRelink = async () => {
     if (!missingEntry || actionLockRef.current) return
+    const driver = getGitDriver()
+    if ((driver.mode ?? getDriverMode()) !== 'local') {
+      setError(t('git.errors.unsupportedFileSystemAccess') || 'Not available in Edge mode')
+      return
+    }
     actionLockRef.current = true
     setBusyMode('repair')
     setError('')
@@ -79,7 +84,6 @@ export function WorktreeModals({ repo, missingEntry, onCloseMissing, pruneOpen, 
         return
       }
 
-      const driver = getGitDriver()
       if (!driver.repairWorktree) throw new Error(t('git.operations.repairWorktreeFailed') || 'Failed to re-link worktree')
       const res = await driver.repairWorktree(repo, missingEntry.path, chosenPath)
       if (!res.ok) throw new Error(res.message || t('git.operations.repairWorktreeFailed') || 'Failed to re-link worktree')

@@ -10,6 +10,7 @@ import { Select, type SelectOption, Spinner, Tooltip } from '@/components/sk'
 import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
 import { useAgent } from '@/lib/agent/agent-context'
 import { isModelAllowed } from '@/lib/agent/model-filter'
+import { fetchModelsCatalogForMode } from '@/lib/agent/models-catalog'
 import { AGENT_PRESETS } from '@/lib/agent/types'
 import { useLocalProfileReadiness } from '@/lib/agent/use-local-readiness'
 import { getDriverMode, useModeHref } from '@/lib/git/driver'
@@ -70,24 +71,20 @@ export function AgentQuickModelPopover({ tabIndex, className, side = 'top' }: Pr
 
     void (async () => {
       try {
+        const mode = getDriverMode()
         let effectiveApiKey = activeProfile.config.apiKey
-        if (getDriverMode() === 'edge' && !effectiveApiKey && activeProfile.config.hasApiKey) {
+        if (mode === 'edge' && !effectiveApiKey && activeProfile.config.hasApiKey) {
           effectiveApiKey = await openEdgeSecret(activeProfile.id)
         }
-        const res = await fetch('/api/git/agent/models', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            baseUrl: activeProfile.config.baseUrl,
-            apiKey: effectiveApiKey,
-            ...(!effectiveApiKey && activeProfile.config.hasApiKey ? { profileId: activeProfile.id } : {}),
-            provider,
-            modelsEndpoint: activeProfile.config.modelsEndpoint,
-          }),
+        const data = await fetchModelsCatalogForMode(mode, {
+          baseUrl: activeProfile.config.baseUrl!,
+          apiKey: effectiveApiKey,
+          ...(!effectiveApiKey && activeProfile.config.hasApiKey && mode === 'local' ? { profileId: activeProfile.id } : {}),
+          provider,
+          modelsEndpoint: activeProfile.config.modelsEndpoint,
         })
-        const data = (await res.json().catch(() => null)) as { models?: Array<{ id: string; name: string }> } | null
-        if (!cancelled && res.ok && Array.isArray(data?.models) && data.models.length > 0) {
-          setRemoteModelsByProfile((prev) => ({ ...prev, [activeProfile.id]: data.models! }))
+        if (!cancelled && data.ok && data.models.length > 0) {
+          setRemoteModelsByProfile((prev) => ({ ...prev, [activeProfile.id]: data.models }))
         }
       } catch {
         // Fallback to preset/configured models on transient network error

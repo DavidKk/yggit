@@ -9,7 +9,7 @@ import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quoteFileToAgent, quoteFolderToAgent } from '@/lib/agent/agent-quote'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
-import { getGitDriver } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import type { GitCommit, GitFileChange } from '@/lib/git/types'
 
 export interface UseCommitPanelContextMenusOptions {
@@ -258,6 +258,10 @@ export function useCommitPanelContextMenus({
         icon: <LuFolderOpen className="size-3.5 text-accent" />,
         dividerBefore: true,
         onSelect: async () => {
+          if ((getGitDriver().mode ?? getDriverMode()) !== 'local') {
+            toggleFolder(folderPath)
+            return
+          }
           try {
             await fetch('/api/reveal', {
               method: 'POST',
@@ -297,6 +301,10 @@ export function useCommitPanelContextMenus({
           label: t('git.operations.openFolder') || 'Open folder',
           icon: <LuFolderOpen className="size-3.5 text-accent" />,
           onSelect: async () => {
+            if ((getGitDriver().mode ?? getDriverMode()) !== 'local') {
+              toggleFolder(folderPath)
+              return
+            }
             try {
               await fetch('/api/reveal', {
                 method: 'POST',

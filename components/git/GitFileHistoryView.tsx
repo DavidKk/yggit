@@ -7,7 +7,7 @@ import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlight
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Spinner, Tooltip } from '@/components/sk'
-import { getGitDriver } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import type { GitCommit, GitCommitChanges } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
@@ -95,7 +95,11 @@ export function GitFileHistoryView({
     const driver = getGitDriver()
     const fetchHistory = driver.readFileHistory
       ? driver.readFileHistory({ repo, path, ref: currentHash, limit: 100 })
-      : fetch(`/api/git/file-history?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}&ref=${encodeURIComponent(currentHash || 'HEAD')}`).then((res) => res.json())
+      : (driver.mode ?? getDriverMode()) === 'local'
+        ? fetch(`/api/git/file-history?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}&ref=${encodeURIComponent(currentHash || 'HEAD')}`).then((res) =>
+            res.json()
+          )
+        : Promise.reject(new Error('File history requires Edge git walker or Local runtime'))
 
     fetchHistory
       .then((data: { commits?: GitCommit[] }) => {

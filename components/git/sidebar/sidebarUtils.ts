@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import { getDriverMode } from '@/lib/git/driver'
 import type { GitLogView, GitSelection } from '@/lib/git/types'
 import { isRecordBoolean } from '@/lib/git/ui-prefs'
 
@@ -180,6 +181,10 @@ export function sidebarRowStateClass({
 
 /** Reveal/open a local folder in the native host file manager (Finder / File Explorer). */
 export async function openFolderInHost(targetPath: string, onError: () => void): Promise<void> {
+  if (getDriverMode() !== 'local') {
+    onError()
+    return
+  }
   try {
     const res = await fetch('/api/reveal', {
       method: 'POST',

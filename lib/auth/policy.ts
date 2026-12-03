@@ -1,5 +1,28 @@
 import type { AuthPermission } from './types'
 
+export type ApiAccessScope = 'shared' | 'local-only'
+
+/**
+ * Explicitly allowlisted API policy IDs that may be invoked from Edge-mode pages
+ * as well as Local mode. Every other policy ID defaults to `'local-only'` (fail-closed).
+ */
+const SHARED_POLICY_IDS = new Set<string>([
+  'public:auth-session',
+  'public:auth-login',
+  'public:auth-logout',
+  'public:auth-setup',
+  'public:auth-signet-start',
+  'public:auth-signet-callback',
+  'get:/api/auth/users',
+  'post:/api/auth/users',
+  'patch:/api/auth/users',
+  'delete:/api/auth/users',
+  'get:/api/auth/config',
+  'post:/api/auth/config',
+  'proxy:git',
+  'post:/api/mcp/oauth/token',
+])
+
 const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'get:/api/git/log': 'repo:read',
   'get:/api/git/blob': 'repo:read',
@@ -11,6 +34,7 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'get:/api/git/conflicts': 'repo:read',
   'get:/api/git/commit': 'repo:read',
   'get:/api/git/workdesk': 'repo:read',
+  'get:/api/git/watch': 'repo:read',
   'get:/api/storage': 'repo:read',
   'get:/api/git/agent/profiles': 'repo:read',
 
@@ -34,6 +58,11 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'post:/api/git/agent/cli': 'agent:use',
   'post:/api/git/agent/profiles': 'agent:use',
   'delete:/api/git/agent/profiles': 'agent:use',
+  'post:/api/git/agent/runs': 'agent:use',
+  'get:/api/git/agent/runs/[runId]/stream': 'agent:use',
+  'post:/api/git/agent/runs/[runId]/cancel': 'agent:use',
+  'get:/api/git/agent/threads': 'agent:use',
+  'delete:/api/git/agent/threads': 'agent:use',
   'post:/api/git/workdesk': 'agent:use',
   'delete:/api/git/workdesk': 'agent:use',
   'post:/api/git/workdesk/probe': 'agent:use',
@@ -47,6 +76,11 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'delete:/api/auth/users': 'users:manage',
   'get:/api/auth/config': 'users:manage',
   'post:/api/auth/config': 'users:manage',
+}
+
+/** Resolve runtime availability scope for a route policy ID. Unlisted routes fail closed as `'local-only'`. */
+export function resolveApiAccessScope(policyId: string): ApiAccessScope {
+  return SHARED_POLICY_IDS.has(policyId) ? 'shared' : 'local-only'
 }
 
 /** Resolve required RBAC permission for a route policy ID. Returns `null` only for explicitly public endpoints. */

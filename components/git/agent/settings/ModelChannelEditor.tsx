@@ -15,6 +15,7 @@ import { useAgent } from '@/lib/agent/agent-context'
 import { unloadAndClearBrowserLocalModel } from '@/lib/agent/browser-local'
 import { filterAllowedModels, getModelFilterConflicts, isModelAllowed } from '@/lib/agent/model-filter'
 import type { AgentModelProfile } from '@/lib/agent/model-profiles'
+import { fetchModelsCatalogForMode } from '@/lib/agent/models-catalog'
 import { testAgentConnection } from '@/lib/agent/openapi-client'
 import { AGENT_PRESETS, type AgentProviderType, DEFAULT_AGENT_CONFIG, OPENAPI_ENDPOINT_SUGGESTIONS } from '@/lib/agent/types'
 import { getDriverMode, useGitDriver, useModeHref } from '@/lib/git/driver'
@@ -260,6 +261,11 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
 
   async function handleFetchModels() {
     if (preset.isCli) {
+      if (!isLocalMode) {
+        setModelsFetchFailed(true)
+        setModelsFetchMsg('CLI model discovery requires Local runtime')
+        return
+      }
       setFetchingModels(true)
       setModelsFetchMsg('')
       setModelsFetchFailed(false)
@@ -305,29 +311,25 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
     setModelsFetchMsg('')
     setModelsFetchFailed(false)
     try {
+      const mode = getDriverMode()
       let effectiveApiKey = config.apiKey
-      if (getDriverMode() === 'edge' && !effectiveApiKey && hasSavedApiKey) {
+      if (mode === 'edge' && !effectiveApiKey && hasSavedApiKey) {
         effectiveApiKey = await openEdgeSecret(draft.id)
       }
-      const res = await fetch('/api/git/agent/models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          baseUrl: config.baseUrl,
-          apiKey: effectiveApiKey,
-          ...(!effectiveApiKey && hasSavedApiKey ? { profileId: draft.id } : {}),
-          provider: config.provider,
-          modelsEndpoint: config.modelsEndpoint,
-        }),
+      const data = await fetchModelsCatalogForMode(mode, {
+        baseUrl: config.baseUrl!,
+        apiKey: effectiveApiKey,
+        ...(!effectiveApiKey && hasSavedApiKey && mode === 'local' ? { profileId: draft.id } : {}),
+        provider: config.provider,
+        modelsEndpoint: config.modelsEndpoint,
       })
-      const data = await res.json().catch(() => null)
-      if (res.ok && data?.models && data.models.length > 0) {
+      if (data.ok && data.models.length > 0) {
         setRemoteModels(data.models)
         setModelsFetchFailed(false)
         setModelsFetchMsg(`Loaded ${data.models.length} available models`)
       } else {
         setModelsFetchFailed(true)
-        setModelsFetchMsg(data?.message || 'Could not fetch models from server; using preset list')
+        setModelsFetchMsg(data.message || 'Could not fetch models from server; using preset list')
       }
     } catch {
       setModelsFetchFailed(true)
