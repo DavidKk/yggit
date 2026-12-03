@@ -45,9 +45,10 @@ When repository action or data is needed, output ONLY a fenced \`\`\`tool_code b
 \`\`\`tool_code
 {"name": "sync_branch", "arguments": {"branch": "master"}}
 \`\`\`
-Use yggit_audit_stashes (supports pagination offset/limit plus month, branch, query, dateFrom/dateTo, minAgeDays, onlyOrphanBranch) to scan stashes, yggit_inspect_stashes_files(offset, limit, minFiles/maxFiles) when filtering by changed file count/paths, yggit_cleanup_stale_stashes(...) to batch-delete matching stashes or ids=[...], yggit_audit_branches(...) / yggit_cleanup_branches(...) to inspect or batch-delete local/remote branches, get_merged_branches / get_unmerged_branches for read-only branch merge status queries (NEVER call yggit_merge_branch for read-only queries), and run_git_command(args=[...]) as fallback in LOCAL mode. When enumerating audited stashes, branches, or commits, list all matching items completely (including older entries) without silently dropping tail items; otherwise reply concisely in Simplified Chinese when the user writes in Chinese.`
+Use yggit_audit_stashes (pagination offset/limit + month, branch, query, dateFrom/dateTo, minAgeDays, onlyOrphanBranch) for stashes, yggit_inspect_stashes_files when file counts/paths matter, yggit_cleanup_stale_stashes for batch stash deletion, get_merged_branches / get_unmerged_branches / check_branch_containment for read-only merge status queries (NEVER call yggit_merge_branch for read-only questions), yggit_audit_branches / yggit_cleanup_branches for branch filtering or batch deletion, and run_git_command(args=[...]) as LOCAL fallback.
+Follow-up rule: When the user follows up asking which of the prior merged/unmerged branches are local (e.g. "本地的分支有哪些？"), stay scoped to those branches (read localMergedBranches / non-"origin/" entries or call get_merged_branches(includeRemote=false) / yggit_audit_branches(kind="local", onlyMerged=true)) — NEVER list unrelated local sidebar branches via yggit_list_sidebar_items and NEVER ask the user to supply branch names. List ALL matching local branches completely without dropping tail items, and if local branches are merged into master (especially remote origin/master), proactively ask the user whether they want to delete those merged local branches. Reply concisely in Simplified Chinese when the user writes in Chinese.`
 
-/** Compact JSON tool payloads cleanly without amputating `total` / `count` summary fields. */
+/** Compact JSON tool payloads cleanly without amputating `total` / `count` / local branch summary fields. */
 function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
   if (raw.length <= maxChars) return raw
   if (raw.startsWith('{')) {
@@ -58,18 +59,44 @@ function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
         const withoutSpotlight = JSON.stringify(parsed)
         if (withoutSpotlight.length <= maxChars) return withoutSpotlight
       }
-      for (const arrayKey of ['items', 'commits', 'branches', 'projects', 'files'] as const) {
-        const list = parsed[arrayKey]
-        if (!Array.isArray(list)) continue
-        const total = typeof parsed.total === 'number' ? parsed.total : typeof parsed.count === 'number' ? parsed.count : list.length
+      for (const arrayKey of ['items', 'commits', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files'] as const) {
+        const rawList = parsed[arrayKey]
+        if (!Array.isArray(rawList)) continue
+        // Strip verbose nested commit metadata inside merged/unmerged branch arrays before budgeting rows
+        const list =
+          arrayKey === 'mergedBranches' || arrayKey === 'unmergedBranches'
+            ? rawList.map((entry) => {
+                if (!entry || typeof entry !== 'object') return entry
+                const rec = entry as Record<string, unknown>
+                const latest = rec.latestCommit && typeof rec.latestCommit === 'object' ? (rec.latestCommit as Record<string, unknown>) : null
+                return {
+                  name: rec.name,
+                  isRemote: rec.isRemote,
+                  ...(typeof rec.unmergedCommitsCount === 'number' ? { ahead: rec.unmergedCommitsCount } : {}),
+                  ...(typeof latest?.shortHash === 'string' && latest.shortHash ? { commit: latest.shortHash } : {}),
+                }
+              })
+            : rawList
+        const compactBase: Record<string, unknown> = { ...parsed }
+        delete compactBase[arrayKey]
+        const total =
+          typeof parsed.total === 'number'
+            ? parsed.total
+            : typeof parsed.totalMergedCount === 'number'
+              ? parsed.totalMergedCount
+              : typeof parsed.totalUnmergedCount === 'number'
+                ? parsed.totalUnmergedCount
+                : typeof parsed.count === 'number'
+                  ? parsed.count
+                  : list.length
         const kept: unknown[] = []
         for (const entry of list) {
-          const candidate = JSON.stringify({ ...parsed, total, truncatedItems: true, [arrayKey]: [...kept, entry] })
+          const candidate = JSON.stringify({ ...compactBase, total, truncatedItems: true, [arrayKey]: [...kept, entry] })
           if (candidate.length > maxChars) break
           kept.push(entry)
         }
         return JSON.stringify({
-          ...parsed,
+          ...compactBase,
           total,
           shown: kept.length,
           truncatedItems: kept.length < list.length,

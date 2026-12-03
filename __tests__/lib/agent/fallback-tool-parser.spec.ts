@@ -54,8 +54,20 @@ describe('parseFallbackToolCalls', () => {
     expect(JSON.parse(res2.toolCalls[0].function.arguments)).toEqual({ kind: 'local', name: 'master' })
   })
 
-  it('strips closed and unclosed streaming tool_code blocks from user-facing text', () => {
+  it('strips closed and unclosed streaming tool_code blocks and unfenced Tool JSON lines from user-facing text', () => {
     expect(stripToolCodeBlocks('总共有281个分支。\n\n```tool_code\nget_branches()\n```')).toBe('总共有281个分支。')
     expect(stripToolCodeBlocks('正在统计...\n```tool_code\nget_branches')).toBe('正在统计...')
+    expect(stripToolCodeBlocks('现在我知道本地有哪些分支了。\nTool: {"name": "get_branches", "arguments": {"kind": "local"}}')).toBe('现在我知道本地有哪些分支了。')
+    expect(stripToolCodeBlocks('Assistant: 以下是本地合并分支：')).toBe('以下是本地合并分支：')
+  })
+
+  it('extracts unfenced Tool JSON lines emitted by compact browser models without leaking raw Tool text', () => {
+    const input = 'Tool: {"name": "get_branches", "arguments": {"kind": "local"}}'
+    const { toolCalls, cleanedContent } = parseFallbackToolCalls(input, allowed)
+
+    expect(toolCalls).toHaveLength(1)
+    expect(toolCalls[0].function.name).toBe('get_branches')
+    expect(JSON.parse(toolCalls[0].function.arguments)).toEqual({ kind: 'local' })
+    expect(cleanedContent).toBe('')
   })
 })

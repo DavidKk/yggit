@@ -448,11 +448,17 @@ export interface UnmergedBranchesResult {
 export interface MergedBranchesResult {
   targetBranch: string
   resolvedTargetBranch: string
+  targetIsRemote: boolean
+  remoteTargetRef?: string
+  originAheadBy?: number
+  mergedIntoRemoteTarget?: boolean
   totalMergedCount: number
   localMergedCount: number
   remoteMergedCount: number
   returnedCount: number
   truncated: boolean
+  localMergedBranches: string[]
+  cleanupEligibleLocalBranches: string[]
   mergedBranches: MergedBranchItem[]
   summary: string
   spotlightTargets: SpotlightTarget[]
@@ -628,18 +634,68 @@ export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams):
   }
 }
 
+const PROTECTED_CLEANUP_BRANCHES = new Set(['master', 'main', 'develop'])
+
+async function resolveTargetRemoteStatus(repo: string, resolvedTarget: string): Promise<{ targetIsRemote: boolean; remoteTargetRef?: string; originAheadBy?: number }> {
+  if (resolvedTarget.startsWith('origin/') || resolvedTarget.startsWith('refs/remotes/')) {
+    return { targetIsRemote: true, remoteTargetRef: resolvedTarget.replace(/^refs\/remotes\//, '') }
+  }
+  const remoteCandidate = `origin/${resolvedTarget}`
+  try {
+    await gitExec(repo, ['rev-parse', '--verify', `refs/remotes/${remoteCandidate}`])
+  } catch {
+    return { targetIsRemote: false }
+  }
+  try {
+    const counts = await gitExec(repo, ['rev-list', '--left-right', '--count', `${resolvedTarget}...${remoteCandidate}`])
+    const parts = counts.trim().split(/\s+/)
+    const rightCount = parseInt(parts[1] || '0', 10)
+    return {
+      targetIsRemote: false,
+      remoteTargetRef: remoteCandidate,
+      originAheadBy: Number.isFinite(rightCount) ? rightCount : 0,
+    }
+  } catch {
+    return { targetIsRemote: false, remoteTargetRef: remoteCandidate }
+  }
+}
+
 export async function getGitMergedBranches(params: GetMergedBranchesParams): Promise<MergedBranchesResult> {
   const { repo = '', targetBranch = 'master', includeRemote = true, limit = 50 } = params
   const resolvedTarget = await resolveTargetBranch(repo, targetBranch)
 
   try {
-    const allBranchEntries = await listBranchesByMergeFlag(repo, resolvedTarget, includeRemote, true)
-    const localMergedCount = allBranchEntries.filter((b) => !b.isRemote).length
-    const remoteMergedCount = allBranchEntries.filter((b) => b.isRemote).length
+    const [allBranchEntries, remoteStatus] = await Promise.all([
+      listBranchesByMergeFlag(repo, resolvedTarget, includeRemote, true),
+      resolveTargetRemoteStatus(repo, resolvedTarget),
+    ])
+    const localEntries = allBranchEntries.filter((b) => !b.isRemote)
+    const remoteEntries = allBranchEntries.filter((b) => b.isRemote)
+    const localMergedBranches = localEntries.map((b) => b.name)
+    const cleanupEligibleLocalBranches = localMergedBranches.filter((name) => !PROTECTED_CLEANUP_BRANCHES.has(name.toLowerCase()))
+    const localMergedCount = localMergedBranches.length
+    const remoteMergedCount = remoteEntries.length
     const totalMergedCount = allBranchEntries.length
     const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 50
     const visibleEntries = allBranchEntries.slice(0, safeLimit)
     const truncated = totalMergedCount > visibleEntries.length
+
+    let mergedIntoRemoteTarget = remoteStatus.targetIsRemote
+    if (!mergedIntoRemoteTarget && remoteStatus.remoteTargetRef && localMergedBranches.length > 0) {
+      if ((remoteStatus.originAheadBy ?? 0) === 0) {
+        // Fast path: origin/<target> is synced with local <target> (or strictly equal)
+        const remoteMergedSet = new Set(
+          (await gitExec(repo, ['branch', '--merged', remoteStatus.remoteTargetRef]).catch(() => ''))
+            .split('\n')
+            .map((l) => l.replace(/^[*+\s]+/, '').trim())
+            .filter(Boolean)
+        )
+        mergedIntoRemoteTarget = remoteMergedSet.size > 0 && localMergedBranches.every((name) => remoteMergedSet.has(name))
+      } else {
+        // origin/<target> is ahead of local <target>, so everything merged into local <target> is already an ancestor of origin/<target>
+        mergedIntoRemoteTarget = true
+      }
+    }
 
     const mergedBranches: MergedBranchItem[] = []
     for (const item of visibleEntries) {
@@ -651,19 +707,37 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
       })
     }
 
-    const summary =
-      totalMergedCount === 0
-        ? `当前没有除 ${resolvedTarget} 以外已合并到 ${resolvedTarget} 的其他分支。`
-        : `当前共有 ${totalMergedCount} 个分支已合并到 ${resolvedTarget}（本地 ${localMergedCount} 个，远程 ${remoteMergedCount} 个）${truncated ? `，已列出前 ${mergedBranches.length} 个` : ''}：${mergedBranches.map((b) => b.name).join('、')}。`
+    let summary = ''
+    if (totalMergedCount === 0) {
+      summary = `当前没有除 ${resolvedTarget} 以外已合并到 ${resolvedTarget} 的其他分支。`
+    } else {
+      const localPart = localMergedBranches.length > 0 ? `本地已合并分支（${localMergedCount} 个）：${localMergedBranches.join('、')}` : '本地已合并分支 0 个'
+      const remotePart = includeRemote ? `；远程已合并分支 ${remoteMergedCount} 个` : ''
+      const remoteTargetNote = remoteStatus.remoteTargetRef
+        ? remoteStatus.originAheadBy && remoteStatus.originAheadBy > 0
+          ? `（远程 ${remoteStatus.remoteTargetRef} 领先本地 ${resolvedTarget} ${remoteStatus.originAheadBy} 个提交）`
+          : mergedIntoRemoteTarget
+            ? `（均已合并到远程 ${remoteStatus.remoteTargetRef}）`
+            : ''
+        : ''
+      const previewNames = mergedBranches.map((b) => b.name).join('、')
+      summary = `当前共有 ${totalMergedCount} 个分支已合并到 ${resolvedTarget}${remoteTargetNote}。${localPart}${remotePart}${truncated ? `；已返回前 ${mergedBranches.length} 个明细：${previewNames}` : ''}。`
+    }
 
     return {
       targetBranch,
       resolvedTargetBranch: resolvedTarget,
+      targetIsRemote: remoteStatus.targetIsRemote,
+      ...(remoteStatus.remoteTargetRef ? { remoteTargetRef: remoteStatus.remoteTargetRef } : {}),
+      ...(typeof remoteStatus.originAheadBy === 'number' ? { originAheadBy: remoteStatus.originAheadBy } : {}),
+      mergedIntoRemoteTarget,
       totalMergedCount,
       localMergedCount,
       remoteMergedCount,
       returnedCount: mergedBranches.length,
       truncated,
+      localMergedBranches,
+      cleanupEligibleLocalBranches,
       mergedBranches,
       summary,
       // Branch lists map directly to sidebar branch chips in chat rather than graph commit spotlights.

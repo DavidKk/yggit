@@ -103,7 +103,23 @@ describe('Agent Git Branches & Repo Summary Tools', () => {
     expect(mergedNames).toContain('feature/already-merged')
     expect(mergedNames).not.toContain('feature/test-branch')
     expect(mergedNames).not.toContain('main')
+    expect(mergedAfter.localMergedBranches).toEqual(['bugfix/patch-1', 'feature/already-merged'])
+    expect(mergedAfter.cleanupEligibleLocalBranches).toEqual(['bugfix/patch-1', 'feature/already-merged'])
+    expect(mergedAfter.targetIsRemote).toBe(false)
     expect(mergedAfter.summary).toContain('feature/already-merged')
     expect(mergedAfter.spotlightTargets).toEqual([])
+
+    // Simulate synced remote origin/main ref and verify remote target flags & direct origin/main query
+    const mainHash = git('rev-parse', 'main')
+    git('update-ref', 'refs/remotes/origin/main', mainHash)
+    const syncedCheck = await getGitMergedBranches({ repo, targetBranch: 'main', includeRemote: false })
+    expect(syncedCheck.remoteTargetRef).toBe('origin/main')
+    expect(syncedCheck.originAheadBy).toBe(0)
+    expect(syncedCheck.mergedIntoRemoteTarget).toBe(true)
+
+    const remoteDirect = await getGitMergedBranches({ repo, targetBranch: 'origin/main', includeRemote: false })
+    expect(remoteDirect.targetIsRemote).toBe(true)
+    expect(remoteDirect.mergedIntoRemoteTarget).toBe(true)
+    expect(remoteDirect.localMergedBranches).toContain('feature/already-merged')
   })
 })

@@ -1,8 +1,10 @@
 import type { AgentToolCall } from './types'
 
+const UNFENCED_TOOL_CALL_RE = /^(?:Tool\s*:\s*)?(\{\s*"(?:name|tool)"\s*:\s*"[^"]+"[^\n]*\})\s*$/gm
+
 /**
  * Extracts structured tool calls from fenced text blocks (e.g. `tool_code`, `tool_call`, `json`)
- * emitted by models/providers that do not support native OpenAI `tool_calls` (such as Browser AI or local LLMs).
+ * or standalone `Tool: {"name": ..., "arguments": ...}` JSON lines emitted by models without native `tool_calls`.
  */
 export function parseFallbackToolCalls(
   content: string,
@@ -16,14 +18,23 @@ export function parseFallbackToolCalls(
   const toolCalls: AgentToolCall[] = []
   const fenceRegex = /```(?:tool_code|tool_call|function_call|tool|json)?\s*\n([\s\S]*?)```/gi
 
-  const cleaned = content
-    .replace(fenceRegex, (fullMatch, body: string) => {
-      const trimmedBody = body.trim()
-      if (!trimmedBody) return fullMatch
+  const afterFences = content.replace(fenceRegex, (fullMatch, body: string) => {
+    const trimmedBody = body.trim()
+    if (!trimmedBody) return fullMatch
 
-      const parsedFromBlock = parseToolBlockBody(trimmedBody, allowedToolNames, toolCalls.length, toolParamNames)
-      if (parsedFromBlock.length > 0) {
-        toolCalls.push(...parsedFromBlock)
+    const parsedFromBlock = parseToolBlockBody(trimmedBody, allowedToolNames, toolCalls.length, toolParamNames)
+    if (parsedFromBlock.length > 0) {
+      toolCalls.push(...parsedFromBlock)
+      return ''
+    }
+    return fullMatch
+  })
+
+  const cleaned = afterFences
+    .replace(UNFENCED_TOOL_CALL_RE, (fullMatch, jsonBody: string) => {
+      const parsedFromLine = parseToolBlockBody(jsonBody.trim(), allowedToolNames, toolCalls.length, toolParamNames)
+      if (parsedFromLine.length > 0) {
+        toolCalls.push(...parsedFromLine)
         return ''
       }
       return fullMatch
@@ -35,13 +46,15 @@ export function parseFallbackToolCalls(
 
 /**
  * Strips any remaining `tool_code` / `tool_call` / `function_call` fenced blocks
- * (including incomplete trailing blocks during streaming) so raw tool syntax is never shown to the user.
+ * or standalone `Tool: {"name": ...}` lines so raw tool syntax is never shown to the user.
  */
 export function stripToolCodeBlocks(content: string): string {
   if (!content) return content
   return content
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*?```/gi, '')
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*$/i, '')
+    .replace(/^\s*Tool\s*:\s*\{\s*"(?:name|tool)"\s*:[^\n]*$/gm, '')
+    .replace(/^\s*Assistant\s*:\s*/i, '')
     .trim()
 }
 

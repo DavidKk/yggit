@@ -229,7 +229,44 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     expect(coerced).toEqual({ minAgeDays: 10, onlyOrphanBranch: false })
 
     const compactSys = applyCompactPromptIfNeeded([{ id: 's', role: 'system', content: 'You are Git Agent, an expert Git diagnostic ...', createdAt: 0 }], 'compact')
-    expect(compactSys[0]?.content).toContain('isolated sub-tasks'.replace('isolated sub-tasks', 'multiple steps'))
+    expect(compactSys[0]?.content).toContain('multiple steps')
+
+    // Follow-up local branch query after merged branch query keeps branch tools without polluting from verbose JSON tool payloads
+    const localFollowUpTools = selectRelevantTools('本地的分支有哪些？', sampleTools, 'compact', [
+      { id: 'u1', role: 'user', content: '找出已经合并到 master 的', createdAt: 1 },
+      {
+        id: 't1',
+        role: 'tool',
+        name: 'get_merged_branches',
+        tool_call_id: 'call_1',
+        content: '{"mergedBranches":[{"name":"hotfix/settings-ui-theme-open-project"}],"summary":"ok"}',
+        createdAt: 2,
+      },
+      { id: 'a1', role: 'assistant', content: '共 2 个分支已合并到 master', createdAt: 3 },
+    ]).map((t) => t.function.name)
+    expect(localFollowUpTools).toContain('get_merged_branches')
+    expect(localFollowUpTools).toContain('yggit_audit_branches')
+    expect(localFollowUpTools).not.toContain('navigate_ui')
+
+    // Large mergedBranches payloads preserve structured digest & localMergedBranches instead of raw string mid-JSON truncation
+    const largeMergedPayload = JSON.stringify({
+      targetBranch: 'master',
+      resolvedTargetBranch: 'master',
+      localMergedCount: 2,
+      remoteMergedCount: 30,
+      localMergedBranches: ['hotfix/a', 'hotfix/b'],
+      mergedBranches: Array.from({ length: 32 }, (_, idx) => ({
+        name: idx < 2 ? `hotfix/${idx}` : `origin/feature/${idx}`,
+        isRemote: idx >= 2,
+        latestCommit: { hash: `abc${idx}`, shortHash: `abc${idx}`, subject: `Merge feature ${idx} into master`, author: 'dev', date: '2026-12-01' },
+      })),
+      summary: '本地已合并分支（2 个）：hotfix/a、hotfix/b',
+    })
+    const compactedMerged = compactToolResultForModel(largeMergedPayload, 900)
+    expect(JSON.parse(compactedMerged)).toMatchObject({
+      localMergedBranches: ['hotfix/a', 'hotfix/b'],
+      summary: '本地已合并分支（2 个）：hotfix/a、hotfix/b',
+    })
   })
 
   it('executes sequential staged subtasks with live incremental progress and session-log lookup', async () => {

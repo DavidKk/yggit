@@ -229,6 +229,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     retry: 'Retry',
     toolStatusSync: 'Syncing local and remote branches...',
     toolStatusSyncBranch: 'Syncing branch "{branch}" with remote...',
+    toolStatusMerged: 'Checking merged branches...',
     toolStatusUnmerged: 'Checking unmerged branches...',
     toolStatusContainment: 'Verifying branch merge status...',
     toolStatusBranches: 'Loading repository branches...',

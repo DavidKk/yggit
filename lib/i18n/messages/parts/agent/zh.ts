@@ -228,6 +228,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     retry: '重试',
     toolStatusSync: '正在同步本地分支与远端代码...',
     toolStatusSyncBranch: '正在同步分支 {branch} 与远端代码...',
+    toolStatusMerged: '正在检查已合并分支...',
     toolStatusUnmerged: '正在检查未合并分支...',
     toolStatusContainment: '正在验证分支合入状态...',
     toolStatusBranches: '正在读取仓库分支列表...',

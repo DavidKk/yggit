@@ -55,7 +55,7 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
   if (trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>
-      for (const arrayKey of ['items', 'commits', 'branches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
+      for (const arrayKey of ['items', 'commits', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
         const list = parsed[arrayKey]
         if (!Array.isArray(list)) continue
         const kept: unknown[] = []

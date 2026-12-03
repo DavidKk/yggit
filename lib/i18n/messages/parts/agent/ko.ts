@@ -424,6 +424,7 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     toolStatusSyncBranch: '"{branch}" 브랜치를 원격과 동기화하는 중...',
     toolStatusSynthesizing: '최종 답변을 정리하는 중...',
     toolStatusTheme: '테마를 전환하는 중...',
+    toolStatusMerged: '머지된 브랜치를 확인하는 중...',
     toolStatusUnmerged: '미머지 브랜치를 확인하는 중...',
     useModel: '모델 사용',
     ...generalMenusKo,

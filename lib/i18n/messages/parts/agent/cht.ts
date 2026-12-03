@@ -131,6 +131,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     proactiveDismiss: '稍後再說',
     toolStatusSync: '正在同步本地分支與遠端代碼...',
     toolStatusSyncBranch: '正在同步分支 {branch} 與遠端代碼...',
+    toolStatusMerged: '正在檢查已合併分支...',
     toolStatusUnmerged: '正在檢查未合併分支...',
     toolStatusContainment: '正在驗證分支合入狀態...',
     toolStatusBranches: '正在讀取倉庫分支列表...',

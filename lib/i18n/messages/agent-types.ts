@@ -228,6 +228,7 @@ export type GitAgentMessages = {
   retry?: string
   toolStatusSync?: string
   toolStatusSyncBranch?: string
+  toolStatusMerged?: string
   toolStatusUnmerged?: string
   toolStatusContainment?: string
   toolStatusBranches?: string

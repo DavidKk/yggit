@@ -4,7 +4,8 @@ import type { AgentChatMessage, AgentToolDefinition } from './types'
 const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command'])
 
 const COMPACT_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
-Call tools whenever repository data or actions are needed. Use read-only query tools (get_merged_branches, get_unmerged_branches, check_branch_containment) when the user asks which branches are merged or unmerged; NEVER invoke yggit_merge_branch or sync_branch unless the user explicitly asks to perform a merge or sync. You may break complex questions into multiple steps across consecutive turns or call run_subtask for isolated sub-tasks.
+Call tools whenever repository data or actions are needed, breaking complex questions into multiple steps if needed. Use read-only query tools (get_merged_branches, get_unmerged_branches, check_branch_containment, yggit_audit_branches) when the user asks which branches are merged or unmerged; NEVER invoke yggit_merge_branch or sync_branch unless the user explicitly asks to perform a merge or sync.
+When the user follows up asking which branches from a previous merged/unmerged query are local (e.g. "本地的分支有哪些？"), stay scoped to that previous result: read localMergedBranches / non-"origin/" entries or re-query with get_merged_branches(includeRemote=false) / yggit_audit_branches(kind="local", onlyMerged=true), list ALL matching local branches without dropping items, and never list unrelated sidebar branches or ask the user to supply branch names. When local branches are already merged into master (especially remote origin/master), proactively ask whether the user wants to delete those merged local branches (using yggit_cleanup_branches upon confirmation).
 Keep final answers concise, factual, and in the user's language (Simplified Chinese if asked in Chinese). Cite exact branch names, stash IDs, commits, or counts.`
 
 const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly string[] }> = [
@@ -91,7 +92,9 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
       .map((msg) => {
         const quoted = msg.quotedMessage?.content || ''
         const cardText = msg.approvalCard ? `${msg.approvalCard.approval.tool} ${msg.approvalCard.approval.summary}` : ''
-        return `${msg.content || ''} ${quoted} ${cardText}`.trim()
+        // Only scan user messages (not verbose JSON tool outputs or commit subjects) when inheriting domain intent.
+        const body = msg.role === 'user' ? msg.content || '' : ''
+        return `${body} ${quoted} ${cardText}`.trim()
       })
       .filter(Boolean)
       .join('\n')
