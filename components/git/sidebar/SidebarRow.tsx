@@ -3,10 +3,12 @@
 import React from 'react'
 import { LuCloud, LuGitBranch } from 'react-icons/lu'
 
+import { AnnotationBadge } from '@/components/git/agent/spotlight/AnnotationBadge'
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
+import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { cn } from '@/lib/utils'
 
 import { sidebarRowStateClass } from './sidebarUtils'
@@ -84,6 +86,9 @@ export interface SidebarRowProps {
   multiSelectable?: boolean
   className?: string
   rightSlot?: React.ReactNode
+  spotlightTarget?: AgentSidebarAnnotation
+  sidebarItemKey?: string
+  onClearSpotlight?: () => void
   onSetUpstream?: () => void
   onClick: (e?: React.MouseEvent) => void
   onDoubleClick?: () => void
@@ -110,6 +115,9 @@ export function SidebarRow({
   multiSelectable,
   className,
   rightSlot,
+  spotlightTarget,
+  sidebarItemKey,
+  onClearSpotlight,
   onSetUpstream,
   onClick,
   onDoubleClick,
@@ -124,6 +132,8 @@ export function SidebarRow({
       role="treeitem"
       tabIndex={0}
       data-git-sidebar-branch={branchName || (kind === 'local' ? label : undefined)}
+      data-sidebar-item-key={sidebarItemKey}
+      data-sidebar-spotlit={spotlightTarget ? 'true' : undefined}
       title={title && title !== label ? title : undefined}
       aria-selected={active}
       aria-current={active ? 'true' : undefined}
@@ -131,6 +141,7 @@ export function SidebarRow({
       className={cn(
         'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
         sidebarRowStateClass({ current, active, adjacentPrevActive }),
+        spotlightTarget && (spotlightTarget.role === 'primary' ? 'bg-accent/15 ring-1 ring-inset ring-accent/45' : 'bg-accent/8 ring-1 ring-inset ring-accent/25'),
         className
       )}
       style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
@@ -176,6 +187,7 @@ export function SidebarRow({
       <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
         {kind === 'local' && <LocalBranchStatusBadges ahead={ahead} behind={behind} upstream={upstream} onSetUpstream={onSetUpstream} />}
         {rightSlot}
+        {spotlightTarget && <AnnotationBadge target={spotlightTarget} compact onClear={onClearSpotlight} />}
         {isSolo ? <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span> : null}
         {notice ? <span className="size-1.5 shrink-0 rounded-full bg-accent select-none" aria-label={t('git.sidebar.remoteNewAria')} /> : null}
       </div>

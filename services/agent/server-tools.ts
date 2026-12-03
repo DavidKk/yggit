@@ -22,7 +22,7 @@ export interface ServerToolDispatchResult {
   uiEffect?: Omit<LocalAgentUiEffect, 'id' | 'createdAt'>
 }
 
-const SERVER_ONLY_UI_EFFECT_TOOLS = new Set(['spotlight_commits', 'navigate_ui', 'inspect_code_issue', 'set_ui_theme'])
+const SERVER_ONLY_UI_EFFECT_TOOLS = new Set(['spotlight_commits', 'yggit_mark_sidebar_items', 'navigate_ui', 'inspect_code_issue', 'set_ui_theme'])
 
 /** Return tool definitions safe for autonomous server execution in LOCAL mode. */
 export function getServerExecutableTools(): AgentToolDefinition[] {

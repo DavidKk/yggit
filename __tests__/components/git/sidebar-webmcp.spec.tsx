@@ -136,12 +136,12 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
   Object.defineProperty(navigator, 'modelContext', { configurable: true, value: { registerTool: legacyRegister, unregisterTool } })
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(13)
+  expect(tools.size).toBe(23)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   window.history.replaceState(null, '', '/local/settings')
   unregisterTool.mockClear()
   await render(view)
-  expect(unregisterTool).toHaveBeenCalledTimes(13)
+  expect(unregisterTool).toHaveBeenCalledTimes(23)
   expect(unregisterTool).toHaveBeenCalledWith(stateTool.name)
   expect(tools.size).toBe(0)
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
@@ -150,7 +150,7 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
 it('keeps live tools through canonical URL and selection changes, and unregisters on route changes', async () => {
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(13)
+  expect(tools.size).toBe(23)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   const registrations = registerTool.mock.calls.length
   window.history.replaceState(null, '', '/local/git/alpha/commit/abcdef1')
@@ -164,7 +164,7 @@ it('keeps live tools through canonical URL and selection changes, and unregister
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
   window.history.replaceState(null, '', '/local/git/alpha')
   await render(view)
-  expect(tools.size).toBe(13)
+  expect(tools.size).toBe(23)
 })
 
 it('returns the local repository context with sanitized remotes when workspace status is unavailable', async () => {
@@ -298,7 +298,7 @@ it('invalidates previous handles synchronously at repository load start and re-r
   await render(makeView('/private/beta'))
   expect(tools.size).toBe(0)
   await act(async () => controls.onViewLoaded())
-  expect(tools.size).toBe(13)
+  expect(tools.size).toBe(23)
   await expect(tools.get(stateTool.name)!.execute({})).resolves.toMatchObject({ repository: 'beta' })
 })
 
@@ -357,7 +357,7 @@ it('discards a delayed graph window after the repository starts switching', asyn
 })
 
 it.each([
-  ['/local/git/alpha', '/private/alpha', [...stashWrites, 'yggit_set_stash_hidden']],
+  ['/local/git/alpha', '/private/alpha', ['yggit_save_stash', ...stashWrites, 'yggit_set_stash_hidden']],
   ['/git/alpha', 'mounted-alpha', ['yggit_set_stash_hidden']],
   ['/git/example/alpha', 'https://github.com/example/alpha', []],
 ] as const)('advertises supported stash operations for %s and %s', async (pathname, repo, expected) => {

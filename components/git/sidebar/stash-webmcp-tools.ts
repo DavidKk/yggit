@@ -7,7 +7,7 @@ import type { WebMcpToolDefinition } from '@/lib/mcp/webmcp'
 
 import type { GitSidebarToolContext, sidebarToolSource } from './webmcp-tools'
 
-export type StashWriteAction = 'apply' | 'pop' | 'drop' | 'edit'
+export type StashWriteAction = 'save' | 'apply' | 'pop' | 'drop' | 'edit'
 export type StashToolContext = Pick<GitSidebarToolContext, 'view'> & {
   confirmStash: (action: StashWriteAction, stash: GitStash, repo: string, message?: string) => Promise<boolean>
   refreshAfterStash: (isActive: () => boolean) => Promise<void>
@@ -90,8 +90,52 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
     }
   )
 
+  const save = {
+    name: 'yggit_save_stash',
+    description: 'Stash current working tree changes with an optional message and path list. Requires confirmation in Yggit.',
+    annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        message: { type: 'string', maxLength: 1024 },
+        paths: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1, maxLength: 512 } },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    async execute(input: Record<string, unknown>) {
+      const context = getContext()
+      if (!context) return webMcpError('context_stale', 'The active Git repository has changed.')
+      if (input.message !== undefined && (typeof input.message !== 'string' || input.message.length > 1024 || input.message.includes('\0'))) {
+        return webMcpError('invalid_input', 'Provide a valid stash message of up to 1024 characters.')
+      }
+      if (input.paths !== undefined && (!Array.isArray(input.paths) || input.paths.some((p) => typeof p !== 'string' || !p.trim() || p.length > 512 || p.includes('\0')))) {
+        return webMcpError('invalid_input', 'Provide valid relative file paths.')
+      }
+      const message = typeof input.message === 'string' && input.message.trim() ? input.message.trim() : undefined
+      const paths = Array.isArray(input.paths) && input.paths.length > 0 ? (input.paths as string[]) : undefined
+      const { repo, displayPath } = context.view
+      const placeholder: GitStash = { name: 'stash@{0}', hash: '', base: '', date: '', subject: message || 'Working tree changes' }
+      const confirmed = await context.confirmStash('save', placeholder, displayPath || repo, message)
+      const active = getContext()
+      if (!active || active.view.repo !== repo) return webMcpError('context_stale', 'The active Git repository has changed.')
+      if (!confirmed) return { ok: true, status: 'cancelled' }
+
+      try {
+        const result = await getGitDriver().stash(repo, { action: 'save', message, paths })
+        if (!result.ok) return webMcpError('stash_operation_failed', result.message)
+        return { ok: true, action: 'save', message: message || null, resultMessage: result.message }
+      } catch (error) {
+        return webMcpError('stash_operation_failed', error instanceof Error ? error.message : 'The stash save operation failed.')
+      } finally {
+        await active.refreshAfterStash(() => getContext()?.view.repo === repo)
+      }
+    },
+  } satisfies WebMcpToolDefinition
+
   return source === 'local'
     ? [
+        save,
         write('apply', 'apply_stash', 'Apply the stash to the working tree and keep the stash entry. This may produce conflicts.'),
         write('pop', 'pop_stash', 'Apply the stash to the working tree and remove its entry if applying succeeds.'),
         write('drop', 'drop_stash', 'Permanently remove the stash entry from the stash list.'),

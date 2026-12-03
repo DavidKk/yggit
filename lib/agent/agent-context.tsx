@@ -25,7 +25,7 @@ import { sendAgentCompletion } from './openapi-client'
 import { projectTurnTools } from './project-turn-tools'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
-import { type AgentCodeAnnotation, useOptionalSpotlight } from './spotlight-context'
+import { type AgentCodeAnnotation, type AgentSidebarAnnotation, useOptionalSpotlight } from './spotlight-context'
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
 import { buildMcpToolDefinitions } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
@@ -117,6 +117,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       for (const eff of effects) {
         if (eff.tool === 'spotlight_commits' && Array.isArray(eff.args.targets)) {
           spotlightCtx?.setSpotlightTargets(eff.args.targets as SpotlightTarget[])
+        } else if (eff.tool === 'yggit_mark_sidebar_items' && Array.isArray(eff.args.targets)) {
+          spotlightCtx?.setSidebarSpotlightTargets?.(eff.args.targets as AgentSidebarAnnotation[])
         } else if (eff.tool === 'inspect_code_issue' && spotlightCtx) {
           spotlightCtx.setCodeAnnotation({
             file: String(eff.args.file || ''),

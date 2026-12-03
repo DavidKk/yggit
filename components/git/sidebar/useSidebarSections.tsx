@@ -8,6 +8,7 @@ import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeE
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Tooltip } from '@/components/sk'
+import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
@@ -83,6 +84,8 @@ export interface UseSidebarSectionsOptions {
   onOpenRepo: (repo: string) => void
   onSwitchWorktree?: (worktreePath: string) => void
   onManagePrunableWorktree?: (entry: GitWorktreeEntry) => void
+  sidebarSpotlightMap?: Map<string, AgentSidebarAnnotation>
+  onClearSidebarSpotlight?: () => void
 }
 
 export function useSidebarSections({
@@ -133,6 +136,8 @@ export function useSidebarSections({
   onOpenRepo,
   onSwitchWorktree,
   onManagePrunableWorktree,
+  sidebarSpotlightMap,
+  onClearSidebarSpotlight,
 }: UseSidebarSectionsOptions): SidebarSectionItem[] {
   const t = useT()
   const notify = useNotification()
@@ -175,6 +180,8 @@ export function useSidebarSections({
                 soloBranch={soloBranch?.kind === 'local' ? soloBranch.name : null}
                 parentId={row.parentId}
                 repo={view.repo}
+                sidebarSpotlightMap={sidebarSpotlightMap}
+                onClearSidebarSpotlight={onClearSidebarSpotlight}
                 onBranchHoverStart={onBranchHoverStart}
                 onBranchHoverEnd={onBranchHoverEnd}
               />
@@ -299,6 +306,8 @@ export function useSidebarSections({
                         parentId={row.parentId}
                         repo={view.repo}
                         updateByName={updateByName}
+                        sidebarSpotlightMap={sidebarSpotlightMap}
+                        onClearSidebarSpotlight={onClearSidebarSpotlight}
                         onBranchHoverStart={onBranchHoverStart}
                         onBranchHoverEnd={onBranchHoverEnd}
                       />
@@ -350,6 +359,9 @@ export function useSidebarSections({
                 active={isSelected}
                 adjacentPrevActive={isSelected && prevSelected}
                 parentId="section:stash"
+                sidebarItemKey={`stash:${stash.name}`}
+                spotlightTarget={sidebarSpotlightMap?.get(`stash:${stash.name}`)}
+                onClearSpotlight={onClearSidebarSpotlight}
                 onClick={(event) => {
                   if (isExiting) return
                   if (onStashClick) onStashClick(event, stash)
@@ -380,6 +392,9 @@ export function useSidebarSections({
               depth={1}
               active={active === `tag:${tag.name}`}
               parentId="section:tag"
+              sidebarItemKey={`tag:${tag.name}`}
+              spotlightTarget={sidebarSpotlightMap?.get(`tag:${tag.name}`)}
+              onClearSpotlight={onClearSidebarSpotlight}
               onClick={() => onSelect({ kind: 'tag', name: tag.name })}
               onContextMenu={(e) => handleTagContextMenu(e, tag)}
             />
@@ -486,6 +501,9 @@ export function useSidebarSections({
                 current={entry.current}
                 active={active === `worktree:${entry.path}`}
                 parentId="section:worktree"
+                sidebarItemKey={`worktree:${entry.path}`}
+                spotlightTarget={sidebarSpotlightMap?.get(`worktree:${entry.path}`)}
+                onClearSpotlight={onClearSidebarSpotlight}
                 rightSlot={rightSlot}
                 onClick={() => onSelect({ kind: 'worktree', path: entry.path })}
                 onDoubleClick={switchable ? () => (onSwitchWorktree ?? onOpenRepo)(entry.path) : manageMissing ? () => onManagePrunableWorktree?.(entry) : undefined}
@@ -512,6 +530,9 @@ export function useSidebarSections({
               depth={1}
               active={false}
               parentId="section:submodule"
+              sidebarItemKey={`submodule:${sub.path}`}
+              spotlightTarget={sidebarSpotlightMap?.get(`submodule:${sub.path}`)}
+              onClearSpotlight={onClearSidebarSpotlight}
               onClick={() => onOpenRepo(sub.repo)}
             />
           ),

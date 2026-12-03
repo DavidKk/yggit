@@ -3,16 +3,17 @@
 import React, { useState } from 'react'
 
 import { cn } from '@/lib/utils'
-import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import { AnnotationPopover } from './AnnotationPopover'
+import { type AnnotationDisplayTarget, AnnotationPopover } from './AnnotationPopover'
 
 interface Props {
-  target: SpotlightTarget
+  target: AnnotationDisplayTarget
   className?: string
+  compact?: boolean
+  onClear?: () => void
 }
 
-export function AnnotationBadge({ target, className }: Props) {
+export function AnnotationBadge({ target, className, compact = false, onClear }: Props) {
   const [open, setOpen] = useState(false)
 
   const gradeColors = {
@@ -28,25 +29,30 @@ export function AnnotationBadge({ target, className }: Props) {
   }
 
   return (
-    <div className={cn('relative inline-flex items-center', className)}>
+    <div className={cn('relative inline-flex items-center', className)} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation()
           setOpen((v) => !v)
         }}
+        title={target.reason}
         aria-label={`Agent Annotation: ${target.role} (${target.evidenceGrade})`}
         className={cn(
-          'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border transition-transform hover:scale-105 active:scale-95',
+          'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border transition-transform hover:scale-105 active:scale-95 cursor-pointer',
           gradeColors[target.evidenceGrade] || 'bg-panel-2 text-ink-muted border-line'
         )}
       >
         <span>{roleLabels[target.role] || target.role}</span>
-        <span className="opacity-70">·</span>
-        <span>{target.evidenceGrade}</span>
+        {!compact && (
+          <>
+            <span className="opacity-70">·</span>
+            <span>{target.evidenceGrade}</span>
+          </>
+        )}
       </button>
 
-      {open && <AnnotationPopover target={target} onClose={() => setOpen(false)} />}
+      {open && <AnnotationPopover target={target} onClose={() => setOpen(false)} onClear={onClear} />}
     </div>
   )
 }

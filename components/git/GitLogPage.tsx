@@ -304,6 +304,9 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     openRepo: (repo): void => {
       void load(repo)
     },
+    switchWorktree: (worktreePath): void => {
+      void load(worktreePath, { worktreeSwitch: true })
+    },
     cancelLocate,
     refreshAfterStash: refreshAfterMutation,
   })

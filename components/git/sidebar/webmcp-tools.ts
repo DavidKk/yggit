@@ -71,7 +71,7 @@ export function sidebarToolSource(view: GitLogView, mode: GitDriverMode): Sideba
   return 'edge-mounted'
 }
 
-function supportsSection(source: ReturnType<typeof sidebarToolSource>, section: SectionId) {
+export function supportsSection(source: ReturnType<typeof sidebarToolSource>, section: SectionId) {
   if (source === 'local') return true
   if (section === 'submodule') return false
   return source === 'edge-mounted' || section === 'local' || section === 'remote'
@@ -81,13 +81,14 @@ function readQueries(repo: string): Partial<Record<SectionId, string>> {
   return readGitUiPref(repoPrefKey(repo, 'sectionQueries'), isSectionQueries) ?? {}
 }
 
-export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | null): WebMcpToolDefinition[] {
-  const worktreeIds = new Map<string, string>()
+export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | null, externalWorktreeId?: (path: string) => string): WebMcpToolDefinition[] {
+  const localWorktreeIds = new Map<string, string>()
   function worktreeId(path: string) {
-    let id = worktreeIds.get(path)
+    if (externalWorktreeId) return externalWorktreeId(path)
+    let id = localWorktreeIds.get(path)
     if (!id) {
-      id = `worktree-${worktreeIds.size + 1}`
-      worktreeIds.set(path, id)
+      id = `worktree-${localWorktreeIds.size + 1}`
+      localWorktreeIds.set(path, id)
     }
     return id
   }
@@ -292,6 +293,6 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
   ]
 }
 
-function isRelativeSubmodulePath(path: string) {
+export function isRelativeSubmodulePath(path: string) {
   return Boolean(path) && !/^(?:[/\\]|[a-z]:)/i.test(path) && !path.split(/[/\\]/).includes('..')
 }

@@ -4,6 +4,20 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
+export type SidebarSpotlightSection = 'local' | 'remote' | 'stash' | 'tag' | 'worktree' | 'submodule'
+
+export interface AgentSidebarAnnotation {
+  section: SidebarSpotlightSection
+  /** Internal canonical identifier for UI lookup (e.g. branch name, stash name, tag name, worktree path, submodule path). */
+  id: string
+  /** Optional external WebMCP id when distinct from internal DOM key (e.g. worktree-1). */
+  itemId?: string
+  label?: string
+  role: 'primary' | 'related' | 'candidate'
+  evidenceGrade: 'Fact' | 'Derived' | 'Hypothesis'
+  reason: string
+}
+
 export interface AgentCodeAnnotation {
   file: string
   startLine: number
@@ -33,6 +47,11 @@ export interface SpotlightContextValue {
   setCodeAnnotation: (annotation: AgentCodeAnnotation | null) => void
   clearCodeAnnotation: () => void
   registerNavigateHandler: (handler: (hash: string) => void) => () => void
+  sidebarTargets?: AgentSidebarAnnotation[]
+  sidebarTargetsMap?: Map<string, AgentSidebarAnnotation>
+  focusedSidebarItem?: AgentSidebarAnnotation | null
+  setSidebarSpotlightTargets?: (targets: AgentSidebarAnnotation[]) => void
+  clearSidebarSpotlight?: () => void
 }
 
 export const SpotlightContext = createContext<SpotlightContextValue | null>(null)
@@ -42,6 +61,8 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const [currentIndex, setCurrentIndex] = useState(0)
   const [focusedHash, setFocusedHash] = useState<string | null>(null)
   const [codeAnnotation, setCodeAnnotation] = useState<AgentCodeAnnotation | null>(null)
+  const [sidebarTargets, setSidebarTargets] = useState<AgentSidebarAnnotation[]>([])
+  const [focusedSidebarItem, setFocusedSidebarItem] = useState<AgentSidebarAnnotation | null>(null)
   const clearCodeAnnotation = useCallback(() => setCodeAnnotation(null), [])
 
   const navigateCallbackRef = React.useRef<((hash: string) => void) | undefined>(onNavigateCommit)
@@ -102,6 +123,34 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
     setTargets([])
     setCurrentIndex(0)
     setFocusedHash(null)
+    setSidebarTargets([])
+    setFocusedSidebarItem(null)
+  }, [])
+
+  const sidebarTargetsMap = useMemo(() => {
+    const map = new Map<string, AgentSidebarAnnotation>()
+    for (const item of sidebarTargets) {
+      map.set(`${item.section}:${item.id}`, item)
+      if (item.itemId) {
+        map.set(`${item.section}:${item.itemId}`, item)
+      }
+    }
+    return map
+  }, [sidebarTargets])
+
+  const setSidebarSpotlightTargets = useCallback((nextTargets: AgentSidebarAnnotation[]) => {
+    setSidebarTargets(nextTargets)
+    if (nextTargets.length === 0) {
+      setFocusedSidebarItem(null)
+      return
+    }
+    const primary = nextTargets.find((item) => item.role === 'primary') ?? nextTargets[0]
+    setFocusedSidebarItem(primary ?? null)
+  }, [])
+
+  const clearSidebarSpotlight = useCallback(() => {
+    setSidebarTargets([])
+    setFocusedSidebarItem(null)
   }, [])
 
   const focusTarget = useCallback(
@@ -154,6 +203,11 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       setCodeAnnotation,
       clearCodeAnnotation,
       registerNavigateHandler,
+      sidebarTargets,
+      sidebarTargetsMap,
+      focusedSidebarItem,
+      setSidebarSpotlightTargets,
+      clearSidebarSpotlight,
     }),
     [
       active,
@@ -170,6 +224,11 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       focusTarget,
       registerNavigateHandler,
       clearCodeAnnotation,
+      sidebarTargets,
+      sidebarTargetsMap,
+      focusedSidebarItem,
+      setSidebarSpotlightTargets,
+      clearSidebarSpotlight,
     ]
   )
 

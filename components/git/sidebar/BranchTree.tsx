@@ -3,8 +3,10 @@
 import React from 'react'
 import { LuChevronDown, LuChevronRight, LuFolder } from 'react-icons/lu'
 
+import { AnnotationBadge } from '@/components/git/agent/spotlight/AnnotationBadge'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
+import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -29,6 +31,8 @@ export interface BranchTreeProps {
   parentId?: string
   repo?: string
   updateByName?: Map<string, GitRemoteProbe>
+  sidebarSpotlightMap?: Map<string, AgentSidebarAnnotation>
+  onClearSidebarSpotlight?: () => void
   onBranchHoverStart?: (branchName: string) => void
   onBranchHoverEnd?: () => void
 }
@@ -51,6 +55,8 @@ export function BranchTree({
   parentId,
   repo: _repo,
   updateByName,
+  sidebarSpotlightMap,
+  onClearSidebarSpotlight,
   onBranchHoverStart,
   onBranchHoverEnd,
 }: BranchTreeProps) {
@@ -61,11 +67,16 @@ export function BranchTree({
         const folderId = `${idPrefix}:${node.id}`
         if (node.children.length === 0 && node.item) {
           const probe = updateByName?.get(node.item.name)
+          const itemKey = `${kind}:${node.item.name}`
+          const spotlightTarget = sidebarSpotlightMap?.get(itemKey)
           return (
             <SidebarRow
               key={folderId}
               label={node.label}
               branchName={node.item.name}
+              sidebarItemKey={itemKey}
+              spotlightTarget={spotlightTarget}
+              onClearSpotlight={onClearSidebarSpotlight}
               title={
                 probe
                   ? t('git.sidebar.remoteNewTip', {
@@ -97,6 +108,8 @@ export function BranchTree({
         const expanded = folderOpen(folderId)
         const isCurrentBranch = node.item ? Boolean(node.item.current) : false
         const branchActive = node.item ? active === `${kind}:${node.item.name}` : false
+        const folderItemKey = node.item ? `${kind}:${node.item.name}` : undefined
+        const folderSpotlight = folderItemKey ? sidebarSpotlightMap?.get(folderItemKey) : undefined
         return (
           <div key={folderId}>
             <div
@@ -104,6 +117,8 @@ export function BranchTree({
               tabIndex={0}
               data-git-tree-id={folderId}
               data-git-sidebar-branch={node.item ? node.item.name : undefined}
+              data-sidebar-item-key={folderItemKey}
+              data-sidebar-spotlit={folderSpotlight ? 'true' : undefined}
               title={node.item?.title && node.item.title !== node.label ? node.item.title : undefined}
               aria-expanded={expanded}
               aria-selected={branchActive}
@@ -111,7 +126,8 @@ export function BranchTree({
               data-current={isCurrentBranch ? 'true' : undefined}
               className={cn(
                 'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
-                sidebarRowStateClass({ current: isCurrentBranch, active: branchActive, muted: true })
+                sidebarRowStateClass({ current: isCurrentBranch, active: branchActive, muted: true }),
+                folderSpotlight && (folderSpotlight.role === 'primary' ? 'bg-accent/15 ring-1 ring-inset ring-accent/45' : 'bg-accent/8 ring-1 ring-inset ring-accent/25')
               )}
               style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
               onClick={() => {
@@ -179,6 +195,7 @@ export function BranchTree({
                       hoverVisibleClass="group-hover/folder:opacity-100"
                     />
                   )}
+                  {folderSpotlight && <AnnotationBadge target={folderSpotlight} compact onClear={onClearSidebarSpotlight} />}
                   {soloBranch === node.item.name ? (
                     <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
                   ) : null}
