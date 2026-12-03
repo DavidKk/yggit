@@ -81,6 +81,8 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
         tr.model.toLowerCase().includes(needle) ||
         tr.provider.toLowerCase().includes(needle) ||
         (tr.traceId || '').toLowerCase().includes(needle) ||
+        (tr.sessionId || '').toLowerCase().includes(needle) ||
+        (tr.runId || '').toLowerCase().includes(needle) ||
         (tr.repo || '').toLowerCase().includes(needle)
       )
     })

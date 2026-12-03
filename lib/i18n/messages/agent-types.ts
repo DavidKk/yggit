@@ -814,4 +814,13 @@ export type GitAgentMessages = {
   locateStashTooltip: string
   stashAuditCompleteHeader: string
   stashAuditSummaryHeader: string
+  sessionMenuTooltip: string
+  newSession: string
+  newSessionTooltip: string
+  deleteSessionTooltip: string
+  emptySession: string
+  copyIdTooltip: string
+  traceIdLabel: string
+  runInfoMenuTooltip: string
+  openLogsTooltip: string
 }

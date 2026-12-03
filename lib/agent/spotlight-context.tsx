@@ -75,7 +75,22 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const [sidebarTargets, setSidebarTargets] = useState<AgentSidebarAnnotation[]>([])
   const [sidebarCurrentIndex, setSidebarCurrentIndex] = useState(0)
   const [focusedSidebarItem, setFocusedSidebarItem] = useState<AgentSidebarAnnotation | null>(null)
-  const [sidebarStashes, setSidebarStashes] = useState<GitStash[]>([])
+  const [sidebarStashes, setSidebarStashesState] = useState<GitStash[]>([])
+
+  const setSidebarStashes = useCallback((nextStashes: GitStash[]) => {
+    setSidebarStashesState((prev) => {
+      if (
+        prev === nextStashes ||
+        (prev.length === nextStashes.length &&
+          prev.every(
+            (s, idx) => s.name === nextStashes[idx]?.name && s.hash === nextStashes[idx]?.hash && s.subject === nextStashes[idx]?.subject && s.date === nextStashes[idx]?.date
+          ))
+      ) {
+        return prev
+      }
+      return nextStashes
+    })
+  }, [])
   const clearCodeAnnotation = useCallback(() => setCodeAnnotation(null), [])
   const sidebarLocateRef = React.useRef<((section: SidebarSpotlightSection, id: string) => void) | undefined>(undefined)
 

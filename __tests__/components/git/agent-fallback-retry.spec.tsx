@@ -211,19 +211,29 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
       )
     })
 
-    const sessionBtn = host.querySelector('button[aria-label*="sess_test_123"]:not([aria-label*="run_test_456"])') as HTMLButtonElement | null
+    const sessionBtn = host.querySelector('button[aria-label="会话切换与 Session ID"]') as HTMLButtonElement | null
     expect(sessionBtn).not.toBeNull()
     await act(async () => {
       sessionBtn!.click()
     })
+    const copyHeaderSessionBtn = document.body.querySelector('button[aria-label="复制 ID"]') as HTMLButtonElement | null
+    expect(copyHeaderSessionBtn).not.toBeNull()
+    await act(async () => {
+      copyHeaderSessionBtn!.click()
+    })
     expect(writeText).toHaveBeenCalledWith('sess_test_123')
 
     const assistantEl = host.querySelector('#agent-msg-a1')!
-    const runBtn = assistantEl.querySelector('button[aria-label*="run_test_456"]') as HTMLButtonElement | null
+    const runBtn = assistantEl.querySelector('button[aria-label="查看与复制 Session / Run / Trace ID"]') as HTMLButtonElement | null
     expect(runBtn).not.toBeNull()
     await act(async () => {
       runBtn!.click()
     })
-    expect(writeText).toHaveBeenCalledWith('Session ID: sess_test_123\nRun ID: run_test_456\nTrace ID: trace_test_789')
+    const copyRunIdBtn = document.body.querySelector('button[aria-label="复制 ID: 运行 ID"]') as HTMLButtonElement | null
+    expect(copyRunIdBtn).not.toBeNull()
+    await act(async () => {
+      copyRunIdBtn!.click()
+    })
+    expect(writeText).toHaveBeenCalledWith('run_test_456')
   })
 })

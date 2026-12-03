@@ -175,6 +175,15 @@ export const generalMenusCht: GeneralMenusSubset = {
   locateStashTooltip: '點擊定位到暫存面板中的 {stash}',
   stashAuditCompleteHeader: '完整符合暫存清單（共 {count} 筆，以下補充未完整列出的 {omitted} 筆）：',
   stashAuditSummaryHeader: '共查詢到 {count} 筆符合條件的暫存紀錄：',
+  sessionMenuTooltip: '工作階段切換與 Session ID',
+  newSession: '新增',
+  newSessionTooltip: '建立新工作階段',
+  deleteSessionTooltip: '清理並刪除此工作階段',
+  emptySession: '新工作階段',
+  copyIdTooltip: '複製 ID',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: '檢視與複製 Session / Run / Trace ID',
+  openLogsTooltip: '跳轉到對應日誌頁',
 }
 
 export const generalMenusKo: GeneralMenusSubset = {
@@ -405,6 +414,15 @@ export const generalMenusKo: GeneralMenusSubset = {
   locateStashTooltip: '스태시 패널에서 {stash} 위치로 이동',
   stashAuditCompleteHeader: '일치하는 전체 스태시 목록(총 {count}개, 누락된 {omitted}개 포함):',
   stashAuditSummaryHeader: '조건에 일치하는 스태시 항목 {count}개를 찾았습니다:',
+  sessionMenuTooltip: '세션 전환 및 ID',
+  newSession: '새로 만들기',
+  newSessionTooltip: '새 세션 시작',
+  deleteSessionTooltip: '세션 삭제 및 초기화',
+  emptySession: '새 대화',
+  copyIdTooltip: 'ID 복사',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'Session / Run / Trace ID 보기 및 복사',
+  openLogsTooltip: '해당 로그 페이지로 이동',
 }
 
 export const generalMenusJa: GeneralMenusSubset = {
@@ -635,4 +653,13 @@ export const generalMenusJa: GeneralMenusSubset = {
   locateStashTooltip: 'スタッシュパネルで {stash} を表示',
   stashAuditCompleteHeader: '一致する全スタッシュ一覧（全 {count} 件、省略された {omitted} 件を補完）:',
   stashAuditSummaryHeader: '条件に一致するスタッシュが {count} 件見つかりました:',
+  sessionMenuTooltip: 'セッション切替・ID',
+  newSession: '新規',
+  newSessionTooltip: '新しいセッションを開始',
+  deleteSessionTooltip: 'このセッションを削除',
+  emptySession: '新しい会話',
+  copyIdTooltip: 'ID をコピー',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'Session / Run / Trace ID を表示・コピー',
+  openLogsTooltip: 'ログページへ移動',
 }

@@ -84,12 +84,12 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
               const id = typeof rec.id === 'string' ? rec.id : typeof rec.name === 'string' ? rec.name : typeof rec.hash === 'string' ? String(rec.hash).slice(0, 8) : ''
               const age = typeof rec.ageDays === 'number' ? `${rec.ageDays}d` : ''
               const date = typeof rec.date === 'string' ? rec.date : ''
-              const subj = typeof rec.subject === 'string' ? rec.subject.slice(0, 24) : ''
+              const subj = typeof rec.subject === 'string' ? rec.subject.slice(0, 14) : ''
               return [id, date, age, subj].filter(Boolean).join('|')
             })
             .filter(Boolean)
           if (allDigestRows.length > kept.length) {
-            const headKept = kept.slice(0, Math.min(kept.length, 6))
+            const headKept = kept.slice(0, Math.min(kept.length, 2))
             const headLen = JSON.stringify({
               ...baseMeta,
               total: typeof parsed.total === 'number' ? parsed.total : list.length,
@@ -111,11 +111,12 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
             }
           }
         }
+        const allCoveredByDigest = Boolean(compactDigest && compactDigest.length >= list.length)
         return JSON.stringify({
           ...baseMeta,
           total: typeof parsed.total === 'number' ? parsed.total : list.length,
-          shown: effectiveKept.length,
-          truncatedForContext: effectiveKept.length < list.length,
+          shown: allCoveredByDigest ? list.length : effectiveKept.length,
+          truncatedForContext: allCoveredByDigest ? false : effectiveKept.length < list.length,
           [arrayKey]: effectiveKept,
           ...(compactDigest ? { compactSummaryRows: compactDigest } : {}),
         })

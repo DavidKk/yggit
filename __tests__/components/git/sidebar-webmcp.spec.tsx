@@ -25,7 +25,7 @@ jest.mock('@/components/confirm/ConfirmProvider', () => ({ useOptionalConfirm: (
 const branch = { name: 'main', current: true, tip: 'abcdef1', upstream: '' }
 const stash = { name: 'stash@{0}', hash: 'a'.repeat(40), base: 'b'.repeat(40), date: '', subject: 'Test stash message' }
 const stashInput = { id: stash.name, hash: stash.hash }
-const stashWrites = ['yggit_apply_stash', 'yggit_pop_stash', 'yggit_drop_stash', 'yggit_edit_stash_message'] as const
+const stashWrites = ['yggit_apply_stash', 'yggit_pop_stash', 'yggit_drop_stash', 'yggit_cleanup_stale_stashes', 'yggit_edit_stash_message'] as const
 
 function makeView(repo: string): GitLogView {
   return {
@@ -136,12 +136,12 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
   Object.defineProperty(navigator, 'modelContext', { configurable: true, value: { registerTool: legacyRegister, unregisterTool } })
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(24)
+  expect(tools.size).toBe(25)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   window.history.replaceState(null, '', '/local/settings')
   unregisterTool.mockClear()
   await render(view)
-  expect(unregisterTool).toHaveBeenCalledTimes(24)
+  expect(unregisterTool).toHaveBeenCalledTimes(25)
   expect(unregisterTool).toHaveBeenCalledWith(stateTool.name)
   expect(tools.size).toBe(0)
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
@@ -150,7 +150,7 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
 it('keeps live tools through canonical URL and selection changes, and unregisters on route changes', async () => {
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(24)
+  expect(tools.size).toBe(25)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   const registrations = registerTool.mock.calls.length
   window.history.replaceState(null, '', '/local/git/alpha/commit/abcdef1')
@@ -164,7 +164,7 @@ it('keeps live tools through canonical URL and selection changes, and unregister
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
   window.history.replaceState(null, '', '/local/git/alpha')
   await render(view)
-  expect(tools.size).toBe(24)
+  expect(tools.size).toBe(25)
 })
 
 it('returns the local repository context with sanitized remotes when workspace status is unavailable', async () => {
@@ -298,7 +298,7 @@ it('invalidates previous handles synchronously at repository load start and re-r
   await render(makeView('/private/beta'))
   expect(tools.size).toBe(0)
   await act(async () => controls.onViewLoaded())
-  expect(tools.size).toBe(24)
+  expect(tools.size).toBe(25)
   await expect(tools.get(stateTool.name)!.execute({})).resolves.toMatchObject({ repository: 'beta' })
 })
 

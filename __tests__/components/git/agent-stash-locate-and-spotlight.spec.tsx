@@ -5,11 +5,14 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { AgentFormattedMessage } from '@/components/git/agent/AgentFormattedMessage'
 import { AgentSpotlightNavigator } from '@/components/git/agent/spotlight/AgentSpotlightNavigator'
+import { buildGitStashTools } from '@/components/git/sidebar/stash-webmcp-tools'
+import { useSidebarLocate } from '@/components/git/sidebar/useSidebarLocate'
 import { buildGitSidebarTools } from '@/components/git/sidebar/webmcp-tools'
 import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { compactToolResultForModel, getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { SpotlightProvider, useSpotlight } from '@/lib/agent/spotlight-context'
 import { buildStashSidebarAnnotations, ensureCompleteStashAuditReply } from '@/lib/agent/stash-audit-helper'
+import * as focusFlashModule from '@/lib/git/focus-flash'
 import type { GitLogView } from '@/lib/git/types'
 
 // @ts-expect-error global flag for react act
@@ -101,10 +104,11 @@ describe('Stash audit completeness, Sidebar Stash Spotlight, and clickable stash
     expect(audited.sidebarSpotlightTargets[0].section).toBe('stash')
     expect(audited.sidebarSpotlightTargets[audited.sidebarSpotlightTargets.length - 1].role).toBe('primary')
 
-    // Compact budget keeps concise digest rows so weak models see all 40 matching stashes
+    // Compact budget keeps ALL 40 items in compactSummaryRows so truncatedForContext becomes false (preventing repeat audit loops)
     const compacted = compactToolResultForModel(audited, getContextBudgetSpec('compact').maxToolResultChars)
-    const parsedCompacted = JSON.parse(compacted) as { compactSummaryRows?: string[]; items: unknown[] }
-    expect(parsedCompacted.compactSummaryRows?.length || parsedCompacted.items.length).toBeGreaterThanOrEqual(30)
+    const parsedCompacted = JSON.parse(compacted) as { compactSummaryRows?: string[]; truncatedForContext?: boolean; items: unknown[] }
+    expect(parsedCompacted.compactSummaryRows).toHaveLength(40)
+    expect(parsedCompacted.truncatedForContext).toBe(false)
 
     // Safety net ensures omitted stashes (including >7 month old ones) are appended verbatim
     const partialReply = '发现 40 条超过 10 天的暂存，例如 `stash@{1}`。'
@@ -169,5 +173,148 @@ describe('Stash audit completeness, Sidebar Stash Spotlight, and clickable stash
       chip40?.click()
     })
     expect(onLocate).toHaveBeenCalledWith('stash', 'stash@{40}')
+  })
+
+  it('does not re-trigger focus flash on focusedSidebarItem when parent callbacks or view arrays re-render', async () => {
+    const flashSpy = jest.spyOn(focusFlashModule, 'triggerFocusFlash').mockImplementation(() => () => {})
+
+    function SidebarHarness({ tick }: { tick: number }) {
+      const asideRef = React.useRef<HTMLElement | null>(null)
+      const spotlight = useSpotlight()
+      const view = React.useMemo(
+        () =>
+          ({
+            repo: '/tmp/repo',
+            branches: [],
+            remotes: [],
+            tags: [],
+            worktrees: [],
+            submodules: [],
+            commits: [],
+            stashes: [{ name: 'stash@{1}', hash: '1'.repeat(40), base: '0'.repeat(40), date: '2026-11-20T00:00:00Z', subject: `tick-${tick}` }],
+          }) as unknown as GitLogView,
+        [tick]
+      )
+      // Deliberately create unstable callbacks like useGitLogNavigation.select on every render
+      const unstableSelect = () => {}
+      const unstableSetOpen = () => {}
+      const unstableSetFolders = () => {}
+      const unstableSetRemotes = () => {}
+      const unstableSetQueries = () => {}
+
+      useSidebarLocate({
+        asideRef,
+        ready: true,
+        view,
+        spotlight,
+        setOpen: unstableSetOpen,
+        setOpenFolders: unstableSetFolders,
+        setOpenRemotes: unstableSetRemotes,
+        setQueries: unstableSetQueries,
+        onSelect: unstableSelect,
+      })
+
+      const { setSidebarSpotlightTargets } = spotlight
+      React.useEffect(() => {
+        if (tick === 0) {
+          setSidebarSpotlightTargets?.([{ section: 'stash', id: 'stash@{1}', label: 'WIP', role: 'primary', evidenceGrade: 'Fact', reason: '12d' }])
+        }
+      }, [tick, setSidebarSpotlightTargets])
+
+      return (
+        <aside ref={asideRef}>
+          <div data-sidebar-item-key="stash:stash@{1}">stash item</div>
+        </aside>
+      )
+    }
+
+    act(() => {
+      root.render(
+        <SpotlightProvider>
+          <SidebarHarness tick={0} />
+        </SpotlightProvider>
+      )
+    })
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    const initialCalls = flashSpy.mock.calls.length
+    expect(initialCalls).toBe(1)
+
+    // Re-render parent multiple times simulating streaming Agent reply updates / unstable onSelect refs
+    for (const tick of [1, 2, 3]) {
+      act(() => {
+        root.render(
+          <SpotlightProvider>
+            <SidebarHarness tick={tick} />
+          </SpotlightProvider>
+        )
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30))
+      })
+    }
+
+    expect(flashSpy.mock.calls.length).toBe(1)
+    flashSpy.mockRestore()
+  })
+
+  it('safely drops only stashes older than minAgeDays in descending order via yggit_cleanup_stale_stashes', async () => {
+    const nowMs = Date.now()
+    const stashes = [
+      { name: 'stash@{0}', hash: '0'.repeat(40), base: 'a'.repeat(40), date: new Date(nowMs - 3 * 86_400_000).toISOString(), subject: 'On main: recent 3d' },
+      { name: 'stash@{1}', hash: '1'.repeat(40), base: 'a'.repeat(40), date: new Date(nowMs - 95 * 86_400_000).toISOString(), subject: 'On feat/a: old 95d' },
+      { name: 'stash@{2}', hash: '2'.repeat(40), base: 'a'.repeat(40), date: new Date(nowMs - 180 * 86_400_000).toISOString(), subject: 'On feat/b: old 180d' },
+    ]
+    const fakeView: GitLogView = {
+      repo: '/tmp/test-cleanup-repo',
+      displayPath: '/tmp/test-cleanup-repo',
+      head: 'main',
+      branch: 'main',
+      branches: [{ kind: 'local', name: 'main', current: true, ahead: 0, behind: 0 }],
+      remotes: [],
+      tags: [],
+      worktrees: [],
+      submodules: [],
+      commits: [],
+      stashes,
+    } as unknown as GitLogView
+
+    const droppedCalls: Array<{ index: number; expectedHash: string }> = []
+    const driverMod = await import('@/lib/git/driver')
+    const stashSpy = jest.fn(async (_repo: string, opts: { action: string; index?: number; expectedHash?: string }) => {
+      if (opts.action === 'drop' && typeof opts.index === 'number' && opts.expectedHash) {
+        droppedCalls.push({ index: opts.index, expectedHash: opts.expectedHash })
+      }
+      return { ok: true, message: 'dropped' }
+    })
+    const getDriverSpy = jest.spyOn(driverMod, 'getGitDriver').mockReturnValue({ stash: stashSpy } as unknown as ReturnType<typeof driverMod.getGitDriver>)
+
+    const confirmStash = jest.fn(async () => true)
+    const refreshAfterStash = jest.fn(async () => {})
+    const tools = new Map(buildGitStashTools('local', () => ({ view: fakeView, confirmStash, refreshAfterStash })).map((tool) => [tool.name, tool]))
+
+    try {
+      const res = (await tools.get('yggit_cleanup_stale_stashes')!.execute({ minAgeDays: 90 })) as {
+        ok: boolean
+        matchedCount: number
+        droppedCount: number
+        droppedIds: string[]
+      }
+      expect(res.ok).toBe(true)
+      expect(res.matchedCount).toBe(2)
+      expect(res.droppedCount).toBe(2)
+      expect(res.droppedIds).toEqual(['stash@{2}', 'stash@{1}'])
+      // Must drop descending by index so stash@{1} index never shifts before deletion, leaving recent stash@{0} untouched
+      expect(droppedCalls).toEqual([
+        { index: 2, expectedHash: '2'.repeat(40) },
+        { index: 1, expectedHash: '1'.repeat(40) },
+      ])
+      expect(confirmStash).toHaveBeenCalledTimes(1)
+      expect(refreshAfterStash).toHaveBeenCalledTimes(1)
+    } finally {
+      getDriverSpy.mockRestore()
+    }
   })
 })

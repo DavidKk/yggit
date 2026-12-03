@@ -375,7 +375,7 @@
   }
   30%,
   66% {
-    background-color: color-mix(in oklab, var(--accent) 74%, var(--panel));
+    background-color: color-mix(in oklab, var(--focus-contrast) 68%, var(--panel));
     color: var(--ink);
   }
 }
@@ -383,14 +383,14 @@
 .git-focus-flash,
 .git-sidebar-focus-flash {
   background-color: transparent;
-  animation: git-focus-flash 0.24s ease-in-out 3;
+  animation: git-focus-flash 0.24s ease-in-out 2;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .git-focus-flash,
   .git-sidebar-focus-flash {
     animation: none;
-    background-color: color-mix(in oklab, var(--accent) 44%, var(--panel));
+    background-color: color-mix(in oklab, var(--focus-contrast) 42%, var(--panel));
     color: var(--ink);
   }
 }

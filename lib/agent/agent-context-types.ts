@@ -12,6 +12,7 @@ import type { ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
 import type { AgentPermissionCategory, AgentPermissionMode, AgentPermissionStore, AgentRuleAction, AgentRuntimePermissionConfig, AgentRuntimeScope } from './permissions'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
+import type { AgentSessionSnapshot } from './session-history'
 import type { SpotlightContextValue } from './spotlight-context'
 import { withSystemPrompt } from './system-prompt'
 import type { ToolExecutionResponse } from './tools'
@@ -167,6 +168,10 @@ export interface AgentContextValue {
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
   sessionId?: string
+  sessions?: AgentSessionSnapshot[]
+  createNewSession?: () => void
+  switchSession?: (sessionId: string) => void
+  deleteSession?: (sessionId: string) => void
   messages: AgentChatMessage[]
   isProcessing: boolean
   sendMessage: (content: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage']; llmPrompt?: string }) => Promise<void>

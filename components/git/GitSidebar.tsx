@@ -333,7 +333,7 @@ export function GitSidebar({
   const asideRef = useRef<HTMLElement>(null)
   const spotlight = useOptionalSpotlight()
 
-  useSidebarLocate({
+  const { locateFocus } = useSidebarLocate({
     asideRef,
     ready,
     view,
@@ -535,7 +535,11 @@ export function GitSidebar({
           const sectionId = `section:${section.id}`
           const needle = deferredNeedles[section.id]
           const empty = section.total === 0
-          const focusIndex = branchFocus?.branch.kind === section.id ? section.rows.findIndex((row) => row.id === branchFocus.rowId) : -1
+          const branchFocusIndex = branchFocus?.branch.kind === section.id ? section.rows.findIndex((row) => row.id === branchFocus.rowId) : -1
+          const locateFocusIndex =
+            locateFocus?.section === section.id ? section.rows.findIndex((row) => row.id === locateFocus.rowId || locateFocus.altRowIds.includes(row.id)) : -1
+          const focusIndex = locateFocusIndex >= 0 ? locateFocusIndex : branchFocusIndex
+          const sectionRevealRequest = locateFocusIndex >= 0 ? (locateFocus ?? undefined) : (branchFocus ?? undefined)
           const noMatch = !empty && Boolean(needle) && section.matchCount === 0 && focusIndex < 0
           const badgeCount = ready && needle ? section.matchCount : section.total
           const toolsPinned =
@@ -693,7 +697,7 @@ export function GitSidebar({
                     count={section.rows.length}
                     rowHeight={32}
                     revealIndex={focusIndex}
-                    revealRequest={branchFocus ?? undefined}
+                    revealRequest={sectionRevealRequest}
                     getRowId={(index) => section.rows[index].id}
                     renderRow={(index) => section.rows[index].render()}
                     aria-label={section.title}

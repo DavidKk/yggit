@@ -168,6 +168,15 @@ export const generalMenusFr: GeneralMenusSubset = {
   locateStashTooltip: 'Localiser {stash} dans le panneau Stash',
   stashAuditCompleteHeader: 'Liste complète des stashs correspondants ({count} au total, dont {omitted} supplémentaires) :',
   stashAuditSummaryHeader: '{count} entrées de stash correspondantes trouvées :',
+  sessionMenuTooltip: 'Sessions et ID',
+  newSession: 'Nouvelle',
+  newSessionTooltip: 'Démarrer une nouvelle session',
+  deleteSessionTooltip: 'Supprimer et réinitialiser',
+  emptySession: 'Nouvelle conversation',
+  copyIdTooltip: 'Copier l’ID',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'IDs Session / Run / Trace',
+  openLogsTooltip: 'Ouvrir les journaux',
 }
 
 export const generalMenusDe: GeneralMenusSubset = {
@@ -298,6 +307,15 @@ export const generalMenusDe: GeneralMenusSubset = {
   locateStashTooltip: '{stash} im Stash-Panel fokussieren',
   stashAuditCompleteHeader: 'Vollständige Liste passender Stashes ({count} gesamt, {omitted} ergänzte Einträge):',
   stashAuditSummaryHeader: '{count} passende Stash-Einträge gefunden:',
+  sessionMenuTooltip: 'Sitzungen & ID',
+  newSession: 'Neu',
+  newSessionTooltip: 'Neue Sitzung starten',
+  deleteSessionTooltip: 'Sitzung löschen & zurücksetzen',
+  emptySession: 'Neuer Chat',
+  copyIdTooltip: 'ID kopieren',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'Session- / Run- / Trace-IDs',
+  openLogsTooltip: 'Protokolle öffnen',
 }
 
 export const generalMenusEs: GeneralMenusSubset = {
@@ -427,6 +445,15 @@ export const generalMenusEs: GeneralMenusSubset = {
   locateStashTooltip: 'Ubicar {stash} en el panel de Stash',
   stashAuditCompleteHeader: 'Lista completa de stashes coincidentes ({count} en total, {omitted} adicionales):',
   stashAuditSummaryHeader: 'Se encontraron {count} entradas de stash coincidentes:',
+  sessionMenuTooltip: 'Sesiones e ID',
+  newSession: 'Nueva',
+  newSessionTooltip: 'Iniciar una nueva sesión',
+  deleteSessionTooltip: 'Eliminar y reiniciar sesión',
+  emptySession: 'Nueva conversación',
+  copyIdTooltip: 'Copiar ID',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'IDs de Session / Run / Trace',
+  openLogsTooltip: 'Abrir en registros',
 }
 
 export const generalMenusPtBr: GeneralMenusSubset = {
@@ -498,6 +525,15 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   locateStashTooltip: 'Localizar {stash} no painel de Stash',
   stashAuditCompleteHeader: 'Lista completa de stashes correspondentes ({count} no total, incluindo {omitted} adicionais):',
   stashAuditSummaryHeader: 'Foram encontradas {count} entradas de stash correspondentes:',
+  sessionMenuTooltip: 'Sessões e ID',
+  newSession: 'Nova',
+  newSessionTooltip: 'Iniciar uma nova sessão',
+  deleteSessionTooltip: 'Excluir e reiniciar sessão',
+  emptySession: 'Nova conversa',
+  copyIdTooltip: 'Copiar ID',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'IDs de Session / Run / Trace',
+  openLogsTooltip: 'Abrir nos registos',
 }
 
 export const generalMenusRu: GeneralMenusSubset = {
@@ -580,4 +616,13 @@ export const generalMenusRu: GeneralMenusSubset = {
   locateStashTooltip: 'Найти {stash} в панели Stash',
   stashAuditCompleteHeader: 'Полный список найденных stash ({count} всего, дополнено {omitted} пропущенных):',
   stashAuditSummaryHeader: 'Найдено подходящих записей stash: {count}:',
+  sessionMenuTooltip: 'Сессии и ID',
+  newSession: 'Новая',
+  newSessionTooltip: 'Начать новую сессию',
+  deleteSessionTooltip: 'Удалить и сбросить сессию',
+  emptySession: 'Новый диалог',
+  copyIdTooltip: 'Копировать ID',
+  traceIdLabel: 'Trace ID',
+  runInfoMenuTooltip: 'ID Session / Run / Trace',
+  openLogsTooltip: 'Открыть в журнале',
 }

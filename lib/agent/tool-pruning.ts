@@ -10,7 +10,7 @@ Keep final answers concise, factual, and in the user's language (Simplified Chin
 const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly string[] }> = [
   {
     pattern: /stash|暂存|스태시|スタッシュ|过期|旧/i,
-    tools: ['yggit_audit_stashes', 'yggit_list_sidebar_items', 'yggit_drop_stash', 'run_git_command'],
+    tools: ['yggit_audit_stashes', 'yggit_cleanup_stale_stashes', 'yggit_list_sidebar_items', 'yggit_drop_stash', 'run_git_command'],
   },
   {
     pattern: /branch|分支|合并|合入|merge|rebase|sync|pull|push|branc|브랜치|ブランチ/i,

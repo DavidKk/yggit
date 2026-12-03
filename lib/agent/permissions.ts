@@ -687,6 +687,7 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_apply_stash: { risk: 'destructive', category: 'stash_apply_pop' },
   yggit_pop_stash: { risk: 'destructive', category: 'stash_apply_pop' },
   yggit_drop_stash: { risk: 'destructive', category: 'stash_drop' },
+  yggit_cleanup_stale_stashes: { risk: 'destructive', category: 'stash_drop' },
   yggit_create_git_branch: { risk: 'write', category: 'branch_create_rename' },
   yggit_rename_branch: { risk: 'write', category: 'branch_create_rename' },
   yggit_checkout_git_branch: { risk: 'write', category: 'branch_checkout' },

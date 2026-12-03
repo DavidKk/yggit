@@ -1,7 +1,7 @@
 export const GIT_FOCUS_FLASH_CLASS = 'git-focus-flash'
 
 /**
- * Play the unified 3-pulse focus highlight animation on a target element inside an optional container,
+ * Play the unified 2-pulse focus highlight animation on a target element inside an optional container,
  * returning a cleanup callback to cancel pending timers or classes.
  */
 export function triggerFocusFlash(el: HTMLElement | null | undefined, container?: HTMLElement | null): () => void {

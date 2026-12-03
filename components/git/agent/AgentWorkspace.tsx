@@ -10,10 +10,8 @@ import {
   LuCopy,
   LuCpu,
   LuFileText,
-  LuFingerprint,
   LuFolderGit2,
   LuGitBranch,
-  LuHash,
   LuReply,
   LuSearch,
   LuSend,
@@ -38,6 +36,8 @@ import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentFormattedMessage as FormattedMessage } from './AgentFormattedMessage'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
+import { AgentRunInfoPopover } from './AgentRunInfoPopover'
+import { AgentSessionPopover } from './AgentSessionPopover'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -79,8 +79,6 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [copiedSession, setCopiedSession] = useState(false)
-  const [copiedRunMsgId, setCopiedRunMsgId] = useState<string | null>(null)
   const capabilities: AgentCapability[] = useMemo(
     () => [
       {
@@ -276,29 +274,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0">
-              {sessionId && (
-                <Tooltip
-                  content={
-                    copiedSession
-                      ? t('gitAgent.copiedSessionId') || 'Session ID copied'
-                      : (t('gitAgent.copySessionIdTooltip') || 'Session ID: {id} (Click to copy)').replace('{id}', sessionId)
-                  }
-                  placement="bottom"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void copyToClipboard(sessionId)
-                      setCopiedSession(true)
-                      setTimeout(() => setCopiedSession(false), 2000)
-                    }}
-                    className="flex size-6 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink active:scale-95 transition-all cursor-pointer"
-                    aria-label={(t('gitAgent.copySessionIdTooltip') || 'Session ID: {id} (Click to copy)').replace('{id}', sessionId)}
-                  >
-                    {copiedSession ? <LuCheck className="size-3.5 text-emerald-500" /> : <LuFingerprint className="size-3.5" />}
-                  </button>
-                </Tooltip>
-              )}
+              {sessionId && <AgentSessionPopover />}
 
               {/* Clear Messages */}
               <Tooltip content={t('gitAgent.clearHistory')} placement="bottom">
@@ -535,35 +511,9 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             </span>
                           </Tooltip>
                         )}
-                        {!isUser &&
-                          (m.runId || m.sessionId || sessionId || m.traceId) &&
-                          (() => {
-                            const msgRunId = m.runId || m.id
-                            const msgSessionId = m.sessionId || sessionId || ''
-                            const infoTip = (t('gitAgent.runInfoTooltip') || 'Run ID: {runId} · Session ID: {sessionId} (Click to copy)')
-                              .replace('{runId}', msgRunId)
-                              .replace('{sessionId}', msgSessionId || '-')
-                            const traceSuffix = m.traceId ? ` · Trace: ${m.traceId}` : ''
-                            const copyPayload = [msgSessionId ? `Session ID: ${msgSessionId}` : '', `Run ID: ${msgRunId}`, m.traceId ? `Trace ID: ${m.traceId}` : '']
-                              .filter(Boolean)
-                              .join('\n')
-                            return (
-                              <Tooltip content={copiedRunMsgId === m.id ? t('gitAgent.copiedRunInfo') || 'Run & Session IDs copied' : `${infoTip}${traceSuffix}`} placement="top">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void copyToClipboard(copyPayload)
-                                    setCopiedRunMsgId(m.id)
-                                    setTimeout(() => setCopiedRunMsgId(null), 2000)
-                                  }}
-                                  aria-label={`${infoTip}${traceSuffix}`}
-                                  className="inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer"
-                                >
-                                  {copiedRunMsgId === m.id ? <LuCheck className="size-3 text-emerald-500" /> : <LuHash className="size-3" />}
-                                </button>
-                              </Tooltip>
-                            )
-                          })()}
+                        {!isUser && (m.runId || m.sessionId || sessionId || m.traceId) && (
+                          <AgentRunInfoPopover sessionId={m.sessionId || sessionId || undefined} runId={m.runId || m.id} traceId={m.traceId} />
+                        )}
                       </div>
                     )}
                   </div>

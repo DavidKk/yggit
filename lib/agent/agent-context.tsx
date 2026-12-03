@@ -142,6 +142,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     chatMode,
     chatProjectKey,
     sessionId,
+    sessions,
+    createNewSession,
+    switchSession,
+    deleteSession,
     messages,
     setMessages,
     activeResultSummary,
@@ -156,6 +160,33 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     messagesRef,
     serverPendingApproval,
   } = useAgentChatSync(activeRepo, currentRepo, pathname, { onUiEffects: applyServerUiEffects })
+
+  const handleCreateNewSession = useCallback(() => {
+    createNewSession()
+    redactionSessionRef.current = createRedactionSession()
+    spotlightCtx?.clearSpotlight()
+  }, [createNewSession, spotlightCtx])
+
+  const handleSwitchSession = useCallback(
+    (targetSessionId: string) => {
+      switchSession(targetSessionId)
+      redactionSessionRef.current = createRedactionSession()
+      spotlightCtx?.clearSpotlight()
+    },
+    [switchSession, spotlightCtx]
+  )
+
+  const handleDeleteSession = useCallback(
+    (targetSessionId: string) => {
+      const deletingActive = targetSessionId === sessionId
+      deleteSession(targetSessionId)
+      if (deletingActive) {
+        redactionSessionRef.current = createRedactionSession()
+        spotlightCtx?.clearSpotlight()
+      }
+    },
+    [deleteSession, sessionId, spotlightCtx]
+  )
 
   const clearMessages = useCallback(() => {
     if (clientApprovalResolverRef.current) {
@@ -438,6 +469,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       dockMode,
       setDockMode,
       sessionId,
+      sessions,
+      createNewSession: handleCreateNewSession,
+      switchSession: handleSwitchSession,
+      deleteSession: handleDeleteSession,
       messages,
       isProcessing,
       sendMessage,
@@ -471,6 +506,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       resolvePendingApproval,
       dockMode,
       sessionId,
+      sessions,
+      handleCreateNewSession,
+      handleSwitchSession,
+      handleDeleteSession,
       messages,
       isProcessing,
       sendMessage,

@@ -425,7 +425,7 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
               <LuChevronRight className="size-3.5 shrink-0 text-ink-soft transition-transform group-open/sec:rotate-90" aria-hidden="true" />
             </summary>
 
-            <div className={trace.visibleContent ? 'grid grid-cols-1 gap-4 px-3.5 pb-3 pt-0.5 xl:grid-cols-2' : 'px-3.5 pb-3 pt-0.5'}>
+            <div className="space-y-4 px-3.5 pb-3 pt-0.5">
               <div data-message-scope="true" tabIndex={0} onKeyDown={handleScopedCodeKeyDown} className="min-w-0 outline-none">
                 <TraceMarkdownView content={rawOutputMarkdown} />
               </div>
