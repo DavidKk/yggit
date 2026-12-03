@@ -9,7 +9,7 @@ import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from './permissions'
 import { classifyProjects } from './project-categorizer'
-import type { AgentCodeAnnotation } from './spotlight-context'
+import type { AgentCodeAnnotation, AgentSidebarAnnotation } from './spotlight-context'
 import type { AgentToolDefinition } from './types'
 
 /**
@@ -411,6 +411,7 @@ export interface ToolExecutionResponse {
   ok: boolean
   result: unknown
   spotlightTargets?: SpotlightTarget[]
+  sidebarSpotlightTargets?: AgentSidebarAnnotation[]
   codeAnnotation?: AgentCodeAnnotation
   uiNavigation?: {
     target: string
@@ -749,11 +750,13 @@ export async function executeAgentTool(
     const data = await res.json()
     // If the data returned spotlight targets, include them
     const spotlightTargets = Array.isArray(data.spotlightTargets) ? (data.spotlightTargets as SpotlightTarget[]) : undefined
+    const sidebarSpotlightTargets = Array.isArray(data.sidebarSpotlightTargets) ? (data.sidebarSpotlightTargets as AgentSidebarAnnotation[]) : undefined
 
     return {
       ok: true,
       result: data,
       spotlightTargets,
+      sidebarSpotlightTargets,
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Tool execution error'

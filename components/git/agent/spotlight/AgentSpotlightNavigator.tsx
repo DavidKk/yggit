@@ -10,7 +10,27 @@ import { cn } from '@/lib/utils'
 
 export function AgentSpotlightNavigator() {
   const t = useT()
-  const { active, targets, currentIndex, currentTarget, nextTarget, prevTarget, focusTarget, clearSpotlight } = useSpotlight()
+  const {
+    active,
+    targets,
+    currentIndex,
+    currentTarget,
+    nextTarget,
+    prevTarget,
+    focusTarget,
+    clearSpotlight,
+    sidebarTargets = [],
+    sidebarCurrentIndex = 0,
+    currentSidebarTarget = null,
+    nextSidebarTarget,
+    prevSidebarTarget,
+    locateSidebarItem,
+    clearSidebarSpotlight,
+  } = useSpotlight()
+
+  const hasCommitSpotlight = active && targets.length > 0
+  const hasSidebarSpotlight = !hasCommitSpotlight && sidebarTargets.length > 0
+  const anyActive = hasCommitSpotlight || hasSidebarSpotlight
 
   const [isClosing, setIsClosing] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -36,8 +56,9 @@ export function AgentSpotlightNavigator() {
     closeTimerRef.current = setTimeout(() => {
       setIsClosing(false)
       clearSpotlight()
+      clearSidebarSpotlight?.()
     }, 400)
-  }, [isClosing, clearSpotlight])
+  }, [isClosing, clearSpotlight, clearSidebarSpotlight])
 
   useEffect(() => {
     return () => {
@@ -49,7 +70,7 @@ export function AgentSpotlightNavigator() {
 
   // Global hotkey support for p / n / Esc when spotlight is active
   useEffect(() => {
-    if (!active || isClosing) return
+    if (!anyActive || isClosing) return
 
     function handleKeyDown(e: KeyboardEvent) {
       // Ignore if user is currently typing in an input/textarea
@@ -60,10 +81,12 @@ export function AgentSpotlightNavigator() {
 
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault()
-        nextTarget()
+        if (hasCommitSpotlight) nextTarget()
+        else nextSidebarTarget?.()
       } else if (e.key === 'p' || e.key === 'P') {
         e.preventDefault()
-        prevTarget()
+        if (hasCommitSpotlight) prevTarget()
+        else prevSidebarTarget?.()
       } else if (e.key === 'Escape') {
         e.preventDefault()
         handleClose()
@@ -72,9 +95,9 @@ export function AgentSpotlightNavigator() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [active, isClosing, nextTarget, prevTarget, handleClose])
+  }, [anyActive, hasCommitSpotlight, isClosing, nextTarget, prevTarget, nextSidebarTarget, prevSidebarTarget, handleClose])
 
-  if ((!active || targets.length === 0) && !isClosing) return null
+  if (!anyActive && !isClosing) return null
 
   return (
     <>
@@ -127,45 +150,69 @@ export function AgentSpotlightNavigator() {
           {/* Title tag */}
           <div className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-accent">
             <LuSparkles className="size-3.5 animate-pulse shrink-0" />
-            <span className="whitespace-nowrap">{t('gitAgent.spotlightTitle') || 'Agent Spotlight'}</span>
+            <span className="whitespace-nowrap">
+              {hasCommitSpotlight ? t('gitAgent.spotlightTitle') || 'Agent Spotlight' : t('gitAgent.sidebarSpotlightTitle') || 'Sidebar Spotlight'}
+            </span>
           </div>
 
           <div className="h-3.5 w-px shrink-0 bg-line/60" />
 
           {/* Stepper info: Sleek, compact capsule matching the badge height */}
           <div className="flex h-5 shrink-0 items-center rounded-full bg-panel-2/80 border border-line/60 px-0.5 shadow-2xs">
-            <Tooltip content={t('gitAgent.spotlightPrev') ? `${t('gitAgent.spotlightPrev')} (p)` : 'Previous spotlight commit (p)'} placement="bottom">
+            <Tooltip
+              content={
+                hasCommitSpotlight
+                  ? t('gitAgent.spotlightPrev')
+                    ? `${t('gitAgent.spotlightPrev')} (p)`
+                    : 'Previous spotlight commit (p)'
+                  : t('gitAgent.sidebarSpotlightPrev')
+                    ? `${t('gitAgent.sidebarSpotlightPrev')} (p)`
+                    : 'Previous marked item (p)'
+              }
+              placement="bottom"
+            >
               <button
                 type="button"
-                onClick={prevTarget}
+                onClick={hasCommitSpotlight ? prevTarget : prevSidebarTarget}
                 style={{ cursor: 'pointer' }}
                 className="flex size-4 items-center justify-center rounded-full text-ink-soft hover:bg-panel hover:text-ink active:scale-90 cursor-pointer transition-all"
-                aria-label="Previous Spotlight Commit"
+                aria-label={hasCommitSpotlight ? 'Previous Spotlight Commit' : 'Previous Marked Sidebar Item'}
               >
                 <LuChevronLeft className="size-3 pointer-events-none" />
               </button>
             </Tooltip>
 
             <span className="font-mono text-[10px] font-semibold px-1 tabular-nums text-ink select-none tracking-tight">
-              {currentIndex + 1}
+              {(hasCommitSpotlight ? currentIndex : sidebarCurrentIndex) + 1}
               <span className="text-ink-soft/50 mx-0.5 font-normal">/</span>
-              {targets.length}
+              {hasCommitSpotlight ? targets.length : sidebarTargets.length}
             </span>
 
-            <Tooltip content={t('gitAgent.spotlightNext') ? `${t('gitAgent.spotlightNext')} (n)` : 'Next spotlight commit (n)'} placement="bottom">
+            <Tooltip
+              content={
+                hasCommitSpotlight
+                  ? t('gitAgent.spotlightNext')
+                    ? `${t('gitAgent.spotlightNext')} (n)`
+                    : 'Next spotlight commit (n)'
+                  : t('gitAgent.sidebarSpotlightNext')
+                    ? `${t('gitAgent.sidebarSpotlightNext')} (n)`
+                    : 'Next marked item (n)'
+              }
+              placement="bottom"
+            >
               <button
                 type="button"
-                onClick={nextTarget}
+                onClick={hasCommitSpotlight ? nextTarget : nextSidebarTarget}
                 style={{ cursor: 'pointer' }}
                 className="flex size-4 items-center justify-center rounded-full text-ink-soft hover:bg-panel hover:text-ink active:scale-90 cursor-pointer transition-all"
-                aria-label="Next Spotlight Commit"
+                aria-label={hasCommitSpotlight ? 'Next Spotlight Commit' : 'Next Marked Sidebar Item'}
               >
                 <LuChevronRight className="size-3 pointer-events-none" />
               </button>
             </Tooltip>
           </div>
 
-          {currentTarget && (
+          {hasCommitSpotlight && currentTarget && (
             <>
               <div className="h-3.5 w-px shrink-0 bg-line/60" />
               <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
@@ -182,6 +229,28 @@ export function AgentSpotlightNavigator() {
                 </Tooltip>
                 <span className="truncate text-ink-soft text-xs" title={currentTarget.subject || currentTarget.reason}>
                   {currentTarget.subject || currentTarget.reason}
+                </span>
+              </div>
+            </>
+          )}
+
+          {hasSidebarSpotlight && currentSidebarTarget && (
+            <>
+              <div className="h-3.5 w-px shrink-0 bg-line/60" />
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+                <Tooltip content={t('gitAgent.sidebarSpotlightJump') || 'Locate in sidebar panel'} placement="bottom">
+                  <button
+                    type="button"
+                    onClick={() => locateSidebarItem?.(currentSidebarTarget.section, currentSidebarTarget.id)}
+                    style={{ cursor: 'pointer' }}
+                    className="h-5 shrink-0 inline-flex items-center rounded bg-panel-2 border border-line/60 px-1.5 font-mono text-[10px] text-ink-soft hover:bg-panel hover:text-accent hover:border-accent/40 active:scale-95 transition-all cursor-pointer"
+                    aria-label={`Locate ${currentSidebarTarget.id}`}
+                  >
+                    {currentSidebarTarget.id}
+                  </button>
+                </Tooltip>
+                <span className="truncate text-ink-soft text-xs" title={currentSidebarTarget.label || currentSidebarTarget.reason}>
+                  {currentSidebarTarget.reason || currentSidebarTarget.label}
                 </span>
               </div>
             </>

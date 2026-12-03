@@ -161,6 +161,12 @@ export const generalMenusFr: GeneralMenusSubset = {
   copiedSessionId: 'ID de session copié',
   copiedRunInfo: 'IDs d’exécution et de session copiés',
   runInfoTooltip: 'Run ID : {runId} · Session ID : {sessionId} (cliquer pour copier)',
+  sidebarSpotlightTitle: 'Inspection des éléments marqués',
+  sidebarSpotlightPrev: 'Élément marqué précédent',
+  sidebarSpotlightNext: 'Élément marqué suivant',
+  sidebarSpotlightJump: 'Localiser dans le panneau latéral',
+  locateStashTooltip: 'Localiser {stash} dans le panneau Stash',
+  stashAuditCompleteHeader: 'Liste complète des stashs correspondants ({count} au total, dont {omitted} supplémentaires) :',
 }
 
 export const generalMenusDe: GeneralMenusSubset = {
@@ -284,6 +290,12 @@ export const generalMenusDe: GeneralMenusSubset = {
   copiedSessionId: 'Sitzungs-ID kopiert',
   copiedRunInfo: 'Run- und Sitzungs-IDs kopiert',
   runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (zum Kopieren klicken)',
+  sidebarSpotlightTitle: 'Seitenleisten-Markierungen prüfen',
+  sidebarSpotlightPrev: 'Vorheriges markiertes Element',
+  sidebarSpotlightNext: 'Nächstes markiertes Element',
+  sidebarSpotlightJump: 'In Seitenleiste fokussieren',
+  locateStashTooltip: '{stash} im Stash-Panel fokussieren',
+  stashAuditCompleteHeader: 'Vollständige Liste passender Stashes ({count} gesamt, {omitted} ergänzte Einträge):',
 }
 
 export const generalMenusEs: GeneralMenusSubset = {
@@ -406,6 +418,12 @@ export const generalMenusEs: GeneralMenusSubset = {
   copiedSessionId: 'ID de sesión copiado',
   copiedRunInfo: 'IDs de ejecución y sesión copiados',
   runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (clic para copiar)',
+  sidebarSpotlightTitle: 'Inspección de elementos marcados',
+  sidebarSpotlightPrev: 'Elemento marcado anterior',
+  sidebarSpotlightNext: 'Siguiente elemento marcado',
+  sidebarSpotlightJump: 'Ubicar en el panel lateral',
+  locateStashTooltip: 'Ubicar {stash} en el panel de Stash',
+  stashAuditCompleteHeader: 'Lista completa de stashes coincidentes ({count} en total, {omitted} adicionales):',
 }
 
 export const generalMenusPtBr: GeneralMenusSubset = {
@@ -470,6 +488,12 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   copiedSessionId: 'ID da sessão copiado',
   copiedRunInfo: 'IDs de execução e sessão copiados',
   runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (clique para copiar)',
+  sidebarSpotlightTitle: 'Inspeção de itens destacados',
+  sidebarSpotlightPrev: 'Item destacado anterior',
+  sidebarSpotlightNext: 'Próximo item destacado',
+  sidebarSpotlightJump: 'Localizar no painel lateral',
+  locateStashTooltip: 'Localizar {stash} no painel de Stash',
+  stashAuditCompleteHeader: 'Lista completa de stashes correspondentes ({count} no total, incluindo {omitted} adicionais):',
 }
 
 export const generalMenusRu: GeneralMenusSubset = {
@@ -545,4 +569,10 @@ export const generalMenusRu: GeneralMenusSubset = {
   copiedSessionId: 'ID сессии скопирован',
   copiedRunInfo: 'ID запуска и сессии скопированы',
   runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (нажмите для копирования)',
+  sidebarSpotlightTitle: 'Обзор отмеченных элементов',
+  sidebarSpotlightPrev: 'Предыдущий отмеченный элемент',
+  sidebarSpotlightNext: 'Следующий отмеченный элемент',
+  sidebarSpotlightJump: 'Перейти в боковой панели',
+  locateStashTooltip: 'Найти {stash} в панели Stash',
+  stashAuditCompleteHeader: 'Полный список найденных stash ({count} всего, дополнено {omitted} пропущенных):',
 }

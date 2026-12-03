@@ -51,7 +51,7 @@ export function buildGitPanelWebMcpTools(source: SidebarToolSource, getContext: 
       properties: {
         targets: {
           type: 'array',
-          maxItems: 20,
+          maxItems: 100,
           items: {
             type: 'object',
             properties: {
@@ -73,8 +73,8 @@ export function buildGitPanelWebMcpTools(source: SidebarToolSource, getContext: 
       const ctx = getContext()
       if (!ctx) return webMcpError('context_stale', 'The active Git repository has changed.')
       const rawTargets = input?.targets
-      if (!Array.isArray(rawTargets) || rawTargets.length > 20) {
-        return webMcpError('invalid_input', 'Provide an array of up to 20 sidebar targets to mark.')
+      if (!Array.isArray(rawTargets) || rawTargets.length > 100) {
+        return webMcpError('invalid_input', 'Provide an array of up to 100 sidebar targets to mark.')
       }
       if (rawTargets.length === 0) {
         ctx.setSidebarSpotlight([])

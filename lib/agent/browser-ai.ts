@@ -45,7 +45,7 @@ When repository action or data is needed, output ONLY a fenced \`\`\`tool_code b
 \`\`\`tool_code
 {"name": "sync_branch", "arguments": {"branch": "master"}}
 \`\`\`
-Use yggit_audit_stashes when evaluating stale or obsolete stashes. Reply in Simplified Chinese if the user writes in Chinese; keep answers concise (2-5 short lines, cite concrete branch names, stash IDs, or counts directly).`
+Use yggit_audit_stashes when evaluating stale or obsolete stashes. When enumerating audited stashes, branches, or commits, list all matching items completely (including older entries) without silently dropping tail items; otherwise reply concisely in Simplified Chinese when the user writes in Chinese.`
 
 /** Compact JSON tool payloads cleanly without amputating `total` / `count` summary fields. */
 function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
@@ -53,6 +53,11 @@ function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
   if (raw.startsWith('{')) {
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>
+      if ('sidebarSpotlightTargets' in parsed) {
+        delete parsed.sidebarSpotlightTargets
+        const withoutSpotlight = JSON.stringify(parsed)
+        if (withoutSpotlight.length <= maxChars) return withoutSpotlight
+      }
       for (const arrayKey of ['items', 'commits', 'branches', 'projects', 'files'] as const) {
         const list = parsed[arrayKey]
         if (!Array.isArray(list)) continue

@@ -25,6 +25,7 @@ import {
 } from '@/components/git/sidebar/sidebarUtils'
 import { useBranchContextMenu } from '@/components/git/sidebar/useBranchContextMenu'
 import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarContextMenus'
+import { useSidebarLocate } from '@/components/git/sidebar/useSidebarLocate'
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
 import { useStashMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
@@ -331,58 +332,18 @@ export function GitSidebar({
   const [contextConfig] = useContextMenuConfig()
   const asideRef = useRef<HTMLElement>(null)
   const spotlight = useOptionalSpotlight()
-  const sidebarSpotlightTargets = spotlight?.sidebarTargets
-  const focusedSidebarItem = spotlight?.focusedSidebarItem
 
-  useEffect(() => {
-    if (!sidebarSpotlightTargets || sidebarSpotlightTargets.length === 0 || !ready) return
-    setOpen((prev) => {
-      const next = { ...prev }
-      let changed = false
-      for (const item of sidebarSpotlightTargets) {
-        if (!next[item.section]) {
-          next[item.section] = true
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-    for (const item of sidebarSpotlightTargets) {
-      if (item.section === 'local' || item.section === 'remote') {
-        const remote = item.section === 'remote' ? view.remotes.find((entry) => entry.name === item.id) : undefined
-        const branchPath = remote?.branch || item.id
-        const prefix = remote ? `remote:${remote.remote}` : 'local'
-        if (remote) {
-          setOpenRemotes((prev) => (prev[remote.remote] ? prev : { ...prev, [remote.remote]: true }))
-        }
-        const parts = branchPath.split('/')
-        if (parts.length > 1) {
-          setOpenFolders((prev) => {
-            const next = { ...prev }
-            for (let depth = 1; depth < parts.length; depth += 1) {
-              next[`${prefix}:${parts.slice(0, depth).join('/')}`] = true
-            }
-            return next
-          })
-        }
-      }
-    }
-  }, [sidebarSpotlightTargets, ready, setOpen, setOpenFolders, setOpenRemotes, view.remotes])
-
-  useEffect(() => {
-    if (!focusedSidebarItem || !ready) return
-    const aside = asideRef.current
-    const targetKey = `${focusedSidebarItem.section}:${focusedSidebarItem.id}`
-    let cleanupFlash: (() => void) | undefined
-    const frame = window.requestAnimationFrame(() => {
-      const el = [...(aside?.querySelectorAll<HTMLElement>('[data-sidebar-item-key]') ?? [])].find((node) => node.dataset.sidebarItemKey === targetKey) ?? null
-      cleanupFlash = triggerFocusFlash(el, aside)
-    })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      cleanupFlash?.()
-    }
-  }, [focusedSidebarItem, ready])
+  useSidebarLocate({
+    asideRef,
+    ready,
+    view,
+    spotlight,
+    setOpen,
+    setOpenFolders,
+    setOpenRemotes,
+    setQueries,
+    onSelect,
+  })
 
   const focusBranch = useCallback(
     (branch: GitHistoryBranch) => {

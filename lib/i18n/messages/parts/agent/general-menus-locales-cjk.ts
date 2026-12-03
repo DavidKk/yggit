@@ -168,6 +168,12 @@ export const generalMenusCht: GeneralMenusSubset = {
   copiedSessionId: '已複製工作階段 ID',
   copiedRunInfo: '已複製執行與工作階段 ID',
   runInfoTooltip: '執行 ID：{runId} · 工作階段 ID：{sessionId}（點擊複製）',
+  sidebarSpotlightTitle: '側欄醒目標記巡檢',
+  sidebarSpotlightPrev: '上一個標記項目',
+  sidebarSpotlightNext: '下一個標記項目',
+  sidebarSpotlightJump: '定位到側欄對應項目',
+  locateStashTooltip: '點擊定位到暫存面板中的 {stash}',
+  stashAuditCompleteHeader: '完整符合暫存清單（共 {count} 筆，以下補充未完整列出的 {omitted} 筆）：',
 }
 
 export const generalMenusKo: GeneralMenusSubset = {
@@ -391,6 +397,12 @@ export const generalMenusKo: GeneralMenusSubset = {
   copiedSessionId: '세션 ID가 복사되었습니다',
   copiedRunInfo: '실행 및 세션 ID가 복사되었습니다',
   runInfoTooltip: '실행 ID: {runId} · 세션 ID: {sessionId} (클릭하여 복사)',
+  sidebarSpotlightTitle: '사이드바 강조 탐색',
+  sidebarSpotlightPrev: '이전 강조 항목',
+  sidebarSpotlightNext: '다음 강조 항목',
+  sidebarSpotlightJump: '사이드바에서 항목 찾기',
+  locateStashTooltip: '스태시 패널에서 {stash} 위치로 이동',
+  stashAuditCompleteHeader: '일치하는 전체 스태시 목록(총 {count}개, 누락된 {omitted}개 포함):',
 }
 
 export const generalMenusJa: GeneralMenusSubset = {
@@ -614,4 +626,10 @@ export const generalMenusJa: GeneralMenusSubset = {
   copiedSessionId: 'セッション ID をコピーしました',
   copiedRunInfo: '実行・セッション ID をコピーしました',
   runInfoTooltip: '実行 ID: {runId} · セッション ID: {sessionId}（クリックしてコピー）',
+  sidebarSpotlightTitle: 'サイドバーハイライト巡回',
+  sidebarSpotlightPrev: '前のマーク項目',
+  sidebarSpotlightNext: '次のマーク項目',
+  sidebarSpotlightJump: 'サイドバーの対象項目へ移動',
+  locateStashTooltip: 'スタッシュパネルで {stash} を表示',
+  stashAuditCompleteHeader: '一致する全スタッシュ一覧（全 {count} 件、省略された {omitted} 件を補完）:',
 }

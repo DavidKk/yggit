@@ -96,6 +96,9 @@ export function applyToolExecutionSideEffects(params: {
   if (toolExec.spotlightTargets && spotlightCtx) {
     spotlightCtx.setSpotlightTargets(toolExec.spotlightTargets)
   }
+  if (toolExec.sidebarSpotlightTargets && spotlightCtx?.setSidebarSpotlightTargets) {
+    spotlightCtx.setSidebarSpotlightTargets(toolExec.sidebarSpotlightTargets)
+  }
   if (toolExec.codeAnnotation && spotlightCtx) {
     spotlightCtx.setCodeAnnotation(toolExec.codeAnnotation)
   }

@@ -29,7 +29,7 @@ export function resolveModelBudgetTier(config: Pick<EphemeralAgentConfig, 'provi
 
 export function getContextBudgetSpec(tier: ModelBudgetTier): ContextBudgetSpec {
   if (tier === 'compact') {
-    return { tier, maxToolResultChars: 2_200, maxContextChars: 7_500, keepVerbatimToolMessages: 2 }
+    return { tier, maxToolResultChars: 3_200, maxContextChars: 7_500, keepVerbatimToolMessages: 2 }
   }
   if (tier === 'large') {
     return { tier, maxToolResultChars: 14_000, maxContextChars: 80_000, keepVerbatimToolMessages: 6 }
@@ -61,6 +61,7 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
         const kept: unknown[] = []
         const baseMeta: Record<string, unknown> = { ...parsed }
         delete baseMeta[arrayKey]
+        delete baseMeta.sidebarSpotlightTargets
         for (const entry of list) {
           const candidate = JSON.stringify({
             ...baseMeta,
@@ -72,12 +73,51 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
           if (candidate.length > maxChars) break
           kept.push(entry)
         }
+        // If verbose objects got truncated early (e.g. 40+ audited stashes in compact mode), cap verbose head items and preserve concise 1-line digest rows for ALL remaining entries.
+        let effectiveKept = kept
+        let compactDigest: string[] | undefined
+        if (kept.length < list.length) {
+          const allDigestRows = list
+            .map((entry) => {
+              if (!entry || typeof entry !== 'object') return String(entry)
+              const rec = entry as Record<string, unknown>
+              const id = typeof rec.id === 'string' ? rec.id : typeof rec.name === 'string' ? rec.name : typeof rec.hash === 'string' ? String(rec.hash).slice(0, 8) : ''
+              const age = typeof rec.ageDays === 'number' ? `${rec.ageDays}d` : ''
+              const date = typeof rec.date === 'string' ? rec.date : ''
+              const subj = typeof rec.subject === 'string' ? rec.subject.slice(0, 24) : ''
+              return [id, date, age, subj].filter(Boolean).join('|')
+            })
+            .filter(Boolean)
+          if (allDigestRows.length > kept.length) {
+            const headKept = kept.slice(0, Math.min(kept.length, 6))
+            const headLen = JSON.stringify({
+              ...baseMeta,
+              total: typeof parsed.total === 'number' ? parsed.total : list.length,
+              shown: headKept.length,
+              truncatedForContext: true,
+              [arrayKey]: headKept,
+            }).length
+            const digestBudget = Math.max(0, maxChars - headLen - 40)
+            const picked: string[] = []
+            let used = 0
+            for (const row of allDigestRows) {
+              if (used + row.length + 4 > digestBudget) break
+              picked.push(row)
+              used += row.length + 4
+            }
+            if (picked.length > kept.length) {
+              effectiveKept = headKept
+              compactDigest = picked
+            }
+          }
+        }
         return JSON.stringify({
           ...baseMeta,
           total: typeof parsed.total === 'number' ? parsed.total : list.length,
-          shown: kept.length,
-          truncatedForContext: kept.length < list.length,
-          [arrayKey]: kept,
+          shown: effectiveKept.length,
+          truncatedForContext: effectiveKept.length < list.length,
+          [arrayKey]: effectiveKept,
+          ...(compactDigest ? { compactSummaryRows: compactDigest } : {}),
         })
       }
     } catch {

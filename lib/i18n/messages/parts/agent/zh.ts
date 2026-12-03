@@ -809,5 +809,11 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     copiedSessionId: '已复制会话 ID',
     copiedRunInfo: '已复制运行与会话 ID',
     runInfoTooltip: '运行 ID：{runId} · 会话 ID：{sessionId}（点击复制）',
+    sidebarSpotlightTitle: '侧栏高亮巡检',
+    sidebarSpotlightPrev: '上一标记项',
+    sidebarSpotlightNext: '下一标记项',
+    sidebarSpotlightJump: '定位到侧栏对应项',
+    locateStashTooltip: '点击定位到暂存面板中的 {stash}',
+    stashAuditCompleteHeader: '完整匹配暂存列表（共 {count} 条，以下补充未完整展示的 {omitted} 条）：',
   },
 }

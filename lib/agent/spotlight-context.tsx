@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
+import type { GitStash } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 export type SidebarSpotlightSection = 'local' | 'remote' | 'stash' | 'tag' | 'worktree' | 'submodule'
@@ -49,9 +50,19 @@ export interface SpotlightContextValue {
   registerNavigateHandler: (handler: (hash: string) => void) => () => void
   sidebarTargets?: AgentSidebarAnnotation[]
   sidebarTargetsMap?: Map<string, AgentSidebarAnnotation>
+  sidebarCurrentIndex?: number
+  currentSidebarTarget?: AgentSidebarAnnotation | null
   focusedSidebarItem?: AgentSidebarAnnotation | null
+  sidebarStashes?: GitStash[]
+  sidebarStashesMap?: Map<string, GitStash>
   setSidebarSpotlightTargets?: (targets: AgentSidebarAnnotation[]) => void
   clearSidebarSpotlight?: () => void
+  nextSidebarTarget?: () => void
+  prevSidebarTarget?: () => void
+  focusSidebarTarget?: (section: SidebarSpotlightSection, id: string) => void
+  locateSidebarItem?: (section: SidebarSpotlightSection, id: string) => void
+  registerSidebarLocateHandler?: (handler: (section: SidebarSpotlightSection, id: string) => void) => () => void
+  setSidebarStashes?: (stashes: GitStash[]) => void
 }
 
 export const SpotlightContext = createContext<SpotlightContextValue | null>(null)
@@ -62,8 +73,28 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const [focusedHash, setFocusedHash] = useState<string | null>(null)
   const [codeAnnotation, setCodeAnnotation] = useState<AgentCodeAnnotation | null>(null)
   const [sidebarTargets, setSidebarTargets] = useState<AgentSidebarAnnotation[]>([])
+  const [sidebarCurrentIndex, setSidebarCurrentIndex] = useState(0)
   const [focusedSidebarItem, setFocusedSidebarItem] = useState<AgentSidebarAnnotation | null>(null)
+  const [sidebarStashes, setSidebarStashes] = useState<GitStash[]>([])
   const clearCodeAnnotation = useCallback(() => setCodeAnnotation(null), [])
+  const sidebarLocateRef = React.useRef<((section: SidebarSpotlightSection, id: string) => void) | undefined>(undefined)
+
+  const registerSidebarLocateHandler = useCallback((handler: (section: SidebarSpotlightSection, id: string) => void) => {
+    sidebarLocateRef.current = handler
+    return () => {
+      if (sidebarLocateRef.current === handler) {
+        sidebarLocateRef.current = undefined
+      }
+    }
+  }, [])
+
+  const notifySidebarLocate = useCallback((section: SidebarSpotlightSection, id: string) => {
+    if (sidebarLocateRef.current) {
+      sidebarLocateRef.current(section, id)
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section, id } }))
+    }
+  }, [])
 
   const navigateCallbackRef = React.useRef<((hash: string) => void) | undefined>(onNavigateCommit)
   React.useEffect(() => {
@@ -124,6 +155,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
     setCurrentIndex(0)
     setFocusedHash(null)
     setSidebarTargets([])
+    setSidebarCurrentIndex(0)
     setFocusedSidebarItem(null)
   }, [])
 
@@ -138,20 +170,77 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
     return map
   }, [sidebarTargets])
 
+  const sidebarStashesMap = useMemo(() => {
+    const map = new Map<string, GitStash>()
+    for (const stash of sidebarStashes) {
+      map.set(stash.name, stash)
+    }
+    return map
+  }, [sidebarStashes])
+
+  const currentSidebarTarget = useMemo(() => {
+    if (sidebarTargets.length === 0) return null
+    return sidebarTargets[sidebarCurrentIndex] || sidebarTargets[0] || null
+  }, [sidebarTargets, sidebarCurrentIndex])
+
   const setSidebarSpotlightTargets = useCallback((nextTargets: AgentSidebarAnnotation[]) => {
     setSidebarTargets(nextTargets)
     if (nextTargets.length === 0) {
+      setSidebarCurrentIndex(0)
       setFocusedSidebarItem(null)
       return
     }
-    const primary = nextTargets.find((item) => item.role === 'primary') ?? nextTargets[0]
-    setFocusedSidebarItem(primary ?? null)
+    const primaryIdx = nextTargets.findIndex((item) => item.role === 'primary')
+    const initialIdx = primaryIdx >= 0 ? primaryIdx : 0
+    setSidebarCurrentIndex(initialIdx)
+    setFocusedSidebarItem(nextTargets[initialIdx] ?? null)
   }, [])
 
   const clearSidebarSpotlight = useCallback(() => {
     setSidebarTargets([])
+    setSidebarCurrentIndex(0)
     setFocusedSidebarItem(null)
   }, [])
+
+  const focusSidebarTarget = useCallback(
+    (section: SidebarSpotlightSection, id: string) => {
+      const idx = sidebarTargets.findIndex((item) => item.section === section && (item.id === id || item.itemId === id))
+      if (idx >= 0) {
+        setSidebarCurrentIndex(idx)
+        setFocusedSidebarItem(sidebarTargets[idx])
+        notifySidebarLocate(sidebarTargets[idx].section, sidebarTargets[idx].id)
+      } else {
+        setFocusedSidebarItem({ section, id, label: id, role: 'primary', evidenceGrade: 'Fact', reason: id })
+        notifySidebarLocate(section, id)
+      }
+    },
+    [sidebarTargets, notifySidebarLocate]
+  )
+
+  const locateSidebarItem = useCallback(
+    (section: SidebarSpotlightSection, id: string) => {
+      focusSidebarTarget(section, id)
+    },
+    [focusSidebarTarget]
+  )
+
+  const nextSidebarTarget = useCallback(() => {
+    if (sidebarTargets.length === 0) return
+    const nextIdx = (sidebarCurrentIndex + 1) % sidebarTargets.length
+    setSidebarCurrentIndex(nextIdx)
+    const target = sidebarTargets[nextIdx]
+    setFocusedSidebarItem(target)
+    notifySidebarLocate(target.section, target.id)
+  }, [sidebarTargets, sidebarCurrentIndex, notifySidebarLocate])
+
+  const prevSidebarTarget = useCallback(() => {
+    if (sidebarTargets.length === 0) return
+    const prevIdx = (sidebarCurrentIndex - 1 + sidebarTargets.length) % sidebarTargets.length
+    setSidebarCurrentIndex(prevIdx)
+    const target = sidebarTargets[prevIdx]
+    setFocusedSidebarItem(target)
+    notifySidebarLocate(target.section, target.id)
+  }, [sidebarTargets, sidebarCurrentIndex, notifySidebarLocate])
 
   const focusTarget = useCallback(
     (hash: string) => {
@@ -205,9 +294,19 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       registerNavigateHandler,
       sidebarTargets,
       sidebarTargetsMap,
+      sidebarCurrentIndex,
+      currentSidebarTarget,
       focusedSidebarItem,
+      sidebarStashes,
+      sidebarStashesMap,
       setSidebarSpotlightTargets,
       clearSidebarSpotlight,
+      nextSidebarTarget,
+      prevSidebarTarget,
+      focusSidebarTarget,
+      locateSidebarItem,
+      registerSidebarLocateHandler,
+      setSidebarStashes,
     }),
     [
       active,
@@ -226,9 +325,19 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       clearCodeAnnotation,
       sidebarTargets,
       sidebarTargetsMap,
+      sidebarCurrentIndex,
+      currentSidebarTarget,
       focusedSidebarItem,
+      sidebarStashes,
+      sidebarStashesMap,
       setSidebarSpotlightTargets,
       clearSidebarSpotlight,
+      nextSidebarTarget,
+      prevSidebarTarget,
+      focusSidebarTarget,
+      locateSidebarItem,
+      registerSidebarLocateHandler,
+      setSidebarStashes,
     ]
   )
 

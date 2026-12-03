@@ -807,4 +807,10 @@ export type GitAgentMessages = {
   copiedSessionId: string
   copiedRunInfo: string
   runInfoTooltip: string
+  sidebarSpotlightTitle: string
+  sidebarSpotlightPrev: string
+  sidebarSpotlightNext: string
+  sidebarSpotlightJump: string
+  locateStashTooltip: string
+  stashAuditCompleteHeader: string
 }

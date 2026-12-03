@@ -158,5 +158,14 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
       },
     }
   }
+  if (gitResult.ok && gitResult.data && Array.isArray((gitResult.data as { sidebarSpotlightTargets?: unknown }).sidebarSpotlightTargets)) {
+    return {
+      ...gitResult,
+      uiEffect: {
+        tool: 'yggit_mark_sidebar_items',
+        args: { targets: (gitResult.data as { sidebarSpotlightTargets: unknown[] }).sidebarSpotlightTargets },
+      },
+    }
+  }
   return gitResult
 }

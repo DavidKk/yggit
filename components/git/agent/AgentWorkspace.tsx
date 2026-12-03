@@ -35,9 +35,12 @@ import { cn } from '@/lib/utils'
 
 import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentFairyIcon } from './AgentFairyIcon'
+import { AgentFormattedMessage as FormattedMessage } from './AgentFormattedMessage'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
+
+export { FormattedMessage }
 
 interface Props {
   repoPath?: string
@@ -633,85 +636,6 @@ export function AgentWorkspace({ repoPath, className }: Props) {
           </form>
         </div>
       </aside>
-    </>
-  )
-}
-
-/** Formats LLM responses with simple markdown parsing for readability. */
-export function FormattedMessage({ content }: { content: string }) {
-  const parts = useMemo(() => {
-    const lines = content.split('\n')
-    return lines.map((line, index) => {
-      // Bullet list item
-      if (/^[-*]\s+/.test(line)) {
-        const itemText = line.replace(/^[-*]\s+/, '')
-        return (
-          <li key={index} className="ml-3.5 list-disc my-0.5">
-            <InlineFormatted text={itemText} />
-          </li>
-        )
-      }
-      // Numbered list item
-      if (/^\d+\.\s+/.test(line)) {
-        const itemText = line.replace(/^\d+\.\s+/, '')
-        return (
-          <li key={index} className="ml-3.5 list-decimal my-0.5">
-            <InlineFormatted text={itemText} />
-          </li>
-        )
-      }
-      // Heading
-      if (/^#{1,3}\s+/.test(line)) {
-        const headingText = line.replace(/^#{1,3}\s+/, '')
-        return (
-          <p key={index} className="font-semibold text-ink my-1">
-            <InlineFormatted text={headingText} />
-          </p>
-        )
-      }
-      // Empty line
-      if (!line.trim()) {
-        return <div key={index} className="h-1.5" />
-      }
-      // Standard paragraph line
-      return (
-        <p key={index} className="my-0.5">
-          <InlineFormatted text={line} />
-        </p>
-      )
-    })
-  }, [content])
-
-  return <div className="space-y-0.5 leading-relaxed">{parts}</div>
-}
-
-/** Formats inline bold, inline code, and commit hashes. */
-function InlineFormatted({ text }: { text: string }) {
-  // Regex to split by `code`, **bold**, or standard text
-  const tokens = useMemo(() => {
-    const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g
-    return text.split(regex).filter(Boolean)
-  }, [text])
-
-  return (
-    <>
-      {tokens.map((token, idx) => {
-        if (token.startsWith('`') && token.endsWith('`')) {
-          return (
-            <code key={idx} className="rounded bg-[var(--overlay-10)] px-1 py-0.5 font-mono text-[11px] text-accent font-medium mx-0.5">
-              {token.slice(1, -1)}
-            </code>
-          )
-        }
-        if (token.startsWith('**') && token.endsWith('**')) {
-          return (
-            <strong key={idx} className="font-semibold text-ink">
-              {token.slice(2, -2)}
-            </strong>
-          )
-        }
-        return <span key={idx}>{token}</span>
-      })}
     </>
   )
 }

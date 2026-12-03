@@ -1,3 +1,4 @@
+import { buildStashSidebarAnnotations } from '@/lib/agent/stash-audit-helper'
 import type { GitDriverMode } from '@/lib/git/driver/types'
 import { type GitHistoryBranch, MAX_HISTORY_BRANCHES } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
@@ -249,14 +250,16 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
             const branchMatch = /^(?:WIP on|On)\s+([^:\s]+):/i.exec(stash.subject || '')
             const sourceBranch = branchMatch?.[1] || null
             const sourceBranchExists = sourceBranch ? localBranches.has(sourceBranch) || remoteBranches.has(sourceBranch) : null
+            const isHidden = isStashHidden(hidden, stash)
+            const isBaseKnown = stash.base ? loadedCommits.has(stash.base) : false
             return {
               id: stash.name,
               date: stash.date ? stash.date.slice(0, 10) : '',
               ageDays,
               subject: stash.subject,
               ...(sourceBranch ? { sourceBranch, sourceBranchExists } : {}),
-              baseKnown: stash.base ? loadedCommits.has(stash.base) : false,
-              hidden: isStashHidden(hidden, stash),
+              ...(isBaseKnown ? { baseKnown: true } : {}),
+              ...(isHidden ? { hidden: true } : {}),
             }
           })
 
@@ -268,6 +271,7 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
 
           const pageItems = filtered.slice(offset, offset + limit)
           const nextOffset = offset + limit < filtered.length ? offset + limit : null
+          const sidebarSpotlightTargets = buildStashSidebarAnnotations(filtered)
           return {
             ok: true,
             referenceDate: new Date(nowMs).toISOString().slice(0, 10),
@@ -277,6 +281,7 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
             offset,
             nextOffset,
             items: pageItems,
+            sidebarSpotlightTargets,
           }
         })
     ),

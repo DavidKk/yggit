@@ -27,7 +27,9 @@ import { RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from './run-runtime-policy'
 import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME, querySessionLogs, recordSessionLog, type SessionLogKind } from './session-log-store'
+import type { AgentSidebarAnnotation } from './spotlight-context'
 import type { useOptionalSpotlight } from './spotlight-context'
+import { type AuditedStashEntry, ensureCompleteStashAuditReply, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from './subtask-orchestrator'
 
 function executeClientSessionLogQuery(parsedArgs: Record<string, unknown>, fallbackSessionId: string): ToolExecutionResponse {
@@ -257,6 +259,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let usage = res.usage
     let navigated = false
     let hitLoopGuard = false
+    let latestAuditedStashes: AuditedStashEntry[] = []
     const stuckDetector = createStuckLoopDetector()
 
     for (let round = 0; !deadline.signal.aborted; round++) {
@@ -415,7 +418,19 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           })
         }
 
-        if ('uiNavigation' in toolExec && applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })) {
+        if (tc.function.name === 'yggit_audit_stashes' && toolExec.ok) {
+          const audited = extractAuditedStashesFromToolResult(toolExec.result)
+          if (audited.length > 0) {
+            latestAuditedStashes = audited
+          }
+        }
+
+        const nestedSpotlight =
+          !toolExec.sidebarSpotlightTargets && toolExec.result && typeof toolExec.result === 'object'
+            ? (toolExec.result as { sidebarSpotlightTargets?: AgentSidebarAnnotation[] }).sidebarSpotlightTargets
+            : undefined
+        const execWithEffects = nestedSpotlight ? { ...toolExec, sidebarSpotlightTargets: nestedSpotlight } : toolExec
+        if (applyToolExecutionSideEffects({ toolExec: execWithEffects, mode, router, spotlightCtx })) {
           navigated = true
         }
 
@@ -501,7 +516,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
     const strippedContent = stripToolCodeBlocks(res.content)
     const isFallbackReply = !strippedContent.trim()
-    const cleanedContent = !isFallbackReply ? strippedContent : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
+    const baseContent = !isFallbackReply ? strippedContent : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
+    const cleanedContent = !isFallbackReply && latestAuditedStashes.length > 0 ? ensureCompleteStashAuditReply(baseContent, latestAuditedStashes, tNow) : baseContent
     const totalDurationMs = Date.now() - runStartedAt
     if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
     setMessages((prev) =>

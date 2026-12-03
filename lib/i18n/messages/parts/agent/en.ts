@@ -812,5 +812,11 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     copiedSessionId: 'Session ID copied',
     copiedRunInfo: 'Run & Session IDs copied',
     runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (Click to copy)',
+    sidebarSpotlightTitle: 'Sidebar Highlight Inspection',
+    sidebarSpotlightPrev: 'Previous marked item',
+    sidebarSpotlightNext: 'Next marked item',
+    sidebarSpotlightJump: 'Locate in sidebar panel',
+    locateStashTooltip: 'Locate {stash} in Stash panel',
+    stashAuditCompleteHeader: 'Complete matching stash entries ({count} total, including {omitted} additional entries):',
   },
 }
