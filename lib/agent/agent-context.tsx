@@ -13,6 +13,7 @@ import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 
 import { type AgentContextValue, buildAgentSystemMessages, DEFAULT_REDACTION_OPTIONS, resolveFallbackUiRoute, useOptionalPathname, useOptionalRouter } from './agent-context-types'
+import { extractRepoHintFromLocation } from './chat-storage'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
 import { getLocalModelSpec } from './local-models'
 import { isLocalRuntimeWarmedUp } from './local-warmup'
@@ -27,6 +28,7 @@ import { addStepToTask, completeTask, createTask, failTask } from './tasks/stora
 import { buildMcpToolDefinitions } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
+import { useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentProfiles } from './use-agent-profiles'
 import { getWorkdeskContext } from './workdesk-context'
 export { type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
@@ -85,32 +87,42 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       document.documentElement.dataset.agentDockMode = dockMode
     }
   }, [dockMode])
-  const [messages, setMessages] = useState<AgentChatMessage[]>([])
-  const [isProcessing, setIsProcessing] = useState(false)
-  const [activeResultSummary, setActiveResultSummary] = useState<string | null>(null)
   const [activeRepo, setActiveRepo] = useState<string>(currentRepo || '')
   const [activeBranch, setActiveBranch] = useState<string>('')
+  const prevPathnameRef = useRef<string>(pathname)
 
   useEffect(() => {
     if (currentRepo) {
       setActiveRepo(currentRepo)
-    } else if (typeof window !== 'undefined') {
-      const slugRepo = extractRepoSlugFromPathname(window.location.pathname)
-      if (slugRepo) setActiveRepo(slugRepo)
+      return
     }
-  }, [currentRepo])
+    if (typeof window === 'undefined') return
+    const pathnameChanged = prevPathnameRef.current !== pathname
+    prevPathnameRef.current = pathname
+    const urlHint = extractRepoHintFromLocation(pathname, window.location.search) || extractRepoSlugFromPathname(window.location.pathname)
+    if (urlHint) {
+      setActiveRepo((prev) => (pathnameChanged || !prev ? urlHint : prev))
+    } else if (pathnameChanged) {
+      setActiveRepo('')
+    }
+  }, [currentRepo, pathname])
+
+  const { messages, setMessages, activeResultSummary, setActiveResultSummary, isProcessing, setIsProcessing, beginLocalTurn, clearThread, messagesRef } = useAgentChatSync(
+    activeRepo,
+    currentRepo,
+    pathname
+  )
 
   const redactionSessionRef = useRef<RedactionSession>(createRedactionSession())
   const spotlightCtx = useOptionalSpotlight()
 
   const clearMessages = useCallback(() => {
-    setMessages([])
-    setActiveResultSummary(null)
+    clearThread()
     redactionSessionRef.current = createRedactionSession()
     if (spotlightCtx) {
       spotlightCtx.clearSpotlight()
     }
-  }, [spotlightCtx])
+  }, [clearThread, spotlightCtx])
 
   const executeAgentTurn = useCallback(
     async (updatedHistory: AgentChatMessage[], trimmed: string, initialAssistantId: string, repo: string) => {
@@ -502,7 +514,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         setIsProcessing(false)
       }
     },
-    [config, activeProfileId, activeProfile?.name, redactionOptions, spotlightCtx, modelFilter, router]
+    [config, activeProfileId, activeProfile?.name, redactionOptions, spotlightCtx, modelFilter, router, setMessages, setActiveResultSummary, setIsProcessing]
   )
 
   const resolveRepoTarget = useCallback(
@@ -541,33 +553,33 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         createdAt: Date.now() + 1,
       }
 
-      const updatedHistory = [...messages, userMessage]
-      setMessages([...updatedHistory, initialAssistantMessage])
-      setIsProcessing(true)
+      const updatedHistory = [...messagesRef.current, userMessage]
+      beginLocalTurn(repo, [...updatedHistory, initialAssistantMessage], assistantMsgId)
       const promptForLlm = options?.llmPrompt?.trim() || trimmed
       await executeAgentTurn(updatedHistory, promptForLlm, assistantMsgId, repo)
     },
-    [isProcessing, messages, resolveRepoTarget, executeAgentTurn]
+    [isProcessing, messagesRef, resolveRepoTarget, beginLocalTurn, executeAgentTurn]
   )
 
   const retryMessage = useCallback(
     async (assistantMsgId?: string) => {
-      if (isProcessing || messages.length === 0) return
+      const currentMessages = messagesRef.current
+      if (isProcessing || currentMessages.length === 0) return
 
-      const targetIndex = assistantMsgId ? messages.findIndex((m) => m.id === assistantMsgId) : messages.length - 1
+      const targetIndex = assistantMsgId ? currentMessages.findIndex((m) => m.id === assistantMsgId) : currentMessages.length - 1
       if (targetIndex < 0) return
 
       let userIndex = -1
       for (let i = targetIndex; i >= 0; i -= 1) {
-        if (messages[i]?.role === 'user') {
+        if (currentMessages[i]?.role === 'user') {
           userIndex = i
           break
         }
       }
       if (userIndex < 0) return
 
-      const userMsg = messages[userIndex]
-      const baseHistory = messages.slice(0, userIndex + 1)
+      const userMsg = currentMessages[userIndex]
+      const baseHistory = currentMessages.slice(0, userIndex + 1)
       const nextAssistantId = `msg_${Date.now() + 1}`
       const initialAssistantMessage: AgentChatMessage = {
         id: nextAssistantId,
@@ -577,11 +589,11 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         createdAt: Date.now() + 1,
       }
 
-      setMessages([...baseHistory, initialAssistantMessage])
-      setIsProcessing(true)
-      await executeAgentTurn(baseHistory, userMsg.content, nextAssistantId, resolveRepoTarget())
+      const targetRepo = resolveRepoTarget()
+      beginLocalTurn(targetRepo, [...baseHistory, initialAssistantMessage], nextAssistantId)
+      await executeAgentTurn(baseHistory, userMsg.content, nextAssistantId, targetRepo)
     },
-    [isProcessing, messages, resolveRepoTarget, executeAgentTurn]
+    [isProcessing, messagesRef, resolveRepoTarget, beginLocalTurn, executeAgentTurn]
   )
 
   const value = useMemo(
