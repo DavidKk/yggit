@@ -3,8 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { DATA_DIR } from '@/constants/paths'
-import { AGENT_CHAT_MAX_MESSAGES } from '@/lib/agent/chat-storage'
-import type { AgentChatMessage } from '@/lib/agent/types'
+import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from '@/lib/agent/types'
 
 export interface LocalAgentUiEffect {
   id: string

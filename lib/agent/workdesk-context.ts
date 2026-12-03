@@ -1,3 +1,5 @@
+'use client'
+
 /**
  * Workdesk Context Bridge for Git Agent.
  * Adheres to docs/technical/yggit-workdesk-architecture.md §6.1

@@ -39,6 +39,18 @@ export interface RedactionOptions {
   allowList: string[]
 }
 
+export const DEFAULT_REDACTION_OPTIONS: RedactionOptions = {
+  enabled: true,
+  categories: {
+    secrets: true,
+    pii: true,
+    network: true,
+    custom: true,
+  },
+  customWords: [],
+  allowList: [],
+}
+
 /**
  * Result of a text redaction operation.
  */

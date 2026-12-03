@@ -4,6 +4,9 @@
 
 import { LOCAL_BROWSER_MODELS } from './local-models'
 
+/** Maximum number of chat messages retained per persisted project thread. */
+export const AGENT_CHAT_MAX_MESSAGES = 80
+
 export type AgentProviderType =
   | 'chatgpt'
   | 'openai'

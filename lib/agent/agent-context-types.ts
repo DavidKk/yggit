@@ -1,9 +1,11 @@
+'use client'
+
 import { usePathname, useRouter } from 'next/navigation'
 import type React from 'react'
 
 import type { ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
-import type { RedactionOptions } from './redact/types'
+import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
 import { withSystemPrompt } from './system-prompt'
 import type { AgentChatMessage, AgentDockMode, EphemeralAgentConfig } from './types'
 import { getWorkdeskContext } from './workdesk-context'
@@ -38,17 +40,7 @@ export function useOptionalPathname(): string {
   }
 }
 
-export const DEFAULT_REDACTION_OPTIONS: RedactionOptions = {
-  enabled: true,
-  categories: {
-    secrets: true,
-    pii: true,
-    network: true,
-    custom: true,
-  },
-  customWords: [],
-  allowList: [],
-}
+export { DEFAULT_REDACTION_OPTIONS }
 
 export function resolveFallbackUiRoute(userPrompt: string, responseContent: string): string | null {
   const contentLower = responseContent.toLowerCase()

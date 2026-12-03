@@ -1,7 +1,6 @@
-import { DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
 import { deleteEdgeIdbThread, type EdgeStoredAgentThread, readEdgeIdbThread, writeEdgeIdbThread } from './edge-idb'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
-import type { RedactionOptions } from './redact/types'
+import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
 import { StreamingUnmasker, unmaskText } from './redact/unmask'
 import { withSystemPrompt } from './system-prompt'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'

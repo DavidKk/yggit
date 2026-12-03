@@ -1,7 +1,6 @@
-import { DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context-types'
 import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
-import type { RedactionOptions } from '@/lib/agent/redact/types'
+import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { withSystemPrompt } from '@/lib/agent/system-prompt'
 import type { AgentChatMessage, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 

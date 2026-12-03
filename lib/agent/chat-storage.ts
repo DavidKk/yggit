@@ -5,7 +5,9 @@ import { type GitDriverMode } from '@/lib/git/driver'
 import { remoteIdentity } from '@/lib/git/project-access'
 import { driverModeFromPathname } from '@/lib/git/route-mode'
 
-import type { AgentChatMessage } from './types'
+import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from './types'
+
+export { AGENT_CHAT_MAX_MESSAGES }
 
 type ActiveAgentProject = NonNullable<ReturnType<typeof getActiveAgentProject>>
 
@@ -20,7 +22,6 @@ const CHAT_ALIAS_STORAGE_KEY = 'yggit.agent.chat.aliases.v1'
 const CHAT_BROADCAST_CHANNEL = 'yggit:agent-chat:v1'
 
 const MAX_ALIASES = 80
-export const AGENT_CHAT_MAX_MESSAGES = 80
 const MAX_CONTENT_CHARS = 24_000
 const MAX_TOOL_ARG_CHARS = 8_000
 export const AGENT_CHAT_RUN_STALE_MS = 18_000
