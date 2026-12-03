@@ -134,7 +134,14 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
         return view.remotes.map((item) => ({ ...item, id: item.name }))
       case 'stash': {
         const hidden = readGitUiPref(repoPrefKey(view.repo, 'hiddenStashes'), Array.isArray) ?? []
-        return view.stashes.map((item) => ({ ...item, id: item.name, hidden: isStashHidden(hidden, item) }))
+        return view.stashes.map(({ name, hash, date, subject }) => ({
+          id: name,
+          name,
+          hash,
+          date,
+          subject,
+          hidden: isStashHidden(hidden, { name, hash }),
+        }))
       }
       case 'tag':
         return view.tags.map((item) => ({ ...item, id: item.name }))
@@ -146,33 +153,40 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
   }
 
   return [
-    define('yggit_get_sidebar_state', 'Get the active Git repository name, driver, sidebar selection, section availability, counts, and filters.', readOnly, {}, [], (context) => {
-      const { view, mode, selection, sidebar } = context
-      const source = sidebarToolSource(view, mode)
-      const queries = readQueries(view.repo)
-      const counts: Record<SectionId, number> = {
-        local: view.branches.length,
-        remote: view.remotes.length,
-        stash: view.stashes.length,
-        tag: view.tags.length,
-        worktree: view.worktrees.length,
-        submodule: view.submodules.filter(({ path }) => isRelativeSubmodulePath(path)).length,
+    define(
+      'yggit_get_sidebar_state',
+      'Get the active Git repository name, driver, sidebar selection, section availability, exact item counts (local, remote, stash, tag, worktree, submodule), and filters.',
+      readOnly,
+      {},
+      [],
+      (context) => {
+        const { view, mode, selection, sidebar } = context
+        const source = sidebarToolSource(view, mode)
+        const queries = readQueries(view.repo)
+        const counts: Record<SectionId, number> = {
+          local: view.branches.length,
+          remote: view.remotes.length,
+          stash: view.stashes.length,
+          tag: view.tags.length,
+          worktree: view.worktrees.length,
+          submodule: view.submodules.filter(({ path }) => isRelativeSubmodulePath(path)).length,
+        }
+        return {
+          ok: true,
+          repository: (view.displayPath || view.repo).split(/[/\\]/).filter(Boolean).at(-1) || '',
+          driver: mode,
+          source,
+          currentBranch: view.branch || null,
+          historyBranches: context.historyBranches,
+          selection: selection.kind === 'worktree' ? { kind: selection.kind, id: worktreeId(selection.path) } : selection,
+          sidebarVisible: sidebar !== null,
+          sections: sections.map((section) => {
+            const supported = supportsSection(source, section)
+            return { section, supported, count: supported ? counts[section] : null, query: queries[section] ?? '' }
+          }),
+        }
       }
-      return {
-        ok: true,
-        repository: (view.displayPath || view.repo).split(/[/\\]/).filter(Boolean).at(-1) || '',
-        driver: mode,
-        source,
-        currentBranch: view.branch || null,
-        historyBranches: context.historyBranches,
-        selection: selection.kind === 'worktree' ? { kind: selection.kind, id: worktreeId(selection.path) } : selection,
-        sidebarVisible: sidebar !== null,
-        sections: sections.map((section) => {
-          const supported = supportsSection(source, section)
-          return { section, supported, count: supported ? counts[section] : null, query: queries[section] ?? '' }
-        }),
-      }
-    }),
+    ),
     define(
       'yggit_list_sidebar_items',
       'List repository items from a sidebar section. Use the returned item IDs to select an item.',
@@ -199,8 +213,9 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
           const matches = itemsFor(context.view, section).filter(
             (item) => !needle || nameMatch(item.name, needle) || ('branch' in item && nameMatch(item.branch, needle)) || ('subject' in item && nameMatch(item.subject, needle))
           )
+          const pageItems = matches.slice(offset, offset + limit)
           const nextOffset = offset + limit < matches.length ? offset + limit : null
-          return { ok: true, section, items: matches.slice(offset, offset + limit), total: matches.length, nextOffset }
+          return { ok: true, section, total: matches.length, returned: pageItems.length, offset, nextOffset, items: pageItems }
         })
     ),
     define(

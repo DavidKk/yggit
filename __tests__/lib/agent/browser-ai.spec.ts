@@ -101,4 +101,44 @@ describe('browser-ai', () => {
     expect(res.content).toBe('Hello user@example.com')
     expect(deltas.join('')).toBe('Hello user@example.com')
   })
+
+  it('preserves exact total count when compacting large JSON tool item lists (e.g. 41 stashes)', async () => {
+    const promptSpy = jest.fn().mockResolvedValue('共有 41 个暂存。')
+    ;(globalThis as { LanguageModel?: unknown }).LanguageModel = {
+      availability: jest.fn().mockResolvedValue('available'),
+      create: jest.fn().mockResolvedValue({
+        prompt: promptSpy,
+        destroy: jest.fn(),
+      }),
+    }
+
+    const stashes = Array.from({ length: 41 }, (_, idx) => ({
+      id: `stash@{${idx}}`,
+      name: `stash@{${idx}}`,
+      hash: `${idx.toString(16).padStart(40, 'a')}`,
+      date: '2026-12-03T10:00:00+08:00',
+      subject: `On feature/JZY-3093/rollouts: Preserve working change #${idx} before switching branch`,
+      hidden: false,
+    }))
+    const largeToolPayload = JSON.stringify({
+      ok: true,
+      section: 'stash',
+      total: 41,
+      returned: 41,
+      offset: 0,
+      nextOffset: null,
+      items: stashes,
+    })
+
+    await runBrowserAiCompletion({
+      messages: [
+        { role: 'user', content: '当前有多少暂存内容' },
+        { role: 'tool', content: largeToolPayload },
+      ],
+    })
+
+    expect(promptSpy).toHaveBeenCalledTimes(1)
+    const sentPrompt = String(promptSpy.mock.calls[0]?.[0] || '')
+    expect(sentPrompt).toContain('"total":41')
+  })
 })

@@ -47,30 +47,62 @@ When repository action or data is needed, output ONLY a fenced \`\`\`tool_code b
 \`\`\`
 Answer concisely in the user's language (2-5 short lines, cite concrete branch names or counts directly).`
 
+/** Compact JSON tool payloads cleanly without amputating `total` / `count` summary fields. */
+function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
+  if (raw.length <= maxChars) return raw
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      for (const arrayKey of ['items', 'commits', 'branches', 'projects', 'files'] as const) {
+        const list = parsed[arrayKey]
+        if (!Array.isArray(list)) continue
+        const total = typeof parsed.total === 'number' ? parsed.total : typeof parsed.count === 'number' ? parsed.count : list.length
+        const kept: unknown[] = []
+        for (const entry of list) {
+          const candidate = JSON.stringify({ ...parsed, total, truncatedItems: true, [arrayKey]: [...kept, entry] })
+          if (candidate.length > maxChars) break
+          kept.push(entry)
+        }
+        return JSON.stringify({
+          ...parsed,
+          total,
+          shown: kept.length,
+          truncatedItems: kept.length < list.length,
+          [arrayKey]: kept,
+        })
+      }
+    } catch {
+      // Fall back to plain prefix clip below for non-JSON or partial tool text
+    }
+  }
+  return `${raw.slice(0, maxChars)}...`
+}
+
 function buildCompactBrowserAiInput(
   messages: Array<Pick<AgentChatMessage, 'role' | 'content'>>,
-  maxMessages = 6,
-  maxTotalChars = 2400
+  maxMessages = 8,
+  maxTotalChars = 6000
 ): { systemPrompt: string; promptText: string } {
   const extraSystem = messages
     .filter((m) => m.role === 'system' && m.content && !m.content.includes('You are Git Agent, an expert Git diagnostic'))
     .map((m) => m.content.trim())
     .filter(Boolean)
     .join('\n')
-    .slice(0, 2400)
+    .slice(0, 4800)
 
   const systemPrompt = extraSystem ? `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\n\n${extraSystem}` : COMPACT_BROWSER_AI_SYSTEM_PROMPT
 
   const nonSystem = messages.filter((m) => m.role !== 'system').slice(-maxMessages)
   const formatted: string[] = []
   let total = 0
+  const maxPerMessage = Math.max(1200, Math.floor(maxTotalChars * 0.6))
 
   // Keep most recent messages first within character budget
   for (let i = nonSystem.length - 1; i >= 0; i--) {
     const m = nonSystem[i]
     const label = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : 'Tool'
     const raw = (m.content || '').trim()
-    const clipped = raw.length > 1200 ? `${raw.slice(0, 1200)}...` : raw
+    const clipped = m.role === 'tool' ? clipToolOutputForBrowserAi(raw, maxPerMessage) : raw.length > maxPerMessage ? `${raw.slice(0, maxPerMessage)}...` : raw
     const line = `${label}: ${clipped}`
     if (formatted.length > 0 && total + line.length > maxTotalChars) break
     formatted.unshift(line)
