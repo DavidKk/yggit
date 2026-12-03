@@ -121,11 +121,22 @@ export function StorageSettingsSection() {
     }
   }
 
+  const CATEGORY_I18N_MAP: Record<string, { labelKey: Parameters<typeof t>[0]; descKey: Parameters<typeof t>[0] }> = {
+    'git-conflicts': { labelKey: 'gitAgent.storageCatConflicts', descKey: 'gitAgent.storageCatConflictsDesc' },
+    'git-workdesk': { labelKey: 'gitAgent.storageCatWorkdesk', descKey: 'gitAgent.storageCatWorkdeskDesc' },
+    'git-projects': { labelKey: 'gitAgent.storageCatProjects', descKey: 'gitAgent.storageCatProjectsDesc' },
+    'git-marks': { labelKey: 'gitAgent.storageCatMarks', descKey: 'gitAgent.storageCatMarksDesc' },
+    'translate-cache': { labelKey: 'gitAgent.storageCatTranslateCache', descKey: 'gitAgent.storageCatTranslateCacheDesc' },
+    'translate-jobs': { labelKey: 'gitAgent.storageCatTranslateJobs', descKey: 'gitAgent.storageCatTranslateJobsDesc' },
+    shell: { labelKey: 'gitAgent.storageCatShell', descKey: 'gitAgent.storageCatShellDesc' },
+    'agent-chats': { labelKey: 'gitAgent.storageCatAgentChats', descKey: 'gitAgent.storageCatAgentChatsDesc' },
+  }
+
   const handleClearCache = () => {
     confirm({
-      title: 'Clear Local Temporary Cache',
-      description: 'Safely removes temporary Git conflict analysis and pre-flight merge cache files without affecting project indexes or credentials.',
-      confirmLabel: 'Clear Cache',
+      title: t('gitAgent.localStorageClearCacheTitle'),
+      description: t('gitAgent.localStorageClearCacheDesc'),
+      confirmLabel: t('gitAgent.localStorageClearCache'),
       confirmVariant: 'fail',
       onConfirm: async () => {
         setBusy(true)
@@ -152,9 +163,9 @@ export function StorageSettingsSection() {
 
   const handleClearItem = (name: string, label: string) => {
     confirm({
-      title: `Clear ${label}`,
-      description: `Are you sure you want to clear cached data in ${label} (${name})?`,
-      confirmLabel: 'Clear',
+      title: t('gitAgent.localStorageClearItemTitle', { label }),
+      description: t('gitAgent.localStorageClearItemDesc', { label, name }),
+      confirmLabel: t('gitAgent.localStorageClearBtn'),
       confirmVariant: 'fail',
       onConfirm: async () => {
         setBusy(true)
@@ -203,17 +214,17 @@ export function StorageSettingsSection() {
   if (localInfo) {
     return (
       <SettingsSectionCard
-        title="Local Data Storage"
-        description="Manage local storage directory, project indexes, and runtime analysis caches."
+        title={t('gitAgent.localStorageTitle')}
+        description={t('gitAgent.localStorageDesc')}
         titleAction={
           <div className="flex items-center gap-2">
             <Button size="sm" disabled={busy} onClick={() => void refresh()}>
               <LuRefreshCw className={busy ? 'animate-spin' : ''} aria-hidden="true" />
-              <span>Refresh</span>
+              <span>{t('gitAgent.storageRefresh')}</span>
             </Button>
             <Button variant="fail" size="sm" disabled={busy || localInfo.totalBytes === 0} onClick={handleClearCache}>
               <LuTrash2 aria-hidden="true" />
-              <span>Clear Cache</span>
+              <span>{t('gitAgent.localStorageClearCache')}</span>
             </Button>
           </div>
         }
@@ -224,22 +235,22 @@ export function StorageSettingsSection() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <LuHardDrive className="size-4 text-accent" />
-                <span className="text-xs font-semibold text-ink">Local Storage Directory</span>
+                <span className="text-xs font-semibold text-ink">{t('gitAgent.localStorageDir')}</span>
               </div>
               <Badge tone="accent" size="mini">
-                Total: {formatBytes(localInfo.totalBytes)}
+                {t('gitAgent.localStorageTotal', { size: formatBytes(localInfo.totalBytes) })}
               </Badge>
             </div>
             <div className="flex items-center justify-between gap-2 rounded border border-line bg-panel px-2.5 py-1.5">
               <span className="font-mono text-xs text-ink truncate select-all">{maskUserHomePath(localInfo.dataPath)}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <Button variant="plain" size="sm" onClick={() => void handleCopyPath()} tooltip="Copy full directory path">
+                <Button variant="plain" size="sm" onClick={() => void handleCopyPath()} tooltip={t('gitAgent.localStorageCopyHint')}>
                   {copied ? <LuCheck className="size-3.5 text-ok" /> : <LuCopy className="size-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                  <span>{copied ? t('gitAgent.localStorageCopied') : t('gitAgent.localStorageCopy')}</span>
                 </Button>
-                <Button variant="default" size="sm" onClick={() => void handleReveal()} tooltip="Open in Finder / File Explorer">
+                <Button variant="default" size="sm" onClick={() => void handleReveal()} tooltip={t('gitAgent.localStorageOpenDirHint')}>
                   <LuFolderOpen className="size-3.5 mr-1 text-ink-soft" />
-                  <span>Open Directory</span>
+                  <span>{t('gitAgent.localStorageOpenDir')}</span>
                 </Button>
               </div>
             </div>
@@ -247,30 +258,35 @@ export function StorageSettingsSection() {
 
           {/* Directory Breakdown List */}
           <ul className="divide-y divide-line/60 rounded-lg border border-line bg-panel">
-            {localInfo.items.map((item) => (
-              <li key={item.name} className="flex items-center justify-between gap-3 p-3 text-xs">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-ink">{item.label}</span>
-                    <span className="font-mono text-[11px] text-ink-soft">({item.name})</span>
+            {localInfo.items.map((item) => {
+              const mapped = CATEGORY_I18N_MAP[item.name]
+              const itemLabel = mapped ? t(mapped.labelKey) || item.label : item.label
+              const itemDesc = mapped ? t(mapped.descKey) || item.desc : t('gitAgent.storageCatOtherDesc') || item.desc
+              return (
+                <li key={item.name} className="flex items-center justify-between gap-3 p-3 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-ink">{itemLabel}</span>
+                      <span className="font-mono text-[11px] text-ink-soft">({item.name})</span>
+                    </div>
+                    <p className="text-[11px] text-ink-soft mt-0.5 leading-relaxed">{itemDesc}</p>
                   </div>
-                  <p className="text-[11px] text-ink-soft mt-0.5 leading-relaxed">{item.desc}</p>
-                </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="font-mono text-xs tabular-nums text-ink">{formatBytes(item.bytes)}</span>
-                  <Button
-                    variant="plain"
-                    size="mini"
-                    disabled={!item.clearable || busy || item.bytes === 0}
-                    tooltip={item.clearable ? 'Clear this cache' : 'Core configuration cannot be cleared'}
-                    aria-label={`Clear ${item.label}`}
-                    onClick={() => handleClearItem(item.name, item.label)}
-                  >
-                    <LuTrash2 className="size-3.5 text-ink-soft hover:text-danger" />
-                  </Button>
-                </div>
-              </li>
-            ))}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="font-mono text-xs tabular-nums text-ink">{formatBytes(item.bytes)}</span>
+                    <Button
+                      variant="plain"
+                      size="mini"
+                      disabled={!item.clearable || busy || item.bytes === 0}
+                      tooltip={item.clearable ? t('gitAgent.localStorageClearItemHint') : t('gitAgent.localStorageCoreProtected')}
+                      aria-label={t('gitAgent.localStorageClearItemTitle', { label: itemLabel })}
+                      onClick={() => handleClearItem(item.name, itemLabel)}
+                    >
+                      <LuTrash2 className="size-3.5 text-ink-soft hover:text-danger" />
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </div>
       </SettingsSectionCard>

@@ -83,10 +83,10 @@ describe('GitFindBox component', () => {
 })
 
 describe('MenuSettingsSection component', () => {
-  it('renders all three setting zones and allows toggling quick actions', async () => {
+  it('renders localized setting zones in Chinese and English and toggles stash multi-select options', async () => {
     await act(async () => {
       root.render(
-        <LocaleProvider initialLocale="zh" initialPreference="zh">
+        <LocaleProvider key="zh" initialLocale="zh" initialPreference="zh">
           <ConfirmProvider>
             <MenuSettingsSection />
           </ConfirmProvider>
@@ -94,26 +94,47 @@ describe('MenuSettingsSection component', () => {
       )
     })
 
-    // Zone 1: Quick Actions
+    // Localized Chinese UI including quick actions, missing actions, groups, stash & multi-select
+    expect(host.textContent).toContain('快捷动作区')
+    expect(host.textContent).toContain('复制分支名')
+    expect(host.textContent).toContain('复制 Commit Hash')
+    expect(host.textContent).toContain('撤销提交')
+    expect(host.textContent).toContain('只看此分支')
+    expect(host.textContent).toContain('二级分组与面板右键菜单')
+    expect(host.textContent).toContain('单条暂存（Stash）右键菜单')
+    expect(host.textContent).toContain('多选暂存（Stash）批量右键菜单')
+    expect(host.textContent).toContain('暂存（Stash）与多选右键配置')
+    expect(host.textContent).toContain('安全保护与自适应能力过滤')
+    expect(host.textContent).toContain('Agent 智能菜单扩展')
+    expect(host.textContent).toContain('AI 审查分支改动')
+
+    // Toggling an individual multi-select stash action persists into disabledStashActions
+    const multiHideToggle = host.querySelector<HTMLButtonElement>('button[role="switch"][aria-label*="隐藏选中的"]')
+    expect(multiHideToggle).not.toBeNull()
+    await act(async () => {
+      multiHideToggle!.click()
+    })
+    const saved = JSON.parse(localStorage.getItem(CONTEXT_MENU_STORAGE_KEY)!) as { disabledStashActions?: string[] }
+    expect(saved.disabledStashActions).toContain('hide-selected-stashes')
+
+    // Re-render in English locale and verify localized labels
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="en" initialLocale="en" initialPreference="en">
+          <ConfirmProvider>
+            <MenuSettingsSection />
+          </ConfirmProvider>
+        </LocaleProvider>
+      )
+    })
+
     expect(host.textContent).toContain('Quick Actions (Pinned to Top)')
     expect(host.textContent).toContain('Copy Branch Name')
     expect(host.textContent).toContain('Copy Commit Hash')
-
-    // Zone 2: Grouped Submenus
-    expect(host.textContent).toContain('Grouped Submenus')
-    expect(host.textContent).toContain('"Copy ›" Submenu')
-    expect(host.textContent).toContain('"Branch Actions ›" Submenu')
-    expect(host.textContent).toContain('"Worktree ›" Submenu')
-    expect(host.textContent).toContain('"Open in Remote ›" Submenu')
-
-    // Zone 3: Safety & Adaptive Filtering
+    expect(host.textContent).toContain('Undo commit')
+    expect(host.textContent).toContain('Grouped Submenus & Panel Menus')
+    expect(host.textContent).toContain('Stash & Multi-Select Context Menus')
     expect(host.textContent).toContain('Safety & Adaptive Filtering')
-    expect(host.textContent).toContain('Confirmation Dialog for Destructive Actions')
-    expect(host.textContent).toContain('Adaptive Repository Capability Filtering')
-
-    // Zone 4: Agent 扩展
-    expect(host.textContent).toContain('Agent 智能菜单扩展')
-    expect(host.textContent).toContain('AI 审查分支改动')
   })
 })
 

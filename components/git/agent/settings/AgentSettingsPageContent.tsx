@@ -4,11 +4,13 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import React from 'react'
 import { LuArrowLeft, LuCpu, LuInfo, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles, LuUsers } from 'react-icons/lu'
 
+import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
+import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastGitUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
@@ -23,6 +25,7 @@ import { MenuSettingsSection } from './MenuSettingsSection'
 import { ModelChannelSection } from './ModelChannelSection'
 import { PrivacyRedactSection } from './PrivacyRedactSection'
 import { SettingsColumns } from './SettingsColumns'
+import { SettingsSectionCard } from './SettingsSectionCard'
 import { type SettingsSectionKey, SettingsSideNav } from './SettingsSideNav'
 import { SkillEditor } from './SkillEditor'
 import { SkillsSettingsSection } from './SkillsSettingsSection'
@@ -51,15 +54,21 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
   const tabParam = searchParams.get('tab') as SettingsSectionKey | null
   const { mode } = useGitDriver()
   const modeHref = useModeHref()
+  const { session } = useAuthSession()
+  const canViewUsersAdmin = canAccessAdminUsersSettings(session)
 
   const activeSection = section
 
   // Canonical path redirection: if accessed with legacy ?tab= query parameter, redirect to path route
   React.useEffect(() => {
     if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'users', 'general', 'menus', 'about'].includes(tabParam)) {
+      if (tabParam === 'users' && !canViewUsersAdmin) {
+        router.replace(modeHref('/settings/models'))
+        return
+      }
       router.replace(modeHref(`/settings/${tabParam}`))
     }
-  }, [tabParam, modeHref, router])
+  }, [tabParam, modeHref, router, canViewUsersAdmin])
 
   const handleBack = () => {
     if (skillId) {
@@ -207,7 +216,26 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
               {activeSection === 'skills' && <div className="max-w-4xl">{skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />}</div>}
               {activeSection === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
               {activeSection === 'privacy' && <PrivacyRedactSection />}
-              {activeSection === 'users' && <UsersSettingsSection />}
+              {activeSection === 'users' &&
+                (canViewUsersAdmin ? (
+                  <UsersSettingsSection />
+                ) : (
+                  <div className="max-w-xl">
+                    <SettingsSectionCard
+                      title={t('gitAgent.adminOnlyTitle') || 'Administrator Access Required'}
+                      description={t('gitAgent.adminOnlyDesc') || 'Only administrator accounts can view or configure users and access controls.'}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => router.replace(modeHref('/settings/models'))}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink hover:bg-panel-2 cursor-pointer"
+                      >
+                        <LuArrowLeft className="size-3.5" aria-hidden="true" />
+                        <span>{t('gitAgent.backToModels') || 'Back'}</span>
+                      </button>
+                    </SettingsSectionCard>
+                  </div>
+                ))}
               {activeSection === 'general' && (
                 <div className="max-w-4xl">
                   <GeneralSettingsSection />

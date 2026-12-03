@@ -26,6 +26,8 @@ export interface ContextMenuPreset {
     worktree: boolean
     remote: boolean
     agent: boolean
+    stash?: boolean
+    stashMulti?: boolean
   }
 }
 
@@ -44,6 +46,8 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       worktree: true,
       remote: true,
       agent: true,
+      stash: true,
+      stashMulti: true,
     },
   },
   minimal: {
@@ -59,6 +63,8 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       worktree: false,
       remote: true,
       agent: true,
+      stash: true,
+      stashMulti: true,
     },
   },
   review: {
@@ -74,6 +80,8 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       worktree: false,
       remote: true,
       agent: true,
+      stash: true,
+      stashMulti: true,
     },
   },
   expert: {
@@ -89,6 +97,8 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       worktree: true,
       remote: true,
       agent: true,
+      stash: true,
+      stashMulti: true,
     },
   },
 }
@@ -98,7 +108,7 @@ export interface ContextMenuUserConfig {
   presetMode?: ContextMenuPresetId
   /** 快捷区：直接在主菜单一级置顶展示的操作 ID 列表（无需进入二级子菜单） */
   quickActions: string[]
-  /** 分组区：各二级子菜单的启用状态 */
+  /** 分组区：各二级子菜单及暂存菜单的启用状态 */
   enabledGroups: {
     copy: boolean
     branch: boolean
@@ -107,7 +117,11 @@ export interface ContextMenuUserConfig {
     worktree: boolean
     remote: boolean
     agent: boolean
+    stash?: boolean
+    stashMulti?: boolean
   }
+  /** Optional list of disabled stash or multi-select stash context menu item keys */
+  disabledStashActions?: string[]
   /** 配置区：危险操作必须二次确认 */
   dangerConfirm: boolean
   /** 配置区：根据仓库能力动态隐藏不可用操作（如只读模式隐藏本地写操作） */
@@ -123,6 +137,7 @@ export const DEFAULT_CONTEXT_MENU_CONFIG: ContextMenuUserConfig = {
   presetMode: 'standard',
   quickActions: CONTEXT_MENU_PRESETS.standard.quickActions,
   enabledGroups: { ...CONTEXT_MENU_PRESETS.standard.enabledGroups },
+  disabledStashActions: [],
   dangerConfirm: true,
   hideUnavailableCapabilities: true,
   agentActions: [
@@ -172,6 +187,7 @@ export function loadContextMenuConfig(): ContextMenuUserConfig {
         ...DEFAULT_CONTEXT_MENU_CONFIG.enabledGroups,
         ...(parsed.enabledGroups || {}),
       },
+      disabledStashActions: Array.isArray(parsed.disabledStashActions) ? parsed.disabledStashActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledStashActions,
       agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : DEFAULT_CONTEXT_MENU_CONFIG.agentActions,
     }
   } catch {

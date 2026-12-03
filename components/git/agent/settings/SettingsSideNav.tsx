@@ -4,8 +4,10 @@ import Link from 'next/link'
 import React from 'react'
 import { LuCpu, LuInfo, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles, LuUsers } from 'react-icons/lu'
 
+import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
+import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useModeHref } from '@/lib/git/driver'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +21,8 @@ interface Props {
 export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
   const t = useT()
   const modeHref = useModeHref()
+  const { session } = useAuthSession()
+  const canViewUsersAdmin = canAccessAdminUsersSettings(session)
 
   const navItems = [
     {
@@ -45,12 +49,16 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
       href: modeHref('/settings/privacy'),
       icon: <LuShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />,
     },
-    {
-      id: 'users' as const,
-      label: t('gitAgent.tabUsers') || 'Users & Access',
-      href: modeHref('/settings/users'),
-      icon: <LuUsers className="h-4.5 w-4.5" aria-hidden="true" />,
-    },
+    ...(canViewUsersAdmin
+      ? [
+          {
+            id: 'users' as const,
+            label: t('gitAgent.tabUsers') || 'Users & Access',
+            href: modeHref('/settings/users'),
+            icon: <LuUsers className="h-4.5 w-4.5" aria-hidden="true" />,
+          },
+        ]
+      : []),
     {
       id: 'general' as const,
       label: t('gitAgent.tabGeneral') || 'General',
@@ -97,7 +105,7 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
       <div className="flex flex-col items-center border-t border-line/60 pt-2">
         <Tooltip content={t('gitAgent.tabAbout') || 'About'} placement="right">
           <Link
-            href="/settings/about"
+            href={modeHref('/settings/about')}
             replace
             aria-label={t('gitAgent.tabAbout') || 'About'}
             aria-current={isAboutActive ? 'page' : undefined}

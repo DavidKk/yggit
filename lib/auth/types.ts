@@ -81,3 +81,17 @@ export function resolveEffectivePermissions(role: AuthRole, customPermissions?: 
   }
   return [...ROLE_PERMISSIONS[role]]
 }
+
+/**
+ * Returns true when the current session may view and open Users & Access admin settings:
+ * - Authenticated users require administrator role and `users:manage` permission.
+ * - Unauthenticated requests are allowed only before global login protection is enabled
+ *   (initial setup bootstrap), and hidden/blocked once `authEnabled` is active.
+ */
+export function canAccessAdminUsersSettings(session: Pick<AuthSessionStatus, 'authEnabled' | 'user'> | null | undefined): boolean {
+  if (!session) return false
+  if (session.user) {
+    return session.user.role === 'admin' && session.user.permissions.includes('users:manage')
+  }
+  return !session.authEnabled
+}

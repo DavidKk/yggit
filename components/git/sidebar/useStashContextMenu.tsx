@@ -9,6 +9,7 @@ import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quoteStashToAgent } from '@/lib/agent/agent-quote'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
+import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticStashDrop } from '@/lib/git/optimistic-updates'
 import { setStashHidden } from '@/lib/git/stash-visibility'
@@ -47,21 +48,27 @@ export function useStashContextMenu({
 }: UseStashContextMenuOptions) {
   const t = useT()
   const confirmModal = useOptionalConfirm()
+  const [contextConfig] = useContextMenuConfig()
+  const disabledStashActions = new Set(contextConfig.disabledStashActions || [])
+  const isReadOnlyEdge = contextConfig.hideUnavailableCapabilities && getGitDriver().mode === 'edge'
 
   const executeStashAction = async (action: 'apply' | 'pop' | 'drop' | 'edit', index: number, message?: string, stashMeta?: { name: string; subject?: string }) => {
     if (action === 'drop') {
       const stashName = stashMeta?.name || `stash@{${index}}`
-      const confirmed = await requestDangerConfirm(confirmModal, {
-        title: t('git.operations.deleteStash') || 'Delete Stash',
-        description:
-          t('git.operations.confirmDropStash', {
-            repo: view.repo,
-            stash: stashName,
-            subject: stashMeta?.subject || '',
-          }) || `Permanently delete ${stashName} from ${view.repo}?`,
-        confirmLabel: t('git.operations.deleteStash') || 'Delete Stash',
-        confirmVariant: 'fail',
-      })
+      const confirmed =
+        contextConfig.dangerConfirm === false
+          ? true
+          : await requestDangerConfirm(confirmModal, {
+              title: t('git.operations.deleteStash') || 'Delete Stash',
+              description:
+                t('git.operations.confirmDropStash', {
+                  repo: view.repo,
+                  stash: stashName,
+                  subject: stashMeta?.subject || '',
+                }) || `Permanently delete ${stashName} from ${view.repo}?`,
+              confirmLabel: t('git.operations.deleteStash') || 'Delete Stash',
+              confirmVariant: 'fail',
+            })
       if (!confirmed) return
       if (runWithGraphRollback && !onStashAction) {
         await runWithGraphRollback(
@@ -91,14 +98,17 @@ export function useStashContextMenu({
   }
 
   const executeBatchDropStashes = async (targets: GitLogView['stashes']) => {
-    const confirmed = await requestDangerConfirm(confirmModal, {
-      title: t('git.operations.deleteSelectedStashes', { count: targets.length }) || `Delete ${targets.length} selected stashes`,
-      description:
-        t('git.operations.confirmDropSelectedStashes', { count: targets.length, repo: view.repo }) ||
-        `Permanently delete ${targets.length} selected stashes from ${view.repo}? This cannot be undone.`,
-      confirmLabel: t('git.project.delete') || 'Delete',
-      confirmVariant: 'fail',
-    })
+    const confirmed =
+      contextConfig.dangerConfirm === false
+        ? true
+        : await requestDangerConfirm(confirmModal, {
+            title: t('git.operations.deleteSelectedStashes', { count: targets.length }) || `Delete ${targets.length} selected stashes`,
+            description:
+              t('git.operations.confirmDropSelectedStashes', { count: targets.length, repo: view.repo }) ||
+              `Permanently delete ${targets.length} selected stashes from ${view.repo}? This cannot be undone.`,
+            confirmLabel: t('git.project.delete') || 'Delete',
+            confirmVariant: 'fail',
+          })
     if (!confirmed) return
 
     // Sort descending by numeric stash@{idx} so dropping a stash never shifts subsequent indices.
@@ -158,14 +168,19 @@ export function useStashContextMenu({
     e.stopPropagation()
 
     if (selectedStashes.length > 1 && selectedStashes.some((s) => s.name === stash.name)) {
-      const multiItems: FloatingMenuItem[] = [
-        {
-          key: 'drop-selected-stashes',
-          label: t('git.operations.deleteSelectedStashes', { count: selectedStashes.length }) || `Delete ${selectedStashes.length} selected stashes`,
-          icon: <LuTrash2 className="size-3.5 shrink-0 text-fail" />,
-          danger: true,
-          onSelect: () => void executeBatchDropStashes(selectedStashes),
-        },
+      if (contextConfig.enabledGroups.stashMulti === false) return
+      const candidateMultiItems: FloatingMenuItem[] = [
+        ...(isReadOnlyEdge
+          ? []
+          : [
+              {
+                key: 'drop-selected-stashes',
+                label: t('git.operations.deleteSelectedStashes', { count: selectedStashes.length }) || `Delete ${selectedStashes.length} selected stashes`,
+                icon: <LuTrash2 className="size-3.5 shrink-0 text-fail" />,
+                danger: true,
+                onSelect: () => void executeBatchDropStashes(selectedStashes),
+              },
+            ]),
         {
           key: 'hide-selected-stashes',
           label: t('git.operations.hideSelectedStashes', { count: selectedStashes.length }) || `Hide ${selectedStashes.length} selected stashes`,
@@ -184,6 +199,8 @@ export function useStashContextMenu({
           onSelect: () => onClearStashSelection?.(),
         },
       ]
+      const multiItems = candidateMultiItems.filter((item) => !disabledStashActions.has(item.key))
+      if (multiItems.length === 0) return
       setContextMenu({
         anchor: { x: e.clientX, y: e.clientY },
         ariaLabel: `${selectedStashes.length} stashes`,
@@ -195,9 +212,10 @@ export function useStashContextMenu({
     if (selectedStashes.length > 1) {
       onClearStashSelection?.()
     }
+    if (contextConfig.enabledGroups.stash === false) return
 
     const idx = Number(stash.name.match(/\d+/)?.[0] ?? 0)
-    const items: FloatingMenuItem[] = [
+    const candidateItems: FloatingMenuItem[] = [
       {
         key: 'quote-stash-to-agent',
         label: t('git.operations.quoteStashToAgent') || 'Quote Stash to Agent',
@@ -207,35 +225,39 @@ export function useStashContextMenu({
           quoteStashToAgent(stash.name, stash.subject, view.repo)
         },
       },
-      {
-        key: 'apply-stash',
-        label: t('git.operations.applyStash') || 'Apply Stash',
-        icon: <LuArchive className="size-3.5 shrink-0 text-accent" />,
-        onSelect: () => void executeStashAction('apply', idx),
-      },
-      {
-        key: 'pop-stash',
-        label: t('git.operations.popStash') || 'Pop Stash',
-        icon: <LuArchiveRestore className="size-3.5 shrink-0 text-ok" />,
-        onSelect: () => void executeStashAction('pop', idx),
-      },
-      {
-        key: 'drop-stash',
-        label: t('git.operations.deleteStash') || 'Delete Stash',
-        icon: <LuTrash2 className="size-3.5 shrink-0 text-fail" />,
-        danger: true,
-        onSelect: () => void executeStashAction('drop', idx, undefined, stash),
-      },
-      {
-        key: 'edit-stash-message',
-        label: t('git.operations.editStashMessage') || 'Edit stash message',
-        icon: <LuPencil className="size-3.5 shrink-0 text-ink-soft" />,
-        dividerBefore: true,
-        onSelect: () => {
-          const msg = window.prompt(t('git.operations.editStashPrompt') || 'Enter new stash message:', stash.subject || '')
-          if (msg && msg.trim()) void executeStashAction('edit', idx, msg.trim())
-        },
-      },
+      ...(isReadOnlyEdge
+        ? []
+        : [
+            {
+              key: 'apply-stash',
+              label: t('git.operations.applyStash') || 'Apply Stash',
+              icon: <LuArchive className="size-3.5 shrink-0 text-accent" />,
+              onSelect: () => void executeStashAction('apply', idx),
+            },
+            {
+              key: 'pop-stash',
+              label: t('git.operations.popStash') || 'Pop Stash',
+              icon: <LuArchiveRestore className="size-3.5 shrink-0 text-ok" />,
+              onSelect: () => void executeStashAction('pop', idx),
+            },
+            {
+              key: 'drop-stash',
+              label: t('git.operations.deleteStash') || 'Delete Stash',
+              icon: <LuTrash2 className="size-3.5 shrink-0 text-fail" />,
+              danger: true,
+              onSelect: () => void executeStashAction('drop', idx, undefined, stash),
+            },
+            {
+              key: 'edit-stash-message',
+              label: t('git.operations.editStashMessage') || 'Edit stash message',
+              icon: <LuPencil className="size-3.5 shrink-0 text-ink-soft" />,
+              dividerBefore: true,
+              onSelect: () => {
+                const msg = window.prompt(t('git.operations.editStashPrompt') || 'Enter new stash message:', stash.subject || '')
+                if (msg && msg.trim()) void executeStashAction('edit', idx, msg.trim())
+              },
+            },
+          ]),
       {
         key: 'hide-stash',
         label: t('git.operations.hide') || 'Hide',
@@ -244,6 +266,8 @@ export function useStashContextMenu({
         onSelect: () => setHiddenStashes((prev) => setStashHidden(prev, stash, true)),
       },
     ]
+    const items = candidateItems.filter((item) => !disabledStashActions.has(item.key))
+    if (items.length === 0) return
 
     setContextMenu({
       anchor: { x: e.clientX, y: e.clientY },
