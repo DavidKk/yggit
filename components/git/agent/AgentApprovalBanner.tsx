@@ -125,8 +125,8 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
               />
               <span>{t('gitAgent.approvalStashSelectAll')}</span>
             </label>
-            <span className="inline-flex items-center gap-1 tabular-nums text-[11px]">
-              <LuArchive className="size-3 text-accent" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-ink">
+              <LuArchive className="size-3 text-ink" aria-hidden="true" />
               <span>{t('gitAgent.approvalStashPreviewTitle', { selected: selectedCount, total: stashCandidates.length })}</span>
             </span>
           </div>
@@ -160,7 +160,7 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
                         type="button"
                         onClick={(e) => locateStash(e, item.id)}
                         aria-label={locateAria}
-                        className="block w-full truncate text-left font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer"
+                        className="block w-full truncate text-left font-medium text-ink underline decoration-ink/35 underline-offset-2 hover:text-ink/80 hover:decoration-ink transition-colors cursor-pointer"
                       >
                         {displayName}
                       </button>
@@ -188,7 +188,7 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
                 )}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-ink break-all">
-                  <span className="font-semibold text-accent">{idx + 1}.</span>
+                  <span className="font-semibold text-ink">{idx + 1}.</span>
                   <span className="truncate">{step.commandPreview}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -203,13 +203,13 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
         </ol>
       ) : (
         <div className="flex items-start gap-1.5 rounded-md border border-line/70 bg-panel px-2.5 py-1.5 font-mono text-[11px] text-ink break-all">
-          <LuTerminal className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <LuTerminal className="mt-0.5 size-3.5 shrink-0 text-ink" aria-hidden="true" />
           <span>{pendingApproval.commandPreview}</span>
         </div>
       )}
 
       <div className="flex items-center justify-end gap-2 pt-0.5">
-        <Button type="button" size="sm" variant="default" disabled={submitting !== null} onClick={() => void handleDecision(false)}>
+        <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(false)}>
           {submitting === 'deny' ? <Spinner className="size-3" /> : <LuX className="size-3.5" aria-hidden="true" />}
           <span>{t('gitAgent.approvalDeny')}</span>
         </Button>
@@ -220,8 +220,14 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
           disabled={submitting !== null || (hasStashChecklist && selectedStashIds.length === 0)}
           onClick={() => void handleDecision(true)}
         >
-          {submitting === 'approve' ? <Spinner className="size-3" /> : <LuCheck className="size-3.5" aria-hidden="true" />}
-          <span>{hasStashChecklist ? t('gitAgent.approvalApproveSelected', { count: selectedStashIds.length }) : t('gitAgent.approvalApprove')}</span>
+          {hasStashChecklist ? (
+            <span>{t('gitAgent.approvalApproveSelected') || 'Delete'}</span>
+          ) : (
+            <>
+              {submitting === 'approve' ? <Spinner className="size-3" /> : <LuCheck className="size-3.5" aria-hidden="true" />}
+              <span>{t('gitAgent.approvalApprove')}</span>
+            </>
+          )}
         </Button>
       </div>
     </div>

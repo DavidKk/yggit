@@ -8,8 +8,8 @@ import { Tooltip } from '@/components/sk/Tooltip/Tooltip'
 import type { TooltipPlacement } from '@/components/sk/Tooltip/tooltipPosition'
 import { cn } from '@/lib/utils'
 
-/** default：浅底+描边；ghost：透明底+描边；plain：无底无描边；彩色变体：大按钮深色渐变配白字，小按钮淡底+彩色描边 */
-export type ButtonVariant = 'default' | 'accent' | 'ok' | 'warn' | 'fail' | 'ghost' | 'plain' | 'outline-accent' | 'outline-ok' | 'outline-warn' | 'outline-fail'
+/** default：浅底+描边；neutral：中性石板蓝灰（取消/拒绝/关闭等）；ghost：透明底+描边；plain：无底无描边；彩色变体：大按钮深色渐变配白字，小按钮淡底+彩色描边 */
+export type ButtonVariant = 'default' | 'neutral' | 'accent' | 'ok' | 'warn' | 'fail' | 'ghost' | 'plain' | 'outline-accent' | 'outline-ok' | 'outline-warn' | 'outline-fail'
 
 /** md: 32px standard; sm: 28px compact/toolbar; lg: 40px primary CTA; gate: landing CTA; icon: 32px square; mini/xs: 24px */
 export type ButtonSize = 'md' | 'sm' | 'lg' | 'icon' | 'mini' | 'xs' | 'gate'
@@ -95,6 +95,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
           !isGradient &&
           !isOutline &&
           'border-[color-mix(in_oklab,var(--accent)_22%,var(--line))] bg-[color-mix(in_oklab,var(--accent)_5%,var(--panel))] text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] hover:enabled:border-[color-mix(in_oklab,var(--accent)_52%,var(--line))] hover:enabled:bg-[color-mix(in_oklab,var(--accent)_11%,var(--panel))] hover:enabled:text-accent active:enabled:bg-[color-mix(in_oklab,var(--accent)_16%,var(--panel))]',
+        variant === 'neutral' &&
+          'border-slate-300 bg-slate-100 text-slate-600 shadow-none hover:enabled:border-slate-400 hover:enabled:bg-slate-200 hover:enabled:text-slate-700 active:enabled:border-slate-400 active:enabled:bg-slate-300 active:enabled:text-slate-800 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:enabled:border-slate-600 dark:hover:enabled:bg-slate-700/80 dark:hover:enabled:text-slate-100 dark:active:enabled:border-slate-500 dark:active:enabled:bg-slate-700 dark:active:enabled:text-white',
         !loading && cn(controlDisabled, 'disabled:shadow-none'),
         loading && 'pointer-events-none cursor-wait opacity-[0.72] !animate-none after:!opacity-0',
         sheen && accentSheen,

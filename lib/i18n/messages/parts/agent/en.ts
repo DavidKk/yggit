@@ -670,7 +670,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     approvalStashPreviewTitle: 'Stashes to drop ({selected}/{total})',
     approvalStashSelectAll: 'Select all',
     approvalStashClearAll: 'Clear selection',
-    approvalApproveSelected: 'Drop {count} selected',
+    approvalApproveSelected: 'Delete',
     permissionsModeCustom: 'Custom Rules',
     permissionsRuntimeLocal: 'LOCAL Runtime',
     permissionsRuntimeEdge: 'EDGE Runtime',

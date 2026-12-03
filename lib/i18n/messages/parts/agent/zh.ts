@@ -667,7 +667,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     approvalStashPreviewTitle: '待删除暂存（已选 {selected}/{total}）',
     approvalStashSelectAll: '全选',
     approvalStashClearAll: '取消全选',
-    approvalApproveSelected: '确认删除 ({count})',
+    approvalApproveSelected: '删除',
     permissionsModeCustom: '自定义策略',
     permissionsRuntimeLocal: 'LOCAL 本地模式',
     permissionsRuntimeEdge: 'EDGE 远程/浏览器模式',

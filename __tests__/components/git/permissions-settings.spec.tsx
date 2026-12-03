@@ -325,8 +325,11 @@ describe('Agent permissions settings page, Local/Remote fine-grained rules, popo
     expect(checkboxes[0].indeterminate).toBe(true)
     expect(host.textContent).toContain('待删除暂存（已选 1/2）')
 
-    const approveSelectedBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('确认删除 (1)'))
+    const approveSelectedBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '删除')
     expect(approveSelectedBtn).toBeDefined()
+    expect(approveSelectedBtn?.querySelector('svg')).toBeNull()
+    const rejectBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('拒绝'))
+    expect(rejectBtn?.getAttribute('data-variant')).toBe('neutral')
     await act(async () => {
       approveSelectedBtn!.click()
     })
