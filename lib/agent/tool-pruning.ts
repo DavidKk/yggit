@@ -84,13 +84,14 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
     }
   }
 
-  // On contextual follow-ups (e.g. "帮我删除上面的几个"), retain domain tools from recent turns instead of falling back blindly.
-  if (!matchedGroup && history && history.length > 0) {
+  // Always inherit active domain groups and previously invoked tools from recent history so multi-turn follow-ups keep domain continuity.
+  if (history && history.length > 0) {
     const recentSlice = history.slice(-8)
     const contextText = recentSlice
       .map((msg) => {
+        const quoted = msg.quotedMessage?.content || ''
         const cardText = msg.approvalCard ? `${msg.approvalCard.approval.tool} ${msg.approvalCard.approval.summary}` : ''
-        return `${msg.content || ''} ${cardText}`.trim()
+        return `${msg.content || ''} ${quoted} ${cardText}`.trim()
       })
       .filter(Boolean)
       .join('\n')

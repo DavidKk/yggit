@@ -159,6 +159,16 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
   }
 
   const compactedNonSystem = nonSystem.map((msg, idx) => {
+    if (msg.role === 'user' && msg.quotedMessage?.content) {
+      const quotedPreview = msg.quotedMessage.content.trim().slice(0, 600)
+      if (quotedPreview && !msg.content.includes(quotedPreview)) {
+        return {
+          ...msg,
+          content: `[Quoted ${msg.quotedMessage.role} message]:\n${quotedPreview}\n\n${msg.content}`,
+        }
+      }
+      return msg
+    }
     if (msg.role === 'assistant' && msg.approvalCard) {
       const card = msg.approvalCard
       const note = `[Approval Card (${card.status}): ${card.approval.summary}${card.resultSummary ? ` -> ${card.resultSummary}` : ''}]`

@@ -278,6 +278,17 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         sessionId: initialAssistantMessage.sessionId || sessionId,
         runId,
       }
+      const baseHistoryForLlm = (() => {
+        if (!promptForLlm || baseHistory.length === 0) return baseHistory
+        const lastIdx = baseHistory.length - 1
+        const lastMsg = baseHistory[lastIdx]
+        if (lastMsg?.role === 'user' && lastMsg.content !== promptForLlm) {
+          const copy = [...baseHistory]
+          copy[lastIdx] = { ...lastMsg, content: promptForLlm }
+          return copy
+        }
+        return baseHistory
+      })()
       const isBrowserOnly = config.provider === 'browser-ai' || config.provider === 'browser-local'
       const isAllowed = isModelAllowed(config.model, modelFilter)
       const shouldTryServer = !isBrowserOnly && isAllowed && chatMode === 'local'
@@ -296,7 +307,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         if (shouldTryServer) {
           const serverRes = await startLocalServerRun({
             projectKey: chatProjectKey,
-            messages: [...baseHistory, assistantWithIds],
+            messages: [...baseHistoryForLlm, assistantWithIds],
             assistantMsgId: assistantWithIds.id,
             config,
             profileId: activeProfileId || undefined,
@@ -327,7 +338,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           }
           const edgeRes = await startEdgeWorkerRun({
             projectKey: chatProjectKey,
-            messages: [...baseHistory, assistantWithIds],
+            messages: [...baseHistoryForLlm, assistantWithIds],
             assistantMsgId: assistantWithIds.id,
             config: effectiveConfig,
             repo,
@@ -350,7 +361,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
 
       beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id)
-      await executeAgentTurn(baseHistory, promptForLlm, assistantWithIds.id, repo, runId)
+      await executeAgentTurn(baseHistoryForLlm, promptForLlm, assistantWithIds.id, repo, runId)
     },
     [
       chatMode,

@@ -133,13 +133,22 @@ export async function discoverCliModels(provider: AgentProviderType, cliCommand?
 function formatMessagesPrompt(messages: AgentChatMessage[]): string {
   const parts: string[] = []
   for (const msg of messages) {
-    if (!msg.content?.trim()) continue
+    const content = msg.content?.trim() || ''
     if (msg.role === 'system') {
-      parts.push(`[System Instructions]\n${msg.content.trim()}`)
+      if (content) parts.push(`[System Instructions]\n${content}`)
     } else if (msg.role === 'user') {
-      parts.push(`[User]\n${msg.content.trim()}`)
+      const quoted = msg.quotedMessage?.content?.trim()
+      const combined = quoted && !content.includes(quoted.slice(0, 120)) ? `[Quoted ${msg.quotedMessage?.role || 'message'}]\n${quoted.slice(0, 600)}\n\n${content}` : content
+      if (combined) parts.push(`[User]\n${combined}`)
     } else if (msg.role === 'assistant') {
-      parts.push(`[Assistant]\n${msg.content.trim()}`)
+      const callSummary =
+        Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0
+          ? `[Called tools: ${msg.tool_calls.map((tc) => `${tc.function.name}(${tc.function.arguments || '{}'})`).join(', ')}]`
+          : ''
+      const combined = [content, callSummary].filter(Boolean).join('\n')
+      if (combined) parts.push(`[Assistant]\n${combined}`)
+    } else if (msg.role === 'tool') {
+      if (content) parts.push(`[Tool Result (${msg.name || 'tool'})]\n${content.slice(0, 4000)}`)
     }
   }
   return parts.join('\n\n')

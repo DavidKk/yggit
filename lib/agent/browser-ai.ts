@@ -84,7 +84,7 @@ function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
 }
 
 function buildCompactBrowserAiInput(
-  messages: Array<Pick<AgentChatMessage, 'role' | 'content'>>,
+  messages: Array<Pick<AgentChatMessage, 'role' | 'content' | 'name' | 'tool_calls' | 'quotedMessage'>>,
   maxMessages = 8,
   maxTotalChars = 6000
 ): { systemPrompt: string; promptText: string } {
@@ -110,8 +110,18 @@ function buildCompactBrowserAiInput(
   // Keep most recent messages first within character budget
   for (let i = nonSystem.length - 1; i >= 0; i--) {
     const m = nonSystem[i]
-    const label = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : 'Tool'
-    const raw = (m.content || '').trim()
+    const label = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : `Tool(${m.name || 'tool'})`
+    let raw = (m.content || '').trim()
+    if (m.role === 'user' && m.quotedMessage?.content) {
+      const q = m.quotedMessage.content.trim().slice(0, 400)
+      if (q && !raw.includes(q.slice(0, 100))) {
+        raw = `Quoted: "${q}"\n${raw}`
+      }
+    }
+    if (!raw && m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+      raw = `[calling ${m.tool_calls.map((tc) => tc.function.name).join(', ')}]`
+    }
+    if (!raw) continue
     const clipped = m.role === 'tool' ? clipToolOutputForBrowserAi(raw, maxPerMessage) : raw.length > maxPerMessage ? `${raw.slice(0, maxPerMessage)}...` : raw
     const line = `${label}: ${clipped}`
     if (formatted.length > 0 && total + line.length > maxTotalChars) break

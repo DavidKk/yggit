@@ -131,6 +131,63 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     expect(followUpPruned).toContain('yggit_cleanup_branches')
     expect(followUpPruned).toContain('get_merged_branches')
 
+    // Contextual follow-up mentioning overlapping keywords (e.g. commit/switch) still keeps prior branch domain tools
+    const mixedFollowUpPruned = selectRelevantTools('帮我看一下上面这些分支的提交记录', sampleTools, 'compact', [
+      { id: 'u1', role: 'user', content: '查已经合并到 master 的分支', createdAt: 1 },
+      {
+        id: 't1',
+        role: 'tool',
+        name: 'get_merged_branches',
+        tool_call_id: 'call_1',
+        content: '{"mergedBranches":[{"name":"hotfix/a"}]}',
+        createdAt: 2,
+      },
+    ]).map((t) => t.function.name)
+    expect(mixedFollowUpPruned).toContain('get_recent_commits')
+    expect(mixedFollowUpPruned).toContain('get_merged_branches')
+    expect(mixedFollowUpPruned).toContain('yggit_cleanup_branches')
+
+    // Follow-up compaction preserves quotedMessage + deferred approvalCard summaries and never emits orphaned leading tool messages
+    const compactedFollowUp = compactHistoryForModel(
+      [
+        { id: 'u1', role: 'user', content: '清理 9 月 stash', createdAt: 1 },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '已在下方生成确认操作卡片：',
+          approvalCard: {
+            approval: {
+              id: 'app1',
+              tool: 'yggit_cleanup_stale_stashes',
+              args: {},
+              commandPreview: 'yggit_cleanup_stale_stashes({})',
+              risk: 'destructive',
+              summary: 'Drop stashes matching month=9',
+              createdAt: 1,
+            },
+            calls: [],
+            status: 'approved',
+            resultSummary: '2: WIP a · WIP b',
+          },
+          createdAt: 2,
+        },
+        {
+          id: 'u2',
+          role: 'user',
+          content: '再删掉第三个',
+          quotedMessage: { id: 'a1', role: 'assistant', content: 'Drop stashes matching month=9 -> 2: WIP a · WIP b' },
+          createdAt: 3,
+        },
+      ],
+      'compact'
+    )
+    const compactedAssistant = compactedFollowUp.find((m) => m.id === 'a1')
+    expect(compactedAssistant?.content).toContain('Approval Card (approved)')
+    expect(compactedAssistant?.content).toContain('2: WIP a · WIP b')
+    const compactedQuotedUser = compactedFollowUp.find((m) => m.id === 'u2')
+    expect(compactedQuotedUser?.content).toContain('[Quoted assistant message]')
+    expect(compactedQuotedUser?.content).toContain('Drop stashes matching month=9')
+
     const stashDef = sampleTools.find((t) => t.function.name === 'yggit_audit_stashes')
     const coerced = normalizeToolArgsForExecution({ minAgeDays: '10', onlyOrphanBranch: 'false' }, stashDef)
     expect(coerced).toEqual({ minAgeDays: 10, onlyOrphanBranch: false })

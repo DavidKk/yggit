@@ -332,6 +332,7 @@ function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMess
         },
       }))
     }
+    if (msg.name) clean.name = msg.name
     if (msg.tool_call_id) clean.tool_call_id = msg.tool_call_id
     if (msg.statusTool) clean.statusTool = { ...msg.statusTool }
     if (msg.isStreaming) clean.isStreaming = true
