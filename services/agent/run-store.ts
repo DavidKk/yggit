@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { DATA_DIR } from '@/constants/paths'
-import type { AgentOperationRisk, AgentPermissionMode } from '@/lib/agent/permissions'
+import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from '@/lib/agent/types'
 
 export interface LocalAgentUiEffect {
@@ -13,13 +13,26 @@ export interface LocalAgentUiEffect {
   createdAt: number
 }
 
+export interface LocalAgentPendingApprovalStep {
+  tool: string
+  commandPreview: string
+  risk: AgentOperationRisk
+  scope: AgentOperationScope
+  category: AgentPermissionCategory
+  decision: AgentRuleAction
+  summary: string
+}
+
 export interface LocalAgentPendingApproval {
   id: string
   tool: string
   args: Record<string, unknown>
   commandPreview: string
   risk: AgentOperationRisk
+  scope?: AgentOperationScope
+  category?: AgentPermissionCategory
   summary: string
+  steps?: LocalAgentPendingApprovalStep[]
   createdAt: number
 }
 
@@ -31,6 +44,7 @@ export interface LocalAgentRunRecord {
   updatedAt: number
   error?: string
   permissionMode?: AgentPermissionMode
+  permissionConfig?: AgentRuntimePermissionConfig
   pendingApproval?: LocalAgentPendingApproval | null
   uiEffects: LocalAgentUiEffect[]
 }

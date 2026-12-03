@@ -4,7 +4,7 @@ import { Menu } from '@base-ui/react/menu'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import React from 'react'
-import { LuLogOut, LuSettings, LuUser } from 'react-icons/lu'
+import { LuLogOut, LuSettings, LuShield, LuUser } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -20,6 +20,7 @@ import { Tooltip } from '@/components/sk'
 import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
+import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastGitUrl, saveLastGitUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
@@ -35,7 +36,9 @@ export function WorkspaceHeader() {
   const ctx = useWorkspaceHeader()
   const { dockMode, setDockMode, isProcessing } = useAgent()
   const isSettings = logicalPath.startsWith('/settings')
+  const isAdmin = logicalPath.startsWith('/admin')
   const isDev = logicalPath.startsWith('/dev')
+  const canViewAdmin = canAccessAdminUsersSettings(session)
   const hideAgent = logicalPath.startsWith('/dev/studio') || logicalPath.startsWith('/dev/logs')
   const isSidebarOpen = dockMode !== 'collapsed'
   const sidebarTooltip = isSidebarOpen ? t('gitAgent.collapseYggi') || 'Collapse Yggi' : t('gitAgent.wakeYggi') || 'Wake Yggi'
@@ -46,12 +49,18 @@ export function WorkspaceHeader() {
     if (typeof window !== 'undefined' && logicalPath.startsWith('/git')) {
       saveLastGitUrl(window.location.pathname + window.location.search)
     }
-    if (isSettings || isDev) {
+    if (isSettings || isAdmin || isDev) {
       setLastGitHomeHref(getLastGitUrl(mode))
     }
-  }, [pathname, logicalPath, isSettings, isDev, mode])
+  }, [pathname, logicalPath, isSettings, isAdmin, isDev, mode])
 
-  const homeHref = logicalPath.startsWith('/workdesk') ? modeHref('/workdesk') : logicalPath.startsWith('/git') ? modeHref('/git') : isSettings || isDev ? lastGitHomeHref : '/'
+  const homeHref = logicalPath.startsWith('/workdesk')
+    ? modeHref('/workdesk')
+    : logicalPath.startsWith('/git')
+      ? modeHref('/git')
+      : isSettings || isAdmin || isDev
+        ? lastGitHomeHref
+        : '/'
 
   return (
     <header className={WORKSPACE_HEADER_BAR_CLASS}>
@@ -92,6 +101,24 @@ export function WorkspaceHeader() {
         {mode === 'edge' ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
+
+        {canViewAdmin ? (
+          <Tooltip content={t('gitAgent.adminConsoleTitle') || 'Admin Console'} placement="bottom">
+            <Link
+              href={modeHref('/admin')}
+              onClick={() => {
+                if (logicalPath.startsWith('/git')) {
+                  saveLastGitUrl(window.location.pathname + window.location.search)
+                }
+              }}
+              className={cn(dropdownTriggerClass, isAdmin && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
+              aria-label={t('gitAgent.adminConsoleTitle') || 'Admin Console'}
+            >
+              <LuShield className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">{t('gitAgent.adminConsoleNavLabel') || 'Admin'}</span>
+            </Link>
+          </Tooltip>
+        ) : null}
 
         <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
           <Link

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   LuBraces,
   LuCalendar,
@@ -22,6 +22,13 @@ import {
   LuZap,
 } from 'react-icons/lu'
 
+import {
+  findScopedCodeElement,
+  handleScopedCodeKeyDown,
+  isEditableTarget,
+  isSelectAllShortcut,
+  selectAllInsideCodeElement,
+} from '@/components/dev/logs/code-scope-selection'
 import { TraceJsonView, TraceMarkdownView } from '@/components/dev/logs/TraceMarkdownView'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -55,9 +62,16 @@ function formatRawOutputMarkdown(trace: AgentRunTrace, turnOneLabel: string, fin
 
 function ScrollablePlainText({ text, className, scrollClassName }: { text: string; className?: string; scrollClassName?: string }) {
   return (
-    <ScrollArea indicator="vertical" className={className} scrollClassName={scrollClassName}>
-      <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{text}</pre>
-    </ScrollArea>
+    <div
+      data-code-scope="true"
+      tabIndex={0}
+      onKeyDown={handleScopedCodeKeyDown}
+      className={cn('outline-none focus-visible:ring-1 focus-visible:ring-accent/50', className)}
+    >
+      <ScrollArea indicator="both" className="max-h-44" scrollClassName={scrollClassName}>
+        <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">{text}</pre>
+      </ScrollArea>
+    </div>
   )
 }
 
@@ -137,6 +151,36 @@ function ToolOutputBlock({ ok, output, outputLabel, charsTemplate }: { ok: boole
 export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: AgentTraceDetailCardProps) {
   const t = useT()
   const notify = useNotification()
+  const cardRef = useRef<HTMLElement>(null)
+  const activeCodeScopeRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    const onPointerDownCapture = (e: PointerEvent | MouseEvent) => {
+      const aside = cardRef.current
+      if (!aside) return
+      activeCodeScopeRef.current = findScopedCodeElement(e.target, aside)
+    }
+    const onKeyDownCapture = (e: KeyboardEvent) => {
+      const aside = cardRef.current
+      if (!aside || !isSelectAllShortcut(e) || isEditableTarget(e.target)) return
+      const selectionNode = typeof window !== 'undefined' ? (window.getSelection()?.anchorNode ?? null) : null
+      const candidate =
+        findScopedCodeElement(e.target, aside) ??
+        findScopedCodeElement(selectionNode, aside) ??
+        findScopedCodeElement(document.activeElement, aside) ??
+        (activeCodeScopeRef.current && activeCodeScopeRef.current.isConnected && aside.contains(activeCodeScopeRef.current) ? activeCodeScopeRef.current : null)
+      if (!candidate) return
+      e.preventDefault()
+      e.stopPropagation()
+      selectAllInsideCodeElement(candidate)
+    }
+    document.addEventListener('mousedown', onPointerDownCapture, true)
+    document.addEventListener('keydown', onKeyDownCapture, true)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDownCapture, true)
+      document.removeEventListener('keydown', onKeyDownCapture, true)
+    }
+  }, [])
 
   const handleCopyTraceId = async () => {
     if (!trace.traceId) return
@@ -168,7 +212,7 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
   )
 
   return (
-    <aside aria-label={t('gitAgent.devLogsColPromptContext') || 'Trace Details'} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel select-text">
+    <aside ref={cardRef} aria-label={t('gitAgent.devLogsColPromptContext') || 'Trace Details'} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel select-text">
       {/* Flush Summary Header */}
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-panel px-3.5 py-3.5">
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -278,7 +322,9 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
                 <LuCircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('gitAgent.devLogsStatusError') || 'Failed'}</span>
               </div>
-              <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[11px]">{maskSensitiveTokens(maskUserHomeInText(trace.error))}</pre>
+              <pre data-code-scope="true" tabIndex={0} onKeyDown={handleScopedCodeKeyDown} className="m-0 whitespace-pre-wrap break-words font-mono text-[11px] outline-none">
+                {maskSensitiveTokens(maskUserHomeInText(trace.error))}
+              </pre>
             </section>
           ) : null}
 
@@ -349,11 +395,11 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
             </summary>
 
             <div className={trace.visibleContent ? 'grid grid-cols-1 gap-4 px-3.5 pb-3 pt-0.5 xl:grid-cols-2' : 'px-3.5 pb-3 pt-0.5'}>
-              <div className="min-w-0">
+              <div data-message-scope="true" tabIndex={0} onKeyDown={handleScopedCodeKeyDown} className="min-w-0 outline-none">
                 <TraceMarkdownView content={rawOutputMarkdown} />
               </div>
               {trace.visibleContent ? (
-                <div className="min-w-0 space-y-1.5">
+                <div data-message-scope="true" tabIndex={0} onKeyDown={handleScopedCodeKeyDown} className="min-w-0 space-y-1.5 outline-none">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
                     <LuEye className="size-3.5 text-ok" aria-hidden="true" />
                     <span>{t('gitAgent.devLogsSectionVisibleOutput') || 'Visible Output'}</span>
@@ -391,7 +437,7 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
                       </div>
                       <LuChevronRight className="size-3.5 shrink-0 text-ink-soft transition-transform group-open/msg:rotate-90" aria-hidden="true" />
                     </summary>
-                    <div className="pt-1 pr-3.5 pb-3 pl-2.5">
+                    <div data-message-scope="true" tabIndex={0} onKeyDown={handleScopedCodeKeyDown} className="pt-1 pr-3.5 pb-3 pl-2.5 outline-none">
                       {isJsonMessage ? (
                         <ToolOutputBlock
                           ok

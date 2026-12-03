@@ -1,6 +1,8 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
+import { generalMenusJa } from './general-menus-locales-cjk'
+import { permissionsJa } from './permissions-locales-cjk'
 
 export const gitAgentJa: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -233,5 +235,7 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     modelSelectPlaceholder: '右のボタンで取得するか、モデル ID を直接入力してください',
     modelWhitelistPlaceholder: '例: gpt-*, *-mini (Enter またはカンマで追加)',
     modelBlacklistPlaceholder: '例: *-mini, gpt-3.5* (Enter またはカンマで追加)',
+    ...generalMenusJa,
+    ...permissionsJa,
   },
 }

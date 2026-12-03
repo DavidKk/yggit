@@ -1,5 +1,5 @@
 import type { ClientServerPendingApproval } from './local-server-sync'
-import { type AgentPermissionMode, assessAgentToolCall, shouldRequireAgentApproval } from './permissions'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, runWithAgentBatchPreapproval } from './permissions'
 import type { ToolExecutionResponse } from './tools'
 
 const WEBMCP_SELF_CONFIRMED_WRITE_TOOLS = new Set([
@@ -33,42 +33,111 @@ const WEBMCP_SELF_CONFIRMED_WRITE_TOOLS = new Set([
   'yggit_commit_git_changes',
 ])
 
-/** Execute a single client-turn tool call while enforcing global Agent permission gates. */
+export interface TurnBatchCallInput {
+  toolName: string
+  parsedArgs: Record<string, unknown>
+}
+
+export type TurnToolExecOptions = {
+  permissionMode: AgentPermissionMode
+  permissionConfig: AgentRuntimePermissionConfig
+  approved: boolean
+}
+
+/**
+ * Execute an entire turn's tool calls under atomic transactional pre-flight approval.
+ * Any blocked/denied step aborts the whole batch before Step 1; any step requiring confirmation
+ * triggers one unified approval prompt before Step 1 runs.
+ */
+export async function executeTurnBatchWithApproval(params: {
+  calls: TurnBatchCallInput[]
+  navigated: boolean
+  permissionConfig: AgentRuntimePermissionConfig
+  requestApproval: (approval: ClientServerPendingApproval) => Promise<boolean>
+  executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
+}): Promise<ToolExecutionResponse[]> {
+  const { calls, navigated, permissionConfig, requestApproval, executeCall } = params
+  if (calls.length === 0) return []
+  if (navigated) {
+    return calls.map(() => ({ ok: false, result: 'The active page changed. Start a new request on the destination page.' }))
+  }
+
+  const batch = assessTransactionBatch(
+    calls.map((c) => ({ toolName: c.toolName, args: c.parsedArgs })),
+    permissionConfig
+  )
+
+  if (batch.hasBlockedOrDenied && batch.deniedItem) {
+    const reason =
+      batch.deniedItem.risk === 'blocked'
+        ? batch.deniedItem.summary
+        : `Transaction aborted before step 1: "${batch.deniedItem.tool}" (${batch.deniedItem.category}) is blocked by Agent permission policy.`
+    return calls.map(() => ({ ok: false, result: reason }))
+  }
+
+  const singleSelfConfirmedWebMcp = calls.length === 1 && WEBMCP_SELF_CONFIRMED_WRITE_TOOLS.has(calls[0].toolName)
+  const needsBatchGate = batch.requiresApproval && !singleSelfConfirmedWebMcp
+
+  let batchApproved = !batch.requiresApproval
+  if (needsBatchGate) {
+    const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
+    batchApproved = await requestApproval({
+      id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      tool: primaryAsk?.tool ?? calls[0].toolName,
+      args: primaryAsk?.args ?? calls[0].parsedArgs,
+      commandPreview: batch.commandPreview,
+      risk: batch.highestRisk,
+      scope: batch.effectiveScope,
+      category: primaryAsk?.category,
+      summary: batch.summary,
+      steps: batch.items.map((item) => ({
+        tool: item.tool,
+        commandPreview: item.commandPreview,
+        risk: item.risk,
+        scope: item.scope,
+        category: item.category,
+        decision: item.decision,
+        summary: item.summary,
+      })),
+      createdAt: Date.now(),
+    })
+    if (!batchApproved) {
+      return calls.map(() => ({ ok: false, result: 'User declined permission for this transaction batch.' }))
+    }
+  }
+
+  const execOptions: TurnToolExecOptions = {
+    permissionMode: permissionConfig.mode,
+    permissionConfig,
+    approved: batchApproved,
+  }
+
+  const runSteps = async () => {
+    const results: ToolExecutionResponse[] = []
+    for (let i = 0; i < calls.length; i += 1) {
+      results.push(await executeCall(calls[i], i, execOptions))
+    }
+    return results
+  }
+
+  return needsBatchGate && batchApproved ? runWithAgentBatchPreapproval(runSteps) : runSteps()
+}
+
+/** Execute a single client-turn tool call while enforcing fine-grained Local vs Remote Agent permission rules. */
 export async function executeTurnToolWithApproval(params: {
   toolName: string
   parsedArgs: Record<string, unknown>
   navigated: boolean
-  permissionMode: AgentPermissionMode
+  permissionConfig: AgentRuntimePermissionConfig
   requestApproval: (approval: ClientServerPendingApproval) => Promise<boolean>
-  executeTool: (options: { permissionMode: AgentPermissionMode; approved: boolean }) => Promise<ToolExecutionResponse>
+  executeTool: (options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse> {
-  const { toolName, parsedArgs, navigated, permissionMode, requestApproval, executeTool } = params
-  const assessment = assessAgentToolCall(toolName, parsedArgs)
-
-  if (assessment.risk === 'blocked') {
-    return { ok: false, result: assessment.summary }
-  }
-  if (navigated) {
-    return { ok: false, result: 'The active page changed. Start a new request on the destination page.' }
-  }
-
-  const needsTurnGate = !WEBMCP_SELF_CONFIRMED_WRITE_TOOLS.has(toolName) && shouldRequireAgentApproval(permissionMode, assessment.risk)
-  if (!needsTurnGate) {
-    return executeTool({ permissionMode, approved: false })
-  }
-
-  const approved = await requestApproval({
-    id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    tool: toolName,
-    args: parsedArgs,
-    commandPreview: assessment.commandPreview,
-    risk: assessment.risk,
-    summary: assessment.summary,
-    createdAt: Date.now(),
+  const results = await executeTurnBatchWithApproval({
+    calls: [{ toolName: params.toolName, parsedArgs: params.parsedArgs }],
+    navigated: params.navigated,
+    permissionConfig: params.permissionConfig,
+    requestApproval: params.requestApproval,
+    executeCall: (_call, _idx, options) => params.executeTool(options),
   })
-  if (!approved) {
-    return { ok: false, result: 'User declined permission for this operation.' }
-  }
-
-  return executeTool({ permissionMode, approved: true })
+  return results[0] ?? { ok: false, result: 'No tool result returned.' }
 }

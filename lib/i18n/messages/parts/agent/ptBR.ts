@@ -1,6 +1,8 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
+import { generalMenusPtBr } from './general-menus-locales-west'
+import { permissionsPtBr } from './permissions-locales-west'
 
 export const gitAgentPtBR: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -19,5 +21,7 @@ export const gitAgentPtBR: { gitAgent: GitAgentMessages } = {
     deepDiscussion: 'Fixar para discutir',
     welcomeTitle: 'Bem-vindo ao Yggi',
     welcomeDesc: 'Pergunte sobre estatísticas de branches, detecção de merges, histórico de commits ou diagnósticos.',
+    ...generalMenusPtBr,
+    ...permissionsPtBr,
   },
 }

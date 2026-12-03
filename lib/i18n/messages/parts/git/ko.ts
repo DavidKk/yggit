@@ -1,4 +1,5 @@
 import { gitEn } from './en'
+import { gitOpsKo } from './operations-locales-cjk'
 import type { GitMessages } from './types'
 
 export const gitKo: GitMessages = {
@@ -413,7 +414,7 @@ export const gitKo: GitMessages = {
     associateAndOpen: '연결 및 열기',
   },
   toolbar: gitEn.toolbar,
-  operations: gitEn.operations,
+  operations: { ...gitEn.operations, ...gitOpsKo },
   caniuse: {
     title: '브라우저 기능',
     statusReady: '사용 가능',

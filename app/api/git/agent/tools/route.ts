@@ -1,7 +1,8 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiError, apiOk } from '@/initializer/response'
-import { assessAgentToolCall, normalizeAgentPermissionMode, shouldRequireAgentApproval } from '@/lib/agent/permissions'
+import { assessAgentToolCall, evaluateAgentOperationDecision, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
+import { readServerAgentPermissions } from '@/services/agent/permission-store'
 import { executeLocalServerGitTool } from '@/services/agent/server-tools'
 
 export const runtime = 'nodejs'
@@ -15,6 +16,7 @@ export const POST = defineApiRoute('post:/api/git/agent/tools', async ({ request
       args?: Record<string, unknown>
       repo?: string
       permissionMode?: unknown
+      permissionConfig?: unknown
       approved?: boolean
     }
     const tool = typeof payload.tool === 'string' ? payload.tool : ''
@@ -25,8 +27,14 @@ export const POST = defineApiRoute('post:/api/git/agent/tools', async ({ request
     if (assessment.risk === 'blocked') {
       return apiError(403, 'FORBIDDEN', assessment.summary || 'This command is blocked for security reasons.')
     }
-    const permissionMode = normalizeAgentPermissionMode(payload.permissionMode)
-    if (shouldRequireAgentApproval(permissionMode, assessment.risk) && payload.approved !== true) {
+
+    const permissionConfig =
+      payload.permissionConfig || payload.permissionMode ? normalizeRuntimePermissionConfig(payload.permissionConfig ?? payload.permissionMode) : readServerAgentPermissions()
+    const decision = evaluateAgentOperationDecision(permissionConfig, assessment.risk, assessment.category)
+    if (decision === 'deny') {
+      return apiError(403, 'FORBIDDEN', `Blocked by Agent permission policy (${assessment.category}).`)
+    }
+    if (decision === 'ask' && payload.approved !== true) {
       return apiError(403, 'APPROVAL_REQUIRED', 'User approval is required before executing this operation.')
     }
 

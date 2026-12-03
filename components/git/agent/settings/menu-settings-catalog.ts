@@ -489,7 +489,11 @@ export function buildMenuGroupCatalog(t: MenuTranslator): GroupDef[] {
       key: 'agent',
       label: trOr(t, 'git.operations.groupAgent', 'Agent Diagnostics'),
       summary: t('gitAgent.menuGroupAgentDesc'),
-      includedItems: ['Agent Actions', trOr(t, 'git.operations.quoteBranchSimple', 'Quote Branch'), trOr(t, 'git.operations.quoteCommitSimple', 'Quote Commit')],
+      includedItems: [
+        trOr(t, 'gitAgent.menuActionsTitle', 'Agent Actions'),
+        trOr(t, 'git.operations.quoteBranchSimple', 'Quote Branch'),
+        trOr(t, 'git.operations.quoteCommitSimple', 'Quote Commit'),
+      ],
       icon: LuBot,
     },
     {

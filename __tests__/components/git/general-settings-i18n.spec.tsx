@@ -84,5 +84,24 @@ describe('GeneralSettingsSection i18n', () => {
     expect(host.textContent).toContain('Display Language')
     expect(host.textContent).toContain('Local Data Storage')
     expect(host.textContent).toContain('Git AI Chat Threads')
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="ko" initialLocale="ko" initialPreference="ko">
+          <ThemeProvider initialTheme="light" initialPreference="light">
+            <NotificationProvider>
+              <ConfirmProvider>
+                <GeneralSettingsSection />
+              </ConfirmProvider>
+            </NotificationProvider>
+          </ThemeProvider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('외관 및 언어 설정')
+    expect(host.textContent).toContain('표시 언어')
+    expect(host.textContent).toContain('로컬 데이터 저장소')
+    expect(host.textContent).not.toContain('Appearance & Preferences')
   })
 })

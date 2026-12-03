@@ -7,7 +7,7 @@ import type { McpServerConfig } from '@/lib/mcp/types'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import { type AgentPermissionMode } from './permissions'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from './permissions'
 import { classifyProjects } from './project-categorizer'
 import type { AgentCodeAnnotation } from './spotlight-context'
 import type { AgentToolDefinition } from './types'
@@ -475,7 +475,7 @@ export async function executeAgentTool(
   args: Record<string, unknown>,
   repo?: string,
   traceId?: string,
-  options?: { permissionMode?: AgentPermissionMode; approved?: boolean }
+  options?: { permissionMode?: AgentPermissionMode; permissionConfig?: AgentRuntimePermissionConfig; approved?: boolean }
 ): Promise<ToolExecutionResponse> {
   // If the tool is an external MCP tool:
   if (toolName.startsWith('mcp__')) {
@@ -733,6 +733,7 @@ export async function executeAgentTool(
         args,
         repo,
         ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}),
+        ...(options?.permissionConfig ? { permissionConfig: options.permissionConfig } : {}),
         ...(options?.approved !== undefined ? { approved: options.approved } : {}),
       }),
     })

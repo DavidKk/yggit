@@ -1,39 +1,225 @@
 /**
- * Shared Agent operation permission modes and fail-closed Git command / tool risk classification.
- * Applies globally across all Agent models/channels, WebMCP write tools, and LOCAL detached runs.
+ * Shared Agent operation permission modes, fine-grained per-operation rules (Local vs Remote),
+ * fail-closed Git command safety classification, and transactional batch pre-approval.
  */
 
-export type AgentPermissionMode = 'ask_all' | 'ask_dangerous' | 'skip_all'
+export type AgentRuntimeScope = 'local' | 'edge'
+
+export type AgentPermissionPreset = 'ask_all' | 'ask_dangerous' | 'skip_all'
+
+export type AgentPermissionMode = AgentPermissionPreset | 'custom'
 
 export type AgentOperationRisk = 'readonly' | 'write' | 'destructive' | 'blocked'
 
-export const DEFAULT_AGENT_PERMISSION_MODE: AgentPermissionMode = 'ask_dangerous'
+export type AgentOperationScope = 'local' | 'remote'
+
+export type AgentRuleAction = 'allow' | 'ask' | 'deny'
+
+export type AgentPermissionCategory =
+  | 'read_status_log'
+  | 'stage_unstage'
+  | 'commit_changes'
+  | 'branch_create_rename'
+  | 'branch_checkout'
+  | 'branch_merge_rebase'
+  | 'branch_delete'
+  | 'workspace_reset_clean'
+  | 'stash_read'
+  | 'stash_save'
+  | 'stash_apply_pop'
+  | 'stash_drop'
+  | 'tag_read'
+  | 'tag_create'
+  | 'tag_delete'
+  | 'worktree_read'
+  | 'worktree_create'
+  | 'worktree_remove'
+  | 'submodule_read'
+  | 'submodule_sync_update'
+  | 'submodule_remove'
+  | 'remote_fetch_pull'
+  | 'remote_push'
+  | 'remote_force_delete'
+
+export type AgentPermissionRules = Record<AgentPermissionCategory, AgentRuleAction>
+
+export interface AgentRuntimePermissionConfig {
+  mode: AgentPermissionMode
+  rules: AgentPermissionRules
+}
+
+export type AgentPermissionStore = Record<AgentRuntimeScope, AgentRuntimePermissionConfig>
+
+export const LOCAL_READONLY_CATEGORIES: readonly AgentPermissionCategory[] = ['read_status_log', 'stash_read', 'tag_read', 'worktree_read', 'submodule_read'] as const
+
+const LOCAL_READONLY_CATEGORY_SET = new Set<AgentPermissionCategory>(LOCAL_READONLY_CATEGORIES)
+
+export const LOCAL_OPERATION_CATEGORIES: readonly AgentPermissionCategory[] = [
+  'read_status_log',
+  'stage_unstage',
+  'commit_changes',
+  'branch_create_rename',
+  'branch_checkout',
+  'branch_merge_rebase',
+  'branch_delete',
+  'workspace_reset_clean',
+  'stash_read',
+  'stash_save',
+  'stash_apply_pop',
+  'stash_drop',
+  'tag_read',
+  'tag_create',
+  'tag_delete',
+  'worktree_read',
+  'worktree_create',
+  'worktree_remove',
+  'submodule_read',
+  'submodule_sync_update',
+  'submodule_remove',
+] as const
+
+export const LOCAL_MUTATION_CATEGORIES: readonly AgentPermissionCategory[] = LOCAL_OPERATION_CATEGORIES.filter((cat) => !LOCAL_READONLY_CATEGORY_SET.has(cat))
+
+export const REMOTE_OPERATION_CATEGORIES: readonly AgentPermissionCategory[] = ['remote_fetch_pull', 'remote_push', 'remote_force_delete'] as const
+
+export const AGENT_PERMISSION_CATEGORIES: readonly AgentPermissionCategory[] = [...LOCAL_OPERATION_CATEGORIES, ...REMOTE_OPERATION_CATEGORIES] as const
+
+export const DEFAULT_AGENT_PERMISSION_MODE: AgentPermissionPreset = 'ask_dangerous'
 export const AGENT_PERMISSION_STORAGE_KEY = 'yggit.agent.permission-mode.v1'
 export const AGENT_PERMISSION_EVENT = 'yggit:agent_permission_mode'
 
-const AGENT_PERMISSION_MODES = new Set<AgentPermissionMode>(['ask_all', 'ask_dangerous', 'skip_all'])
+const AGENT_PERMISSION_PRESETS = new Set<AgentPermissionPreset>(['ask_all', 'ask_dangerous', 'skip_all'])
+const AGENT_RULE_ACTIONS = new Set<AgentRuleAction>(['allow', 'ask', 'deny'])
 
-export function normalizeAgentPermissionMode(value: unknown): AgentPermissionMode {
-  if (typeof value === 'string' && AGENT_PERMISSION_MODES.has(value as AgentPermissionMode)) {
-    return value as AgentPermissionMode
-  }
-  return DEFAULT_AGENT_PERMISSION_MODE
+export function isAgentPermissionPreset(value: unknown): value is AgentPermissionPreset {
+  return typeof value === 'string' && AGENT_PERMISSION_PRESETS.has(value as AgentPermissionPreset)
 }
 
-export function readAgentPermissionMode(): AgentPermissionMode {
-  if (typeof window === 'undefined') return DEFAULT_AGENT_PERMISSION_MODE
+export function normalizeAgentPermissionMode(value: unknown): AgentPermissionPreset {
+  return isAgentPermissionPreset(value) ? value : DEFAULT_AGENT_PERMISSION_MODE
+}
+
+export function buildPresetPermissionRules(preset: AgentPermissionPreset): AgentPermissionRules {
+  const defaultAction: AgentRuleAction = preset === 'skip_all' ? 'allow' : 'ask'
+  const rules = {} as AgentPermissionRules
+  for (const cat of AGENT_PERMISSION_CATEGORIES) {
+    if (LOCAL_READONLY_CATEGORY_SET.has(cat)) {
+      rules[cat] = preset === 'ask_all' ? 'ask' : 'allow'
+    } else {
+      rules[cat] = defaultAction
+    }
+  }
+  return rules
+}
+
+export function detectPermissionModeFromRules(rules: AgentPermissionRules): AgentPermissionMode {
+  for (const preset of ['ask_all', 'ask_dangerous', 'skip_all'] as const) {
+    const target = buildPresetPermissionRules(preset)
+    if (AGENT_PERMISSION_CATEGORIES.every((cat) => rules[cat] === target[cat])) {
+      return preset
+    }
+  }
+  return 'custom'
+}
+
+export function buildRuntimePermissionConfig(preset: AgentPermissionPreset = DEFAULT_AGENT_PERMISSION_MODE): AgentRuntimePermissionConfig {
+  return {
+    mode: preset,
+    rules: buildPresetPermissionRules(preset),
+  }
+}
+
+const LEGACY_CATEGORY_MIGRATION: Record<string, readonly AgentPermissionCategory[]> = {
+  local_read: ['read_status_log', 'stash_read', 'tag_read', 'worktree_read', 'submodule_read'],
+  local_index_stash: ['stage_unstage', 'commit_changes', 'stash_save'],
+  local_branch_tree: ['branch_create_rename', 'branch_checkout', 'branch_merge_rebase', 'tag_create', 'worktree_create', 'submodule_sync_update'],
+  local_destructive: ['stash_apply_pop', 'stash_drop', 'branch_delete', 'tag_delete', 'worktree_remove', 'submodule_remove', 'workspace_reset_clean'],
+  remote_sync: ['remote_fetch_pull'],
+  remote_destructive: ['remote_force_delete'],
+}
+
+export function normalizeRuntimePermissionConfig(input: unknown): AgentRuntimePermissionConfig {
+  if (typeof input === 'string') {
+    return buildRuntimePermissionConfig(normalizeAgentPermissionMode(input))
+  }
+  if (!input || typeof input !== 'object') {
+    return buildRuntimePermissionConfig(DEFAULT_AGENT_PERMISSION_MODE)
+  }
+  const rec = input as Partial<AgentRuntimePermissionConfig>
+  const basePreset = isAgentPermissionPreset(rec.mode) ? rec.mode : DEFAULT_AGENT_PERMISSION_MODE
+  const rules: AgentPermissionRules = { ...buildPresetPermissionRules(basePreset) }
+  const rawRules = rec.rules && typeof rec.rules === 'object' ? (rec.rules as Record<string, unknown>) : null
+
+  if (rawRules) {
+    for (const [legacyKey, targets] of Object.entries(LEGACY_CATEGORY_MIGRATION)) {
+      const legacyVal = rawRules[legacyKey]
+      if (typeof legacyVal === 'string' && AGENT_RULE_ACTIONS.has(legacyVal as AgentRuleAction)) {
+        for (const cat of targets) rules[cat] = legacyVal as AgentRuleAction
+      }
+    }
+    for (const cat of AGENT_PERMISSION_CATEGORIES) {
+      const candidate = rawRules[cat]
+      if (typeof candidate === 'string' && AGENT_RULE_ACTIONS.has(candidate as AgentRuleAction)) {
+        rules[cat] = candidate as AgentRuleAction
+      }
+    }
+  }
+
+  return {
+    mode: detectPermissionModeFromRules(rules),
+    rules,
+  }
+}
+
+export function defaultAgentPermissionStore(): AgentPermissionStore {
+  return {
+    local: buildRuntimePermissionConfig(DEFAULT_AGENT_PERMISSION_MODE),
+    edge: buildRuntimePermissionConfig(DEFAULT_AGENT_PERMISSION_MODE),
+  }
+}
+
+export function normalizeAgentPermissionStore(raw: unknown): AgentPermissionStore {
+  if (typeof raw === 'string') {
+    const cfg = buildRuntimePermissionConfig(normalizeAgentPermissionMode(raw))
+    return { local: cfg, edge: { mode: cfg.mode, rules: { ...cfg.rules } } }
+  }
+  if (!raw || typeof raw !== 'object') {
+    return defaultAgentPermissionStore()
+  }
+  const rec = raw as Record<string, unknown>
+  if ('rules' in rec || ('mode' in rec && !('local' in rec) && !('edge' in rec))) {
+    const cfg = normalizeRuntimePermissionConfig(rec)
+    return { local: cfg, edge: { mode: cfg.mode, rules: { ...cfg.rules } } }
+  }
+  return {
+    local: normalizeRuntimePermissionConfig(rec.local),
+    edge: normalizeRuntimePermissionConfig(rec.edge),
+  }
+}
+
+export function activeRuntimeScopeFromLocation(): AgentRuntimeScope {
+  if (typeof window === 'undefined') return 'local'
+  const pathname = window.location.pathname || ''
+  return pathname === '/local' || pathname.startsWith('/local/') ? 'local' : 'edge'
+}
+
+export function readAgentPermissionStore(): AgentPermissionStore {
+  if (typeof window === 'undefined') return defaultAgentPermissionStore()
   try {
-    return normalizeAgentPermissionMode(window.localStorage.getItem(AGENT_PERMISSION_STORAGE_KEY))
+    const raw = window.localStorage.getItem(AGENT_PERMISSION_STORAGE_KEY)
+    if (!raw) return defaultAgentPermissionStore()
+    const trimmed = raw.trim()
+    return trimmed.startsWith('{') ? normalizeAgentPermissionStore(JSON.parse(trimmed)) : normalizeAgentPermissionStore(trimmed)
   } catch {
-    return DEFAULT_AGENT_PERMISSION_MODE
+    return defaultAgentPermissionStore()
   }
 }
 
-export function writeAgentPermissionMode(mode: AgentPermissionMode): AgentPermissionMode {
-  const normalized = normalizeAgentPermissionMode(mode)
+export function writeAgentPermissionStore(store: AgentPermissionStore): AgentPermissionStore {
+  const normalized = normalizeAgentPermissionStore(store)
   if (typeof window === 'undefined') return normalized
   try {
-    window.localStorage.setItem(AGENT_PERMISSION_STORAGE_KEY, normalized)
+    window.localStorage.setItem(AGENT_PERMISSION_STORAGE_KEY, JSON.stringify(normalized))
     window.dispatchEvent(new CustomEvent(AGENT_PERMISSION_EVENT, { detail: normalized }))
   } catch {
     // Ignore storage write errors in restricted contexts
@@ -41,15 +227,37 @@ export function writeAgentPermissionMode(mode: AgentPermissionMode): AgentPermis
   return normalized
 }
 
-export function subscribeAgentPermissionMode(listener: (mode: AgentPermissionMode) => void): () => void {
+export function readAgentPermissionConfig(runtimeScope: AgentRuntimeScope = activeRuntimeScopeFromLocation()): AgentRuntimePermissionConfig {
+  return readAgentPermissionStore()[runtimeScope]
+}
+
+export function writeAgentPermissionConfig(config: AgentRuntimePermissionConfig, runtimeScope: AgentRuntimeScope = activeRuntimeScopeFromLocation()): AgentPermissionStore {
+  const store = readAgentPermissionStore()
+  return writeAgentPermissionStore({
+    ...store,
+    [runtimeScope]: normalizeRuntimePermissionConfig(config),
+  })
+}
+
+export function readAgentPermissionMode(runtimeScope: AgentRuntimeScope = activeRuntimeScopeFromLocation()): AgentPermissionMode {
+  return readAgentPermissionConfig(runtimeScope).mode
+}
+
+export function writeAgentPermissionMode(mode: AgentPermissionPreset, runtimeScope: AgentRuntimeScope = activeRuntimeScopeFromLocation()): AgentPermissionMode {
+  const cfg = buildRuntimePermissionConfig(normalizeAgentPermissionMode(mode))
+  writeAgentPermissionConfig(cfg, runtimeScope)
+  return cfg.mode
+}
+
+export function subscribeAgentPermissionStore(listener: (store: AgentPermissionStore) => void): () => void {
   if (typeof window === 'undefined') return () => {}
   const onCustom = (event: Event) => {
-    const detail = (event as CustomEvent<AgentPermissionMode>).detail
-    listener(normalizeAgentPermissionMode(detail ?? readAgentPermissionMode()))
+    const detail = (event as CustomEvent<AgentPermissionStore>).detail
+    listener(detail ? normalizeAgentPermissionStore(detail) : readAgentPermissionStore())
   }
   const onStorage = (event: StorageEvent) => {
     if (event.key === AGENT_PERMISSION_STORAGE_KEY || event.key === null) {
-      listener(readAgentPermissionMode())
+      listener(readAgentPermissionStore())
     }
   }
   window.addEventListener(AGENT_PERMISSION_EVENT, onCustom)
@@ -60,15 +268,100 @@ export function subscribeAgentPermissionMode(listener: (mode: AgentPermissionMod
   }
 }
 
-/**
- * Determine whether user approval is required before executing an operation of the given risk.
- * Note: `'blocked'` operations are never executed under any mode.
- */
-export function shouldRequireAgentApproval(mode: AgentPermissionMode, risk: AgentOperationRisk): boolean {
-  if (risk === 'blocked') return true
-  if (mode === 'skip_all') return false
-  if (mode === 'ask_all') return true
-  return risk === 'write' || risk === 'destructive'
+export function subscribeAgentPermissionMode(listener: (mode: AgentPermissionMode) => void, runtimeScope?: AgentRuntimeScope): () => void {
+  return subscribeAgentPermissionStore((store) => {
+    const scope = runtimeScope ?? activeRuntimeScopeFromLocation()
+    listener(store[scope].mode)
+  })
+}
+
+export function summarizeScopeAction(rules: AgentPermissionRules, scope: 'local' | 'remote'): AgentRuleAction | 'mixed' {
+  const targets = scope === 'local' ? LOCAL_MUTATION_CATEGORIES : REMOTE_OPERATION_CATEGORIES
+  const first = rules[targets[0]]
+  return targets.every((cat) => rules[cat] === first) ? first : 'mixed'
+}
+
+export function applyCategoriesQuickAction(
+  config: AgentRuntimePermissionConfig,
+  categories: readonly AgentPermissionCategory[],
+  action: AgentRuleAction
+): AgentRuntimePermissionConfig {
+  const nextRules: AgentPermissionRules = { ...config.rules }
+  for (const cat of categories) {
+    nextRules[cat] = action
+  }
+  return {
+    mode: detectPermissionModeFromRules(nextRules),
+    rules: nextRules,
+  }
+}
+
+export function applyScopeQuickAction(config: AgentRuntimePermissionConfig, scope: 'local' | 'remote', action: AgentRuleAction): AgentRuntimePermissionConfig {
+  const nextRules: AgentPermissionRules = { ...config.rules }
+  const targets = scope === 'local' ? LOCAL_MUTATION_CATEGORIES : REMOTE_OPERATION_CATEGORIES
+  for (const cat of targets) {
+    nextRules[cat] = action
+  }
+  if (scope === 'local' && action === 'allow') {
+    for (const ro of LOCAL_READONLY_CATEGORIES) {
+      nextRules[ro] = 'allow'
+    }
+  }
+  return {
+    mode: detectPermissionModeFromRules(nextRules),
+    rules: nextRules,
+  }
+}
+
+export function resolveEffectiveCliPreset(configOrMode?: AgentRuntimePermissionConfig | AgentPermissionMode): AgentPermissionPreset {
+  if (!configOrMode) return DEFAULT_AGENT_PERMISSION_MODE
+  if (typeof configOrMode === 'string') {
+    return isAgentPermissionPreset(configOrMode) ? configOrMode : DEFAULT_AGENT_PERMISSION_MODE
+  }
+  const allNonReadAllow = [...LOCAL_MUTATION_CATEGORIES, ...REMOTE_OPERATION_CATEGORIES].every((cat) => configOrMode.rules[cat] === 'allow')
+  if (allNonReadAllow) return 'skip_all'
+  if (configOrMode.rules.read_status_log === 'ask') return 'ask_all'
+  return 'ask_dangerous'
+}
+
+export function evaluateAgentOperationDecision(
+  configOrMode: AgentRuntimePermissionConfig | AgentPermissionMode,
+  risk: AgentOperationRisk,
+  category?: AgentPermissionCategory
+): AgentRuleAction {
+  if (risk === 'blocked') return 'deny'
+  if (typeof configOrMode === 'string') {
+    const preset = normalizeAgentPermissionMode(configOrMode)
+    if (preset === 'skip_all') return 'allow'
+    if (preset === 'ask_all') return 'ask'
+    return risk === 'readonly' ? 'allow' : 'ask'
+  }
+  const resolvedCategory: AgentPermissionCategory = category ?? (risk === 'readonly' ? 'read_status_log' : risk === 'destructive' ? 'workspace_reset_clean' : 'commit_changes')
+  return configOrMode.rules[resolvedCategory] ?? (risk === 'readonly' ? 'allow' : 'ask')
+}
+
+export function shouldRequireAgentApproval(
+  configOrMode: AgentRuntimePermissionConfig | AgentPermissionMode,
+  risk: AgentOperationRisk,
+  category?: AgentPermissionCategory
+): boolean {
+  return evaluateAgentOperationDecision(configOrMode, risk, category) !== 'allow'
+}
+
+let preapprovedBatchDepth = 0
+
+export function isAgentBatchPreapproved(): boolean {
+  return preapprovedBatchDepth > 0
+}
+
+/** Temporarily mark client WebMCP self-confirmed tools as pre-approved while executing an approved batch transaction. */
+export async function runWithAgentBatchPreapproval<T>(fn: () => Promise<T>): Promise<T> {
+  preapprovedBatchDepth += 1
+  try {
+    return await fn()
+  } finally {
+    preapprovedBatchDepth = Math.max(0, preapprovedBatchDepth - 1)
+  }
 }
 
 const SHELL_METACHARS = /[;&|><`$\n\r\0]/
@@ -141,9 +434,8 @@ const READONLY_SUBCOMMANDS = new Set([
   'cherry',
 ])
 
-const WRITE_SUBCOMMANDS = new Set(['add', 'commit', 'fetch', 'pull', 'merge', 'cherry-pick', 'revert', 'rebase', 'switch', 'mv'])
-
-const DESTRUCTIVE_SUBCOMMANDS = new Set(['push', 'reset', 'clean', 'restore', 'rm'])
+const MERGE_REBASE_SUBCOMMANDS = new Set(['merge', 'cherry-pick', 'revert', 'rebase'])
+const DESTRUCTIVE_RESET_SUBCOMMANDS = new Set(['reset', 'clean', 'restore', 'rm'])
 
 function isFlag(token: string): boolean {
   return token.startsWith('-')
@@ -181,6 +473,8 @@ export type ClassifiedGitCommand =
   | {
       ok: true
       risk: Exclude<AgentOperationRisk, 'blocked'>
+      scope: AgentOperationScope
+      category: AgentPermissionCategory
       subcommand: string
       args: string[]
       commandPreview: string
@@ -188,46 +482,58 @@ export type ClassifiedGitCommand =
   | {
       ok: false
       risk: 'blocked'
+      scope: AgentOperationScope
+      category: AgentPermissionCategory
       reason: string
       commandPreview: string
     }
 
-/**
- * Validate and classify a LOCAL fallback `git` CLI invocation.
- * Only known Git subcommands with safe flags are accepted; config/RCE flags and path escapes are rejected.
- */
+function okGit(subcommand: string, args: string[], commandPreview: string, risk: Exclude<AgentOperationRisk, 'blocked'>, category: AgentPermissionCategory): ClassifiedGitCommand {
+  const scope: AgentOperationScope = category.startsWith('remote_') ? 'remote' : 'local'
+  return { ok: true, risk, scope, category, subcommand, args, commandPreview }
+}
+
+function blockedGit(commandPreview: string, reason: string, scope: AgentOperationScope = 'local'): ClassifiedGitCommand {
+  return {
+    ok: false,
+    risk: 'blocked',
+    scope,
+    category: scope === 'remote' ? 'remote_force_delete' : 'workspace_reset_clean',
+    reason,
+    commandPreview,
+  }
+}
+
+/** Validate and classify a LOCAL fallback `git` invocation to exact per-operation risk & scope. */
 export function classifyLocalGitArgs(rawArgs: unknown): ClassifiedGitCommand {
   const args = normalizeGitArgsInput(rawArgs)
   if (!args) {
-    return { ok: false, risk: 'blocked', reason: 'Provide a valid non-empty git arguments array without shell metacharacters.', commandPreview: 'git <invalid>' }
+    return blockedGit('git <invalid>', 'Provide a valid non-empty git arguments array without shell metacharacters.')
   }
 
-  // Drop optional leading literal "git" if an LLM included the binary name in args
   const normalizedArgs = args[0] === 'git' ? args.slice(1) : [...args]
   if (normalizedArgs.length === 0) {
-    return { ok: false, risk: 'blocked', reason: 'Specify a git subcommand and arguments.', commandPreview: 'git' }
+    return blockedGit('git', 'Specify a git subcommand and arguments.')
   }
 
   const commandPreview = `git ${normalizedArgs.join(' ')}`
 
-  // Reject dangerous Git global flags anywhere (before or after subcommand)
   for (let i = 0; i < normalizedArgs.length; i += 1) {
     const token = normalizedArgs[i]
     if (token === '--') break
     if (token === '-C' || token.startsWith('-C=')) {
-      return { ok: false, risk: 'blocked', reason: 'Custom -C repository overrides are blocked; commands always target the active repository.', commandPreview }
+      return blockedGit(commandPreview, 'Custom -C repository overrides are blocked; commands always target the active repository.')
     }
     if (token === '--upload-pack' || token.startsWith('--upload-pack=') || token === '--receive-pack' || token.startsWith('--receive-pack=')) {
-      return { ok: false, risk: 'blocked', reason: 'Custom upload/receive pack flags are blocked for security.', commandPreview }
+      return blockedGit(commandPreview, 'Custom upload/receive pack flags are blocked for security.')
     }
     for (const prefix of BLOCKED_GLOBAL_FLAG_PREFIXES) {
       if (token === prefix || token.startsWith(`${prefix}=`)) {
-        return { ok: false, risk: 'blocked', reason: `Flag "${prefix}" is blocked for security.`, commandPreview }
+        return blockedGit(commandPreview, `Flag "${prefix}" is blocked for security.`)
       }
     }
   }
 
-  // Locate the subcommand after safe leading global options
   let subIdx = 0
   while (subIdx < normalizedArgs.length && isFlag(normalizedArgs[subIdx])) {
     const flag = normalizedArgs[subIdx]
@@ -235,133 +541,120 @@ export function classifyLocalGitArgs(rawArgs: unknown): ClassifiedGitCommand {
       subIdx += 1
       continue
     }
-    return { ok: false, risk: 'blocked', reason: `Global git flag "${flag}" is not allowed before the subcommand.`, commandPreview }
+    return blockedGit(commandPreview, `Global git flag "${flag}" is not allowed before the subcommand.`)
   }
 
   const subcommand = normalizedArgs[subIdx]?.toLowerCase() || ''
   if (!subcommand || BLOCKED_SUBCOMMANDS.has(subcommand)) {
-    return { ok: false, risk: 'blocked', reason: `Git subcommand "${subcommand || '(missing)'}" is blocked in Agent fallback mode.`, commandPreview }
+    return blockedGit(commandPreview, `Git subcommand "${subcommand || '(missing)'}" is blocked in Agent fallback mode.`)
   }
 
   const rest = normalizedArgs.slice(subIdx + 1)
   const positionals = rest.filter((a) => !isFlag(a) && a !== '--')
 
-  // Reject path traversal outside repo when `--` or path args appear
   if (rest.some((arg) => arg === '..' || arg.startsWith('../') || arg.includes('/../') || arg.includes('\\..\\'))) {
-    return { ok: false, risk: 'blocked', reason: 'Parent path traversal ("..") is not permitted in fallback git arguments.', commandPreview }
+    return blockedGit(commandPreview, 'Parent path traversal ("..") is not permitted in fallback git arguments.')
   }
 
-  // Subcommand-specific classification
   if (READONLY_SUBCOMMANDS.has(subcommand)) {
     if (subcommand === 'symbolic-ref' && positionals.length >= 2 && !hasAnyFlag(rest, ['-q', '--quiet', '--short'])) {
-      return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
+      return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_create_rename')
     }
-    if (subcommand === 'log' && hasAnyFlag(rest, ['-G', '-S', '--ext-diff'])) {
-      return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
+    return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'read_status_log')
   }
 
-  if (subcommand === 'reflog') {
-    const action = positionals[0]?.toLowerCase() || 'show'
-    if (action === 'expire' || action === 'delete') {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-  }
+  if (subcommand === 'add') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'stage_unstage')
+  if (subcommand === 'commit') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'commit_changes')
+  if (subcommand === 'mv') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'stage_unstage')
+  if (subcommand === 'fetch' || subcommand === 'pull') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'remote_fetch_pull')
 
-  if (subcommand === 'stash') {
-    const action = positionals[0]?.toLowerCase() || (rest.length === 0 ? 'push' : 'list')
-    if (action === 'list' || action === 'show') {
-      return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
+  if (subcommand === 'push') {
+    const hasDeleteRefspec = positionals.some((arg) => arg.startsWith(':'))
+    if (hasDeleteRefspec || hasAnyFlag(rest, ['-f', '--force', '--force-with-lease', '--force-if-includes', '-d', '--delete', '--mirror', '--prune'])) {
+      return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'remote_force_delete')
     }
-    if (action === 'drop' || action === 'clear' || action === 'pop' || action === 'apply') {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (action === 'push' || action === 'save' || action === 'store' || action === 'branch' || action === 'create') {
-      return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: false, risk: 'blocked', reason: `Unsupported git stash action "${action}".`, commandPreview }
-  }
-
-  if (subcommand === 'branch') {
-    if (hasAnyFlag(rest, ['-d', '-D', '--delete'])) {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (hasAnyFlag(rest, ['-m', '-M', '-c', '-C', '--move', '--copy', '-u', '--set-upstream-to', '--unset-upstream', '--edit-description'])) {
-      return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
-    }
-    const queryFlags = ['-l', '--list', '-a', '--all', '-r', '--remotes', '--merged', '--no-merged', '--contains', '--no-contains', '--show-current', '-v', '-vv', '--format']
-    if (positionals.length === 0 || hasAnyFlag(rest, queryFlags)) {
-      return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
-  }
-
-  if (subcommand === 'tag') {
-    if (hasAnyFlag(rest, ['-d', '--delete', '-f', '--force'])) {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (positionals.length === 0 || hasAnyFlag(rest, ['-l', '--list', '-v', '--verify', '--contains', '--no-contains', '--merged', '--no-merged', '--points-at'])) {
-      return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
-  }
-
-  if (subcommand === 'worktree') {
-    const action = positionals[0]?.toLowerCase() || 'list'
-    if (action === 'list') return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-    if (action === 'remove' || action === 'prune' || action === 'move') {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (action === 'add' || action === 'lock' || action === 'unlock' || action === 'repair') {
-      return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: false, risk: 'blocked', reason: `Unsupported git worktree action "${action}".`, commandPreview }
-  }
-
-  if (subcommand === 'submodule') {
-    const action = positionals[0]?.toLowerCase() || 'status'
-    if (action === 'status' || action === 'summary') {
-      return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (action === 'deinit') return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
+    return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'remote_push')
   }
 
   if (subcommand === 'remote') {
     const action = positionals[0]?.toLowerCase() || ''
-    if (!action || action === 'show' || action === 'get-url') {
-      return { ok: true, risk: 'readonly', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (action === 'remove' || action === 'rm' || action === 'prune') {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
+    if (!action || action === 'show' || action === 'get-url') return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'remote_fetch_pull')
+    if (action === 'remove' || action === 'rm' || action === 'prune') return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'remote_force_delete')
+    return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'remote_push')
   }
+
+  if (subcommand === 'reflog') {
+    const action = positionals[0]?.toLowerCase() || 'show'
+    return action === 'expire' || action === 'delete'
+      ? okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'workspace_reset_clean')
+      : okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'read_status_log')
+  }
+
+  if (subcommand === 'stash') {
+    const action = positionals[0]?.toLowerCase() || (rest.length === 0 ? 'push' : 'list')
+    if (action === 'list' || action === 'show') return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'stash_read')
+    if (action === 'drop' || action === 'clear') return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'stash_drop')
+    if (action === 'apply' || action === 'pop') return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'stash_apply_pop')
+    if (action === 'branch') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_create_rename')
+    if (action === 'push' || action === 'save' || action === 'store' || action === 'create') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'stash_save')
+    return blockedGit(commandPreview, `Unsupported git stash action "${action}".`)
+  }
+
+  if (subcommand === 'branch') {
+    if (hasAnyFlag(rest, ['-d', '-D', '--delete'])) return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'branch_delete')
+    if (hasAnyFlag(rest, ['-m', '-M', '-c', '-C', '--move', '--copy', '-u', '--set-upstream-to', '--unset-upstream', '--edit-description'])) {
+      return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_create_rename')
+    }
+    const queryFlags = ['-l', '--list', '-a', '--all', '-r', '--remotes', '--merged', '--no-merged', '--contains', '--no-contains', '--show-current', '-v', '-vv', '--format']
+    if (positionals.length === 0 || hasAnyFlag(rest, queryFlags)) {
+      return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'read_status_log')
+    }
+    return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_create_rename')
+  }
+
+  if (subcommand === 'tag') {
+    if (hasAnyFlag(rest, ['-d', '--delete', '-f', '--force'])) return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'tag_delete')
+    if (positionals.length === 0 || hasAnyFlag(rest, ['-l', '--list', '-v', '--verify', '--contains', '--no-contains', '--merged', '--no-merged', '--points-at'])) {
+      return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'tag_read')
+    }
+    return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'tag_create')
+  }
+
+  if (subcommand === 'worktree') {
+    const action = positionals[0]?.toLowerCase() || 'list'
+    if (action === 'list') return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'worktree_read')
+    if (action === 'remove' || action === 'prune' || action === 'move') return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'worktree_remove')
+    if (action === 'add' || action === 'lock' || action === 'unlock' || action === 'repair') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'worktree_create')
+    return blockedGit(commandPreview, `Unsupported git worktree action "${action}".`)
+  }
+
+  if (subcommand === 'submodule') {
+    const action = positionals[0]?.toLowerCase() || 'status'
+    if (action === 'status' || action === 'summary') return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'submodule_read')
+    if (action === 'deinit') return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'submodule_remove')
+    if (action === 'add' || action === 'init' || action === 'sync' || action === 'update' || action === 'set-url' || action === 'set-branch' || action === 'absorbgitdirs') {
+      return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'submodule_sync_update')
+    }
+    return blockedGit(commandPreview, `Unsupported git submodule action "${action}".`)
+  }
+
+  if (subcommand === 'switch') return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_checkout')
 
   if (subcommand === 'checkout') {
     if (rest.includes('--') || hasAnyFlag(rest, ['-f', '--force', '--theirs', '--ours'])) {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
+      return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'workspace_reset_clean')
     }
-    return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
+    return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_checkout')
   }
 
-  if (DESTRUCTIVE_SUBCOMMANDS.has(subcommand)) {
-    return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
+  if (DESTRUCTIVE_RESET_SUBCOMMANDS.has(subcommand)) return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'workspace_reset_clean')
+  if (MERGE_REBASE_SUBCOMMANDS.has(subcommand)) {
+    return hasAnyFlag(rest, ['--abort'])
+      ? okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'workspace_reset_clean')
+      : okGit(subcommand, normalizedArgs, commandPreview, 'write', 'branch_merge_rebase')
   }
 
-  if (WRITE_SUBCOMMANDS.has(subcommand)) {
-    if (subcommand === 'rebase' && hasAnyFlag(rest, ['--abort'])) {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    if (subcommand === 'cherry-pick' && hasAnyFlag(rest, ['--abort'])) {
-      return { ok: true, risk: 'destructive', subcommand, args: normalizedArgs, commandPreview }
-    }
-    return { ok: true, risk: 'write', subcommand, args: normalizedArgs, commandPreview }
-  }
-
-  return { ok: false, risk: 'blocked', reason: `Git subcommand "${subcommand}" is not in the safe allowlist.`, commandPreview }
+  return blockedGit(commandPreview, `Git subcommand "${subcommand}" is not in the safe allowlist.`)
 }
 
 const READONLY_TOOL_NAMES = new Set([
@@ -382,67 +675,185 @@ const READONLY_TOOL_NAMES = new Set([
   'analyze_project_groups',
 ])
 
-const DESTRUCTIVE_TOOL_NAMES = new Set([
-  'yggit_drop_stash',
-  'yggit_pop_stash',
-  'yggit_apply_stash',
-  'yggit_delete_tag',
-  'yggit_remove_worktree',
-  'yggit_prune_worktrees',
-  'yggit_reset_branch',
-  'yggit_delete_branch',
-  'yggit_rebase_abort',
-  'yggit_cherry_pick_abort',
-])
+const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {
+  yggit_stage_git_files: { risk: 'write', category: 'stage_unstage' },
+  yggit_unstage_git_files: { risk: 'write', category: 'stage_unstage' },
+  yggit_commit_git_changes: { risk: 'write', category: 'commit_changes' },
+  yggit_save_stash: { risk: 'write', category: 'stash_save' },
+  yggit_edit_stash_message: { risk: 'write', category: 'stash_save' },
+  yggit_set_stash_hidden: { risk: 'write', category: 'stash_save' },
+  yggit_apply_stash: { risk: 'destructive', category: 'stash_apply_pop' },
+  yggit_pop_stash: { risk: 'destructive', category: 'stash_apply_pop' },
+  yggit_drop_stash: { risk: 'destructive', category: 'stash_drop' },
+  yggit_create_git_branch: { risk: 'write', category: 'branch_create_rename' },
+  yggit_rename_branch: { risk: 'write', category: 'branch_create_rename' },
+  yggit_checkout_git_branch: { risk: 'write', category: 'branch_checkout' },
+  yggit_merge_branch: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_rebase_branch: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_rebase_continue: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_cherry_pick: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_cherry_pick_continue: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_revert_commit: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_rebase_abort: { risk: 'destructive', category: 'workspace_reset_clean' },
+  yggit_cherry_pick_abort: { risk: 'destructive', category: 'workspace_reset_clean' },
+  yggit_reset_branch: { risk: 'destructive', category: 'workspace_reset_clean' },
+  yggit_delete_branch: { risk: 'destructive', category: 'branch_delete' },
+  yggit_create_tag: { risk: 'write', category: 'tag_create' },
+  yggit_set_tag_hidden: { risk: 'write', category: 'tag_create' },
+  yggit_create_worktree: { risk: 'write', category: 'worktree_create' },
+  yggit_remove_worktree: { risk: 'destructive', category: 'worktree_remove' },
+  yggit_prune_worktrees: { risk: 'destructive', category: 'worktree_remove' },
+  yggit_pull_branch: { risk: 'write', category: 'remote_fetch_pull' },
+  sync_branch: { risk: 'write', category: 'remote_fetch_pull' },
+  apply_project_grouping: { risk: 'write', category: 'branch_create_rename' },
+}
 
-/**
- * Assess risk and generate a user-readable preview for any Agent tool call.
- */
-export function assessAgentToolCall(toolName: string, args: Record<string, unknown> = {}): { risk: AgentOperationRisk; commandPreview: string; summary: string } {
+export interface AssessedAgentToolCall {
+  risk: AgentOperationRisk
+  scope: AgentOperationScope
+  category: AgentPermissionCategory
+  commandPreview: string
+  summary: string
+}
+
+/** Assess risk, Local vs Remote scope, and exact operation rule for any Agent tool call. */
+export function assessAgentToolCall(toolName: string, args: Record<string, unknown> = {}): AssessedAgentToolCall {
   if (toolName === 'run_git_command') {
     const classified = classifyLocalGitArgs(args.args)
     if (!classified.ok) {
       return {
         risk: 'blocked',
+        scope: classified.scope,
+        category: classified.category,
         commandPreview: classified.commandPreview,
         summary: classified.reason,
       }
     }
     return {
       risk: classified.risk,
+      scope: classified.scope,
+      category: classified.category,
       commandPreview: classified.commandPreview,
       summary: `Execute fallback command: ${classified.commandPreview}`,
     }
   }
 
-  if (READONLY_TOOL_NAMES.has(toolName) || /^yggit_(get|list|audit|search|select|focus|locate|filter|mark|read|open|close)_/.test(toolName)) {
+  if (READONLY_TOOL_NAMES.has(toolName) || /^yggit_(get|list|audit|search|select|focus|locate|filter|mark|read|open|close|switch)_/.test(toolName)) {
+    const readonlyCategory: AgentPermissionCategory = toolName.includes('stash')
+      ? 'stash_read'
+      : toolName.includes('tag')
+        ? 'tag_read'
+        : toolName.includes('worktree')
+          ? 'worktree_read'
+          : toolName.includes('submodule')
+            ? 'submodule_read'
+            : 'read_status_log'
     return {
       risk: 'readonly',
+      scope: 'local',
+      category: readonlyCategory,
       commandPreview: `${toolName}(${JSON.stringify(args)})`,
       summary: `Inspect or navigate using ${toolName}`,
     }
   }
 
-  if (DESTRUCTIVE_TOOL_NAMES.has(toolName) || (toolName === 'yggit_push_branch' && Boolean(args.force))) {
+  if (toolName === 'yggit_push_branch') {
+    const forced = Boolean(args.force)
     return {
-      risk: 'destructive',
+      risk: forced ? 'destructive' : 'write',
+      scope: 'remote',
+      category: forced ? 'remote_force_delete' : 'remote_push',
       commandPreview: `${toolName}(${JSON.stringify(args)})`,
-      summary: `Destructive repository action: ${toolName}`,
+      summary: forced ? 'Force-push local branch to remote' : 'Push local branch to remote',
     }
   }
 
-  if (toolName === 'sync_branch') {
-    const branch = typeof args.branch === 'string' && args.branch.trim() ? args.branch.trim() : 'current'
+  if (toolName === 'yggit_delete_tag') {
+    const hasRemote = typeof args.remote === 'string' && Boolean(args.remote.trim())
     return {
-      risk: 'write',
-      commandPreview: `sync_branch(${branch})`,
-      summary: `Fetch and fast-forward sync branch "${branch}"`,
+      risk: 'destructive',
+      scope: hasRemote ? 'remote' : 'local',
+      category: hasRemote ? 'remote_force_delete' : 'tag_delete',
+      commandPreview: `${toolName}(${JSON.stringify(args)})`,
+      summary: hasRemote ? `Delete remote tag on "${args.remote}"` : 'Delete local Git tag',
+    }
+  }
+
+  const mapped = TOOL_CATEGORY_MAP[toolName]
+  if (mapped) {
+    return {
+      risk: mapped.risk,
+      scope: mapped.category.startsWith('remote_') ? 'remote' : 'local',
+      category: mapped.category,
+      commandPreview: `${toolName}(${JSON.stringify(args)})`,
+      summary: `Execute ${toolName}`,
     }
   }
 
   return {
     risk: 'write',
+    scope: 'local',
+    category: 'branch_create_rename',
     commandPreview: `${toolName}(${JSON.stringify(args)})`,
     summary: `Execute ${toolName}`,
+  }
+}
+
+export interface TransactionBatchItem extends AssessedAgentToolCall {
+  tool: string
+  args: Record<string, unknown>
+  decision: AgentRuleAction
+}
+
+export interface AssessedTransactionBatch {
+  items: TransactionBatchItem[]
+  hasBlockedOrDenied: boolean
+  deniedItem?: TransactionBatchItem
+  requiresApproval: boolean
+  highestRisk: AgentOperationRisk
+  effectiveScope: AgentOperationScope
+  commandPreview: string
+  summary: string
+}
+
+const RISK_RANK: Record<AgentOperationRisk, number> = {
+  readonly: 0,
+  write: 1,
+  destructive: 2,
+  blocked: 3,
+}
+
+/**
+ * Assess an entire batch of operations as a single atomic approval transaction before running Step 1.
+ */
+export function assessTransactionBatch(
+  calls: Array<{ toolName: string; args: Record<string, unknown> }>,
+  configOrMode: AgentRuntimePermissionConfig | AgentPermissionMode
+): AssessedTransactionBatch {
+  const items: TransactionBatchItem[] = calls.map(({ toolName, args }) => {
+    const assessment = assessAgentToolCall(toolName, args)
+    const decision = evaluateAgentOperationDecision(configOrMode, assessment.risk, assessment.category)
+    return { ...assessment, tool: toolName, args, decision }
+  })
+
+  const deniedItem = items.find((item) => item.risk === 'blocked' || item.decision === 'deny')
+  const requiresApproval = !deniedItem && items.some((item) => item.decision === 'ask')
+  const highestRisk = items.reduce<AgentOperationRisk>((best, cur) => (RISK_RANK[cur.risk] > RISK_RANK[best] ? cur.risk : best), 'readonly')
+  const effectiveScope: AgentOperationScope = items.some((item) => item.scope === 'remote') ? 'remote' : 'local'
+
+  const commandPreview = items.length > 1 ? items.map((item, idx) => `${idx + 1}. ${item.commandPreview}`).join('\n') : (items[0]?.commandPreview ?? '')
+  const askCount = items.filter((item) => item.decision === 'ask').length
+  const summary =
+    items.length > 1 ? `Transaction batch (${items.length} steps, ${askCount} requiring approval): ${items.map((item) => item.tool).join(' → ')}` : (items[0]?.summary ?? '')
+
+  return {
+    items,
+    hasBlockedOrDenied: Boolean(deniedItem),
+    deniedItem,
+    requiresApproval,
+    highestRisk,
+    effectiveScope,
+    commandPreview,
+    summary,
   }
 }

@@ -13,7 +13,15 @@ import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import { type AgentContextValue, buildAgentSystemMessages, DEFAULT_REDACTION_OPTIONS, resolveFallbackUiRoute, useOptionalPathname, useOptionalRouter } from './agent-context-types'
+import {
+  type AgentContextValue,
+  applyToolExecutionSideEffects,
+  buildAgentSystemMessages,
+  DEFAULT_REDACTION_OPTIONS,
+  resolveFallbackUiRoute,
+  useOptionalPathname,
+  useOptionalRouter,
+} from './agent-context-types'
 import { extractRepoHintFromLocation } from './chat-storage'
 import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -22,7 +30,7 @@ import { approveLocalServerRun, type ClientServerPendingApproval, type ClientSer
 import { isLocalRuntimeWarmedUp } from './local-warmup'
 import { isModelAllowed } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
-import { type AgentPermissionMode, DEFAULT_AGENT_PERMISSION_MODE, readAgentPermissionMode, subscribeAgentPermissionMode, writeAgentPermissionMode } from './permissions'
+import type { AgentRuntimeScope } from './permissions'
 import { projectTurnTools } from './project-turn-tools'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
@@ -30,9 +38,10 @@ import { type AgentCodeAnnotation, type AgentSidebarAnnotation, useOptionalSpotl
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
 import { buildMcpToolDefinitions } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
-import { executeTurnToolWithApproval } from './turn-tool-executor'
+import { executeTurnBatchWithApproval } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
 import { useAgentChatSync } from './use-agent-chat-sync'
+import { useAgentPermissions } from './use-agent-permissions'
 import { useAgentProfiles } from './use-agent-profiles'
 import { getWorkdeskContext } from './workdesk-context'
 export { type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
@@ -49,21 +58,13 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     useAgentProfiles(pathname)
   const [redactionOptions, setRedactionOptions] = useState<RedactionOptions>(DEFAULT_REDACTION_OPTIONS)
   const [redactionLoaded, setRedactionLoaded] = useState(false)
-  const [permissionMode, setPermissionModeState] = useState<AgentPermissionMode>(DEFAULT_AGENT_PERMISSION_MODE)
-  const permissionModeRef = useRef<AgentPermissionMode>(permissionMode)
-  permissionModeRef.current = permissionMode
+  const activeRuntimeScope: AgentRuntimeScope = pathname === '/local' || pathname.startsWith('/local/') ? 'local' : 'edge'
+  const { permissionStore, permissionConfig, permissionMode, setPermissionMode, setPermissionRule, setPermissionScopeQuickAction, setPermissionGroupRule } =
+    useAgentPermissions(activeRuntimeScope)
+  const permissionConfigRef = useRef(permissionConfig)
+  permissionConfigRef.current = permissionConfig
   const [clientPendingApproval, setClientPendingApproval] = useState<ClientServerPendingApproval | null>(null)
   const clientApprovalResolverRef = useRef<((approved: boolean) => void) | null>(null)
-
-  useEffect(() => {
-    setPermissionModeState(readAgentPermissionMode())
-    return subscribeAgentPermissionMode((next) => setPermissionModeState(next))
-  }, [])
-
-  const setPermissionMode = useCallback((mode: AgentPermissionMode) => {
-    const saved = writeAgentPermissionMode(mode)
-    setPermissionModeState(saved)
-  }, [])
 
   useEffect(() => {
     try {
@@ -306,7 +307,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           config: effectiveConfig,
           profileId: activeProfileId,
           cwd: session.cwd,
-          permissionMode: permissionModeRef.current,
+          permissionMode: permissionConfigRef.current.mode,
+          permissionConfig: permissionConfigRef.current,
           messages: requestHistory,
           tools: combinedTools,
           redactionEngine: engine,
@@ -355,9 +357,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             )
           )
 
-          const toolMessages: AgentChatMessage[] = []
-
-          for (const tc of toolCalls) {
+          const preparedCalls = toolCalls.map((tc) => {
             let parsedArgs: Record<string, unknown> = {}
             try {
               const parsed: unknown = JSON.parse(tc.function.arguments)
@@ -365,25 +365,34 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             } catch {
               parsedArgs = {}
             }
+            return { tc, parsedArgs, toolName: tc.function.name }
+          })
 
-            const branchArg = typeof parsedArgs.branch === 'string' && parsedArgs.branch.trim() ? parsedArgs.branch.trim() : undefined
-            setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: tc.function.name, branch: branchArg } } : m)))
+          const toolMessages: AgentChatMessage[] = []
+          const stepStartTimes = new Map<number, number>()
 
-            const toolStartedAt = Date.now()
-            const toolExec = await executeTurnToolWithApproval({
-              toolName: tc.function.name,
-              parsedArgs,
-              navigated,
-              permissionMode: permissionModeRef.current,
-              requestApproval: (approvalItem) =>
-                new Promise<boolean>((resolve) => {
-                  clientApprovalResolverRef.current = resolve
-                  setClientPendingApproval(approvalItem)
-                }),
-              executeTool: (execOptions) => session.execute(tc.function.name, parsedArgs, traceLog.traceId, allowedToolNames, execOptions),
-            })
+          const batchResults = await executeTurnBatchWithApproval({
+            calls: preparedCalls.map(({ toolName, parsedArgs }) => ({ toolName, parsedArgs })),
+            navigated,
+            permissionConfig: permissionConfigRef.current,
+            requestApproval: (approvalItem) =>
+              new Promise<boolean>((resolve) => {
+                clientApprovalResolverRef.current = resolve
+                setClientPendingApproval(approvalItem)
+              }),
+            executeCall: async ({ toolName, parsedArgs }, index, execOptions) => {
+              const branchArg = typeof parsedArgs.branch === 'string' && parsedArgs.branch.trim() ? parsedArgs.branch.trim() : undefined
+              setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: toolName, branch: branchArg } } : m)))
+              stepStartTimes.set(index, Date.now())
+              return session.execute(toolName, parsedArgs, traceLog.traceId, allowedToolNames, execOptions)
+            },
+          })
+
+          for (let i = 0; i < preparedCalls.length; i += 1) {
+            const { tc, parsedArgs } = preparedCalls[i]
+            const toolExec = batchResults[i] ?? { ok: false, result: 'Tool execution skipped.' }
             const rawResultStr = typeof toolExec.result === 'string' ? toolExec.result : JSON.stringify(toolExec.result ?? '')
-            const toolDurationMs = Date.now() - toolStartedAt
+            const toolDurationMs = Date.now() - (stepStartTimes.get(i) ?? Date.now())
             if (!toolExec.ok) {
               traceLog.error(`Tool "${tc.function.name}" failed (${toolDurationMs}ms)`, rawResultStr.slice(0, 400))
             } else {
@@ -407,66 +416,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
               })
             }
 
-            // If tool yielded spotlight targets, update the graph spotlight!
-            if (toolExec.spotlightTargets && spotlightCtx) {
-              spotlightCtx.setSpotlightTargets(toolExec.spotlightTargets)
-            }
-            if (toolExec.codeAnnotation && spotlightCtx) {
-              spotlightCtx.setCodeAnnotation(toolExec.codeAnnotation)
-            }
-            if (toolExec.uiNavigation) {
-              const target = toolExec.uiNavigation.target
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: toolExec.uiNavigation }))
-              }
-              if (target.startsWith('settings_') || target === 'git_home') {
-                const routeMap: Record<string, string> = {
-                  settings_models_new: '/settings/models/new',
-                  settings_models: '/settings/models',
-                  settings_privacy: '/settings/privacy',
-                  settings_permissions: '/settings/permissions',
-                  settings_general: '/settings/general',
-                  settings_menus: '/settings/menus',
-                  git_home: '/git',
-                }
-                const route = withDriverModePath(routeMap[target] || `/settings/${target.replace('settings_', '')}`, mode)
-                navigated = true
-                if (typeof window !== 'undefined') {
-                  if (router) {
-                    router.push(route)
-                  } else {
-                    window.location.href = route
-                  }
-                }
-              }
-            }
-
-            if (toolExec.projectNavigation) {
-              const { project, target } = toolExec.projectNavigation
-              const url = withDriverModePath(toolExec.projectNavigation.url, mode)
+            if (applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })) {
               navigated = true
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(
-                  new CustomEvent('yggit:open_project', {
-                    detail: { project, target, url },
-                  })
-                )
-              }
-              if (router) {
-                router.push(url)
-              } else if (typeof window !== 'undefined') {
-                window.location.href = url
-              }
-            }
-
-            if (toolExec.uiPreference) {
-              if (toolExec.uiPreference.type === 'theme') {
-                const val = toolExec.uiPreference.value as ThemePreference
-                writeStoredTheme(val)
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('yggit:set_theme', { detail: val }))
-                }
-              }
             }
 
             const contentStr = typeof toolExec.result === 'string' ? toolExec.result : JSON.stringify(toolExec.result, null, 2)
@@ -503,7 +454,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             config: effectiveConfig,
             profileId: activeProfileId,
             cwd: session.cwd,
-            permissionMode: permissionModeRef.current,
+            permissionMode: permissionConfigRef.current.mode,
+            permissionConfig: permissionConfigRef.current,
             messages: buildSystemHistory(history),
             tools: allowMoreTools ? combinedTools : [],
             redactionEngine: engine,
@@ -632,7 +584,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             branch: activeBranch || undefined,
             redactionOptions,
             extraSystemPrompt: extraSystemPrompt || undefined,
-            permissionMode: permissionModeRef.current,
+            permissionMode: permissionConfigRef.current.mode,
+            permissionConfig: permissionConfigRef.current,
           })
           if (serverRes && serverRes.ok) {
             applyServerThread(serverRes.thread)
@@ -800,6 +753,11 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setRedactionOptions,
       permissionMode,
       setPermissionMode,
+      permissionConfig,
+      permissionStore,
+      setPermissionRule,
+      setPermissionScopeQuickAction,
+      setPermissionGroupRule,
       pendingApproval,
       resolvePendingApproval,
       dockMode,
@@ -828,6 +786,11 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       redactionOptions,
       permissionMode,
       setPermissionMode,
+      permissionConfig,
+      permissionStore,
+      setPermissionRule,
+      setPermissionScopeQuickAction,
+      setPermissionGroupRule,
       pendingApproval,
       resolvePendingApproval,
       dockMode,

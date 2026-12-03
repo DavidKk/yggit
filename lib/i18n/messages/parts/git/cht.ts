@@ -1,3 +1,4 @@
+import { gitOpsCht } from './operations-locales-cjk'
 import type { GitMessages } from './types'
 
 export const gitCht: GitMessages = {
@@ -852,6 +853,7 @@ export const gitCht: GitMessages = {
     edgeAuthRemember: '在此瀏覽器中加密記住此 Token',
     edgeAuthCancel: '取消',
     edgeAuthSubmit: '繼續',
+    ...gitOpsCht,
   },
   caniuse: {
     title: '瀏覽器能力',

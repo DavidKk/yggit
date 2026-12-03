@@ -1,6 +1,8 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
+import { generalMenusKo } from './general-menus-locales-cjk'
+import { permissionsKo } from './permissions-locales-cjk'
 
 export const gitAgentKo: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -424,5 +426,7 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     toolStatusTheme: '테마를 전환하는 중...',
     toolStatusUnmerged: '미머지 브랜치를 확인하는 중...',
     useModel: '모델 사용',
+    ...generalMenusKo,
+    ...permissionsKo,
   },
 }

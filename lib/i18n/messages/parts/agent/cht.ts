@@ -1,5 +1,7 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { generalMenusCht } from './general-menus-locales-cjk'
+import { permissionsCht } from './permissions-locales-cjk'
 import { gitAgentZh } from './zh'
 
 export const gitAgentCht: { gitAgent: GitAgentMessages } = {
@@ -383,5 +385,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     authSignetErrVerify: 'Signet Token 驗證失敗，請檢查 SIGNET_ORIGIN 設定或回呼白名單。',
     authSignetErrDisabled: '目前伺服器未啟用 Signet 登入。',
     authUserDisabledError: '目前帳號已被管理員停用。',
+    ...generalMenusCht,
+    ...permissionsCht,
   },
 }

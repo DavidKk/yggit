@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import React from 'react'
-import { LuArrowLeft, LuCpu, LuInfo, LuLock, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles, LuUsers } from 'react-icons/lu'
+import { LuArrowLeft, LuCpu, LuInfo, LuLock, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -26,11 +26,9 @@ import { ModelChannelSection } from './ModelChannelSection'
 import { PermissionsSettingsSection } from './PermissionsSettingsSection'
 import { PrivacyRedactSection } from './PrivacyRedactSection'
 import { SettingsColumns } from './SettingsColumns'
-import { SettingsSectionCard } from './SettingsSectionCard'
 import { type SettingsSectionKey, SettingsSideNav } from './SettingsSideNav'
 import { SkillEditor } from './SkillEditor'
 import { SkillsSettingsSection } from './SkillsSettingsSection'
-import { UsersSettingsSection } from './UsersSettingsSection'
 
 /**
  * Git Agent configuration page layout adhering to ticket-janitor / Calm Ops UI/UX standards.
@@ -52,7 +50,7 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
   const t = useT()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const tabParam = searchParams.get('tab') as SettingsSectionKey | null
+  const tabParam = searchParams.get('tab')
   const { mode } = useGitDriver()
   const modeHref = useModeHref()
   const { session } = useAuthSession()
@@ -60,13 +58,13 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
 
   const activeSection = section
 
-  // Canonical path redirection: if accessed with legacy ?tab= query parameter, redirect to path route
+  // Canonical path redirection: if accessed with legacy ?tab= query parameter, redirect to canonical route
   React.useEffect(() => {
-    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'permissions', 'users', 'general', 'menus', 'about'].includes(tabParam)) {
-      if (tabParam === 'users' && !canViewUsersAdmin) {
-        router.replace(modeHref('/settings/models'))
-        return
-      }
+    if (tabParam === 'users') {
+      router.replace(modeHref(canViewUsersAdmin ? '/admin' : '/settings/models'))
+      return
+    }
+    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'].includes(tabParam)) {
       router.replace(modeHref(`/settings/${tabParam}`))
     }
   }, [tabParam, modeHref, router, canViewUsersAdmin])
@@ -126,11 +124,6 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       title: t('gitAgent.permissionsSectionTitle'),
       desc: t('gitAgent.permissionsSectionDesc'),
       icon: <LuLock className="size-4 text-accent" aria-hidden="true" />,
-    },
-    users: {
-      title: t('gitAgent.tabUsers') || 'Users & Access',
-      desc: t('gitAgent.usersSectionDesc') || 'Manage login requirements, built-in RBAC users/roles, and external authentication adapters.',
-      icon: <LuUsers className="size-4 text-accent" aria-hidden="true" />,
     },
     general: {
       title: t('gitAgent.tabGeneral') || 'General Settings',
@@ -227,26 +220,6 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
                   <PermissionsSettingsSection />
                 </div>
               )}
-              {activeSection === 'users' &&
-                (canViewUsersAdmin ? (
-                  <UsersSettingsSection />
-                ) : (
-                  <div className="max-w-xl">
-                    <SettingsSectionCard
-                      title={t('gitAgent.adminOnlyTitle') || 'Administrator Access Required'}
-                      description={t('gitAgent.adminOnlyDesc') || 'Only administrator accounts can view or configure users and access controls.'}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => router.replace(modeHref('/settings/models'))}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink hover:bg-panel-2 cursor-pointer"
-                      >
-                        <LuArrowLeft className="size-3.5" aria-hidden="true" />
-                        <span>{t('gitAgent.backToModels') || 'Back'}</span>
-                      </button>
-                    </SettingsSectionCard>
-                  </div>
-                ))}
               {activeSection === 'general' && (
                 <div className="max-w-4xl">
                   <GeneralSettingsSection />

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
-import type { AgentPermissionMode } from '@/lib/agent/permissions'
+import type { AgentPermissionMode, AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import type { RedactionOptions } from '@/lib/agent/redact/types'
 import type { AgentChatMessage, EphemeralAgentConfig } from '@/lib/agent/types'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
@@ -26,6 +26,7 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       redactionOptions?: RedactionOptions
       extraSystemPrompt?: string
       permissionMode?: AgentPermissionMode
+      permissionConfig?: AgentRuntimePermissionConfig
     }
 
     const projectKey = typeof body.projectKey === 'string' ? body.projectKey.trim() : ''
@@ -44,6 +45,7 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       redactionOptions: body.redactionOptions,
       extraSystemPrompt: body.extraSystemPrompt,
       permissionMode: body.permissionMode,
+      permissionConfig: body.permissionConfig,
     })
 
     return apiOk({ runId, thread })

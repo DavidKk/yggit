@@ -3,6 +3,7 @@
 import { marked } from 'marked'
 import React, { useEffect, useRef, useState } from 'react'
 
+import { handleScopedCodeKeyDown } from '@/components/dev/logs/code-scope-selection'
 import { highlightGitCodeHtml, renderMarkdownWithHighlight } from '@/components/git/gitHighlight'
 import { markdownBody } from '@/components/git/markdown'
 import { installTableResizers } from '@/components/git/markdownTableResizer'
@@ -25,7 +26,7 @@ const COMPACT_TRACE_MARKDOWN = cn(
   '[&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0',
   '[&_ul]:my-1.5 [&_ol]:my-1.5 [&_li]:my-0.5',
   '[&_hr]:my-3',
-  '[&_pre]:my-2 [&_pre]:p-2.5 [&_pre]:text-[11px] [&_pre]:leading-[1.55]',
+  '[&_pre]:my-2 [&_pre]:p-2.5 [&_pre]:text-[11px] [&_pre]:leading-[1.55] [&_pre]:outline-none',
   '[&_.git-code-block]:my-2 [&_.git-code-block]:shadow-none [&_.git-code-block>div:last-child]:p-2.5 [&_.git-code-block>div:last-child]:text-[11px]',
   '[&_blockquote]:my-2 [&_blockquote]:py-1.5 [&_blockquote]:px-3'
 )
@@ -69,8 +70,15 @@ export function TraceMarkdownView({ content, className }: TraceMarkdownViewProps
   }, [source, theme])
 
   useEffect(() => {
-    if (!containerRef.current) return
-    return installTableResizers(containerRef.current)
+    const root = containerRef.current
+    if (!root) return
+    for (const pre of root.querySelectorAll('pre')) {
+      pre.setAttribute('data-code-scope', 'true')
+      if (!pre.hasAttribute('tabindex')) {
+        pre.setAttribute('tabindex', '0')
+      }
+    }
+    return installTableResizers(root)
   }, [html])
 
   return <article ref={containerRef} className={cn(COMPACT_TRACE_MARKDOWN, className)} dangerouslySetInnerHTML={{ __html: html }} />
@@ -104,14 +112,21 @@ export function TraceJsonView({ code, lang = 'json', className }: { code: string
   )
 
   return (
-    <ScrollArea indicator="both" className={cn('max-h-44 rounded-md bg-paper/55', className)} scrollClassName={contentClass}>
-      {highlightedHtml ? (
-        <div dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
-      ) : (
-        <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink">
-          <code>{code}</code>
-        </pre>
-      )}
-    </ScrollArea>
+    <div
+      data-code-scope="true"
+      tabIndex={0}
+      onKeyDown={handleScopedCodeKeyDown}
+      className={cn('rounded-md bg-paper/55 outline-none focus-visible:ring-1 focus-visible:ring-accent/50', className)}
+    >
+      <ScrollArea indicator="both" className="max-h-44" scrollClassName={contentClass}>
+        {highlightedHtml ? (
+          <div dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
+        ) : (
+          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink">
+            <code>{code}</code>
+          </pre>
+        )}
+      </ScrollArea>
+    </div>
   )
 }

@@ -3,12 +3,18 @@
 import { usePathname, useRouter } from 'next/navigation'
 import type React from 'react'
 
+import { type GitDriverMode } from '@/lib/git/driver'
+import { withDriverModePath } from '@/lib/git/route-mode'
+import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
+
 import type { ClientServerPendingApproval } from './local-server-sync'
 import type { ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
-import type { AgentPermissionMode } from './permissions'
+import type { AgentPermissionCategory, AgentPermissionMode, AgentPermissionStore, AgentRuleAction, AgentRuntimePermissionConfig, AgentRuntimeScope } from './permissions'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
+import type { SpotlightContextValue } from './spotlight-context'
 import { withSystemPrompt } from './system-prompt'
+import type { ToolExecutionResponse } from './tools'
 import type { AgentChatMessage, AgentDockMode, EphemeralAgentConfig } from './types'
 import { getWorkdeskContext } from './workdesk-context'
 
@@ -77,6 +83,65 @@ export function resolveFallbackUiRoute(userPrompt: string, responseContent: stri
   return null
 }
 
+/** Apply UI navigation, spotlight, and preference side effects returned by a tool call; returns true if navigation occurred. */
+export function applyToolExecutionSideEffects(params: {
+  toolExec: ToolExecutionResponse
+  mode: GitDriverMode
+  router: ReturnType<typeof useRouter> | null
+  spotlightCtx: SpotlightContextValue | null
+}): boolean {
+  const { toolExec, mode, router, spotlightCtx } = params
+  let navigated = false
+
+  if (toolExec.spotlightTargets && spotlightCtx) {
+    spotlightCtx.setSpotlightTargets(toolExec.spotlightTargets)
+  }
+  if (toolExec.codeAnnotation && spotlightCtx) {
+    spotlightCtx.setCodeAnnotation(toolExec.codeAnnotation)
+  }
+  if (toolExec.uiNavigation) {
+    const target = toolExec.uiNavigation.target
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: toolExec.uiNavigation }))
+    }
+    if (target.startsWith('settings_') || target === 'git_home') {
+      const routeMap: Record<string, string> = {
+        settings_models_new: '/settings/models/new',
+        settings_models: '/settings/models',
+        settings_privacy: '/settings/privacy',
+        settings_permissions: '/settings/permissions',
+        settings_general: '/settings/general',
+        settings_menus: '/settings/menus',
+        git_home: '/git',
+      }
+      const route = withDriverModePath(routeMap[target] || `/settings/${target.replace('settings_', '')}`, mode)
+      navigated = true
+      if (typeof window !== 'undefined') {
+        if (router) router.push(route)
+        else window.location.href = route
+      }
+    }
+  }
+  if (toolExec.projectNavigation) {
+    const { project, target } = toolExec.projectNavigation
+    const url = withDriverModePath(toolExec.projectNavigation.url, mode)
+    navigated = true
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:open_project', { detail: { project, target, url } }))
+    }
+    if (router) router.push(url)
+    else if (typeof window !== 'undefined') window.location.href = url
+  }
+  if (toolExec.uiPreference?.type === 'theme') {
+    const val = toolExec.uiPreference.value as ThemePreference
+    writeStoredTheme(val)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:set_theme', { detail: val }))
+    }
+  }
+  return navigated
+}
+
 export interface AgentContextValue {
   config: EphemeralAgentConfig
   profiles: AgentModelProfile[]
@@ -88,7 +153,12 @@ export interface AgentContextValue {
   redactionOptions: RedactionOptions
   setRedactionOptions: React.Dispatch<React.SetStateAction<RedactionOptions>>
   permissionMode: AgentPermissionMode
-  setPermissionMode: (mode: AgentPermissionMode) => void
+  setPermissionMode: (mode: AgentPermissionMode, runtimeScope?: AgentRuntimeScope) => void
+  permissionConfig?: AgentRuntimePermissionConfig
+  permissionStore?: AgentPermissionStore
+  setPermissionRule?: (category: AgentPermissionCategory, action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
+  setPermissionScopeQuickAction?: (targetScope: 'local' | 'remote', action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
+  setPermissionGroupRule?: (categories: readonly AgentPermissionCategory[], action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
   pendingApproval: (ClientServerPendingApproval & { source: 'server' | 'client'; runId?: string }) | null
   resolvePendingApproval: (approved: boolean) => Promise<void>
   dockMode: AgentDockMode

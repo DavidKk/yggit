@@ -13,8 +13,11 @@ jest.mock('@/lib/auth/service', () => ({
   isRequestAuthorizedForPermission: jest.fn(() => true),
 }))
 
+import { GET as permissionsGet } from '@/app/api/git/agent/permissions/route'
 import { POST as approveRunPost } from '@/app/api/git/agent/runs/[runId]/approve/route'
 import { POST as agentToolsPost } from '@/app/api/git/agent/tools/route'
+import { buildRuntimePermissionConfig } from '@/lib/agent/permissions'
+import { executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
 import { resolveServerAgentApproval, startServerAgentRun } from '@/services/agent/run-manager'
 
 describe('Agent run approval API and detached approval gate', () => {
@@ -29,9 +32,16 @@ describe('Agent run approval API and detached approval gate', () => {
     })
     const res = await approveRunPost(req, { params: Promise.resolve({ runId: 'run_1' }) } as never)
     expect(res.status).toBe(403)
+
+    const edgePermReq = new Request('http://localhost:9009/api/git/agent/permissions', {
+      method: 'GET',
+      headers: { Referer: 'http://localhost:9009/git/demo' },
+    })
+    const permRes = await permissionsGet(edgePermReq, {} as never)
+    expect(permRes.status).toBe(403)
   })
 
-  it('enforces permission guard on /api/git/agent/tools for unapproved write commands', async () => {
+  it('enforces permission guard on /api/git/agent/tools for unapproved write and policy-denied remote commands', async () => {
     const req = new Request('http://localhost:9009/api/git/agent/tools', {
       method: 'POST',
       headers: {
@@ -49,6 +59,33 @@ describe('Agent run approval API and detached approval gate', () => {
     })
     const res = await agentToolsPost(req, {} as never)
     expect(res.status).toBe(403)
+
+    const deniedRemoteReq = new Request('http://localhost:9009/api/git/agent/tools', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'http://localhost:9009',
+        Referer: 'http://localhost:9009/local/git/demo',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+      body: JSON.stringify({
+        tool: 'run_git_command',
+        args: { args: ['push', '--force', 'origin', 'feat'] },
+        permissionConfig: {
+          mode: 'custom',
+          rules: {
+            ...buildRuntimePermissionConfig('skip_all').rules,
+            remote_push: 'ask',
+            remote_force_delete: 'deny',
+          },
+        },
+        approved: true,
+      }),
+    })
+    const deniedRes = await agentToolsPost(deniedRemoteReq, {} as never)
+    expect(deniedRes.status).toBe(403)
+    const deniedJson = await deniedRes.json()
+    expect(deniedJson.error?.message).toContain('remote_force_delete')
   })
 
   it('pauses detached server run in awaiting_approval state and resumes upon approval decision', async () => {
@@ -114,5 +151,69 @@ describe('Agent run approval API and detached approval gate', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
+  })
+
+  it('demands upfront batch confirmation BEFORE Step 1 runs when any later step (B) requires Ask', async () => {
+    const customConfig = {
+      mode: 'custom' as const,
+      rules: {
+        ...buildRuntimePermissionConfig('ask_dangerous').rules,
+        stage_unstage: 'allow' as const,
+        stash_drop: 'ask' as const,
+        commit_changes: 'allow' as const,
+      },
+    }
+
+    // 1. Declining upfront aborts before step A (stage) runs
+    const declinedExecutions: string[] = []
+    let promptCount = 0
+    const declineRes = await executeTurnBatchWithApproval({
+      calls: [
+        { toolName: 'yggit_stage_git_files', parsedArgs: { files: ['a.ts'] } },
+        { toolName: 'yggit_drop_stash', parsedArgs: { stashName: 'stash@{0}' } },
+        { toolName: 'yggit_commit_git_changes', parsedArgs: { message: 'feat: atomic' } },
+      ],
+      navigated: false,
+      permissionConfig: customConfig,
+      requestApproval: async (approval) => {
+        promptCount += 1
+        expect(approval.steps).toHaveLength(3)
+        expect(approval.steps?.map((s) => s.decision)).toEqual(['allow', 'ask', 'allow'])
+        expect(declinedExecutions).toEqual([])
+        return false
+      },
+      executeCall: async (call) => {
+        declinedExecutions.push(call.toolName)
+        return { ok: true, result: 'ok' }
+      },
+    })
+    expect(promptCount).toBe(1)
+    expect(declinedExecutions).toEqual([])
+    expect(declineRes.every((r) => r.ok === false)).toBe(true)
+
+    // 2. Approving upfront runs A -> B -> C with only that single approval prompt
+    const approvedExecutions: string[] = []
+    let approvePromptCount = 0
+    const approveRes = await executeTurnBatchWithApproval({
+      calls: [
+        { toolName: 'yggit_stage_git_files', parsedArgs: { files: ['a.ts'] } },
+        { toolName: 'yggit_drop_stash', parsedArgs: { stashName: 'stash@{0}' } },
+        { toolName: 'yggit_commit_git_changes', parsedArgs: { message: 'feat: atomic' } },
+      ],
+      navigated: false,
+      permissionConfig: customConfig,
+      requestApproval: async () => {
+        approvePromptCount += 1
+        expect(approvedExecutions).toEqual([])
+        return true
+      },
+      executeCall: async (call) => {
+        approvedExecutions.push(call.toolName)
+        return { ok: true, result: 'ok' }
+      },
+    })
+    expect(approvePromptCount).toBe(1)
+    expect(approvedExecutions).toEqual(['yggit_stage_git_files', 'yggit_drop_stash', 'yggit_commit_git_changes'])
+    expect(approveRes.every((r) => r.ok === true)).toBe(true)
   })
 })

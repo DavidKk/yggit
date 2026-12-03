@@ -1,4 +1,5 @@
 import { gitEn } from './en'
+import { gitOpsJa } from './operations-locales-cjk'
 import type { GitMessages } from './types'
 
 export const gitJa: GitMessages = {
@@ -413,7 +414,7 @@ export const gitJa: GitMessages = {
     associateAndOpen: '関連付けて開く',
   },
   toolbar: gitEn.toolbar,
-  operations: gitEn.operations,
+  operations: { ...gitEn.operations, ...gitOpsJa },
   caniuse: {
     title: 'ブラウザ機能',
     statusReady: '利用可能',

@@ -1,4 +1,5 @@
 import { gitEn } from './en'
+import { gitOpsFr } from './operations-locales-west'
 import type { GitMessages } from './types'
 
 export const gitFr: GitMessages = {
@@ -386,7 +387,7 @@ export const gitFr: GitMessages = {
     associateAndOpen: 'Associer et ouvrir',
   },
   toolbar: gitEn.toolbar,
-  operations: gitEn.operations,
+  operations: { ...gitEn.operations, ...gitOpsFr },
   caniuse: {
     title: 'Capacités du navigateur',
     statusReady: 'Prêt',

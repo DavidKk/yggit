@@ -1,6 +1,6 @@
 'use client'
 
-import type { AgentOperationRisk, AgentPermissionMode } from './permissions'
+import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from './permissions'
 import type { RedactionOptions } from './redact/types'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 
@@ -11,13 +11,26 @@ export interface ClientServerUiEffect {
   createdAt: number
 }
 
+export interface ClientServerPendingApprovalStep {
+  tool: string
+  commandPreview: string
+  risk: AgentOperationRisk
+  scope: AgentOperationScope
+  category: AgentPermissionCategory
+  decision: AgentRuleAction
+  summary: string
+}
+
 export interface ClientServerPendingApproval {
   id: string
   tool: string
   args: Record<string, unknown>
   commandPreview: string
   risk: AgentOperationRisk
+  scope?: AgentOperationScope
+  category?: AgentPermissionCategory
   summary: string
+  steps?: ClientServerPendingApprovalStep[]
   createdAt: number
 }
 
@@ -29,6 +42,7 @@ export interface ClientServerRunRecord {
   updatedAt: number
   error?: string
   permissionMode?: AgentPermissionMode
+  permissionConfig?: AgentRuntimePermissionConfig
   pendingApproval?: ClientServerPendingApproval | null
   uiEffects: ClientServerUiEffect[]
 }
@@ -72,6 +86,7 @@ export async function startLocalServerRun(params: {
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
   permissionMode?: AgentPermissionMode
+  permissionConfig?: AgentRuntimePermissionConfig
 }): Promise<{ ok: true; runId: string; thread: ClientServerThreadPayload } | { ok: false; conflict: boolean } | null> {
   if (typeof fetch !== 'function') return null
   try {

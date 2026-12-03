@@ -91,7 +91,7 @@ export function resolveEffectivePermissions(role: AuthRole, customPermissions?: 
 export function canAccessAdminUsersSettings(session: Pick<AuthSessionStatus, 'authEnabled' | 'user'> | null | undefined): boolean {
   if (!session) return false
   if (session.user) {
-    return session.user.role === 'admin' && session.user.permissions.includes('users:manage')
+    return session.user.role === 'admin' && Boolean(session.user.permissions?.includes('users:manage'))
   }
   return !session.authEnabled
 }

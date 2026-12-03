@@ -273,7 +273,7 @@ export function UsersSettingsSection() {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent/10 px-3 py-2.5">
                 <span className="text-xs text-ink">{t('gitAgent.authSetupDesc')}</span>
                 <Link
-                  href={`/setup?next=${encodeURIComponent(pathname || '/local/settings/users')}`}
+                  href={`/setup?next=${encodeURIComponent(pathname || '/local/admin')}`}
                   className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:opacity-95"
                 >
                   <LuKeyRound className="size-3.5" aria-hidden="true" />

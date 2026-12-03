@@ -2,7 +2,7 @@ import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
 
 import { ensureBrowserAiSession, runBrowserAiCompletion } from './browser-ai'
 import { ensureBrowserLocalModel, runBrowserLocalCompletion } from './browser-local'
-import { type AgentPermissionMode } from './permissions'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from './permissions'
 import { RedactionEngine } from './redact/engine'
 import { StreamingUnmasker, unmaskText, unmaskToolArguments } from './redact/unmask'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCompletionResponse, type AgentToolCall, type AgentToolDefinition, type EphemeralAgentConfig } from './types'
@@ -19,6 +19,7 @@ export interface CompletionOptions {
   taskId?: string
   cwd?: string
   permissionMode?: AgentPermissionMode
+  permissionConfig?: AgentRuntimePermissionConfig
 }
 
 function formatBrowserToolSignature(tool: AgentToolDefinition['function']): string {
@@ -155,7 +156,7 @@ export async function testAgentConnection(config: EphemeralAgentConfig, profileI
  * and real-time streaming unmasking.
  */
 export async function sendAgentCompletion(options: CompletionOptions): Promise<AgentCompletionResponse> {
-  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd, permissionMode } = options
+  const { config, profileId, messages, tools, redactionEngine, onDelta, signal, cwd, permissionMode, permissionConfig } = options
   const start = performance.now()
   const mode = getDriverMode()
   const isCli = AGENT_PRESETS[config.provider]?.isCli
@@ -212,6 +213,7 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
         messages: sanitizedMessages,
         cwd,
         ...(permissionMode ? { permissionMode } : {}),
+        ...(permissionConfig ? { permissionConfig } : {}),
       }),
       signal,
     })

@@ -2,9 +2,9 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { AdminPageContent } from '@/components/admin/AdminPageContent'
 import { AuthSessionProvider } from '@/components/auth/AuthSessionProvider'
 import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
-import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
 import { SettingsSideNav } from '@/components/git/agent/settings/SettingsSideNav'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderContext'
@@ -17,7 +17,7 @@ const pushMock = jest.fn()
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: replaceMock, push: pushMock }),
-  usePathname: () => '/local/settings/users',
+  usePathname: () => '/local/admin',
   useSearchParams: () => new URLSearchParams(),
 }))
 
@@ -140,7 +140,7 @@ describe('Admin-only Users & Access settings', () => {
               <ConfirmProvider>
                 <AuthSessionProvider initialSession={devSession}>
                   <WorkspaceHeaderProvider>
-                    <AgentSettingsPageContent section="users" />
+                    <AdminPageContent section="users" />
                   </WorkspaceHeaderProvider>
                 </AuthSessionProvider>
               </ConfirmProvider>
@@ -150,12 +150,12 @@ describe('Admin-only Users & Access settings', () => {
       )
     })
 
-    expect(host.querySelector('a[href*="/settings/users"]')).toBeNull()
+    expect(host.querySelector('a[href*="/admin"]')).toBeNull()
     expect(host.textContent).toContain('仅限管理员访问')
     expect(fetchSpy).not.toHaveBeenCalledWith('/api/auth/users', expect.anything())
   })
 
-  it('shows Users nav link only when session has admin access', async () => {
+  it('keeps SettingsSideNav completely free of admin Users links even for admin users, while AdminPageContent shows it for admin', async () => {
     const adminSession = buildSession({
       authEnabled: true,
       user: {
@@ -181,6 +181,7 @@ describe('Admin-only Users & Access settings', () => {
       )
     })
 
-    expect(host.querySelector('a[href="/local/settings/users"]')).not.toBeNull()
+    expect(host.querySelector('a[href*="/settings/users"]')).toBeNull()
+    expect(host.querySelector('a[href*="/admin"]')).toBeNull()
   })
 })

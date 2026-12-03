@@ -8,7 +8,7 @@ import { buildGitHistoryTools, type GitHistoryToolContext } from '@/components/g
 import { buildGitHistoryWriteTools, type CenterWriteConfirmKind, type CenterWriteConfirmPayload } from '@/components/git/history/history-write-webmcp-tools'
 import type { sidebarToolSource } from '@/components/git/sidebar/webmcp-tools'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { readAgentPermissionMode, shouldRequireAgentApproval } from '@/lib/agent/permissions'
+import { type AgentPermissionCategory, evaluateAgentOperationDecision, isAgentBatchPreapproved, readAgentPermissionConfig } from '@/lib/agent/permissions'
 import { getDriverMode } from '@/lib/git/driver'
 import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 import { usePageWebMcp } from '@/lib/mcp/usePageWebMcp'
@@ -78,9 +78,26 @@ export function useGitHistoryWebMcp({ scope, source, writable, refresh, ...conte
         refresh: active.refresh,
         confirmWrite(payload: CenterWriteConfirmPayload) {
           const risk = ['resetBranch', 'deleteBranch', 'rebaseAbort', 'cherryPickAbort'].includes(payload.kind) || payload.variant === 'fail' ? 'destructive' : 'write'
-          if (!shouldRequireAgentApproval(readAgentPermissionMode(), risk)) {
-            return Promise.resolve(true)
+          const kindCategoryMap: Record<CenterWriteConfirmKind, AgentPermissionCategory> = {
+            mergeBranch: 'branch_merge_rebase',
+            rebaseBranch: 'branch_merge_rebase',
+            rebaseContinue: 'branch_merge_rebase',
+            rebaseAbort: 'workspace_reset_clean',
+            cherryPick: 'branch_merge_rebase',
+            cherryPickContinue: 'branch_merge_rebase',
+            cherryPickAbort: 'workspace_reset_clean',
+            revertCommit: 'branch_merge_rebase',
+            resetBranch: 'workspace_reset_clean',
+            renameBranch: 'branch_create_rename',
+            deleteBranch: 'branch_delete',
+            createTag: 'tag_create',
+            pullBranch: 'remote_fetch_pull',
+            pushBranch: risk === 'destructive' ? 'remote_force_delete' : 'remote_push',
           }
+          const category: AgentPermissionCategory = kindCategoryMap[payload.kind] ?? 'branch_create_rename'
+          const decision = evaluateAgentOperationDecision(readAgentPermissionConfig(), risk, category)
+          if (decision === 'deny') return Promise.resolve(false)
+          if (isAgentBatchPreapproved() || decision === 'allow') return Promise.resolve(true)
           const { t, confirm } = i18nRef.current
           return (
             confirm?.({

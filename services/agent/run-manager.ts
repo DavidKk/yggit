@@ -1,12 +1,13 @@
 import crypto from 'node:crypto'
 
 import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
-import { type AgentPermissionMode, assessAgentToolCall, DEFAULT_AGENT_PERMISSION_MODE, normalizeAgentPermissionMode, shouldRequireAgentApproval } from '@/lib/agent/permissions'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { withSystemPrompt } from '@/lib/agent/system-prompt'
 import type { AgentChatMessage, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
+import { readServerAgentPermissions } from './permission-store'
 import {
   deleteServerAgentThread,
   type LocalAgentPendingApproval,
@@ -30,6 +31,7 @@ export interface StartServerAgentRunInput {
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
   permissionMode?: AgentPermissionMode
+  permissionConfig?: AgentRuntimePermissionConfig
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
 }
@@ -191,14 +193,19 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
 
   const prev = getServerAgentThread(projectKey, { dataDir })
   const now = Date.now()
-  const permissionMode = normalizeAgentPermissionMode(input.permissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
+  const permissionConfig = input.permissionConfig
+    ? normalizeRuntimePermissionConfig(input.permissionConfig)
+    : input.permissionMode
+      ? normalizeRuntimePermissionConfig(input.permissionMode)
+      : readServerAgentPermissions(dataDir)
   const runRecord: LocalAgentRunRecord = {
     runId: assistantMsgId,
     projectKey,
     status: 'running',
     startedAt: now,
     updatedAt: now,
-    permissionMode,
+    permissionMode: permissionConfig.mode,
+    permissionConfig,
     pendingApproval: null,
     uiEffects: [],
   }
@@ -227,7 +234,13 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
 
 async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, signal: AbortSignal): Promise<void> {
   const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, dataDir, llmRunner } = input
-  const permissionMode = normalizeAgentPermissionMode(input.permissionMode ?? seedThread.activeRun?.permissionMode ?? DEFAULT_AGENT_PERMISSION_MODE)
+  const permissionConfig = input.permissionConfig
+    ? normalizeRuntimePermissionConfig(input.permissionConfig)
+    : seedThread.activeRun?.permissionConfig
+      ? normalizeRuntimePermissionConfig(seedThread.activeRun.permissionConfig)
+      : input.permissionMode
+        ? normalizeRuntimePermissionConfig(input.permissionMode)
+        : readServerAgentPermissions(dataDir)
   const runLlm = llmRunner ?? callServerLlmStep
   const tools = getServerExecutableTools()
   const allowedToolNames = new Set(tools.map((t) => t.function.name))
@@ -271,7 +284,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         redactionEngine,
         signal,
         cwd: repo || undefined,
-        permissionMode,
+        permissionMode: permissionConfig.mode,
+        permissionConfig,
         onDelta: (delta) => {
           streamedText += delta
           commitThread((prev) => ({
@@ -331,45 +345,59 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       const toolMessages: AgentChatMessage[] = []
       const newEffects: LocalAgentUiEffect[] = []
 
-      for (const tc of toolCalls) {
-        if (signal.aborted) throw new Error('Run cancelled by user')
+      const preparedCalls = toolCalls.map((tc) => {
         let parsedArgs: Record<string, unknown> = {}
         try {
           parsedArgs = tc.function.arguments ? JSON.parse(tc.function.arguments) : {}
         } catch {
           parsedArgs = {}
         }
-        const toolBranch = typeof parsedArgs.branchName === 'string' ? parsedArgs.branchName : typeof parsedArgs.branch === 'string' ? parsedArgs.branch : undefined
-        commitThread(
-          (prev) => ({
-            ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, statusTool: { name: tc.function.name, branch: toolBranch } } : m)),
-          }),
-          { forceDisk: true }
-        )
+        return { tc, parsedArgs }
+      })
 
-        const assessment = assessAgentToolCall(tc.function.name, parsedArgs)
-        if (assessment.risk === 'blocked') {
-          const blockedText = JSON.stringify({ ok: false, blocked: true, error: assessment.summary })
+      const batch = assessTransactionBatch(
+        preparedCalls.map(({ tc, parsedArgs }) => ({ toolName: tc.function.name, args: parsedArgs })),
+        permissionConfig
+      )
+
+      if (batch.hasBlockedOrDenied && batch.deniedItem) {
+        const errorText =
+          batch.deniedItem.risk === 'blocked'
+            ? batch.deniedItem.summary
+            : `Transaction aborted before step 1: "${batch.deniedItem.tool}" (${batch.deniedItem.category}) is denied by Agent permission policy.`
+        for (const { tc } of preparedCalls) {
           toolMessages.push({
             id: `tool_${tc.id}_${Date.now()}`,
             role: 'tool',
-            content: blockedText,
+            content: JSON.stringify({ ok: false, blocked: true, error: errorText }),
             tool_call_id: tc.id,
             createdAt: Date.now(),
           })
-          continue
         }
-
-        if (shouldRequireAgentApproval(permissionMode, assessment.risk)) {
+      } else {
+        let batchApproved = !batch.requiresApproval
+        if (batch.requiresApproval) {
+          if (signal.aborted) throw new Error('Run cancelled by user')
           const approvalId = crypto.randomUUID()
+          const primaryItem = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
           const pendingApproval: LocalAgentPendingApproval = {
             id: approvalId,
-            tool: tc.function.name,
-            args: parsedArgs,
-            commandPreview: assessment.commandPreview,
-            risk: assessment.risk,
-            summary: assessment.summary,
+            tool: primaryItem?.tool ?? preparedCalls[0]?.tc.function.name ?? 'batch',
+            args: primaryItem?.args ?? preparedCalls[0]?.parsedArgs ?? {},
+            commandPreview: batch.commandPreview,
+            risk: batch.highestRisk,
+            scope: batch.effectiveScope,
+            category: primaryItem?.category,
+            summary: batch.summary,
+            steps: batch.items.map((item) => ({
+              tool: item.tool,
+              commandPreview: item.commandPreview,
+              risk: item.risk,
+              scope: item.scope,
+              category: item.category,
+              decision: item.decision,
+              summary: item.summary,
+            })),
             createdAt: Date.now(),
           }
           commitThread(
@@ -380,7 +408,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             { forceDisk: true }
           )
 
-          const approved = await new Promise<boolean>((resolve) => {
+          batchApproved = await new Promise<boolean>((resolve) => {
             if (signal.aborted) {
               resolve(false)
               return
@@ -407,36 +435,49 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             }),
             { forceDisk: true }
           )
+        }
 
-          if (!approved) {
+        if (!batchApproved) {
+          for (const { tc } of preparedCalls) {
             toolMessages.push({
               id: `tool_${tc.id}_${Date.now()}`,
               role: 'tool',
-              content: JSON.stringify({ ok: false, rejectedByUser: true, error: 'User declined permission for this operation.' }),
+              content: JSON.stringify({ ok: false, rejectedByUser: true, error: 'User declined permission for this transaction batch.' }),
               tool_call_id: tc.id,
               createdAt: Date.now(),
             })
-            continue
+          }
+        } else {
+          for (const { tc, parsedArgs } of preparedCalls) {
+            if (signal.aborted) throw new Error('Run cancelled by user')
+            const toolBranch = typeof parsedArgs.branchName === 'string' ? parsedArgs.branchName : typeof parsedArgs.branch === 'string' ? parsedArgs.branch : undefined
+            commitThread(
+              (prev) => ({
+                ...prev,
+                messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, statusTool: { name: tc.function.name, branch: toolBranch } } : m)),
+              }),
+              { forceDisk: true }
+            )
+
+            const execRes = await executeBackgroundRunTool(tc.function.name, parsedArgs, repo)
+            if (execRes.uiEffect) {
+              newEffects.push({
+                id: `eff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                ...execRes.uiEffect,
+                createdAt: Date.now(),
+              })
+            }
+
+            const resultText = execRes.ok ? JSON.stringify(execRes.data ?? { ok: true }) : JSON.stringify({ ok: false, error: execRes.error || 'Tool error' })
+            toolMessages.push({
+              id: `tool_${tc.id}_${Date.now()}`,
+              role: 'tool',
+              content: resultText,
+              tool_call_id: tc.id,
+              createdAt: Date.now(),
+            })
           }
         }
-
-        const execRes = await executeBackgroundRunTool(tc.function.name, parsedArgs, repo)
-        if (execRes.uiEffect) {
-          newEffects.push({
-            id: `eff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            ...execRes.uiEffect,
-            createdAt: Date.now(),
-          })
-        }
-
-        const resultText = execRes.ok ? JSON.stringify(execRes.data ?? { ok: true }) : JSON.stringify({ ok: false, error: execRes.error || 'Tool error' })
-        toolMessages.push({
-          id: `tool_${tc.id}_${Date.now()}`,
-          role: 'tool',
-          content: resultText,
-          tool_call_id: tc.id,
-          createdAt: Date.now(),
-        })
       }
 
       const assistantCompleted: AgentChatMessage = {
