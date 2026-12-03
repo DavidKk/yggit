@@ -58,7 +58,7 @@ function clampSidebarWidth(width: number): number {
 
 export function AgentWorkspace({ repoPath, className }: Props) {
   const t = useT()
-  const { dockMode, setDockMode, sessionId, messages, sendMessage, retryMessage, isProcessing, activeRepo, config, modelFilter } = useAgent()
+  const { dockMode, setDockMode, sessionId, messages, pendingApproval, sendMessage, retryMessage, isProcessing, activeRepo, config, modelFilter } = useAgent()
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -122,7 +122,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  }, [messages, pendingApproval])
 
   useEffect(() => {
     const handleOpen = (e: Event) => {
@@ -244,11 +244,6 @@ export function AgentWorkspace({ repoPath, className }: Props) {
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-line bg-panel-2/60 px-3 select-none">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="text-xs font-semibold text-ink truncate">{t('gitAgent.dockTitle')}</span>
-              {effectiveRepo ? (
-                <span className="text-[11px] text-ink-soft truncate max-w-[140px]" title={effectiveRepo}>
-                  · {effectiveRepo.split('/').pop() || effectiveRepo}
-                </span>
-              ) : null}
               {isProcessing ? (
                 <div className="flex items-center gap-1 text-[11px] text-accent shrink-0 font-medium ml-1">
                   <Spinner className="size-3" />

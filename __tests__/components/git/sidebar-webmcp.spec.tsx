@@ -136,12 +136,12 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
   Object.defineProperty(navigator, 'modelContext', { configurable: true, value: { registerTool: legacyRegister, unregisterTool } })
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(25)
+  expect(tools.size).toBe(26)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   window.history.replaceState(null, '', '/local/settings')
   unregisterTool.mockClear()
   await render(view)
-  expect(unregisterTool).toHaveBeenCalledTimes(25)
+  expect(unregisterTool).toHaveBeenCalledTimes(26)
   expect(unregisterTool).toHaveBeenCalledWith(stateTool.name)
   expect(tools.size).toBe(0)
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
@@ -150,7 +150,7 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
 it('keeps live tools through canonical URL and selection changes, and unregisters on route changes', async () => {
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(25)
+  expect(tools.size).toBe(26)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   const registrations = registerTool.mock.calls.length
   window.history.replaceState(null, '', '/local/git/alpha/commit/abcdef1')
@@ -164,7 +164,7 @@ it('keeps live tools through canonical URL and selection changes, and unregister
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
   window.history.replaceState(null, '', '/local/git/alpha')
   await render(view)
-  expect(tools.size).toBe(25)
+  expect(tools.size).toBe(26)
 })
 
 it('returns the local repository context with sanitized remotes when workspace status is unavailable', async () => {
@@ -298,7 +298,7 @@ it('invalidates previous handles synchronously at repository load start and re-r
   await render(makeView('/private/beta'))
   expect(tools.size).toBe(0)
   await act(async () => controls.onViewLoaded())
-  expect(tools.size).toBe(25)
+  expect(tools.size).toBe(26)
   await expect(tools.get(stateTool.name)!.execute({})).resolves.toMatchObject({ repository: 'beta' })
 })
 
@@ -364,7 +364,10 @@ it.each([
   window.history.replaceState(null, '', pathname)
   await render({ ...makeView(repo), stashes: [stash] })
   expect(tools.get('yggit_audit_stashes')?.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true, consequentialHint: false })
-  expect([...tools.keys()].filter((name) => name.includes('stash') && name !== 'yggit_audit_stashes')).toEqual(expected)
+  if (repo !== 'https://github.com/example/alpha') {
+    expect(tools.get('yggit_inspect_stashes_files')?.annotations).toEqual({ readOnlyHint: true, untrustedContentHint: true, consequentialHint: false })
+  }
+  expect([...tools.keys()].filter((name) => name.includes('stash') && name !== 'yggit_audit_stashes' && name !== 'yggit_inspect_stashes_files')).toEqual(expected)
   for (const name of expected) {
     expect(tools.get(name)?.annotations).toEqual({ readOnlyHint: false, untrustedContentHint: true, consequentialHint: name !== 'yggit_set_stash_hidden' })
   }

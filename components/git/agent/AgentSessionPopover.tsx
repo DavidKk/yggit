@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * Header Session ID icon dropdown:
- * - Header: clickable Session ID (auto-copies on click) + New (`LuPlus`), Trash/Clear (`LuTrash2`), and Close (`LuX`) icon buttons.
+ * - Header: clickable Session ID (auto-copies on click) + New (`LuPlus`) and Close (`LuX`) icon buttons.
  * - Menu: switchable list of sessions in the active project, each with click-ID-to-copy and Trash delete.
  */
 export function AgentSessionPopover() {
@@ -97,19 +97,6 @@ export function AgentSessionPopover() {
                     aria-label={t('gitAgent.newSessionTooltip') || 'Start a new session'}
                   >
                     <LuPlus className="size-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content={t('gitAgent.deleteSessionTooltip') || 'Delete session & start new'} placement="top">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      deleteSession?.(sessionId)
-                      setOpen(false)
-                    }}
-                    className="inline-flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-fail transition-colors cursor-pointer"
-                    aria-label={t('gitAgent.deleteSessionTooltip') || 'Delete session & start new'}
-                  >
-                    <LuTrash2 className="size-3" />
                   </button>
                 </Tooltip>
                 <Tooltip content={t('common.close') || 'Close'} placement="top">

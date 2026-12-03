@@ -1,11 +1,14 @@
 'use client'
 
-import React, { useState } from 'react'
-import { LuCheck, LuShieldAlert, LuShieldCheck, LuTerminal, LuX } from 'react-icons/lu'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { LuArchive, LuCheck, LuShieldAlert, LuShieldCheck, LuTerminal, LuX } from 'react-icons/lu'
 
+import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Spinner } from '@/components/sk'
+import { Badge, Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
+import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
+import type { GitStash } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -16,7 +19,25 @@ interface Props {
 export function AgentApprovalBanner({ compact = false, className }: Props) {
   const t = useT()
   const { pendingApproval, resolvePendingApproval } = useAgent()
+  const spotlight = useOptionalSpotlight()
   const [submitting, setSubmitting] = useState<'approve' | 'deny' | null>(null)
+  const stashCandidates = useMemo(() => pendingApproval?.stashCandidates ?? [], [pendingApproval?.stashCandidates])
+  const [selectedStashIds, setSelectedStashIds] = useState<string[]>([])
+  const selectAllRef = useRef<HTMLInputElement | null>(null)
+  const selectedSet = new Set(selectedStashIds)
+  const selectedCount = stashCandidates.filter((item) => selectedSet.has(item.id)).length
+  const allStashesSelected = stashCandidates.length > 0 && selectedCount === stashCandidates.length
+  const partiallySelected = selectedCount > 0 && selectedCount < stashCandidates.length
+
+  useEffect(() => {
+    setSelectedStashIds(stashCandidates.map((item) => item.id))
+  }, [pendingApproval?.id, stashCandidates])
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = partiallySelected
+    }
+  }, [partiallySelected])
 
   if (!pendingApproval) return null
 
@@ -25,12 +46,31 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
   const riskLabel = isDestructive ? t('gitAgent.approvalRiskDestructive') : isReadonly ? t('gitAgent.approvalRiskReadonly') : t('gitAgent.approvalRiskWrite')
   const steps = pendingApproval.steps && pendingApproval.steps.length > 1 ? pendingApproval.steps : null
   const askCount = steps ? steps.filter((step) => step.decision === 'ask').length : 1
+  const hasStashChecklist = stashCandidates.length > 0
+
+  const toggleStashId = (id: string) => {
+    setSelectedStashIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  const locateStash = (e: React.MouseEvent, stashId: string) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (spotlight?.locateSidebarItem) {
+      spotlight.locateSidebarItem('stash', stashId)
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section: 'stash', id: stashId } }))
+    }
+  }
 
   const handleDecision = async (approved: boolean) => {
     if (submitting) return
     setSubmitting(approved ? 'approve' : 'deny')
     try {
-      await resolvePendingApproval(approved)
+      if (approved && hasStashChecklist) {
+        await resolvePendingApproval(approved, { selectedIds: selectedStashIds })
+      } else {
+        await resolvePendingApproval(approved)
+      }
     } finally {
       setSubmitting(null)
     }
@@ -67,6 +107,72 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
       </div>
 
       <p className="text-[11px] leading-relaxed text-ink-soft">{steps ? t('gitAgent.approvalBatchSummary', { count: steps.length, askCount }) : pendingApproval.summary}</p>
+
+      {hasStashChecklist && (
+        <div className="overflow-hidden rounded-lg border border-line/70 bg-panel">
+          <div className="flex items-center justify-between border-b border-line bg-panel-2/60 px-2.5 py-1.5 text-[11px] text-ink-soft">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none font-medium text-ink">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allStashesSelected}
+                disabled={submitting !== null}
+                aria-label={t('gitAgent.approvalStashSelectAll')}
+                className="size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+                onChange={() => {
+                  setSelectedStashIds(allStashesSelected ? [] : stashCandidates.map((item) => item.id))
+                }}
+              />
+              <span>{t('gitAgent.approvalStashSelectAll')}</span>
+            </label>
+            <span className="inline-flex items-center gap-1 tabular-nums text-[11px]">
+              <LuArchive className="size-3 text-accent" aria-hidden="true" />
+              <span>{t('gitAgent.approvalStashPreviewTitle', { selected: selectedCount, total: stashCandidates.length })}</span>
+            </span>
+          </div>
+          <div className="max-h-48 overflow-y-auto divide-y divide-line/50">
+            {stashCandidates.map((item) => {
+              const checked = selectedSet.has(item.id)
+              const resolved = spotlight?.sidebarStashesMap?.get(item.id)
+              const displayName = resolved?.subject?.trim() || item.subject?.trim() || item.id
+              const tooltipStash: GitStash = resolved ?? {
+                name: item.id,
+                hash: '',
+                base: '',
+                date: item.date || '',
+                subject: item.subject || item.id,
+              }
+              const meta = [item.id, item.date, typeof item.ageDays === 'number' ? `${item.ageDays}d` : '', item.sourceBranch].filter(Boolean).join(' · ')
+              const locateAria = t('gitAgent.locateStashTooltip', { stash: item.id }) || `Locate ${item.id} in Stash panel`
+              return (
+                <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={submitting !== null}
+                    onChange={() => toggleStashId(item.id)}
+                    aria-label={displayName}
+                    className="mt-0.5 size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+                  />
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <Tooltip content={<StashTooltipContent stash={tooltipStash} />} placement="left">
+                      <button
+                        type="button"
+                        onClick={(e) => locateStash(e, item.id)}
+                        aria-label={locateAria}
+                        className="block w-full truncate text-left font-medium text-accent underline decoration-accent/35 underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer"
+                      >
+                        {displayName}
+                      </button>
+                    </Tooltip>
+                    <div className="truncate font-mono text-[10px] text-ink-soft mt-0.5">{meta}</div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {steps ? (
         <ol className="flex flex-col gap-1.5 rounded-md border border-line/70 bg-panel p-2">
@@ -107,9 +213,15 @@ export function AgentApprovalBanner({ compact = false, className }: Props) {
           {submitting === 'deny' ? <Spinner className="size-3" /> : <LuX className="size-3.5" aria-hidden="true" />}
           <span>{t('gitAgent.approvalDeny')}</span>
         </Button>
-        <Button type="button" size="sm" variant={isDestructive ? 'fail' : 'accent'} disabled={submitting !== null} onClick={() => void handleDecision(true)}>
+        <Button
+          type="button"
+          size="sm"
+          variant={isDestructive ? 'fail' : 'accent'}
+          disabled={submitting !== null || (hasStashChecklist && selectedStashIds.length === 0)}
+          onClick={() => void handleDecision(true)}
+        >
           {submitting === 'approve' ? <Spinner className="size-3" /> : <LuCheck className="size-3.5" aria-hidden="true" />}
-          <span>{t('gitAgent.approvalApprove')}</span>
+          <span>{hasStashChecklist ? t('gitAgent.approvalApproveSelected', { count: selectedStashIds.length }) : t('gitAgent.approvalApprove')}</span>
         </Button>
       </div>
     </div>

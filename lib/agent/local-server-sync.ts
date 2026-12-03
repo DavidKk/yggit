@@ -21,6 +21,17 @@ export interface ClientServerPendingApprovalStep {
   summary: string
 }
 
+export interface ClientServerPendingApprovalStashCandidate {
+  id: string
+  date?: string
+  ageDays?: number | null
+  subject?: string
+  sourceBranch?: string
+  sourceBranchExists?: boolean | null
+}
+
+export type AgentApprovalDecision = boolean | { approved: boolean; selectedIds?: string[] }
+
 export interface ClientServerPendingApproval {
   id: string
   tool: string
@@ -31,6 +42,7 @@ export interface ClientServerPendingApproval {
   category?: AgentPermissionCategory
   summary: string
   steps?: ClientServerPendingApprovalStep[]
+  stashCandidates?: ClientServerPendingApprovalStashCandidate[]
   createdAt: number
 }
 

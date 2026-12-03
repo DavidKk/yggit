@@ -264,4 +264,72 @@ describe('Agent permissions settings page, Local/Remote fine-grained rules, popo
     })
     expect(resolvePendingApproval).toHaveBeenCalledWith(true)
   })
+
+  it('renders interactive stash deletion candidates inside AgentApprovalBanner and forwards kept selections', async () => {
+    const resolvePendingApproval = jest.fn(async () => {})
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <AgentContext.Provider
+            value={buildAgentCtx({
+              pendingApproval: {
+                id: 'app-stash-1',
+                source: 'client',
+                tool: 'yggit_cleanup_stale_stashes',
+                args: { month: '2026-09' },
+                commandPreview: 'yggit_cleanup_stale_stashes({"month":"2026-09"})',
+                risk: 'destructive',
+                scope: 'local',
+                category: 'stash_drop',
+                summary: 'Drop stashes matching month=2026-09',
+                stashCandidates: [
+                  { id: 'stash@{18}', date: '2026-09-28', ageDays: 66, subject: 'On feat/a: keep exception', sourceBranch: 'feat/a' },
+                  { id: 'stash@{19}', date: '2026-09-12', ageDays: 82, subject: 'On feat/b: drop me', sourceBranch: 'feat/b' },
+                ],
+                createdAt: Date.now(),
+              },
+              resolvePendingApproval,
+            })}
+          >
+            <AgentApprovalBanner />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('On feat/a: keep exception')
+    expect(host.textContent).toContain('stash@{18}')
+    expect(host.textContent).toContain('stash@{19}')
+    expect(host.textContent).toContain('待删除暂存（已选 2/2）')
+
+    const locateSpy = jest.fn()
+    window.addEventListener('yggit:locate_sidebar_item', locateSpy)
+    const locateTitleBtn = host.querySelector<HTMLButtonElement>('button[aria-label*="stash@{18}"]')
+    expect(locateTitleBtn?.textContent).toContain('On feat/a: keep exception')
+    await act(async () => {
+      locateTitleBtn?.click()
+    })
+    expect(locateSpy).toHaveBeenCalledTimes(1)
+    window.removeEventListener('yggit:locate_sidebar_item', locateSpy)
+
+    const checkboxes = Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    // First checkbox is the Select All header checkbox + 2 row checkboxes
+    expect(checkboxes).toHaveLength(3)
+    expect(checkboxes.every((c) => c.checked)).toBe(true)
+
+    // Uncheck stash@{18} as an exception -> Select All becomes indeterminate
+    await act(async () => {
+      checkboxes[1].click()
+    })
+    expect(checkboxes[0].checked).toBe(false)
+    expect(checkboxes[0].indeterminate).toBe(true)
+    expect(host.textContent).toContain('待删除暂存（已选 1/2）')
+
+    const approveSelectedBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('确认删除 (1)'))
+    expect(approveSelectedBtn).toBeDefined()
+    await act(async () => {
+      approveSelectedBtn!.click()
+    })
+    expect(resolvePendingApproval).toHaveBeenCalledWith(true, { selectedIds: ['stash@{19}'] })
+  })
 })

@@ -1,37 +1,6 @@
-import type { ClientServerPendingApproval } from './local-server-sync'
+import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalStashCandidate } from './local-server-sync'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, runWithAgentBatchPreapproval } from './permissions'
 import type { ToolExecutionResponse } from './tools'
-
-const WEBMCP_SELF_CONFIRMED_WRITE_TOOLS = new Set([
-  'yggit_save_stash',
-  'yggit_apply_stash',
-  'yggit_pop_stash',
-  'yggit_drop_stash',
-  'yggit_edit_stash_message',
-  'yggit_create_tag',
-  'yggit_delete_tag',
-  'yggit_create_worktree',
-  'yggit_remove_worktree',
-  'yggit_prune_worktrees',
-  'yggit_pull_branch',
-  'yggit_push_branch',
-  'yggit_merge_branch',
-  'yggit_rebase_branch',
-  'yggit_rebase_continue',
-  'yggit_rebase_abort',
-  'yggit_cherry_pick',
-  'yggit_cherry_pick_continue',
-  'yggit_cherry_pick_abort',
-  'yggit_revert_commit',
-  'yggit_reset_branch',
-  'yggit_rename_branch',
-  'yggit_delete_branch',
-  'yggit_checkout_git_branch',
-  'yggit_create_git_branch',
-  'yggit_stage_git_files',
-  'yggit_unstage_git_files',
-  'yggit_commit_git_changes',
-])
 
 export interface TurnBatchCallInput {
   toolName: string
@@ -44,6 +13,30 @@ export type TurnToolExecOptions = {
   approved: boolean
 }
 
+function applyStashSelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string[]): { adjustedCalls: TurnBatchCallInput[]; skippedDropIndices: Set<number> } {
+  if (!selectedIds) {
+    return { adjustedCalls: calls, skippedDropIndices: new Set() }
+  }
+  const selectedSet = new Set(selectedIds)
+  const skippedDropIndices = new Set<number>()
+  const adjustedCalls = calls.map((call, idx) => {
+    if (call.toolName === 'yggit_cleanup_stale_stashes') {
+      return {
+        ...call,
+        parsedArgs: {
+          ...call.parsedArgs,
+          ids: selectedIds,
+        },
+      }
+    }
+    if (call.toolName === 'yggit_drop_stash' && typeof call.parsedArgs.id === 'string' && !selectedSet.has(call.parsedArgs.id)) {
+      skippedDropIndices.add(idx)
+    }
+    return call
+  })
+  return { adjustedCalls, skippedDropIndices }
+}
+
 /**
  * Execute an entire turn's tool calls under atomic transactional pre-flight approval.
  * Any blocked/denied step aborts the whole batch before Step 1; any step requiring confirmation
@@ -53,10 +46,11 @@ export async function executeTurnBatchWithApproval(params: {
   calls: TurnBatchCallInput[]
   navigated: boolean
   permissionConfig: AgentRuntimePermissionConfig
-  requestApproval: (approval: ClientServerPendingApproval) => Promise<boolean>
+  resolveStashPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
+  requestApproval: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
-  const { calls, navigated, permissionConfig, requestApproval, executeCall } = params
+  const { calls, navigated, permissionConfig, resolveStashPreview, requestApproval, executeCall } = params
   if (calls.length === 0) return []
   if (navigated) {
     return calls.map(() => ({ ok: false, result: 'The active page changed. Start a new request on the destination page.' }))
@@ -75,13 +69,16 @@ export async function executeTurnBatchWithApproval(params: {
     return calls.map(() => ({ ok: false, result: reason }))
   }
 
-  const singleSelfConfirmedWebMcp = calls.length === 1 && WEBMCP_SELF_CONFIRMED_WRITE_TOOLS.has(calls[0].toolName)
-  const needsBatchGate = batch.requiresApproval && !singleSelfConfirmedWebMcp
+  // Always gate Agent write/destructive operations through the inline approval card (`requestApproval`),
+  // then mark steps pre-approved (`runWithAgentBatchPreapproval`) so underlying WebMCP handlers never pop up blocking modals.
+  const needsBatchGate = batch.requiresApproval
 
   let batchApproved = !batch.requiresApproval
+  let selectedIds: string[] | undefined
   if (needsBatchGate) {
     const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
-    batchApproved = await requestApproval({
+    const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
+    const decision = await requestApproval({
       id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tool: primaryAsk?.tool ?? calls[0].toolName,
       args: primaryAsk?.args ?? calls[0].parsedArgs,
@@ -99,8 +96,13 @@ export async function executeTurnBatchWithApproval(params: {
         decision: item.decision,
         summary: item.summary,
       })),
+      ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
       createdAt: Date.now(),
     })
+    batchApproved = typeof decision === 'boolean' ? decision : decision.approved
+    if (typeof decision === 'object' && decision !== null && Array.isArray(decision.selectedIds)) {
+      selectedIds = decision.selectedIds
+    }
     if (!batchApproved) {
       return calls.map(() => ({ ok: false, result: 'User declined permission for this transaction batch.' }))
     }
@@ -112,10 +114,21 @@ export async function executeTurnBatchWithApproval(params: {
     approved: batchApproved,
   }
 
+  const { adjustedCalls, skippedDropIndices } = applyStashSelectionToCalls(calls, selectedIds)
+
   const runSteps = async () => {
     const results: ToolExecutionResponse[] = []
-    for (let i = 0; i < calls.length; i += 1) {
-      results.push(await executeCall(calls[i], i, execOptions))
+    for (let i = 0; i < adjustedCalls.length; i += 1) {
+      const stepCall = adjustedCalls[i]
+      if (skippedDropIndices.has(i)) {
+        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'skipped_by_user', id: stepCall.parsedArgs.id }) })
+        continue
+      }
+      if (stepCall.toolName === 'yggit_cleanup_stale_stashes' && selectedIds && selectedIds.length === 0) {
+        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'cancelled', droppedCount: 0, droppedIds: [] }) })
+        continue
+      }
+      results.push(await executeCall(stepCall, i, execOptions))
     }
     return results
   }
@@ -129,13 +142,15 @@ export async function executeTurnToolWithApproval(params: {
   parsedArgs: Record<string, unknown>
   navigated: boolean
   permissionConfig: AgentRuntimePermissionConfig
-  requestApproval: (approval: ClientServerPendingApproval) => Promise<boolean>
+  resolveStashPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
+  requestApproval: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   executeTool: (options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse> {
   const results = await executeTurnBatchWithApproval({
     calls: [{ toolName: params.toolName, parsedArgs: params.parsedArgs }],
     navigated: params.navigated,
     permissionConfig: params.permissionConfig,
+    resolveStashPreview: params.resolveStashPreview,
     requestApproval: params.requestApproval,
     executeCall: (_call, _idx, options) => params.executeTool(options),
   })

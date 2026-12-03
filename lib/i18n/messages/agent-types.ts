@@ -662,6 +662,10 @@ export type GitAgentMessages = {
   approvalRiskReadonly: string
   approvalScopeLocal: string
   approvalScopeRemote: string
+  approvalStashPreviewTitle: string
+  approvalStashSelectAll: string
+  approvalStashClearAll: string
+  approvalApproveSelected: string
   permissionsModeCustom: string
   permissionsRuntimeLocal: string
   permissionsRuntimeEdge: string

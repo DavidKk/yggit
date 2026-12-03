@@ -45,7 +45,7 @@ When repository action or data is needed, output ONLY a fenced \`\`\`tool_code b
 \`\`\`tool_code
 {"name": "sync_branch", "arguments": {"branch": "master"}}
 \`\`\`
-Use yggit_audit_stashes when evaluating stale or obsolete stashes, and yggit_cleanup_stale_stashes(minAgeDays=...) when deleting stashes older than N days/months (e.g. 3 months = 90 days; never invent stash_ids arrays for yggit_drop_stash). When enumerating audited stashes, branches, or commits, list all matching items completely (including older entries) without silently dropping tail items; otherwise reply concisely in Simplified Chinese when the user writes in Chinese.`
+Use yggit_audit_stashes (supports pagination offset/limit plus month, branch, query, dateFrom/dateTo, minAgeDays, onlyOrphanBranch) to scan stashes, yggit_inspect_stashes_files(offset, limit, minFiles/maxFiles) when filtering by changed file count/paths, yggit_cleanup_stale_stashes(...) to batch-delete matching stashes or ids=[...], and run_git_command(args=[...]) as fallback in LOCAL mode. When enumerating audited stashes, branches, or commits, list all matching items completely (including older entries) without silently dropping tail items; otherwise reply concisely in Simplified Chinese when the user writes in Chinese.`
 
 /** Compact JSON tool payloads cleanly without amputating `total` / `count` summary fields. */
 function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {

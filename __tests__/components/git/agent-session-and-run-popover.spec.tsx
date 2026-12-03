@@ -190,24 +190,16 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
     expect(mockSwitchSession).toHaveBeenCalledWith('sess_older_2')
 
-    // Reopen and click header New icon & Trash icon buttons
+    // Reopen and verify header has New icon + no redundant header Trash button (deletion stays on row items)
     act(() => {
       trigger?.click()
     })
+    expect(host.querySelector('button[aria-label="清理并删除此会话"]')).toBeNull()
     const newBtn = host.querySelector<HTMLButtonElement>('button[aria-label="新建空白会话"]')
     act(() => {
       newBtn?.click()
     })
     expect(mockCreateNewSession).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      trigger?.click()
-    })
-    const headerTrashBtn = host.querySelector<HTMLButtonElement>('button[aria-label="清理并删除此会话"]')
-    act(() => {
-      headerTrashBtn?.click()
-    })
-    expect(mockDeleteSession).toHaveBeenCalledWith('sess_active_1')
     copySpy.mockRestore()
   })
 
@@ -224,9 +216,9 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
 
     const dialog = host.querySelector('[role="dialog"]')
-    expect(dialog?.textContent).toContain('sess_abc')
-    expect(dialog?.textContent).toContain('run_xyz')
-    expect(dialog?.textContent).toContain('tr_999')
+    expect(dialog?.textContent).toContain('会话 ID:sess_abc')
+    expect(dialog?.textContent).toContain('运行 ID:run_xyz')
+    expect(dialog?.textContent).toContain('Trace ID:tr_999')
 
     const copyRunBtn = dialog?.querySelector<HTMLButtonElement>('button[aria-label="复制 ID: 运行 ID"]')
     act(() => {

@@ -47,14 +47,16 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   }
   if (names.has('yggit_audit_stashes')) {
     hints.push(
-      'For stash (暂存) inspection, stale/unused checks, or cleanup candidates: ALWAYS call yggit_audit_stashes() first (and optionally yggit_mark_sidebar_items(targets=[{section:"stash",...}])). NEVER call get_unmerged_branches or sync_branch for stash queries.'
+      'For stash (暂存) inspection or filtering: use yggit_audit_stashes(...) with offset/limit pagination and optional filters (month, dateFrom/dateTo, branch, query, minAgeDays, onlyOrphanBranch), or yggit_inspect_stashes_files(offset, limit, minFiles/maxFiles) when changed file counts or paths matter.'
     )
   }
   if (names.has('yggit_cleanup_stale_stashes')) {
-    hints.push('To delete stashes older than N days/months (e.g. >3 months = minAgeDays=90), call yggit_cleanup_stale_stashes(minAgeDays=...) instead of yggit_drop_stash.')
+    hints.push(
+      'For batch stash deletion by month, branch, query, date range, minAgeDays, or arbitrary filtered ids=[...], call yggit_cleanup_stale_stashes(...) instead of yggit_drop_stash.'
+    )
   }
   if (names.has('run_git_command')) {
-    hints.push('In LOCAL mode, run_git_command(args=[...]) runs safe fallback git subcommands directly against the active repo.')
+    hints.push('In LOCAL mode, run_git_command(args=[...]) is always available as a fallback for any Git/stash query or action not covered by specialized tools.')
   }
   const instructions: AgentChatMessage = {
     id: 'available_tools',

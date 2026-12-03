@@ -164,7 +164,7 @@ export interface AgentContextValue {
   setPermissionScopeQuickAction?: (targetScope: 'local' | 'remote', action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
   setPermissionGroupRule?: (categories: readonly AgentPermissionCategory[], action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
   pendingApproval: (ClientServerPendingApproval & { source: 'server' | 'client'; runId?: string }) | null
-  resolvePendingApproval: (approved: boolean) => Promise<void>
+  resolvePendingApproval: (approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
   sessionId?: string

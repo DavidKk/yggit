@@ -688,6 +688,7 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_pop_stash: { risk: 'destructive', category: 'stash_apply_pop' },
   yggit_drop_stash: { risk: 'destructive', category: 'stash_drop' },
   yggit_cleanup_stale_stashes: { risk: 'destructive', category: 'stash_drop' },
+  yggit_inspect_stashes_files: { risk: 'readonly', category: 'stash_read' },
   yggit_create_git_branch: { risk: 'write', category: 'branch_create_rename' },
   yggit_rename_branch: { risk: 'write', category: 'branch_create_rename' },
   yggit_checkout_git_branch: { risk: 'write', category: 'branch_checkout' },
@@ -741,7 +742,7 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
     }
   }
 
-  if (READONLY_TOOL_NAMES.has(toolName) || /^yggit_(get|list|audit|search|select|focus|locate|filter|mark|read|open|close|switch)_/.test(toolName)) {
+  if (READONLY_TOOL_NAMES.has(toolName) || /^yggit_(get|list|audit|inspect|search|select|focus|locate|filter|mark|read|open|close|switch)_/.test(toolName)) {
     const readonlyCategory: AgentPermissionCategory = toolName.includes('stash')
       ? 'stash_read'
       : toolName.includes('tag')
@@ -779,6 +780,40 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
       category: hasRemote ? 'remote_force_delete' : 'tag_delete',
       commandPreview: `${toolName}(${JSON.stringify(args)})`,
       summary: hasRemote ? `Delete remote tag on "${args.remote}"` : 'Delete local Git tag',
+    }
+  }
+
+  if (toolName === 'yggit_cleanup_stale_stashes') {
+    const scopeParts = [
+      typeof args.month === 'string' && args.month.trim() ? `month=${args.month.trim()}` : '',
+      typeof args.dateFrom === 'string' || typeof args.dateTo === 'string'
+        ? `${typeof args.dateFrom === 'string' ? args.dateFrom : '*'}..${typeof args.dateTo === 'string' ? args.dateTo : '*'}`
+        : '',
+      typeof args.branch === 'string' && args.branch.trim() ? `branch=${args.branch.trim()}` : '',
+      typeof args.query === 'string' && args.query.trim() ? `query=${args.query.trim()}` : '',
+      typeof args.minAgeDays === 'number' && args.minAgeDays > 0 ? `>=${args.minAgeDays}d` : '',
+      typeof args.maxAgeDays === 'number' && args.maxAgeDays >= 0 ? `<=${args.maxAgeDays}d` : '',
+      args.onlyOrphanBranch === true ? 'orphan-branch' : '',
+      Array.isArray(args.ids) && args.ids.length > 0 ? `${args.ids.length} ids` : '',
+    ].filter(Boolean)
+    const desc = scopeParts.join(', ') || 'filtered stashes'
+    return {
+      risk: 'destructive',
+      scope: 'local',
+      category: 'stash_drop',
+      commandPreview: `${toolName}(${JSON.stringify(args)})`,
+      summary: `Drop stashes matching ${desc}`,
+    }
+  }
+
+  if (toolName === 'yggit_drop_stash') {
+    const idLabel = typeof args.id === 'string' && args.id.trim() ? args.id.trim() : 'stash'
+    return {
+      risk: 'destructive',
+      scope: 'local',
+      category: 'stash_drop',
+      commandPreview: `${toolName}(${JSON.stringify(args)})`,
+      summary: `Drop stash ${idLabel}`,
     }
   }
 

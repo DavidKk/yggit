@@ -17,7 +17,7 @@ import { createAgentRunId } from './chat-storage'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from './context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
 import { getLocalModelSpec } from './local-models'
-import type { ClientServerPendingApproval } from './local-server-sync'
+import type { AgentApprovalDecision, ClientServerPendingApproval } from './local-server-sync'
 import { isLocalRuntimeWarmedUp } from './local-warmup'
 import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
@@ -64,7 +64,7 @@ export interface ExecuteClientAgentTurnParams {
   redactionOptions: RedactionOptions
   redactionSession: RedactionSession
   permissionConfig: AgentRuntimePermissionConfig
-  clientApprovalResolverRef: React.MutableRefObject<((approved: boolean) => void) | null>
+  clientApprovalResolverRef: React.MutableRefObject<((decision: AgentApprovalDecision) => void) | null>
   setClientPendingApproval: React.Dispatch<React.SetStateAction<ClientServerPendingApproval | null>>
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
   setActiveResultSummary: React.Dispatch<React.SetStateAction<string | null>>
@@ -301,6 +301,37 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
       const toolMessages: AgentChatMessage[] = []
       const stepStartTimes = new Map<number, number>()
+      const resolveStashPreview = async (batchCalls: Array<{ toolName: string; parsedArgs: Record<string, unknown> }>) => {
+        if (!allowedToolNames.has('yggit_audit_stashes')) return undefined
+        const collected = new Map<string, AuditedStashEntry>()
+        const dropIds: string[] = []
+        for (const call of batchCalls) {
+          if (call.toolName === 'yggit_cleanup_stale_stashes') {
+            const auditRes = await session.execute('yggit_audit_stashes', { ...call.parsedArgs, limit: 100 }, traceLog.traceId, allowedToolNames, {
+              permissionMode: 'skip_all',
+              permissionConfig,
+              approved: true,
+            })
+            for (const entry of extractAuditedStashesFromToolResult(auditRes.result)) {
+              collected.set(entry.id, entry)
+            }
+          } else if (call.toolName === 'yggit_drop_stash' && typeof call.parsedArgs.id === 'string' && /^stash@\{\d+\}$/.test(call.parsedArgs.id)) {
+            dropIds.push(call.parsedArgs.id)
+          }
+        }
+        if (dropIds.length > 0) {
+          const auditDrops = await session.execute('yggit_audit_stashes', { ids: dropIds, limit: 100 }, traceLog.traceId, allowedToolNames, {
+            permissionMode: 'skip_all',
+            permissionConfig,
+            approved: true,
+          })
+          for (const entry of extractAuditedStashesFromToolResult(auditDrops.result)) {
+            collected.set(entry.id, entry)
+          }
+        }
+        return collected.size > 0 ? Array.from(collected.values()) : undefined
+      }
+
       const regularCalls = preparedCalls.filter((c) => c.toolName !== SUBTASK_TOOL_NAME && c.toolName !== QUERY_SESSION_LOGS_TOOL_NAME)
       const regularResults =
         regularCalls.length > 0
@@ -308,8 +339,9 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
               calls: regularCalls.map(({ toolName, parsedArgs }) => ({ toolName, parsedArgs })),
               navigated,
               permissionConfig,
+              resolveStashPreview,
               requestApproval: (approvalItem) =>
-                new Promise<boolean>((resolve) => {
+                new Promise<AgentApprovalDecision>((resolve) => {
                   clientApprovalResolverRef.current = resolve
                   setClientPendingApproval(approvalItem)
                 }),
@@ -366,12 +398,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
                 calls: [{ toolName: childName, parsedArgs: childArgs }],
                 navigated,
                 permissionConfig,
+                executeCall: async (c, _idx, execOpts) => session.execute(c.toolName, c.parsedArgs, traceLog.traceId, allowedToolNames, execOpts),
+                resolveStashPreview,
                 requestApproval: (approvalItem) =>
-                  new Promise<boolean>((resolve) => {
+                  new Promise<AgentApprovalDecision>((resolve) => {
                     clientApprovalResolverRef.current = resolve
                     setClientPendingApproval(approvalItem)
                   }),
-                executeCall: async (c, _idx, execOpts) => session.execute(c.toolName, c.parsedArgs, traceLog.traceId, allowedToolNames, execOpts),
               })
               return resArr[0] ?? { ok: false, result: 'Tool execution skipped.' }
             },

@@ -317,4 +317,140 @@ describe('Stash audit completeness, Sidebar Stash Spotlight, and clickable stash
       getDriverSpy.mockRestore()
     }
   })
+
+  it('supports filtering and dropping stashes by calendar month or explicit ids without minAgeDays', async () => {
+    const year = new Date().getFullYear()
+    const stashes = [
+      { name: 'stash@{0}', hash: 'a'.repeat(40), base: '1'.repeat(40), date: `${year}-10-05T10:00:00Z`, subject: 'On main: oct' },
+      { name: 'stash@{1}', hash: 'b'.repeat(40), base: '1'.repeat(40), date: `${year}-09-28T10:00:00Z`, subject: 'On feat/sep1: sep late' },
+      { name: 'stash@{2}', hash: 'c'.repeat(40), base: '1'.repeat(40), date: `${year}-09-03T10:00:00Z`, subject: 'On feat/sep2: sep early' },
+      { name: 'stash@{3}', hash: 'd'.repeat(40), base: '1'.repeat(40), date: `${year}-08-19T10:00:00Z`, subject: 'On feat/aug: aug' },
+    ]
+    const fakeView: GitLogView = {
+      repo: '/tmp/test-month-cleanup',
+      displayPath: '/tmp/test-month-cleanup',
+      head: 'main',
+      branch: 'main',
+      branches: [{ kind: 'local', name: 'main', current: true, ahead: 0, behind: 0 }],
+      remotes: [],
+      tags: [],
+      worktrees: [],
+      submodules: [],
+      commits: [],
+      stashes,
+    } as unknown as GitLogView
+
+    const droppedCalls: number[] = []
+    const driverMod = await import('@/lib/git/driver')
+    const stashSpy = jest.fn(async (_repo: string, opts: { action: string; index?: number }) => {
+      if (opts.action === 'drop' && typeof opts.index === 'number') {
+        droppedCalls.push(opts.index)
+      }
+      return { ok: true, message: 'dropped' }
+    })
+    const getDriverSpy = jest.spyOn(driverMod, 'getGitDriver').mockReturnValue({ stash: stashSpy } as unknown as ReturnType<typeof driverMod.getGitDriver>)
+
+    const sidebarTools = new Map(
+      buildGitSidebarTools(() => ({
+        view: fakeView,
+        mode: 'local',
+        selection: { kind: 'all' },
+        sidebar: null,
+        select: jest.fn(),
+        openRepo: jest.fn(),
+        openHistoryCommit: jest.fn(),
+        historyBranches: [],
+        setBranchFilter: jest.fn(),
+      })).map((tool) => [tool.name, tool])
+    )
+    const confirmStash = jest.fn(async () => true)
+    const refreshAfterStash = jest.fn(async () => {})
+    const stashTools = new Map(buildGitStashTools('local', () => ({ view: fakeView, confirmStash, refreshAfterStash })).map((tool) => [tool.name, tool]))
+
+    try {
+      // Audit only September stashes
+      const auditedSep = sidebarTools.get('yggit_audit_stashes')!.execute({ month: `${year}-09` }) as {
+        matching: number
+        items: Array<{ id: string }>
+      }
+      expect(auditedSep.matching).toBe(2)
+      expect(auditedSep.items.map((item) => item.id)).toEqual(['stash@{1}', 'stash@{2}'])
+
+      // Empty filter must fail safely instead of dropping everything
+      const emptyCall = (await stashTools.get('yggit_cleanup_stale_stashes')!.execute({})) as { ok: boolean; error?: { code?: string } }
+      expect(emptyCall.ok).toBe(false)
+      expect(emptyCall.error?.code).toBe('invalid_input')
+
+      // Drop only September stashes via bare month string ("9")
+      const sepDrop = (await stashTools.get('yggit_cleanup_stale_stashes')!.execute({ month: '9' })) as {
+        ok: boolean
+        matchedCount: number
+        droppedCount: number
+        droppedIds: string[]
+      }
+      expect(sepDrop.ok).toBe(true)
+      expect(sepDrop.matchedCount).toBe(2)
+      expect(sepDrop.droppedCount).toBe(2)
+      expect(sepDrop.droppedIds).toEqual(['stash@{2}', 'stash@{1}'])
+      expect(droppedCalls).toEqual([2, 1])
+
+      // Drop by explicit IDs without requiring minAgeDays
+      droppedCalls.length = 0
+      const idDrop = (await stashTools.get('yggit_cleanup_stale_stashes')!.execute({ ids: ['stash@{0}'] })) as {
+        ok: boolean
+        droppedIds: string[]
+      }
+      expect(idDrop.ok).toBe(true)
+      expect(idDrop.droppedIds).toEqual(['stash@{0}'])
+      expect(droppedCalls).toEqual([0])
+
+      // Filter stashes by source branch and inspect changed file counts in paginated batches
+      const auditedBranch = sidebarTools.get('yggit_audit_stashes')!.execute({ branch: 'feat/sep1' }) as {
+        matching: number
+        items: Array<{ id: string }>
+      }
+      expect(auditedBranch.matching).toBe(1)
+      expect(auditedBranch.items[0]?.id).toBe('stash@{1}')
+
+      const readDiffSpy = jest.fn(async ({ hash }: { hash: string }) => ({
+        hash,
+        files:
+          hash === 'b'.repeat(40)
+            ? [{ status: 'M', path: 'one.ts', oldPath: '' }]
+            : [
+                { status: 'M', path: 'a.ts', oldPath: '' },
+                { status: 'M', path: 'b.ts', oldPath: '' },
+                { status: 'A', path: 'c.ts', oldPath: '' },
+              ],
+        patch: '',
+        truncated: false,
+      }))
+      getDriverSpy.mockReturnValue({ stash: stashSpy, readCommitDiff: readDiffSpy } as unknown as ReturnType<typeof driverMod.getGitDriver>)
+
+      const batchOne = (await stashTools.get('yggit_inspect_stashes_files')!.execute({ offset: 0, limit: 2 })) as {
+        ok: boolean
+        totalCandidates: number
+        hasMore: boolean
+        nextOffset: number | null
+        items: Array<{ id: string; changedFilesCount: number }>
+      }
+      expect(batchOne.ok).toBe(true)
+      expect(batchOne.totalCandidates).toBe(4)
+      expect(batchOne.hasMore).toBe(true)
+      expect(batchOne.nextOffset).toBe(2)
+      expect(batchOne.items.map((item) => [item.id, item.changedFilesCount])).toEqual([
+        ['stash@{0}', 3],
+        ['stash@{1}', 1],
+      ])
+
+      const smallFiles = (await stashTools.get('yggit_inspect_stashes_files')!.execute({ maxFiles: 2, limit: 10 })) as {
+        matching: number
+        items: Array<{ id: string; changedFilesCount: number }>
+      }
+      expect(smallFiles.matching).toBe(1)
+      expect(smallFiles.items[0]?.id).toBe('stash@{1}')
+    } finally {
+      getDriverSpy.mockRestore()
+    }
+  })
 })

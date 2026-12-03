@@ -15,7 +15,7 @@ import { type AgentContextValue, DEFAULT_REDACTION_OPTIONS, useOptionalPathname,
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
 import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { executeClientAgentTurn } from './execute-agent-turn'
-import { approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
+import { type AgentApprovalDecision, approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect, startLocalServerRun } from './local-server-sync'
 import { isModelAllowed } from './model-filter'
 import type { AgentRuntimeScope } from './permissions'
 import { createRedactionSession } from './redact/engine'
@@ -46,7 +46,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   const permissionConfigRef = useRef(permissionConfig)
   permissionConfigRef.current = permissionConfig
   const [clientPendingApproval, setClientPendingApproval] = useState<ClientServerPendingApproval | null>(null)
-  const clientApprovalResolverRef = useRef<((approved: boolean) => void) | null>(null)
+  const clientApprovalResolverRef = useRef<((decision: AgentApprovalDecision) => void) | null>(null)
 
   useEffect(() => {
     try {
@@ -431,7 +431,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   }, [serverPendingApproval, clientPendingApproval])
 
   const resolvePendingApproval = useCallback(
-    async (approved: boolean) => {
+    async (approved: boolean, options?: { selectedIds?: string[] }) => {
       if (serverPendingApproval) {
         await approveLocalServerRun(serverPendingApproval.runId, serverPendingApproval.id, approved)
         return
@@ -440,7 +440,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         const resolve = clientApprovalResolverRef.current
         clientApprovalResolverRef.current = null
         setClientPendingApproval(null)
-        resolve(approved)
+        resolve(options?.selectedIds ? { approved, selectedIds: options.selectedIds } : approved)
       }
     },
     [serverPendingApproval]

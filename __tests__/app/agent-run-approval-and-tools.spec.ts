@@ -16,7 +16,7 @@ jest.mock('@/lib/auth/service', () => ({
 import { GET as permissionsGet } from '@/app/api/git/agent/permissions/route'
 import { POST as approveRunPost } from '@/app/api/git/agent/runs/[runId]/approve/route'
 import { POST as agentToolsPost } from '@/app/api/git/agent/tools/route'
-import { buildRuntimePermissionConfig } from '@/lib/agent/permissions'
+import { buildRuntimePermissionConfig, isAgentBatchPreapproved } from '@/lib/agent/permissions'
 import { executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
 import { resolveServerAgentApproval, startServerAgentRun, subscribeServerAgentThread } from '@/services/agent/run-manager'
 
@@ -215,6 +215,49 @@ describe('Agent run approval API and detached approval gate', () => {
     expect(approvePromptCount).toBe(1)
     expect(approvedExecutions).toEqual(['yggit_stage_git_files', 'yggit_drop_stash', 'yggit_commit_git_changes'])
     expect(approveRes.every((r) => r.ok === true)).toBe(true)
+
+    // 3. Single WebMCP write/destructive call (e.g. yggit_cleanup_stale_stashes) also uses inline card confirmation + preapproval (no modal)
+    let singlePromptCount = 0
+    let wasPreapprovedDuringExec = false
+    const singleRes = await executeTurnBatchWithApproval({
+      calls: [{ toolName: 'yggit_cleanup_stale_stashes', parsedArgs: { month: '2026-09' } }],
+      navigated: false,
+      permissionConfig: customConfig,
+      requestApproval: async (approval) => {
+        singlePromptCount += 1
+        expect(approval.summary).toContain('month=2026-09')
+        return true
+      },
+      executeCall: async () => {
+        wasPreapprovedDuringExec = isAgentBatchPreapproved()
+        return { ok: true, result: 'ok' }
+      },
+    })
+    expect(singlePromptCount).toBe(1)
+    expect(wasPreapprovedDuringExec).toBe(true)
+    expect(singleRes[0]?.ok).toBe(true)
+
+    // 4. Stash preview attaches candidates and selectedIds narrows yggit_cleanup_stale_stashes args
+    let executedCleanupArgs: Record<string, unknown> | null = null
+    const subsetRes = await executeTurnBatchWithApproval({
+      calls: [{ toolName: 'yggit_cleanup_stale_stashes', parsedArgs: { month: '2026-09' } }],
+      navigated: false,
+      permissionConfig: customConfig,
+      resolveStashPreview: async () => [
+        { id: 'stash@{18}', date: '2026-09-28', ageDays: 66, subject: 'keep' },
+        { id: 'stash@{19}', date: '2026-09-12', ageDays: 82, subject: 'drop' },
+      ],
+      requestApproval: async (approval) => {
+        expect(approval.stashCandidates?.map((c) => c.id)).toEqual(['stash@{18}', 'stash@{19}'])
+        return { approved: true, selectedIds: ['stash@{19}'] }
+      },
+      executeCall: async (call) => {
+        executedCleanupArgs = call.parsedArgs
+        return { ok: true, result: 'ok' }
+      },
+    })
+    expect(subsetRes[0]?.ok).toBe(true)
+    expect(executedCleanupArgs).toEqual({ month: '2026-09', ids: ['stash@{19}'] })
   })
 
   it('supports more than 8 consecutive distinct tool rounds and preserves sessionId & runId', async () => {

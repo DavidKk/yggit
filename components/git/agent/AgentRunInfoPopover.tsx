@@ -3,7 +3,7 @@
 import { Popover } from '@base-ui/react/popover'
 import Link from 'next/link'
 import React, { useState } from 'react'
-import { LuCheck, LuCopy, LuExternalLink, LuHash } from 'react-icons/lu'
+import { LuArrowUpRight, LuClipboard, LuClipboardCheck, LuHash } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
@@ -78,13 +78,13 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
 
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={6} className="z-50">
-          <Popover.Popup className={cn(dropdownPopupClass, 'w-76 p-1.5 text-xs shadow-xl space-y-1')}>
+          <Popover.Popup className={cn(dropdownPopupClass, 'w-fit min-w-[240px] max-w-[320px] p-1 text-xs shadow-xl space-y-0.5')}>
             {rows.map((row) => {
               const isCopied = copiedKey === row.key
               return (
-                <div key={row.key} className="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-[var(--overlay-06)]">
-                  <div className="min-w-0 flex-1 flex items-center gap-2">
-                    <span className="shrink-0 text-[10px] font-medium text-ink-soft w-14">{row.label}</span>
+                <div key={row.key} className="flex items-center justify-between gap-2.5 rounded-md px-2 py-1 hover:bg-[var(--overlay-06)] transition-colors">
+                  <div className="min-w-0 flex items-baseline gap-1">
+                    <span className="shrink-0 text-[11px] font-medium text-ink-soft whitespace-nowrap">{row.label}:</span>
                     <span className="truncate font-mono text-[11px] text-ink select-text" title={row.value}>
                       {row.value}
                     </span>
@@ -99,20 +99,20 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
                           setCopiedKey(row.key)
                           setTimeout(() => setCopiedKey((curr) => (curr === row.key ? null : curr)), 1800)
                         }}
-                        className="inline-flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-ink cursor-pointer"
+                        className="inline-flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-ink active:scale-95 cursor-pointer transition-colors"
                         aria-label={`${t('gitAgent.copyIdTooltip') || 'Copy ID'}: ${row.label}`}
                       >
-                        {isCopied ? <LuCheck className="size-3 text-emerald-500" /> : <LuCopy className="size-3" />}
+                        {isCopied ? <LuClipboardCheck className="size-3.5 text-emerald-500" /> : <LuClipboard className="size-3.5" />}
                       </button>
                     </Tooltip>
                     <Tooltip content={t('gitAgent.openLogsTooltip') || 'Open in Logs'} placement="top">
                       <Link
                         href={row.href}
                         onClick={() => setOpen(false)}
-                        className="inline-flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-accent cursor-pointer"
+                        className="inline-flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-accent active:scale-95 cursor-pointer transition-colors"
                         aria-label={`${t('gitAgent.openLogsTooltip') || 'Open in Logs'}: ${row.label}`}
                       >
-                        <LuExternalLink className="size-3" />
+                        <LuArrowUpRight className="size-3.5" />
                       </Link>
                     </Tooltip>
                   </div>

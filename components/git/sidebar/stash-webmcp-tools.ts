@@ -1,4 +1,10 @@
-import { buildStashSidebarAnnotations } from '@/lib/agent/stash-audit-helper'
+import {
+  buildStashSidebarAnnotations,
+  describeStashFilterCriteria,
+  evaluateAndFilterStashes,
+  parseStashFilterCriteria,
+  STASH_FILTER_INPUT_PROPERTIES,
+} from '@/lib/agent/stash-audit-helper'
 import { getGitDriver } from '@/lib/git/driver'
 import { setStashHidden } from '@/lib/git/stash-visibility'
 import type { GitStash } from '@/lib/git/types'
@@ -137,81 +143,61 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
   const cleanupStale = {
     name: 'yggit_cleanup_stale_stashes',
     description:
-      'Safely drop multiple stale stashes older than minAgeDays in descending index order after a single confirmation. Use this instead of passing lists to yggit_drop_stash.',
+      'Safely drop multiple matching stashes in descending index order after confirmation. Filter by month (YYYY-MM), dateFrom/dateTo, branch, query, minAgeDays, maxAgeDays, onlyOrphanBranch, or ids (e.g. from paginated audits/inspections). Use this instead of calling yggit_drop_stash repeatedly.',
     annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true },
     inputSchema: {
       type: 'object',
-      properties: {
-        minAgeDays: { type: 'integer', minimum: 1, maximum: 3650 },
-        onlyOrphanBranch: { type: 'boolean' },
-        ids: { type: 'array', maxItems: 100, items: { type: 'string', pattern: '^stash@\\{[0-9]+\\}$' } },
-      },
-      required: ['minAgeDays'],
+      properties: STASH_FILTER_INPUT_PROPERTIES,
+      required: [],
       additionalProperties: false,
     },
     async execute(input: Record<string, unknown>) {
       const context = getContext()
       if (!context) return webMcpError('context_stale', 'The active Git repository has changed.')
-      const minAgeDays = typeof input?.minAgeDays === 'number' && Number.isSafeInteger(input.minAgeDays) && input.minAgeDays >= 1 ? input.minAgeDays : 0
-      if (!minAgeDays) {
-        return webMcpError('invalid_input', 'Provide minAgeDays as a positive integer (e.g. 90 for 3 months).')
-      }
-      const onlyOrphanBranch = input?.onlyOrphanBranch === true
-      const idFilter =
-        Array.isArray(input?.ids) && input.ids.length > 0 ? new Set(input.ids.filter((item): item is string => typeof item === 'string' && /^stash@\{\d+\}$/.test(item))) : null
-
       const nowMs = Date.now()
-      const dayMs = 86_400_000
-      const localBranches = new Set(context.view.branches.map((b) => b.name))
-      const remoteBranches = new Set(context.view.remotes.map((r) => r.branch || r.name.replace(/^[^/]+\//, '')))
+      const criteria = parseStashFilterCriteria(input || {}, nowMs)
+      if (!criteria.hasFilter) {
+        return webMcpError('invalid_input', 'Provide at least one filter: month (YYYY-MM), dateFrom/dateTo, branch, query, minAgeDays, maxAgeDays, onlyOrphanBranch=true, or ids.')
+      }
 
-      const matched = context.view.stashes
-        .map((stash) => {
-          const match = /^stash@\{(\d+)\}$/.exec(stash.name)
-          const index = match ? Number(match[1]) : -1
-          const parsedTs = Date.parse(stash.date)
-          const ageDays = Number.isFinite(parsedTs) ? Math.max(0, Math.floor((nowMs - parsedTs) / dayMs)) : null
-          const branchMatch = /^(?:WIP on|On)\s+([^:\s]+):/i.exec(stash.subject || '')
-          const sourceBranch = branchMatch?.[1] || null
-          const sourceBranchExists = sourceBranch ? localBranches.has(sourceBranch) || remoteBranches.has(sourceBranch) : null
-          return { stash, index, ageDays, sourceBranch, sourceBranchExists }
-        })
-        .filter((entry) => {
-          if (entry.index < 0 || entry.ageDays === null || entry.ageDays < minAgeDays) return false
-          if (onlyOrphanBranch && entry.sourceBranchExists !== false) return false
-          if (idFilter && !idFilter.has(entry.stash.name)) return false
-          return true
-        })
+      const matched = evaluateAndFilterStashes({
+        stashes: context.view.stashes,
+        branches: context.view.branches,
+        remotes: context.view.remotes,
+        criteria,
+        nowMs,
+      }).filter((entry) => entry.index >= 0)
 
       if (matched.length === 0) {
-        return { ok: true, minAgeDays, matchedCount: 0, droppedCount: 0, droppedIds: [] }
+        return {
+          ok: true,
+          filter: describeStashFilterCriteria(criteria),
+          ...(criteria.minAgeDays > 0 ? { minAgeDays: criteria.minAgeDays } : {}),
+          matchedCount: 0,
+          droppedCount: 0,
+          droppedIds: [],
+        }
       }
 
       const { repo, displayPath } = context.view
+      const filterDesc = describeStashFilterCriteria(criteria)
       const previewNames = matched
         .slice(0, 5)
         .map((m) => m.stash.name)
         .join(', ')
-      const summary = `${matched.length} stashes (>=${minAgeDays}d): ${previewNames}${matched.length > 5 ? ', ...' : ''}`
-      const confirmed = await context.confirmStash('drop', { ...matched[0].stash, subject: summary }, displayPath || repo)
+      const summary = `${matched.length} stashes (${filterDesc}): ${previewNames}${matched.length > 5 ? ', ...' : ''}`
+      const confirmed = await context.confirmStash('drop', { ...matched[0].stash, name: summary, subject: filterDesc }, displayPath || repo)
       const active = getContext()
       if (!active || active.view.repo !== repo) return webMcpError('context_stale', 'The active Git repository has changed.')
       if (!confirmed) {
         return {
           ok: true,
           status: 'cancelled',
-          minAgeDays,
+          filter: filterDesc,
+          ...(criteria.minAgeDays > 0 ? { minAgeDays: criteria.minAgeDays } : {}),
           matchedCount: matched.length,
           droppedCount: 0,
-          sidebarSpotlightTargets: buildStashSidebarAnnotations(
-            matched.map((m) => ({
-              id: m.stash.name,
-              date: m.stash.date ? m.stash.date.slice(0, 10) : '',
-              ageDays: m.ageDays,
-              subject: m.stash.subject,
-              ...(m.sourceBranch ? { sourceBranch: m.sourceBranch, sourceBranchExists: m.sourceBranchExists } : {}),
-            }))
-          ),
+          sidebarSpotlightTargets: buildStashSidebarAnnotations(matched.map((m) => m.audited)),
         }
       }
 
@@ -231,7 +217,8 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
         }
         return {
           ok: failed.length === 0,
-          minAgeDays,
+          filter: filterDesc,
+          ...(criteria.minAgeDays > 0 ? { minAgeDays: criteria.minAgeDays } : {}),
           matchedCount: matched.length,
           droppedCount: droppedIds.length,
           droppedIds,
@@ -243,6 +230,112 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
     },
   } satisfies WebMcpToolDefinition
 
+  const inspectFiles = {
+    name: 'yggit_inspect_stashes_files',
+    description:
+      'Inspect changed file counts and paths for stashes in small paginated batches (offset/limit, max 25). Supports all metadata filters plus optional minFiles/maxFiles filtering.',
+    annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...STASH_FILTER_INPUT_PROPERTIES,
+        minFiles: { type: 'integer', minimum: 0, maximum: 10000 },
+        maxFiles: { type: 'integer', minimum: 0, maximum: 10000 },
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 25 },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    async execute(input: Record<string, unknown>) {
+      const context = getContext()
+      if (!context) return webMcpError('context_stale', 'The active Git repository has changed.')
+      const nowMs = Date.now()
+      const criteria = parseStashFilterCriteria(input || {}, nowMs)
+      const minFiles = typeof input?.minFiles === 'number' && Number.isSafeInteger(input.minFiles) && input.minFiles >= 0 ? input.minFiles : null
+      const maxFiles = typeof input?.maxFiles === 'number' && Number.isSafeInteger(input.maxFiles) && input.maxFiles >= 0 ? input.maxFiles : null
+      const offset = typeof input?.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0
+      const limit = typeof input?.limit === 'number' && Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 25 ? input.limit : 12
+
+      const candidates = evaluateAndFilterStashes({
+        stashes: context.view.stashes,
+        branches: context.view.branches,
+        remotes: context.view.remotes,
+        commits: context.view.commits,
+        criteria,
+        nowMs,
+      })
+
+      const batch = candidates.slice(offset, offset + limit)
+      const nextOffset = offset + limit < candidates.length ? offset + limit : null
+      const driver = getGitDriver()
+      const repo = context.view.repo
+
+      const inspected: Array<{
+        id: string
+        date: string
+        ageDays: number | null
+        sourceBranch?: string
+        subject?: string
+        changedFilesCount: number | null
+        files: Array<{ status: string; path: string }>
+      }> = []
+
+      const CHUNK = 5
+      for (let i = 0; i < batch.length; i += CHUNK) {
+        const chunk = batch.slice(i, i + CHUNK)
+        const chunkResults = await Promise.all(
+          chunk.map(async ({ stash, audited }) => {
+            try {
+              const diff = await driver.readCommitDiff({ repo, hash: stash.hash, tree: true })
+              const changed = Array.isArray(diff?.files) ? diff.files : []
+              return {
+                id: audited.id,
+                date: audited.date || '',
+                ageDays: audited.ageDays,
+                ...(audited.sourceBranch ? { sourceBranch: audited.sourceBranch } : {}),
+                ...(audited.subject ? { subject: audited.subject } : {}),
+                changedFilesCount: changed.length,
+                files: changed.slice(0, 12).map((f) => ({ status: f.status || 'M', path: f.path })),
+              }
+            } catch {
+              return {
+                id: audited.id,
+                date: audited.date || '',
+                ageDays: audited.ageDays,
+                ...(audited.sourceBranch ? { sourceBranch: audited.sourceBranch } : {}),
+                ...(audited.subject ? { subject: audited.subject } : {}),
+                changedFilesCount: null,
+                files: [],
+              }
+            }
+          })
+        )
+        inspected.push(...chunkResults)
+      }
+
+      const items = inspected.filter((entry) => {
+        if (entry.changedFilesCount === null) return minFiles === null && maxFiles === null
+        if (minFiles !== null && entry.changedFilesCount < minFiles) return false
+        if (maxFiles !== null && entry.changedFilesCount > maxFiles) return false
+        return true
+      })
+
+      return {
+        ok: true,
+        total: context.view.stashes.length,
+        totalCandidates: candidates.length,
+        inspectedCount: inspected.length,
+        matching: items.length,
+        offset,
+        limit,
+        nextOffset,
+        hasMore: nextOffset !== null,
+        items,
+      }
+    },
+  } satisfies WebMcpToolDefinition
+
   return source === 'local'
     ? [
         save,
@@ -250,8 +343,9 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
         write('pop', 'pop_stash', 'Apply the stash to the working tree and remove its entry if applying succeeds.'),
         write('drop', 'drop_stash', 'Permanently remove the stash entry from the stash list.'),
         cleanupStale,
+        inspectFiles,
         write('edit', 'edit_stash_message', 'Update the stash message and move its entry to the top of the stash list.'),
         visibility,
       ]
-    : [visibility]
+    : [inspectFiles, visibility]
 }
