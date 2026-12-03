@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { BranchTree } from './BranchTree'
 import { SidebarRow } from './SidebarRow'
 import { type BranchItem, type BranchNode, type BranchRow, openFolderInHost, type SectionId, type SidebarRowType, visibleBranchRows } from './sidebarUtils'
+import { StashTooltipContent } from './StashTooltipContent'
 import { useAnimatedStashList } from './useAnimatedStashList'
 
 const MAX_SIDEBAR_BRANCHES = 300
@@ -352,7 +353,6 @@ export function useSidebarSections({
               <SidebarRow
                 key={isExiting ? `exiting:${stash.hash || stash.name}` : stash.hash || stash.name}
                 label={stash.subject || stash.name}
-                title={stash.name}
                 depth={1}
                 multiSelectable
                 className={cn(stash.isEntering && 'git-row-enter', isExiting && 'git-row-exit')}
@@ -360,6 +360,8 @@ export function useSidebarSections({
                 adjacentPrevActive={isSelected && prevSelected}
                 parentId="section:stash"
                 sidebarItemKey={`stash:${stash.name}`}
+                tooltipContent={<StashTooltipContent stash={stash} />}
+                tooltipPlacement="right"
                 spotlightTarget={sidebarSpotlightMap?.get(`stash:${stash.name}`)}
                 onClearSpotlight={onClearSidebarSpotlight}
                 onClick={(event) => {

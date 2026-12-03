@@ -8,6 +8,7 @@ import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
+import type { TooltipPlacement } from '@/components/sk/Tooltip/tooltipPosition'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { cn } from '@/lib/utils'
 
@@ -88,6 +89,8 @@ export interface SidebarRowProps {
   rightSlot?: React.ReactNode
   spotlightTarget?: AgentSidebarAnnotation
   sidebarItemKey?: string
+  tooltipContent?: React.ReactNode
+  tooltipPlacement?: TooltipPlacement
   onClearSpotlight?: () => void
   onSetUpstream?: () => void
   onClick: (e?: React.MouseEvent) => void
@@ -117,6 +120,8 @@ export function SidebarRow({
   rightSlot,
   spotlightTarget,
   sidebarItemKey,
+  tooltipContent,
+  tooltipPlacement = 'right',
   onClearSpotlight,
   onSetUpstream,
   onClick,
@@ -127,14 +132,14 @@ export function SidebarRow({
 }: SidebarRowProps) {
   const t = useT()
 
-  return (
+  const rowNode = (
     <div
       role="treeitem"
       tabIndex={0}
       data-git-sidebar-branch={branchName || (kind === 'local' ? label : undefined)}
       data-sidebar-item-key={sidebarItemKey}
       data-sidebar-spotlit={spotlightTarget ? 'true' : undefined}
-      title={title && title !== label ? title : undefined}
+      title={!tooltipContent && title && title !== label ? title : undefined}
       aria-selected={active}
       aria-current={active ? 'true' : undefined}
       data-current={current ? 'true' : undefined}
@@ -193,4 +198,14 @@ export function SidebarRow({
       </div>
     </div>
   )
+
+  if (tooltipContent) {
+    return (
+      <Tooltip content={tooltipContent} placement={tooltipPlacement} touchBehavior="passthrough" triggerClassName="block w-full">
+        {rowNode}
+      </Tooltip>
+    )
+  }
+
+  return rowNode
 }

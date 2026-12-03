@@ -4,7 +4,9 @@ import type { CSSProperties, Dispatch, SetStateAction } from 'react'
 
 import { type ChangeCounts, CountMarks } from '@/components/git/commit-panel/commitTreeUtils'
 import { type GraphContextMenu, stashFindHit } from '@/components/git/graph/GraphPrimitives'
+import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
+import { Tooltip } from '@/components/sk'
 import { formatCommitDateDivider } from '@/lib/git/format-commit-ago'
 import { DOT, type graphScene, laneColor, ROW, xAt } from '@/lib/git/graph-scene'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
@@ -212,12 +214,9 @@ export function StashRow({
           <span className="w-0.5 shrink-0" style={{ height: DOT, background: color }} aria-hidden />
         </span>
         <span className={cn('flex h-[26px] min-h-0 min-w-0 items-center overflow-hidden pl-2 pr-4', rowTintClass)}>
-          <span
-            className="block min-w-0 flex-1 truncate text-sm leading-[1.35] font-normal text-ink select-text cursor-pointer"
-            title={stash.date ? `${stash.subject || stash.name} (${stash.date})` : stash.subject || stash.name}
-          >
-            {stash.subject || stash.name}
-          </span>
+          <Tooltip content={<StashTooltipContent stash={stash} />} placement="top" touchBehavior="passthrough">
+            <span className="block min-w-0 flex-1 truncate text-sm leading-[1.35] font-normal text-ink select-text cursor-pointer">{stash.subject || stash.name}</span>
+          </Tooltip>
         </span>
       </div>
     </li>

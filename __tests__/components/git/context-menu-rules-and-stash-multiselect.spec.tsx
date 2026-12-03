@@ -176,7 +176,7 @@ describe('Context menu rules, Cherry-pick wiring, and Stash multi-select batch d
       stashSectionBtn?.click()
     })
 
-    const stashRows = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter((el) => el.getAttribute('title')?.startsWith('stash@{'))
+    const stashRows = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter((el) => el.dataset.sidebarItemKey?.startsWith('stash:stash@{'))
     expect(stashRows).toHaveLength(4)
 
     // Plain click stash@{0}, then Shift+Click stash@{2} (even with lingering browser selection) -> selects stash@{0..2}
@@ -190,7 +190,7 @@ describe('Context menu rules, Cherry-pick wiring, and Stash multi-select batch d
     })
     expect(mousedownEv.defaultPrevented).toBe(true)
 
-    const refreshedRows = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter((el) => el.getAttribute('title')?.startsWith('stash@{'))
+    const refreshedRows = Array.from(host.querySelectorAll<HTMLElement>('[role="treeitem"]')).filter((el) => el.dataset.sidebarItemKey?.startsWith('stash:stash@{'))
     expect(refreshedRows[0].getAttribute('aria-selected')).toBe('true')
     expect(refreshedRows[1].getAttribute('aria-selected')).toBe('true')
     expect(refreshedRows[2].getAttribute('aria-selected')).toBe('true')
