@@ -801,4 +801,10 @@ export type GitAgentMessages = {
   agentFallbackDigestToolOk: string
   agentFallbackDigestToolErr: string
   retryTooltip: string
+  sessionIdLabel: string
+  runIdLabel: string
+  copySessionIdTooltip: string
+  copiedSessionId: string
+  copiedRunInfo: string
+  runInfoTooltip: string
 }

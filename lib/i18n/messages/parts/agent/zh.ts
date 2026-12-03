@@ -803,5 +803,11 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     agentFallbackDigestToolOk: '成功',
     agentFallbackDigestToolErr: '失败',
     retryTooltip: '重新发送本次请求并再次生成回复',
+    sessionIdLabel: '会话 ID',
+    runIdLabel: '运行 ID',
+    copySessionIdTooltip: '会话 ID：{id}（点击复制）',
+    copiedSessionId: '已复制会话 ID',
+    copiedRunInfo: '已复制运行与会话 ID',
+    runInfoTooltip: '运行 ID：{runId} · 会话 ID：{sessionId}（点击复制）',
   },
 }

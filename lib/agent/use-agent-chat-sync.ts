@@ -12,11 +12,13 @@ import {
   type AgentStoredChatThread,
   createAgentChatTabId,
   extractRepoHintFromLocation,
+  getOrCreateAgentSessionId,
   loadAgentChatSnapshot,
   normalizeThreadForTab,
   publishAgentChatThread,
   resolveAgentChatMode,
   resolveAgentChatProjectKey,
+  rotateAgentSessionId,
   subscribeAgentChatAliases,
   subscribeAgentChatSync,
 } from './chat-storage'
@@ -65,6 +67,7 @@ function isStructuralMessageUpdate(prev: AgentChatMessage[], next: AgentChatMess
 export interface AgentChatSyncController {
   chatMode: GitDriverMode
   chatProjectKey: string
+  sessionId: string
   messages: AgentChatMessage[]
   setMessages: Dispatch<SetStateAction<AgentChatMessage[]>>
   activeResultSummary: string | null
@@ -108,6 +111,7 @@ export function useAgentChatSync(
   }, [rawRepoHint, aliasVersion, chatMode])
 
   const [messages, setMessagesState] = useState<AgentChatMessage[]>([])
+  const [sessionId, setSessionId] = useState<string>(() => getOrCreateAgentSessionId(chatProjectKey))
   const [activeResultSummary, setActiveResultSummaryState] = useState<string | null>(null)
   const [localRunProjectKey, setLocalRunProjectKey] = useState<string | null>(null)
   const [remoteRunning, setRemoteRunning] = useState<AgentChatRunState | null>(null)
@@ -300,6 +304,7 @@ export function useAgentChatSync(
 
   // Restore stored chat state whenever switching to another project (plus server / Edge IndexedDB catch-up)
   useEffect(() => {
+    setSessionId(getOrCreateAgentSessionId(chatProjectKey))
     applyCurrentProjectFromStorage()
     if (chatMode === 'local') {
       setEdgeWorkerActiveRun(null)
@@ -551,6 +556,7 @@ export function useAgentChatSync(
     messagesRef.current = []
     activeResultSummaryRef.current = null
     setMessagesState([])
+    setSessionId(rotateAgentSessionId(currentKey))
     setActiveResultSummaryState(null)
     setRemoteRunning(null)
     const prevSeq = lastRevisionRef.current.get(currentKey)?.seq ?? 0
@@ -579,6 +585,7 @@ export function useAgentChatSync(
   return {
     chatMode,
     chatProjectKey,
+    sessionId,
     messages,
     setMessages,
     activeResultSummary,

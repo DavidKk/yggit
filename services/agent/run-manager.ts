@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 
-import { localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
@@ -33,6 +33,8 @@ export interface StartServerAgentRunInput {
   extraSystemPrompt?: string
   permissionMode?: AgentPermissionMode
   permissionConfig?: AgentRuntimePermissionConfig
+  sessionId?: string
+  runId?: string
   locale?: string
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
@@ -62,7 +64,8 @@ const activeRuns = (globalState.__yggitServerAgentActiveRuns ??= new Map())
 const threadListeners = (globalState.__yggitServerAgentListeners ??= new Map())
 const pendingApprovals = (globalState.__yggitServerAgentApprovals ??= new Map())
 
-const MAX_TOOL_STEPS = 8
+const MAX_SAFETY_TOOL_STEPS = 50
+const MAX_CONSECUTIVE_DUPLICATE_TOOL_ROUNDS = 3
 const DISK_FLUSH_INTERVAL_MS = 120
 
 function emitThread(thread: LocalServerAgentThread): void {
@@ -235,7 +238,8 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
 }
 
 async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, signal: AbortSignal): Promise<void> {
-  const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, locale, dataDir, llmRunner } = input
+  const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, sessionId, runId: inputRunId, locale, dataDir, llmRunner } = input
+  const resolvedRunId = inputRunId || assistantMsgId
   const t = translateForLocale(locale)
   const toolExecutions: ToolExecutionSummary[] = []
   const permissionConfig = input.permissionConfig
@@ -273,8 +277,11 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
     let activeAssistantId = assistantMsgId
     let loopHistory = currentThread.messages.slice(0, -1)
+    let consecutiveDupes = 0
+    let lastToolSignature = ''
+    let hitLoopGuard = false
 
-    for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+    for (let step = 0; step < MAX_SAFETY_TOOL_STEPS; step += 1) {
       if (signal.aborted) throw new Error('Run cancelled by user')
 
       const systemMessages = buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt)
@@ -322,7 +329,9 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         commitThread(
           (prev) => ({
             ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: resolvedContent, isFallback: isFallbackReply || undefined, isStreaming: false } : m)),
+            messages: prev.messages.map((m) =>
+              m.id === activeAssistantId ? { ...m, content: resolvedContent, sessionId, runId: resolvedRunId, isFallback: isFallbackReply || undefined, isStreaming: false } : m
+            ),
             activeResultSummary: finalSummary,
             lastCompletedRunId: assistantMsgId,
             activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
@@ -330,6 +339,14 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
           { forceDisk: true }
         )
         return
+      }
+
+      const currentSig = buildToolCallSignature(toolCalls)
+      consecutiveDupes = currentSig === lastToolSignature ? consecutiveDupes + 1 : 1
+      lastToolSignature = currentSig
+      if (consecutiveDupes >= MAX_CONSECUTIVE_DUPLICATE_TOOL_ROUNDS) {
+        hitLoopGuard = true
+        break
       }
 
       commitThread(
@@ -493,6 +510,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         role: 'assistant',
         content: rawContent,
         tool_calls: toolCalls,
+        sessionId,
+        runId: resolvedRunId,
         isStreaming: false,
         createdAt: Date.now(),
       }
@@ -501,6 +520,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         id: nextAssistantId,
         role: 'assistant',
         content: '',
+        sessionId,
+        runId: resolvedRunId,
         isStreaming: true,
         createdAt: Date.now() + 1,
       }
@@ -524,13 +545,13 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       )
     }
 
-    // Reached step limit cleanly without final prose answer
-    const limitFallback = resolveFallbackAssistantContent({ toolExecutions, hitToolLimit: true }, t)
+    // Reached safety step ceiling or repeated identical tool loop without final prose answer
+    const limitFallback = resolveFallbackAssistantContent({ toolExecutions, hitToolLimit: hitLoopGuard || toolExecutions.length > 0 }, t)
     commitThread(
       (prev) => ({
         ...prev,
         messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: limitFallback, isFallback: true } : m
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: limitFallback, sessionId, runId: resolvedRunId, isFallback: true } : m
         ),
         activeResultSummary:
           limitFallback
@@ -549,7 +570,9 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       (prev) => ({
         ...prev,
         messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: errMsg, isError: !cancelled, isFallback: cancelled || undefined } : m
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim()
+            ? { ...m, content: errMsg, sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
+            : m
         ),
         activeRun: prev.activeRun
           ? {

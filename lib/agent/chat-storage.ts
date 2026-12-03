@@ -18,6 +18,7 @@ export function resolveAgentChatMode(pathname?: string | null): GitDriverMode {
 }
 
 const CHAT_STORAGE_PREFIX = 'yggit.agent.chat.v1:'
+const CHAT_SESSION_PREFIX = 'yggit.agent.session.v1:'
 const CHAT_ALIAS_STORAGE_KEY = 'yggit.agent.chat.aliases.v1'
 const CHAT_BROADCAST_CHANNEL = 'yggit:agent-chat:v1'
 
@@ -78,6 +79,47 @@ function getSharedBroadcastChannel(): BroadcastChannel | null {
 export function createAgentChatTabId(): string {
   const random = Math.random().toString(36).slice(2, 10)
   return `tab_${Date.now().toString(36)}_${random}`
+}
+
+/** Create a unique Session ID for an Agent conversation thread. */
+export function createAgentSessionId(): string {
+  const random = Math.random().toString(36).slice(2, 8)
+  return `sess_${Date.now().toString(36)}_${random}`
+}
+
+/** Create a unique Run ID for an individual Agent execution turn. */
+export function createAgentRunId(): string {
+  const random = Math.random().toString(36).slice(2, 8)
+  return `run_${Date.now().toString(36)}_${random}`
+}
+
+/** Read or initialize the active Session ID for a project chat thread. */
+export function getOrCreateAgentSessionId(projectKey: string): string {
+  const storageKey = `${CHAT_SESSION_PREFIX}${projectKey || 'global'}`
+  if (typeof window === 'undefined') return createAgentSessionId()
+  try {
+    const existing = window.localStorage.getItem(storageKey)
+    if (existing && existing.trim()) return existing.trim()
+    const created = createAgentSessionId()
+    window.localStorage.setItem(storageKey, created)
+    return created
+  } catch {
+    return createAgentSessionId()
+  }
+}
+
+/** Rotate and persist a fresh Session ID when clearing conversation history. */
+export function rotateAgentSessionId(projectKey: string): string {
+  const storageKey = `${CHAT_SESSION_PREFIX}${projectKey || 'global'}`
+  const created = createAgentSessionId()
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(storageKey, created)
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+  return created
 }
 
 function isLocalPathLike(value: string): boolean {
@@ -293,6 +335,11 @@ function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMess
     if (msg.tool_call_id) clean.tool_call_id = msg.tool_call_id
     if (msg.statusTool) clean.statusTool = { ...msg.statusTool }
     if (msg.isStreaming) clean.isStreaming = true
+    if (msg.isError) clean.isError = true
+    if (msg.isFallback) clean.isFallback = true
+    if (msg.sessionId) clean.sessionId = msg.sessionId
+    if (msg.runId) clean.runId = msg.runId
+    if (msg.traceId) clean.traceId = msg.traceId
     if (msg.quotedMessage) {
       clean.quotedMessage = {
         id: msg.quotedMessage.id,

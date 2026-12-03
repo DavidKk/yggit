@@ -162,6 +162,12 @@ export const generalMenusCht: GeneralMenusSubset = {
   agentFallbackDigestToolOk: '成功',
   agentFallbackDigestToolErr: '失敗',
   retryTooltip: '重新發送本次請求並再次產生回覆',
+  sessionIdLabel: '工作階段 ID',
+  runIdLabel: '執行 ID',
+  copySessionIdTooltip: '工作階段 ID：{id}（點擊複製）',
+  copiedSessionId: '已複製工作階段 ID',
+  copiedRunInfo: '已複製執行與工作階段 ID',
+  runInfoTooltip: '執行 ID：{runId} · 工作階段 ID：{sessionId}（點擊複製）',
 }
 
 export const generalMenusKo: GeneralMenusSubset = {
@@ -379,6 +385,12 @@ export const generalMenusKo: GeneralMenusSubset = {
   agentFallbackDigestToolOk: '성공',
   agentFallbackDigestToolErr: '실패',
   retryTooltip: '현재 요청을 다시 전송하여 응답을 생성합니다',
+  sessionIdLabel: '세션 ID',
+  runIdLabel: '실행 ID',
+  copySessionIdTooltip: '세션 ID: {id} (클릭하여 복사)',
+  copiedSessionId: '세션 ID가 복사되었습니다',
+  copiedRunInfo: '실행 및 세션 ID가 복사되었습니다',
+  runInfoTooltip: '실행 ID: {runId} · 세션 ID: {sessionId} (클릭하여 복사)',
 }
 
 export const generalMenusJa: GeneralMenusSubset = {
@@ -596,4 +608,10 @@ export const generalMenusJa: GeneralMenusSubset = {
   agentFallbackDigestToolOk: '成功',
   agentFallbackDigestToolErr: '失敗',
   retryTooltip: 'このリクエストを再送信して応答を再生成します',
+  sessionIdLabel: 'セッション ID',
+  runIdLabel: '実行 ID',
+  copySessionIdTooltip: 'セッション ID: {id}（クリックしてコピー）',
+  copiedSessionId: 'セッション ID をコピーしました',
+  copiedRunInfo: '実行・セッション ID をコピーしました',
+  runInfoTooltip: '実行 ID: {runId} · セッション ID: {sessionId}（クリックしてコピー）',
 }

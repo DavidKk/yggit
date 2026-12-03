@@ -11,6 +11,7 @@ import {
   LuClock,
   LuEye,
   LuFileOutput,
+  LuFingerprint,
   LuHash,
   LuLink,
   LuMessageSquare,
@@ -249,6 +250,36 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
               <LuClock className="size-3 shrink-0" aria-hidden="true" />
               <span>{formatDuration(trace.durationMs)}</span>
             </span>
+            {trace.sessionId ? (
+              <Tooltip content={(t('gitAgent.copySessionIdTooltip') || 'Session ID: {id} (Click to copy)').replace('{id}', trace.sessionId)}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(trace.sessionId!)
+                    if (ok) notify.success(t('gitAgent.copiedSessionId') || 'Session ID copied')
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 font-mono text-ink-soft transition-colors hover:bg-accent/10 hover:text-accent"
+                >
+                  <LuFingerprint className="size-3 shrink-0" aria-hidden="true" />
+                  <span>{trace.sessionId}</span>
+                </button>
+              </Tooltip>
+            ) : null}
+            {trace.runId ? (
+              <Tooltip content={`${t('gitAgent.runIdLabel') || 'Run ID'}: ${trace.runId}`}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(trace.runId!)
+                    if (ok) notify.success(t('gitAgent.copiedRunInfo') || 'Run & Session IDs copied')
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 font-mono text-ink-soft transition-colors hover:bg-accent/10 hover:text-accent"
+                >
+                  <LuHash className="size-3 shrink-0" aria-hidden="true" />
+                  <span>{trace.runId}</span>
+                </button>
+              </Tooltip>
+            ) : null}
             {trace.traceId ? (
               <span className="inline-flex items-center gap-1 font-mono">
                 <Tooltip content={trace.traceId}>

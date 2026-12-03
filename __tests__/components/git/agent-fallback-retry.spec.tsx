@@ -40,6 +40,7 @@ function buildAgentCtx(messages: AgentChatMessage[], retryMessage = jest.fn(asyn
     resolvePendingApproval: jest.fn(async () => {}),
     dockMode: 'dock-right',
     setDockMode: jest.fn(),
+    sessionId: 'sess_test_123',
     messages,
     isProcessing: false,
     sendMessage: jest.fn(async () => {}),
@@ -181,5 +182,48 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     expect(errRetryBtn).toBeDefined()
     expect(errRetryBtn?.querySelector('svg')).toBeNull()
     expect(emptyEl.querySelector('button[aria-label="引用"]')).toBeNull()
+  })
+
+  it('displays Session ID button in sidebar header and Run ID button below assistant messages with copy support', async () => {
+    const writeText = jest.fn(async () => {})
+    Object.assign(navigator, { clipboard: { writeText } })
+
+    const msgs: AgentChatMessage[] = [
+      { id: 'u1', role: 'user', content: '查一下分支状态', sessionId: 'sess_test_123', runId: 'run_test_456', createdAt: 1 },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: '一切正常',
+        sessionId: 'sess_test_123',
+        runId: 'run_test_456',
+        traceId: 'trace_test_789',
+        createdAt: 2,
+      },
+    ]
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={buildAgentCtx(msgs)}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const sessionBtn = host.querySelector('button[aria-label*="sess_test_123"]:not([aria-label*="run_test_456"])') as HTMLButtonElement | null
+    expect(sessionBtn).not.toBeNull()
+    await act(async () => {
+      sessionBtn!.click()
+    })
+    expect(writeText).toHaveBeenCalledWith('sess_test_123')
+
+    const assistantEl = host.querySelector('#agent-msg-a1')!
+    const runBtn = assistantEl.querySelector('button[aria-label*="run_test_456"]') as HTMLButtonElement | null
+    expect(runBtn).not.toBeNull()
+    await act(async () => {
+      runBtn!.click()
+    })
+    expect(writeText).toHaveBeenCalledWith('Session ID: sess_test_123\nRun ID: run_test_456\nTrace ID: trace_test_789')
   })
 })

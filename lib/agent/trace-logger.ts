@@ -14,6 +14,8 @@ export interface AgentTraceToolExecution {
 export interface AgentRunTrace {
   id: string
   traceId: string
+  sessionId?: string
+  runId?: string
   timestamp: number
   durationMs: number
   status: 'success' | 'error'

@@ -806,5 +806,11 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     agentFallbackDigestToolOk: 'OK',
     agentFallbackDigestToolErr: 'Failed',
     retryTooltip: 'Resend this request with the current prompt',
+    sessionIdLabel: 'Session ID',
+    runIdLabel: 'Run ID',
+    copySessionIdTooltip: 'Session ID: {id} (Click to copy)',
+    copiedSessionId: 'Session ID copied',
+    copiedRunInfo: 'Run & Session IDs copied',
+    runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (Click to copy)',
   },
 }

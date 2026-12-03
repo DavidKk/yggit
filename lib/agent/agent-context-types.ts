@@ -163,6 +163,7 @@ export interface AgentContextValue {
   resolvePendingApproval: (approved: boolean) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
+  sessionId?: string
   messages: AgentChatMessage[]
   isProcessing: boolean
   sendMessage: (content: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage']; llmPrompt?: string }) => Promise<void>

@@ -171,3 +171,11 @@ export function isFallbackAssistantMessage(content?: string): boolean {
   }
   return false
 }
+
+/** Canonical signature of a batch of tool calls to detect identical stuck loops without capping valid multi-step chains. */
+export function buildToolCallSignature(calls: ReadonlyArray<{ function: { name: string; arguments: string } }>): string {
+  return calls
+    .map((c) => `${c.function.name}:${(c.function.arguments || '').trim()}`)
+    .sort()
+    .join('|')
+}

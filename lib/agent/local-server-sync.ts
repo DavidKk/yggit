@@ -87,6 +87,8 @@ export async function startLocalServerRun(params: {
   extraSystemPrompt?: string
   permissionMode?: AgentPermissionMode
   permissionConfig?: AgentRuntimePermissionConfig
+  sessionId?: string
+  runId?: string
 }): Promise<{ ok: true; runId: string; thread: ClientServerThreadPayload } | { ok: false; conflict: boolean } | null> {
   if (typeof fetch !== 'function') return null
   try {

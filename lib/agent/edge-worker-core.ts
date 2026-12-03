@@ -27,6 +27,8 @@ export interface EdgeWorkerStartRunPayload {
   branch?: string
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
+  sessionId?: string
+  runId?: string
   locale?: string
 }
 
@@ -254,6 +256,7 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       }
 
       const t = translateForLocale(payload.locale)
+      const resolvedRunId = payload.runId || assistantMsgId
       const isFallbackReply = !finalContent.trim()
       const resolvedContent = !isFallbackReply ? finalContent : resolveFallbackAssistantContent({ rawContent: finalContent }, t)
       const summary =
@@ -264,7 +267,11 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       commit(
         (prev) => ({
           ...prev,
-          messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: resolvedContent, isFallback: isFallbackReply || undefined, isStreaming: false } : m)),
+          messages: prev.messages.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, content: resolvedContent, sessionId: payload.sessionId, runId: resolvedRunId, isFallback: isFallbackReply || undefined, isStreaming: false }
+              : m
+          ),
           activeResultSummary: summary,
           activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
         }),
@@ -272,13 +279,16 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       )
     } catch (err) {
       const t = translateForLocale(payload.locale)
+      const resolvedRunId = payload.runId || assistantMsgId
       const cancelled = signal.aborted
       const msg = cancelled ? resolveFallbackAssistantContent({ aborted: true }, t) : localizeAgentError(err, t)
       commit(
         (prev) => ({
           ...prev,
           messages: finalizeMessages(prev.messages).map((m) =>
-            m.id === assistantMsgId && !m.content?.trim() ? { ...m, content: msg, isError: !cancelled, isFallback: cancelled || undefined } : m
+            m.id === assistantMsgId && !m.content?.trim()
+              ? { ...m, content: msg, sessionId: payload.sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
+              : m
           ),
           activeRun: prev.activeRun
             ? {

@@ -18,7 +18,7 @@ import { POST as approveRunPost } from '@/app/api/git/agent/runs/[runId]/approve
 import { POST as agentToolsPost } from '@/app/api/git/agent/tools/route'
 import { buildRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
-import { resolveServerAgentApproval, startServerAgentRun } from '@/services/agent/run-manager'
+import { resolveServerAgentApproval, startServerAgentRun, subscribeServerAgentThread } from '@/services/agent/run-manager'
 
 describe('Agent run approval API and detached approval gate', () => {
   it('blocks Edge-mode requests to /api/git/agent/runs/[runId]/approve', async () => {
@@ -215,5 +215,67 @@ describe('Agent run approval API and detached approval gate', () => {
     expect(approvePromptCount).toBe(1)
     expect(approvedExecutions).toEqual(['yggit_stage_git_files', 'yggit_drop_stash', 'yggit_commit_git_changes'])
     expect(approveRes.every((r) => r.ok === true)).toBe(true)
+  })
+
+  it('supports more than 8 consecutive distinct tool rounds and preserves sessionId & runId', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yggit-run-multi-step-'))
+    const projectKey = `test:multi-step:${Date.now()}`
+    let step = 0
+
+    try {
+      const donePromise = new Promise<{ content: string; sessionId?: string; runId?: string }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out waiting for multi-step run')), 5000)
+        const unsub = subscribeServerAgentThread(projectKey, (thread) => {
+          if (thread.activeRun?.status === 'completed' && thread.lastCompletedRunId === 'a_multi') {
+            clearTimeout(timer)
+            unsub()
+            const lastMsg = thread.messages[thread.messages.length - 1]
+            resolve({ content: lastMsg?.content || '', sessionId: lastMsg?.sessionId, runId: lastMsg?.runId })
+          }
+        })
+      })
+
+      startServerAgentRun({
+        projectKey,
+        messages: [{ id: 'u_multi', role: 'user', content: 'Analyze complex multi-page stashes', createdAt: 1 }],
+        assistantMsgId: 'a_multi',
+        sessionId: 'sess_multi_step',
+        runId: 'run_multi_step',
+        permissionMode: 'skip_all',
+        config: { provider: 'openai', model: 'gpt-4o-mini', baseUrl: 'https://api.example.com/v1', stream: false },
+        dataDir: tmpDir,
+        llmRunner: async () => {
+          step += 1
+          if (step <= 10) {
+            return {
+              id: `resp_${step}`,
+              content: '',
+              toolCalls: [
+                {
+                  id: `tc_${step}`,
+                  type: 'function',
+                  function: {
+                    name: 'run_git_command',
+                    arguments: JSON.stringify({ args: ['log', `-${step}`, '--oneline'] }),
+                  },
+                },
+              ],
+            }
+          }
+          return {
+            id: `resp_${step}`,
+            content: 'Completed 10-step synthesis',
+          }
+        },
+      })
+
+      const finalMsg = await donePromise
+      expect(step).toBe(11)
+      expect(finalMsg.content).toBe('Completed 10-step synthesis')
+      expect(finalMsg.sessionId).toBe('sess_multi_step')
+      expect(finalMsg.runId).toBe('run_multi_step')
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })

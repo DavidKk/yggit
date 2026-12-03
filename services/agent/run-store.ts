@@ -94,6 +94,10 @@ function sanitizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
     if (msg.statusTool) clean.statusTool = { ...msg.statusTool }
     if (msg.isStreaming) clean.isStreaming = true
     if (msg.isError) clean.isError = true
+    if (msg.isFallback) clean.isFallback = true
+    if (msg.sessionId) clean.sessionId = msg.sessionId
+    if (msg.runId) clean.runId = msg.runId
+    if (msg.traceId) clean.traceId = msg.traceId
     if (msg.quotedMessage) {
       clean.quotedMessage = {
         id: msg.quotedMessage.id,

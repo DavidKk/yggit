@@ -155,6 +155,12 @@ export const generalMenusFr: GeneralMenusSubset = {
   agentFallbackDigestToolErr: 'Échec',
   quoteReply: 'Citer',
   retryTooltip: 'Renvoyer cette requête pour régénérer une réponse',
+  sessionIdLabel: 'ID de session',
+  runIdLabel: 'ID d’exécution',
+  copySessionIdTooltip: 'ID de session : {id} (cliquer pour copier)',
+  copiedSessionId: 'ID de session copié',
+  copiedRunInfo: 'IDs d’exécution et de session copiés',
+  runInfoTooltip: 'Run ID : {runId} · Session ID : {sessionId} (cliquer pour copier)',
 }
 
 export const generalMenusDe: GeneralMenusSubset = {
@@ -272,6 +278,12 @@ export const generalMenusDe: GeneralMenusSubset = {
   agentFallbackDigestToolErr: 'Fehler',
   quoteReply: 'Zitieren',
   retryTooltip: 'Diese Anfrage erneut senden',
+  sessionIdLabel: 'Sitzungs-ID',
+  runIdLabel: 'Ausführungs-ID',
+  copySessionIdTooltip: 'Sitzungs-ID: {id} (zum Kopieren klicken)',
+  copiedSessionId: 'Sitzungs-ID kopiert',
+  copiedRunInfo: 'Run- und Sitzungs-IDs kopiert',
+  runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (zum Kopieren klicken)',
 }
 
 export const generalMenusEs: GeneralMenusSubset = {
@@ -388,6 +400,12 @@ export const generalMenusEs: GeneralMenusSubset = {
   agentFallbackDigestToolErr: 'Error',
   quoteReply: 'Citar',
   retryTooltip: 'Volver a enviar esta solicitud',
+  sessionIdLabel: 'ID de sesión',
+  runIdLabel: 'ID de ejecución',
+  copySessionIdTooltip: 'ID de sesión: {id} (clic para copiar)',
+  copiedSessionId: 'ID de sesión copiado',
+  copiedRunInfo: 'IDs de ejecución y sesión copiados',
+  runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (clic para copiar)',
 }
 
 export const generalMenusPtBr: GeneralMenusSubset = {
@@ -446,6 +464,12 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   agentFallbackDigestToolErr: 'Falha',
   quoteReply: 'Citar',
   retryTooltip: 'Reenviar esta solicitação',
+  sessionIdLabel: 'ID da sessão',
+  runIdLabel: 'ID da execução',
+  copySessionIdTooltip: 'ID da sessão: {id} (clique para copiar)',
+  copiedSessionId: 'ID da sessão copiado',
+  copiedRunInfo: 'IDs de execução e sessão copiados',
+  runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (clique para copiar)',
 }
 
 export const generalMenusRu: GeneralMenusSubset = {
@@ -515,4 +539,10 @@ export const generalMenusRu: GeneralMenusSubset = {
   agentFallbackDigestToolErr: 'Ошибка',
   quoteReply: 'Цитировать',
   retryTooltip: 'Отправить запрос повторно',
+  sessionIdLabel: 'ID сессии',
+  runIdLabel: 'ID запуска',
+  copySessionIdTooltip: 'ID сессии: {id} (нажмите для копирования)',
+  copiedSessionId: 'ID сессии скопирован',
+  copiedRunInfo: 'ID запуска и сессии скопированы',
+  runInfoTooltip: 'Run ID: {runId} · Session ID: {sessionId} (нажмите для копирования)',
 }
