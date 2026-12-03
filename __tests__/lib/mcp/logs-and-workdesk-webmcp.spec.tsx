@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { buildWorkdeskTools, type WorkdeskToolContext } from '@/components/workdesk/workdesk-webmcp-tools'
+import { clearSessionLogs, recordSessionLog } from '@/lib/agent/session-log-store'
 import { recordAgentTrace } from '@/lib/agent/trace-logger'
 import { clearAllLogs, recordLog } from '@/lib/logger'
 import { buildWorkspaceLogsTools } from '@/lib/mcp/logs-webmcp-tools'
@@ -17,6 +18,8 @@ describe('Workspace Logs & Workdesk WebMCP tools', () => {
 
     recordAgentTrace({
       traceId,
+      sessionId: 'sess_webmcp_01',
+      runId: 'run_webmcp_01',
       provider: 'openai',
       model: 'gpt-test',
       repo: 'https://user:pass1234@git.example.test/org/repo.git',
@@ -34,6 +37,18 @@ describe('Workspace Logs & Workdesk WebMCP tools', () => {
       error: 'Push blocked with token=glpat-secret1234567890abcdef',
     })
 
+    clearSessionLogs('sess_webmcp_01')
+    recordSessionLog({
+      sessionId: 'sess_webmcp_01',
+      runId: 'run_webmcp_01',
+      kind: 'stage_done',
+      ok: true,
+      stepName: 'Stage 1',
+      stageIndex: 1,
+      totalStages: 2,
+      message: 'Stage 1 completed with token=glpat-secret1234567890abcdef',
+    })
+
     const openLogsPage = jest.fn()
     const tools = new Map(buildWorkspaceLogsTools(() => ({ openLogsPage })).map((tool) => [tool.name, tool]))
 
@@ -45,13 +60,31 @@ describe('Workspace Logs & Workdesk WebMCP tools', () => {
     expect(logsRes.entries[0].message).not.toContain('glpat-secret1234567890abcdef')
     expect(logsRes.entries[0].details).toContain('[MASKED_TOKEN]')
 
-    const tracesRes = (await tools.get('yggit_get_agent_traces')!.execute({ status: 'error', includeToolPayloads: true })) as {
+    const tracesRes = (await tools.get('yggit_get_agent_traces')!.execute({
+      sessionId: 'sess_webmcp_01',
+      runId: 'run_webmcp_01',
+      status: 'error',
+      includeToolPayloads: true,
+    })) as {
       totalMatching: number
-      traces: Array<{ userPrompt: string; error?: string; toolExecutions: Array<{ name: string; ok: boolean }> }>
+      traces: Array<{ sessionId?: string; runId?: string; userPrompt: string; error?: string; toolExecutions: Array<{ name: string; ok: boolean }> }>
     }
-    expect(tracesRes.totalMatching).toBeGreaterThanOrEqual(1)
+    expect(tracesRes.totalMatching).toBe(1)
+    expect(tracesRes.traces[0].sessionId).toBe('sess_webmcp_01')
+    expect(tracesRes.traces[0].runId).toBe('run_webmcp_01')
     expect(tracesRes.traces[0].error).not.toContain('glpat-secret1234567890abcdef')
     expect(tracesRes.traces[0].toolExecutions[0].name).toBe('yggit_get_service_logs')
+
+    const sessionLogsRes = (await tools.get('yggit_get_session_logs')!.execute({
+      sessionId: 'sess_webmcp_01',
+      kind: 'stage_done',
+    })) as {
+      totalMatching: number
+      entries: Array<{ sessionId: string; runId: string; message: string }>
+    }
+    expect(sessionLogsRes.totalMatching).toBe(1)
+    expect(sessionLogsRes.entries[0].runId).toBe('run_webmcp_01')
+    expect(sessionLogsRes.entries[0].message).not.toContain('glpat-secret1234567890abcdef')
 
     const report = (await tools.get('yggit_export_diagnostic_report')!.execute({ traceId })) as { ok: boolean; markdown: string }
     expect(report.ok).toBe(true)

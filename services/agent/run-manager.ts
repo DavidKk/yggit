@@ -1,11 +1,16 @@
 import crypto from 'node:crypto'
 
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
+import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
+import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME, type SessionLogKind } from '@/lib/agent/session-log-store'
+import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
 import { withSystemPrompt } from '@/lib/agent/system-prompt'
+import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution, selectRelevantTools } from '@/lib/agent/tool-pruning'
 import type { AgentChatMessage, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
 import { readServerAgentPermissions } from './permission-store'
@@ -19,7 +24,21 @@ import {
   writeServerAgentThread,
 } from './run-store'
 import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
-import { executeBackgroundRunTool, getServerExecutableTools } from './server-tools'
+import { executeBackgroundRunTool, getServerExecutableTools, type ServerToolDispatchResult } from './server-tools'
+import { appendServerSessionLog, readServerSessionLogs } from './session-logs'
+
+function executeServerSessionLogQuery(parsedArgs: Record<string, unknown>, fallbackSessionId: string, dataDir?: string): ServerToolDispatchResult {
+  const resolvedSessionId = typeof parsedArgs.sessionId === 'string' && parsedArgs.sessionId.trim() ? parsedArgs.sessionId.trim() : fallbackSessionId
+  const entries = readServerSessionLogs({
+    sessionId: resolvedSessionId,
+    runId: typeof parsedArgs.runId === 'string' && parsedArgs.runId.trim() ? parsedArgs.runId.trim() : undefined,
+    kind: typeof parsedArgs.kind === 'string' && parsedArgs.kind.trim() ? (parsedArgs.kind.trim() as SessionLogKind) : undefined,
+    query: typeof parsedArgs.query === 'string' && parsedArgs.query.trim() ? parsedArgs.query.trim() : undefined,
+    limit: typeof parsedArgs.limit === 'number' ? parsedArgs.limit : undefined,
+    dataDir,
+  })
+  return { ok: true, data: { sessionId: resolvedSessionId, total: entries.length, entries } }
+}
 
 export interface StartServerAgentRunInput {
   projectKey: string
@@ -64,8 +83,6 @@ const activeRuns = (globalState.__yggitServerAgentActiveRuns ??= new Map())
 const threadListeners = (globalState.__yggitServerAgentListeners ??= new Map())
 const pendingApprovals = (globalState.__yggitServerAgentApprovals ??= new Map())
 
-const MAX_SAFETY_TOOL_STEPS = 50
-const MAX_CONSECUTIVE_DUPLICATE_TOOL_ROUNDS = 3
 const DISK_FLUSH_INTERVAL_MS = 120
 
 function emitThread(thread: LocalServerAgentThread): void {
@@ -250,9 +267,20 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         ? normalizeRuntimePermissionConfig(input.permissionMode)
         : readServerAgentPermissions(dataDir)
   const runLlm = llmRunner ?? callServerLlmStep
-  const tools = getServerExecutableTools()
-  const allowedToolNames = new Set(tools.map((t) => t.function.name))
-  const toolParamNames = new Map(tools.map((t) => [t.function.name, Object.keys(t.function.parameters?.properties || {})]))
+  const allTools = [...getServerExecutableTools(), SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION]
+  const budgetTier = resolveModelBudgetTier(config)
+  const budgetSpec = getContextBudgetSpec(budgetTier)
+  const latestPrompt =
+    seedThread.messages
+      .slice()
+      .reverse()
+      .find((m) => m.role === 'user')?.content || ''
+  const tools = selectRelevantTools(latestPrompt, allTools, budgetTier)
+  const toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
+  const allowedToolNames = new Set(allTools.map((tDef) => tDef.function.name))
+  const toolParamNames = new Map(allTools.map((tDef) => [tDef.function.name, Object.keys(tDef.function.parameters?.properties || {})]))
+  const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, signal)
+  const stuckDetector = createStuckLoopDetector()
 
   let currentThread = seedThread
   let lastDiskFlush = Date.now()
@@ -277,14 +305,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
     let activeAssistantId = assistantMsgId
     let loopHistory = currentThread.messages.slice(0, -1)
-    let consecutiveDupes = 0
-    let lastToolSignature = ''
     let hitLoopGuard = false
 
-    for (let step = 0; step < MAX_SAFETY_TOOL_STEPS; step += 1) {
-      if (signal.aborted) throw new Error('Run cancelled by user')
-
-      const systemMessages = buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt)
+    for (let step = 0; !deadline.signal.aborted; step += 1) {
+      const systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
       let streamedText = ''
 
       const response = await runLlm({
@@ -293,7 +317,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         messages: systemMessages,
         tools,
         redactionEngine,
-        signal,
+        signal: deadline.signal,
         cwd: repo || undefined,
         permissionMode: permissionConfig.mode,
         permissionConfig,
@@ -342,12 +366,6 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       }
 
       const currentSig = buildToolCallSignature(toolCalls)
-      consecutiveDupes = currentSig === lastToolSignature ? consecutiveDupes + 1 : 1
-      lastToolSignature = currentSig
-      if (consecutiveDupes >= MAX_CONSECUTIVE_DUPLICATE_TOOL_ROUNDS) {
-        hitLoopGuard = true
-        break
-      }
 
       commitThread(
         (prev) => ({
@@ -483,8 +501,54 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
               { forceDisk: true }
             )
 
-            const execRes = await executeBackgroundRunTool(tc.function.name, parsedArgs, repo)
-            if (execRes.uiEffect) {
+            const normalizedToolArgs = normalizeToolArgsForExecution(parsedArgs, toolDefByName.get(tc.function.name))
+            const resolvedSessionKey = sessionId || 'default'
+            const execRes =
+              tc.function.name === QUERY_SESSION_LOGS_TOOL_NAME
+                ? executeServerSessionLogQuery(normalizedToolArgs, resolvedSessionKey, dataDir)
+                : tc.function.name === SUBTASK_TOOL_NAME
+                  ? await executeSubtaskOrchestration({
+                      args: normalizedToolArgs,
+                      availableTools: allTools,
+                      budgetTier,
+                      signal: deadline.signal,
+                      sessionId: resolvedSessionKey,
+                      runId: resolvedRunId,
+                      t,
+                      onLog: (entry) => appendServerSessionLog(entry, { dataDir }),
+                      onStageProgress: (md) => {
+                        commitThread((prev) => ({
+                          ...prev,
+                          messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
+                        }))
+                      },
+                      runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSig }) =>
+                        runLlm({
+                          config,
+                          profileId,
+                          messages: subMsgs,
+                          tools: subTools,
+                          redactionEngine,
+                          signal: subSig,
+                          cwd: repo || undefined,
+                          permissionMode: permissionConfig.mode,
+                          permissionConfig,
+                        }),
+                      executeTool: async (childName, childArgs) => {
+                        if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
+                          const queried = executeServerSessionLogQuery(childArgs, resolvedSessionKey, dataDir)
+                          return { ok: true, result: queried.data }
+                        }
+                        const decision = assessTransactionBatch([{ toolName: childName, args: childArgs }], permissionConfig)
+                        if (decision.requiresApproval || decision.hasBlockedOrDenied) {
+                          return { ok: false, result: 'Tool requires interactive main-thread approval.' }
+                        }
+                        const res = await executeBackgroundRunTool(childName, childArgs, repo)
+                        return { ok: res.ok, result: res.ok ? (res.data ?? { ok: true }) : res.error || 'Tool error' }
+                      },
+                    })
+                  : await executeBackgroundRunTool(tc.function.name, normalizedToolArgs, repo)
+            if ('uiEffect' in execRes && execRes.uiEffect) {
               newEffects.push({
                 id: `eff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 ...execRes.uiEffect,
@@ -492,17 +556,34 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
               })
             }
 
-            const resultText = execRes.ok ? JSON.stringify(execRes.data ?? { ok: true }) : JSON.stringify({ ok: false, error: execRes.error || 'Tool error' })
-            toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: resultText })
+            const rawResultObj = 'result' in execRes ? execRes.result : execRes.ok ? (execRes.data ?? { ok: true }) : { ok: false, error: execRes.error || 'Tool error' }
+            const shapedText = compactToolResultForModel(rawResultObj, budgetSpec.maxToolResultChars)
+            toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: compactTracePreview(shapedText) })
+            appendServerSessionLog(
+              {
+                sessionId: resolvedSessionKey,
+                runId: resolvedRunId,
+                kind: 'tool_call',
+                ok: execRes.ok,
+                toolName: tc.function.name,
+                message: shapedText.slice(0, 300),
+              },
+              { dataDir }
+            )
             toolMessages.push({
               id: `tool_${tc.id}_${Date.now()}`,
               role: 'tool',
-              content: resultText,
+              content: shapedText,
               tool_call_id: tc.id,
               createdAt: Date.now(),
             })
           }
         }
+      }
+
+      if (stuckDetector.recordRound(currentSig, toolMessages.map((tm) => `${tm.role}:${tm.content.slice(0, 120)}`).join('|'))) {
+        hitLoopGuard = true
+        break
       }
 
       const assistantCompleted: AgentChatMessage = {
@@ -564,7 +645,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       { forceDisk: true }
     )
   } catch (err) {
-    const cancelled = signal.aborted
+    const cancelled = signal.aborted || deadline.didTimeout()
     const errMsg = cancelled ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, t) : localizeAgentError(err, t)
     commitThread(
       (prev) => ({
@@ -577,7 +658,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         activeRun: prev.activeRun
           ? {
               ...prev.activeRun,
-              status: cancelled ? 'cancelled' : 'failed',
+              status: signal.aborted ? 'cancelled' : 'failed',
               updatedAt: Date.now(),
               error: errMsg,
             }
@@ -586,6 +667,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       { forceDisk: true }
     )
   } finally {
+    deadline.cleanup()
     pendingApprovals.delete(assistantMsgId)
     activeRuns.delete(assistantMsgId)
   }

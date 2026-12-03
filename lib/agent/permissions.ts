@@ -673,6 +673,8 @@ const READONLY_TOOL_NAMES = new Set([
   'spotlight_commits',
   'inspect_code_issue',
   'analyze_project_groups',
+  'query_session_logs',
+  'run_subtask',
 ])
 
 const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {

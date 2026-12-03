@@ -1,9 +1,12 @@
 import { localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from './agent-reply-fallback'
+import { compactHistoryForModel, resolveModelBudgetTier } from './context-compaction'
 import { deleteEdgeIdbThread, type EdgeStoredAgentThread, readEdgeIdbThread, writeEdgeIdbThread } from './edge-idb'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
 import { StreamingUnmasker, unmaskText } from './redact/unmask'
+import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController } from './run-runtime-policy'
 import { withSystemPrompt } from './system-prompt'
+import { applyCompactPromptIfNeeded } from './tool-pruning'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 
 export interface WorkerPortLike {
@@ -154,6 +157,8 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       }
     }
 
+    const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, signal)
+
     try {
       const endpoint = config.baseUrl ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions` : 'https://ai-gateway.vercel.sh/v1/chat/completions'
       const url = new URL(endpoint)
@@ -165,7 +170,9 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
       const session = redactionEngine ? redactionEngine.getSession() : undefined
       const history = current.messages.slice(0, -1)
-      const llmMessages = buildMessagesForEdgeWorker(history, repo, branch, extraSystemPrompt).map((m) => ({
+      const budgetTier = resolveModelBudgetTier(config)
+      const shapedHistory = compactHistoryForModel(applyCompactPromptIfNeeded(buildMessagesForEdgeWorker(history, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
+      const llmMessages = shapedHistory.map((m) => ({
         role: m.role,
         content: redactionEngine && m.content ? redactionEngine.mask(m.content).sanitizedText : m.content,
         name: m.name,
@@ -192,7 +199,7 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
         credentials: 'omit',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
-        signal,
+        signal: deadline.signal,
       })
 
       if (!response.ok) {
@@ -302,6 +309,7 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
         true
       )
     } finally {
+      deadline.cleanup()
       activeRuns.delete(assistantMsgId)
     }
   }

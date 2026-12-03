@@ -1,3 +1,4 @@
+import { querySessionLogs, type SessionLogEntry, type SessionLogKind } from '@/lib/agent/session-log-store'
 import { loadPersistedAgentTraces } from '@/lib/agent/trace-logger'
 import { generateIssueReportMarkdown, loadPersistedLogs, type LogLevel, type LogModule } from '@/lib/logger'
 import { maskSensitiveTokens } from '@/lib/logger/sanitize'
@@ -10,6 +11,26 @@ export interface WorkspaceLogsToolContext {
 
 const LOG_LEVELS: LogLevel[] = ['error', 'warn', 'info', 'debug']
 const LOG_MODULES: LogModule[] = ['agent', 'mcp', 'skill', 'git', 'system']
+const SESSION_LOG_KINDS: SessionLogKind[] = ['plan', 'stage_done', 'tool_call', 'subtask_done', 'error', 'summary']
+
+async function fetchLocalServerSessionLogs(params: { sessionId?: string; runId?: string; kind?: string; query?: string; limit: number }): Promise<SessionLogEntry[]> {
+  if (typeof window === 'undefined' || !window.location.pathname.startsWith('/local')) return []
+  try {
+    const sp = new URLSearchParams()
+    if (params.sessionId) sp.set('sessionId', params.sessionId)
+    if (params.runId) sp.set('runId', params.runId)
+    if (params.kind) sp.set('kind', params.kind)
+    if (params.query) sp.set('query', params.query)
+    sp.set('limit', String(params.limit))
+    const res = await fetch(`/api/git/agent/session-logs?${sp.toString()}`, { method: 'GET', cache: 'no-store' })
+    if (!res.ok) return []
+    const payload = (await res.json()) as { entries?: SessionLogEntry[]; data?: { entries?: SessionLogEntry[] } }
+    if (Array.isArray(payload?.entries)) return payload.entries
+    return Array.isArray(payload?.data?.entries) ? payload.data.entries : []
+  } catch {
+    return []
+  }
+}
 
 function clampLimit(value: unknown, fallback: number, max: number): number | null {
   if (value === undefined) return fallback
@@ -94,6 +115,8 @@ export function buildWorkspaceLogsTools(getContext: () => WorkspaceLogsToolConte
         type: 'object',
         properties: {
           traceId: { type: 'string' },
+          sessionId: { type: 'string', description: 'Optional Agent Session ID filter.' },
+          runId: { type: 'string', description: 'Optional Agent Run ID filter.' },
           status: { type: 'string', enum: ['success', 'error'] },
           query: { type: 'string' },
           limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
@@ -107,14 +130,18 @@ export function buildWorkspaceLogsTools(getContext: () => WorkspaceLogsToolConte
         const includePayloads = input?.includeToolPayloads === true
         const traces = await loadPersistedAgentTraces()
         const traceFilter = typeof input?.traceId === 'string' ? input.traceId.trim().toLowerCase() : ''
+        const sessionFilter = typeof input?.sessionId === 'string' ? input.sessionId.trim() : ''
+        const runFilter = typeof input?.runId === 'string' ? input.runId.trim() : ''
         const query = typeof input?.query === 'string' ? input.query.trim().toLowerCase() : ''
         const statusFilter = typeof input?.status === 'string' ? input.status : ''
 
         const filtered = traces.filter((trace) => {
           if (statusFilter && trace.status !== statusFilter) return false
           if (traceFilter && !trace.traceId.toLowerCase().includes(traceFilter)) return false
+          if (sessionFilter && trace.sessionId !== sessionFilter) return false
+          if (runFilter && trace.runId !== runFilter) return false
           if (query) {
-            const haystack = `${trace.userPrompt}\n${trace.model}\n${trace.error ?? ''}\n${trace.traceId}`.toLowerCase()
+            const haystack = `${trace.userPrompt}\n${trace.model}\n${trace.error ?? ''}\n${trace.traceId}\n${trace.sessionId ?? ''}\n${trace.runId ?? ''}`.toLowerCase()
             if (!haystack.includes(query)) return false
           }
           return true
@@ -125,6 +152,8 @@ export function buildWorkspaceLogsTools(getContext: () => WorkspaceLogsToolConte
           traces: filtered.slice(0, limit).map((trace) => ({
             id: trace.id,
             traceId: trace.traceId,
+            ...(trace.sessionId ? { sessionId: trace.sessionId } : {}),
+            ...(trace.runId ? { runId: trace.runId } : {}),
             timestamp: trace.timestamp,
             isoTime: new Date(trace.timestamp).toISOString(),
             status: trace.status,
@@ -146,6 +175,49 @@ export function buildWorkspaceLogsTools(getContext: () => WorkspaceLogsToolConte
                   }
                 : {}),
             })),
+          })),
+        }
+      },
+    },
+    {
+      name: 'yggit_get_session_logs',
+      description: 'Query persisted Agent session logs, sub-task plans, completed stage findings, and tool call events filtered by sessionId or runId.',
+      annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string', description: 'Optional Agent Session ID.' },
+          runId: { type: 'string', description: 'Optional Agent Run ID.' },
+          kind: { type: 'string', enum: SESSION_LOG_KINDS },
+          query: { type: 'string', description: 'Optional case-insensitive substring filter over log content.' },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+        },
+        additionalProperties: false,
+      },
+      async execute(input) {
+        const limit = clampLimit(input?.limit, 30, 100)
+        if (limit === null) return webMcpError('invalid_input', 'Provide a session log limit between 1 and 100.')
+        const sessionId = typeof input?.sessionId === 'string' ? input.sessionId.trim() || undefined : undefined
+        const runId = typeof input?.runId === 'string' ? input.runId.trim() || undefined : undefined
+        const kind = typeof input?.kind === 'string' && SESSION_LOG_KINDS.includes(input.kind as SessionLogKind) ? (input.kind as SessionLogKind) : undefined
+        const query = typeof input?.query === 'string' ? input.query.trim() || undefined : undefined
+
+        const clientEntries = querySessionLogs({ sessionId, runId, kind, query, limit })
+        const serverEntries = await fetchLocalServerSessionLogs({ sessionId, runId, kind, query, limit })
+
+        const deduped = new Map<string, SessionLogEntry>()
+        for (const item of [...clientEntries, ...serverEntries]) {
+          deduped.set(item.id, item)
+        }
+        const merged = [...deduped.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-limit)
+
+        return {
+          totalMatching: merged.length,
+          entries: merged.map((entry) => ({
+            ...entry,
+            isoTime: new Date(entry.timestamp).toISOString(),
+            message: maskSensitiveTokens(entry.message),
+            ...(entry.details ? { details: maskSensitiveTokens(entry.details) } : {}),
           })),
         }
       },

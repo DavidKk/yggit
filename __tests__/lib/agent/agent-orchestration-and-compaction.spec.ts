@@ -1,0 +1,263 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { NextRequest } from 'next/server'
+
+import { GET as getSessionLogsRoute } from '@/app/api/git/agent/session-logs/route'
+import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { compactHistoryForModel, compactToolResultForModel, resolveModelBudgetTier } from '@/lib/agent/context-compaction'
+import { assessAgentToolCall } from '@/lib/agent/permissions'
+import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
+import { clearSessionLogs, QUERY_SESSION_LOGS_TOOL_DEFINITION, querySessionLogs, recordSessionLog, type RecordSessionLogInput } from '@/lib/agent/session-log-store'
+import { executeSubtaskOrchestration } from '@/lib/agent/subtask-orchestrator'
+import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution, selectRelevantTools } from '@/lib/agent/tool-pruning'
+import type { AgentChatMessage, AgentToolDefinition } from '@/lib/agent/types'
+import { appendServerSessionLog, readServerSessionLogs } from '@/services/agent/session-logs'
+
+describe('Agent runtime policy, compaction, weak-model pruning, and isolated subtask orchestration', () => {
+  it('enforces a 10-minute default deadline and detects only identical call+outcome loops', async () => {
+    expect(AGENT_RUN_TIMEOUT_MS).toBe(600_000)
+
+    const fastDeadline = createRunDeadlineController(30)
+    expect(fastDeadline.signal.aborted).toBe(false)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(fastDeadline.signal.aborted).toBe(true)
+    expect(fastDeadline.didTimeout()).toBe(true)
+    fastDeadline.cleanup()
+
+    const detector = createStuckLoopDetector(3)
+    // Advancing pagination args or differing outcomes never trips the stuck detector
+    expect(detector.recordRound('audit:offset=0', 'ok:items=10')).toBe(false)
+    expect(detector.recordRound('audit:offset=10', 'ok:items=10')).toBe(false)
+    expect(detector.recordRound('audit:offset=20', 'ok:items=7')).toBe(false)
+
+    // Exact same call + exact same outcome repeated 3 times trips the detector
+    expect(detector.recordRound('status:{}', 'ok:clean')).toBe(false)
+    expect(detector.recordRound('status:{}', 'ok:clean')).toBe(false)
+    expect(detector.recordRound('status:{}', 'ok:clean')).toBe(true)
+  })
+
+  it('compacts oversized tool JSON outputs and folds older tool turns without exceeding compact budget', () => {
+    expect(resolveModelBudgetTier({ provider: 'browser-ai', model: 'gemini-nano' })).toBe('compact')
+    expect(resolveModelBudgetTier({ provider: 'ollama', model: 'qwen2.5:7b' })).toBe('compact')
+    expect(resolveModelBudgetTier({ provider: 'claude', model: 'claude-sonnet-4' })).toBe('large')
+
+    const largeList = Array.from({ length: 80 }, (_, idx) => ({
+      id: `stash@{${idx}}`,
+      subject: `WIP feature payload number ${idx} with long description text`,
+    }))
+    const compactedJson = compactToolResultForModel({ ok: true, total: 80, items: largeList }, 1_200)
+    expect(compactedJson.length).toBeLessThanOrEqual(1_250)
+    const parsed = JSON.parse(compactedJson) as { total: number; shown: number; truncatedForContext: boolean; items: unknown[] }
+    expect(parsed.total).toBe(80)
+    expect(parsed.truncatedForContext).toBe(true)
+    expect(parsed.items.length).toBeGreaterThan(0)
+
+    const longHistory: AgentChatMessage[] = [
+      { id: 'sys', role: 'system', content: 'System instructions', createdAt: 0 },
+      { id: 'u1', role: 'user', content: 'Check old stashes', createdAt: 1 },
+    ]
+    for (let i = 0; i < 6; i += 1) {
+      longHistory.push({ id: `a_${i}`, role: 'assistant', content: '', createdAt: i * 2 + 2 })
+      longHistory.push({
+        id: `t_${i}`,
+        role: 'tool',
+        name: 'yggit_audit_stashes',
+        tool_call_id: `tc_${i}`,
+        content: JSON.stringify({ total: 80, items: largeList.slice(i * 10, i * 10 + 10) }),
+        createdAt: i * 2 + 3,
+      })
+    }
+
+    const compactMsgs = compactHistoryForModel(longHistory, 'compact')
+    const olderTool = compactMsgs.find((m) => m.id === 't_0')
+    expect(olderTool?.content).toContain('[Compacted prior result from yggit_audit_stashes]')
+    const totalChars = compactMsgs.reduce((acc, m) => acc + (m.content?.length || 0), 0)
+    expect(totalChars).toBeLessThanOrEqual(7_600)
+  })
+
+  it('prunes irrelevant tool schemas for compact models and coerces weak-model string arguments', () => {
+    const sampleTools: AgentToolDefinition[] = [
+      'yggit_get_project_context',
+      'yggit_audit_stashes',
+      'get_branches',
+      'get_unmerged_branches',
+      'navigate_ui',
+      'set_ui_theme',
+      'open_project',
+      'list_projects',
+      'find_commits',
+      'get_recent_commits',
+      'run_git_command',
+      'run_subtask',
+    ].map((name) => ({
+      type: 'function' as const,
+      function: {
+        name,
+        description: name,
+        parameters: {
+          type: 'object' as const,
+          properties: name === 'yggit_audit_stashes' ? { minAgeDays: { type: 'integer' }, onlyOrphanBranch: { type: 'boolean' } } : {},
+        },
+      },
+    }))
+
+    const pruned = selectRelevantTools('查一下超过10天的stash有哪些', sampleTools, 'compact')
+    const prunedNames = pruned.map((t) => t.function.name)
+    expect(prunedNames).toContain('yggit_audit_stashes')
+    expect(prunedNames).not.toContain('set_ui_theme')
+    expect(prunedNames).not.toContain('open_project')
+
+    const stashDef = sampleTools.find((t) => t.function.name === 'yggit_audit_stashes')
+    const coerced = normalizeToolArgsForExecution({ minAgeDays: '10', onlyOrphanBranch: 'false' }, stashDef)
+    expect(coerced).toEqual({ minAgeDays: 10, onlyOrphanBranch: false })
+
+    const compactSys = applyCompactPromptIfNeeded([{ id: 's', role: 'system', content: 'You are Git Agent, an expert Git diagnostic ...', createdAt: 0 }], 'compact')
+    expect(compactSys[0]?.content).toContain('isolated sub-tasks'.replace('isolated sub-tasks', 'multiple steps'))
+  })
+
+  it('executes sequential staged subtasks with live incremental progress and session-log lookup', async () => {
+    clearSessionLogs('sess_stage_test')
+
+    // Orchestrator meta-tools must be treated as readonly so main-thread batches never block behind write approvals.
+    expect(assessAgentToolCall('query_session_logs').risk).toBe('readonly')
+    expect(assessAgentToolCall('run_subtask').risk).toBe('readonly')
+
+    const availableTools: AgentToolDefinition[] = [
+      { type: 'function', function: { name: 'run_subtask', description: 'subtask', parameters: { type: 'object', properties: {} } } },
+      QUERY_SESSION_LOGS_TOOL_DEFINITION,
+      { type: 'function', function: { name: 'yggit_audit_stashes', description: 'audit', parameters: { type: 'object', properties: {} } } },
+      { type: 'function', function: { name: 'get_unmerged_branches', description: 'unmerged', parameters: { type: 'object', properties: {} } } },
+    ]
+
+    const seenToolSets: string[][] = []
+    const timelineEvents: string[] = []
+    const progressSnapshots: string[] = []
+    const recordedLogs: RecordSessionLogInput[] = []
+    let llmCall = 0
+
+    const res = await executeSubtaskOrchestration({
+      args: {
+        tasks: [
+          { goal: 'Stage A: Check stashes older than 10 days', toolNames: ['yggit_audit_stashes'] },
+          { goal: 'Stage B: List unmerged branches', toolNames: ['get_unmerged_branches'] },
+        ],
+      },
+      availableTools,
+      budgetTier: 'standard',
+      signal: new AbortController().signal,
+      sessionId: 'sess_stage_test',
+      runId: 'run_stage_1',
+      t: translateForLocale('zh'),
+      onLog: (entry) => {
+        recordedLogs.push(entry)
+        recordSessionLog(entry)
+        timelineEvents.push(`log:${entry.kind}:${entry.stageIndex ?? ''}`)
+      },
+      onStageProgress: (markdown, completed) => {
+        progressSnapshots.push(markdown)
+        timelineEvents.push(`progress:${completed.length}`)
+      },
+      runLlmStep: async ({ tools, messages }) => {
+        seenToolSets.push(tools.map((t) => t.function.name))
+        llmCall += 1
+        const sysPrompt = messages.find((m) => m.role === 'system')?.content || ''
+        const userGoal = messages.find((m) => m.role === 'user')?.content || ''
+        if (userGoal.includes('Stage A')) {
+          timelineEvents.push('llm:stage_a')
+          if (!messages.some((m) => m.role === 'tool')) {
+            return {
+              id: `sub_${llmCall}`,
+              content: '',
+              toolCalls: [{ id: 'tc1', type: 'function', function: { name: 'yggit_audit_stashes', arguments: '{"minAgeDays":10}' } }],
+            }
+          }
+          return { id: `sub_${llmCall}`, content: 'Stage A finished: Found 3 old stashes.' }
+        }
+        timelineEvents.push('llm:stage_b')
+        // Verify Stage B receives Stage A's completed summary in context immediately.
+        expect(sysPrompt).toContain('Found 3 old stashes')
+        return { id: `sub_${llmCall}`, content: 'Stage B finished: Found 2 unmerged branches.' }
+      },
+      executeTool: async () => ({ ok: true, result: { total: 3 } }),
+    })
+
+    expect(res.ok).toBe(true)
+    const payload = res.result as { subtasksCount: number; results: Array<{ index: number; summary: string; ok: boolean }> }
+    expect(payload.subtasksCount).toBe(2)
+    expect(payload.results.every((r) => r.ok)).toBe(true)
+    expect(seenToolSets.every((set) => !set.includes('run_subtask'))).toBe(true)
+    expect(seenToolSets.every((set) => set.includes('query_session_logs'))).toBe(true)
+
+    // Stage A must report live progress BEFORE Stage B LLM execution begins (initial plan + 2 stages = 3 snapshots).
+    expect(progressSnapshots.length).toBe(3)
+    expect(progressSnapshots[1]).toContain('✓')
+    expect(progressSnapshots[1]).toContain('Stage A')
+    expect(progressSnapshots[1]).toContain('▸')
+    expect(timelineEvents.indexOf('progress:1')).toBeGreaterThan(-1)
+    expect(timelineEvents.indexOf('progress:1')).toBeLessThan(timelineEvents.indexOf('llm:stage_b'))
+
+    const stored = querySessionLogs({ sessionId: 'sess_stage_test' })
+    expect(stored.some((entry) => entry.kind === 'plan')).toBe(true)
+    expect(stored.filter((entry) => entry.kind === 'stage_done')).toHaveLength(2)
+    expect(recordedLogs.filter((entry) => entry.kind === 'stage_done')).toHaveLength(2)
+  })
+
+  it('persists masked server session logs by sessionId and enforces local guard on /api/git/agent/session-logs', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yggit-session-logs-'))
+    try {
+      appendServerSessionLog(
+        {
+          sessionId: 'sess_srv_a',
+          runId: 'run_a1',
+          kind: 'stage_done',
+          ok: true,
+          stepName: 'Audit stashes',
+          message: 'Completed with token=glpat-secret9876543210abcd',
+        },
+        { dataDir: tmpDir }
+      )
+      appendServerSessionLog(
+        {
+          sessionId: 'sess_srv_b',
+          runId: 'run_b1',
+          kind: 'error',
+          ok: false,
+          message: 'Unrelated session error',
+        },
+        { dataDir: tmpDir }
+      )
+
+      const filteredA = readServerSessionLogs({ sessionId: 'sess_srv_a', dataDir: tmpDir })
+      expect(filteredA).toHaveLength(1)
+      expect(filteredA[0].message).not.toContain('glpat-secret9876543210abcd')
+      expect(filteredA[0].message).toContain('[MASKED_TOKEN]')
+
+      const edgeReq = new NextRequest('http://localhost:9009/api/git/agent/session-logs?sessionId=sess_srv_a', {
+        headers: {
+          origin: 'http://localhost:9009',
+          referer: 'http://localhost:9009/settings/models',
+          'sec-fetch-site': 'same-origin',
+        },
+      })
+      const edgeRes = await getSessionLogsRoute(edgeReq, { params: Promise.resolve({}) })
+      expect(edgeRes.status).toBe(403)
+
+      const localReq = new NextRequest('http://localhost:9009/api/git/agent/session-logs?sessionId=__missing_session__', {
+        headers: {
+          origin: 'http://localhost:9009',
+          referer: 'http://localhost:9009/local/git',
+          'sec-fetch-site': 'same-origin',
+        },
+      })
+      const localRes = await getSessionLogsRoute(localReq, { params: Promise.resolve({}) })
+      expect(localRes.status).toBe(200)
+      const localJson = (await localRes.json()) as { ok: boolean; total: number; entries: unknown[] }
+      expect(localJson.ok).toBe(true)
+      expect(localJson.total).toBe(0)
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
+})

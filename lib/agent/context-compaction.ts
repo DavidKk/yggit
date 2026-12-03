@@ -1,0 +1,149 @@
+import type { AgentChatMessage, EphemeralAgentConfig } from './types'
+
+export type ModelBudgetTier = 'compact' | 'standard' | 'large'
+
+export interface ContextBudgetSpec {
+  tier: ModelBudgetTier
+  maxToolResultChars: number
+  maxContextChars: number
+  keepVerbatimToolMessages: number
+}
+
+const COMPACT_MODEL_PATTERN = /(?:gemini-nano|nano\b|:\s*(?:0\.5|1|1\.5|2|3|4|7|8)b\b|\bqwen.*(?:3b|4b|7b)|\bllama.*(?:1b|3b|7b|8b)|\bphi-[234])/i
+const LARGE_MODEL_PATTERN = /(?:claude-3|claude-sonnet-4|claude-opus-4|gpt-4|gpt-5|o1|o3|o4|gemini-2|deepseek-r1|deepseek-v3)/i
+
+export const TRACE_PREVIEW_MAX_CHARS = 8_192
+
+export function resolveModelBudgetTier(config: Pick<EphemeralAgentConfig, 'provider' | 'model'>): ModelBudgetTier {
+  if (config.provider === 'browser-ai' || config.provider === 'browser-local') {
+    return 'compact'
+  }
+  if (COMPACT_MODEL_PATTERN.test(config.model || '')) {
+    return 'compact'
+  }
+  if (config.provider.endsWith('-cli') || LARGE_MODEL_PATTERN.test(config.model || '')) {
+    return 'large'
+  }
+  return 'standard'
+}
+
+export function getContextBudgetSpec(tier: ModelBudgetTier): ContextBudgetSpec {
+  if (tier === 'compact') {
+    return { tier, maxToolResultChars: 2_200, maxContextChars: 7_500, keepVerbatimToolMessages: 2 }
+  }
+  if (tier === 'large') {
+    return { tier, maxToolResultChars: 14_000, maxContextChars: 80_000, keepVerbatimToolMessages: 6 }
+  }
+  return { tier, maxToolResultChars: 7_500, maxContextChars: 36_000, keepVerbatimToolMessages: 4 }
+}
+
+/** Clip raw trace output preview to avoid retaining oversized payloads in memory. */
+export function compactTracePreview(raw: string, maxChars = TRACE_PREVIEW_MAX_CHARS): string {
+  if (raw.length <= maxChars) return raw
+  return `${raw.slice(0, maxChars)}\n... [truncated ${raw.length - maxChars} chars]`
+}
+
+/**
+ * Compact a tool result before inserting into model conversation history, preserving summary counters
+ * and sample entries while avoiding token explosion on large repositories.
+ */
+export function compactToolResultForModel(rawResult: unknown, maxChars: number): string {
+  const rawStr = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult ?? '', null, 2)
+  if (rawStr.length <= maxChars) return rawStr
+
+  const trimmed = rawStr.trim()
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>
+      for (const arrayKey of ['items', 'commits', 'branches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
+        const list = parsed[arrayKey]
+        if (!Array.isArray(list)) continue
+        const kept: unknown[] = []
+        const baseMeta: Record<string, unknown> = { ...parsed }
+        delete baseMeta[arrayKey]
+        for (const entry of list) {
+          const candidate = JSON.stringify({
+            ...baseMeta,
+            total: typeof parsed.total === 'number' ? parsed.total : list.length,
+            shown: kept.length + 1,
+            truncatedForContext: true,
+            [arrayKey]: [...kept, entry],
+          })
+          if (candidate.length > maxChars) break
+          kept.push(entry)
+        }
+        return JSON.stringify({
+          ...baseMeta,
+          total: typeof parsed.total === 'number' ? parsed.total : list.length,
+          shown: kept.length,
+          truncatedForContext: kept.length < list.length,
+          [arrayKey]: kept,
+        })
+      }
+    } catch {
+      // Fall back to prefix/tail slice below
+    }
+  }
+
+  const head = Math.max(400, Math.floor(maxChars * 0.72))
+  const tail = Math.max(120, maxChars - head - 64)
+  return `${rawStr.slice(0, head)}\n... [clipped ${rawStr.length - head - tail} chars] ...\n${rawStr.slice(-tail)}`
+}
+
+function summarizeCompactedToolMessage(msg: AgentChatMessage): string {
+  const name = msg.name || 'tool'
+  const compact = compactToolResultForModel(msg.content || '', 260)
+    .replace(/\s+/g, ' ')
+    .trim()
+  return `[Compacted prior result from ${name}]: ${compact}`
+}
+
+/**
+ * Apply sliding-window compaction to multi-round tool histories so neither LLM context limits
+ * nor client/server working memory explode across 10+ sequential tool steps.
+ */
+export function compactHistoryForModel(messages: AgentChatMessage[], tier: ModelBudgetTier): AgentChatMessage[] {
+  const budget = getContextBudgetSpec(tier)
+  const systemMsgs = messages.filter((m) => m.role === 'system')
+  const nonSystem = messages.filter((m) => m.role !== 'system')
+
+  // Identify the most recent N tool messages to preserve verbatim
+  const recentToolIndices = new Set<number>()
+  let remainingVerbatim = budget.keepVerbatimToolMessages
+  for (let i = nonSystem.length - 1; i >= 0 && remainingVerbatim > 0; i -= 1) {
+    if (nonSystem[i]?.role === 'tool') {
+      recentToolIndices.add(i)
+      remainingVerbatim -= 1
+    }
+  }
+
+  const compactedNonSystem = nonSystem.map((msg, idx) => {
+    if (msg.role !== 'tool') return msg
+    if (recentToolIndices.has(idx)) {
+      const content = compactToolResultForModel(msg.content, budget.maxToolResultChars)
+      return content === msg.content ? msg : { ...msg, content }
+    }
+    return { ...msg, content: summarizeCompactedToolMessage(msg) }
+  })
+
+  const measureChars = (list: AgentChatMessage[]) => list.reduce((sum, m) => sum + (m.content?.length || 0), 0)
+  const result = [...systemMsgs, ...compactedNonSystem]
+
+  // If total payload still exceeds budget, fold oldest non-pinned turns (keeping first user message + newest tail)
+  if (measureChars(result) > budget.maxContextChars && compactedNonSystem.length > 4) {
+    const headUserIdx = compactedNonSystem.findIndex((m) => m.role === 'user')
+    const pinnedStart = headUserIdx >= 0 ? [compactedNonSystem[headUserIdx]] : []
+    const tail: AgentChatMessage[] = []
+    let budgetUsed = measureChars(systemMsgs) + measureChars(pinnedStart)
+    for (let i = compactedNonSystem.length - 1; i > headUserIdx; i -= 1) {
+      const candidate = compactedNonSystem[i]
+      const len = candidate.content?.length || 0
+      if (tail.length >= 2 && budgetUsed + len > budget.maxContextChars) break
+      tail.unshift(candidate)
+      budgetUsed += len
+    }
+    return [...systemMsgs, ...pinnedStart, ...tail]
+  }
+
+  return result
+}
