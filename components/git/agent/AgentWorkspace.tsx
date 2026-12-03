@@ -26,6 +26,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
+import { localizeAgentError } from '@/lib/agent/agent-reply-fallback'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -337,12 +338,19 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                   return null
                 }
 
-                // Do not render empty assistant bubble (e.g. intermediate turn with tool calls)
-                if (!isUser && !m.content?.trim() && !m.isStreaming) {
+                // Do not render intermediate assistant tool-call turns without visible prose
+                if (!isUser && !m.content?.trim() && !m.isStreaming && (m.tool_calls?.length ?? 0) > 0) {
                   return null
                 }
 
                 const isError = !isUser && Boolean(m.isError)
+                const renderedAssistantText = isError
+                  ? localizeAgentError(m.content, t)
+                  : m.content?.trim()
+                    ? m.content
+                    : !m.isStreaming
+                      ? t('gitAgent.agentFallbackEmptyResponse')
+                      : ''
 
                 const timeLabel = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
                 const durationLabel = typeof m.durationMs === 'number' ? (m.durationMs >= 1000 ? `${(m.durationMs / 1000).toFixed(1)}s` : `${m.durationMs}ms`) : ''
@@ -390,7 +398,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             <LuCircleAlert className="size-3.5 shrink-0" />
                             <span>{t('gitAgent.requestFailed') || 'Request failed'}</span>
                           </div>
-                          <div className="whitespace-pre-wrap text-ink/90 pr-5">{m.content}</div>
+                          <div className="whitespace-pre-wrap text-ink/90 pr-5">{renderedAssistantText}</div>
                           <div className="flex items-center gap-3 pt-0.5">
                             <button
                               type="button"
@@ -406,8 +414,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             </Link>
                           </div>
                         </div>
-                      ) : m.content ? (
-                        <FormattedMessage content={m.content} />
+                      ) : renderedAssistantText ? (
+                        <FormattedMessage content={renderedAssistantText} />
                       ) : m.isStreaming ? (
                         <div className="flex items-center gap-1.5 text-ink-soft py-0.5">
                           <Spinner className="size-3 text-accent shrink-0" />

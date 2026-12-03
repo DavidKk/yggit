@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 
-import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
+import { localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
@@ -32,6 +33,7 @@ export interface StartServerAgentRunInput {
   extraSystemPrompt?: string
   permissionMode?: AgentPermissionMode
   permissionConfig?: AgentRuntimePermissionConfig
+  locale?: string
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
 }
@@ -233,7 +235,9 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
 }
 
 async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, signal: AbortSignal): Promise<void> {
-  const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, dataDir, llmRunner } = input
+  const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, locale, dataDir, llmRunner } = input
+  const t = translateForLocale(locale)
+  const toolExecutions: ToolExecutionSummary[] = []
   const permissionConfig = input.permissionConfig
     ? normalizeRuntimePermissionConfig(input.permissionConfig)
     : seedThread.activeRun?.permissionConfig
@@ -307,15 +311,17 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       }
 
       if (!toolCalls?.length) {
+        const cleaned = stripToolCodeBlocks(rawContent)
+        const resolvedContent = cleaned.trim() ? cleaned : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
         const finalSummary =
-          rawContent
+          resolvedContent
             .split('\n')
             .find((line) => line.trim())
-            ?.slice(0, 120) || 'Completed'
+            ?.slice(0, 120) || t('gitAgent.agentFallbackEmptyResponse')
         commitThread(
           (prev) => ({
             ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: rawContent, isStreaming: false } : m)),
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: resolvedContent, isStreaming: false } : m)),
             activeResultSummary: finalSummary,
             lastCompletedRunId: assistantMsgId,
             activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
@@ -469,6 +475,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             }
 
             const resultText = execRes.ok ? JSON.stringify(execRes.data ?? { ok: true }) : JSON.stringify({ ok: false, error: execRes.error || 'Tool error' })
+            toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: resultText })
             toolMessages.push({
               id: `tool_${tc.id}_${Date.now()}`,
               role: 'tool',
@@ -516,11 +523,19 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       )
     }
 
-    // Reached step limit cleanly
+    // Reached step limit cleanly without final prose answer
+    const limitFallback = resolveFallbackAssistantContent({ toolExecutions, hitToolLimit: true }, t)
     commitThread(
       (prev) => ({
         ...prev,
-        messages: finalizeStreamingMessages(prev.messages),
+        messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: limitFallback } : m
+        ),
+        activeResultSummary:
+          limitFallback
+            .split('\n')
+            .find((line) => line.trim())
+            ?.slice(0, 120) || limitFallback.slice(0, 120),
         lastCompletedRunId: assistantMsgId,
         activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
       }),
@@ -528,12 +543,12 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     )
   } catch (err) {
     const cancelled = signal.aborted
-    const errMsg = err instanceof Error ? err.message : 'Background run failed'
+    const errMsg = cancelled ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, t) : localizeAgentError(err, t)
     commitThread(
       (prev) => ({
         ...prev,
         messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content && !cancelled ? { ...m, content: errMsg, isError: true } : m
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: errMsg, isError: !cancelled } : m
         ),
         activeRun: prev.activeRun
           ? {

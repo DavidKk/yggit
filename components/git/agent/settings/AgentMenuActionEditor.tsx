@@ -8,7 +8,7 @@ import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, TextInput } from '@/components/sk'
-import { useContextMenuConfig } from '@/lib/git/context-menu-config'
+import { resolveAgentMenuActionText, useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useModeHref } from '@/lib/git/driver'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
@@ -22,8 +22,9 @@ export function AgentMenuActionEditor({ actionId }: { actionId: string }) {
   const [config, setConfig] = useContextMenuConfig()
   const action = config.agentActions.find((item) => item.id === actionId)
   const isNew = actionId === 'new'
+  const resolved = action ? resolveAgentMenuActionText(action, t) : null
   const [draft, setDraft] = useState<{ label: string; description: string; prompt: string } | null>(null)
-  const value = draft ?? { label: action?.label ?? '', description: action?.description ?? '', prompt: action?.prompt ?? '' }
+  const value = draft ?? { label: resolved?.label ?? '', description: action?.description ?? '', prompt: resolved?.prompt ?? '' }
   const back = () => router.replace(modeHref('/settings/menus'))
 
   return (

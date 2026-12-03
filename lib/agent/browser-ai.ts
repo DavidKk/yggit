@@ -83,6 +83,7 @@ function buildCompactBrowserAiInput(
   maxMessages = 8,
   maxTotalChars = 6000
 ): { systemPrompt: string; promptText: string } {
+  const synthOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Do NOT output any tool_code'))
   const extraSystem = messages
     .filter((m) => m.role === 'system' && m.content && !m.content.includes('You are Git Agent, an expert Git diagnostic'))
     .map((m) => m.content.trim())
@@ -91,7 +92,10 @@ function buildCompactBrowserAiInput(
     .slice(0, 4800)
 
   const today = new Date().toISOString().slice(0, 10)
-  const systemPrompt = extraSystem ? `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\nToday: ${today}\n\n${extraSystem}` : `${COMPACT_BROWSER_AI_SYSTEM_PROMPT}\nToday: ${today}`
+  const basePrompt = synthOnly
+    ? 'You are Yggi, a Git assistant in Yggdrasil. Do NOT output any tool_code or JSON tool block. Answer directly in plain concise text (reply in Simplified Chinese if the user writes in Chinese).'
+    : COMPACT_BROWSER_AI_SYSTEM_PROMPT
+  const systemPrompt = extraSystem ? `${basePrompt}\nToday: ${today}\n\n${extraSystem}` : `${basePrompt}\nToday: ${today}`
 
   const nonSystem = messages.filter((m) => m.role !== 'system').slice(-maxMessages)
   const formatted: string[] = []

@@ -5,7 +5,7 @@ import { LuArchive, LuBot, LuChevronRight, LuExternalLink, LuEye, LuFolderGit2, 
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge } from '@/components/sk'
-import { useContextMenuConfig } from '@/lib/git/context-menu-config'
+import { resolveAgentMenuActionText, useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { cn } from '@/lib/utils'
 
 import { buildQuickActionCatalog, buildStashConfigActionCatalog } from './menu-settings-catalog'
@@ -163,7 +163,7 @@ export function ContextMenuPreviewToolbar() {
                   <div className="flex flex-wrap gap-1">
                     {activeAgentActions.map((act) => (
                       <span key={act.id} className="inline-block rounded bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent border border-accent/20">
-                        {act.label}
+                        {resolveAgentMenuActionText(act, t).label}
                       </span>
                     ))}
                   </div>

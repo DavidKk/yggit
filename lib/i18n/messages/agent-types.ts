@@ -755,4 +755,49 @@ export type GitAgentMessages = {
   permissionsGroupWorktreesDesc: string
   permissionsGroupSubmodulesTitle: string
   permissionsGroupSubmodulesDesc: string
+  defaultActionReviewLabel: string
+  defaultActionReviewPrompt: string
+  defaultActionUnmergedLabel: string
+  defaultActionUnmergedPrompt: string
+  addModelChannel: string
+  modelChannelAddDesc: string
+  modelDefaultHint: string
+  modelFetchRemoteTitle: string
+  modelTestWaitingTooltip: string
+  modelTestConnectedTooltip: string
+  modelTestConnectedLatencyTooltip: string
+  modelTestFailedTooltip: string
+  modelLocalNotReadyTooltip: string
+  modelDeleteBtn: string
+  modelDeleteTooltip: string
+  modelDeleteConfirmTitle: string
+  modelDeleteConfirmDesc: string
+  modelDeletedSuccess: string
+  modelDeleteFailed: string
+  modelSaveTooltip: string
+  modelFetchCliLocalRequired: string
+  modelFetchLoadedCount: string
+  modelFetchCliFailed: string
+  modelFetchNeedEndpoint: string
+  modelFetchNeedKey: string
+  modelFetchRemoteFailed: string
+  agentErrGeneric: string
+  agentErrAuth: string
+  agentErrForbidden: string
+  agentErrNotFound: string
+  agentErrRateLimit: string
+  agentErrTimeout: string
+  agentErrNetwork: string
+  agentErrCliExit: string
+  agentErrContextLimit: string
+  agentErrServer: string
+  agentErrWithReason: string
+  agentFallbackCancelled: string
+  agentFallbackEmptyResponse: string
+  agentFallbackUnparsedToolOutput: string
+  agentFallbackToolLimitWithTools: string
+  agentFallbackToolLimitNoText: string
+  agentFallbackEmptyAfterTools: string
+  agentFallbackDigestToolOk: string
+  agentFallbackDigestToolErr: string
 }

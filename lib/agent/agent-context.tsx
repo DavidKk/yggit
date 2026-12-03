@@ -5,6 +5,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { getDriverMode } from '@/lib/git/driver'
 import { extractRepoSlugFromPathname, withDriverModePath } from '@/lib/git/route-mode'
+import { currentLocale, tNow } from '@/lib/i18n/current'
 import { createScopedLogger } from '@/lib/logger'
 import { listMcpServers } from '@/lib/mcp/storage'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
@@ -22,6 +23,7 @@ import {
   useOptionalPathname,
   useOptionalRouter,
 } from './agent-context-types'
+import { localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
 import { extractRepoHintFromLocation } from './chat-storage'
 import { isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -334,6 +336,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         let history = updatedHistory
         let usage = res.usage
         let navigated = false
+        let hitToolLimit = false
         const maxToolRounds = 4
         for (let round = 0; round < maxToolRounds; round++) {
           const native = res.toolCalls ?? []
@@ -450,13 +453,27 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
           let secondTurnDelta = ''
           const allowMoreTools = round + 1 < maxToolRounds && !navigated && session.isActive()
+          if (!allowMoreTools) {
+            hitToolLimit = true
+          }
+          const followUpHistory = allowMoreTools
+            ? buildSystemHistory(history)
+            : [
+                ...buildSystemHistory(history),
+                {
+                  id: `sys_synth_${Date.now()}`,
+                  role: 'system' as const,
+                  content: 'Tool round limit reached. Do NOT output any tool_code, tool_call, or function_call block. Answer the user directly using the collected tool results.',
+                  createdAt: 0,
+                },
+              ]
           res = await sendAgentCompletion({
             config: effectiveConfig,
             profileId: activeProfileId,
             cwd: session.cwd,
             permissionMode: permissionConfigRef.current.mode,
             permissionConfig: permissionConfigRef.current,
-            messages: buildSystemHistory(history),
+            messages: followUpHistory,
             tools: allowMoreTools ? combinedTools : [],
             redactionEngine: engine,
             purpose: 'chat',
@@ -479,7 +496,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           }
           if (!allowMoreTools) break
         }
-        const cleanedContent = stripToolCodeBlocks(res.content)
+        const strippedContent = stripToolCodeBlocks(res.content)
+        const cleanedContent = strippedContent.trim() ? strippedContent : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit }, tNow)
         const totalDurationMs = Date.now() - runStartedAt
         if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
         setMessages((prev) =>
@@ -509,11 +527,12 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           }
         }
       } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : 'Agent invocation failed'
+        const rawErr = err instanceof Error ? err.message : 'Agent invocation failed'
+        const errorMsg = localizeAgentError(err, tNow)
         if (activeTaskId) {
           await failTask(activeTaskId, errorMsg)
         }
-        traceLog.error(`Agent task failed: ${errorMsg}`)
+        traceLog.error(`Agent task failed: ${rawErr}`)
         recordAgentTrace({
           ...traceBase,
           durationMs: Date.now() - runStartedAt,
@@ -522,8 +541,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           fallbackToolCalls,
           toolExecutions,
           rawTurnOneContent,
-          visibleContent: '',
-          error: errorMsg,
+          visibleContent: errorMsg,
+          error: rawErr,
         })
         setMessages((prev) =>
           prev.map((m) =>
@@ -612,6 +631,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             branch: activeBranch || undefined,
             redactionOptions,
             extraSystemPrompt: extraSystemPrompt || undefined,
+            locale: currentLocale(),
           })
           if (edgeRes && edgeRes.ok) {
             applyEdgeWorkerThread(edgeRes.thread)

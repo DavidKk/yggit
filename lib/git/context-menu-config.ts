@@ -156,6 +156,47 @@ export const DEFAULT_CONTEXT_MENU_CONFIG: ContextMenuUserConfig = {
   ],
 }
 
+export type BuiltinAgentActionMessageKey =
+  'gitAgent.defaultActionReviewLabel' | 'gitAgent.defaultActionReviewPrompt' | 'gitAgent.defaultActionUnmergedLabel' | 'gitAgent.defaultActionUnmergedPrompt'
+
+const BUILTIN_AGENT_ACTION_DEFAULTS: Record<
+  string,
+  { labelKey: BuiltinAgentActionMessageKey; promptKey: BuiltinAgentActionMessageKey; legacyLabels: string[]; legacyPrompts: string[] }
+> = {
+  'agent-review': {
+    labelKey: 'gitAgent.defaultActionReviewLabel',
+    promptKey: 'gitAgent.defaultActionReviewPrompt',
+    legacyLabels: ['AI 审查分支改动', 'AI Review Branch Changes'],
+    legacyPrompts: [
+      '请分析该分支最新的改动内容，排查潜在代码缺陷并评估合入风险。',
+      'Analyze the latest changes on this branch, identify potential code defects, and evaluate merge risks.',
+    ],
+  },
+  'agent-unmerged': {
+    labelKey: 'gitAgent.defaultActionUnmergedLabel',
+    promptKey: 'gitAgent.defaultActionUnmergedPrompt',
+    legacyLabels: ['AI 诊断未合入提交', 'AI Check Unmerged Commits'],
+    legacyPrompts: [
+      '请检查该分支与 master 分支的包含关系，统计未合入提交清单与改动说明。',
+      'Check the containment relationship between this branch and master, and summarize unmerged commits and changes.',
+    ],
+  },
+}
+
+/** Resolve localized label & prompt for built-in Agent menu actions while preserving custom user edits. */
+export function resolveAgentMenuActionText(
+  action: Pick<AgentCustomMenuAction, 'id' | 'label' | 'prompt'>,
+  t: (key: BuiltinAgentActionMessageKey) => string
+): { label: string; prompt: string } {
+  const builtin = BUILTIN_AGENT_ACTION_DEFAULTS[action.id]
+  if (!builtin) return { label: action.label, prompt: action.prompt }
+  const translatedLabel = t(builtin.labelKey)
+  const translatedPrompt = t(builtin.promptKey)
+  const label = builtin.legacyLabels.includes(action.label) && translatedLabel && translatedLabel !== builtin.labelKey ? translatedLabel : action.label
+  const prompt = builtin.legacyPrompts.includes(action.prompt) && translatedPrompt && translatedPrompt !== builtin.promptKey ? translatedPrompt : action.prompt
+  return { label, prompt }
+}
+
 export function loadContextMenuConfig(): ContextMenuUserConfig {
   if (typeof window === 'undefined') return DEFAULT_CONTEXT_MENU_CONFIG
   try {

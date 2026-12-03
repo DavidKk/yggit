@@ -1,0 +1,72 @@
+import { localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+
+describe('agent-reply-fallback: error localization and non-empty fallback content', () => {
+  it('localizes auth, timeout, network, CLI, rate-limit, and server errors across locales idempotently', () => {
+    const tZh = translateForLocale('zh')
+    const tEn = translateForLocale('en')
+    const tKo = translateForLocale('ko')
+
+    const authZh = localizeAgentError('Missing Authorization header', tZh)
+    expect(authZh).toContain('鉴权失败')
+    expect(authZh).not.toBe('Missing Authorization header')
+    expect(localizeAgentError(authZh, tZh)).toBe(authZh)
+
+    expect(localizeAgentError('Missing Authorization header', tEn)).toContain('Authentication failed')
+    expect(localizeAgentError('Missing Authorization header', tKo)).toContain('인증 실패')
+
+    const abortErr = new Error('The operation was aborted')
+    abortErr.name = 'AbortError'
+    expect(localizeAgentError(abortErr, tZh)).toContain('请求超时')
+    expect(localizeAgentError('HTTP 429 rate limit exceeded', tZh)).toContain('429')
+    expect(localizeAgentError('Failed to fetch', tZh)).toContain('无法连接')
+    expect(localizeAgentError('Process exited with code 1', tZh)).toContain('CLI')
+    expect(localizeAgentError('HTTP 502 bad gateway', tZh)).toContain('内部错误')
+  })
+
+  it('produces non-empty tool digest when max tool rounds end with raw tool_code output', () => {
+    const tZh = translateForLocale('zh')
+    const reply = resolveFallbackAssistantContent(
+      {
+        rawContent: '```tool_code\n{"name":"yggit_audit_stashes","arguments":{"minAgeDays":10}}\n```',
+        hitToolLimit: true,
+        toolExecutions: [
+          {
+            name: 'yggit_audit_stashes',
+            ok: true,
+            outputPreview: JSON.stringify({
+              total: 41,
+              matching: 27,
+              returned: 2,
+              items: [
+                { id: 'stash@{14}', subject: 'wip F8 cloudfront signed cookie' },
+                { id: 'stash@{15}', subject: 'layout_dependency_files' },
+              ],
+            }),
+          },
+        ],
+      },
+      tZh
+    )
+
+    expect(reply).toContain('已完成 1 次工具调用')
+    expect(reply).toContain('yggit_audit_stashes')
+    expect(reply).toContain('成功')
+    expect(reply).toContain('total=41')
+    expect(reply).toContain('stash@{14}')
+  })
+
+  it('produces non-empty fallback text for unparseable tool output, empty reply, and cancellation', () => {
+    const tZh = translateForLocale('zh')
+    const tEn = translateForLocale('en')
+
+    const unparsed = resolveFallbackAssistantContent({ rawContent: '```tool_code\n{bad json\n```', toolExecutions: [] }, tZh)
+    expect(unparsed).toContain('无法解析')
+    expect(unparsed).toContain('{bad json')
+
+    const empty = resolveFallbackAssistantContent({ rawContent: '   ', toolExecutions: [] }, tZh)
+    expect(empty).toContain('模型本次未返回任何有效内容')
+
+    const aborted = resolveFallbackAssistantContent({ aborted: true, toolExecutions: [] }, tEn)
+    expect(aborted).toContain('interrupted or timed out')
+  })
+})

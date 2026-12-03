@@ -6,7 +6,7 @@ import { LuBot, LuCopy, LuEye, LuFolderGit2, LuGitBranch, LuGitCommitHorizontal,
 import { quoteBranchToAgent, quoteCommitToAgent } from '@/lib/agent/agent-quote'
 import { copyToClipboard } from '@/lib/clipboard'
 import { buildBranchContextActions } from '@/lib/git/branch-context-actions'
-import type { ContextMenuUserConfig } from '@/lib/git/context-menu-config'
+import { type ContextMenuUserConfig, resolveAgentMenuActionText } from '@/lib/git/context-menu-config'
 import type { GitCommit, GitWorktree } from '@/lib/git/types'
 
 export type FloatingMenuItem = {
@@ -579,15 +579,18 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
       label: tr('git.operations.groupAgent', 'Agent AI Diagnostics'),
       icon: <LuBot className="size-4 shrink-0 text-accent" />,
       dividerBefore: true,
-      children: activeAgentActions.map((agentAct) => ({
-        key: agentAct.id,
-        label: agentAct.label,
-        icon: <LuSparkles className="size-3.5 shrink-0 text-accent" />,
-        onSelect: () => {
-          const prompt = `${agentAct.prompt}\n(Target repo: ${repo || 'Current project'}, Branch: ${branchName || 'HEAD'}, Commit: ${shortHash || 'Latest'})`
-          onAgentPrompt?.(prompt)
-        },
-      })),
+      children: activeAgentActions.map((agentAct) => {
+        const resolvedAct = resolveAgentMenuActionText(agentAct, (key) => tr(key, ''))
+        return {
+          key: agentAct.id,
+          label: resolvedAct.label,
+          icon: <LuSparkles className="size-3.5 shrink-0 text-accent" />,
+          onSelect: () => {
+            const prompt = `${resolvedAct.prompt}\n(Target repo: ${repo || 'Current project'}, Branch: ${branchName || 'HEAD'}, Commit: ${shortHash || 'Latest'})`
+            onAgentPrompt?.(prompt)
+          },
+        }
+      }),
     })
   }
 

@@ -1,0 +1,147 @@
+import { isLocale, type Locale } from '@/lib/i18n/locales'
+import { MESSAGES } from '@/lib/i18n/messages'
+import { type MessageKey, type MessageParams, translate } from '@/lib/i18n/t'
+
+export type TranslateFn = (key: MessageKey, params?: MessageParams) => string
+
+export interface ToolExecutionSummary {
+  name: string
+  ok: boolean
+  outputPreview?: string
+}
+
+export interface FallbackReplyInput {
+  rawContent?: string
+  toolExecutions?: readonly ToolExecutionSummary[]
+  hitToolLimit?: boolean
+  aborted?: boolean
+}
+
+const TOOL_BLOCK_PATTERN = /```\s*(?:tool_code|tool_call|function_call|tool)\b|"name"\s*:\s*"[^"]+"\s*,\s*"arguments"/i
+
+/** Build a synchronous translator bound to a specific locale (for server or Web Worker loops). */
+export function translateForLocale(locale?: Locale | string): TranslateFn {
+  const resolved: Locale = locale && isLocale(locale) ? locale : 'en'
+  const tree = MESSAGES[resolved]
+  return (key, params) => translate(tree, key, params)
+}
+
+/** Map raw technical, HTTP, auth, network, timeout, or CLI error text to a localized user-facing message. */
+export function localizeAgentError(error: unknown, t: TranslateFn, options?: { defaultFallback?: string }): string {
+  const isAbortErr = error instanceof Error && error.name === 'AbortError'
+  const raw = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').trim()
+
+  if (!raw && !isAbortErr) {
+    return options?.defaultFallback || t('gitAgent.agentErrGeneric')
+  }
+
+  if (isAbortErr || /\b(abort(?:ed)?|timed?\s*out|timeout|etimedout|deadline exceeded)\b/i.test(raw)) {
+    return t('gitAgent.agentErrTimeout')
+  }
+  if (/missing authorization|unauthorized|invalid.*api.?key|invalid token|authentication failed|\bhttp\s*401\b|\bstatus\s*401\b/i.test(raw)) {
+    return t('gitAgent.agentErrAuth')
+  }
+  if (/\bforbidden\b|permission denied|\bhttp\s*403\b/i.test(raw)) {
+    return t('gitAgent.agentErrForbidden')
+  }
+  if (/not found|no such model|unknown model|model_not_found|\bhttp\s*404\b/i.test(raw)) {
+    return t('gitAgent.agentErrNotFound')
+  }
+  if (/rate.?limit|too many requests|insufficient_quota|quota exceeded|\bhttp\s*429\b/i.test(raw)) {
+    return t('gitAgent.agentErrRateLimit')
+  }
+  if (/context.?length|maximum context|token.?limit|input.*too large/i.test(raw)) {
+    return t('gitAgent.agentErrContextLimit')
+  }
+  if (/cli providers require.*local|cli.*local runtime/i.test(raw)) {
+    return t('gitAgent.modelFetchCliLocalRequired')
+  }
+  if (/exited with code|\benoent\b|spawn .* failed|non-zero exit|cli .* failed/i.test(raw)) {
+    return t('gitAgent.agentErrCliExit')
+  }
+  if (/failed to fetch|could not contact the model endpoint|network.?error|\beconnrefused\b|\benotfound\b|fetch failed/i.test(raw)) {
+    return t('gitAgent.agentErrNetwork')
+  }
+  if (/\bhttp\s*5\d\d\b|internal server error|bad gateway|service unavailable/i.test(raw)) {
+    return t('gitAgent.agentErrServer')
+  }
+
+  return raw
+}
+
+function summarizeToolPreview(preview: string | undefined): string {
+  const trimmed = (preview || '').trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const metaParts: string[] = []
+        for (const k of ['total', 'matching', 'returned', 'count'] as const) {
+          if (typeof parsed[k] === 'number') metaParts.push(`${k}=${parsed[k]}`)
+        }
+        const items = Array.isArray(parsed.items) ? parsed.items : Array.isArray(parsed.commits) ? parsed.commits : Array.isArray(parsed.branches) ? parsed.branches : null
+        if (items && items.length > 0) {
+          const sample = items
+            .slice(0, 5)
+            .map((item) => {
+              if (item && typeof item === 'object') {
+                const rec = item as Record<string, unknown>
+                const label = rec.id || rec.branch || rec.name || rec.hash || rec.sha || ''
+                const subj = rec.subject || rec.message || rec.title || ''
+                return [label, subj].filter(Boolean).join(': ') || JSON.stringify(rec)
+              }
+              return String(item)
+            })
+            .join(' | ')
+          return `${metaParts.length ? `${metaParts.join(', ')}; ` : ''}${sample}`.slice(0, 360)
+        }
+      }
+    } catch {
+      // Non-JSON or partial JSON output falls back to plain excerpt below
+    }
+  }
+  return trimmed.replace(/\s+/g, ' ').slice(0, 320)
+}
+
+function formatToolDigest(toolExecutions: readonly ToolExecutionSummary[], t: TranslateFn): string {
+  if (!toolExecutions.length) return ''
+  const recent = toolExecutions.slice(-3)
+  const lines = recent.map((exec) => {
+    const status = exec.ok ? t('gitAgent.agentFallbackDigestToolOk') : t('gitAgent.agentFallbackDigestToolErr')
+    const preview = summarizeToolPreview(exec.outputPreview)
+    return `- \`${exec.name}\` (${status})${preview ? `: ${preview}` : ''}`
+  })
+  return `\n\n${lines.join('\n')}`
+}
+
+/**
+ * Guarantee a non-empty, localized assistant message whenever model output is empty,
+ * interrupted/timed out, hit tool round limits, or contained only unparseable tool syntax.
+ */
+export function resolveFallbackAssistantContent(input: FallbackReplyInput, t: TranslateFn): string {
+  const { rawContent = '', toolExecutions = [], hitToolLimit = false, aborted = false } = input
+  if (aborted) {
+    return `${t('gitAgent.agentFallbackCancelled')}${formatToolDigest(toolExecutions, t)}`
+  }
+
+  const trimmedRaw = rawContent.trim()
+  const digest = formatToolDigest(toolExecutions, t)
+
+  if (hitToolLimit && toolExecutions.length > 0) {
+    const count = String(toolExecutions.length)
+    const header = TOOL_BLOCK_PATTERN.test(trimmedRaw) ? t('gitAgent.agentFallbackToolLimitWithTools', { count }) : t('gitAgent.agentFallbackToolLimitNoText', { count })
+    return `${header}${digest}`
+  }
+
+  if (trimmedRaw) {
+    const excerpt = trimmedRaw.slice(0, 500)
+    return `${t('gitAgent.agentFallbackUnparsedToolOutput')}${digest}\n\n\`\`\`text\n${excerpt}\n\`\`\``
+  }
+
+  if (toolExecutions.length > 0) {
+    return `${t('gitAgent.agentFallbackEmptyAfterTools', { count: String(toolExecutions.length) })}${digest}`
+  }
+
+  return t('gitAgent.agentFallbackEmptyResponse')
+}

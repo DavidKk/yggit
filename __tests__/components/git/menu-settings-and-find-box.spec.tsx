@@ -135,6 +135,21 @@ describe('MenuSettingsSection component', () => {
     expect(host.textContent).toContain('Grouped Submenus & Panel Menus')
     expect(host.textContent).toContain('Stash & Multi-Select Context Menus')
     expect(host.textContent).toContain('Safety & Adaptive Filtering')
+    expect(host.textContent).toContain('AI Review Branch Changes')
+    expect(host.textContent).toContain('AI Check Unmerged Commits')
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="ko" initialLocale="ko" initialPreference="ko">
+          <ConfirmProvider>
+            <MenuSettingsSection />
+          </ConfirmProvider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('AI 브랜치 변경 사항 리뷰')
+    expect(host.textContent).toContain('AI 미머지 커밋 진단')
   })
 })
 

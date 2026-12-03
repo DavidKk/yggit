@@ -12,6 +12,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, InputSuggestion, Select, Spinner, SwitchToggle, TextInput } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
+import { localizeAgentError } from '@/lib/agent/agent-reply-fallback'
 import { unloadAndClearBrowserLocalModel } from '@/lib/agent/browser-local'
 import { filterAllowedModels, getModelFilterConflicts, isModelAllowed } from '@/lib/agent/model-filter'
 import type { AgentModelProfile } from '@/lib/agent/model-profiles'
@@ -226,7 +227,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
     }
     setTesting(true)
     setTestState('loading')
-    setTestTooltip('Testing connection, please wait…')
+    setTestTooltip(t('gitAgent.modelTestWaitingTooltip') || 'Testing connection, please wait…')
     try {
       const cfg = validatedConfig()
       if (getDriverMode() === 'edge' && !cfg.apiKey && hasSavedApiKey) {
@@ -238,17 +239,21 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
       const res = !cfg.apiKey && hasSavedApiKey ? await testAgentConnection(cfg, draft.id) : await testAgentConnection(cfg)
       if (res.ok) {
         setTestState('success')
-        setTestTooltip(`Connected${res.latencyMs ? ` (${res.latencyMs}ms)` : ''}`)
+        setTestTooltip(
+          res.latencyMs
+            ? (t('gitAgent.modelTestConnectedLatencyTooltip') || 'Connected ({ms}ms)').replace('{ms}', String(res.latencyMs))
+            : t('gitAgent.modelTestConnectedTooltip') || 'Connected'
+        )
       } else {
         setTestState('failure')
-        setTestTooltip(res.error || 'Connection test failed')
+        setTestTooltip(localizeAgentError(res.error, t, { defaultFallback: t('gitAgent.modelTestFailedTooltip') || 'Connection test failed' }))
       }
       if (isBrowserAi) {
         setBrowserAiRefreshSignal((n) => n + 1)
       }
     } catch (err) {
       setTestState('failure')
-      setTestTooltip(err instanceof Error ? err.message : 'Connection test failed')
+      setTestTooltip(localizeAgentError(err, t, { defaultFallback: t('gitAgent.modelTestFailedTooltip') || 'Connection test failed' }))
     } finally {
       setTesting(false)
       resetTimerRef.current = window.setTimeout(() => {
@@ -263,7 +268,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
     if (preset.isCli) {
       if (!isLocalMode) {
         setModelsFetchFailed(true)
-        setModelsFetchMsg('CLI model discovery requires Local runtime')
+        setModelsFetchMsg(t('gitAgent.modelFetchCliLocalRequired') || 'CLI model discovery requires Local runtime')
         return
       }
       setFetchingModels(true)
@@ -283,14 +288,14 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
         if (res.ok && data?.models && data.models.length > 0) {
           setRemoteModels(data.models)
           setModelsFetchFailed(false)
-          setModelsFetchMsg(`Loaded ${data.models.length} available models`)
+          setModelsFetchMsg((t('gitAgent.modelFetchLoadedCount') || 'Loaded {count} available models').replace('{count}', String(data.models.length)))
         } else {
           setModelsFetchFailed(true)
-          setModelsFetchMsg('Could not load CLI model list; enter a model ID directly')
+          setModelsFetchMsg(t('gitAgent.modelFetchCliFailed') || 'Could not load CLI model list; enter a model ID directly')
         }
       } catch {
         setModelsFetchFailed(true)
-        setModelsFetchMsg('Could not load CLI model list; enter a model ID directly')
+        setModelsFetchMsg(t('gitAgent.modelFetchCliFailed') || 'Could not load CLI model list; enter a model ID directly')
       } finally {
         setFetchingModels(false)
       }
@@ -299,12 +304,12 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
 
     if (!config.baseUrl) {
       setModelsFetchFailed(true)
-      setModelsFetchMsg('Please enter an endpoint URL first')
+      setModelsFetchMsg(t('gitAgent.modelFetchNeedEndpoint') || 'Please enter an endpoint URL first')
       return
     }
     if (preset.requiresKey && !config.apiKey && !hasSavedApiKey) {
       setModelsFetchFailed(true)
-      setModelsFetchMsg(`${preset.name} requires an API key above before fetching models`)
+      setModelsFetchMsg((t('gitAgent.modelFetchNeedKey') || '{provider} requires an API key above before fetching models').replace('{provider}', preset.name))
       return
     }
     setFetchingModels(true)
@@ -326,14 +331,14 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
       if (data.ok && data.models.length > 0) {
         setRemoteModels(data.models)
         setModelsFetchFailed(false)
-        setModelsFetchMsg(`Loaded ${data.models.length} available models`)
+        setModelsFetchMsg((t('gitAgent.modelFetchLoadedCount') || 'Loaded {count} available models').replace('{count}', String(data.models.length)))
       } else {
         setModelsFetchFailed(true)
-        setModelsFetchMsg(data.message || 'Could not fetch models from server; using preset list')
+        setModelsFetchMsg(data.message || t('gitAgent.modelFetchRemoteFailed') || 'Could not fetch models from server; using preset list')
       }
     } catch {
       setModelsFetchFailed(true)
-      setModelsFetchMsg('Could not fetch models from server; using preset list')
+      setModelsFetchMsg(t('gitAgent.modelFetchRemoteFailed') || 'Could not fetch models from server; using preset list')
     } finally {
       setFetchingModels(false)
     }
@@ -364,10 +369,10 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
     const performDelete = async () => {
       try {
         await deleteProfile(draft.id)
-        notify.success('Model configuration deleted')
+        notify.success(t('gitAgent.modelDeletedSuccess') || 'Model configuration deleted')
         handleNavigateBack()
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Failed to delete model configuration'
+        const msg = localizeAgentError(err, t, { defaultFallback: t('gitAgent.modelDeleteFailed') || 'Failed to delete model configuration' })
         notify.error(msg)
         throw err
       }
@@ -378,10 +383,11 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
       return
     }
 
+    const targetName = draft.name || config.model || draft.id
     void confirm({
-      title: `Delete "${draft.name || config.model || draft.id}"?`,
-      description: 'This model configuration and its stored credentials will be removed.',
-      confirmLabel: t('common.remove') || 'Delete',
+      title: (t('gitAgent.modelDeleteConfirmTitle') || 'Delete "{name}"?').replace('{name}', targetName),
+      description: t('gitAgent.modelDeleteConfirmDesc') || 'This model configuration and its stored credentials will be removed.',
+      confirmLabel: t('gitAgent.modelDeleteBtn') || t('common.remove') || 'Delete',
       confirmVariant: 'fail',
       onConfirm: performDelete,
     })
@@ -426,15 +432,16 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
       {testActionLabel}
     </>
   )
-  let buttonTooltip = testTooltip || testActionLabel || 'Test connection'
+  let buttonTooltip = testTooltip || testActionLabel || t('gitAgent.testConnection') || 'Test connection'
   const isLocalNotReady = Boolean(localModelControl && !localModelControl.isReady)
   const isButtonDisabled = testing || testState === 'loading' || isLocalNotReady
+  const localNotReadyTooltip = t('gitAgent.modelLocalNotReadyTooltip') || 'Model is not ready yet; download or install it first'
 
   if (testState === 'loading') {
     testButtonContent = <Spinner className="size-3.5 text-accent" />
-    buttonTooltip = 'Testing connection, please wait…'
+    buttonTooltip = t('gitAgent.modelTestWaitingTooltip') || 'Testing connection, please wait…'
   } else if (isLocalNotReady) {
-    buttonTooltip = 'Model is not ready yet; download or install it first'
+    buttonTooltip = localNotReadyTooltip
   } else if (testState === 'success') {
     testButtonContent = <IoCheckmark className="size-4 text-ok" />
   } else if (testState === 'failure') {
@@ -468,21 +475,15 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
         }}
       >
         <SettingsSectionCard
-          title={isNew ? 'Add Model Channel' : t('gitAgent.modelDetails')}
-          description={isNew ? 'Configure a new model channel and endpoint.' : 'Update channel endpoint and default model.'}
+          title={isNew ? t('gitAgent.addModelChannel') || 'Add Model Channel' : t('gitAgent.modelDetails')}
+          description={isNew ? t('gitAgent.modelChannelAddDesc') || 'Configure a new model channel and endpoint.' : t('gitAgent.modelDetailsDesc')}
           titleAction={
             <SwitchToggle
               size="sm"
               checked={!isLocalNotReady && draft.enabled !== false}
               disabled={isLocalNotReady}
               aria-label={!isLocalNotReady && draft.enabled !== false ? t('gitAgent.skillEnabled') || 'Enabled' : t('gitAgent.skillDisabled') || 'Disabled'}
-              tooltip={
-                isLocalNotReady
-                  ? 'Model is not ready yet; download or install it first'
-                  : draft.enabled !== false
-                    ? t('gitAgent.skillEnabled') || 'Enabled'
-                    : t('gitAgent.skillDisabled') || 'Disabled'
-              }
+              tooltip={isLocalNotReady ? localNotReadyTooltip : draft.enabled !== false ? t('gitAgent.skillEnabled') || 'Enabled' : t('gitAgent.skillDisabled') || 'Disabled'}
               onCheckedChange={(checked) => {
                 if (isLocalNotReady) return
                 setDraft((prev) => ({ ...prev, enabled: checked }))
@@ -714,7 +715,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
                     )}
                   </div>
                   <p className="text-xs text-ink-soft leading-relaxed mt-0.5">
-                    {localModelControl ? localModelControl.description : 'Fetch available models from remote or enter a model ID directly.'}
+                    {localModelControl ? localModelControl.description : t('gitAgent.modelDefaultHint') || 'Fetch available models from remote or enter a model ID directly.'}
                   </p>
                 </div>
                 <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full flex flex-col gap-1">
@@ -744,7 +745,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
                         ? localModelControl.action
                         : {
                             icon: <AiOutlineFileSync className={cn('size-3.5', fetchingModels && 'animate-spin')} />,
-                            title: 'Fetch model list from remote endpoint',
+                            title: t('gitAgent.modelFetchRemoteTitle') || 'Fetch model list from remote endpoint',
                             loading: fetchingModels,
                             disabled: fetchingModels || testing,
                             onClick: handleFetchModels,
@@ -796,12 +797,25 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
                   {testButtonContent}
                 </Button>
                 {!isNew && (
-                  <Button type="button" variant="outline-fail" onClick={handleDelete} disabled={testing || testState === 'loading'} title="Delete this model configuration">
+                  <Button
+                    type="button"
+                    variant="outline-fail"
+                    onClick={handleDelete}
+                    disabled={testing || testState === 'loading'}
+                    tooltip={t('gitAgent.modelDeleteTooltip') || 'Delete this model configuration'}
+                    aria-label={t('gitAgent.modelDeleteTooltip') || 'Delete this model configuration'}
+                  >
                     <LuTrash2 aria-hidden="true" />
-                    Delete
+                    {t('gitAgent.modelDeleteBtn') || 'Delete'}
                   </Button>
                 )}
-                <Button type="submit" variant="accent" disabled={testing || testState === 'loading'}>
+                <Button
+                  type="submit"
+                  variant="accent"
+                  disabled={testing || testState === 'loading'}
+                  tooltip={t('gitAgent.modelSaveTooltip') || 'Save model channel configuration'}
+                  aria-label={t('gitAgent.modelSaveTooltip') || 'Save model channel configuration'}
+                >
                   <LuSave aria-hidden="true" />
                   {t('common.save')}
                 </Button>

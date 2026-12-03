@@ -9,7 +9,7 @@ import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
-import { CONTEXT_MENU_PRESETS, ContextMenuPresetId, useContextMenuConfig } from '@/lib/git/context-menu-config'
+import { CONTEXT_MENU_PRESETS, ContextMenuPresetId, resolveAgentMenuActionText, useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useModeHref } from '@/lib/git/driver'
 import { cn } from '@/lib/utils'
 
@@ -101,14 +101,15 @@ export function MenuSettingsSection() {
   const handleDeleteAgentAction = async (id: string) => {
     const action = config.agentActions.find((item) => item.id === id)
     if (!action) return
+    const { label } = resolveAgentMenuActionText(action, t)
     await confirm({
-      title: t('gitAgent.deleteActionConfirm', { name: action.label }),
+      title: t('gitAgent.deleteActionConfirm', { name: label }),
       description: t('gitAgent.deleteActionHint'),
-      confirmLabel: t('gitAgent.deleteAction', { name: action.label }),
+      confirmLabel: t('gitAgent.deleteAction', { name: label }),
       confirmVariant: 'fail',
       onConfirm: () => {
         setConfig({ ...config, agentActions: config.agentActions.filter((item) => item.id !== id) })
-        notify.success(t('gitAgent.deleteAction', { name: action.label }))
+        notify.success(t('gitAgent.deleteAction', { name: label }))
       },
     })
   }
@@ -391,30 +392,33 @@ export function MenuSettingsSection() {
         }
       >
         <ul className="divide-y divide-line">
-          {(config.agentActions || []).map((action) => (
-            <li key={action.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-              <Link
-                href={modeHref(`/settings/menus/${encodeURIComponent(action.id)}`)}
-                className="group min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                aria-label={t('gitAgent.editNamedAction', { name: action.label })}
-              >
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink group-hover:text-accent">
-                  {action.label}
-                  <LuPencil className="size-3" aria-hidden="true" />
-                </span>
-                <span className="mt-0.5 block truncate text-xs text-ink-soft">{action.description || action.prompt}</span>
-              </Link>
-              <Button size="mini" variant="plain" aria-label={t('gitAgent.deleteAction', { name: action.label })} onClick={() => handleDeleteAgentAction(action.id)}>
-                <LuTrash2 className="size-3.5" aria-hidden="true" />
-              </Button>
-              <SwitchToggle
-                checked={action.enabled}
-                onCheckedChange={(checked) => handleToggleAgentAction(action.id, checked)}
-                size="sm"
-                aria-label={t('gitAgent.enableAction', { name: action.label })}
-              />
-            </li>
-          ))}
+          {(config.agentActions || []).map((action) => {
+            const { label, prompt } = resolveAgentMenuActionText(action, t)
+            return (
+              <li key={action.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                <Link
+                  href={modeHref(`/settings/menus/${encodeURIComponent(action.id)}`)}
+                  className="group min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  aria-label={t('gitAgent.editNamedAction', { name: label })}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink group-hover:text-accent">
+                    {label}
+                    <LuPencil className="size-3" aria-hidden="true" />
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs text-ink-soft">{action.description || prompt}</span>
+                </Link>
+                <Button size="mini" variant="plain" aria-label={t('gitAgent.deleteAction', { name: label })} onClick={() => handleDeleteAgentAction(action.id)}>
+                  <LuTrash2 className="size-3.5" aria-hidden="true" />
+                </Button>
+                <SwitchToggle
+                  checked={action.enabled}
+                  onCheckedChange={(checked) => handleToggleAgentAction(action.id, checked)}
+                  size="sm"
+                  aria-label={t('gitAgent.enableAction', { name: label })}
+                />
+              </li>
+            )
+          })}
         </ul>
       </SettingsSectionCard>
     </div>

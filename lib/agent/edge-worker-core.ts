@@ -1,3 +1,4 @@
+import { localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from './agent-reply-fallback'
 import { deleteEdgeIdbThread, type EdgeStoredAgentThread, readEdgeIdbThread, writeEdgeIdbThread } from './edge-idb'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
@@ -26,6 +27,7 @@ export interface EdgeWorkerStartRunPayload {
   branch?: string
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
+  locale?: string
 }
 
 export type EdgeWorkerServerMessage =
@@ -251,27 +253,30 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
         finalContent = session ? unmaskText(raw, session) : raw
       }
 
+      const t = translateForLocale(payload.locale)
+      const resolvedContent = finalContent.trim() ? finalContent : resolveFallbackAssistantContent({ rawContent: finalContent }, t)
       const summary =
-        finalContent
+        resolvedContent
           .split('\n')
           .find((line) => line.trim())
-          ?.slice(0, 120) || 'Completed'
+          ?.slice(0, 120) || t('gitAgent.agentFallbackEmptyResponse')
       commit(
         (prev) => ({
           ...prev,
-          messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: finalContent, isStreaming: false } : m)),
+          messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: resolvedContent, isStreaming: false } : m)),
           activeResultSummary: summary,
           activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
         }),
         true
       )
     } catch (err) {
+      const t = translateForLocale(payload.locale)
       const cancelled = signal.aborted
-      const msg = err instanceof Error ? err.message : 'Edge worker execution failed'
+      const msg = cancelled ? resolveFallbackAssistantContent({ aborted: true }, t) : localizeAgentError(err, t)
       commit(
         (prev) => ({
           ...prev,
-          messages: finalizeMessages(prev.messages).map((m) => (m.id === assistantMsgId && !m.content && !cancelled ? { ...m, content: msg, isError: true } : m)),
+          messages: finalizeMessages(prev.messages).map((m) => (m.id === assistantMsgId && !m.content?.trim() ? { ...m, content: msg, isError: !cancelled } : m)),
           activeRun: prev.activeRun
             ? {
                 ...prev.activeRun,
