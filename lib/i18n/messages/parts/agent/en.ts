@@ -805,5 +805,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     agentFallbackEmptyAfterTools: 'Executed {count} tool call(s), but the model returned an empty final response. Tool result digest:',
     agentFallbackDigestToolOk: 'OK',
     agentFallbackDigestToolErr: 'Failed',
+    retryTooltip: 'Resend this request with the current prompt',
   },
 }

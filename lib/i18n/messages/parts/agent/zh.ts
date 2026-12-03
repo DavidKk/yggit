@@ -802,5 +802,6 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     agentFallbackEmptyAfterTools: '已完成 {count} 次工具调用，但模型最终返回内容为空。工具执行结果摘要：',
     agentFallbackDigestToolOk: '成功',
     agentFallbackDigestToolErr: '失败',
+    retryTooltip: '重新发送本次请求并再次生成回复',
   },
 }

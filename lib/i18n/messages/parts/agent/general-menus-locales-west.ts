@@ -154,6 +154,7 @@ export const generalMenusFr: GeneralMenusSubset = {
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Échec',
   quoteReply: 'Citer',
+  retryTooltip: 'Renvoyer cette requête pour régénérer une réponse',
 }
 
 export const generalMenusDe: GeneralMenusSubset = {
@@ -270,6 +271,7 @@ export const generalMenusDe: GeneralMenusSubset = {
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Fehler',
   quoteReply: 'Zitieren',
+  retryTooltip: 'Diese Anfrage erneut senden',
 }
 
 export const generalMenusEs: GeneralMenusSubset = {
@@ -385,6 +387,7 @@ export const generalMenusEs: GeneralMenusSubset = {
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Error',
   quoteReply: 'Citar',
+  retryTooltip: 'Volver a enviar esta solicitud',
 }
 
 export const generalMenusPtBr: GeneralMenusSubset = {
@@ -442,6 +445,7 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Falha',
   quoteReply: 'Citar',
+  retryTooltip: 'Reenviar esta solicitação',
 }
 
 export const generalMenusRu: GeneralMenusSubset = {
@@ -510,4 +514,5 @@ export const generalMenusRu: GeneralMenusSubset = {
   agentFallbackDigestToolOk: 'Успешно',
   agentFallbackDigestToolErr: 'Ошибка',
   quoteReply: 'Цитировать',
+  retryTooltip: 'Отправить запрос повторно',
 }

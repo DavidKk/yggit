@@ -1,7 +1,7 @@
 'use client'
 
 import React, { forwardRef } from 'react'
-import { LuCircleAlert, LuMinus, LuPanelRight, LuRotateCcw, LuSparkles, LuX } from 'react-icons/lu'
+import { LuCircleAlert, LuMinus, LuPanelRight, LuSparkles, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Spinner, Tooltip } from '@/components/sk'
@@ -107,16 +107,17 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
               </div>
               <div className="text-xs leading-relaxed text-ink whitespace-pre-wrap break-words">{localizeAgentError(lastAssistantMessage.content, t)}</div>
               {onRetry && (
-                <div className="flex items-center pt-0.5">
-                  <button
-                    type="button"
-                    disabled={isProcessing}
-                    onClick={() => onRetry(lastAssistantMessage.id)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-fail/30 bg-panel px-2.5 py-1 text-[11px] font-medium text-ink hover:border-fail/60 hover:bg-fail/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <LuRotateCcw className="size-3 text-fail" />
-                    <span>{t('gitAgent.retry') || 'Retry'}</span>
-                  </button>
+                <div className="flex items-center pt-0.5 text-xs">
+                  <Tooltip content={t('gitAgent.retryTooltip') || 'Resend this request with the current prompt'} placement="top">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => onRetry(lastAssistantMessage.id)}
+                      className="inline border-0 bg-transparent p-0 text-xs leading-relaxed font-medium text-fail underline decoration-from-font underline-offset-2 hover:text-fail/80 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {t('gitAgent.retry') || 'Retry'}
+                    </button>
+                  </Tooltip>
                 </div>
               )}
             </div>

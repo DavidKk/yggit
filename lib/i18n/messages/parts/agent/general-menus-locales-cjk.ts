@@ -161,6 +161,7 @@ export const generalMenusCht: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: '已完成 {count} 次工具呼叫，但模型最終傳回空白內容。工具執行結果摘要：',
   agentFallbackDigestToolOk: '成功',
   agentFallbackDigestToolErr: '失敗',
+  retryTooltip: '重新發送本次請求並再次產生回覆',
 }
 
 export const generalMenusKo: GeneralMenusSubset = {
@@ -377,6 +378,7 @@ export const generalMenusKo: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: '도구 호출 {count}회를 완료했으나 모델이 빈 최종 응답을 반환했습니다. 도구 실행 결과 요약:',
   agentFallbackDigestToolOk: '성공',
   agentFallbackDigestToolErr: '실패',
+  retryTooltip: '현재 요청을 다시 전송하여 응답을 생성합니다',
 }
 
 export const generalMenusJa: GeneralMenusSubset = {
@@ -593,4 +595,5 @@ export const generalMenusJa: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: '{count} 回のツール呼び出しを完了しましたが、最終応答が空でした。ツール結果の要約:',
   agentFallbackDigestToolOk: '成功',
   agentFallbackDigestToolErr: '失敗',
+  retryTooltip: 'このリクエストを再送信して応答を再生成します',
 }

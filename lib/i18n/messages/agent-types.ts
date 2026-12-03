@@ -800,4 +800,5 @@ export type GitAgentMessages = {
   agentFallbackEmptyAfterTools: string
   agentFallbackDigestToolOk: string
   agentFallbackDigestToolErr: string
+  retryTooltip: string
 }

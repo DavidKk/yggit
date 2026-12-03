@@ -94,6 +94,10 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     expect(paragraph).toBeDefined()
     const retryBtn = paragraph!.querySelector('button')
     expect(retryBtn?.textContent?.trim()).toBe('重试')
+    expect(retryBtn?.querySelector('svg')).toBeNull()
+    expect(retryBtn?.className).toContain('[line-height:inherit]')
+    expect(retryBtn?.className).toContain('[font-size:inherit]')
+    expect(retryBtn?.className).toContain('underline')
 
     await act(async () => {
       retryBtn!.click()
@@ -136,6 +140,7 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
 
     const retryBtn = [...host.querySelectorAll('button')].find((btn) => btn.textContent?.trim() === 'Retry')
     expect(retryBtn).toBeDefined()
+    expect(retryBtn?.querySelector('svg')).toBeNull()
 
     await act(async () => {
       retryBtn!.click()
@@ -172,6 +177,9 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     expect(okEl.querySelector('button[aria-label="引用"]')).not.toBeNull()
     expect(errEl.querySelector('button[aria-label="引用"]')).toBeNull()
     expect(errEl.innerHTML).toContain('border-l-fail')
+    const errRetryBtn = [...errEl.querySelectorAll('button')].find((btn) => btn.textContent?.trim() === '重试')
+    expect(errRetryBtn).toBeDefined()
+    expect(errRetryBtn?.querySelector('svg')).toBeNull()
     expect(emptyEl.querySelector('button[aria-label="引用"]')).toBeNull()
   })
 })

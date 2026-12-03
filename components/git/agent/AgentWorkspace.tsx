@@ -13,7 +13,6 @@ import {
   LuFolderGit2,
   LuGitBranch,
   LuReply,
-  LuRotateCcw,
   LuSearch,
   LuSend,
   LuShieldAlert,
@@ -401,17 +400,18 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             <span>{t('gitAgent.requestFailed') || 'Request failed'}</span>
                           </div>
                           <div className="whitespace-pre-wrap text-ink/90 pr-5">{renderedAssistantText}</div>
-                          <div className="flex items-center gap-3 pt-0.5">
-                            <button
-                              type="button"
-                              disabled={isProcessing}
-                              onClick={() => void retryMessage(m.id)}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-fail/30 bg-panel px-2.5 py-1 text-[11px] font-medium text-ink hover:border-fail/60 hover:bg-fail/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              <LuRotateCcw className="size-3 text-fail" />
-                              <span>{t('gitAgent.retry') || 'Retry'}</span>
-                            </button>
-                            <Link href="/dev/logs/operations" className="text-[11px] text-ink-soft hover:text-accent hover:underline">
+                          <div className="flex items-center gap-3 pt-0.5 text-xs">
+                            <Tooltip content={t('gitAgent.retryTooltip') || 'Resend this request with the current prompt'} placement="top">
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                onClick={() => void retryMessage(m.id)}
+                                className="inline border-0 bg-transparent p-0 text-xs leading-relaxed font-medium text-fail underline decoration-from-font underline-offset-2 hover:text-fail/80 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {t('gitAgent.retry') || 'Retry'}
+                              </button>
+                            </Tooltip>
+                            <Link href="/dev/logs/operations" className="text-xs leading-relaxed text-ink-soft hover:text-accent hover:underline">
                               {t('gitAgent.viewDiagnosticsLog') || 'View Diagnostics Log'}
                             </Link>
                           </div>
