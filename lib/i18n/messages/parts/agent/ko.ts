@@ -88,7 +88,7 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     collapseYggi: 'Yggi 접기',
     copy: '복사',
     copied: '복사됨',
-    quoteReply: '인용 답장',
+    quoteReply: '인용',
     tokenUsageLabel: '토큰 사용량: {count}',
     jumpToOriginalMessage: '원본 메시지로 이동',
     viewDiagnosticsLog: '진단 로그 보기',

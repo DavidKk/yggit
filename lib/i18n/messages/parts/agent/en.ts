@@ -296,7 +296,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     collapseYggi: 'Collapse Yggi',
     copy: 'Copy',
     copied: 'Copied',
-    quoteReply: 'Quote & Reply',
+    quoteReply: 'Quote',
     tokenUsageLabel: 'Tokens: {count}',
     jumpToOriginalMessage: 'Jump to original message',
     viewDiagnosticsLog: 'View diagnostics log',

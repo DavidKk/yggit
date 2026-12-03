@@ -295,7 +295,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     collapseYggi: '收起 Yggi',
     copy: '复制',
     copied: '已复制',
-    quoteReply: '引用回复',
+    quoteReply: '引用',
     tokenUsageLabel: 'Token 消耗: {count}',
     jumpToOriginalMessage: '点击定位到原消息',
     viewDiagnosticsLog: '查看诊断日志',

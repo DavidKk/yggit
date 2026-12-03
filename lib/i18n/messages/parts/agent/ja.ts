@@ -88,7 +88,7 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     collapseYggi: 'Yggi を折りたたむ',
     copy: 'コピー',
     copied: 'コピー済み',
-    quoteReply: '引用して返信',
+    quoteReply: '引用',
     tokenUsageLabel: 'トークン消費: {count}',
     jumpToOriginalMessage: '元のメッセージへ移動',
     viewDiagnosticsLog: '診断ログを見る',

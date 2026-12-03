@@ -195,7 +195,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     collapseYggi: '收起 Yggi',
     copy: '複製',
     copied: '已複製',
-    quoteReply: '引用回覆',
+    quoteReply: '引用',
     tokenUsageLabel: 'Token 消耗: {count}',
     jumpToOriginalMessage: '點擊定位到原訊息',
     viewDiagnosticsLog: '查看診斷日誌',

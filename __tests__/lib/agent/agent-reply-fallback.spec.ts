@@ -1,4 +1,4 @@
-import { localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { isFallbackAssistantMessage, localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from '@/lib/agent/agent-reply-fallback'
 
 describe('agent-reply-fallback: error localization and non-empty fallback content', () => {
   it('localizes auth, timeout, network, CLI, rate-limit, and server errors across locales idempotently', () => {
@@ -68,5 +68,10 @@ describe('agent-reply-fallback: error localization and non-empty fallback conten
 
     const aborted = resolveFallbackAssistantContent({ aborted: true, toolExecutions: [] }, tEn)
     expect(aborted).toContain('interrupted or timed out')
+
+    expect(isFallbackAssistantMessage(empty)).toBe(true)
+    expect(isFallbackAssistantMessage(aborted)).toBe(true)
+    expect(isFallbackAssistantMessage('')).toBe(true)
+    expect(isFallbackAssistantMessage('Normal summarized answer about 3 stashes.')).toBe(false)
   })
 })

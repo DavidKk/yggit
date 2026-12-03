@@ -497,12 +497,23 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           if (!allowMoreTools) break
         }
         const strippedContent = stripToolCodeBlocks(res.content)
-        const cleanedContent = strippedContent.trim() ? strippedContent : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit }, tNow)
+        const isFallbackReply = !strippedContent.trim()
+        const cleanedContent = !isFallbackReply ? strippedContent : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit }, tNow)
         const totalDurationMs = Date.now() - runStartedAt
         if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === assistantMsgId ? { ...m, content: cleanedContent, isStreaming: false, statusTool: undefined, durationMs: totalDurationMs, tokenUsage: usage } : m
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: cleanedContent,
+                  isStreaming: false,
+                  isFallback: isFallbackReply || undefined,
+                  statusTool: undefined,
+                  durationMs: totalDurationMs,
+                  tokenUsage: usage,
+                }
+              : m
           )
         )
         setActiveResultSummary(cleanedContent.slice(0, 120))

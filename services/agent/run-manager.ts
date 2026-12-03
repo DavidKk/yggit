@@ -312,7 +312,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
 
       if (!toolCalls?.length) {
         const cleaned = stripToolCodeBlocks(rawContent)
-        const resolvedContent = cleaned.trim() ? cleaned : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
+        const isFallbackReply = !cleaned.trim()
+        const resolvedContent = !isFallbackReply ? cleaned : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
         const finalSummary =
           resolvedContent
             .split('\n')
@@ -321,7 +322,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         commitThread(
           (prev) => ({
             ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: resolvedContent, isStreaming: false } : m)),
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: resolvedContent, isFallback: isFallbackReply || undefined, isStreaming: false } : m)),
             activeResultSummary: finalSummary,
             lastCompletedRunId: assistantMsgId,
             activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
@@ -529,7 +530,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       (prev) => ({
         ...prev,
         messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: limitFallback } : m
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: limitFallback, isFallback: true } : m
         ),
         activeResultSummary:
           limitFallback
@@ -548,7 +549,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       (prev) => ({
         ...prev,
         messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: errMsg, isError: !cancelled } : m
+          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: errMsg, isError: !cancelled, isFallback: cancelled || undefined } : m
         ),
         activeRun: prev.activeRun
           ? {

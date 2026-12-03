@@ -5,11 +5,13 @@ import { LuCircleAlert, LuMinus, LuPanelRight, LuRotateCcw, LuSparkles, LuX } fr
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Spinner, Tooltip } from '@/components/sk'
+import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import type { AgentChatMessage } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
 
 import { AgentApprovalBanner } from './AgentApprovalBanner'
+import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { FormattedMessage } from './AgentWorkspace'
 
 export interface GitAgentQuickCardProps {
@@ -96,14 +98,14 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
 
       {/* Content Body */}
       <div className="max-h-64 overflow-y-auto px-4 py-3 text-xs leading-relaxed text-ink select-text">
-        {lastAssistantMessage?.content ? (
+        {lastAssistantMessage && (lastAssistantMessage.content || !lastAssistantMessage.isStreaming) ? (
           lastAssistantMessage.isError ? (
             <div className="flex flex-col gap-2 rounded-xl border border-fail/35 bg-fail/10 px-3 py-2.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fail">
                 <LuCircleAlert className="size-3.5 shrink-0" />
                 <span>{t('gitAgent.requestFailed') || 'Request failed'}</span>
               </div>
-              <div className="text-xs leading-relaxed text-ink whitespace-pre-wrap break-words">{lastAssistantMessage.content}</div>
+              <div className="text-xs leading-relaxed text-ink whitespace-pre-wrap break-words">{localizeAgentError(lastAssistantMessage.content, t)}</div>
               {onRetry && (
                 <div className="flex items-center pt-0.5">
                   <button
@@ -118,8 +120,15 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
                 </div>
               )}
             </div>
+          ) : (Boolean(lastAssistantMessage.isFallback) || isFallbackAssistantMessage(lastAssistantMessage.content)) && onRetry ? (
+            <AgentRetryableFallback
+              text={lastAssistantMessage.content?.trim() || t('gitAgent.agentFallbackEmptyResponse')}
+              disabled={isProcessing}
+              onRetry={() => onRetry(lastAssistantMessage.id)}
+              renderMultiline={(content) => <FormattedMessage content={content} />}
+            />
           ) : (
-            <FormattedMessage content={lastAssistantMessage.content} />
+            <FormattedMessage content={lastAssistantMessage.content || ''} />
           )
         ) : isProcessing ? (
           <div className="flex items-center gap-1.5 text-ink-soft py-1">

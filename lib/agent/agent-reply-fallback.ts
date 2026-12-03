@@ -1,4 +1,4 @@
-import { isLocale, type Locale } from '@/lib/i18n/locales'
+import { isLocale, type Locale, LOCALES } from '@/lib/i18n/locales'
 import { MESSAGES } from '@/lib/i18n/messages'
 import { type MessageKey, type MessageParams, translate } from '@/lib/i18n/t'
 
@@ -144,4 +144,30 @@ export function resolveFallbackAssistantContent(input: FallbackReplyInput, t: Tr
   }
 
   return t('gitAgent.agentFallbackEmptyResponse')
+}
+
+const FALLBACK_PREFIX_KEYS = [
+  'agentFallbackCancelled',
+  'agentFallbackEmptyResponse',
+  'agentFallbackUnparsedToolOutput',
+  'agentFallbackToolLimitWithTools',
+  'agentFallbackToolLimitNoText',
+  'agentFallbackEmptyAfterTools',
+] as const
+
+/** Detect whether an assistant reply matches one of the built-in empty/unparsed/limit fallback notices. */
+export function isFallbackAssistantMessage(content?: string): boolean {
+  const trimmed = (content || '').trim()
+  if (!trimmed) return true
+  for (const locale of LOCALES) {
+    const gitAgent = MESSAGES[locale]?.gitAgent
+    if (!gitAgent) continue
+    for (const key of FALLBACK_PREFIX_KEYS) {
+      const template = gitAgent[key]
+      if (!template) continue
+      const staticPrefix = template.split('{count}')[0]?.trim()
+      if (staticPrefix && trimmed.startsWith(staticPrefix)) return true
+    }
+  }
+  return false
 }

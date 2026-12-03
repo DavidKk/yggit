@@ -254,7 +254,8 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       }
 
       const t = translateForLocale(payload.locale)
-      const resolvedContent = finalContent.trim() ? finalContent : resolveFallbackAssistantContent({ rawContent: finalContent }, t)
+      const isFallbackReply = !finalContent.trim()
+      const resolvedContent = !isFallbackReply ? finalContent : resolveFallbackAssistantContent({ rawContent: finalContent }, t)
       const summary =
         resolvedContent
           .split('\n')
@@ -263,7 +264,7 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       commit(
         (prev) => ({
           ...prev,
-          messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: resolvedContent, isStreaming: false } : m)),
+          messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: resolvedContent, isFallback: isFallbackReply || undefined, isStreaming: false } : m)),
           activeResultSummary: summary,
           activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
         }),
@@ -276,7 +277,9 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       commit(
         (prev) => ({
           ...prev,
-          messages: finalizeMessages(prev.messages).map((m) => (m.id === assistantMsgId && !m.content?.trim() ? { ...m, content: msg, isError: !cancelled } : m)),
+          messages: finalizeMessages(prev.messages).map((m) =>
+            m.id === assistantMsgId && !m.content?.trim() ? { ...m, content: msg, isError: !cancelled, isFallback: cancelled || undefined } : m
+          ),
           activeRun: prev.activeRun
             ? {
                 ...prev.activeRun,

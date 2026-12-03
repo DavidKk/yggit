@@ -404,6 +404,7 @@ export interface AgentChatMessage {
   }
   isStreaming?: boolean
   isError?: boolean
+  isFallback?: boolean
   statusTool?: { name: string; branch?: string }
 }
 

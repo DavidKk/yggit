@@ -26,7 +26,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
-import { localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils'
 import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
+import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 interface Props {
@@ -351,6 +352,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     : !m.isStreaming
                       ? t('gitAgent.agentFallbackEmptyResponse')
                       : ''
+                const isRetryableFallback = !isUser && !isError && !m.isStreaming && (Boolean(m.isFallback) || isFallbackAssistantMessage(m.content))
 
                 const timeLabel = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
                 const durationLabel = typeof m.durationMs === 'number' ? (m.durationMs >= 1000 ? `${(m.durationMs / 1000).toFixed(1)}s` : `${m.durationMs}ms`) : ''
@@ -382,12 +384,12 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     )}
                     <div
                       className={cn(
-                        'relative max-w-[90%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed select-text shadow-xs break-words',
+                        'relative max-w-[90%] px-3.5 py-2 text-xs leading-relaxed select-text break-words',
                         isUser
-                          ? 'bg-accent text-white rounded-tr-xs selection:bg-black/30 selection:text-white'
+                          ? 'rounded-2xl rounded-tr-xs bg-accent text-white shadow-xs selection:bg-black/30 selection:text-white'
                           : isError
-                            ? 'border border-fail/35 bg-fail/10 text-ink rounded-tl-xs'
-                            : 'bg-panel-2 border border-line text-ink rounded-tl-xs'
+                            ? 'rounded-lg border border-fail/35 border-l-[3px] border-l-fail bg-fail/[0.06] text-ink shadow-none'
+                            : 'rounded-2xl rounded-tl-xs border border-line bg-panel-2 text-ink shadow-xs'
                       )}
                     >
                       {isUser ? (
@@ -414,6 +416,13 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             </Link>
                           </div>
                         </div>
+                      ) : isRetryableFallback && renderedAssistantText ? (
+                        <AgentRetryableFallback
+                          text={renderedAssistantText}
+                          disabled={isProcessing}
+                          onRetry={() => void retryMessage(m.id)}
+                          renderMultiline={(content) => <FormattedMessage content={content} />}
+                        />
                       ) : renderedAssistantText ? (
                         <FormattedMessage content={renderedAssistantText} />
                       ) : m.isStreaming ? (
@@ -451,26 +460,28 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             {copiedId === m.id ? <LuCheck className="size-3 text-emerald-500" /> : <LuCopy className="size-3" />}
                           </button>
                         </Tooltip>
-                        <Tooltip content={t('gitAgent.quoteReply') || 'Quote reply'} placement="top">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const preview = m.content.replace(/\s+/g, ' ').trim().slice(0, 48)
-                              setReference({
-                                kind: 'reply',
-                                title: preview || t('gitAgent.quoteReply') || 'Quote reply',
-                                summary: m.content,
-                                quotedMessageId: m.id,
-                                quotedRole: m.role,
-                              })
-                              setTimeout(() => inputRef.current?.focus(), 0)
-                            }}
-                            className="inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer"
-                            aria-label={t('gitAgent.quoteReply') || 'Quote reply'}
-                          >
-                            <LuReply className="size-3" />
-                          </button>
-                        </Tooltip>
+                        {!isError && !(isRetryableFallback && !renderedAssistantText.includes('\n')) && (
+                          <Tooltip content={t('gitAgent.quoteReply') || 'Quote'} placement="top">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const preview = m.content.replace(/\s+/g, ' ').trim().slice(0, 48)
+                                setReference({
+                                  kind: 'reply',
+                                  title: preview || t('gitAgent.quoteReply') || 'Quote',
+                                  summary: m.content,
+                                  quotedMessageId: m.id,
+                                  quotedRole: m.role,
+                                })
+                                setTimeout(() => inputRef.current?.focus(), 0)
+                              }}
+                              className="inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer"
+                              aria-label={t('gitAgent.quoteReply') || 'Quote'}
+                            >
+                              <LuReply className="size-3" />
+                            </button>
+                          </Tooltip>
+                        )}
                         {totalTokens !== undefined && (
                           <Tooltip content={(t('gitAgent.tokenUsageLabel') || 'Tokens: {count}').replace('{count}', String(totalTokens))} placement="top">
                             <span

@@ -153,6 +153,7 @@ export const generalMenusFr: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: '{count} appel(s) d’outil exécuté(s), mais le modèle a renvoyé une réponse finale vide. Résumé des outils :',
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Échec',
+  quoteReply: 'Citer',
 }
 
 export const generalMenusDe: GeneralMenusSubset = {
@@ -268,6 +269,7 @@ export const generalMenusDe: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: '{count} Tool-Aufruf(e) abgeschlossen, aber die letzte Antwort des Modells war leer. Ergebnisübersicht:',
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Fehler',
+  quoteReply: 'Zitieren',
 }
 
 export const generalMenusEs: GeneralMenusSubset = {
@@ -382,6 +384,7 @@ export const generalMenusEs: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: 'Se completaron {count} llamada(s) a herramientas, pero el modelo devolvió una respuesta final vacía. Resumen de herramientas:',
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Error',
+  quoteReply: 'Citar',
 }
 
 export const generalMenusPtBr: GeneralMenusSubset = {
@@ -438,6 +441,7 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: '{count} chamada(s) de ferramenta concluída(s), mas a resposta final do modelo veio vazia. Resumo das ferramentas:',
   agentFallbackDigestToolOk: 'OK',
   agentFallbackDigestToolErr: 'Falha',
+  quoteReply: 'Citar',
 }
 
 export const generalMenusRu: GeneralMenusSubset = {
@@ -505,4 +509,5 @@ export const generalMenusRu: GeneralMenusSubset = {
   agentFallbackEmptyAfterTools: 'Выполнено вызовов инструментов: {count}, однако итоговый ответ модели оказался пустым. Сводка результатов:',
   agentFallbackDigestToolOk: 'Успешно',
   agentFallbackDigestToolErr: 'Ошибка',
+  quoteReply: 'Цитировать',
 }
