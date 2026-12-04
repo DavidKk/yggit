@@ -30,7 +30,21 @@ export function parseFallbackToolCalls(
     return fullMatch
   })
 
-  const cleaned = afterFences
+  // Handle unclosed trailing tool_code / tool_call / function_call fence emitted by small models at EOF.
+  const unclosedFenceRegex = /```\s*(?:tool_code|tool_call|function_call|tool)\b\s*\n([\s\S]*)$/i
+  const afterUnclosedFence = afterFences.replace(unclosedFenceRegex, (fullMatch, body: string) => {
+    const trimmedBody = body.trim()
+    if (!trimmedBody) return fullMatch
+
+    const parsedFromBlock = parseToolBlockBody(trimmedBody, allowedToolNames, toolCalls.length, toolParamNames)
+    if (parsedFromBlock.length > 0) {
+      toolCalls.push(...parsedFromBlock)
+      return ''
+    }
+    return fullMatch
+  })
+
+  const cleaned = afterUnclosedFence
     .replace(UNFENCED_TOOL_CALL_RE, (fullMatch, jsonBody: string) => {
       const parsedFromLine = parseToolBlockBody(jsonBody.trim(), allowedToolNames, toolCalls.length, toolParamNames)
       if (parsedFromLine.length > 0) {
@@ -58,13 +72,65 @@ export function stripToolCodeBlocks(content: string): string {
     .trim()
 }
 
+function tryParseJsonWithRepair(raw: string): unknown | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  try {
+    return JSON.parse(trimmed) as unknown
+  } catch {
+    // Attempt deterministic brace/bracket repair when compact models drop trailing closing `}` or `]`.
+  }
+
+  let candidate = trimmed.replace(/,\s*([}\]])/g, '$1')
+  const stack: string[] = []
+  let inString = false
+  let escaped = false
+
+  for (let i = 0; i < candidate.length; i++) {
+    const ch = candidate[i]
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === '"') {
+        inString = false
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      stack.push('}')
+    } else if (ch === '[') {
+      stack.push(']')
+    } else if (ch === '}' || ch === ']') {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) {
+        stack.pop()
+      }
+    }
+  }
+
+  if (inString || stack.length === 0 || stack.length > 6) {
+    return undefined
+  }
+
+  candidate = candidate.replace(/,\s*$/, '') + stack.reverse().join('')
+  candidate = candidate.replace(/,\s*([}\]])/g, '$1')
+  try {
+    return JSON.parse(candidate) as unknown
+  } catch {
+    return undefined
+  }
+}
+
 function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIndex: number, toolParamNames?: ReadonlyMap<string, readonly string[]>): AgentToolCall[] {
   const results: AgentToolCall[] = []
 
   // 1. Try JSON object or array: {"name": "...", "arguments": {...}} or {"tool": "...", "args": {...}}
   if (body.startsWith('{') || body.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(body) as unknown
+    const parsed = tryParseJsonWithRepair(body)
+    if (parsed !== undefined) {
       const items = Array.isArray(parsed) ? parsed : [parsed]
       for (const item of items) {
         if (!item || typeof item !== 'object') continue
@@ -72,7 +138,8 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
         const name = typeof obj.name === 'string' ? obj.name : typeof obj.tool === 'string' ? obj.tool : ''
         if (!name || !allowedToolNames.has(name)) continue
         const rawArgs = obj.arguments ?? obj.args ?? obj.params ?? {}
-        const argsStr = typeof rawArgs === 'string' ? rawArgs : JSON.stringify(rawArgs)
+        const repairedRawArgs = typeof rawArgs === 'string' ? (tryParseJsonWithRepair(rawArgs) ?? rawArgs) : rawArgs
+        const argsStr = typeof repairedRawArgs === 'string' ? repairedRawArgs : JSON.stringify(repairedRawArgs)
         results.push({
           id: `fallback_tc_${Date.now()}_${startIndex + results.length}`,
           type: 'function',
@@ -80,8 +147,6 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
         })
       }
       if (results.length > 0) return results
-    } catch {
-      // Fall through to line-by-line parsing
     }
   }
 
@@ -129,13 +194,9 @@ function parseLiteralArg(token: string): unknown {
 function parseKeywordOrJsonArgs(rawArgs: string, paramNames?: readonly string[]): Record<string, unknown> {
   if (!rawArgs) return {}
   if (rawArgs.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(rawArgs) as unknown
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>
-      }
-    } catch {
-      // Fall through to keyword arg parsing
+    const parsed = tryParseJsonWithRepair(rawArgs)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
     }
   }
 

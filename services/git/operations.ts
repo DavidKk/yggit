@@ -443,8 +443,105 @@ export async function gitPush(
   return { ok: true, message: cleanGitMessage(stdout || stderr, '推送成功') }
 }
 
+async function getBranchPullRemoteConfig(repo: string, targetBranch?: string, explicitRemote?: string): Promise<{ targetRemote: string; remoteBranch?: string }> {
+  const targetRemote = await getTargetRemote(repo, targetBranch, explicitRemote)
+  if (!targetBranch) {
+    return { targetRemote }
+  }
+  try {
+    const mergeRes = await runGit(repo, ['config', `branch.${targetBranch}.merge`])
+    const cleaned = mergeRes.stdout.trim().replace(/^refs\/heads\//, '')
+    if (cleaned) {
+      return { targetRemote, remoteBranch: cleaned }
+    }
+  } catch {
+    // Fallback to matching remote branch name when no upstream merge config exists
+  }
+  return { targetRemote, remoteBranch: targetBranch }
+}
+
 export async function gitPull(repoInput: string, options?: { remote?: string; branch?: string; rebase?: boolean; ffOnly?: boolean }): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveGitRepo(repoInput)
+
+  let currentBranch = ''
+  try {
+    const branchRes = await runGit(repo, ['symbolic-ref', '--short', 'HEAD'])
+    currentBranch = branchRes.stdout.trim()
+  } catch {
+    currentBranch = ''
+  }
+
+  const rawBranch = options?.branch?.trim().replace(/^refs\/heads\//, '') || ''
+  const preliminaryRemote = options?.remote?.trim()
+  const normalizedWithoutPrefix = rawBranch.replace(/^refs\/remotes\/[^/]+\//, '')
+  const candidateBranch =
+    preliminaryRemote && normalizedWithoutPrefix.startsWith(`${preliminaryRemote}/`) ? normalizedWithoutPrefix.slice(preliminaryRemote.length + 1) : normalizedWithoutPrefix
+
+  const { targetRemote, remoteBranch: configuredRemoteBranch } = await getBranchPullRemoteConfig(repo, candidateBranch || currentBranch, preliminaryRemote)
+  const targetBranch = !preliminaryRemote && candidateBranch.startsWith(`${targetRemote}/`) ? candidateBranch.slice(targetRemote.length + 1) : candidateBranch
+  const remoteBranch = configuredRemoteBranch || targetBranch
+
+  // Updating a non-current local branch directly via `git pull <remote> <branch>` would wrongly merge into HEAD.
+  if (targetBranch && targetBranch !== currentBranch) {
+    let linkedWorktreePath = ''
+    try {
+      const wtOut = await runGit(repo, ['worktree', 'list', '--porcelain'])
+      const checkedOutWt = parseGitWorktrees(wtOut.stdout).find((wt) => !wt.bare && !wt.prunable && wt.branch === targetBranch && wt.path)
+      if (checkedOutWt?.path) {
+        linkedWorktreePath = checkedOutWt.path
+      }
+    } catch {
+      // Ignore worktree inspection error and attempt direct ref fast-forward
+    }
+
+    if (linkedWorktreePath) {
+      const wtArgs = ['pull']
+      if (options?.rebase) {
+        wtArgs.push('--rebase')
+      } else if (options?.ffOnly) {
+        wtArgs.push('--ff-only')
+      }
+      wtArgs.push(targetRemote, remoteBranch)
+      const { stdout, stderr } = await runGit(linkedWorktreePath, wtArgs)
+      return { ok: true, message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 拉取成功`) }
+    }
+
+    if (options?.rebase) {
+      throw new Error(`非当前分支 ${targetBranch} 未检出，无法执行 rebase 拉取；请先切换分支或使用快进拉取`)
+    }
+
+    let beforeOid = ''
+    try {
+      const oidRes = await runGit(repo, ['rev-parse', '--verify', `refs/heads/${targetBranch}`])
+      beforeOid = oidRes.stdout.trim()
+    } catch {
+      beforeOid = ''
+    }
+
+    const { stdout, stderr } = await runGit(repo, [
+      'fetch',
+      targetRemote,
+      `refs/heads/${remoteBranch}:refs/heads/${targetBranch}`,
+      `+refs/heads/${remoteBranch}:refs/remotes/${targetRemote}/${remoteBranch}`,
+    ])
+
+    let afterOid = ''
+    try {
+      const oidRes = await runGit(repo, ['rev-parse', '--verify', `refs/heads/${targetBranch}`])
+      afterOid = oidRes.stdout.trim()
+    } catch {
+      afterOid = ''
+    }
+
+    if (beforeOid && afterOid && beforeOid === afterOid) {
+      return { ok: true, message: `分支 ${targetBranch} 已是最新 (${targetRemote}/${remoteBranch})` }
+    }
+    return {
+      ok: true,
+      message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 已快进更新至 ${targetRemote}/${remoteBranch}`),
+    }
+  }
+
   const args = ['pull']
   if (options?.rebase) {
     args.push('--rebase')
@@ -452,11 +549,8 @@ export async function gitPull(repoInput: string, options?: { remote?: string; br
     args.push('--ff-only')
   }
 
-  const targetBranch = options?.branch?.trim()
-  const targetRemote = await getTargetRemote(repo, targetBranch, options?.remote)
-
   if (targetBranch) {
-    args.push(targetRemote, targetBranch)
+    args.push(targetRemote, remoteBranch)
   } else if (options?.remote) {
     args.push(targetRemote)
   }

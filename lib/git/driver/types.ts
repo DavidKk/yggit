@@ -364,7 +364,7 @@ export interface IGitDriver {
   /**
    * Remove a single missing (`prunable`) worktree entry
    */
-  removeWorktree?(repo: string, worktreePath: string): Promise<{ ok: boolean; message: string }>
+  removeWorktree?(repo: string, worktreePath: string, options?: { allowActive?: boolean; force?: boolean }): Promise<{ ok: boolean; message: string }>
 
   /**
    * Prune missing (`prunable`) worktree entries (all when `paths` is omitted, or only selected paths)

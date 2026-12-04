@@ -367,5 +367,86 @@ describe('Danger context menu single-click -> confirm modal flow', () => {
       await restoreRun.done
     })
     expect(restoreFile).toHaveBeenCalledWith('/repo/demo', mockCommit.hash, 'src/app.ts')
+
+    // 8. Delete local branch blocked by diverged upstream prompts second force-delete confirm and retries with force=true
+    deleteBranch.mockClear()
+    deleteBranch
+      .mockRejectedValueOnce(
+        new Error(
+          "警告：并未删除分支 'feat/upstream-diverged'，虽然它已经合并到 HEAD，然而却尚未被合并到分支 'refs/remotes/origin/feat/upstream-diverged'\n错误：分支 'feat/upstream-diverged' 没有完全合并"
+        )
+      )
+      .mockResolvedValueOnce({ ok: true, message: 'force deleted' })
+
+    await act(async () => {
+      openBranchMenu(fakeEvent, { name: 'feat/upstream-diverged', path: 'feat/upstream-diverged', current: false, tip: mockCommit.hash, upstream: '' }, 'local')
+    })
+    const deleteDivergedItem = findMenuItem(menuItems, 'delete-branch')
+    const deleteDivergedRun = await triggerAndOpenModal(() => deleteDivergedItem?.onSelect?.())
+    // First modal: confirm standard delete
+    await clickConfirmButton()
+    // Second modal opens asking to force delete (-D)
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    await clickConfirmButton()
+    await act(async () => {
+      await deleteDivergedRun.done
+    })
+    expect(deleteBranch).toHaveBeenNthCalledWith(1, '/repo/demo', 'feat/upstream-diverged')
+    expect(deleteBranch).toHaveBeenNthCalledWith(2, '/repo/demo', 'feat/upstream-diverged', true)
+  })
+
+  it('refreshes the panel after deleting a branch with runWithGraphRollback and force fallback', async () => {
+    const deleteBranch = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("error: The branch 'feat/rollback-sync' is not fully merged."))
+      .mockResolvedValueOnce({ ok: true, message: 'force deleted' })
+    const onRefresh = jest.fn(async () => {})
+    const runWithGraphRollback = jest.fn(async (_updater: unknown, execute: () => Promise<unknown>) => {
+      await execute()
+      return true
+    })
+    ;(getGitDriver as jest.Mock).mockReturnValue({ deleteBranch })
+
+    let api!: ReturnType<typeof useGitBranchActions>
+    function Harness() {
+      api = useGitBranchActions({
+        view: mockView,
+        loadRef: { current: jest.fn(async () => {}) },
+        onRefresh,
+        notification: { success: jest.fn(), error: jest.fn() },
+        setBusy: jest.fn(),
+        setProgressStage: jest.fn(),
+        setRenameModal: jest.fn(),
+        setCreateBranchModal: jest.fn(),
+        runWithGraphRollback: runWithGraphRollback as never,
+      })
+      return null
+    }
+
+    await act(async () => {
+      root.render(
+        <ConfirmProvider>
+          <Harness />
+        </ConfirmProvider>
+      )
+    })
+
+    const run = await triggerAndOpenModal(() => api.handleDeleteBranch('feat/rollback-sync'))
+    await clickConfirmButton()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await clickConfirmButton()
+    await act(async () => {
+      await run.done
+    })
+
+    expect(deleteBranch).toHaveBeenNthCalledWith(2, '/repo/demo', 'feat/rollback-sync', true)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 })

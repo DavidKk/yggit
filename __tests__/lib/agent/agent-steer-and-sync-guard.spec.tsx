@@ -124,6 +124,19 @@ describe('Agent immediate steering and stale server thread guard', () => {
       })
     ).toBe(false)
 
+    // Running/active update for a DIFFERENT session must NOT hijack the currently active session
+    expect(
+      shouldAcceptExternalThreadUpdate({
+        hasActiveLocalRun: false,
+        externalUpdatedAt: 9999,
+        externalSessionId: 'sess_other_running',
+        externalRunStatus: 'running',
+        localUpdatedAt: 5000,
+        localMessagesCount: 2,
+        currentSessionId: 'sess_cur',
+      })
+    ).toBe(false)
+
     // Genuine newer completion for the SAME session is accepted
     expect(
       shouldAcceptExternalThreadUpdate({
@@ -207,5 +220,176 @@ describe('Agent immediate steering and stale server thread guard', () => {
       ['user', '只要本地分支'],
       ['assistant', '已按新要求列出本地已合并分支。'],
     ])
+  })
+
+  it('keeps Session A title and messages isolated when switching away from running Session B', async () => {
+    let bResolve!: (value: Awaited<ReturnType<typeof sendAgentCompletion>>) => void
+    mockSendAgentCompletion
+      .mockResolvedValueOnce({
+        id: 'resp_a',
+        content: 'Session A finished reply.',
+        usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+        latencyMs: 3,
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            bResolve = resolve
+          })
+      )
+
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    const agentRef: AgentHarnessRef = { current: null }
+
+    act(() => {
+      root!.render(
+        <AgentProvider currentRepo="/repo/session-isolation">
+          <Harness agentRef={agentRef} />
+        </AgentProvider>
+      )
+    })
+
+    // Turn in Session A
+    await act(async () => {
+      await agentRef.current!.sendMessage('Session A prompt title')
+      await flushMicrotasks()
+    })
+    const sessA = agentRef.current!.sessionId!
+
+    // Create Session B and start running B
+    act(() => {
+      agentRef.current!.createNewSession?.()
+    })
+    const sessB = agentRef.current!.sessionId!
+    expect(sessB).not.toBe(sessA)
+
+    let turnBPromise!: Promise<void>
+    act(() => {
+      turnBPromise = agentRef.current!.sendMessage('Session B running title')
+    })
+    await act(async () => {
+      await flushMicrotasks()
+    })
+
+    // Switch back to Session A while B is still pending/running
+    act(() => {
+      agentRef.current!.switchSession?.(sessA)
+    })
+    await act(async () => {
+      bResolve({
+        id: 'resp_b',
+        content: 'Session B finished reply.',
+        usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+        latencyMs: 3,
+      })
+      await turnBPromise
+      await flushMicrotasks()
+    })
+
+    const snapA = agentRef.current!.sessions?.find((s) => s.sessionId === sessA)
+    const snapB = agentRef.current!.sessions?.find((s) => s.sessionId === sessB)
+    expect(snapA?.title).toBe('Session A prompt title')
+    expect(snapB?.title).toBe('Session B running title')
+    expect(snapB?.messages.map((m) => m.content)).toEqual(['Session B running title', 'Session B finished reply.'])
+    expect(agentRef.current!.messages.map((m) => m.content)).toEqual(['Session A prompt title', 'Session A finished reply.'])
+  })
+
+  it('does not abort or time out running Session A when switching to Session B and running B concurrently', async () => {
+    let signalA: AbortSignal | undefined
+    let resolveA!: (value: Awaited<ReturnType<typeof sendAgentCompletion>>) => void
+    let resolveB!: (value: Awaited<ReturnType<typeof sendAgentCompletion>>) => void
+
+    mockSendAgentCompletion
+      .mockImplementationOnce(({ signal }) => {
+        signalA = signal
+        return new Promise((resolve) => {
+          resolveA = resolve
+        })
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveB = resolve
+          })
+      )
+
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    const agentRef: AgentHarnessRef = { current: null }
+
+    act(() => {
+      root!.render(
+        <AgentProvider currentRepo="/repo/concurrent-sessions">
+          <Harness agentRef={agentRef} />
+        </AgentProvider>
+      )
+    })
+
+    const sessA = agentRef.current!.sessionId!
+    let turnAPromise!: Promise<void>
+    act(() => {
+      turnAPromise = agentRef.current!.sendMessage('Session A deep analysis')
+    })
+    await act(async () => {
+      for (let i = 0; i < 6 && !signalA; i += 1) {
+        await flushMicrotasks()
+      }
+    })
+    expect(signalA?.aborted).toBe(false)
+    expect(agentRef.current!.isProcessing).toBe(true)
+
+    // Switch to a brand new Session B while Session A is analyzing
+    act(() => {
+      agentRef.current!.createNewSession?.()
+    })
+    const sessB = agentRef.current!.sessionId!
+    expect(sessB).not.toBe(sessA)
+    expect(signalA?.aborted).toBe(false)
+    expect(agentRef.current!.isProcessing).toBe(false)
+    expect(agentRef.current!.runningSessionIds).toEqual([sessA])
+
+    // Start Session B concurrently while Session A is still running
+    let turnBPromise!: Promise<void>
+    act(() => {
+      turnBPromise = agentRef.current!.sendMessage('Session B parallel question')
+    })
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    expect(signalA?.aborted).toBe(false)
+    expect(agentRef.current!.runningSessionIds).toEqual(expect.arrayContaining([sessA, sessB]))
+
+    // Complete Session A in the background while viewing Session B
+    await act(async () => {
+      resolveA({
+        id: 'resp_a_done',
+        content: 'Session A completed after switch.',
+        usage: { promptTokens: 2, completionTokens: 2, totalTokens: 4 },
+        latencyMs: 5,
+      })
+      await turnAPromise
+      await flushMicrotasks()
+    })
+
+    // Complete Session B
+    await act(async () => {
+      resolveB({
+        id: 'resp_b_done',
+        content: 'Session B completed concurrently.',
+        usage: { promptTokens: 2, completionTokens: 2, totalTokens: 4 },
+        latencyMs: 5,
+      })
+      await turnBPromise
+      await flushMicrotasks()
+    })
+
+    expect(agentRef.current!.messages.map((m) => m.content)).toEqual(['Session B parallel question', 'Session B completed concurrently.'])
+    const snapA = agentRef.current!.sessions?.find((s) => s.sessionId === sessA)
+    const snapB = agentRef.current!.sessions?.find((s) => s.sessionId === sessB)
+    expect(snapA?.messages.map((m) => m.content)).toEqual(['Session A deep analysis', 'Session A completed after switch.'])
+    expect(snapB?.messages.map((m) => m.content)).toEqual(['Session B parallel question', 'Session B completed concurrently.'])
   })
 })

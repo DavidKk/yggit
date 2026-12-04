@@ -154,6 +154,52 @@ describe('GitSidebar folder batch deletion & menu order', () => {
       rootFolder.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
     })
 
+    // Right-clicking a folder offers Expand/Collapse All instead of single Expand group
+    expect(document.querySelector('[data-menu-key="toggle-folder"]')).toBeNull()
+    const toggleAllBtn = document.querySelector('[data-menu-key="toggle-folder-all"]') as HTMLElement | null
+    expect(toggleAllBtn).not.toBeNull()
+    expect(host.querySelector('[data-git-tree-id="local:feature/sub"]')).not.toBeNull()
+
+    // Collapse all nested folders, then verify Expand All expands both root and nested folders again
+    await act(async () => {
+      toggleAllBtn!.click()
+    })
+    expect(host.querySelector('[data-git-tree-id="local:feature/sub"]')).toBeNull()
+
+    await act(async () => {
+      rootFolder.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+    })
+    const expandAllBtn = document.querySelector('[data-menu-key="toggle-folder-all"]') as HTMLElement
+    await act(async () => {
+      expandAllBtn.click()
+    })
+    expect(host.querySelector('[data-git-tree-id="local:feature/sub/deep"]')).not.toBeNull()
+
+    await act(async () => {
+      rootFolder.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+    })
+
+    const quotedEvents: Array<{ reference?: { kind?: string; folder?: string; title?: string }; prompt?: string }> = []
+    const onAgentOpen = (evt: Event) => {
+      quotedEvents.push((evt as CustomEvent).detail)
+    }
+    window.addEventListener('yggit:agent_open', onAgentOpen)
+    const quoteFolderBtn = document.querySelector('[data-menu-key="quote-folder-to-agent"]') as HTMLElement
+    expect(quoteFolderBtn).not.toBeNull()
+    await act(async () => {
+      quoteFolderBtn.click()
+    })
+    window.removeEventListener('yggit:agent_open', onAgentOpen)
+    expect(quotedEvents).toHaveLength(1)
+    expect(quotedEvents[0].reference?.kind).toBe('folder')
+    expect(quotedEvents[0].reference?.folder).toBe('feature')
+    expect(quotedEvents[0].prompt).toContain('feature/sub/a')
+    expect(quotedEvents[0].prompt).toContain('feature/top-c')
+
+    await act(async () => {
+      rootFolder.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+    })
+
     const deleteMenuBtn = document.querySelector('[data-menu-key="delete-folder-branches"]') as HTMLElement
     expect(deleteMenuBtn).not.toBeNull()
     expect(deleteMenuBtn.textContent).toContain('3')

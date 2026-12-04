@@ -7,6 +7,7 @@ export interface DangerConfirmInput {
   description: string
   confirmLabel?: string
   confirmVariant?: ConfirmRequest['confirmVariant']
+  checkbox?: ConfirmRequest['checkbox']
 }
 
 /**
@@ -20,7 +21,9 @@ export async function requestDangerConfirm(confirmModal: OptionalConfirmFn, inpu
       description: input.description,
       confirmLabel: input.confirmLabel,
       confirmVariant: input.confirmVariant ?? 'fail',
+      ...(input.checkbox ? { checkbox: input.checkbox } : {}),
     })
   }
+  input.checkbox?.onChange?.(Boolean(input.checkbox.defaultChecked))
   return typeof window !== 'undefined' ? window.confirm(input.description || input.title) : true
 }

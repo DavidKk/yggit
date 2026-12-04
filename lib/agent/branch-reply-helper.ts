@@ -1,8 +1,18 @@
 import { resolveFallbackAssistantContent, type TranslateFn } from './agent-reply-fallback'
+import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-report'
 import { stripToolCodeBlocks } from './fallback-tool-parser'
 import { type AuditedStashEntry, buildDirectStashAuditReply, ensureCompleteStashAuditReply } from './stash-audit-helper'
 import type { AgentTraceToolExecution } from './trace-logger'
 import type { AgentChatMessage } from './types'
+
+export interface BranchMergeNodeReport {
+  shortHash: string
+  subject: string
+  mergedBranch?: string
+  targetRef?: string
+  author?: string
+  date?: string
+}
 
 export interface BranchQueryReport {
   toolName: 'get_merged_branches' | 'get_unmerged_branches'
@@ -12,6 +22,7 @@ export interface BranchQueryReport {
   remoteCount: number
   localBranchNames: string[]
   remoteSampleNames: string[]
+  recentMerges?: BranchMergeNodeReport[]
   summary?: string
 }
 
@@ -27,9 +38,10 @@ export function extractBranchQueryReportFromToolResult(toolName: string, result:
   const totalCount = Number(isMerged ? (rec.totalMergedCount ?? rec.total ?? 0) : (rec.totalUnmergedCount ?? rec.total ?? 0))
   const localCount = Number(isMerged ? (rec.localMergedCount ?? 0) : (rec.localUnmergedCount ?? 0))
   const remoteCount = Number(isMerged ? (rec.remoteMergedCount ?? 0) : (rec.remoteUnmergedCount ?? 0))
+  const scopedToReturned = rec.sortBy === 'recent' || typeof rec.limitUsed === 'number'
 
   const rawLocalList = isMerged ? rec.localMergedBranches : rec.localUnmergedBranches
-  const localBranchNames = Array.isArray(rawLocalList) ? rawLocalList.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : []
+  const localBranchNames = !scopedToReturned && Array.isArray(rawLocalList) ? rawLocalList.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : []
 
   const rawEntries = isMerged ? rec.mergedBranches : rec.unmergedBranches
   const remoteSampleNames: string[] = []
@@ -47,7 +59,26 @@ export function extractBranchQueryReportFromToolResult(toolName: string, result:
     }
   }
 
-  if (!Number.isFinite(totalCount) && localBranchNames.length === 0 && remoteSampleNames.length === 0) {
+  const recentMerges: BranchMergeNodeReport[] = []
+  if (Array.isArray(rec.recentMerges)) {
+    for (const rawNode of rec.recentMerges.slice(0, 5)) {
+      if (!rawNode || typeof rawNode !== 'object') continue
+      const node = rawNode as Record<string, unknown>
+      const shortHash = typeof node.shortHash === 'string' ? node.shortHash.trim() : typeof node.hash === 'string' ? node.hash.slice(0, 7) : ''
+      const subject = typeof node.subject === 'string' ? node.subject.trim() : ''
+      if (!shortHash && !subject) continue
+      recentMerges.push({
+        shortHash,
+        subject,
+        ...(typeof node.mergedBranch === 'string' && node.mergedBranch ? { mergedBranch: node.mergedBranch } : {}),
+        ...(typeof node.targetRef === 'string' && node.targetRef ? { targetRef: node.targetRef } : {}),
+        ...(typeof node.author === 'string' && node.author ? { author: node.author } : {}),
+        ...(typeof node.date === 'string' && node.date ? { date: node.date } : {}),
+      })
+    }
+  }
+
+  if (!Number.isFinite(totalCount) && localBranchNames.length === 0 && remoteSampleNames.length === 0 && recentMerges.length === 0) {
     return null
   }
 
@@ -59,12 +90,13 @@ export function extractBranchQueryReportFromToolResult(toolName: string, result:
     remoteCount: Number.isFinite(remoteCount) ? remoteCount : remoteSampleNames.length,
     localBranchNames,
     remoteSampleNames,
+    ...(recentMerges.length > 0 ? { recentMerges } : {}),
     summary: typeof rec.summary === 'string' && rec.summary.trim() ? rec.summary.trim() : undefined,
   }
 }
 
 export function buildDirectBranchQueryReply(report: BranchQueryReport): string {
-  if (report.totalCount === 0 && report.localBranchNames.length === 0 && report.remoteSampleNames.length === 0) {
+  if (report.totalCount === 0 && report.localBranchNames.length === 0 && report.remoteSampleNames.length === 0 && !report.recentMerges?.length) {
     return report.summary || ''
   }
 
@@ -74,6 +106,17 @@ export function buildDirectBranchQueryReply(report: BranchQueryReport): string {
   } else {
     const verb = report.toolName === 'get_merged_branches' ? '已合并到' : '尚未合并到'
     lines.push(`共查询到 ${report.totalCount} 个${verb} \`${report.targetBranch}\` 的分支（本地 ${report.localCount} 个，远程 ${report.remoteCount} 个）：`)
+  }
+
+  if (report.recentMerges && report.recentMerges.length > 0) {
+    lines.push('')
+    lines.push('**最近合并节点：**')
+    for (const node of report.recentMerges) {
+      const meta = [node.mergedBranch ? `分支 \`${node.mergedBranch}\`` : '', node.targetRef ? `合入 \`${node.targetRef}\`` : '', node.author || '', node.date || '']
+        .filter(Boolean)
+        .join(' · ')
+      lines.push(`- \`${node.shortHash}\` ${node.subject}${meta ? `（${meta}）` : ''}`)
+    }
   }
 
   if (report.localBranchNames.length > 0) {
@@ -100,9 +143,9 @@ export function buildDirectBranchQueryReply(report: BranchQueryReport): string {
 export function ensureCompleteBranchQueryReply(reply: string, report: BranchQueryReport): string {
   if (!reply.trim()) return buildDirectBranchQueryReply(report)
   const expectedNames = [...report.localBranchNames, ...report.remoteSampleNames]
-  if (expectedNames.length === 0) return reply
   const mentionsAnyBranch = expectedNames.some((name) => reply.includes(name))
-  if (mentionsAnyBranch) return reply
+  const mentionsAnyMerge = Boolean(report.recentMerges?.some((m) => (m.shortHash && reply.includes(m.shortHash)) || (m.mergedBranch && reply.includes(m.mergedBranch))))
+  if ((expectedNames.length === 0 && !report.recentMerges?.length) || mentionsAnyBranch || mentionsAnyMerge) return reply
   const appendix = buildDirectBranchQueryReply(report)
   return appendix ? `${reply.trimEnd()}\n\n${appendix}` : reply
 }
@@ -138,10 +181,17 @@ export function resolveFinalAgentReplyText(params: {
   deferredProse: string
   latestAuditedStashes: AuditedStashEntry[]
   latestBranchReport: BranchQueryReport | null
+  auditReply?: string
   toolExecutions: AgentTraceToolExecution[]
   hitLoopGuard: boolean
   t: TranslateFn
 }): { cleanedContent: string; isFallbackReply: boolean } {
+  if (!params.hasDeferredApproval && params.auditReply) {
+    const dataTools = params.toolExecutions.filter(({ name }) => name !== 'propose_follow_up_actions')
+    if (dataTools.length === 1 && dataTools[0].name === BRANCH_AUDIT_TOOL_NAME) {
+      return { cleanedContent: params.auditReply, isFallbackReply: false }
+    }
+  }
   const strippedContent = stripToolCodeBlocks(params.rawContent || '')
   const isEmptyModelReply = !strippedContent.trim()
   const resolvedFromStashAudit = !params.hasDeferredApproval && isEmptyModelReply && params.latestAuditedStashes.length > 0

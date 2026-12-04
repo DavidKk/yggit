@@ -5,22 +5,53 @@ import type React from 'react'
 
 import { type GitDriverMode } from '@/lib/git/driver'
 import { withDriverModePath } from '@/lib/git/route-mode'
+import { getLivePageTools } from '@/lib/mcp/live-page-tools'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
+import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import type { ClientServerPendingApproval } from './local-server-sync'
-import type { ModelFilterOptions } from './model-filter'
+import type { ClientServerPendingApproval, ClientServerUiEffect } from './local-server-sync'
+import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
 import type { AgentPermissionCategory, AgentPermissionMode, AgentPermissionStore, AgentRuleAction, AgentRuntimePermissionConfig, AgentRuntimeScope } from './permissions'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
 import type { AgentSessionSnapshot } from './session-history'
-import type { SpotlightContextValue } from './spotlight-context'
-import { withSystemPrompt } from './system-prompt'
+import type { AgentCodeAnnotation, AgentSidebarAnnotation, SpotlightContextValue } from './spotlight-context'
+import { type SystemPromptConfigHint, withSystemPrompt } from './system-prompt'
 import type { ToolExecutionResponse } from './tools'
-import type { AgentChatMessage, AgentDockMode, EphemeralAgentConfig } from './types'
+import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode, type EphemeralAgentConfig } from './types'
 import { getWorkdeskContext } from './workdesk-context'
 
-export function buildAgentSystemMessages(history: AgentChatMessage[], skillsPrompt: string): AgentChatMessage[] {
-  const base = withSystemPrompt(history)
+export function prepareBaseHistoryForLlm(baseHistory: AgentChatMessage[], promptForLlm: string): AgentChatMessage[] {
+  if (!promptForLlm || baseHistory.length === 0) return baseHistory
+  const lastIdx = baseHistory.length - 1
+  const lastMsg = baseHistory[lastIdx]
+  if (lastMsg?.role === 'user' && lastMsg.content !== promptForLlm) {
+    const copy = [...baseHistory]
+    copy[lastIdx] = { ...lastMsg, content: promptForLlm }
+    return copy
+  }
+  return baseHistory
+}
+
+export function resolveDispatchTransport(params: {
+  config: EphemeralAgentConfig
+  modelFilter: ModelFilterOptions
+  chatMode: GitDriverMode
+  repo: string
+  edgeWorkerSupported: boolean
+}): { shouldTryServer: boolean; shouldTryEdgeWorker: boolean } {
+  const isBrowserOnly = params.config.provider === 'browser-ai' || params.config.provider === 'browser-local'
+  const isCli = Boolean(AGENT_PRESETS[params.config.provider]?.isCli)
+  const hasInteractivePageTools = getLivePageTools().length > 0 && !params.repo && !isCli
+  const isAllowed = isModelAllowed(params.config.model, params.modelFilter)
+  return {
+    shouldTryServer: !isBrowserOnly && !hasInteractivePageTools && isAllowed && params.chatMode === 'local',
+    shouldTryEdgeWorker: !isBrowserOnly && !hasInteractivePageTools && isAllowed && params.chatMode === 'edge' && !isCli && params.edgeWorkerSupported,
+  }
+}
+
+export function buildAgentSystemMessages(history: AgentChatMessage[], skillsPrompt: string, config?: SystemPromptConfigHint | null): AgentChatMessage[] {
+  const base = withSystemPrompt(history, config)
   let extraSystem = skillsPrompt
   const wdCtx = getWorkdeskContext()
   if (wdCtx) {
@@ -112,6 +143,9 @@ export function applyToolExecutionSideEffects(params: {
       const routeMap: Record<string, string> = {
         settings_models_new: '/settings/models/new',
         settings_models: '/settings/models',
+        settings_prompts: '/settings/prompts',
+        settings_skills: '/settings/skills',
+        settings_mcp: '/settings/mcp',
         settings_privacy: '/settings/privacy',
         settings_permissions: '/settings/permissions',
         settings_general: '/settings/general',
@@ -146,6 +180,53 @@ export function applyToolExecutionSideEffects(params: {
   return navigated
 }
 
+export const REDACTION_OPTIONS_STORAGE_KEY = 'yggit.agent.redaction-options.v1'
+
+export function loadStoredRedactionOptions(): RedactionOptions {
+  try {
+    const raw = localStorage.getItem(REDACTION_OPTIONS_STORAGE_KEY)
+    if (!raw) return DEFAULT_REDACTION_OPTIONS
+    const parsed = JSON.parse(raw) as Partial<RedactionOptions>
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_REDACTION_OPTIONS
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_REDACTION_OPTIONS.enabled,
+      categories: {
+        secrets: typeof parsed.categories?.secrets === 'boolean' ? parsed.categories.secrets : DEFAULT_REDACTION_OPTIONS.categories.secrets,
+        pii: typeof parsed.categories?.pii === 'boolean' ? parsed.categories.pii : DEFAULT_REDACTION_OPTIONS.categories.pii,
+        network: typeof parsed.categories?.network === 'boolean' ? parsed.categories.network : DEFAULT_REDACTION_OPTIONS.categories.network,
+        custom: typeof parsed.categories?.custom === 'boolean' ? parsed.categories.custom : DEFAULT_REDACTION_OPTIONS.categories.custom,
+      },
+      customWords: Array.isArray(parsed.customWords) ? parsed.customWords : DEFAULT_REDACTION_OPTIONS.customWords,
+      allowList: Array.isArray(parsed.allowList) ? parsed.allowList : DEFAULT_REDACTION_OPTIONS.allowList,
+    }
+  } catch {
+    return DEFAULT_REDACTION_OPTIONS
+  }
+}
+
+export function applyServerUiEffectsToSpotlight(effects: ClientServerUiEffect[], spotlightCtx: SpotlightContextValue | null): void {
+  for (const eff of effects) {
+    if (eff.tool === 'spotlight_commits' && Array.isArray(eff.args.targets)) {
+      spotlightCtx?.setSpotlightTargets(eff.args.targets as SpotlightTarget[])
+    } else if (eff.tool === 'yggit_mark_sidebar_items' && Array.isArray(eff.args.targets)) {
+      spotlightCtx?.setSidebarSpotlightTargets?.(eff.args.targets as AgentSidebarAnnotation[])
+    } else if (eff.tool === 'inspect_code_issue' && spotlightCtx) {
+      spotlightCtx.setCodeAnnotation({
+        file: String(eff.args.file || ''),
+        startLine: Number(eff.args.startLine) || 1,
+        endLine: eff.args.endLine ? Number(eff.args.endLine) : undefined,
+        commitHash: eff.args.commitHash ? String(eff.args.commitHash) : undefined,
+        title: eff.args.title ? String(eff.args.title) : undefined,
+        message: String(eff.args.message || ''),
+        severity: 'agent',
+        author: 'Git Agent',
+      } satisfies AgentCodeAnnotation)
+    } else if (eff.tool === 'set_ui_theme' && typeof eff.args.theme === 'string') {
+      writeStoredTheme(eff.args.theme as ThemePreference)
+    }
+  }
+}
+
 export interface AgentContextValue {
   config: EphemeralAgentConfig
   profiles: AgentModelProfile[]
@@ -172,6 +253,7 @@ export interface AgentContextValue {
   setDockMode: (mode: AgentDockMode) => void
   sessionId?: string
   sessions?: AgentSessionSnapshot[]
+  runningSessionIds?: string[]
   createNewSession?: () => void
   switchSession?: (sessionId: string) => void
   renameSession?: (sessionId: string, title: string) => void

@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useState } from 'react'
-import { LuCheck, LuKeyRound, LuNetwork, LuPlus, LuRefreshCw, LuServer, LuTrash2, LuWrench } from 'react-icons/lu'
+import { LuCheck, LuKeyRound, LuPlug, LuPlus, LuRefreshCw, LuServer, LuTrash2, LuWrench } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -273,7 +273,7 @@ export function McpServerEditor({ serverId }: McpServerEditorProps) {
         <SettingsSectionCard
           title={
             <div className="flex items-center gap-2">
-              <LuNetwork className="size-4 text-accent" />
+              <LuPlug className="size-4 text-accent" />
               <span>Add HTTP MCP Server</span>
             </div>
           }

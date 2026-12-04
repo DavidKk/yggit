@@ -1,13 +1,16 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { branchAuditJa } from './branch-audit-locales'
 import { toolEmbeddingJa } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusJa } from './general-menus-locales-cjk'
 import { permissionsJa } from './permissions-locales-cjk'
+import { systemPromptJa } from './system-prompt-locales-cjk'
 
 export const gitAgentJa: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentEn.gitAgent,
+    branchAudit: branchAuditJa,
     barDragHint: 'ドラッグして位置を変更',
     barPlaceholder: 'Yggi に質問する (例: 本日のマージ確認 / ブランチ汚染調査)...',
     barAria: 'Yggi アシスタント',
@@ -250,5 +253,6 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     ...generalMenusJa,
     ...permissionsJa,
     ...toolEmbeddingJa,
+    ...systemPromptJa,
   },
 }

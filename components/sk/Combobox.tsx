@@ -181,7 +181,7 @@ export function Combobox({
           <div
             ref={panelRef}
             className={cn(
-              'fixed z-[60] flex flex-col overflow-hidden rounded-md border border-line bg-[var(--panel-2)] shadow-[0_12px_32px_rgb(0_0_0/0.35)]',
+              'fixed z-[60] flex flex-col overflow-hidden rounded-md border border-line bg-panel dark:bg-[var(--panel-2)] shadow-[0_12px_32px_rgb(0_0_0/0.35)]',
               panelWidth === 'content' ? 'w-max min-w-full' : 'w-full'
             )}
             style={{ ...panelStyle, maxHeight: PANEL_MAX_HEIGHT_PX }}

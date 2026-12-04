@@ -27,14 +27,17 @@ export function parseGitLog(raw: string): GitCommit[] {
     .filter((commit) => commit.hash.length > 0)
 }
 
-/** `git for-each-ref --format=%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)` */
+export const GIT_BRANCH_REF_FORMAT = '%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)%00%(authorname)%00%(creatordate:iso-strict)'
+export const GIT_REMOTE_REF_FORMAT = '%(refname:short)%00%(objectname)%00%(authorname)%00%(creatordate:iso-strict)'
+
+/** `git for-each-ref refs/heads --format=...` */
 export function parseGitBranches(raw: string): GitBranch[] {
   return raw
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [name = '', upstream = '', head = '', tip = '', track = ''] = line.split('\0')
+      const [name = '', upstream = '', head = '', tip = '', track = '', author = '', date = ''] = line.split('\0')
       let ahead: number | undefined
       let behind: number | undefined
       let gone: boolean | undefined
@@ -53,25 +56,27 @@ export function parseGitBranches(raw: string): GitBranch[] {
         ahead,
         behind,
         gone,
+        ...(author ? { author } : {}),
+        ...(date ? { date } : {}),
       }
     })
     .filter((branch) => branch.name.length > 0)
 }
 
-/** `git for-each-ref refs/remotes --format=%(refname:short)%00%(objectname)` */
+/** `git for-each-ref refs/remotes --format=...` */
 export function parseGitRemotes(raw: string): GitRemoteBranch[] {
   return raw
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
     .flatMap((line) => {
-      const [name = '', tip = ''] = line.split('\0')
+      const [name = '', tip = '', author = '', date = ''] = line.split('\0')
       const slash = name.indexOf('/')
       if (slash <= 0) return []
       const remote = name.slice(0, slash)
       const branch = name.slice(slash + 1)
       if (!branch || branch === 'HEAD') return []
-      return [{ name, remote, branch, tip }]
+      return [{ name, remote, branch, tip, ...(author ? { author } : {}), ...(date ? { date } : {}) }]
     })
 }
 

@@ -18,6 +18,22 @@ export interface WorkdeskMessages {
       title: string
       summary: string
     }
+    cleanMergedBranches: {
+      title: string
+      summary: string
+    }
+    cleanStaleStashes: {
+      title: string
+      summary: string
+    }
+    reviewStaleDivergedBranches: {
+      title: string
+      summary: string
+    }
+    cleanWorktrees: {
+      title: string
+      summary: string
+    }
     mergeDivergedBranches: {
       title: string
       summary: string
@@ -65,6 +81,13 @@ export interface WorkdeskMessages {
     importRecipe: string
     exportRecipe: string
     sendToAgent: string
+    cleanNow: string
+    cleanNowBranchConfirmTitle: string
+    cleanNowBranchConfirmDesc: string
+    cleanNowStashConfirmTitle: string
+    cleanNowStashConfirmDesc: string
+    cleanNowSuccess: string
+    cleanNowFailed: string
   }
   evidence: {
     title: string
@@ -104,6 +127,10 @@ export interface WorkdeskMessages {
     merge: string
     sync: string
     worktree: string
+    cleanMerged: string
+    cleanStash: string
+    staleDiverged: string
+    cleanWorktree: string
     standard: string
     organization: string
     review: string
@@ -141,6 +168,14 @@ export interface WorkdeskMessages {
     uncommittedChanges: string
     activeWorktree: string
     staleBranch: string
+    cleanMergedBranch: string
+    cleanStashMergedAndOld: string
+    cleanStashMerged: string
+    cleanStashOld: string
+    staleDivergedBranch: string
+    cleanWorktreeMissing: string
+    cleanWorktreeMerged: string
+    cleanWorktreeAbandoned: string
     featureBranchDelta: string
     bloatedGroupDetail: string
     bloatedGroup: string
@@ -154,6 +189,7 @@ export interface WorkdeskMessages {
     noPendingTasks: string
     dismissedCardToast: string
     branchesCount: string
+    stashesCount: string
     projectsInvolved: string
     loadingTaskDetails: string
     taskNotFound: string

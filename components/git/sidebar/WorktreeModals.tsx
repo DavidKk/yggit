@@ -1,21 +1,29 @@
 'use client'
 
-import React, { useEffect, useRef, useState } from 'react'
-import { LuEraser, LuFolderSearch, LuGitBranch, LuTrash2, LuTriangleAlert } from 'react-icons/lu'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { LuFolderSearch, LuGitBranch, LuTrash2, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Modal } from '@/components/sk'
 import { maskUserHomePath } from '@/lib/format-home-path'
+import { type CleanableWorktreeItem, deleteLocalBranchWithMergedFallback, findLinkedLocalBranchForWorktree } from '@/lib/git/branch-hygiene'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
-import type { GitWorktreeEntry } from '@/lib/git/types'
-import { cn } from '@/lib/utils'
+import { addIgnoredHygieneItems, clearIgnoredHygieneItems } from '@/lib/git/hygiene-ignore'
+import type { GitBranch, GitWorktreeEntry } from '@/lib/git/types'
+
+import { formatAbandonmentSignals, type TranslateFn } from './hygiene-reason-labels'
+import { type CleanupGroupItem, type CleanupGroupSection, SidebarGroupedCleanupModal } from './SidebarGroupedCleanupModal'
 
 export interface WorktreeModalsProps {
   repo: string
+  primaryBranch?: string
+  branches?: GitBranch[]
   missingEntry: GitWorktreeEntry | null
   onCloseMissing: () => void
   pruneOpen: boolean
   prunableWorktrees: GitWorktreeEntry[]
+  cleanableWorktrees?: CleanableWorktreeItem[]
+  ignoredCount?: number
   onClosePrune: () => void
   onRefresh?: () => Promise<void> | void
   notify: {
@@ -25,76 +33,135 @@ export interface WorktreeModalsProps {
   }
 }
 
-export function WorktreeModals({ repo, missingEntry, onCloseMissing, pruneOpen, prunableWorktrees, onClosePrune, onRefresh, notify }: WorktreeModalsProps) {
+export function WorktreeModals({
+  repo,
+  primaryBranch = 'master',
+  branches = [],
+  missingEntry,
+  onCloseMissing,
+  pruneOpen,
+  prunableWorktrees,
+  cleanableWorktrees,
+  ignoredCount = 0,
+  onClosePrune,
+  onRefresh,
+  notify,
+}: WorktreeModalsProps) {
   const t = useT()
   const [busyMode, setBusyMode] = useState<'repair' | 'remove' | null>(null)
   const [pruning, setPruning] = useState(false)
   const [error, setError] = useState('')
-  const [selectedPaths, setSelectedPaths] = useState<string[]>([])
-  const selectAllRef = useRef<HTMLInputElement | null>(null)
   const actionLockRef = useRef(false)
+  const linkedMissingBranch = useMemo(
+    () => findLinkedLocalBranchForWorktree({ branches, branchName: missingEntry?.branch, primaryBranch }),
+    [branches, missingEntry?.branch, primaryBranch]
+  )
+  const [deleteMissingLinkedBranch, setDeleteMissingLinkedBranch] = useState(false)
+  const [deleteMergedBranches, setDeleteMergedBranches] = useState(true)
+  const [deleteUnmergedBranches, setDeleteUnmergedBranches] = useState(false)
 
   useEffect(() => {
     setError('')
     setBusyMode(null)
     actionLockRef.current = false
-  }, [missingEntry?.path, pruneOpen])
+    setDeleteMissingLinkedBranch(Boolean(linkedMissingBranch?.mergedIntoPrimary))
+  }, [missingEntry, linkedMissingBranch])
 
   useEffect(() => {
-    if (pruneOpen) {
-      setSelectedPaths(prunableWorktrees.map((entry) => entry.path))
+    if (!pruneOpen) {
+      actionLockRef.current = false
+    } else {
+      setDeleteMergedBranches(true)
+      setDeleteUnmergedBranches(false)
     }
-  }, [pruneOpen, prunableWorktrees])
+  }, [pruneOpen])
 
-  const selectedSet = new Set(selectedPaths)
-  const selectedCount = prunableWorktrees.filter((entry) => selectedSet.has(entry.path)).length
-  const allSelected = prunableWorktrees.length > 0 && selectedCount === prunableWorktrees.length
-  const partiallySelected = selectedCount > 0 && selectedCount < prunableWorktrees.length
+  const effectiveWorktrees = useMemo<CleanableWorktreeItem[]>(() => {
+    if (cleanableWorktrees && cleanableWorktrees.length > 0) return cleanableWorktrees
+    return prunableWorktrees.map((worktree) => ({
+      worktree,
+      category: 'abandoned',
+      prunable: Boolean(worktree.prunable),
+      ageDays: null,
+      aheadPrimary: 0,
+      behindPrimary: 0,
+      abandonmentReasons: [],
+    }))
+  }, [cleanableWorktrees, prunableWorktrees])
 
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = partiallySelected
+  const sections = useMemo<CleanupGroupSection<CleanableWorktreeItem>[]>(() => {
+    const buildItem = (item: CleanableWorktreeItem): CleanupGroupItem<CleanableWorktreeItem> => {
+      const label = item.worktree.branch || maskUserHomePath(item.worktree.path)
+      const signals = formatAbandonmentSignals({
+        t: t as TranslateFn,
+        reasons: item.abandonmentReasons,
+        metrics: item.branch?.abandonment,
+        prunable: item.prunable,
+      })
+      const meta = [maskUserHomePath(item.worktree.path), ...signals].filter(Boolean).join(' · ')
+      return {
+        key: item.worktree.path,
+        label,
+        ignoreKey: item.worktree.path,
+        defaultChecked: item.category === 'merged' || item.prunable,
+        meta,
+        payload: item,
+      }
     }
-  }, [partiallySelected])
+
+    return [
+      {
+        id: 'merged',
+        title: t('git.operations.cleanupGroupMerged', { branch: primaryBranch }) || `Merged into ${primaryBranch}`,
+        items: effectiveWorktrees.filter((item) => item.category === 'merged').map(buildItem),
+      },
+      {
+        id: 'abandoned',
+        title: t('git.operations.cleanupGroupAbandoned') || 'Abandoned or Missing',
+        items: effectiveWorktrees.filter((item) => item.category === 'abandoned').map(buildItem),
+      },
+    ]
+  }, [effectiveWorktrees, primaryBranch, t])
 
   const handleRelink = async () => {
     if (!missingEntry || actionLockRef.current) return
+    setError('')
     const driver = getGitDriver()
-    if ((driver.mode ?? getDriverMode()) !== 'local') {
-      setError(t('git.errors.unsupportedFileSystemAccess') || 'Not available in Edge mode')
+    if (!driver.repairWorktree) {
+      setError(t('git.operations.repairWorktreeFailed') || 'Re-link is unavailable in this mode')
       return
     }
     actionLockRef.current = true
     setBusyMode('repair')
-    setError('')
     try {
-      const pickRes = await fetch('/api/pick', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kind: 'folder',
-          prompt: t('git.operations.missingWorktreeRelink') || 'Choose moved worktree folder',
-        }),
-      })
-      const picked = (await pickRes.json().catch(() => ({}))) as { ok?: boolean; cancelled?: boolean; path?: string; paths?: string[]; error?: string }
-      if (picked.cancelled) return
-      const chosenPath = (picked.path || picked.paths?.[0] || '').trim()
-      if (!chosenPath) {
-        if (picked.error) setError(picked.error)
+      let pickedPath = ''
+      if (getDriverMode() === 'local') {
+        const res = await fetch('/api/pick', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: t('git.operations.missingWorktreeRelink') || 'Re-link moved worktree folder', mode: 'repo' }),
+        })
+        const json = (await res.json().catch(() => null)) as { ok?: boolean; cancelled?: boolean; path?: string; message?: string } | null
+        if (!res.ok || !json?.ok || json.cancelled || !json.path) {
+          if (json && !json.cancelled && json.message) {
+            setError(json.message)
+          }
+          return
+        }
+        pickedPath = json.path
+      }
+      if (!pickedPath) return
+
+      const repairRes = await driver.repairWorktree(repo, missingEntry.path, pickedPath)
+      if (!repairRes.ok) {
+        setError(repairRes.message || t('git.operations.repairWorktreeFailed') || 'Failed to re-link moved worktree')
         return
       }
-
-      if (!driver.repairWorktree) throw new Error(t('git.operations.repairWorktreeFailed') || 'Failed to re-link worktree')
-      const res = await driver.repairWorktree(repo, missingEntry.path, chosenPath)
-      if (!res.ok) throw new Error(res.message || t('git.operations.repairWorktreeFailed') || 'Failed to re-link worktree')
-
       onCloseMissing()
-      notify.success(
-        t('git.operations.repairWorktreeSuccess', { path: maskUserHomePath(res.path || chosenPath) }) || `Re-linked worktree to ${maskUserHomePath(res.path || chosenPath)}`
-      )
+      notify.success(t('git.operations.repairWorktreeSuccess', { path: maskUserHomePath(repairRes.path || pickedPath) }) || `Re-linked worktree to ${pickedPath}`)
       await onRefresh?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('git.operations.repairWorktreeFailed') || 'Failed to re-link worktree')
+      setError(err instanceof Error ? err.message : t('git.operations.repairWorktreeFailed') || 'Failed to re-link moved worktree')
     } finally {
       actionLockRef.current = false
       setBusyMode(null)
@@ -103,52 +170,182 @@ export function WorktreeModals({ repo, missingEntry, onCloseMissing, pruneOpen, 
 
   const handleRemoveMissing = async () => {
     if (!missingEntry || actionLockRef.current) return
+    setError('')
+    const driver = getGitDriver()
+    if (!driver.removeWorktree) {
+      setError(t('git.operations.removeWorktreeFailed') || 'Failed to remove missing worktree')
+      return
+    }
     actionLockRef.current = true
     setBusyMode('remove')
-    setError('')
+    let didMutate = false
     try {
-      const driver = getGitDriver()
-      if (!driver.removeWorktree) throw new Error(t('git.operations.removeWorktreeFailed') || 'Failed to remove missing worktree')
       const res = await driver.removeWorktree(repo, missingEntry.path)
-      if (!res.ok) throw new Error(res.message || t('git.operations.removeWorktreeFailed') || 'Failed to remove missing worktree')
-
+      if (!res.ok) {
+        setError(res.message || t('git.operations.removeWorktreeFailed') || 'Failed to remove missing worktree')
+        return
+      }
+      didMutate = true
+      if (deleteMissingLinkedBranch && linkedMissingBranch && typeof driver.deleteBranch === 'function') {
+        const isMerged = Boolean(linkedMissingBranch.mergedIntoPrimary)
+        const delRes = await deleteLocalBranchWithMergedFallback({
+          driver,
+          repo,
+          branch: linkedMissingBranch.name,
+          force: !isMerged,
+          fallbackOnNotFullyMerged: isMerged,
+        })
+        if (delRes && delRes.ok === false) {
+          setError(delRes.message || t('git.errors.deleteBranchFailed') || 'Failed to delete branch')
+          return
+        }
+      }
       onCloseMissing()
       notify.success(t('git.operations.removeWorktreeSuccess') || 'Removed missing worktree record')
-      await onRefresh?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : t('git.operations.removeWorktreeFailed') || 'Failed to remove missing worktree')
     } finally {
+      if (didMutate) await onRefresh?.()
       actionLockRef.current = false
       setBusyMode(null)
     }
   }
 
-  const handleConfirmPrune = async () => {
-    const targets = prunableWorktrees.filter((entry) => selectedSet.has(entry.path)).map((entry) => entry.path)
-    if (actionLockRef.current || targets.length === 0) return
+  const handleBatchClean = async (selected: CleanupGroupItem<CleanableWorktreeItem>[], unchecked: CleanupGroupItem<CleanableWorktreeItem>[]) => {
+    if (selected.length === 0 || actionLockRef.current) return
     actionLockRef.current = true
     setPruning(true)
+    const driver = getGitDriver()
+    let cleanedCount = 0
     try {
-      const driver = getGitDriver()
-      if (!driver.pruneWorktrees) throw new Error(t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
-      const res = await driver.pruneWorktrees(repo, targets)
-      if (!res.ok) throw new Error(res.message || t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
+      const selectedPrunable = selected.filter((item) => item.payload.prunable).map((item) => item.payload.worktree.path)
+      const selectedActive = selected.filter((item) => !item.payload.prunable)
+
+      if (selectedPrunable.length > 0) {
+        if (!driver.pruneWorktrees) throw new Error(t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
+        const res = await driver.pruneWorktrees(repo, selectedPrunable)
+        if (!res.ok) throw new Error(res.message || t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
+        cleanedCount += res.count ?? selectedPrunable.length
+      }
+
+      if (selectedActive.length > 0) {
+        if (!driver.removeWorktree) throw new Error(t('git.operations.cleanWorktreesFailed') || 'Failed to clean worktrees')
+        for (const item of selectedActive) {
+          const res = await driver.removeWorktree(repo, item.payload.worktree.path, {
+            allowActive: true,
+            force: item.payload.category === 'abandoned',
+          })
+          if (!res.ok) throw new Error(res.message || t('git.operations.cleanWorktreesFailed') || 'Failed to clean worktrees')
+          cleanedCount += 1
+        }
+      }
+
+      if (typeof driver.deleteBranch === 'function') {
+        const deletedBranches = new Set<string>()
+        for (const item of selected) {
+          const linked = findLinkedLocalBranchForWorktree({ branches, branchName: item.payload.worktree.branch, primaryBranch })
+          if (!linked || deletedBranches.has(linked.name)) continue
+          const isMerged = Boolean(linked.mergedIntoPrimary)
+          if ((isMerged && deleteMergedBranches) || (!isMerged && deleteUnmergedBranches)) {
+            const delRes = await deleteLocalBranchWithMergedFallback({
+              driver,
+              repo,
+              branch: linked.name,
+              force: !isMerged,
+              fallbackOnNotFullyMerged: isMerged,
+            })
+            if (delRes && delRes.ok === false) {
+              throw new Error(delRes.message || t('git.errors.deleteBranchFailed') || 'Failed to delete branch')
+            }
+            deletedBranches.add(linked.name)
+          }
+        }
+      }
+
+      if (unchecked.length > 0) {
+        addIgnoredHygieneItems(
+          repo,
+          'worktrees',
+          unchecked.map((item) => item.ignoreKey)
+        )
+      }
 
       onClosePrune()
-      const count = typeof res.count === 'number' ? res.count : targets.length
-      notify.success(t('git.operations.pruneWorktreesSuccess', { count }) || `Cleaned ${count} missing worktree(s)`)
-      await onRefresh?.()
+      if (selectedActive.length === 0) {
+        notify.success(t('git.operations.pruneWorktreesSuccess', { count: cleanedCount }) || `Cleaned ${cleanedCount} missing worktree(s)`)
+      } else {
+        notify.success(t('git.operations.cleanWorktreesSuccess', { count: cleanedCount }) || `Cleaned ${cleanedCount} worktree(s)`)
+      }
     } catch (err) {
       notify.error(err instanceof Error ? err.message : t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
     } finally {
+      if (cleanedCount > 0) await onRefresh?.()
       actionLockRef.current = false
       setPruning(false)
     }
   }
 
+  const handleIgnoreAll = (allItems: CleanupGroupItem<CleanableWorktreeItem>[]) => {
+    addIgnoredHygieneItems(
+      repo,
+      'worktrees',
+      allItems.map((item) => item.ignoreKey)
+    )
+    notify.success(t('git.operations.cleanupIgnoreSuccess', { count: allItems.length }) || `Ignored ${allItems.length} item(s) as exceptions`)
+    onClosePrune()
+  }
+
   const missingBranch = missingEntry?.branch || t('git.sidebar.detached')
   const maskedMissingPath = missingEntry ? maskUserHomePath(missingEntry.path) : ''
   const missingBusy = busyMode !== null
+
+  const batchLinkedBranches = useMemo(() => {
+    const merged = new Set<string>()
+    const unmerged = new Set<string>()
+    for (const item of effectiveWorktrees) {
+      const linked = findLinkedLocalBranchForWorktree({ branches, branchName: item.worktree.branch, primaryBranch })
+      if (!linked) continue
+      if (linked.mergedIntoPrimary) merged.add(linked.name)
+      else unmerged.add(linked.name)
+    }
+    return { mergedCount: merged.size, unmergedCount: unmerged.size }
+  }, [effectiveWorktrees, branches, primaryBranch])
+
+  const batchExtraOptions =
+    batchLinkedBranches.mergedCount > 0 || batchLinkedBranches.unmergedCount > 0 ? (
+      <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-panel-2/40 px-3 py-2 text-xs text-ink">
+        {batchLinkedBranches.mergedCount > 0 ? (
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={deleteMergedBranches}
+              disabled={pruning}
+              onChange={(e) => setDeleteMergedBranches(e.target.checked)}
+              className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+            />
+            <span>
+              {t('git.operations.worktreeAlsoDeleteMergedBranches', { count: batchLinkedBranches.mergedCount }) ||
+                `Also delete linked merged branch(es) (${batchLinkedBranches.mergedCount})`}
+            </span>
+          </label>
+        ) : null}
+        {batchLinkedBranches.unmergedCount > 0 ? (
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={deleteUnmergedBranches}
+              disabled={pruning}
+              onChange={(e) => setDeleteUnmergedBranches(e.target.checked)}
+              className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+            />
+            <span>
+              {t('git.operations.worktreeAlsoDeleteUnmergedBranches', { count: batchLinkedBranches.unmergedCount }) ||
+                `Also delete linked unmerged branch(es) (${batchLinkedBranches.unmergedCount})`}
+            </span>
+          </label>
+        ) : null}
+      </div>
+    ) : undefined
 
   return (
     <>
@@ -183,107 +380,47 @@ export function WorktreeModals({ repo, missingEntry, onCloseMissing, pruneOpen, 
             <div className="rounded-lg border border-warn/35 bg-warn/10 px-3 py-2.5 flex flex-col gap-1.5">
               <div className="flex items-center gap-1.5 font-medium text-ink">
                 <LuTriangleAlert className="size-3.5 shrink-0 text-warn" aria-hidden />
-                <span className="shrink-0 whitespace-nowrap text-ink-soft">{t('git.operations.missingWorktreeBranch') || 'Branch:'}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-ink">{missingBranch}</span>
+                <LuGitBranch className="size-3.5 shrink-0 text-ink-soft" aria-hidden />
+                <span className="truncate font-mono">{missingBranch}</span>
               </div>
-              <div className="flex items-start gap-1.5 text-ink-soft">
-                <span className="shrink-0 whitespace-nowrap">{t('git.operations.missingWorktreePath') || 'Path:'}</span>
-                <span className="font-mono break-all text-ink">{maskedMissingPath}</span>
-              </div>
-              {missingEntry.prunableReason ? (
-                <div className="flex items-start gap-1.5 text-ink-soft">
-                  <span className="shrink-0 whitespace-nowrap">{t('git.operations.missingWorktreeReason') || 'Status:'}</span>
-                  <span className="text-warn">{missingEntry.prunableReason}</span>
-                </div>
-              ) : null}
+              <div className="font-mono text-[11px] text-ink-soft break-all select-all">{maskedMissingPath}</div>
             </div>
-            <p className="m-0 text-ink-soft leading-relaxed">
-              {t('git.operations.missingWorktreeHint') ||
-                'If you moved or renamed this directory, pick the new folder to re-link it. If it has been deleted, remove this stale record.'}
-            </p>
-            {error ? (
-              <div role="alert" className="rounded border border-fail/35 bg-fail/10 px-3 py-2 text-xs text-fail break-words">
-                {error}
-              </div>
+            {linkedMissingBranch ? (
+              <label className="flex items-center gap-2 rounded-lg border border-line bg-panel-2/40 px-3 py-2 text-xs text-ink cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={deleteMissingLinkedBranch}
+                  disabled={missingBusy}
+                  onChange={(e) => setDeleteMissingLinkedBranch(e.target.checked)}
+                  className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+                />
+                <span>{t('git.operations.worktreeAlsoDeleteBranch', { branch: linkedMissingBranch.name }) || `Also delete linked local branch "${linkedMissingBranch.name}"`}</span>
+              </label>
             ) : null}
+            {error ? <p className="text-[11px] text-fail">{error}</p> : null}
           </div>
         </Modal>
       ) : null}
 
-      {pruneOpen && prunableWorktrees.length > 0 ? (
-        <Modal
-          open={pruneOpen}
-          busy={pruning}
-          title={t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees'}
-          description={t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'}
-          onClose={() => {
-            if (!pruning) onClosePrune()
-          }}
-          footer={
-            <div className="flex w-full items-center justify-end gap-2">
-              <Button variant="plain" size="md" disabled={pruning} onClick={onClosePrune}>
-                {t('common.cancel') || 'Cancel'}
-              </Button>
-              <Button variant="fail" size="md" disabled={selectedCount === 0 || pruning} loading={pruning} onClick={() => void handleConfirmPrune()}>
-                <LuEraser className="size-3.5 shrink-0" aria-hidden />
-                {t('git.operations.pruneWorktreesConfirmBtn') || 'Confirm Clean'}
-              </Button>
-            </div>
-          }
-        >
-          <div className="overflow-hidden rounded-lg border border-line bg-surface-panel">
-            <div className="flex items-center justify-between border-b border-line bg-panel-2/60 px-3 py-2 text-xs text-ink-soft">
-              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none font-medium text-ink">
-                <input
-                  ref={selectAllRef}
-                  type="checkbox"
-                  checked={allSelected}
-                  disabled={pruning}
-                  aria-label={t('git.operations.pruneWorktreesSelectAll') || 'Select all'}
-                  className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
-                  onChange={() => {
-                    setSelectedPaths(allSelected ? [] : prunableWorktrees.map((entry) => entry.path))
-                  }}
-                />
-                <span>{t('git.operations.pruneWorktreesSelectAll') || 'Select all'}</span>
-              </label>
-              <span className="tabular-nums text-[11px]">
-                {t('git.operations.pruneWorktreesSelectedCount', { selected: selectedCount, total: prunableWorktrees.length }) ||
-                  `${selectedCount} / ${prunableWorktrees.length} selected`}
-              </span>
-            </div>
-            <div className="max-h-52 overflow-y-auto divide-y divide-line/50">
-              {prunableWorktrees.map((entry) => {
-                const checked = selectedSet.has(entry.path)
-                return (
-                  <label
-                    key={entry.path}
-                    className={cn('flex items-start gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={pruning}
-                      aria-label={entry.branch || maskUserHomePath(entry.path)}
-                      className="mt-0.5 size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
-                      onChange={() => {
-                        setSelectedPaths((prev) => (prev.includes(entry.path) ? prev.filter((item) => item !== entry.path) : [...prev, entry.path]))
-                      }}
-                    />
-                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                      <div className="flex items-center gap-1.5 font-medium text-ink">
-                        <LuGitBranch className="size-3 shrink-0 text-warn" aria-hidden />
-                        <span className="truncate font-mono">{entry.branch || t('git.sidebar.detached')}</span>
-                      </div>
-                      <span className="font-mono text-[11px] text-ink-soft break-all">{maskUserHomePath(entry.path)}</span>
-                    </div>
-                  </label>
-                )
-              })}
-            </div>
-          </div>
-        </Modal>
-      ) : null}
+      <SidebarGroupedCleanupModal
+        open={pruneOpen}
+        busy={pruning}
+        title={t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees'}
+        description={t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'}
+        sections={sections}
+        ignoredCount={ignoredCount}
+        extraOptions={batchExtraOptions}
+        onClose={onClosePrune}
+        onConfirm={handleBatchClean}
+        onIgnoreAll={handleIgnoreAll}
+        onRestoreIgnored={() => clearIgnoredHygieneItems(repo, 'worktrees')}
+        renderItemIcon={(sectionId, item) => (
+          <LuTriangleAlert
+            className={sectionId === 'merged' ? 'size-3 shrink-0 text-ok' : item.payload.prunable ? 'size-3 shrink-0 text-warn' : 'size-3 shrink-0 text-fail'}
+            aria-hidden
+          />
+        )}
+      />
     </>
   )
 }

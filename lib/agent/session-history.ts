@@ -67,24 +67,44 @@ function writeStoredAgentSessions(projectKey: string, entries: AgentSessionSnaps
   }
 }
 
+function isSessionSnapshotUnchanged(previous: AgentSessionSnapshot | undefined, cleanMsgs: readonly AgentChatMessage[], summary: string | null): boolean {
+  if (!previous) return false
+  if (previous.messages.length !== cleanMsgs.length || (previous.activeResultSummary ?? null) !== summary) return false
+  const prevLast = previous.messages[previous.messages.length - 1]
+  const nextLast = cleanMsgs[cleanMsgs.length - 1]
+  return (
+    prevLast?.id === nextLast?.id &&
+    prevLast?.content === nextLast?.content &&
+    Boolean(prevLast?.isStreaming) === Boolean(nextLast?.isStreaming) &&
+    Boolean(prevLast?.isError) === Boolean(nextLast?.isError) &&
+    (prevLast?.tool_calls?.length ?? 0) === (nextLast?.tool_calls?.length ?? 0)
+  )
+}
+
 /** Save or update a session snapshot inside the project's bounded session history, preserving custom titles and archive state. */
-export function upsertStoredAgentSession(projectKey: string, snapshot: AgentSessionSnapshot): AgentSessionSnapshot[] {
+export function upsertStoredAgentSession(
+  projectKey: string,
+  snapshot: Omit<AgentSessionSnapshot, 'updatedAt'> & { updatedAt?: number; preserveTimestampIfUnchanged?: boolean }
+): AgentSessionSnapshot[] {
   const cleanMsgs = snapshot.messages.slice(-40)
   const existingList = listStoredAgentSessions(projectKey, { includeArchived: true })
   const previous = existingList.find((s) => s.sessionId === snapshot.sessionId)
   const existing = existingList.filter((s) => s.sessionId !== snapshot.sessionId)
   const customTitle = snapshot.customTitle !== undefined ? snapshot.customTitle : previous?.customTitle
   const archivedAt = snapshot.archivedAt !== undefined ? snapshot.archivedAt : previous?.archivedAt
+  const summary = snapshot.activeResultSummary ?? null
+  const unchanged = Boolean(snapshot.preserveTimestampIfUnchanged && previous?.updatedAt && isSessionSnapshotUnchanged(previous, cleanMsgs, summary))
+  const resolvedUpdatedAt = unchanged ? previous!.updatedAt : snapshot.updatedAt || Date.now()
   const nextEntry: AgentSessionSnapshot = {
     sessionId: snapshot.sessionId,
     title: customTitle || snapshot.title || deriveAgentSessionTitle(cleanMsgs),
     ...(customTitle ? { customTitle } : {}),
     ...(typeof archivedAt === 'number' && archivedAt > 0 ? { archivedAt } : {}),
-    updatedAt: snapshot.updatedAt || Date.now(),
+    updatedAt: resolvedUpdatedAt,
     messages: cleanMsgs,
-    activeResultSummary: snapshot.activeResultSummary ?? null,
+    activeResultSummary: summary,
   }
-  const all = [nextEntry, ...existing].slice(0, MAX_SESSIONS_PER_PROJECT)
+  const all = [nextEntry, ...existing].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, MAX_SESSIONS_PER_PROJECT)
   writeStoredAgentSessions(projectKey, all)
   return all.filter((s) => !s.archivedAt)
 }

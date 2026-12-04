@@ -1,9 +1,12 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { branchAuditZh } from './branch-audit-locales'
 import { toolEmbeddingZh } from './embedding-locales'
+import { systemPromptZh } from './system-prompt-locales'
 
 export const gitAgentZh: { gitAgent: GitAgentMessages } = {
   gitAgent: {
+    branchAudit: branchAuditZh,
     barDragHint: '按住拖动位置',
     storageTitle: '缓存与本地数据',
     storageDesc: '管理本应用使用的 IndexedDB。',
@@ -855,5 +858,6 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     runInfoMenuTooltip: '查看与复制 Session / Run / Trace ID',
     openLogsTooltip: '跳转到对应日志页',
     ...toolEmbeddingZh,
+    ...systemPromptZh,
   },
 }

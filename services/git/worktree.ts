@@ -80,9 +80,14 @@ export async function gitRepairWorktree(repoInput: string, oldPathInput: string,
 }
 
 /**
- * Remove a single missing (`prunable`) worktree registration without pruning unrelated missing entries.
+ * Remove a linked worktree entry. By default rejects active (`!prunable`) worktrees
+ * unless `options.allowActive` is set for merged/abandoned worktree cleanup.
  */
-export async function gitRemoveWorktree(repoInput: string, worktreePathInput: string): Promise<{ ok: boolean; message: string }> {
+export async function gitRemoveWorktree(
+  repoInput: string,
+  worktreePathInput: string,
+  options?: { allowActive?: boolean; force?: boolean }
+): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveCommonGitTarget(repoInput)
   const targetPath = worktreePathInput.trim()
   if (!targetPath) {
@@ -95,13 +100,17 @@ export async function gitRemoveWorktree(repoInput: string, worktreePathInput: st
   if (!entry) {
     throw new Error(`Worktree not found: ${targetPath}`)
   }
-  if (entry.bare || !entry.prunable) {
+  if (entry.bare || canonicalRepoPathKey(entry.path) === canonicalRepoPathKey(repo)) {
+    throw new Error(`Refusing to remove main or bare repository worktree: ${entry.path}`)
+  }
+  if (!entry.prunable && !options?.allowActive) {
     throw new Error(`Refusing to remove active worktree via missing-worktree cleanup: ${entry.path}`)
   }
 
-  const args = ['worktree', 'remove', '--force', ...(entry.locked ? ['--force'] : []), '--', entry.path]
+  const shouldForce = Boolean(entry.prunable || options?.force)
+  const args = ['worktree', 'remove', ...(shouldForce ? ['--force'] : []), ...(entry.locked && shouldForce ? ['--force'] : []), '--', entry.path]
   await git(repo, args)
-  return { ok: true, message: `Removed missing worktree: ${entry.path}` }
+  return { ok: true, message: `Removed ${entry.prunable ? 'missing ' : ''}worktree: ${entry.path}` }
 }
 
 /**

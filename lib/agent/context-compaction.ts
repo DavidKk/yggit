@@ -13,9 +13,12 @@ export interface ContextBudgetSpec {
 export const TRACE_PREVIEW_MAX_CHARS = 8_192
 
 export function resolveModelBudgetTier(
-  config: Pick<EphemeralAgentConfig, 'provider' | 'model' | 'baseUrl' | 'contextWindow'>,
+  config: Pick<EphemeralAgentConfig, 'provider' | 'model' | 'baseUrl' | 'contextWindow' | 'isSmallModel'>,
   effectiveContextWindowOverride?: number
 ): ModelBudgetTier {
+  if (config.isSmallModel === true) {
+    return 'compact'
+  }
   const effectiveWindow = effectiveContextWindowOverride ?? resolveEffectiveContextWindow(config)
   if (effectiveWindow <= COMPACT_SPLIT_CONTEXT_THRESHOLD) {
     return 'compact'
@@ -54,7 +57,7 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
   if (trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>
-      for (const arrayKey of ['items', 'commits', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
+      for (const arrayKey of ['items', 'commits', 'merges', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
         const rawList = parsed[arrayKey]
         if (!Array.isArray(rawList)) continue
         const isBranchList = arrayKey === 'mergedBranches' || arrayKey === 'unmergedBranches'
@@ -63,11 +66,15 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
               if (!entry || typeof entry !== 'object') return entry
               const rec = entry as Record<string, unknown>
               const latest = rec.latestCommit && typeof rec.latestCommit === 'object' ? (rec.latestCommit as Record<string, unknown>) : null
+              const mergeCommit = rec.mergeCommit && typeof rec.mergeCommit === 'object' ? (rec.mergeCommit as Record<string, unknown>) : null
               return {
                 name: rec.name,
                 isRemote: rec.isRemote,
                 ...(typeof rec.unmergedCommitsCount === 'number' ? { ahead: rec.unmergedCommitsCount } : {}),
                 ...(typeof latest?.shortHash === 'string' && latest.shortHash ? { commit: latest.shortHash } : {}),
+                ...(typeof latest?.date === 'string' && latest.date ? { date: latest.date.slice(0, 16) } : {}),
+                ...(typeof mergeCommit?.shortHash === 'string' && mergeCommit.shortHash ? { mergeNode: mergeCommit.shortHash } : {}),
+                ...(typeof mergeCommit?.date === 'string' && mergeCommit.date ? { mergedAt: mergeCommit.date.slice(0, 16) } : {}),
               }
             })
           : rawList
@@ -75,6 +82,20 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
         const baseMeta: Record<string, unknown> = { ...parsed }
         delete baseMeta[arrayKey]
         delete baseMeta.sidebarSpotlightTargets
+        delete baseMeta.spotlightTargets
+        if (isBranchList && Array.isArray(baseMeta.recentMerges)) {
+          baseMeta.recentMerges = baseMeta.recentMerges.slice(0, 5).map((rawMerge) => {
+            if (!rawMerge || typeof rawMerge !== 'object') return rawMerge
+            const m = rawMerge as Record<string, unknown>
+            return {
+              shortHash: m.shortHash,
+              ...(typeof m.mergedBranch === 'string' && m.mergedBranch ? { mergedBranch: m.mergedBranch } : {}),
+              subject: m.subject,
+              author: m.author,
+              date: m.date,
+            }
+          })
+        }
         // Trim oversized summary prose only when it alone starves the array item budget.
         const maxMetaChars = Math.floor(maxChars * 0.55)
         if (typeof baseMeta.summary === 'string' && JSON.stringify(baseMeta).length > maxMetaChars) {

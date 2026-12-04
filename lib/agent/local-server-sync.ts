@@ -73,6 +73,7 @@ export interface ClientServerRunRecord {
 export interface ClientServerThreadPayload {
   version: 1
   projectKey: string
+  sessionId?: string
   updatedAt: number
   seq: number
   messages: AgentChatMessage[]
@@ -81,11 +82,13 @@ export interface ClientServerThreadPayload {
   lastCompletedRunId: string | null
 }
 
-/** Fetch persisted LOCAL project thread and active run state from Node server. */
-export async function fetchLocalServerThread(projectKey: string): Promise<ClientServerThreadPayload | null> {
+/** Fetch persisted LOCAL project/session thread and active run state from Node server. */
+export async function fetchLocalServerThread(projectKey: string, sessionId?: string): Promise<ClientServerThreadPayload | null> {
   if (typeof fetch !== 'function' || !projectKey) return null
   try {
-    const res = await fetch(`/api/git/agent/threads?projectKey=${encodeURIComponent(projectKey)}`, {
+    const query = new URLSearchParams({ projectKey })
+    if (sessionId?.trim()) query.set('sessionId', sessionId.trim())
+    const res = await fetch(`/api/git/agent/threads?${query.toString()}`, {
       method: 'GET',
       cache: 'no-store',
     })
@@ -144,12 +147,15 @@ export async function startLocalServerRun(params: {
 /** Subscribe to real-time SSE snapshots for an active LOCAL server run. Disconnecting does not cancel the run. */
 export function subscribeLocalServerRunStream(params: {
   projectKey: string
+  sessionId?: string
   runId: string
   onThread: (thread: ClientServerThreadPayload) => void
   onEnd?: () => void
 }): () => void {
   if (typeof EventSource === 'undefined') return () => {}
-  const url = `/api/git/agent/runs/${encodeURIComponent(params.runId)}/stream?projectKey=${encodeURIComponent(params.projectKey)}`
+  const query = new URLSearchParams({ projectKey: params.projectKey })
+  if (params.sessionId?.trim()) query.set('sessionId', params.sessionId.trim())
+  const url = `/api/git/agent/runs/${encodeURIComponent(params.runId)}/stream?${query.toString()}`
   const es = new EventSource(url)
   let closed = false
 
@@ -208,11 +214,13 @@ export async function approveLocalServerRun(runId: string, approvalId: string, a
   }
 }
 
-/** Delete persisted LOCAL server thread for a project. */
-export async function clearLocalServerThread(projectKey: string): Promise<void> {
+/** Delete persisted LOCAL server thread for a project or specific session. */
+export async function clearLocalServerThread(projectKey: string, sessionId?: string): Promise<void> {
   if (typeof fetch !== 'function' || !projectKey) return
   try {
-    await fetch(`/api/git/agent/threads?projectKey=${encodeURIComponent(projectKey)}`, { method: 'DELETE' })
+    const query = new URLSearchParams({ projectKey })
+    if (sessionId?.trim()) query.set('sessionId', sessionId.trim())
+    await fetch(`/api/git/agent/threads?${query.toString()}`, { method: 'DELETE' })
   } catch {
     // Ignore network cleanup failure
   }

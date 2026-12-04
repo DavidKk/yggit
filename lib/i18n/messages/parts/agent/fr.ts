@@ -3,6 +3,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 import { gitAgentEn } from './en'
 import { generalMenusFr } from './general-menus-locales-west'
 import { permissionsFr } from './permissions-locales-west'
+import { systemPromptFr } from './system-prompt-locales-west'
 
 export const gitAgentFr: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -23,5 +24,6 @@ export const gitAgentFr: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Posez des questions sur les branches, les fusions, les commits ou le diagnostic du dépôt.',
     ...generalMenusFr,
     ...permissionsFr,
+    ...systemPromptFr,
   },
 }

@@ -57,14 +57,14 @@ export function buildSteeredConversationHistory(history: AgentChatMessage[], nex
 export function shouldAcceptExternalThreadUpdate(params: ExternalThreadGuardParams): boolean {
   if (params.hasActiveLocalRun) return false
 
+  if (params.externalSessionId && params.currentSessionId && params.externalSessionId !== params.currentSessionId) {
+    return false
+  }
+
   const isExternalActive = params.externalRunStatus === 'running' || params.externalRunStatus === 'awaiting_approval'
   if (isExternalActive) return true
 
   if (params.localUpdatedAt > 0 && params.externalUpdatedAt <= params.localUpdatedAt) {
-    return false
-  }
-
-  if (params.externalSessionId && params.currentSessionId && params.externalSessionId !== params.currentSessionId && (params.localUpdatedAt > 0 || params.localMessagesCount > 0)) {
     return false
   }
 

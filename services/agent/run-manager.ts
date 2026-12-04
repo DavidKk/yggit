@@ -10,7 +10,7 @@ import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetec
 import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME } from '@/lib/agent/session-log-store'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
 import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
-import { withSystemPrompt } from '@/lib/agent/system-prompt'
+import { shouldAllowAutoCompactPromptDowngrade, withSystemPrompt } from '@/lib/agent/system-prompt'
 import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
 import {
   executePlannedStagesAndSynthesize,
@@ -29,6 +29,7 @@ import {
   type LocalAgentUiEffect,
   type LocalServerAgentThread,
   readServerAgentThread,
+  resolveServerThreadKey,
   writeServerAgentThread,
 } from './run-store'
 import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
@@ -63,6 +64,8 @@ interface PendingApprovalWaiter {
 interface ActiveRunHandle {
   runId: string
   projectKey: string
+  threadKey: string
+  sessionId?: string
   controller: AbortController
   dataDir?: string
 }
@@ -81,21 +84,25 @@ const pendingApprovals = (globalState.__yggitServerAgentApprovals ??= new Map())
 
 const DISK_FLUSH_INTERVAL_MS = 120
 
-function emitThread(thread: LocalServerAgentThread): void {
-  const listeners = threadListeners.get(thread.projectKey)
-  if (!listeners) return
-  for (const listener of listeners) {
-    try {
-      listener(thread)
-    } catch {
-      // Ignore individual listener errors
+function emitThread(thread: LocalServerAgentThread, threadKey?: string): void {
+  const resolvedKey = threadKey || resolveServerThreadKey(thread.projectKey, thread.sessionId)
+  const keys = resolvedKey !== thread.projectKey ? [resolvedKey, thread.projectKey] : [resolvedKey]
+  for (const key of keys) {
+    const listeners = threadListeners.get(key)
+    if (!listeners) continue
+    for (const listener of listeners) {
+      try {
+        listener(thread)
+      } catch {
+        // Ignore individual listener errors
+      }
     }
   }
 }
 
-function getActiveRunForProject(projectKey: string): ActiveRunHandle | undefined {
+function getActiveRunForThread(threadKey: string): ActiveRunHandle | undefined {
   for (const handle of activeRuns.values()) {
-    if (handle.projectKey === projectKey) return handle
+    if (handle.threadKey === threadKey) return handle
   }
   return undefined
 }
@@ -104,8 +111,8 @@ function finalizeStreamingMessages(messages: AgentChatMessage[]): AgentChatMessa
   return messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
 }
 
-/** Read a project thread, reconciling any orphaned `running` or `awaiting_approval` marker from a previous server lifetime. */
-export function getServerAgentThread(projectKey: string, options?: { dataDir?: string }): LocalServerAgentThread {
+/** Read a project/session thread, reconciling any orphaned `running` or `awaiting_approval` marker from a previous server lifetime. */
+export function getServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
   const thread = readServerAgentThread(projectKey, options)
   if ((thread.activeRun?.status === 'running' || thread.activeRun?.status === 'awaiting_approval') && !activeRuns.has(thread.activeRun.runId)) {
     const recovered: LocalServerAgentThread = {
@@ -126,17 +133,18 @@ export function getServerAgentThread(projectKey: string, options?: { dataDir?: s
   return thread
 }
 
-/** Subscribe to real-time updates for a LOCAL project thread; emits immediately on change until unsubscribed. */
-export function subscribeServerAgentThread(projectKey: string, listener: ThreadListener): () => void {
-  let set = threadListeners.get(projectKey)
+/** Subscribe to real-time updates for a LOCAL project/session thread; emits immediately on change until unsubscribed. */
+export function subscribeServerAgentThread(projectKey: string, listener: ThreadListener, options?: { sessionId?: string }): () => void {
+  const threadKey = resolveServerThreadKey(projectKey, options?.sessionId)
+  let set = threadListeners.get(threadKey)
   if (!set) {
     set = new Set()
-    threadListeners.set(projectKey, set)
+    threadListeners.set(threadKey, set)
   }
   set.add(listener)
   return () => {
     set!.delete(listener)
-    if (set!.size === 0) threadListeners.delete(projectKey)
+    if (set!.size === 0) threadListeners.delete(threadKey)
   }
 }
 
@@ -164,14 +172,22 @@ export function resolveServerAgentApproval(runId: string, approvalId: string, ap
   return true
 }
 
-/** Clear all stored messages for a project and cancel any active run for it. */
-export function clearServerAgentThread(projectKey: string, options?: { dataDir?: string }): LocalServerAgentThread {
-  const existing = getActiveRunForProject(projectKey)
-  if (existing) existing.controller.abort()
+/** Clear stored messages for a project/session thread and cancel any active run in that thread scope. */
+export function clearServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
+  const threadKey = resolveServerThreadKey(projectKey, options?.sessionId)
+  if (options?.sessionId?.trim()) {
+    const existing = getActiveRunForThread(threadKey)
+    if (existing) existing.controller.abort()
+  } else {
+    for (const handle of activeRuns.values()) {
+      if (handle.projectKey === projectKey) handle.controller.abort()
+    }
+  }
   deleteServerAgentThread(projectKey, options)
   const cleared: LocalServerAgentThread = {
     version: 1,
     projectKey,
+    ...(options?.sessionId?.trim() ? { sessionId: options.sessionId.trim() } : {}),
     updatedAt: Date.now(),
     seq: Date.now(),
     messages: [],
@@ -179,12 +195,12 @@ export function clearServerAgentThread(projectKey: string, options?: { dataDir?:
     activeRun: null,
     lastCompletedRunId: null,
   }
-  emitThread(cleared)
+  emitThread(cleared, threadKey)
   return cleared
 }
 
-function buildSystemMessagesForRun(history: AgentChatMessage[], repo?: string, branch?: string, extraSystemPrompt?: string): AgentChatMessage[] {
-  const base = withSystemPrompt(history)
+function buildSystemMessagesForRun(history: AgentChatMessage[], repo?: string, branch?: string, extraSystemPrompt?: string, config?: EphemeralAgentConfig): AgentChatMessage[] {
+  const base = withSystemPrompt(history, config)
   const parts: string[] = []
   if (repo || branch) {
     parts.push(`[Active Repository Context]\n- Repository: ${repo || ''}\n- Active Branch: ${branch || ''}`)
@@ -204,8 +220,10 @@ function buildSystemMessagesForRun(history: AgentChatMessage[], repo?: string, b
  * does not interrupt execution, and any tab can reconnect to the SSE stream.
  */
 export function startServerAgentRun(input: StartServerAgentRunInput): { runId: string; thread: LocalServerAgentThread } {
-  const { projectKey, assistantMsgId, dataDir } = input
-  const existing = getActiveRunForProject(projectKey)
+  const { projectKey, assistantMsgId, dataDir, sessionId } = input
+  const cleanSession = sessionId?.trim()
+  const threadKey = resolveServerThreadKey(projectKey, cleanSession)
+  const existing = getActiveRunForThread(threadKey)
   if (existing) {
     if (!input.steer) {
       throw new Error('A background run is already active for this project')
@@ -219,7 +237,7 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
     existing.controller.abort()
   }
 
-  const prev = getServerAgentThread(projectKey, { dataDir })
+  const prev = getServerAgentThread(projectKey, { dataDir, sessionId: cleanSession })
   const now = Date.now()
   const permissionConfig = input.permissionConfig
     ? normalizeRuntimePermissionConfig(input.permissionConfig)
@@ -242,6 +260,7 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
     {
       version: 1,
       projectKey,
+      ...(cleanSession ? { sessionId: cleanSession } : {}),
       updatedAt: now,
       seq: prev.seq + 1,
       messages: input.messages,
@@ -249,13 +268,13 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
       activeRun: runRecord,
       lastCompletedRunId: prev.lastCompletedRunId,
     },
-    { dataDir }
+    { dataDir, sessionId: cleanSession }
   )
 
   const controller = new AbortController()
-  const runHandle: ActiveRunHandle = { runId: assistantMsgId, projectKey, controller, dataDir }
+  const runHandle: ActiveRunHandle = { runId: assistantMsgId, projectKey, threadKey, sessionId: cleanSession, controller, dataDir }
   activeRuns.set(assistantMsgId, runHandle)
-  emitThread(initialThread)
+  emitThread(initialThread, threadKey)
 
   void executeDetachedRun(input, initialThread, runHandle)
   return { runId: assistantMsgId, thread: initialThread }
@@ -300,7 +319,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       permissionConfig,
     })
 
-  const estimationMessages = buildSystemMessagesForRun(seedThread.messages.slice(0, -1), repo, branch, extraSystemPrompt)
+  const estimationMessages = buildSystemMessagesForRun(seedThread.messages.slice(0, -1), repo, branch, extraSystemPrompt, config)
   let strategy =
     resolvePassthroughStrategySync({
       config,
@@ -336,10 +355,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     }
     const now = Date.now()
     if (options?.forceDisk || now - lastDiskFlush >= DISK_FLUSH_INTERVAL_MS) {
-      currentThread = writeServerAgentThread(currentThread, { dataDir })
+      currentThread = writeServerAgentThread(currentThread, { dataDir, sessionId: runHandle.sessionId })
       lastDiskFlush = now
     }
-    emitThread(currentThread)
+    emitThread(currentThread, runHandle.threadKey)
   }
 
   try {
@@ -427,8 +446,14 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       return { res, streamed: synthStreamed }
     }
 
+    const prepareSystemMessages = (historySlice: AgentChatMessage[], tier: typeof budgetTier) => {
+      const built = buildSystemMessagesForRun(historySlice, repo, branch, extraSystemPrompt, config)
+      const maybeCompact = shouldAllowAutoCompactPromptDowngrade(config) ? applyCompactPromptIfNeeded(built, tier) : built
+      return compactHistoryForModel(maybeCompact, tier)
+    }
+
     for (let step = 0; !deadline.signal.aborted; step += 1) {
-      let systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
+      let systemMessages = prepareSystemMessages(loopHistory, budgetTier)
       let stepResult: { res: Awaited<ReturnType<typeof runLlm>>; streamed: string }
       const shouldRunMultiStage = step === 0 && strategy.isSplit && Boolean(strategy.executionPlan && strategy.executionPlan.tasks.length > 1)
       const multiStageRes = shouldRunMultiStage ? await runMultiTaskIfPlanned() : null
@@ -449,7 +474,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
                   tools,
                   prompt: latestPrompt,
                   history: loopHistory,
-                  systemMessagesForEstimation: buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt),
+                  systemMessagesForEstimation: buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt, config),
                   availableTools: allTools,
                   runPlannerStep,
                 })
@@ -461,14 +486,14 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             tools = strategy.activeTools
             toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
             allowedToolNames = strategy.allowedToolNames
-            systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
+            systemMessages = prepareSystemMessages(loopHistory, budgetTier)
             stepResult = (await runMultiTaskIfPlanned()) ?? (await runStepStreamed(systemMessages, tools))
           } else {
             const learned = !deadline.signal.aborted ? learnOverflowContextLimit({ config, error: stepErr, systemMessages, tools }) : null
             if (learned === null) throw stepErr
             budgetTier = 'compact'
             budgetSpec = getContextBudgetSpec('compact')
-            systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), 'compact'), 'compact')
+            systemMessages = prepareSystemMessages(loopHistory, 'compact')
             stepResult = await runStepStreamed(systemMessages, [])
           }
         }

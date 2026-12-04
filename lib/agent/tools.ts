@@ -81,13 +81,13 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     function: {
       name: 'get_merged_branches',
       description:
-        'Read-only query: list branches that have ALREADY been merged into a target base branch (e.g. "master" or "main"). Use this whenever the user asks which branches are already merged into a target branch; never invoke yggit_merge_branch or sync_branch for read-only merge status queries.',
+        'Read-only query: list branches and recent merge nodes already merged into a target base branch (e.g. "master", "main", "test"). Supports sortBy="recent" and prefix/author/query filtering. Never invoke yggit_merge_branch or sync_branch for read-only queries.',
       parameters: {
         type: 'object',
         properties: {
           targetBranch: {
             type: 'string',
-            description: 'The target base branch to check against, e.g. "master", "MASTER", or "main". If omitted, defaults to "master" or the repository default branch.',
+            description: 'The target base branch to check against, e.g. "master", "test", or "main". If omitted, defaults to "master" or the repository default branch.',
           },
           includeRemote: {
             type: 'boolean',
@@ -96,7 +96,28 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
           },
           limit: {
             type: 'integer',
-            description: 'Optional maximum number of merged branches to return (defaults to 50, max 200).',
+            description: 'Optional maximum number of merged branches to return (defaults to 50, max 2000).',
+          },
+          sortBy: {
+            type: 'string',
+            enum: ['name', 'recent'],
+            description: 'Sort order: "recent" (newest-first by merge date and spotlights merge nodes) or "name" (alphabetical).',
+          },
+          prefix: {
+            type: 'string',
+            description: 'Optional branch name prefix filter (e.g. "hotfix", "feature/", "merge/").',
+          },
+          author: {
+            type: 'string',
+            description: 'Optional author filter (case-insensitive substring).',
+          },
+          query: {
+            type: 'string',
+            description: 'Optional keyword filter matching branch name, subject, or author.',
+          },
+          includeMergeCommits: {
+            type: 'boolean',
+            description: 'When true, populates graph spotlightTargets with recent merge nodes on targetBranch.',
           },
         },
       },
@@ -149,13 +170,30 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'get_today_merges',
-      description: 'Get all merge commits created today (or since a specific time) with their commit details.',
+      description:
+        'Get merge nodes created recently or today (hash, subject, merged source branch, author, date, spotlightTargets). Pass targetBranch (e.g. "test", "master") to inspect recent merges into that branch.',
       parameters: {
         type: 'object',
         properties: {
+          targetBranch: {
+            type: 'string',
+            description: 'Optional target branch to inspect merges into (e.g. "test", "master", "main"). Also checks origin/<targetBranch> when ahead.',
+          },
           since: {
             type: 'string',
-            description: 'Time string like "midnight", "yesterday", or "24 hours ago". Defaults to "midnight".',
+            description: 'Optional time string like "midnight", "yesterday", "3 days ago". Defaults to "midnight" when targetBranch is omitted.',
+          },
+          maxCount: {
+            type: 'integer',
+            description: 'Maximum merges to return (defaults to 20 when targetBranch is set, else 50).',
+          },
+          query: {
+            type: 'string',
+            description: 'Optional keyword filter matching subject or merged branch name.',
+          },
+          author: {
+            type: 'string',
+            description: 'Optional author filter.',
           },
         },
       },

@@ -1,13 +1,13 @@
 'use client'
 
 import React from 'react'
-import { LuCpu, LuLock, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles } from 'react-icons/lu'
+import { LuCpu, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { SecondarySideNav, type SecondarySideNavItem } from '@/components/layout/SecondarySideNav'
 import { useModeHref } from '@/lib/git/driver'
 
-export type SettingsSectionKey = 'models' | 'skills' | 'mcp' | 'privacy' | 'permissions' | 'general' | 'menus' | 'about'
+export type SettingsSectionKey = 'models' | 'prompts' | 'skills' | 'mcp' | 'privacy' | 'permissions' | 'general' | 'menus' | 'about'
 
 interface Props {
   activeSection: SettingsSectionKey
@@ -26,6 +26,12 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
       icon: <LuCpu className="h-4.5 w-4.5" aria-hidden="true" />,
     },
     {
+      id: 'prompts',
+      label: t('gitAgent.tabPrompts') || 'System Prompts',
+      href: modeHref('/settings/prompts'),
+      icon: <LuScrollText className="h-4.5 w-4.5" aria-hidden="true" />,
+    },
+    {
       id: 'skills',
       label: t('gitAgent.tabSkills') || 'Skills',
       href: modeHref('/settings/skills'),
@@ -35,7 +41,7 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
       id: 'mcp',
       label: t('gitAgent.tabMcp') || 'MCP Tools',
       href: modeHref('/settings/mcp'),
-      icon: <LuNetwork className="h-4.5 w-4.5" aria-hidden="true" />,
+      icon: <LuPlug className="h-4.5 w-4.5" aria-hidden="true" />,
     },
     {
       id: 'privacy',
@@ -47,13 +53,13 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
       id: 'permissions',
       label: t('gitAgent.tabPermissions'),
       href: modeHref('/settings/permissions'),
-      icon: <LuLock className="h-4.5 w-4.5" aria-hidden="true" />,
+      icon: <LuKeyRound className="h-4.5 w-4.5" aria-hidden="true" />,
     },
     {
       id: 'general',
       label: t('gitAgent.tabGeneral') || 'General',
       href: modeHref('/settings/general'),
-      icon: <LuSlidersHorizontal className="h-4.5 w-4.5" aria-hidden="true" />,
+      icon: <LuSettings className="h-4.5 w-4.5" aria-hidden="true" />,
     },
     {
       id: 'menus',

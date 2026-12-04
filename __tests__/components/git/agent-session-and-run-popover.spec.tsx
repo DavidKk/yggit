@@ -53,6 +53,7 @@ jest.mock('@/components/sk', () => ({
       </div>
     ) : null,
   ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Spinner: ({ className }: { className?: string }) => <span data-testid="session-spinner" className={className} aria-hidden="true" />,
   Tooltip: ({ children, content, placement, suppressed }: { children: React.ReactNode; content?: React.ReactNode; placement?: string; suppressed?: boolean }) => (
     <span data-tooltip-content={typeof content === 'string' ? content : undefined} data-tooltip-placement={placement} data-tooltip-suppressed={String(Boolean(suppressed))}>
       {children}
@@ -103,33 +104,55 @@ jest.mock('@base-ui/react/popover', () => {
     },
   }
 })
+const defaultAgentState = {
+  sessionId: 'sess_active_1',
+  isProcessing: false,
+  messages: [{ id: 'u1', role: 'user' as const, content: '当前超期 stash 有哪些', createdAt: 1 }],
+  sessions: [
+    {
+      sessionId: 'sess_active_1',
+      title: '当前超期 stash 有哪些',
+      updatedAt: 200,
+      messages: [{ id: 'u1', role: 'user' as const, content: '当前超期 stash 有哪些', createdAt: 1 }],
+      activeResultSummary: null,
+    },
+    {
+      sessionId: 'sess_older_2',
+      title: '排查未合入分支',
+      updatedAt: 100,
+      messages: [{ id: 'u2', role: 'user' as const, content: '排查未合入分支', createdAt: 1 }],
+      activeResultSummary: null,
+    },
+  ],
+  createNewSession: mockCreateNewSession,
+  switchSession: mockSwitchSession,
+  renameSession: mockRenameSession,
+  archiveSession: mockArchiveSession,
+  restoreSession: mockRestoreSession,
+  deleteSession: mockDeleteSession,
+}
+
+let mockAgentState: {
+  sessionId: string
+  isProcessing: boolean
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; createdAt?: number; isStreaming?: boolean }>
+  sessions: Array<{
+    sessionId: string
+    title: string
+    updatedAt: number
+    messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; createdAt?: number; isStreaming?: boolean }>
+    activeResultSummary: string | null
+  }>
+  createNewSession: typeof mockCreateNewSession
+  switchSession: typeof mockSwitchSession
+  renameSession: typeof mockRenameSession
+  archiveSession: typeof mockArchiveSession
+  restoreSession: typeof mockRestoreSession
+  deleteSession: typeof mockDeleteSession
+} = { ...defaultAgentState }
+
 jest.mock('@/lib/agent/agent-context', () => ({
-  useAgent: () => ({
-    sessionId: 'sess_active_1',
-    messages: [{ id: 'u1', role: 'user', content: '当前超期 stash 有哪些', createdAt: 1 }],
-    sessions: [
-      {
-        sessionId: 'sess_active_1',
-        title: '当前超期 stash 有哪些',
-        updatedAt: 200,
-        messages: [{ id: 'u1', role: 'user', content: '当前超期 stash 有哪些', createdAt: 1 }],
-        activeResultSummary: null,
-      },
-      {
-        sessionId: 'sess_older_2',
-        title: '排查未合入分支',
-        updatedAt: 100,
-        messages: [{ id: 'u2', role: 'user', content: '排查未合入分支', createdAt: 1 }],
-        activeResultSummary: null,
-      },
-    ],
-    createNewSession: mockCreateNewSession,
-    switchSession: mockSwitchSession,
-    renameSession: mockRenameSession,
-    archiveSession: mockArchiveSession,
-    restoreSession: mockRestoreSession,
-    deleteSession: mockDeleteSession,
-  }),
+  useAgent: () => mockAgentState,
 }))
 
 describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', () => {
@@ -138,6 +161,7 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockAgentState = { ...defaultAgentState }
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
@@ -216,12 +240,13 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
     expect(copySpy).toHaveBeenCalledWith('sess_active_1')
 
-    // Clicking the row sessionId text switches directly to that session (does not copy)
-    const rowIdText = Array.from(dialog?.querySelectorAll('span') ?? []).find((el) => el.textContent === 'sess_older_2')
-    expect(rowIdText).toBeTruthy()
-    expect(rowIdText?.closest('button')).toBeNull()
+    // Row items do not display session IDs; header displays active sessionId copy button, and clicking a row switches sessions
+    const rowsBeforeClick = Array.from(dialog?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+    expect(rowsBeforeClick.map((r) => r.textContent)).toEqual(['当前超期 stash 有哪些', '排查未合入分支'])
+    const rowTitleText = Array.from(dialog?.querySelectorAll('span') ?? []).find((el) => el.textContent === '排查未合入分支')
+    expect(rowTitleText).toBeTruthy()
     act(() => {
-      rowIdText?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      rowTitleText?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(mockSwitchSession).toHaveBeenCalledWith('sess_older_2')
 
@@ -279,6 +304,69 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
     expect(mockCreateNewSession).toHaveBeenCalledTimes(1)
     copySpy.mockRestore()
+  })
+
+  it('sorts sessions strictly by updatedAt desc and renders a text-free spinner on running sessions', () => {
+    mockAgentState = {
+      ...defaultAgentState,
+      sessionId: 'sess_older_active',
+      isProcessing: true,
+      messages: [{ id: 'u_old', role: 'user', content: '旧会话正在跑', createdAt: 100 }],
+      sessions: [
+        {
+          sessionId: 'sess_older_active',
+          title: '旧会话正在跑',
+          updatedAt: 100,
+          messages: [{ id: 'u_old', role: 'user', content: '旧会话正在跑', createdAt: 100 }],
+          activeResultSummary: null,
+        },
+        {
+          sessionId: 'sess_newest_bg',
+          title: '最新会话后台流式输出',
+          updatedAt: 500,
+          messages: [
+            { id: 'u_new', role: 'user', content: '最新会话后台流式输出', createdAt: 490 },
+            { id: 'a_new', role: 'assistant', content: '正在检查...', createdAt: 500, isStreaming: true },
+          ],
+          activeResultSummary: null,
+        },
+        {
+          sessionId: 'sess_mid_idle',
+          title: '中间空闲会话',
+          updatedAt: 300,
+          messages: [{ id: 'u_mid', role: 'user', content: '中间空闲会话', createdAt: 300 }],
+          activeResultSummary: null,
+        },
+      ],
+    }
+
+    act(() => {
+      root.render(<AgentSessionPopover />)
+    })
+
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="会话切换与 Session ID"]')
+    act(() => {
+      trigger?.click()
+    })
+
+    const rows = Array.from(host.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    expect(rows.map((r) => r.textContent)).toEqual(['最新会话后台流式输出', '中间空闲会话', '旧会话正在跑'])
+
+    // Running rows display a right-side text-free spinner + aria-busy without any extra running text label; hover swaps opacity without reflow
+    expect(rows[0]?.getAttribute('aria-busy')).toBe('true')
+    const rightSlot0 = rows[0]?.lastElementChild
+    const spinnerEl0 = rightSlot0?.querySelector('[data-testid="session-spinner"]')
+    expect(spinnerEl0).toBeTruthy()
+    expect(spinnerEl0?.parentElement?.className).toContain('group-hover:opacity-0')
+    expect(spinnerEl0?.parentElement?.className).toContain('pointer-events-none')
+    const actionsWrapClass = rows[0]?.querySelector('button[aria-label^="重命名当前会话"]')?.closest('div')?.className || ''
+    expect(actionsWrapClass).toContain('opacity-0')
+    expect(actionsWrapClass).toContain('group-hover:opacity-100')
+    expect(actionsWrapClass).not.toContain('hidden')
+    expect(rows[1]?.getAttribute('aria-busy')).toBeNull()
+    expect(rows[1]?.querySelector('[data-testid="session-spinner"]')).toBeNull()
+    expect(rows[2]?.getAttribute('aria-busy')).toBe('true')
+    expect(rows[2]?.lastElementChild?.querySelector('[data-testid="session-spinner"]')).toBeTruthy()
   })
 
   it('opens Run Info Popover on click with individual Copy icon and Log page Link per identifier', () => {

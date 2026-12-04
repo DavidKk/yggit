@@ -10,7 +10,7 @@ import { ConfiguredSecretInput } from '@/components/ConfiguredSecretInput/config
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Badge, Button, InputSuggestion, Select, Spinner, SwitchToggle, TextInput } from '@/components/sk'
+import { Badge, Button, FormActions, FormField, FormSection, InputSuggestion, Select, Spinner, SwitchToggle, TextInput } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import { localizeAgentError } from '@/lib/agent/agent-reply-fallback'
 import { unloadAndClearBrowserLocalModel } from '@/lib/agent/browser-local'
@@ -24,7 +24,9 @@ import { openEdgeSecret } from '@/lib/security/edge-vault'
 import { cn } from '@/lib/utils'
 
 import { BrowserAiDebug } from './BrowserAiDebug'
+import { buildProviderSelectOptions } from './model-channel-helpers'
 import { ModelFilterInputs } from './ModelFilterInputs'
+import { ModelSystemPromptFields } from './ModelSystemPromptFields'
 import { PrivacyNoticeCallout } from './PrivacyNoticeCallout'
 import { RuleDebugger } from './RuleDebugger'
 import { SettingsColumns } from './SettingsColumns'
@@ -492,269 +494,220 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
           }
         >
           <div className="flex flex-col">
-            <fieldset disabled={testing} className="divide-y divide-line/60">
+            <FormSection disabled={testing}>
               {/* Row 1: Profile Name */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 py-3 first:pt-0 items-center">
-                <div className="md:col-span-6 min-w-0">
-                  <label htmlFor="agent-model-name" className="text-xs font-semibold text-ink">
-                    {t('gitAgent.profileName')}
-                  </label>
-                  <p className="text-xs text-ink-soft leading-relaxed mt-0.5">A recognizable alias for this channel.</p>
-                </div>
-                <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full">
-                  <TextInput
-                    id="agent-model-name"
-                    fullWidth
-                    value={draft.name}
-                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                    placeholder={t('gitAgent.channelNamePlaceholder') || 'e.g. DeepSeek-V3 / Team Gateway'}
-                  />
-                </div>
-              </div>
+              <FormField layout="horizontal" htmlFor="agent-model-name" label={t('gitAgent.profileName')} description="A recognizable alias for this channel.">
+                <TextInput
+                  id="agent-model-name"
+                  fullWidth
+                  value={draft.name}
+                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                  placeholder={t('gitAgent.channelNamePlaceholder') || 'e.g. DeepSeek-V3 / Team Gateway'}
+                />
+              </FormField>
 
               {/* Row 2: Provider */}
-              <div className={cn('grid grid-cols-1 md:grid-cols-12 gap-3 py-3', preset.noZdrNotice ? 'items-start' : 'items-center')}>
-                <div className={cn('md:col-span-6 min-w-0', preset.noZdrNotice && 'pt-1.5')}>
-                  <span className="text-xs font-semibold text-ink" id="agent-provider-label">
-                    {t('gitAgent.modelProvider')}
-                  </span>
-                  <p className="text-xs text-ink-soft leading-relaxed mt-0.5">{preset.description || 'Provider protocol or direct connection.'}</p>
-                </div>
-                <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full flex flex-col gap-2">
-                  <Select
-                    aria-labelledby="agent-provider-label"
-                    className="w-full"
-                    value={config.provider}
-                    options={(() => {
-                      const groups: AgentProviderType[][] = [
-                        ['browser-ai', 'browser-local', 'ollama', 'local-sdk', 'magpie'],
-                        ['vercel-free', 'kilo-free', 'chatgpt', 'openai', 'claude', 'gemini', 'deepseek', 'byop'],
-                        ['claude-cli', 'codex-cli', 'antigravity-cli', 'cursor-cli', 'gemini-cli'],
-                      ]
-                      const seen = new Set<AgentProviderType>()
-                      const items: Array<{ value: string; label: string; divider?: boolean }> = []
-                      for (const providers of groups) {
-                        const available = providers.filter((value) => {
-                          if (!(value in AGENT_PRESETS) || seen.has(value)) return false
-                          return isLocalMode || !AGENT_PRESETS[value].isCli || value === config.provider
-                        })
-                        if (available.length === 0) continue
-                        const needsDivider = items.length > 0
-                        available.forEach((value, idx) => {
-                          seen.add(value)
-                          const def = AGENT_PRESETS[value]
-                          const cliInfo = def.cliAdapter ? detectedClis[def.cliAdapter] : undefined
-                          const suffix = def.isCli && cliInfo ? (cliInfo.installed ? ' (Installed)' : ' (Not detected)') : ''
-                          items.push({
-                            value,
-                            label: `${def.name}${suffix}`,
-                            ...(needsDivider && idx === 0 ? { divider: true } : {}),
-                          })
-                        })
-                      }
-                      return items
-                    })()}
-                    onChange={(value) => {
-                      const provider = value as AgentProviderType
-                      const next = AGENT_PRESETS[provider]
-                      const detectedCmd = next.cliAdapter ? detectedClis[next.cliAdapter]?.command : undefined
-                      updateConfig({
-                        provider,
-                        baseUrl: next.baseUrl,
-                        cliCommand: next.isCli ? detectedCmd || next.baseUrl : undefined,
-                        model: next.defaultModel,
-                        apiKey: '',
-                        modelsEndpoint: next.modelsEndpoint || '',
-                      })
-                      setKeyDraft('')
-                      setClearKey(false)
-                      setRemoteModels([])
-                      setModelsFetchMsg('')
-                      setModelsFetchFailed(false)
-                    }}
-                  />
-                  {preset.noZdrNotice && <PrivacyNoticeCallout />}
-                </div>
-              </div>
+              <FormField
+                layout="horizontal"
+                align={preset.noZdrNotice ? 'start' : 'center'}
+                label={t('gitAgent.modelProvider')}
+                labelId="agent-provider-label"
+                description={preset.description || 'Provider protocol or direct connection.'}
+                controlClassName="gap-2"
+              >
+                <Select
+                  aria-labelledby="agent-provider-label"
+                  className="w-full"
+                  value={config.provider}
+                  options={buildProviderSelectOptions(isLocalMode, detectedClis, config.provider)}
+                  onChange={(value) => {
+                    const provider = value as AgentProviderType
+                    const next = AGENT_PRESETS[provider]
+                    const detectedCmd = next.cliAdapter ? detectedClis[next.cliAdapter]?.command : undefined
+                    updateConfig({
+                      provider,
+                      baseUrl: next.baseUrl,
+                      cliCommand: next.isCli ? detectedCmd || next.baseUrl : undefined,
+                      model: next.defaultModel,
+                      apiKey: '',
+                      modelsEndpoint: next.modelsEndpoint || '',
+                    })
+                    setKeyDraft('')
+                    setClearKey(false)
+                    setRemoteModels([])
+                    setModelsFetchMsg('')
+                    setModelsFetchFailed(false)
+                  }}
+                />
+                {preset.noZdrNotice && <PrivacyNoticeCallout />}
+              </FormField>
 
               {/* Row 3: Local CLI Path or API Endpoint (Browser AI & Browser Local AI live inside Default Model row) */}
               {!isBrowserAi &&
                 !isBrowserLocal &&
                 (preset.isCli ? (
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 py-3 items-center">
-                    <div className="md:col-span-6 min-w-0">
-                      <label htmlFor="agent-cli-command" className="text-xs font-semibold text-ink">
-                        CLI Executable / Path
-                      </label>
-                      <p className="text-xs text-ink-soft leading-relaxed mt-0.5">
-                        {preset.cliAdapter && detectedClis[preset.cliAdapter]?.installed
-                          ? `Detected local CLI: ${detectedClis[preset.cliAdapter].command}`
-                          : 'Leave empty to auto-detect from system PATH or common locations, or specify an absolute path.'}
-                      </p>
-                    </div>
-                    <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full">
-                      <TextInput
-                        id="agent-cli-command"
-                        fullWidth
-                        value={config.cliCommand ?? config.baseUrl ?? ''}
-                        onChange={(event) => updateConfig({ cliCommand: event.target.value })}
-                        placeholder={preset.baseUrl}
-                      />
-                    </div>
-                  </div>
+                  <FormField
+                    layout="horizontal"
+                    htmlFor="agent-cli-command"
+                    label="CLI Executable / Path"
+                    description={
+                      preset.cliAdapter && detectedClis[preset.cliAdapter]?.installed
+                        ? `Detected local CLI: ${detectedClis[preset.cliAdapter].command}`
+                        : 'Leave empty to auto-detect from system PATH or common locations, or specify an absolute path.'
+                    }
+                  >
+                    <TextInput
+                      id="agent-cli-command"
+                      fullWidth
+                      value={config.cliCommand ?? config.baseUrl ?? ''}
+                      onChange={(event) => updateConfig({ cliCommand: event.target.value })}
+                      placeholder={preset.baseUrl}
+                    />
+                  </FormField>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 py-3 items-center">
-                    <div className="md:col-span-6 min-w-0">
-                      <label htmlFor="agent-model-endpoint" className="text-xs font-semibold text-ink">
-                        {t('gitAgent.endpoint')}
-                      </label>
-                      <p className="text-xs text-ink-soft leading-relaxed mt-0.5">{t('gitAgent.endpointDesc') || 'OpenAI-compatible service base URL.'}</p>
-                    </div>
-                    <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full">
-                      <InputSuggestion
-                        id="agent-model-endpoint"
-                        name="agent-model-endpoint"
-                        fullWidth
-                        value={config.baseUrl || ''}
-                        onChange={(value) => {
-                          const matched = OPENAPI_ENDPOINT_SUGGESTIONS.find((s) => s.baseUrl === value.trim())
-                          updateConfig(matched?.modelsEndpoint ? { baseUrl: value, modelsEndpoint: matched.modelsEndpoint } : { baseUrl: value })
-                        }}
-                        options={[
-                          ...(!OPENAPI_ENDPOINT_SUGGESTIONS.some((s) => s.baseUrl === preset.baseUrl)
-                            ? [{ value: preset.baseUrl, label: `${preset.name} (${preset.baseUrl})` }]
-                            : []),
-                          ...OPENAPI_ENDPOINT_SUGGESTIONS.map((s) => ({
-                            value: s.baseUrl,
-                            label: `${s.label} — ${s.baseUrl}`,
-                          })),
-                        ]}
-                        placeholder={t('gitAgent.endpointPlaceholder')}
-                      />
-                    </div>
-                  </div>
+                  <FormField
+                    layout="horizontal"
+                    htmlFor="agent-model-endpoint"
+                    label={t('gitAgent.endpoint')}
+                    description={t('gitAgent.endpointDesc') || 'OpenAI-compatible service base URL.'}
+                  >
+                    <InputSuggestion
+                      id="agent-model-endpoint"
+                      name="agent-model-endpoint"
+                      fullWidth
+                      value={config.baseUrl || ''}
+                      onChange={(value) => {
+                        const matched = OPENAPI_ENDPOINT_SUGGESTIONS.find((s) => s.baseUrl === value.trim())
+                        updateConfig(matched?.modelsEndpoint ? { baseUrl: value, modelsEndpoint: matched.modelsEndpoint } : { baseUrl: value })
+                      }}
+                      options={[
+                        ...(!OPENAPI_ENDPOINT_SUGGESTIONS.some((s) => s.baseUrl === preset.baseUrl)
+                          ? [{ value: preset.baseUrl, label: `${preset.name} (${preset.baseUrl})` }]
+                          : []),
+                        ...OPENAPI_ENDPOINT_SUGGESTIONS.map((s) => ({
+                          value: s.baseUrl,
+                          label: `${s.label} — ${s.baseUrl}`,
+                        })),
+                      ]}
+                      placeholder={t('gitAgent.endpointPlaceholder')}
+                    />
+                  </FormField>
                 ))}
 
               {/* Row 4: Custom Models Catalog Endpoint (Hidden for CLI, Browser AI, and Browser Local AI providers) */}
               {!preset.isCli && !isBrowserAi && !isBrowserLocal && (
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 py-3 items-center">
-                  <div className="md:col-span-6 min-w-0">
-                    <label htmlFor="agent-models-endpoint" className="text-xs font-semibold text-ink">
-                      {t('integration.agentModelsEndpoint') || 'Models Endpoint'}
-                    </label>
-                    <p className="text-xs text-ink-soft leading-relaxed mt-0.5">
-                      {t('integration.agentModelsEndpointDesc') || 'Optional. Custom path or URL to fetch available models.'}
-                    </p>
-                  </div>
-                  <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full">
-                    <TextInput
-                      id="agent-models-endpoint"
-                      fullWidth
-                      value={config.modelsEndpoint || ''}
-                      onChange={(event) => updateConfig({ modelsEndpoint: event.target.value })}
-                      placeholder={t('gitAgent.modelsEndpointPlaceholder') || 'Default /models, or relative path / full URL'}
-                    />
-                  </div>
-                </div>
+                <FormField
+                  layout="horizontal"
+                  htmlFor="agent-models-endpoint"
+                  label={t('integration.agentModelsEndpoint') || 'Models Endpoint'}
+                  description={t('integration.agentModelsEndpointDesc') || 'Optional. Custom path or URL to fetch available models.'}
+                >
+                  <TextInput
+                    id="agent-models-endpoint"
+                    fullWidth
+                    value={config.modelsEndpoint || ''}
+                    onChange={(event) => updateConfig({ modelsEndpoint: event.target.value })}
+                    placeholder={t('gitAgent.modelsEndpointPlaceholder') || 'Default /models, or relative path / full URL'}
+                  />
+                </FormField>
               )}
 
               {/* Row 5: API Key (Placed before Model Selection) */}
               {showApiKeyField && (
-                <div className={cn('grid grid-cols-1 md:grid-cols-12 gap-3 py-3', getDriverMode() === 'edge' ? 'items-start' : 'items-center')}>
-                  <div className={cn('md:col-span-6 min-w-0', getDriverMode() === 'edge' && 'pt-1.5')}>
-                    <label htmlFor="agent-api-key" className="text-xs font-semibold text-ink">
-                      {t('gitAgent.apiKey')}
-                    </label>
-                    <p className="text-xs text-ink-soft leading-relaxed mt-0.5">All tokens are strongly encrypted and stored locally; plaintext is never persisted.</p>
-                  </div>
-                  <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full">
-                    <ConfiguredSecretInput
-                      key={config.provider}
-                      configured={hasSavedApiKey}
-                      value={keyDraft}
-                      onChange={(value) => {
-                        setKeyDraft(value)
-                        setTestState('idle')
-                        setTestTooltip('')
-                        setError('')
-                      }}
-                      onClear={() => {
-                        setKeyDraft('')
-                        setClearKey(true)
-                        setTestState('idle')
-                        setTestTooltip('')
-                      }}
-                    />
-                    {getDriverMode() === 'edge' && (
-                      <div className="mt-2 flex items-start gap-2 rounded-lg border border-accent/30 bg-accent/8 px-3 py-2 text-[11px] text-ink">
-                        <LuShieldCheck className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
-                        <div className="space-y-0.5 leading-relaxed">
-                          <p className="font-semibold text-accent">{t('gitAgent.edgeSecurityNoticeTitle') || 'Key Security & Privacy Notice'}</p>
-                          <p className="text-ink-soft">
-                            {t('gitAgent.edgeSecurityNoticeBody') ||
-                              'We recommend forwarding requests through a proxy to avoid exposing real keys. If entering a key directly, issue a dedicated key for this service and never reuse it elsewhere. All tokens are encrypted and stored locally in your environment; no configuration data is collected.'}
-                          </p>
-                        </div>
+                <FormField
+                  layout="horizontal"
+                  align={getDriverMode() === 'edge' ? 'start' : 'center'}
+                  htmlFor="agent-api-key"
+                  label={t('gitAgent.apiKey')}
+                  description="All tokens are strongly encrypted and stored locally; plaintext is never persisted."
+                >
+                  <ConfiguredSecretInput
+                    key={config.provider}
+                    configured={hasSavedApiKey}
+                    value={keyDraft}
+                    onChange={(value) => {
+                      setKeyDraft(value)
+                      setTestState('idle')
+                      setTestTooltip('')
+                      setError('')
+                    }}
+                    onClear={() => {
+                      setKeyDraft('')
+                      setClearKey(true)
+                      setTestState('idle')
+                      setTestTooltip('')
+                    }}
+                  />
+                  {getDriverMode() === 'edge' && (
+                    <div className="mt-2 flex items-start gap-2 rounded-lg border border-accent/30 bg-accent/8 px-3 py-2 text-[11px] text-ink">
+                      <LuShieldCheck className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                      <div className="space-y-0.5 leading-relaxed">
+                        <p className="font-semibold text-accent">{t('gitAgent.edgeSecurityNoticeTitle') || 'Key Security & Privacy Notice'}</p>
+                        <p className="text-ink-soft">
+                          {t('gitAgent.edgeSecurityNoticeBody') ||
+                            'We recommend forwarding requests through a proxy to avoid exposing real keys. If entering a key directly, issue a dedicated key for this service and never reuse it elsewhere. All tokens are encrypted and stored locally in your environment; no configuration data is collected.'}
+                        </p>
                       </div>
-                    )}
-                  </div>
-                </div>
+                    </div>
+                  )}
+                </FormField>
               )}
 
               {/* Row 6: Default Model with InputSuggestion, unified local/browser AI status & download action */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 py-3 items-center">
-                <div className="md:col-span-6 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label htmlFor="agent-model-id" className="text-xs font-semibold text-ink">
-                      {t('gitAgent.defaultModel') || 'Default Model'}
-                    </label>
-                    {localModelControl?.runtimeBadge && (
-                      <Badge tone={localModelControl.runtimeBadge.isWebGpu ? 'accent' : 'neutral'} size="mini" dot={false}>
-                        {localModelControl.runtimeBadge.label}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-ink-soft leading-relaxed mt-0.5">
-                    {localModelControl ? localModelControl.description : t('gitAgent.modelDefaultHint') || 'Fetch available models from remote or enter a model ID directly.'}
-                  </p>
-                </div>
-                <div className="md:col-span-6 min-w-0 max-w-[340px] md:ml-auto w-full flex flex-col gap-1">
-                  <InputSuggestion
-                    id="agent-model-id"
-                    name="agent-model-id"
-                    value={config.model}
-                    readOnly={localModelControl?.readOnly}
-                    hideDropdown={localModelControl?.hideDropdown}
-                    invalid={modelsFetchFailed || isModelBlocked}
-                    error={modelsFetchFailed && modelsFetchMsg ? modelsFetchMsg : isModelBlocked ? t('gitAgent.modelBlockedNotice') : undefined}
-                    warn={localModelControl?.warn ?? (!modelsFetchFailed && modelsFetchMsg ? modelsFetchMsg : undefined)}
-                    onChange={(val) => {
-                      updateConfig({ model: val })
-                      setModelsFetchFailed(false)
-                      setModelsFetchMsg('')
-                    }}
-                    options={availableModels.map((m) => ({ value: m.id, label: m.name }))}
-                    placeholder={
-                      preset.requiresKey && !config.apiKey && !hasSavedApiKey
-                        ? t('gitAgent.modelSelectNeedKeyPlaceholder') || 'Enter API Key above first, then fetch or type a model ID'
-                        : t('gitAgent.modelSelectPlaceholder') || 'Click the button on the right to fetch, or enter a model ID'
-                    }
-                    progress={localModelControl?.progress}
-                    action={
-                      localModelControl
-                        ? localModelControl.action
-                        : {
-                            icon: <AiOutlineFileSync className={cn('size-3.5', fetchingModels && 'animate-spin')} />,
-                            title: t('gitAgent.modelFetchRemoteTitle') || 'Fetch model list from remote endpoint',
-                            loading: fetchingModels,
-                            disabled: fetchingModels || testing,
-                            onClick: handleFetchModels,
-                          }
-                    }
-                  />
-                </div>
-              </div>
-            </fieldset>
+              <FormField
+                layout="horizontal"
+                htmlFor="agent-model-id"
+                label={t('gitAgent.defaultModel') || 'Default Model'}
+                labelExtra={
+                  localModelControl?.runtimeBadge ? (
+                    <Badge tone={localModelControl.runtimeBadge.isWebGpu ? 'accent' : 'neutral'} size="mini" dot={false}>
+                      {localModelControl.runtimeBadge.label}
+                    </Badge>
+                  ) : null
+                }
+                description={
+                  localModelControl ? localModelControl.description : t('gitAgent.modelDefaultHint') || 'Fetch available models from remote or enter a model ID directly.'
+                }
+                controlClassName="gap-1"
+              >
+                <InputSuggestion
+                  id="agent-model-id"
+                  name="agent-model-id"
+                  value={config.model}
+                  readOnly={localModelControl?.readOnly}
+                  hideDropdown={localModelControl?.hideDropdown}
+                  invalid={modelsFetchFailed || isModelBlocked}
+                  error={modelsFetchFailed && modelsFetchMsg ? modelsFetchMsg : isModelBlocked ? t('gitAgent.modelBlockedNotice') : undefined}
+                  warn={localModelControl?.warn ?? (!modelsFetchFailed && modelsFetchMsg ? modelsFetchMsg : undefined)}
+                  onChange={(val) => {
+                    updateConfig({ model: val })
+                    setModelsFetchFailed(false)
+                    setModelsFetchMsg('')
+                  }}
+                  options={availableModels.map((m) => ({ value: m.id, label: m.name }))}
+                  placeholder={
+                    preset.requiresKey && !config.apiKey && !hasSavedApiKey
+                      ? t('gitAgent.modelSelectNeedKeyPlaceholder') || 'Enter API Key above first, then fetch or type a model ID'
+                      : t('gitAgent.modelSelectPlaceholder') || 'Click the button on the right to fetch, or enter a model ID'
+                  }
+                  progress={localModelControl?.progress}
+                  action={
+                    localModelControl
+                      ? localModelControl.action
+                      : {
+                          icon: <AiOutlineFileSync className={cn('size-3.5', fetchingModels && 'animate-spin')} />,
+                          title: t('gitAgent.modelFetchRemoteTitle') || 'Fetch model list from remote endpoint',
+                          loading: fetchingModels,
+                          disabled: fetchingModels || testing,
+                          onClick: handleFetchModels,
+                        }
+                  }
+                />
+              </FormField>
+
+              {/* Row 7: Small Model toggle & System Prompt binding */}
+              <ModelSystemPromptFields config={config} onUpdateConfig={updateConfig} />
+            </FormSection>
 
             {/* Merged Whitelist & Blacklist Section */}
             <ModelFilterInputs
@@ -774,7 +727,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
               </p>
             )}
 
-            <div className="mt-4 flex items-center justify-between gap-3 border-t border-line/60 pt-3">
+            <FormActions className="mt-4">
               <Button onClick={handleNavigateBack} disabled={testing || testState === 'loading'}>
                 <LuArrowLeft aria-hidden="true" />
                 {t('gitAgent.backToModels')}
@@ -820,7 +773,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
                   {t('common.save')}
                 </Button>
               </div>
-            </div>
+            </FormActions>
           </div>
         </SettingsSectionCard>
       </form>

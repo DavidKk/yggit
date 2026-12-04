@@ -5,15 +5,18 @@ import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { cleanLinkedWorktreesForBranch, extractErrorMessage, findLinkedWorktreesForBranch, isBranchNotFullyMergedError } from '@/lib/git/branch-hygiene'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
+import { invalidateCachedRepoLog } from '@/lib/git/log-view-cache'
 import { applyOptimisticBranchCreate, applyOptimisticBranchDelete } from '@/lib/git/optimistic-updates'
 import type { GitLogView } from '@/lib/git/types'
 
 export function useGitBranchActions({
   view,
   loadRef,
+  onRefresh,
   notification,
   setBusy,
   setProgressStage,
@@ -23,6 +26,7 @@ export function useGitBranchActions({
 }: {
   view: GitLogView | null
   loadRef: MutableRefObject<(repo: string) => Promise<void>>
+  onRefresh?: () => Promise<void> | void
   notification: GitErrorNotifier & { success: (msg: string) => void }
   setBusy: Dispatch<SetStateAction<boolean>>
   setProgressStage: Dispatch<SetStateAction<string>>
@@ -32,6 +36,18 @@ export function useGitBranchActions({
 }) {
   const t = useT()
   const confirmModal = useOptionalConfirm()
+
+  const refreshRepoAfterWrite = useCallback(
+    async (repoId: string) => {
+      invalidateCachedRepoLog(repoId)
+      if (onRefresh) {
+        await onRefresh()
+        return
+      }
+      await loadRef.current(repoId)
+    },
+    [loadRef, onRefresh]
+  )
 
   const reportBranchError = useCallback(
     (repoId: string, err: unknown, fallbackMessage: string, onRetry?: () => Promise<void>) => {
@@ -56,7 +72,7 @@ export function useGitBranchActions({
           if (res.ok) {
             const okMessage = formatSuccess(res.message)
             if (okMessage) notification.success(okMessage)
-            await loadRef.current(repoId)
+            await refreshRepoAfterWrite(repoId)
           } else {
             reportBranchError(repoId, new Error(res.message || fallbackMessage), fallbackMessage, execute)
           }
@@ -69,7 +85,7 @@ export function useGitBranchActions({
       }
       return execute()
     },
-    [loadRef, notification, reportBranchError, setBusy, setProgressStage]
+    [notification, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage]
   )
 
   const handleAddWorktree = useCallback(async () => {
@@ -155,35 +171,84 @@ export function useGitBranchActions({
     async (branchName: string) => {
       if (!view?.repo) return
       const repo = view.repo
+      const linkedWorktrees = findLinkedWorktreesForBranch(view.worktrees, branchName)
+      const baseDesc = t('git.operations.deleteBranchConfirm', { branch: branchName }) || `Are you sure you want to delete branch ${branchName}?`
+      const description =
+        linkedWorktrees.length > 0
+          ? `${baseDesc}\n\n${
+              t('git.operations.deleteBranchLinkedWorktreesWarning', {
+                count: linkedWorktrees.length,
+                paths: linkedWorktrees.map((wt) => wt.path).join(', '),
+              }) || `Deleting this will also remove ${linkedWorktrees.length} linked worktree(s): ${linkedWorktrees.map((wt) => wt.path).join(', ')}`
+            }`
+          : baseDesc
+
       const confirmed = await requestDangerConfirm(confirmModal, {
         title: t('git.operations.deleteBranch') || 'Delete branch',
-        description: t('git.operations.deleteBranchConfirm', { branch: branchName }) || `Are you sure you want to delete branch ${branchName}?`,
+        description,
         confirmLabel: t('git.operations.deleteBranch') || 'Delete branch',
         confirmVariant: 'fail',
       })
       if (!confirmed) return
       const fallbackMsg = t('git.errors.deleteBranchFailed') || 'Failed to delete branch'
+      let didMutate = false
+      const executeDelete = async () => {
+        const driver = getGitDriver()
+        if (linkedWorktrees.length > 0) {
+          await cleanLinkedWorktreesForBranch({ driver, repo, worktrees: linkedWorktrees })
+          didMutate = true
+        }
+        let unmergedErr: unknown = null
+        try {
+          const res = await driver.deleteBranch(repo, branchName)
+          if (res.ok) {
+            didMutate = true
+            return res
+          }
+          if (!isBranchNotFullyMergedError(res.message)) {
+            throw new Error(res.message || fallbackMsg)
+          }
+          unmergedErr = new Error(res.message || fallbackMsg)
+        } catch (err) {
+          if (!isBranchNotFullyMergedError(err)) throw err
+          unmergedErr = err
+        }
+
+        const confirmedForce = await requestDangerConfirm(confirmModal, {
+          title: t('git.operations.forceDeleteUnmergedBranchTitle') || 'Force Delete Local Branch',
+          description:
+            t('git.operations.forceDeleteUnmergedBranchDesc', { branch: branchName }) ||
+            `git branch -d refused to delete "${branchName}" because it is not fully merged into HEAD or its upstream tracking branch. Force delete with git branch -D?`,
+          confirmLabel: t('git.operations.forceDeleteBranchBtn') || 'Force Delete (-D)',
+          confirmVariant: 'fail',
+        })
+        if (!confirmedForce) {
+          throw unmergedErr instanceof Error ? unmergedErr : new Error(extractErrorMessage(unmergedErr) || fallbackMsg)
+        }
+        const forceRes = await driver.deleteBranch(repo, branchName, true)
+        if (!forceRes.ok) throw new Error(forceRes.message || fallbackMsg)
+        didMutate = true
+        return forceRes
+      }
       if (runWithGraphRollback) {
-        await runWithGraphRollback(
+        const deleted = await runWithGraphRollback(
           (state) => applyOptimisticBranchDelete(state, branchName),
           async () => {
-            const driver = getGitDriver()
-            const res = await driver.deleteBranch(repo, branchName)
-            if (!res.ok) throw new Error(res.message || fallbackMsg)
+            await executeDelete()
           },
           fallbackMsg
         )
+        if (deleted || didMutate) {
+          await refreshRepoAfterWrite(repo)
+        }
         return
       }
-      await runBranchWrite(
-        repo,
-        t('git.operations.deletingBranch', { branch: branchName }) || `Deleting branch ${branchName}...`,
-        fallbackMsg,
-        () => getGitDriver().deleteBranch(repo, branchName),
-        () => ''
-      )
+      await runBranchWrite(repo, t('git.operations.deletingBranch', { branch: branchName }) || `Deleting branch ${branchName}...`, fallbackMsg, executeDelete, () => '')
+      if (didMutate) {
+        await refreshRepoAfterWrite(repo)
+      }
     },
-    [confirmModal, view, runWithGraphRollback, runBranchWrite, t]
+    [confirmModal, view, runWithGraphRollback, refreshRepoAfterWrite, runBranchWrite, t]
   )
 
   const handleRenameBranch = useCallback(

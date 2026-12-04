@@ -4,6 +4,7 @@ import { toolEmbeddingKo } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusKo } from './general-menus-locales-cjk'
 import { permissionsKo } from './permissions-locales-cjk'
+import { systemPromptKo } from './system-prompt-locales-cjk'
 
 export const gitAgentKo: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -441,5 +442,6 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     ...generalMenusKo,
     ...permissionsKo,
     ...toolEmbeddingKo,
+    ...systemPromptKo,
   },
 }

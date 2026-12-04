@@ -71,12 +71,12 @@ export function writeSessionApiKeys(profiles: AgentModelProfile[]): void {
   }
 }
 
-/** Credentials remain in memory; only connection metadata and channel filters are persisted. */
+/** Credentials and transient dispatch fields remain in memory; only connection metadata and channel filters are persisted. */
 export function serializeModelProfiles(profiles: AgentModelProfile[], activeId: string): string {
   return JSON.stringify({
     activeId,
     profiles: profiles.map(({ config, filter, ...profile }) => {
-      const { apiKey: _apiKey, hasApiKey: _hasApiKey, ...metadata } = config
+      const { apiKey: _apiKey, hasApiKey: _hasApiKey, systemPrompt: _systemPrompt, ...metadata } = config
       return { ...profile, config: metadata, filter }
     }),
   })

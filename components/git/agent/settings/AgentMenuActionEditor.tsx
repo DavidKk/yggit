@@ -7,7 +7,7 @@ import { LuArrowLeft, LuSave, LuTrash2 } from 'react-icons/lu'
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, TextInput } from '@/components/sk'
+import { Button, Form, FormActions, FormField, Textarea, TextInput } from '@/components/sk'
 import { resolveAgentMenuActionText, useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useModeHref } from '@/lib/git/driver'
 
@@ -32,8 +32,8 @@ export function AgentMenuActionEditor({ actionId }: { actionId: string }) {
       {!isNew && !action ? (
         <p className="text-xs text-ink-soft">{t('gitAgent.actionNotFound')}</p>
       ) : (
-        <form
-          className="grid gap-3"
+        <Form
+          layout="vertical"
           onSubmit={(event) => {
             event.preventDefault()
             if (!value.label.trim() || !value.prompt.trim()) return
@@ -51,25 +51,16 @@ export function AgentMenuActionEditor({ actionId }: { actionId: string }) {
             back()
           }}
         >
-          <label className="grid gap-1.5 text-xs text-ink">
-            {t('gitAgent.actionTitle')}
+          <FormField layout="vertical" label={t('gitAgent.actionTitle')}>
             <TextInput required fullWidth value={value.label} onChange={(event) => setDraft({ ...value, label: event.target.value })} />
-          </label>
-          <label className="grid gap-1.5 text-xs text-ink">
-            {t('gitAgent.actionDescription')}
+          </FormField>
+          <FormField layout="vertical" label={t('gitAgent.actionDescription')}>
             <TextInput fullWidth value={value.description} onChange={(event) => setDraft({ ...value, description: event.target.value })} />
-          </label>
-          <label className="grid gap-1.5 text-xs text-ink">
-            {t('gitAgent.actionPrompt')}
-            <textarea
-              required
-              rows={6}
-              value={value.prompt}
-              onChange={(event) => setDraft({ ...value, prompt: event.target.value })}
-              className="w-full resize-y rounded-md border border-line bg-panel-2 p-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            />
-          </label>
-          <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+          </FormField>
+          <FormField layout="vertical" label={t('gitAgent.actionPrompt')}>
+            <Textarea required fullWidth rows={6} value={value.prompt} onChange={(event) => setDraft({ ...value, prompt: event.target.value })} />
+          </FormField>
+          <FormActions>
             <Button onClick={back}>
               <LuArrowLeft aria-hidden="true" />
               {t('gitAgent.backToMenus')}
@@ -99,8 +90,8 @@ export function AgentMenuActionEditor({ actionId }: { actionId: string }) {
               <LuSave aria-hidden="true" />
               {t('common.save')}
             </Button>
-          </div>
-        </form>
+          </FormActions>
+        </Form>
       )}
     </SettingsSectionCard>
   )

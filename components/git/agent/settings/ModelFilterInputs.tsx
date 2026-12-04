@@ -38,7 +38,7 @@ export function ModelFilterInputs({
   const cardTitle = scopeLabel ? `${t('gitAgent.modelFilterTitle')} · ${scopeLabel}` : t('gitAgent.modelFilterTitle')
 
   const innerContent = (
-    <div className="flex flex-col gap-4">
+    <div className={embedded ? 'flex flex-col gap-4 border-t border-line/60 pt-3' : 'flex flex-col gap-4'}>
       {blockedModel && (
         <div className="flex items-start gap-2.5 rounded-lg border border-fail/40 bg-fail/10 px-3 py-2.5 text-xs text-fail">
           <LuShieldAlert className="mt-0.5 size-4 shrink-0 text-fail" aria-hidden="true" />

@@ -271,7 +271,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   filePanelRef.current = filePanel
 
   const isMainOverview = !selectedFile && !filePanel && !conflictViewActive
-  const { silentRefresh, refreshAfterMutation } = useGitLogAutoSync({
+  const { forceRefresh, refreshAfterMutation } = useGitLogAutoSync({
     busy,
     view,
     viewRef,
@@ -472,6 +472,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   } = useGitBranchActions({
     view,
     loadRef,
+    onRefresh: forceRefresh,
     notification,
     setBusy,
     setProgressStage,
@@ -587,7 +588,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           removeProject={removeProject}
           moveProject={moveProject}
           refreshProjects={refreshProjects}
-          silentRefresh={silentRefresh}
+          silentRefresh={forceRefresh}
           onCreateBranch={executeCreateBranch}
           t={t}
         />
@@ -639,7 +640,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onPullBranch={handlePullBranch}
                   onBranchHoverStart={handleBranchHoverStart}
                   onBranchHoverEnd={handleBranchHoverEnd}
-                  onRefresh={silentRefresh}
+                  onRefresh={forceRefresh}
                   runWithGraphRollback={runWithGraphRollback}
                 />
                 <PanelSplitter
@@ -707,7 +708,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onMergeSegment={(...args) => {
                     if (historyFilter.isCurrent()) mergeSegment(...args)
                   }}
-                  onRefresh={silentRefresh}
+                  onRefresh={forceRefresh}
                   onSetLineageHashes={setLineageHashes}
                   onLocateCommit={handleLocateCommit}
                   onSetSelectedHash={setSelectedHash}
@@ -742,7 +743,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   selectedPath={filePanel ? filePanel.path : selectedFile}
                   onFilesLoaded={handleCommitFilesLoaded}
                   onCommitSuccess={handleCommitSuccess}
-                  onRefresh={silentRefresh}
+                  onRefresh={forceRefresh}
                   onSelect={(path, status) => {
                     selectCommitFile(path, status, conflicts[selected.hash])
                   }}

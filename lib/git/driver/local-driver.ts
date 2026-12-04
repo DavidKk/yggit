@@ -740,8 +740,18 @@ export class LocalGitDriver implements IGitDriver {
     return postLocalWorktreeAction<{ path?: string }>({ action: 'repair', repo, path: oldPath, newPath }, 'Failed to repair worktree', `Repaired worktree ${newPath}`)
   }
 
-  async removeWorktree(repo: string, worktreePath: string): Promise<{ ok: boolean; message: string }> {
-    return postLocalWorktreeAction({ action: 'remove', repo, path: worktreePath }, 'Failed to remove worktree', `Removed worktree ${worktreePath}`)
+  async removeWorktree(repo: string, worktreePath: string, options?: { allowActive?: boolean; force?: boolean }): Promise<{ ok: boolean; message: string }> {
+    return postLocalWorktreeAction(
+      {
+        action: 'remove',
+        repo,
+        path: worktreePath,
+        ...(options?.allowActive ? { allowActive: true } : {}),
+        ...(options?.force ? { force: true } : {}),
+      },
+      'Failed to remove worktree',
+      `Removed worktree ${worktreePath}`
+    )
   }
 
   async pruneWorktrees(repo: string, paths?: string[]): Promise<{ ok: boolean; message: string; count?: number }> {

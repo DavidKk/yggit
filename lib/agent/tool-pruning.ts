@@ -1,3 +1,4 @@
+import { BRANCH_AUDIT_MODEL_GUIDANCE, BRANCH_AUDIT_TOOL_NAME } from './branch-audit-report'
 import type { ModelBudgetTier } from './context-compaction'
 import prebuiltSearchIndexJson from './generated/tool-search-index.json'
 import { rankToolsWithBm25 } from './tool-bm25'
@@ -6,12 +7,13 @@ import type { AgentChatMessage, AgentToolDefinition } from './types'
 
 const PREBUILT_SEARCH_INDEX = prebuiltSearchIndexJson as ToolSearchIndexFile
 
-export const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command'])
+export const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command', BRANCH_AUDIT_TOOL_NAME])
 
-const COMPACT_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
-Call tools whenever repository data or actions are needed, breaking complex questions into multiple steps if needed. Use read-only query tools (get_merged_branches, get_unmerged_branches, check_branch_containment, yggit_audit_branches) when the user asks which branches are merged or unmerged; NEVER invoke yggit_merge_branch, sync_branch, yggit_cleanup_branches, yggit_delete_branch, yggit_drop_stash, or yggit_cleanup_stale_stashes unless the user explicitly asks to perform that delete, cleanup, merge, or sync action.
-When the user asks generally which branches are merged/unmerged (without asking specifically for "本地" / "local"), present BOTH local AND remote origin/... branches and counts (do not restrict to local branches). ONLY when the user explicitly asks for local branches (e.g. "本地的分支有哪些？"), stay scoped to localMergedBranches / non-"origin/" entries or re-query with get_merged_branches(includeRemote=false) / yggit_audit_branches(kind="local", onlyMerged=true), list ALL matching local branches without dropping items, never list unrelated sidebar branches or ask the user to supply branch names, and optionally ask in plain text (or via propose_follow_up_actions when available) whether the user wants to clean up merged local branches—NEVER call yggit_cleanup_branches before the user asks to delete them.
-Keep final answers concise, factual, and in the user's language (Simplified Chinese if asked in Chinese). Cite exact branch names, stash IDs, commits, or counts.`
+export const COMPACT_SYSTEM_PROMPT = `You are Yggi, an embedded Git assistant in Yggdrasil.
+- Facts via Tools: Call tools for repository/workspace facts, breaking complex questions into multiple steps when needed, and preserve exact ref names verbatim (e.g. \`feature/release-branch\`).
+- Explicit Action Boundary: Use read-only tools (\`yggit_audit_branches\`, \`get_merged_branches\`, \`get_unmerged_branches\`, \`check_branch_containment\`, \`yggit_audit_stashes\`) for queries. NEVER call write, merge, sync, delete, cleanup, or \`navigate_ui\` tools on read-only checks, explanations, or negations.
+- Branch Scope Follow-ups: ${BRANCH_AUDIT_MODEL_GUIDANCE} For single-target local-only follow-ups, call the same tool with the same target and \`includeRemote=false\`; never recycle stale counts or remote entries.
+- Concise Output: Reply factually in the user's language, citing exact branch names, stash IDs, commit SHAs, and counts.`
 
 const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly string[] }> = [
   {

@@ -13,6 +13,8 @@ export const POST = defineApiRoute('post:/api/git/worktree', async ({ request })
     newPath?: unknown
     branch?: unknown
     action?: unknown
+    allowActive?: unknown
+    force?: unknown
   } | null
 
   const repo = String(body?.repo || '').trim()
@@ -29,7 +31,10 @@ export const POST = defineApiRoute('post:/api/git/worktree', async ({ request })
     if (action === 'remove') {
       const worktreePath = String(body?.path || '').trim()
       if (!worktreePath) return apiBadRequest('缺少 Worktree 目录路径')
-      return await gitRemoveWorktree(repo, worktreePath)
+      return await gitRemoveWorktree(repo, worktreePath, {
+        allowActive: body?.allowActive === true,
+        force: body?.force === true,
+      })
     }
 
     if (action === 'repair') {

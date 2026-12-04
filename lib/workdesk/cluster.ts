@@ -17,6 +17,136 @@ export interface ClusterResult {
  * - standard: 研发规范
  * - review: 代码审查
  */
+interface HygieneCardSpec {
+  ruleId: string
+  cardId: string
+  groupKey: string
+  title: string
+  summary: string
+  iconName: string
+  itemPrefix: string
+  scopeUnit: '分支' | '条暂存' | '个 Worktree'
+  buildMeta: (finding: Finding, details: Record<string, unknown>) => WorkItem['meta']
+}
+
+const HYGIENE_CARD_SPECS: HygieneCardSpec[] = [
+  {
+    ruleId: 'clean-merged-branch',
+    cardId: 'clean-merged-branches',
+    groupKey: 'branch:clean-merged',
+    title: '清理已合并本地分支',
+    summary: '检测已合并到主分支的冗余本地分支，支持一键确认清理',
+    iconName: 'LuEraser',
+    itemPrefix: 'item_clean_merged_',
+    scopeUnit: '分支',
+    buildMeta: (_finding, details) => ({
+      cleanupAction: 'delete_branch',
+      primaryBranch: (details.primaryBranch as string) || 'main',
+    }),
+  },
+  {
+    ruleId: 'clean-stale-stash',
+    cardId: 'clean-stale-stashes',
+    groupKey: 'branch:clean-stashes',
+    title: '清理过期或已合并暂存',
+    summary: '检测来源分支已合并到主分支或超过 3 个月的 Stash 暂存，提示确认清理',
+    iconName: 'LuArchive',
+    itemPrefix: 'item_clean_stash_',
+    scopeUnit: '条暂存',
+    buildMeta: (finding, details) => {
+      const stashRef = (details.stashRef as string) || finding.target?.name || 'stash@{0}'
+      const parsedIdx = typeof details.stashIndex === 'number' ? details.stashIndex : Number(stashRef.match(/^stash@\{(\d+)\}$/)?.[1] ?? 0)
+      return {
+        cleanupAction: 'drop_stash',
+        stashIndex: parsedIdx,
+        sourceBranch: (details.sourceBranch as string) || '',
+        ageDays: typeof details.ageDays === 'number' ? details.ageDays : 0,
+        commitsBehind: typeof details.commitsBehind === 'number' ? details.commitsBehind : 0,
+      }
+    },
+  },
+  {
+    ruleId: 'stale-diverged-branch',
+    cardId: 'review-stale-diverged-branches',
+    groupKey: 'branch:stale-diverged',
+    title: '确认长期偏离的闲置分支',
+    summary: '检测超过 2-3 个月未提交且与主分支相差较多提交的分支，评估是否仍有必要保留',
+    iconName: 'LuHistory',
+    itemPrefix: 'item_stale_diverged_',
+    scopeUnit: '分支',
+    buildMeta: (_finding, details) => ({
+      cleanupAction: 'delete_stale_branch',
+      ageDays: typeof details.ageDays === 'number' ? details.ageDays : 0,
+      aheadPrimary: typeof details.aheadPrimary === 'number' ? details.aheadPrimary : 0,
+      behindPrimary: typeof details.behindPrimary === 'number' ? details.behindPrimary : 0,
+      totalCommitDiff: typeof details.totalCommitDiff === 'number' ? details.totalCommitDiff : 0,
+    }),
+  },
+  {
+    ruleId: 'clean-worktree-hygiene',
+    cardId: 'clean-worktrees',
+    groupKey: 'branch:clean-worktrees',
+    title: '清理已合并或失效 Worktree',
+    summary: '检测关联分支已合并、工作目录不存在或长期废弃的独立 Worktree',
+    iconName: 'LuGitFork',
+    itemPrefix: 'item_clean_worktree_',
+    scopeUnit: '个 Worktree',
+    buildMeta: (_finding, details) => ({
+      cleanupAction: (details.cleanupAction as string) || 'prune_worktree',
+      worktreePath: (details.worktreePath as string) || '',
+      repoPath: (details.repoPath as string) || '',
+      forceRemove: Boolean(details.forceRemove),
+    }),
+  },
+]
+
+function appendHygieneCards(openFindings: Finding[], cards: WorkCard[], items: Record<string, WorkItem>, inMemoryDismissedIds?: Set<string>): void {
+  for (const spec of HYGIENE_CARD_SPECS) {
+    const matched = openFindings.filter((f) => f.evidence?.ruleId === spec.ruleId)
+    if (matched.length === 0) continue
+    const itemIds: string[] = []
+    const projectSet = new Set<string>()
+
+    for (const finding of matched) {
+      const itemId = `${spec.itemPrefix}${finding.id}`
+      itemIds.push(itemId)
+      projectSet.add(finding.repoId)
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
+
+      items[itemId] = {
+        id: itemId,
+        cardId: spec.cardId,
+        repoId: finding.repoId,
+        repoAlias: finding.repoAlias,
+        name: (details.branch as string) || (details.stashRef as string) || finding.target?.name || 'item',
+        summary: (details.conclusion as string) || spec.summary,
+        state: (details.stateKind as 'safe' | 'warn' | 'bad') || 'warn',
+        findingIds: [finding.id],
+        commit: finding.evidence?.commits?.[0],
+        paths: finding.evidence?.paths,
+        meta: spec.buildMeta(finding, details),
+      }
+    }
+
+    cards.push({
+      id: spec.cardId,
+      groupKey: spec.groupKey,
+      title: spec.title,
+      summary: spec.summary,
+      scope: `${projectSet.size} 个项目 · ${itemIds.length} ${spec.scopeUnit}`,
+      projectCount: projectSet.size,
+      iconName: spec.iconName,
+      categoryId: 'branch',
+      categorySource: 'rule',
+      state: 'prepared',
+      itemIds,
+      hidden: inMemoryDismissedIds?.has(spec.cardId) ?? false,
+      createdAt: Math.min(...matched.map((f) => f.observedAt)),
+      updatedAt: Math.max(...matched.map((f) => f.observedAt)),
+    })
+  }
+}
+
 export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds?: Set<string>): ClusterResult {
   const items: Record<string, WorkItem> = {}
   const cards: WorkCard[] = []
@@ -123,6 +253,8 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
       updatedAt: Math.max(...parallelFindings.map((f) => f.observedAt)),
     })
   }
+
+  appendHygieneCards(openFindings, cards, items, inMemoryDismissedIds)
 
   // --- Group 3: Merge & Diverged Branches (Lane: merge) ---
   const mergeFindings = openFindings.filter((f) => f.kind === 'merge')

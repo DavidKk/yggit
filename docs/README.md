@@ -16,6 +16,7 @@ Welcome to the Yggit documentation repository. Yggit is a high-performance, orga
 - [Agent Settings Tools](technical/agent-settings-tools.md) - Live rule previews and dedicated custom menu action editors.
 - [Remote Group Import](technical/remote-group-import.md) - Import GitLab groups and GitHub organizations into project folders.
 - [Agent Model Connections](technical/agent-model-connections.md) - Model connection list, draft editing, testing, selection, and in-memory credentials.
+- [Agent Model-Driven Intent Recognition](technical/agent-model-driven-intent.md) - Intent routing, tool and Skill selection, local-branch follow-ups, and multilingual acceptance criteria.
 - [Browser Local & Free Online AI PRD](prd/browser-local-and-free-online-ai.md) - Product requirements for current-origin browser model downloads (Qwen3.5 0.8B / LFM2.5 350M), cache cleanup, and free online endpoint evaluation.
 - [Browser Local & Free Online AI Architecture](technical/browser-local-and-free-online-ai.md) - Technical design for Transformers.js Web Worker inference, CacheStorage cleanup, and DownloadCenter integration.
 - [Agent Dockable Workspace UX Specification](ux/agent-dockable-workspace-ux.md) - Interaction design for the bottom floating pill, in-place quick response cards, dockable side/bottom workspaces, and explicit dual-track context.

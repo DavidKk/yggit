@@ -6,8 +6,8 @@
   "pooling": "cls",
   "normalize": true,
   "dimensions": 384,
-  "toolsHash": "sha256:91d111bd9ddc4f02d82bf528217810667c2bb8066508f004b1cc496a027eb84d",
-  "generatedAt": "2026-12-04T06:34:53.858Z",
+  "toolsHash": "sha256:ef4c5e1ac9d900ea6e2251f4a4647a94eeb5d106629bb64db68a0600dff30c34",
+  "generatedAt": "2026-12-04T14:24:14.153Z",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -47,7 +47,7 @@
     {
       "name": "get_merged_branches",
       "offset": 7,
-      "contentHash": "sha256:1bc9133118e3bb23770ca0acbe539e6e0bb743cfbdee8780077bdf271aad1bd6"
+      "contentHash": "sha256:b5dfd10a73f457f2c48b571aefee6cbcdaa3ddd5d4ea0d5f5e15e176e882395c"
     },
     {
       "name": "get_repo_summary",
@@ -57,7 +57,7 @@
     {
       "name": "get_today_merges",
       "offset": 9,
-      "contentHash": "sha256:0e2de6fdff91b7d2b11cb85a5b14aec658a93b2b28ae33304d68bce87207e4d0"
+      "contentHash": "sha256:f05924f75645e5b472ab56608b0c4926937cb56ecfd1076c2cf528abd1096bba"
     },
     {
       "name": "get_unmerged_branches",
@@ -137,7 +137,7 @@
     {
       "name": "yggit_audit_branches",
       "offset": 25,
-      "contentHash": "sha256:ad6c7f8c4349352728cbe9600cfe246bb7f9df0b2a04d1ef8d77f4a9e2ae1743"
+      "contentHash": "sha256:2452731faf44cc3cc32a7ca138bad413386323658deae4c5f99aaed457228272"
     },
     {
       "name": "yggit_audit_stashes",
@@ -152,7 +152,7 @@
     {
       "name": "yggit_cleanup_branches",
       "offset": 28,
-      "contentHash": "sha256:fadf9ec2bcdcc73d8c3b05bdc0523d013b22d0c0f32e604ad947d7334bdd8aea"
+      "contentHash": "sha256:592d0ba002eda1f9618a05686023b3e55b541ced90f855957d00d6fc0e54138c"
     },
     {
       "name": "yggit_cleanup_stale_stashes",

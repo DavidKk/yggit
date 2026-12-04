@@ -22,6 +22,7 @@ jest.mock('@/lib/agent/spotlight-context', () => ({ useOptionalSpotlight: () => 
 jest.mock('@/lib/agent/tools', () => ({ AGENT_GIT_TOOLS: [], executeAgentTool: jest.fn() }))
 jest.mock('@/components/git/agent/settings/PrivacyNoticeCallout', () => ({ PrivacyNoticeCallout: () => null }))
 jest.mock('@/components/sk', () => ({
+  ...jest.requireActual('@/components/sk/Form'),
   TextInput: (props: ComponentProps<'input'> & { fullWidth?: boolean }) => {
     const { fullWidth: _fullWidth, ...rest } = props
     return <input {...rest} />

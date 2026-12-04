@@ -46,6 +46,70 @@ export function getCrAnalysis(cardId: string, _item: WorkItem, locale = 'zh'): C
         }
   }
 
+  if (cardId === 'clean-merged-branches') {
+    return isEn
+      ? {
+          cause: 'This local branch has already been fully merged into the repository primary branch.',
+          risk: 'Leaving merged local branches accumulates sidebar clutter and makes active work harder to locate.',
+          suggestion: 'Safely delete the merged local branch after confirming no unpushed local-only tags depend on it.',
+          solution: '1. Verify branch changes are present on the primary branch\n2. Run one-click cleanup or git branch -d <branch>.',
+        }
+      : {
+          cause: '该本地分支的提交内容已全部合并至主分支，当前仅作为历史指针残留。',
+          risk: '已合并分支长期堆积会增加侧边栏检索负担，容易干扰日常活跃分支识别。',
+          suggestion: '确认无需保留历史标签指针后，建议直接一键清理该本地分支。',
+          solution: '1. 确认变更已安全合并至主分支\n2. 点击「立即清理」或在分支栏执行一键清理（git branch -d <branch>）。',
+        }
+  }
+
+  if (cardId === 'clean-stale-stashes') {
+    return isEn
+      ? {
+          cause: 'The stash source branch has already been merged into the primary branch, or the stash is over 3 months old while the repository has moved ahead by 15+ commits.',
+          risk: 'Old stashes that lag behind many commits often conflict heavily with current code and carry stale patches.',
+          suggestion: 'Review the stash diff; drop it permanently if its changes are already merged or obsolete.',
+          solution: '1. Inspect the stash diff to ensure nothing unmerged is still required\n2. Run git stash drop <stashRef> or click Clean Up Now.',
+        }
+      : {
+          cause: '该 Stash 暂存所属分支已被合并到主分支，或该暂存已搁置超过 3 个月且主分支已向前推进至少 15 个提交。',
+          risk: '长期落后大量提交的陈旧暂存往往与最新主干严重冲突，继续保留容易误用过期代码。',
+          suggestion: '建议确认暂存内代码已不再需要或已并入主分支后执行清理丢弃。',
+          solution: '1. 复核该条 Stash 的改动摘要与文件差异\n2. 确认无用后点击「立即清理」或执行 git stash drop <stashRef>。',
+        }
+  }
+
+  if (cardId === 'clean-worktrees') {
+    return isEn
+      ? {
+          cause: 'This linked worktree either points to a missing folder on disk, a merged branch, or an abandoned diverged branch.',
+          risk: 'Stale or missing worktree registrations lock branch names and waste disk/cognitive space.',
+          suggestion: 'Remove or prune obsolete worktrees after confirming no uncommitted edits remain.',
+          solution: '1. Verify worktree changes are committed or merged\n2. Click Clean Up Now or run git worktree remove / prune.',
+        }
+      : {
+          cause: '该独立 Worktree 对应目录已不存在，或绑定的分支已合并到主分支 / 长期废弃。',
+          risk: '失效或闲置的 Worktree 会持续占用磁盘空间与 Git 内部分支锁，妨碍日常分支清理。',
+          suggestion: '确认无未提交改动后，建议清理该 Worktree 记录或目录。',
+          solution: '1. 确认工作树改动已合入主分支或不再需要\n2. 点击「立即清理」或执行 git worktree remove / prune。',
+        }
+  }
+
+  if (cardId === 'review-stale-diverged-branches') {
+    return isEn
+      ? {
+          cause: 'This branch has had no commits for 2-3+ months and has accumulated significant commit divergence relative to the primary branch.',
+          risk: 'Long-abandoned diverged branches create heavy rebase/merge conflicts later and clutter the repository.',
+          suggestion: 'Confirm with the author whether the feature is superseded or abandoned; keep only if still scheduled.',
+          solution: '1. Check remaining unmerged commits on the branch\n2. Archive or delete if obsolete (git branch -D <branch>), or rebase onto primary if still active.',
+        }
+      : {
+          cause: '该分支已超过 2-3 个月无新提交，且与主分支相差较多提交，存在明显的长期搁置偏离。',
+          risk: '长期未维护且严重偏离主干的分支后续合流冲突极高，可能代表已废弃的实验或已改方案的需求。',
+          suggestion: '请确认该分支是否仍有保留必要；若已废弃或被替代可确认删除，否则建议尽快变基对齐主分支。',
+          solution: '1. 核对分支尚未合入主干的提交记录是否仍有价值\n2. 确认废弃后点击「立即清理」删除分支，或切回继续合流开发。',
+        }
+  }
+
   if (cardId === 'worktree-parallel-dev' || cardId.includes('worktree')) {
     return isEn
       ? {
@@ -203,6 +267,64 @@ export function localizeWorkdeskSummary(summary: string, t: (key: MessageKey, pa
     return t('workdesk.findings.bloatedGroup' as MessageKey, { count: bloatedMatch[1] })
   }
 
+  const cleanMergedMatch = s.match(/^本地分支已合并到主分支 \((.+)\)，可一键清理$/)
+  if (cleanMergedMatch) {
+    return t('workdesk.findings.cleanMergedBranch' as MessageKey, { primaryBranch: cleanMergedMatch[1] })
+  }
+
+  const stashMergedOldMatch = s.match(/^暂存 (stash@\{\d+\}) 来源分支 \((.+)\) 已合并到主分支，且已超过 (\d+) 天并落后 (\d+) 个提交/)
+  if (stashMergedOldMatch) {
+    return t('workdesk.findings.cleanStashMergedAndOld' as MessageKey, {
+      ref: stashMergedOldMatch[1],
+      branch: stashMergedOldMatch[2],
+      days: stashMergedOldMatch[3],
+      commits: stashMergedOldMatch[4],
+    })
+  }
+
+  const stashMergedMatch = s.match(/^暂存 (stash@\{\d+\}) 来源分支 \((.+)\) 已合并到主分支/)
+  if (stashMergedMatch) {
+    return t('workdesk.findings.cleanStashMerged' as MessageKey, {
+      ref: stashMergedMatch[1],
+      branch: stashMergedMatch[2],
+    })
+  }
+
+  const stashOldMatch = s.match(/^暂存 (stash@\{\d+\}) 已超过 (\d+) 天且落后 (\d+) 个提交 \((.+)\)/)
+  if (stashOldMatch) {
+    return t('workdesk.findings.cleanStashOld' as MessageKey, {
+      ref: stashOldMatch[1],
+      days: stashOldMatch[2],
+      commits: stashOldMatch[3],
+      subject: stashOldMatch[4],
+    })
+  }
+
+  const staleDivergedMatch = s.match(/^分支已超过 (\d+) 天未提交且与主分支相差 (\d+) 个提交 \(领先 (\d+) \/ 落后 (\d+)\)/)
+  if (staleDivergedMatch) {
+    return t('workdesk.findings.staleDivergedBranch' as MessageKey, {
+      days: staleDivergedMatch[1],
+      diff: staleDivergedMatch[2],
+      ahead: staleDivergedMatch[3],
+      behind: staleDivergedMatch[4],
+    })
+  }
+
+  const wtMissingMatch = s.match(/^独立工作树 \((.+)\) 对应目录已不存在/)
+  if (wtMissingMatch) {
+    return t('workdesk.findings.cleanWorktreeMissing' as MessageKey, { target: wtMissingMatch[1] })
+  }
+
+  const wtMergedMatch = s.match(/^独立工作树 \((.+)\) 关联分支已合并到主分支 \((.+)\)/)
+  if (wtMergedMatch) {
+    return t('workdesk.findings.cleanWorktreeMerged' as MessageKey, { target: wtMergedMatch[1], primaryBranch: wtMergedMatch[2] })
+  }
+
+  const wtAbandonedMatch = s.match(/^独立工作树 \((.+)\) 关联分支长期未活动且已偏离主分支/)
+  if (wtAbandonedMatch) {
+    return t('workdesk.findings.cleanWorktreeAbandoned' as MessageKey, { target: wtAbandonedMatch[1] })
+  }
+
   return summary
 }
 
@@ -225,6 +347,18 @@ export function getItemCardSummary(summary: string, t?: (key: MessageKey, params
 }
 
 export function getItemProblemTitle(cardId: string, item: WorkItem, t: (key: MessageKey) => string): string {
+  if (cardId === 'clean-merged-branches') {
+    return t('workdesk.problemTitles.cleanMerged' as MessageKey)
+  }
+  if (cardId === 'clean-stale-stashes') {
+    return t('workdesk.problemTitles.cleanStash' as MessageKey)
+  }
+  if (cardId === 'clean-worktrees') {
+    return t('workdesk.problemTitles.cleanWorktree' as MessageKey)
+  }
+  if (cardId === 'review-stale-diverged-branches') {
+    return t('workdesk.problemTitles.staleDiverged' as MessageKey)
+  }
   if (cardId === 'merge-diverged-branches' || cardId.includes('merge')) {
     return t('workdesk.problemTitles.merge' as MessageKey)
   }

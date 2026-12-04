@@ -40,9 +40,7 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   const names = new Set(tools.map(({ function: tool }) => tool.name))
   const hints: string[] = []
   if (names.has('get_merged_branches')) {
-    hints.push(
-      'Use get_merged_branches(targetBranch="master") for read-only queries asking which branches have already been merged into master/main (do NOT modify or delete branches). For broad queries without "本地"/"local", include BOTH local and remote origin/... branches and counts. Only on explicit local queries/follow-ups like "本地的分支有哪些？", return ONLY the local branches from that merged set (using localMergedBranches, includeRemote=false, or yggit_audit_branches(kind="local", onlyMerged=true)).'
-    )
+    hints.push('Use get_merged_branches for single-target merge queries. For a local-only follow-up to that tool, re-query with the same target and includeRemote=false.')
   }
   if (names.has('sync_branch')) {
     hints.push('Use sync_branch(branch="master") to pull/fast-forward sync a local branch with remote.')
@@ -61,7 +59,9 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
     )
   }
   if (names.has('yggit_audit_branches')) {
-    hints.push('For filtering/inspecting local or remote branches by merge status, age, prefix, or query, use yggit_audit_branches(...).')
+    hints.push(
+      'For multi-filter branch queries, call yggit_audit_branches with the actual kind, author, prefix, mergedInto and/or notMergedInto. Example: yggit_audit_branches(kind="all", mergedInto="test", notMergedInto="master"). For a scope-only follow-up to that audit, call it again with the requested kind and reusePreviousFilters=true.'
+    )
   }
   if (names.has('yggit_cleanup_branches')) {
     hints.push('For deleting multiple matching or named local/remote branches, call yggit_cleanup_branches(...) instead of calling yggit_delete_branch repeatedly.')

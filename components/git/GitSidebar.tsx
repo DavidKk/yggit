@@ -1,15 +1,15 @@
 'use client'
 
 import { type Ref, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuEraser, LuPlus } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
-import { GitLocateButton } from '@/components/git/GitLocateButton'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
-import { useBranchShortcutLabels } from '@/components/git/gitShortcuts'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
-import { type BatchDeleteBranchesModalState, SidebarModals } from '@/components/git/sidebar/SidebarModals'
+import { GitSidebarModalsBundle } from '@/components/git/sidebar/GitSidebarModalsBundle'
+import { type BatchDeleteBranchesModalState } from '@/components/git/sidebar/SidebarModals'
+import { SidebarCleanupTools, SidebarSectionTools } from '@/components/git/sidebar/SidebarSectionTools'
 import {
   buildBranchTree,
   collectFolderIds,
@@ -31,16 +31,17 @@ import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
 import { useSidebarMultiSelect, useStashMultiSelect, useWorktreeMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
 import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
-import { WorktreeModals } from '@/components/git/sidebar/WorktreeModals'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, EmptyState, VirtualList } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { copyToClipboard } from '@/lib/clipboard'
+import { evaluateCleanableStashes, evaluateCleanableWorktrees, evaluateStaleDivergedBranches, selectCleanableMergedBranches } from '@/lib/git/branch-hygiene'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
 import { triggerFocusFlash } from '@/lib/git/focus-flash'
+import { useHygieneIgnore } from '@/lib/git/hygiene-ignore'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
@@ -119,6 +120,9 @@ export function GitSidebar({
   const [setUpstreamBranch, setSetUpstreamBranch] = useState<string | null>(null)
   const [missingWorktreeEntry, setMissingWorktreeEntry] = useState<GitWorktreeEntry | null>(null)
   const [pruneWorktreesOpen, setPruneWorktreesOpen] = useState(false)
+  const [cleanMergedOpen, setCleanMergedOpen] = useState(false)
+  const [cleanStaleStashesOpen, setCleanStaleStashesOpen] = useState(false)
+  const ignoredHygiene = useHygieneIgnore(view.repo)
   const prefRepo = view.worktrees[0]?.path || view.repo
   const [openRaw, setOpen] = useGitUiPref(repoPrefKey(prefRepo, 'sections'), SECTION_DEFAULT, isSectionMap)
   const open = sectionsOf(openRaw)
@@ -258,6 +262,42 @@ export function GitSidebar({
     onSelect,
   })
   const prunableWorktrees = useMemo(() => view.worktrees.filter((entry) => entry.prunable && !entry.bare), [view.worktrees])
+  const cleanableWorktrees = useMemo(
+    () =>
+      evaluateCleanableWorktrees({
+        worktrees: view.worktrees,
+        branches: view.branches,
+        primaryBranch: view.primaryBranch,
+        ignored: ignoredHygiene,
+      }),
+    [view.worktrees, view.branches, view.primaryBranch, ignoredHygiene]
+  )
+  const cleanableMergedBranches = useMemo(
+    () => selectCleanableMergedBranches({ branches: view.branches, worktrees: view.worktrees, ignored: ignoredHygiene }),
+    [view.branches, view.worktrees, ignoredHygiene]
+  )
+  const staleDivergedBranches = useMemo(
+    () =>
+      evaluateStaleDivergedBranches({
+        branches: view.branches,
+        worktrees: view.worktrees,
+        primaryBranch: view.primaryBranch,
+        excludeCurrent: true,
+        ignored: ignoredHygiene,
+      }),
+    [view.branches, view.worktrees, view.primaryBranch, ignoredHygiene]
+  )
+  const staleBranchNames = useMemo(() => new Set(staleDivergedBranches.map((item) => item.branch.name)), [staleDivergedBranches])
+  const cleanableStashes = useMemo(
+    () =>
+      evaluateCleanableStashes({
+        stashes: view.stashes,
+        branches: view.branches,
+        primaryBranch: view.primaryBranch,
+        ignored: ignoredHygiene,
+      }),
+    [view.stashes, view.branches, view.primaryBranch, ignoredHygiene]
+  )
   const filteredSubmodules = useMemo(
     () => view.submodules.filter((sub) => nameMatch(sub.path, submoduleNeedle) || nameMatch(sub.describe || '', submoduleNeedle)),
     [submoduleNeedle, view.submodules]
@@ -475,6 +515,11 @@ export function GitSidebar({
     onClearLocalBranchSelection: clearLocalBranchSelection,
     onClearRemoteBranchSelection: clearRemoteBranchSelection,
     setDeleteFolderModal,
+    onOpenCleanMergedBranches: () => setCleanMergedOpen(true),
+    cleanMergedBranchCount: cleanableMergedBranches.length,
+    onOpenReviewStaleBranches: () => setCleanMergedOpen(true),
+    staleBranchCount: staleDivergedBranches.length,
+    staleBranchNames,
     onSelect,
     setContextMenu,
   })
@@ -486,7 +531,9 @@ export function GitSidebar({
     onSwitchWorktree,
     onManagePrunableWorktree: setMissingWorktreeEntry,
     onOpenPruneWorktrees: () => setPruneWorktreesOpen(true),
-    prunableWorktreeCount: prunableWorktrees.length,
+    prunableWorktreeCount: cleanableWorktrees.length,
+    onOpenCleanStaleStashes: () => setCleanStaleStashesOpen(true),
+    cleanableStashCount: cleanableStashes.length,
     onSelect,
     onCheckoutBranch,
     onSoloRemote,
@@ -502,6 +549,8 @@ export function GitSidebar({
     setOpenRemotes,
     remoteDefault,
     toggleFolder,
+    folderOpen,
+    setFolders,
     setContextMenu,
     setHiddenStashes,
     copyValue,
@@ -573,7 +622,6 @@ export function GitSidebar({
     return Boolean(open[id])
   }
 
-  const branchShortcuts = useBranchShortcutLabels()
   const { handleSidebarKeyDown } = useSidebarShortcuts({
     asideRef,
     onCreateBranch: onCreateBranch ? () => onCreateBranch('') : undefined,
@@ -606,8 +654,7 @@ export function GitSidebar({
           const sectionRevealRequest = locateFocusIndex >= 0 ? (locateFocus ?? undefined) : (branchFocus ?? undefined)
           const noMatch = !empty && Boolean(needle) && section.matchCount === 0 && focusIndex < 0
           const badgeCount = ready && needle ? section.matchCount : section.total
-          const toolsPinned =
-            Boolean((queries[section.id] || '').trim() || needle) || Boolean(searchMenuOpen[section.id]) || (section.id === 'worktree' && !isEdge && prunableWorktrees.length > 0)
+          const toolsPinned = Boolean((queries[section.id] || '').trim() || needle) || Boolean(searchMenuOpen[section.id])
           return (
             <section
               key={section.id}
@@ -638,6 +685,7 @@ export function GitSidebar({
                   ) : null}
                 </Button>
                 <div
+                  data-git-section-tools={section.id}
                   className={cn(
                     'flex shrink-0 items-center transition-opacity',
                     toolsPinned
@@ -645,6 +693,16 @@ export function GitSidebar({
                       : 'pointer-events-none opacity-0 group-hover/sec:pointer-events-auto group-hover/sec:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
                   )}
                 >
+                  <SidebarCleanupTools
+                    sectionId={section.id}
+                    isEdge={isEdge}
+                    cleanLocalCount={cleanableMergedBranches.length + staleDivergedBranches.length}
+                    cleanStashCount={cleanableStashes.length}
+                    cleanWorktreeCount={cleanableWorktrees.length}
+                    onOpenCleanLocal={() => setCleanMergedOpen(true)}
+                    onOpenCleanStashes={() => setCleanStaleStashesOpen(true)}
+                    onOpenCleanWorktrees={() => setPruneWorktreesOpen(true)}
+                  />
                   {section.expand && !section.expand.disabled ? (
                     <Button
                       variant="plain"
@@ -658,82 +716,13 @@ export function GitSidebar({
                       {section.expand.allOpen ? <LuChevronsDownUp className="size-3.5" aria-hidden /> : <LuChevronsUpDown className="size-3.5" aria-hidden />}
                     </Button>
                   ) : null}
-                  {section.id === 'local' && (
-                    <>
-                      <GitLocateButton
-                        label={t('git.operations.locateCurrentBranch') || 'Locate current branch'}
-                        tooltip={`${t('git.operations.locateCurrentBranch') || 'Locate current branch'} (${branchShortcuts.locateCurrentBranch})`}
-                        shortcut={branchShortcuts.locateCurrentBranch}
-                        onLocate={(e) => {
-                          e.stopPropagation()
-                          focusCurrentBranch()
-                        }}
-                      />
-                      {onCreateBranch ? (
-                        <Button
-                          variant="plain"
-                          size="icon"
-                          className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
-                          aria-label={t('git.operations.branchTooltipAction') || 'Create new branch from current state'}
-                          aria-keyshortcuts={branchShortcuts.createBranch}
-                          tooltip={`${t('git.operations.createBranchTitle') || 'Create branch'} (${branchShortcuts.createBranch})`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onCreateBranch('')
-                          }}
-                        >
-                          <LuPlus className="size-3.5" aria-hidden />
-                        </Button>
-                      ) : null}
-                    </>
-                  )}
-                  {section.id === 'remote' && (
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
-                      aria-label={t('git.operations.addRemoteTitle') || 'Add remote'}
-                      aria-keyshortcuts={branchShortcuts.addRemote}
-                      tooltip={`${t('git.operations.addRemoteTitle') || 'Add remote'} (${branchShortcuts.addRemote})`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setAddRemoteOpen(true)
-                      }}
-                    >
-                      <LuPlus className="size-3.5" aria-hidden />
-                    </Button>
-                  )}
-                  {section.id === 'worktree' && !isEdge && prunableWorktrees.length > 0 ? (
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      className="size-6 shrink-0 text-warn hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-fail"
-                      aria-label={t('git.operations.pruneWorktreesAction', { count: prunableWorktrees.length }) || `Clean missing worktrees (${prunableWorktrees.length})`}
-                      tooltip={t('git.operations.pruneWorktreesAction', { count: prunableWorktrees.length }) || `Clean missing worktrees (${prunableWorktrees.length})`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setPruneWorktreesOpen(true)
-                      }}
-                    >
-                      <LuEraser className="size-3.5" aria-hidden />
-                    </Button>
-                  ) : null}
-                  {section.id === 'worktree' && onAddWorktree ? (
-                    <Button
-                      variant="plain"
-                      size="icon"
-                      className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
-                      aria-label={t('git.sidebar.addWorktree') || 'Add Worktree'}
-                      aria-keyshortcuts={branchShortcuts.addWorktree}
-                      tooltip={`${t('git.sidebar.addWorktree') || 'Add Worktree'} (${branchShortcuts.addWorktree})`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onAddWorktree()
-                      }}
-                    >
-                      <LuPlus className="size-3.5" aria-hidden />
-                    </Button>
-                  ) : null}
+                  <SidebarSectionTools
+                    sectionId={section.id}
+                    onLocateCurrentBranch={focusCurrentBranch}
+                    onCreateBranch={onCreateBranch}
+                    onAddRemote={() => setAddRemoteOpen(true)}
+                    onAddWorktree={onAddWorktree}
+                  />
                   <GitSearchDropdown
                     label={section.searchPlaceholder}
                     placeholder={section.searchPlaceholder}
@@ -775,11 +764,12 @@ export function GitSidebar({
       {contextMenu ? (
         <FloatingMenu anchor={contextMenu.anchor} ariaLabel={contextMenu.ariaLabel} color="var(--accent)" onClose={() => setContextMenu(null)} items={contextMenu.items} />
       ) : null}
-      <SidebarModals
+      <GitSidebarModalsBundle
         view={view}
         onRefresh={onRefresh}
         runWithGraphRollback={runWithGraphRollback}
         notify={notify}
+        ignoredHygiene={ignoredHygiene}
         deleteFolderModal={deleteFolderModal}
         setDeleteFolderModal={setDeleteFolderModal}
         editRemoteState={editRemoteState}
@@ -788,16 +778,19 @@ export function GitSidebar({
         setAddRemoteOpen={setAddRemoteOpen}
         setUpstreamBranch={setUpstreamBranch}
         setSetUpstreamBranch={setSetUpstreamBranch}
-      />
-      <WorktreeModals
-        repo={view.repo}
-        missingEntry={missingWorktreeEntry}
-        onCloseMissing={() => setMissingWorktreeEntry(null)}
-        pruneOpen={pruneWorktreesOpen}
+        missingWorktreeEntry={missingWorktreeEntry}
+        setMissingWorktreeEntry={setMissingWorktreeEntry}
+        pruneWorktreesOpen={pruneWorktreesOpen}
+        setPruneWorktreesOpen={setPruneWorktreesOpen}
         prunableWorktrees={prunableWorktrees}
-        onClosePrune={() => setPruneWorktreesOpen(false)}
-        onRefresh={onRefresh}
-        notify={notify}
+        cleanableWorktrees={cleanableWorktrees}
+        cleanMergedOpen={cleanMergedOpen}
+        setCleanMergedOpen={setCleanMergedOpen}
+        cleanableMergedBranches={cleanableMergedBranches}
+        abandonedBranches={staleDivergedBranches}
+        cleanStaleStashesOpen={cleanStaleStashesOpen}
+        setCleanStaleStashesOpen={setCleanStaleStashesOpen}
+        cleanableStashes={cleanableStashes}
       />
     </aside>
   )

@@ -1,13 +1,19 @@
 'use client'
 
 import Link from 'next/link'
-import React from 'react'
-import { LuBot, LuFolderGit2, LuFolderTree, LuGitBranch } from 'react-icons/lu'
+import React, { useState } from 'react'
+import { LuBot, LuEraser, LuFolderGit2, LuFolderTree, LuGitBranch } from 'react-icons/lu'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
+import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button } from '@/components/sk'
 import { quotePromptToAgent } from '@/lib/agent/agent-quote'
+import { deleteLocalBranchWithMergedFallback } from '@/lib/git/branch-hygiene'
+import { requestDangerConfirm } from '@/lib/git/confirm-danger'
+import { getGitDriver } from '@/lib/git/driver'
 import type { MessageKey, MessageParams } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { getCrAnalysis, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
@@ -23,6 +29,78 @@ interface WorkdeskEvidencePanelProps {
 }
 
 export function WorkdeskEvidencePanel({ card, activeItem, isGathering, isDealing, locale, t, handleSendToAgent }: WorkdeskEvidencePanelProps) {
+  const confirmModal = useOptionalConfirm()
+  const notify = useNotification()
+  const [cleaningItemId, setCleaningItemId] = useState<string | null>(null)
+
+  const cleanupAction = typeof activeItem?.meta?.cleanupAction === 'string' ? activeItem.meta.cleanupAction : ''
+  const canExecuteCleanup =
+    cleanupAction === 'delete_branch' ||
+    cleanupAction === 'drop_stash' ||
+    cleanupAction === 'delete_stale_branch' ||
+    cleanupAction === 'prune_worktree' ||
+    cleanupAction === 'remove_worktree'
+
+  const handleDirectCleanup = async () => {
+    if (!activeItem || !canExecuteCleanup || cleaningItemId) return
+    const isWorktree = cleanupAction === 'prune_worktree' || cleanupAction === 'remove_worktree'
+    const repoTarget = (typeof activeItem.meta?.repoPath === 'string' && activeItem.meta.repoPath) || activeItem.paths?.[0] || activeItem.repoId
+    const targetName = activeItem.name
+    const isStash = cleanupAction === 'drop_stash'
+    const isForceBranch = cleanupAction === 'delete_stale_branch'
+    const confirmed = await requestDangerConfirm(confirmModal, {
+      title: isStash
+        ? t('workdesk.action.cleanNowStashConfirmTitle' as MessageKey, { target: targetName })
+        : t('workdesk.action.cleanNowBranchConfirmTitle' as MessageKey, { target: targetName }),
+      description: isStash
+        ? t('workdesk.action.cleanNowStashConfirmDesc' as MessageKey, { target: targetName, repo: activeItem.repoAlias || activeItem.repoId })
+        : t('workdesk.action.cleanNowBranchConfirmDesc' as MessageKey, { target: targetName, repo: activeItem.repoAlias || activeItem.repoId }),
+      confirmLabel: t('workdesk.action.cleanNow' as MessageKey),
+      confirmVariant: 'fail',
+    })
+    if (!confirmed) return
+
+    setCleaningItemId(activeItem.id)
+    try {
+      const driver = getGitDriver()
+      if (isStash) {
+        const indexMeta = activeItem.meta?.stashIndex
+        const parsedIndex = typeof indexMeta === 'number' ? indexMeta : Number(targetName.match(/^stash@\{(\d+)\}$/)?.[1] ?? 0)
+        const res = await driver.stash(repoTarget, { action: 'drop', index: parsedIndex })
+        if (res && res.ok === false) throw new Error(res.message || t('workdesk.action.cleanNowFailed' as MessageKey))
+      } else if (isWorktree) {
+        const wtPath = (typeof activeItem.meta?.worktreePath === 'string' && activeItem.meta.worktreePath) || activeItem.paths?.[0] || ''
+        if (cleanupAction === 'prune_worktree' && driver.pruneWorktrees) {
+          const res = await driver.pruneWorktrees(repoTarget, [wtPath])
+          if (res && res.ok === false) throw new Error(res.message || t('workdesk.action.cleanNowFailed' as MessageKey))
+        } else if (driver.removeWorktree) {
+          const res = await driver.removeWorktree(repoTarget, wtPath, {
+            allowActive: true,
+            force: Boolean(activeItem.meta?.forceRemove),
+          })
+          if (res && res.ok === false) throw new Error(res.message || t('workdesk.action.cleanNowFailed' as MessageKey))
+        } else {
+          throw new Error(t('workdesk.action.cleanNowFailed' as MessageKey))
+        }
+      } else {
+        if (!driver.deleteBranch) throw new Error(t('workdesk.action.cleanNowFailed' as MessageKey))
+        const res = await deleteLocalBranchWithMergedFallback({
+          driver,
+          repo: repoTarget,
+          branch: targetName,
+          force: isForceBranch,
+          fallbackOnNotFullyMerged: !isForceBranch,
+        })
+        if (res && res.ok === false) throw new Error(res.message || t('workdesk.action.cleanNowFailed' as MessageKey))
+      }
+      notify.success(t('workdesk.action.cleanNowSuccess' as MessageKey, { target: targetName }))
+      await workdeskEngine.scan({ force: true })
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : t('workdesk.action.cleanNowFailed' as MessageKey))
+    } finally {
+      setCleaningItemId(null)
+    }
+  }
   const renderStateBadge = (state: 'safe' | 'warn' | 'bad') => {
     if (state === 'safe') {
       return (
@@ -151,10 +229,24 @@ export function WorkdeskEvidencePanel({ card, activeItem, isGathering, isDealing
                   <span className="text-xs font-semibold text-ink">{t('workdesk.detail.agentAssistTitle')}</span>
                   <span className="mt-0.5 text-[11px] text-ink-muted">{t('workdesk.detail.agentAssistDesc')}</span>
                 </div>
-                <Button size="sm" className="shrink-0 gap-1.5" onClick={() => handleSendToAgent()}>
-                  <LuBot className="size-3.5" aria-hidden="true" />
-                  <span>{t('workdesk.action.sendToAgent')}</span>
-                </Button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {canExecuteCleanup ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="shrink-0 gap-1.5 border border-warn/40 text-warn hover:border-fail/50 hover:text-fail"
+                      disabled={cleaningItemId === activeItem.id}
+                      onClick={() => void handleDirectCleanup()}
+                    >
+                      <LuEraser className="size-3.5" aria-hidden="true" />
+                      <span>{t('workdesk.action.cleanNow' as MessageKey)}</span>
+                    </Button>
+                  ) : null}
+                  <Button size="sm" className="shrink-0 gap-1.5" onClick={() => handleSendToAgent()}>
+                    <LuBot className="size-3.5" aria-hidden="true" />
+                    <span>{t('workdesk.action.sendToAgent')}</span>
+                  </Button>
+                </div>
               </div>
             ) : (
               <div className="flex flex-col gap-3 rounded-lg border border-[#b5ddd4] bg-[#f4faf7] p-3 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-800/40 dark:bg-emerald-950/20">

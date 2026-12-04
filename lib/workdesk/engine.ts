@@ -8,6 +8,7 @@ import { projectOpenTarget } from '@/lib/git/project-access'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
 import { createScopedLogger } from '@/lib/logger'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
+import { detectBranchAndStashHygiene } from '@/lib/workdesk/detectors/branch-hygiene'
 import { detectDefaultBranchSync } from '@/lib/workdesk/detectors/branch-sync'
 import { detectCodeReview } from '@/lib/workdesk/detectors/code-review'
 import { detectMergeIntegration } from '@/lib/workdesk/detectors/merge-integration'
@@ -77,6 +78,7 @@ function evaluateRepoDetectors(project: GitProjectView, logView: GitLogView): Fi
   const syncFinding = detectDefaultBranchSync({ project, logView })
   if (syncFinding) findings.push(syncFinding)
   findings.push(...detectWorktreeParallel({ project, logView }))
+  findings.push(...detectBranchAndStashHygiene({ project, logView }))
   findings.push(...detectMergeIntegration({ project, logView }))
   findings.push(...detectStandardHygiene({ project, logView }))
   findings.push(...detectCodeReview({ project, logView }))

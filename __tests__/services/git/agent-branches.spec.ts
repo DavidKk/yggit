@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { getGitBranches, getGitMergedBranches, getGitRepoSummary, getGitUnmergedBranches } from '@/services/git/agent-impact'
+import { getGitBranches, getGitMergedBranches, getGitRepoSummary, getGitUnmergedBranches, getTodayMerges } from '@/services/git/agent-impact'
+import { readBranchAuditRefs } from '@/services/git/branch-audit'
 
 describe('Agent Git Branches & Repo Summary Tools', () => {
   let repo: string
@@ -29,6 +30,37 @@ describe('Agent Git Branches & Repo Summary Tools', () => {
 
   afterAll(() => {
     fs.rmSync(repo, { recursive: true, force: true })
+  })
+
+  it('checks both merge targets against exact local and remote-tracking refs', async () => {
+    const auditRepo = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yggit-branch-audit-'))
+    const run = (...args: string[]) => execFileSync('git', ['-C', auditRepo, ...args], { encoding: 'utf8' }).trim()
+    try {
+      run('init', '-q', '-b', 'master')
+      run('-c', 'user.name=zhongjiahao', '-c', 'user.email=author@example.invalid', 'commit', '--allow-empty', '-qm', 'base')
+      run('checkout', '-qb', 'test')
+      run('-c', 'user.name=zhongjiahao', '-c', 'user.email=author@example.invalid', 'commit', '--allow-empty', '-qm', 'test only')
+      run('checkout', '-qb', 'hotfix/shared')
+      run('branch', 'hotfix/already-master', 'master')
+      run('update-ref', 'refs/remotes/origin/hotfix/shared', 'test')
+      run('update-ref', 'refs/remotes/origin/test', 'master')
+      run('checkout', '-qb', 'hotfix/unmerged')
+      run('-c', 'user.name=zhongjiahao', '-c', 'user.email=author@example.invalid', 'commit', '--allow-empty', '-qm', 'unmerged')
+
+      const result = await readBranchAuditRefs({ repo: auditRepo, kind: 'all', mergedInto: 'test', notMergedInto: 'master' })
+      expect(result.branches.map(({ name }) => name)).toEqual(['hotfix/shared', 'test'])
+      expect(result.remotes.map(({ name }) => name)).toEqual(['origin/hotfix/shared'])
+      expect(result.mergedIntoRef).toBe('refs/heads/test')
+      expect(result.notMergedIntoRef).toBe('refs/heads/master')
+
+      const local = await readBranchAuditRefs({ repo: auditRepo, kind: 'local', mergedInto: 'test', notMergedInto: 'master' })
+      expect(local.branches.find(({ name }) => name === 'hotfix/shared')?.author).toBe('zhongjiahao')
+      expect(local.remotes).toEqual([])
+
+      await expect(readBranchAuditRefs({ repo: auditRepo, kind: 'local', mergedInto: 'test', notMergedInto: 'missing' })).rejects.toThrow('target not found: missing')
+    } finally {
+      fs.rmSync(auditRepo, { recursive: true, force: true })
+    }
   })
 
   it('lists branches accurately with totalCount and local/remote classification', async () => {
@@ -129,5 +161,107 @@ describe('Agent Git Branches & Repo Summary Tools', () => {
     expect(withRemoteMerged.mergedBranches.map((b) => b.name)).toContain('origin/feature/remote-merged')
     expect(withRemoteMerged.summary).toContain('origin/feature/remote-merged')
     expect(withRemoteMerged.summary).toContain('feature/already-merged')
+  })
+
+  it('sorts recent merges newest-first, filters by prefix/query/author, and exposes merge commit nodes + spotlightTargets', async () => {
+    const tmpRepo = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yggdrasil-recent-merges-'))
+    const run = (...args: string[]) =>
+      execFileSync('git', ['-C', tmpRepo, ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull },
+      }).trim()
+    const commitWithDate = (file: string, content: string, msg: string, author: string, isoDate: string) => {
+      fs.writeFileSync(path.join(tmpRepo, file), content)
+      run('add', '.')
+      execFileSync('git', ['-C', tmpRepo, 'commit', '-qm', msg], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: os.devNull,
+          GIT_AUTHOR_NAME: author,
+          GIT_COMMITTER_NAME: author,
+          GIT_AUTHOR_EMAIL: `${author}@example.invalid`,
+          GIT_COMMITTER_EMAIL: `${author}@example.invalid`,
+          GIT_AUTHOR_DATE: isoDate,
+          GIT_COMMITTER_DATE: isoDate,
+        },
+      })
+    }
+    const mergeWithDate = (branch: string, msg: string, author: string, isoDate: string) => {
+      execFileSync('git', ['-C', tmpRepo, 'merge', '--no-ff', branch, '-m', msg], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: os.devNull,
+          GIT_AUTHOR_NAME: author,
+          GIT_COMMITTER_NAME: author,
+          GIT_AUTHOR_EMAIL: `${author}@example.invalid`,
+          GIT_COMMITTER_EMAIL: `${author}@example.invalid`,
+          GIT_AUTHOR_DATE: isoDate,
+          GIT_COMMITTER_DATE: isoDate,
+        },
+      })
+    }
+
+    try {
+      run('init', '-q', '-b', 'test')
+      commitWithDate('base.txt', 'v0\n', 'init test', 'admin', '2026-11-01T10:00:00+08:00')
+
+      // Older branch alphabetically first ('feature/a-older') merged earlier
+      run('checkout', '-qb', 'feature/a-older')
+      commitWithDate('a.txt', 'a\n', 'feat a', 'alice', '2026-11-10T10:00:00+08:00')
+      run('checkout', '-q', 'test')
+      mergeWithDate('feature/a-older', "Merge branch 'feature/a-older' into test", 'alice', '2026-11-10T12:00:00+08:00')
+
+      // Newer branch ('hotfix/b-newer') merged later
+      run('checkout', '-qb', 'hotfix/b-newer')
+      commitWithDate('b.txt', 'b\n', 'hotfix b', 'zhongjiahao', '2026-12-02T10:00:00+08:00')
+      run('checkout', '-q', 'test')
+      mergeWithDate('hotfix/b-newer', "Merge branch 'hotfix/b-newer' into test", 'zhongjiahao', '2026-12-02T15:00:00+08:00')
+
+      const localTestTip = run('rev-parse', 'test')
+      // Simulate ahead origin/test commit
+      run('checkout', '-qb', 'hotfix/c-remote-ahead')
+      commitWithDate('c.txt', 'c\n', 'remote hotfix c', 'zhongjiahao', '2026-12-04T14:00:00+08:00')
+      const remoteAheadBranchTip = run('rev-parse', 'HEAD')
+      run('checkout', '-q', 'test')
+      mergeWithDate('hotfix/c-remote-ahead', "Merge branch 'hotfix/c-remote-ahead' into 'test'", 'sl_git_admin', '2026-12-04T16:00:00+08:00')
+      const originTestTip = run('rev-parse', 'HEAD')
+      run('update-ref', 'refs/remotes/origin/test', originTestTip)
+      run('update-ref', 'refs/remotes/origin/hotfix/c-remote-ahead', remoteAheadBranchTip)
+      // Reset local test back to 12-02 merge so origin/test is ahead
+      run('reset', '--hard', localTestTip)
+      run('branch', '-D', 'hotfix/c-remote-ahead')
+
+      // limit: 1 should pick the most recently merged branch (hotfix/b-newer), NOT feature/a-older, and cap recentMerges/spotlightTargets to 1
+      const latestLimited = await getGitMergedBranches({ repo: tmpRepo, targetBranch: 'test', includeRemote: false, limit: 1 })
+      expect(latestLimited.sortBy).toBe('recent')
+      expect(latestLimited.mergedBranches).toHaveLength(1)
+      expect(latestLimited.mergedBranches[0].name).toBe('hotfix/b-newer')
+      expect(latestLimited.mergedBranches[0].mergeCommit?.subject).toContain('hotfix/b-newer')
+      expect(latestLimited.mergedBranches[0].mergeCommit?.author).toBe('zhongjiahao')
+      expect(latestLimited.recentMerges).toHaveLength(1)
+      expect(latestLimited.recentMerges?.[0]?.mergedBranch).toBe('hotfix/c-remote-ahead')
+      expect(latestLimited.recentMerges?.[0]?.targetRef).toBe('origin/test')
+      expect(latestLimited.spotlightTargets).toHaveLength(1)
+      expect(latestLimited.spotlightTargets[0].role).toBe('primary')
+      expect(latestLimited.spotlightTargets[0].hash).toBe(originTestTip)
+
+      // prefix + author filter
+      const filtered = await getGitMergedBranches({ repo: tmpRepo, targetBranch: 'test', includeRemote: false, prefix: 'feature/', author: 'alice' })
+      expect(filtered.filtered).toBe(true)
+      expect(filtered.localMergedBranches).toEqual(['feature/a-older'])
+
+      // getTodayMerges scoped to targetBranch returns merge nodes without restricting to today only
+      const targetMerges = await getTodayMerges({ repo: tmpRepo, targetBranch: 'test' })
+      expect(targetMerges.resolvedTargetBranch).toBe('test')
+      expect(targetMerges.merges[0]?.mergedBranch).toBe('hotfix/c-remote-ahead')
+      expect(targetMerges.merges.some((m) => m.mergedBranch === 'hotfix/b-newer')).toBe(true)
+      expect(targetMerges.spotlightTargets.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      fs.rmSync(tmpRepo, { recursive: true, force: true })
+    }
   })
 })

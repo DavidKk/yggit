@@ -14,6 +14,7 @@ export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', asyn
   if (!projectKey) {
     return apiBadRequest('projectKey is required')
   }
+  const sessionId = url.searchParams.get('sessionId')?.trim() || undefined
 
   const resolvedParams = await (context as { params?: Promise<{ runId?: string }> | { runId?: string } }).params
   const runId = typeof resolvedParams?.runId === 'string' ? resolvedParams.runId : ''
@@ -51,9 +52,13 @@ export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', asyn
         }
       }
 
-      const unsubscribe = subscribeServerAgentThread(projectKey, (thread) => {
-        sendSnapshot(thread)
-      })
+      const unsubscribe = subscribeServerAgentThread(
+        projectKey,
+        (thread) => {
+          sendSnapshot(thread)
+        },
+        { sessionId }
+      )
       const keepAlive = setInterval(() => {
         if (closed) return
         try {
@@ -73,7 +78,7 @@ export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', asyn
       }
 
       // Flush latest persisted thread immediately on connect
-      const initial = getServerAgentThread(projectKey)
+      const initial = getServerAgentThread(projectKey, { sessionId })
       sendSnapshot(initial)
     },
     cancel() {

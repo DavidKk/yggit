@@ -14,7 +14,8 @@ export const GET = defineApiRoute('get:/api/git/agent/threads', async ({ request
   if (!projectKey) {
     return apiBadRequest('projectKey is required')
   }
-  const thread = getServerAgentThread(projectKey)
+  const sessionId = url.searchParams.get('sessionId')?.trim() || undefined
+  const thread = getServerAgentThread(projectKey, { sessionId })
   return apiOk({ thread })
 })
 
@@ -27,6 +28,7 @@ export const DELETE = defineApiRoute('delete:/api/git/agent/threads', async ({ r
   if (!projectKey) {
     return apiBadRequest('projectKey is required')
   }
-  const thread = clearServerAgentThread(projectKey)
+  const sessionId = url.searchParams.get('sessionId')?.trim() || undefined
+  const thread = clearServerAgentThread(projectKey, { sessionId })
   return apiOk({ thread })
 })

@@ -70,4 +70,28 @@ describe('parseFallbackToolCalls', () => {
     expect(JSON.parse(toolCalls[0].function.arguments)).toEqual({ kind: 'local' })
     expect(cleanedContent).toBe('')
   })
+
+  it('repairs missing outer closing brace and unclosed tool_code fences emitted by compact models', () => {
+    const auditAllowed = new Set(['yggit_audit_branches'])
+    const truncatedJson =
+      '```tool_code\n{"name": "yggit_audit_branches", "arguments": {"kind": "remote", "author": "zhongjiahao", "prefix": "hotfix", "onlyMerged": true, "mergedInto": "test", "notMergedInto": "master"}\n```'
+    const res1 = parseFallbackToolCalls(truncatedJson, auditAllowed)
+    expect(res1.toolCalls).toHaveLength(1)
+    expect(res1.toolCalls[0].function.name).toBe('yggit_audit_branches')
+    expect(JSON.parse(res1.toolCalls[0].function.arguments)).toEqual({
+      kind: 'remote',
+      author: 'zhongjiahao',
+      prefix: 'hotfix',
+      onlyMerged: true,
+      mergedInto: 'test',
+      notMergedInto: 'master',
+    })
+    expect(res1.cleanedContent).toBe('')
+
+    const unclosedFence = '正在审计...\n```tool_code\n{"name": "yggit_audit_branches", "arguments": {"prefix": "hotfix",}\n'
+    const res2 = parseFallbackToolCalls(unclosedFence, auditAllowed)
+    expect(res2.toolCalls).toHaveLength(1)
+    expect(JSON.parse(res2.toolCalls[0].function.arguments)).toEqual({ prefix: 'hotfix' })
+    expect(res2.cleanedContent).toBe('正在审计...')
+  })
 })

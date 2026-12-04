@@ -7,7 +7,7 @@ import { LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, Lu
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Badge, Button, PasswordInput, SwitchToggle } from '@/components/sk'
+import { Badge, Button, Form, FormActions, FormField, PasswordInput, SwitchToggle, Textarea, TextInput } from '@/components/sk'
 import { useModeHref } from '@/lib/git/driver'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
@@ -316,7 +316,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
           {/* Local Tab Form */}
           {activeTab === 'local' && (
-            <div className="flex flex-col gap-3 pt-1">
+            <Form as="div" layout="vertical" className="pt-1">
               <div className="flex items-center justify-between p-3 rounded-lg bg-paper-2 border border-line">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-xs font-semibold text-ink">Quick Load Local File</span>
@@ -329,40 +329,31 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                 </Button>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-ink">Skill Name (optional, defaults to frontmatter metadata)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Go Concurrency Review"
-                  value={localName}
-                  onChange={(e) => setLocalName(e.target.value)}
-                  className="h-8 rounded border border-line bg-panel px-2.5 text-xs text-ink outline-none focus:border-accent"
-                />
-              </div>
+              <FormField layout="vertical" label="Skill Name" optionalLabel="defaults to frontmatter metadata">
+                <TextInput fullWidth placeholder="e.g. Go Concurrency Review" value={localName} onChange={(e) => setLocalName(e.target.value)} />
+              </FormField>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-ink">Skill Description (optional, defaults to frontmatter metadata)</label>
-                <input
-                  type="text"
+              <FormField layout="vertical" label="Skill Description" optionalLabel="defaults to frontmatter metadata">
+                <TextInput
+                  fullWidth
                   placeholder="Briefly describe the tasks and domain expertise for this skill"
                   value={localDesc}
                   onChange={(e) => setLocalDesc(e.target.value)}
-                  className="h-8 rounded border border-line bg-panel px-2.5 text-xs text-ink outline-none focus:border-accent"
                 />
-              </div>
+              </FormField>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-ink">SKILL.md Specification & Instructions</label>
-                <textarea
+              <FormField layout="vertical" label="SKILL.md Specification & Instructions">
+                <Textarea
+                  fullWidth
                   rows={12}
                   placeholder={`---\nname: my-skill\ndescription: How agent solves specific problems\n---\n\n# Workflow Instructions\n1. Review diff impact.\n2. Verify concurrency safety.`}
                   value={localContent}
                   onChange={(e) => setLocalContent(e.target.value)}
-                  className="rounded border border-line bg-surface-panel p-2.5 font-mono text-xs text-ink outline-none focus:border-accent leading-relaxed"
+                  className="font-mono"
                 />
-              </div>
+              </FormField>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-line/60">
+              <FormActions className="justify-end">
                 <Button variant="plain" onClick={handleBack}>
                   Cancel
                 </Button>
@@ -370,53 +361,31 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                   <LuPlus className="size-3.5 mr-1" />
                   <span>Save</span>
                 </Button>
-              </div>
-            </div>
+              </FormActions>
+            </Form>
           )}
 
           {/* GitHub Tab Form */}
           {activeTab === 'github' && (
-            <div className="flex flex-col gap-3 pt-1">
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-ink">GitHub Repository Path (owner/repo)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. octocat/agent-skills"
-                  value={ghRepo}
-                  onChange={(e) => setGhRepo(e.target.value)}
-                  className="h-8 rounded border border-line bg-panel px-2.5 text-xs text-ink outline-none focus:border-accent"
-                />
+            <Form as="div" layout="vertical" className="pt-1">
+              <FormField layout="vertical" label="GitHub Repository Path (owner/repo)">
+                <TextInput fullWidth placeholder="e.g. octocat/agent-skills" value={ghRepo} onChange={(e) => setGhRepo(e.target.value)} />
+              </FormField>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <FormField layout="vertical" label="Branch Name">
+                  <TextInput fullWidth placeholder="main" value={ghBranch} onChange={(e) => setGhBranch(e.target.value)} />
+                </FormField>
+                <FormField layout="vertical" label="Skills Directory Path" optionalLabel="optional">
+                  <TextInput fullWidth placeholder="Leave empty to recursively scan all SKILL.md files" value={ghDirectory} onChange={(e) => setGhDirectory(e.target.value)} />
+                </FormField>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-ink">Branch Name</label>
-                  <input
-                    type="text"
-                    placeholder="main"
-                    value={ghBranch}
-                    onChange={(e) => setGhBranch(e.target.value)}
-                    className="h-8 rounded border border-line bg-panel px-2.5 text-xs text-ink outline-none focus:border-accent"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-ink">Skills Directory Path (optional)</label>
-                  <input
-                    type="text"
-                    placeholder="Leave empty to recursively scan all SKILL.md files"
-                    value={ghDirectory}
-                    onChange={(e) => setGhDirectory(e.target.value)}
-                    className="h-8 rounded border border-line bg-panel px-2.5 text-xs text-ink outline-none focus:border-accent"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-ink">Personal Access Token (optional, required for private repos)</label>
+              <FormField layout="vertical" label="Personal Access Token" optionalLabel="optional, required for private repos">
                 <PasswordInput placeholder="ghp_xxxxxxxxxxxx" value={ghToken} disabled={ghFetching} onChange={(e) => setGhToken(e.target.value)} className="font-mono" />
-              </div>
+              </FormField>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-line/60">
+              <FormActions className="justify-end">
                 <Button variant="plain" disabled={ghFetching} onClick={handleBack}>
                   Cancel
                 </Button>
@@ -424,8 +393,8 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                   <LuCheck className="size-3.5 mr-1" />
                   <span>Import</span>
                 </Button>
-              </div>
-            </div>
+              </FormActions>
+            </Form>
           )}
         </SettingsSectionCard>
       </div>

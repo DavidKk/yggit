@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import React, { useMemo } from 'react'
-import { LuBot, LuFolderGit2, LuGitBranch, LuGitFork } from 'react-icons/lu'
+import { LuArchive, LuBot, LuFolderGit2, LuGitBranch, LuGitFork } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
@@ -21,6 +21,10 @@ interface WorkdeskCardProps {
 export const CARD_I18N_MAP: Record<string, string> = {
   'sync-default-branches': 'syncDefaultBranches',
   'worktree-parallel-dev': 'worktreeParallelDev',
+  'clean-merged-branches': 'cleanMergedBranches',
+  'clean-stale-stashes': 'cleanStaleStashes',
+  'review-stale-diverged-branches': 'reviewStaleDivergedBranches',
+  'clean-worktrees': 'cleanWorktrees',
   'merge-diverged-branches': 'mergeDivergedBranches',
   'standard-repo-hygiene': 'standardRepoHygiene',
   'standard-project-organization': 'standardProjectOrganization',
@@ -48,6 +52,16 @@ export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelec
         icon: <LuGitFork className="size-3 text-ink-muted" aria-hidden="true" />,
         display: count > 99 ? '99+' : count,
         title: `${count} Worktrees`,
+      }
+    }
+
+    const stashMatch = card.scope.match(/(\d+)\s*条暂存/i)
+    if (stashMatch || card.id === 'clean-stale-stashes') {
+      const count = stashMatch ? parseInt(stashMatch[1], 10) : (card.itemIds?.length ?? 0)
+      return {
+        icon: <LuArchive className="size-3 text-ink-muted" aria-hidden="true" />,
+        display: count > 99 ? '99+' : count,
+        title: t('workdesk.ui.stashesCount' as MessageKey, { count }),
       }
     }
 

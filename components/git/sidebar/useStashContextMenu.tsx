@@ -21,6 +21,8 @@ export interface UseStashContextMenuOptions {
   onStashAction?: (action: 'apply' | 'pop' | 'drop', index: number) => void | Promise<void>
   selectedStashes?: GitLogView['stashes']
   onClearStashSelection?: () => void
+  onOpenCleanStaleStashes?: () => void
+  cleanableStashCount?: number
   setContextMenu: (m: { anchor: { x: number; y: number }; ariaLabel: string; items: FloatingMenuItem[] } | null) => void
   setHiddenStashes: React.Dispatch<React.SetStateAction<string[]>>
   notify: {
@@ -41,6 +43,8 @@ export function useStashContextMenu({
   onStashAction,
   selectedStashes = [],
   onClearStashSelection,
+  onOpenCleanStaleStashes,
+  cleanableStashCount = 0,
   setContextMenu,
   setHiddenStashes,
   notify,
@@ -71,7 +75,7 @@ export function useStashContextMenu({
             })
       if (!confirmed) return
       if (runWithGraphRollback && !onStashAction) {
-        await runWithGraphRollback(
+        const dropped = await runWithGraphRollback(
           (state) => applyOptimisticStashDrop(state, [stashName]),
           async () => {
             const driver = getGitDriver()
@@ -80,6 +84,7 @@ export function useStashContextMenu({
           },
           'Failed to delete stash'
         )
+        if (dropped) await onRefresh?.()
         return
       }
     }
@@ -119,7 +124,7 @@ export function useStashContextMenu({
 
     onClearStashSelection?.()
     if (runWithGraphRollback && !onStashAction && sortedTargets.length > 0) {
-      await runWithGraphRollback(
+      const dropped = await runWithGraphRollback(
         (state) =>
           applyOptimisticStashDrop(
             state,
@@ -134,6 +139,7 @@ export function useStashContextMenu({
         },
         t('git.errors.operationFailed') || 'Failed to delete selected stashes'
       )
+      if (dropped) await onRefresh?.()
       return
     }
 
@@ -247,6 +253,16 @@ export function useStashContextMenu({
               danger: true,
               onSelect: () => void executeStashAction('drop', idx, undefined, stash),
             },
+            ...(cleanableStashCount > 0 && onOpenCleanStaleStashes
+              ? [
+                  {
+                    key: 'clean-stale-stashes',
+                    label: t('git.operations.cleanStaleStashesAction', { count: cleanableStashCount }) || `Clean merged or stale stashes (${cleanableStashCount})`,
+                    icon: <LuEraser className="size-3.5 shrink-0 text-warn" />,
+                    onSelect: () => onOpenCleanStaleStashes(),
+                  },
+                ]
+              : []),
             {
               key: 'edit-stash-message',
               label: t('git.operations.editStashMessage') || 'Edit stash message',

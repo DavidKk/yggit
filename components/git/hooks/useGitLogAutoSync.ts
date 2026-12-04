@@ -3,6 +3,7 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
+import { invalidateCachedRepoLog, setCachedRepoLog } from '@/lib/git/log-view-cache'
 import { areCommitListsEquivalent, hasGitLogViewMetadataChanged, reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitSelection } from '@/lib/git/types'
 
@@ -70,125 +71,137 @@ export function useGitLogAutoSync({
   const lastRefreshCompletedAtRef = useRef<number>(0)
   const lastSyncCompletedAtRef = useRef<number>(0)
 
-  const silentRefresh = useCallback(async () => {
-    if (silentRefreshPromiseRef.current) return silentRefreshPromiseRef.current
-    if (busy) return
-    const currentRepo = viewRef.current?.repo
-    if (!currentRepo) return
-
-    const activeScope = scopeRef.current
-    let task: Promise<void> | undefined = undefined
-    task = (async () => {
-      try {
-        const driver = getGitDriver()
-        if (driver.prepareRefresh) {
-          driver.prepareRefresh(currentRepo)
-        } else {
-          driver.clearCache?.(currentRepo)
-        }
-        const next = await driver.readLog({ repo: currentRepo })
-        if (viewRef.current?.repo !== currentRepo || scopeRef.current !== activeScope || driverMode !== getDriverMode()) return
-
-        setView((prev) => {
-          if (!prev) return next
-          if (!hasGitLogViewMetadataChanged(prev, next)) return prev
-          return {
-            ...prev,
-            head: next.head,
-            headOid: next.headOid,
-            branch: next.branch,
-            branches: next.branches,
-            remotes: next.remotes,
-            remoteSources: next.remoteSources,
-            remoteUrl: next.remoteUrl,
-            remoteKey: next.remoteKey,
-            tags: next.tags,
-            stashes: next.stashes,
-            worktrees: next.worktrees,
-            submodules: next.submodules,
-            marks: next.marks,
-            worktree: next.worktree,
-          }
-        })
-
-        if (startIndexRef.current === 0) {
-          if (commitsRef.current.length <= next.commits.length) {
-            if (!areCommitListsEquivalent(commitsRef.current, next.commits)) {
-              setCommits((prev) => reconcileCommitsPreservingRefs(prev, next.commits))
-              setHasMore(next.hasMore)
-              setHasPrev(Boolean(next.hasPrev))
-              setStartIndex(next.startIndex ?? 0)
-            }
-          } else {
-            setCommits((prev) => {
-              if (prev.length <= next.commits.length) {
-                return areCommitListsEquivalent(prev, next.commits) ? prev : next.commits
-              }
-              if (areCommitListsEquivalent(prev.slice(0, next.commits.length), next.commits)) {
-                return prev
-              }
-              const freshHashes = new Set(next.commits.map((c) => c.hash))
-              const tailHash = next.commits[next.commits.length - 1]?.hash
-              const overlapIdx = tailHash ? prev.findIndex((c) => c.hash === tailHash) : -1
-              if (overlapIdx >= 0) {
-                const olderTail = prev.slice(overlapIdx + 1).filter((c) => !freshHashes.has(c.hash))
-                return [...next.commits, ...olderTail]
-              }
-              const prevHashes = new Set(prev.map((c) => c.hash))
-              const brandNew = next.commits.filter((c) => !prevHashes.has(c.hash))
-              return brandNew.length > 0 ? [...brandNew, ...prev] : prev
-            })
-          }
-        }
-
-        const worktreeClean = !next.worktree || next.worktree.files === 0
-        const isWorktree = selectedHashRef.current === GIT_WORKTREE_HASH || (!selectedHashRef.current && Boolean(viewRef.current?.worktree))
-        if (activeScope === '*' && worktreeClean && isWorktree) {
-          if (selectedFileRef.current) {
-            setSelectedFile('')
-            setSelectedStatus('')
-            setConflictViewActive(false)
-          }
-          const currentBranchName = next.head || next.branch || 'main'
-          const currentBranchObj = next.branches.find((b) => b.name === currentBranchName || b.current)
-          const headHash = currentBranchObj?.tip || next.commits.find((c) => c.refs.some((r) => r.includes(currentBranchName)))?.hash || next.commits[0]?.hash || ''
-          if (headHash) {
-            setSelectedHash(headHash)
-            setSelection({ kind: 'local', name: currentBranchName })
-          }
-        }
-      } catch {
-        // Keep background revalidation non-intrusive
-      } finally {
-        lastRefreshCompletedAtRef.current = Date.now()
-        if (silentRefreshPromiseRef.current === task) {
-          silentRefreshPromiseRef.current = null
-        }
+  const silentRefresh = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (silentRefreshPromiseRef.current) {
+        if (!options?.force) return silentRefreshPromiseRef.current
+        await silentRefreshPromiseRef.current.catch(() => {})
       }
-    })()
+      if (busy && !options?.force) return
+      const currentRepo = viewRef.current?.repo
+      if (!currentRepo) return
 
-    silentRefreshPromiseRef.current = task
-    return task
-  }, [
-    busy,
-    commitsRef,
-    driverMode,
-    scopeRef,
-    selectedFileRef,
-    selectedHashRef,
-    setCommits,
-    setConflictViewActive,
-    setHasMore,
-    setHasPrev,
-    setSelectedFile,
-    setSelectedHash,
-    setSelectedStatus,
-    setSelection,
-    setStartIndex,
-    setView,
-    startIndexRef,
-    viewRef,
-  ])
+      const activeScope = scopeRef.current
+      let task: Promise<void> | undefined = undefined
+      task = (async () => {
+        try {
+          const modeNow = getDriverMode()
+          if (options?.force) {
+            invalidateCachedRepoLog(currentRepo, modeNow)
+          }
+          const driver = getGitDriver()
+          if (driver.prepareRefresh) {
+            driver.prepareRefresh(currentRepo)
+          } else {
+            driver.clearCache?.(currentRepo)
+          }
+          const next = await driver.readLog({ repo: currentRepo })
+          if (viewRef.current?.repo !== currentRepo || scopeRef.current !== activeScope || driverMode !== getDriverMode()) return
+          setCachedRepoLog(currentRepo, next, driverMode)
+
+          setView((prev) => {
+            if (!prev) return next
+            if (!hasGitLogViewMetadataChanged(prev, next)) return prev
+            return {
+              ...prev,
+              head: next.head,
+              headOid: next.headOid,
+              branch: next.branch,
+              primaryBranch: next.primaryBranch,
+              branches: next.branches,
+              remotes: next.remotes,
+              remoteSources: next.remoteSources,
+              remoteUrl: next.remoteUrl,
+              remoteKey: next.remoteKey,
+              tags: next.tags,
+              stashes: next.stashes,
+              worktrees: next.worktrees,
+              submodules: next.submodules,
+              marks: next.marks,
+              worktree: next.worktree,
+            }
+          })
+
+          if (startIndexRef.current === 0) {
+            if (commitsRef.current.length <= next.commits.length) {
+              if (!areCommitListsEquivalent(commitsRef.current, next.commits)) {
+                setCommits((prev) => reconcileCommitsPreservingRefs(prev, next.commits))
+                setHasMore(next.hasMore)
+                setHasPrev(Boolean(next.hasPrev))
+                setStartIndex(next.startIndex ?? 0)
+              }
+            } else {
+              setCommits((prev) => {
+                if (prev.length <= next.commits.length) {
+                  return areCommitListsEquivalent(prev, next.commits) ? prev : next.commits
+                }
+                if (areCommitListsEquivalent(prev.slice(0, next.commits.length), next.commits)) {
+                  return prev
+                }
+                const freshHashes = new Set(next.commits.map((c) => c.hash))
+                const tailHash = next.commits[next.commits.length - 1]?.hash
+                const overlapIdx = tailHash ? prev.findIndex((c) => c.hash === tailHash) : -1
+                if (overlapIdx >= 0) {
+                  const olderTail = prev.slice(overlapIdx + 1).filter((c) => !freshHashes.has(c.hash))
+                  return [...next.commits, ...olderTail]
+                }
+                const prevHashes = new Set(prev.map((c) => c.hash))
+                const brandNew = next.commits.filter((c) => !prevHashes.has(c.hash))
+                return brandNew.length > 0 ? [...brandNew, ...prev] : prev
+              })
+            }
+          }
+
+          const worktreeClean = !next.worktree || next.worktree.files === 0
+          const isWorktree = selectedHashRef.current === GIT_WORKTREE_HASH || (!selectedHashRef.current && Boolean(viewRef.current?.worktree))
+          if (activeScope === '*' && worktreeClean && isWorktree) {
+            if (selectedFileRef.current) {
+              setSelectedFile('')
+              setSelectedStatus('')
+              setConflictViewActive(false)
+            }
+            const currentBranchName = next.head || next.branch || 'main'
+            const currentBranchObj = next.branches.find((b) => b.name === currentBranchName || b.current)
+            const headHash = currentBranchObj?.tip || next.commits.find((c) => c.refs.some((r) => r.includes(currentBranchName)))?.hash || next.commits[0]?.hash || ''
+            if (headHash) {
+              setSelectedHash(headHash)
+              setSelection({ kind: 'local', name: currentBranchName })
+            }
+          }
+        } catch {
+          // Keep background revalidation non-intrusive
+        } finally {
+          lastRefreshCompletedAtRef.current = Date.now()
+          if (silentRefreshPromiseRef.current === task) {
+            silentRefreshPromiseRef.current = null
+          }
+        }
+      })()
+
+      silentRefreshPromiseRef.current = task
+      return task
+    },
+    [
+      busy,
+      commitsRef,
+      driverMode,
+      scopeRef,
+      selectedFileRef,
+      selectedHashRef,
+      setCommits,
+      setConflictViewActive,
+      setHasMore,
+      setHasPrev,
+      setSelectedFile,
+      setSelectedHash,
+      setSelectedStatus,
+      setSelection,
+      setStartIndex,
+      setView,
+      startIndexRef,
+      viewRef,
+    ]
+  )
 
   const lastFetchTimeRef = useRef<number>(0)
   const lastFetchRepoRef = useRef<string | null>(null)
@@ -386,13 +399,15 @@ export function useGitLogAutoSync({
     }
   }, [silentRefresh, autoFetch, view?.repo, isMainOverview, driverMode, setView])
 
+  const forceRefresh = useCallback(() => silentRefresh({ force: true }), [silentRefresh])
+
   const refreshAfterMutation = useCallback(
     async (isActive: () => boolean) => {
       await silentRefreshPromiseRef.current
-      if (isActive()) await silentRefresh()
+      if (isActive()) await silentRefresh({ force: true })
     },
     [silentRefresh]
   )
 
-  return { silentRefresh, autoFetch, refreshAfterMutation }
+  return { silentRefresh, forceRefresh, autoFetch, refreshAfterMutation }
 }

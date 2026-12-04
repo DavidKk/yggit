@@ -3,13 +3,13 @@
 import React from 'react'
 import {
   LuArrowDownToLine,
-  LuArrowRightLeft,
   LuBot,
   LuChevronDown,
   LuChevronRight,
+  LuChevronsDownUp,
+  LuChevronsUpDown,
   LuCopy,
   LuCornerDownRight,
-  LuEraser,
   LuExternalLink,
   LuEye,
   LuEyeOff,
@@ -18,27 +18,25 @@ import {
   LuGitCommitHorizontal,
   LuGitMerge,
   LuHash,
-  LuLogOut,
   LuPencil,
   LuText,
   LuTrash2,
-  LuTriangleAlert,
 } from 'react-icons/lu'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { quotePromptToAgent, quoteRemoteToAgent, quoteTagToAgent, quoteWorktreeToAgent } from '@/lib/agent/agent-quote'
+import { quoteBranchFolderToAgent, quoteRemoteToAgent, quoteTagToAgent } from '@/lib/agent/agent-quote'
 import { copyToClipboard } from '@/lib/clipboard'
-import { maskUserHomePath } from '@/lib/format-home-path'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteRemove, applyOptimisticTagDelete } from '@/lib/git/optimistic-updates'
 import type { GitLogView, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 
-import { type BranchNode, collectAllBranchItems, openFolderInHost } from './sidebarUtils'
+import { type BranchNode, collectAllBranchItems, collectFolderIds } from './sidebarUtils'
 import { useStashContextMenu } from './useStashContextMenu'
+import { useWorktreeContextMenu } from './useWorktreeContextMenu'
 
 export interface UseSidebarContextMenusOptions {
   view: GitLogView
@@ -49,6 +47,8 @@ export interface UseSidebarContextMenusOptions {
   onManagePrunableWorktree?: (entry: GitWorktreeEntry) => void
   onOpenPruneWorktrees?: () => void
   prunableWorktreeCount?: number
+  onOpenCleanStaleStashes?: () => void
+  cleanableStashCount?: number
   onSelect?: (selection: GitSelection) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   onSoloRemote?: (remote: string | null) => void
@@ -64,6 +64,8 @@ export interface UseSidebarContextMenusOptions {
   setOpenRemotes: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   remoteDefault: boolean
   toggleFolder: (id: string) => void
+  folderOpen?: (id: string) => boolean
+  setFolders?: (ids: string[], next: boolean) => void
   setContextMenu: (m: { anchor: { x: number; y: number }; ariaLabel: string; items: FloatingMenuItem[] } | null) => void
   setHiddenStashes: React.Dispatch<React.SetStateAction<string[]>>
   copyValue: (v: string) => Promise<void> | void
@@ -86,6 +88,8 @@ export function useSidebarContextMenus({
   onManagePrunableWorktree,
   onOpenPruneWorktrees,
   prunableWorktreeCount = 0,
+  onOpenCleanStaleStashes,
+  cleanableStashCount = 0,
   onSelect,
   onCheckoutBranch,
   onSoloRemote,
@@ -101,6 +105,8 @@ export function useSidebarContextMenus({
   setOpenRemotes,
   remoteDefault,
   toggleFolder,
+  folderOpen,
+  setFolders,
   setContextMenu,
   setHiddenStashes,
   copyValue,
@@ -118,6 +124,8 @@ export function useSidebarContextMenus({
     onStashAction,
     selectedStashes,
     onClearStashSelection,
+    onOpenCleanStaleStashes,
+    cleanableStashCount,
     setContextMenu,
     setHiddenStashes,
     notify,
@@ -206,7 +214,7 @@ export function useSidebarContextMenus({
           })
           if (!confirmed) return
           if (runWithGraphRollback) {
-            await runWithGraphRollback(
+            const deleted = await runWithGraphRollback(
               (state) => applyOptimisticTagDelete(state, tag.name),
               async () => {
                 const driver = getGitDriver()
@@ -215,6 +223,7 @@ export function useSidebarContextMenus({
               },
               'Failed to delete tag'
             )
+            if (deleted) await onRefresh?.()
             return
           }
           try {
@@ -235,202 +244,22 @@ export function useSidebarContextMenus({
     })
   }
 
-  const handleWorktreeContextMenu = (e: React.MouseEvent, entry: GitWorktreeEntry) => {
-    e.preventDefault()
-    e.stopPropagation()
-
-    if (selectedWorktrees.length > 1 && selectedWorktrees.some((w) => w.path === entry.path)) {
-      const prunableSelected = selectedWorktrees.filter((w) => Boolean(w.prunable) && !w.bare)
-      const multiItems: FloatingMenuItem[] = []
-
-      if (!isEdge && prunableSelected.length > 0) {
-        multiItems.push({
-          key: 'prune-selected-worktrees',
-          label: t('git.operations.pruneSelectedWorktrees', { count: prunableSelected.length }) || `Clean ${prunableSelected.length} selected missing worktree(s)`,
-          icon: <LuEraser className="size-3.5 shrink-0 text-fail" />,
-          danger: true,
-          onSelect: async () => {
-            const confirmed = await requestDangerConfirm(confirmModal, {
-              title: t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees',
-              description: t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.',
-              confirmLabel: t('git.operations.pruneWorktreesConfirmBtn') || 'Confirm Clean',
-              confirmVariant: 'fail',
-            })
-            if (!confirmed) return
-            try {
-              const driver = getGitDriver()
-              if (!driver.pruneWorktrees) throw new Error(t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
-              const res = await driver.pruneWorktrees(
-                view.repo,
-                prunableSelected.map((w) => w.path)
-              )
-              if (!res.ok) throw new Error(res.message || t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
-              const count = typeof res.count === 'number' ? res.count : prunableSelected.length
-              notify.success(t('git.operations.pruneWorktreesSuccess', { count }) || `Cleaned ${count} missing worktree(s)`)
-              onClearWorktreeSelection?.()
-              await onRefresh?.()
-            } catch (err) {
-              notify.error(err instanceof Error ? err.message : t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
-            }
-          },
-        })
-      }
-
-      multiItems.push(
-        {
-          key: 'ask-agent-selected-worktrees',
-          label: t('git.operations.askAgentSelectedWorktrees', { count: selectedWorktrees.length }) || `Ask Yggi about ${selectedWorktrees.length} selected worktrees`,
-          icon: <LuBot className="size-3.5 shrink-0 text-accent" />,
-          dividerBefore: multiItems.length > 0,
-          onSelect: () => {
-            const worktreeList = selectedWorktrees.map((w) => `- ${w.branch || t('git.sidebar.detached')} (${maskUserHomePath(w.path)})`).join('\n')
-            quotePromptToAgent(`请帮我分析以下 ${selectedWorktrees.length} 个 Worktree 的状态与清理建议：\n${worktreeList}`)
-          },
-        },
-        {
-          key: 'copy-selected-worktree-paths',
-          label: t('git.operations.copySelectedWorktreePaths', { count: selectedWorktrees.length }) || `Copy ${selectedWorktrees.length} selected paths`,
-          icon: <LuCopy className="size-3.5 shrink-0 text-ink-soft" />,
-          dividerBefore: true,
-          onSelect: () => void copyValue(selectedWorktrees.map((w) => w.path).join('\n')),
-        },
-        {
-          key: 'clear-worktree-selection',
-          label: t('git.operations.clearStashSelection') || 'Clear selection',
-          icon: <LuEraser className="size-3.5 shrink-0 text-ink-soft" />,
-          dividerBefore: true,
-          onSelect: () => onClearWorktreeSelection?.(),
-        }
-      )
-
-      setContextMenu({
-        anchor: { x: e.clientX, y: e.clientY },
-        ariaLabel: `${selectedWorktrees.length} worktrees`,
-        items: multiItems,
-      })
-      return
-    }
-
-    if (selectedWorktrees.length > 1) {
-      onClearWorktreeSelection?.()
-    }
-    const switchTarget = onSwitchWorktree ?? onOpenRepo
-    const mainWorktree = view.worktrees[0] && !view.worktrees[0].bare && !view.worktrees[0].prunable ? view.worktrees[0] : undefined
-    const exitable = !isEdge && Boolean(entry.current && mainWorktree && entry.path !== mainWorktree.path && !entry.prunable && !entry.bare && switchTarget)
-    const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare && Boolean(switchTarget)
-    const groupWorktree = t('git.operations.groupWorktree') || 'Worktree'
-    const groupView = t('git.operations.groupView') || 'View'
-    const groupCopy = t('git.operations.groupCopy') || 'Copy'
-    const maskedPath = maskUserHomePath(entry.path)
-    const items: FloatingMenuItem[] = []
-
-    if (exitable && mainWorktree && switchTarget) {
-      items.push({
-        key: 'exit-worktree',
-        label: t('git.operations.exitWorktree') || 'Exit linked worktree workspace',
-        icon: <LuLogOut className="size-3.5 shrink-0 text-accent" />,
-        group: groupWorktree,
-        onSelect: () => switchTarget(mainWorktree.path),
-      })
-    }
-    if (switchable && switchTarget) {
-      items.push({
-        key: 'switch-worktree',
-        label: t('git.operations.openWorktree') || 'Open linked worktree workspace',
-        icon: <LuArrowRightLeft className="size-3.5 shrink-0 text-accent" />,
-        group: groupWorktree,
-        onSelect: () => switchTarget(entry.path),
-      })
-    }
-    if (!isEdge && !entry.prunable && !entry.bare) {
-      items.push({
-        key: 'open-folder',
-        label: t('git.operations.openFolder') || 'Open folder',
-        icon: <LuFolder className="size-3.5 shrink-0 text-ink-soft" />,
-        group: groupWorktree,
-        onSelect: () => void openFolderInHost(entry.path, () => notify.error(t('git.errors.openFolder') || 'Could not open folder')),
-      })
-    }
-    if (!isEdge && entry.prunable && !entry.bare && onManagePrunableWorktree) {
-      items.push({
-        key: 'manage-missing-worktree',
-        label: t('git.operations.missingWorktreeAction') || 'Repair or Remove Worktree…',
-        icon: <LuTriangleAlert className="size-3.5 shrink-0 text-warn" />,
-        group: groupWorktree,
-        onSelect: () => onManagePrunableWorktree(entry),
-      })
-    }
-    if (!isEdge && prunableWorktreeCount > 0 && onOpenPruneWorktrees && entry.prunable && !entry.bare) {
-      items.push({
-        key: 'prune-missing-worktrees',
-        label: t('git.operations.pruneWorktreesAction', { count: prunableWorktreeCount }) || `Clean missing worktrees (${prunableWorktreeCount})`,
-        icon: <LuEraser className="size-3.5 shrink-0 text-warn" />,
-        group: groupWorktree,
-        onSelect: () => onOpenPruneWorktrees(),
-      })
-    }
-    if (onSelect) {
-      items.push({
-        key: 'locate-worktree-commit',
-        label: t('git.diff.locateInGraph') || 'Locate in commit graph',
-        icon: <LuGitCommitHorizontal className="size-3.5 shrink-0 text-ink-soft" />,
-        group: groupView,
-        dividerBefore: items.length > 0,
-        onSelect: () => onSelect({ kind: 'worktree', path: entry.path }),
-      })
-    }
-
-    items.push({
-      key: 'quote-worktree-to-agent',
-      label: t('git.operations.quoteWorktreeToAgent') || 'Quote Worktree to Agent',
-      icon: <LuBot className="size-3.5 shrink-0 text-accent" />,
-      shortcut: '⌥A',
-      group: 'agent',
-      dividerBefore: items.length > 0,
-      onSelect: () => {
-        quoteWorktreeToAgent(entry.path, entry.branch, view.repo)
-      },
-    })
-
-    const copyChildren: FloatingMenuItem[] = [
-      {
-        key: 'copy-path',
-        label: t('git.operations.copyLocalPathAction', { path: maskedPath }),
-        icon: <LuFolder className="size-3.5 shrink-0 text-accent" />,
-        onSelect: () => void copyValue(entry.path),
-      },
-    ]
-    if (entry.branch) {
-      const br = entry.branch
-      copyChildren.push({
-        key: 'copy-branch',
-        label: `${t('git.graph.copyBranchName')} (${br})`,
-        icon: <LuGitBranch className="size-3.5 shrink-0 text-accent" />,
-        onSelect: () => void copyValue(br),
-      })
-    }
-    copyChildren.push({
-      key: 'copy-head',
-      label: `${t('git.graph.copyCommitHash')} (${entry.head.slice(0, 7)})`,
-      icon: <LuHash className="size-3.5 shrink-0 text-ink-soft" />,
-      onSelect: () => void copyValue(entry.head),
-    })
-
-    items.push({
-      key: 'menu-copy-group',
-      label: groupCopy,
-      icon: <LuCopy className="size-3.5 shrink-0 text-ink-soft" />,
-      group: groupCopy,
-      dividerBefore: items.length > 0,
-      children: copyChildren,
-    })
-
-    setContextMenu({
-      anchor: { x: e.clientX, y: e.clientY },
-      ariaLabel: entry.branch || maskedPath,
-      items,
-    })
-  }
+  const { handleWorktreeContextMenu } = useWorktreeContextMenu({
+    view,
+    isEdge,
+    onRefresh,
+    onOpenRepo,
+    onSwitchWorktree,
+    onManagePrunableWorktree,
+    onOpenPruneWorktrees,
+    prunableWorktreeCount,
+    onSelect,
+    selectedWorktrees,
+    onClearWorktreeSelection,
+    setContextMenu,
+    copyValue,
+    notify,
+  })
 
   const handleFolderContextMenu = (e: React.MouseEvent, node: BranchNode, kind: 'local' | 'remote', folderId: string, expanded: boolean) => {
     e.preventDefault()
@@ -440,11 +269,20 @@ export function useSidebarContextMenus({
     const items: FloatingMenuItem[] = []
 
     if (node.children.length > 0) {
+      const idPrefix = folderId.endsWith(`:${node.id}`) ? folderId.slice(0, folderId.length - node.id.length - 1) : folderId
+      const subtreeIds = collectFolderIds([node], idPrefix)
+      const allExpanded = folderOpen && setFolders ? expanded && subtreeIds.every((id) => folderOpen(id)) : expanded
       items.push({
-        key: 'toggle-folder',
-        label: expanded ? t('git.operations.collapseGroup') || 'Collapse group' : t('git.operations.expandGroup') || 'Expand group',
-        icon: expanded ? <LuChevronDown className="size-3.5 shrink-0" /> : <LuChevronRight className="size-3.5 shrink-0" />,
-        onSelect: () => toggleFolder(folderId),
+        key: 'toggle-folder-all',
+        label: allExpanded ? t('git.sidebar.collapseAll') || 'Collapse all' : t('git.sidebar.expandAll') || 'Expand all',
+        icon: allExpanded ? <LuChevronsDownUp className="size-3.5 shrink-0" /> : <LuChevronsUpDown className="size-3.5 shrink-0" />,
+        onSelect: () => {
+          if (setFolders) {
+            setFolders(subtreeIds, !allExpanded)
+          } else {
+            toggleFolder(folderId)
+          }
+        },
       })
     }
 
@@ -512,6 +350,22 @@ export function useSidebarContextMenus({
         children: copyChildren,
       })
     }
+
+    items.push({
+      key: 'quote-folder-to-agent',
+      label: t('git.operations.quoteFolderToAgent') || 'Quote Folder to Yggi',
+      icon: <LuBot className="size-3.5 shrink-0 text-accent" />,
+      shortcut: '⌥A',
+      dividerBefore: items.length > 0,
+      onSelect: () => {
+        quoteBranchFolderToAgent(
+          node.id || node.label,
+          branchItems.map((b) => b.name),
+          kind === 'remote',
+          view.repo
+        )
+      },
+    })
 
     if (kind === 'local' && branchItems.length > 0) {
       const currentBranch = view.head || view.branch
@@ -611,7 +465,7 @@ export function useSidebarContextMenus({
           })
           if (!confirmed) return
           if (runWithGraphRollback) {
-            await runWithGraphRollback(
+            const removed = await runWithGraphRollback(
               (state) => applyOptimisticRemoteRemove(state, group.source),
               async () => {
                 const driver = getGitDriver()
@@ -620,6 +474,7 @@ export function useSidebarContextMenus({
               },
               'Failed to remove remote'
             )
+            if (removed) await onRefresh?.()
             return
           }
           try {

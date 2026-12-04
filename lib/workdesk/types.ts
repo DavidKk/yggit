@@ -49,6 +49,7 @@ export interface WorkItem {
   findingIds: string[]
   commit?: string
   paths?: string[]
+  meta?: Record<string, string | number | boolean>
 }
 
 /** Work card presented on the 4-lane board */

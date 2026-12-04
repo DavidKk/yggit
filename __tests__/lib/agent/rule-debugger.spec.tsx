@@ -39,17 +39,20 @@ it('reflects draft filter changes and applies blacklist priority without an agen
   expect(host.querySelector('[role="status"]')?.textContent).toContain('gitAgent.modelAllowed')
   expect(host.querySelector('[role="status"]')?.textContent).toContain('a-*')
   await render({ whitelist: ['a-*'], blacklist: ['a-*'] })
-  expect(host.querySelector('pre')?.textContent).toBe('gitAgent.modelDenied')
+  expect(host.querySelector<HTMLTextAreaElement>('[data-testid="rule-debugger-preview"]')?.value).toBe('gitAgent.modelDenied')
 })
 
 it('previews wildcard redaction, allowlist exemptions, and replacement mappings', async () => {
   await render({ whitelist: [], blacklist: [] })
-  const input = host.querySelector('textarea')!
+  const input = host.querySelector<HTMLTextAreaElement>('[data-testid="rule-debugger-input"]')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Inspect a-private and a-public; demo@example.com')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  const preview = host.querySelector('pre')!.textContent!
+  const previewEl = host.querySelector<HTMLTextAreaElement>('[data-testid="rule-debugger-preview"]')!
+  const preview = previewEl.value
+  expect(previewEl.readOnly).toBe(true)
+  expect(previewEl.className).toContain('bg-panel')
   expect(preview).not.toContain('a-private')
   expect(preview).not.toContain('demo@example.com')
   expect(preview).toContain('a-public')

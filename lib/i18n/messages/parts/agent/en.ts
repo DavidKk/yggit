@@ -1,9 +1,12 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { branchAuditEn } from './branch-audit-locales'
 import { toolEmbeddingEn } from './embedding-locales'
+import { systemPromptEn } from './system-prompt-locales'
 
 export const gitAgentEn: { gitAgent: GitAgentMessages } = {
   gitAgent: {
+    branchAudit: branchAuditEn,
     barDragHint: 'Drag to reposition',
     storageTitle: 'Cache and local data',
     storageDesc: 'Manage IndexedDB databases used by this app.',
@@ -858,5 +861,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     runInfoMenuTooltip: 'Session / Run / Trace IDs',
     openLogsTooltip: 'Open in Logs',
     ...toolEmbeddingEn,
+    ...systemPromptEn,
   },
 }

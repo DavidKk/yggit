@@ -139,4 +139,63 @@ describe('LOCAL server agent RunManager', () => {
     expect(recovered.activeRun?.status).toBe('failed')
     expect(Boolean(recovered.messages[1]?.isStreaming)).toBe(false)
   })
+
+  it('allows independent sessions on the same projectKey to run concurrently without aborting or conflicting', async () => {
+    const projectKey = 'local:path:/tmp/concurrent-sessions'
+    let signalA: AbortSignal | undefined
+    let resolveA!: (val: { id: string; content: string; latencyMs: number }) => void
+    let resolveB!: (val: { id: string; content: string; latencyMs: number }) => void
+
+    startServerAgentRun({
+      projectKey,
+      sessionId: 'sess_alpha',
+      messages: [
+        { id: 'u_a', role: 'user', content: 'Analyze A', sessionId: 'sess_alpha', createdAt: 1 },
+        { id: 'a_alpha', role: 'assistant', content: '', sessionId: 'sess_alpha', isStreaming: true, createdAt: 2 },
+      ],
+      assistantMsgId: 'a_alpha',
+      config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+      dataDir: tempDir,
+      llmRunner: ({ signal }) => {
+        signalA = signal
+        return new Promise((resolve) => {
+          resolveA = resolve
+        })
+      },
+    })
+
+    // Starting Session B on the same projectKey succeeds concurrently without 409 conflict
+    startServerAgentRun({
+      projectKey,
+      sessionId: 'sess_beta',
+      messages: [
+        { id: 'u_b', role: 'user', content: 'Analyze B', sessionId: 'sess_beta', createdAt: 3 },
+        { id: 'a_beta', role: 'assistant', content: '', sessionId: 'sess_beta', isStreaming: true, createdAt: 4 },
+      ],
+      assistantMsgId: 'a_beta',
+      config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+      dataDir: tempDir,
+      llmRunner: () =>
+        new Promise((resolve) => {
+          resolveB = resolve
+        }),
+    })
+
+    await new Promise((r) => setTimeout(r, 15))
+    expect(signalA?.aborted).toBe(false)
+
+    resolveB({ id: 'resp_b', content: 'Result B', latencyMs: 10 })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(signalA?.aborted).toBe(false)
+
+    resolveA({ id: 'resp_a', content: 'Result A', latencyMs: 12 })
+    await new Promise((r) => setTimeout(r, 20))
+
+    const threadA = getServerAgentThread(projectKey, { dataDir: tempDir, sessionId: 'sess_alpha' })
+    const threadB = getServerAgentThread(projectKey, { dataDir: tempDir, sessionId: 'sess_beta' })
+    expect(threadA.activeRun?.status).toBe('completed')
+    expect(threadB.activeRun?.status).toBe('completed')
+    expect(threadA.messages[1]?.content).toBe('Result A')
+    expect(threadB.messages[1]?.content).toBe('Result B')
+  })
 })

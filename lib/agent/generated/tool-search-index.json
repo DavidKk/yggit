@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T06:34:53.858Z",
-  "toolsHash": "sha256:91d111bd9ddc4f02d82bf528217810667c2bb8066508f004b1cc496a027eb84d",
+  "generatedAt": "2026-12-04T14:24:14.153Z",
+  "toolsHash": "sha256:ef4c5e1ac9d900ea6e2251f4a4647a94eeb5d106629bb64db68a0600dff30c34",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -54,10 +54,10 @@
     },
     {
       "name": "get_merged_branches",
-      "description": "Read-only query: list branches that have ALREADY been merged into a target base branch (e.g. \"master\" or \"main\"). Use this whenever the user asks which branches are already merged into a target branch; never invoke yggit_merge_branch or sync_branch for read-only merge status queries.",
-      "parametersText": "targetBranch: The target base branch to check against, e.g. \"master\", \"MASTER\", or \"main\". If omitted, defaults to \"master\" or the repository default branch.\nincludeRemote: Whether to include remote-tracking branches in the merged branch check. Set to false when the user asks only about local branches (e.g. \"本地有哪些分支\"). Defaults to true.\nlimit: Optional maximum number of merged branches to return (defaults to 50, max 200).",
-      "aliases": ["已合并分支", "哪些分支合入了", "合并到master", "合并到main", "merged branches"],
-      "contentHash": "sha256:1bc9133118e3bb23770ca0acbe539e6e0bb743cfbdee8780077bdf271aad1bd6"
+      "description": "Read-only query: list branches and recent merge nodes already merged into a target base branch (e.g. \"master\", \"main\", \"test\"). Supports sortBy=\"recent\" and prefix/author/query filtering. Never invoke yggit_merge_branch or sync_branch for read-only queries.",
+      "parametersText": "targetBranch: The target base branch to check against, e.g. \"master\", \"test\", or \"main\". If omitted, defaults to \"master\" or the repository default branch.\nincludeRemote: Whether to include remote-tracking branches in the merged branch check. Set to false when the user asks only about local branches (e.g. \"本地有哪些分支\"). Defaults to true.\nlimit: Optional maximum number of merged branches to return (defaults to 50, max 2000).\nsortBy: Sort order: \"recent\" (newest-first by merge date and spotlights merge nodes) or \"name\" (alphabetical).: (name, recent)\nprefix: Optional branch name prefix filter (e.g. \"hotfix\", \"feature/\", \"merge/\").\nauthor: Optional author filter (case-insensitive substring).\nquery: Optional keyword filter matching branch name, subject, or author.\nincludeMergeCommits: When true, populates graph spotlightTargets with recent merge nodes on targetBranch.",
+      "aliases": ["已合并分支", "哪些分支合入了", "最近合并到", "合并到master", "合并到main", "merged branches"],
+      "contentHash": "sha256:b5dfd10a73f457f2c48b571aefee6cbcdaa3ddd5d4ea0d5f5e15e176e882395c"
     },
     {
       "name": "get_repo_summary",
@@ -68,10 +68,10 @@
     },
     {
       "name": "get_today_merges",
-      "description": "Get all merge commits created today (or since a specific time) with their commit details.",
-      "parametersText": "since: Time string like \"midnight\", \"yesterday\", or \"24 hours ago\". Defaults to \"midnight\".",
-      "aliases": ["今天合并了什么", "今日合入", "today merges"],
-      "contentHash": "sha256:0e2de6fdff91b7d2b11cb85a5b14aec658a93b2b28ae33304d68bce87207e4d0"
+      "description": "Get merge nodes created recently or today (hash, subject, merged source branch, author, date, spotlightTargets). Pass targetBranch (e.g. \"test\", \"master\") to inspect recent merges into that branch.",
+      "parametersText": "targetBranch: Optional target branch to inspect merges into (e.g. \"test\", \"master\", \"main\"). Also checks origin/<targetBranch> when ahead.\nsince: Optional time string like \"midnight\", \"yesterday\", \"3 days ago\". Defaults to \"midnight\" when targetBranch is omitted.\nmaxCount: Maximum merges to return (defaults to 20 when targetBranch is set, else 50).\nquery: Optional keyword filter matching subject or merged branch name.\nauthor: Optional author filter.",
+      "aliases": ["今天合并了什么", "今日合入", "最近合并", "最新合并", "最近合入", "合并节点", "recent merges", "today merges"],
+      "contentHash": "sha256:f05924f75645e5b472ab56608b0c4926937cb56ecfd1076c2cf528abd1096bba"
     },
     {
       "name": "get_unmerged_branches",
@@ -180,10 +180,10 @@
     },
     {
       "name": "yggit_audit_branches",
-      "description": "Audit local and/or remote branches with age, latest commit date, upstream, merge status, and hidden state. Supports pagination (offset/limit) and filtering by kind (local/remote/all), prefix, query, minAgeDays/maxAgeDays, onlyMerged+mergedInto, or names=[...]. Also highlights matching rows in the sidebar.",
-      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nquery\nonlyMerged\nmergedInto\nexcludeCurrent\nforce\nnames\noffset\nlimit",
+      "description": "Audit local and remote branch refs by kind, author, prefix, age, merge status, or names. Supports pagination and sidebar highlights. When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion. Both may apply to the same query. Use kind=\"all\" if the user leaves scope open. For a follow-up that only changes the previous audit scope, call yggit_audit_branches with the requested kind and reusePreviousFilters=true. Treat the current tool result as evidence for scope, filters and counts. If a new result is unavailable, say the requested scope could not be verified.",
+      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\nexcludeCurrent\nforce\nnames\nreusePreviousFilters: Reapply the last successful audit filters with the requested kind. Only use for scope-only follow-ups.\noffset\nlimit",
       "aliases": ["审计分支", "分支详情", "陈旧分支", "过期分支", "可清理分支", "audit branches"],
-      "contentHash": "sha256:ad6c7f8c4349352728cbe9600cfe246bb7f9df0b2a04d1ef8d77f4a9e2ae1743"
+      "contentHash": "sha256:2452731faf44cc3cc32a7ca138bad413386323658deae4c5f99aaed457228272"
     },
     {
       "name": "yggit_audit_stashes",
@@ -202,9 +202,9 @@
     {
       "name": "yggit_cleanup_branches",
       "description": "DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, query, or explicit names=[...]. Always skips the currently checked-out branch.",
-      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nquery\nonlyMerged\nmergedInto\nexcludeCurrent\nforce\nnames",
+      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\nexcludeCurrent\nforce\nnames",
       "aliases": ["清理分支", "批量删除已合并分支", "cleanup merged branches"],
-      "contentHash": "sha256:fadf9ec2bcdcc73d8c3b05bdc0523d013b22d0c0f32e604ad947d7334bdd8aea"
+      "contentHash": "sha256:592d0ba002eda1f9618a05686023b3e55b541ced90f855957d00d6fc0e54138c"
     },
     {
       "name": "yggit_cleanup_stale_stashes",

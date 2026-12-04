@@ -12,7 +12,7 @@ export const PRESET_SKILLS: SkillDescriptor[] = [
       afterTools: ['get_merged_branches', 'get_unmerged_branches', 'yggit_audit_branches', 'check_branch_containment'],
     },
     compactHint:
-      'When user asks generally which branches are merged (no "本地"/"local"), report BOTH local and remote origin/... branches with counts. ONLY filter to localMergedBranches/includeRemote=false when the user asks specifically for local branches (e.g. "本地的分支有哪些？"). Suggest cleanup in plain text or via propose_follow_up_actions only—NEVER invoke yggit_cleanup_branches on read-only queries.',
+      'Report local and remote branch counts when scope is open. For a scope-only follow-up to yggit_audit_branches, reusePreviousFilters=true with the requested kind. For a local follow-up to a single-target listing, re-query with the same target and includeRemote=false. Suggest cleanup without executing it during inspection.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/branch-hygiene-advisory',
@@ -22,7 +22,7 @@ name: Branch Hygiene & Cleanup Advisory
 description: Guides merged/unmerged branch queries, distinguishes full results vs local-only follow-ups, and recommends safe local cleanup cards.
 keywords: [合并, 已合并, 未合并, merged, unmerged, 本地分支, master, main, 清理分支, 删除分支]
 afterTools: [get_merged_branches, get_unmerged_branches, yggit_audit_branches, check_branch_containment]
-compactHint: When user asks generally which branches are merged (no "本地"/"local"), report BOTH local and remote origin/... branches with counts. ONLY filter to localMergedBranches/includeRemote=false when the user asks specifically for local branches (e.g. "本地的分支有哪些？"). Suggest cleanup in plain text or via propose_follow_up_actions only—NEVER invoke yggit_cleanup_branches on read-only queries.
+compactHint: Report local and remote counts when scope is open. On scope-only audit follow-ups, re-query with reusePreviousFilters=true and the requested kind. Keep inspection read-only.
 ---
 
 # Branch Hygiene & Cleanup Advisory
@@ -31,7 +31,7 @@ Follow these workflow standards when analyzing merged/unmerged branches or branc
 
 1. **Match User Scope Accurately**:
    - **General query** (e.g. "找出已经合并到 master 的分支", without asking specifically for local/本地 branches): ALWAYS report **both local and remote (\`origin/...\`) merged branches** with counts (\`totalMergedCount\`, \`localMergedCount\`, \`remoteMergedCount\`), listing local branches and representative/returned remote branches clearly (noting when the remote list is truncated). Do **NOT** filter out remote branches when the user did not ask for local-only!
-   - **Scoped local query / follow-up** (when the user explicitly asks for local branches, e.g. "本地的分支有哪些？" or "只看本地"): stay strictly scoped to the merged/unmerged result (read \`localMergedBranches\` / non-\`origin/\` branches, or call \`get_merged_branches(includeRemote=false)\` / \`yggit_audit_branches(kind="local", onlyMerged=true)\`). List every matching local branch completely; NEVER dump unrelated sidebar branches and NEVER ask the user to supply branch names.
+   - **Scoped local query / follow-up**: For an audit, call \`yggit_audit_branches(kind="local", reusePreviousFilters=true)\` when only the scope changes. For a single-target merged or unmerged listing, retain the same target and request \`includeRemote=false\`. List only matching local branches, using the ref type from the query.
 2. **Proactive Action Suggestion Card**:
    - After listing results (especially when the user asks about local branches or when local cleanup candidates are highlighted), inspect \`cleanupEligibleLocalBranches\`, \`remoteTargetRef\` (e.g. \`origin/master\`), \`mergedIntoRemoteTarget\`, and \`originAheadBy\`.
    - If non-protected local branches are already merged into remote \`origin/master\` (or \`mergedIntoRemoteTarget: true\`) and the user has not dismissed this suggestion in the current session, call \`propose_follow_up_actions\` with a concise suggestion card offering \`yggit_cleanup_branches\` (\`kind: "local"\`, \`onlyMerged: true\`, \`names: cleanupEligibleLocalBranches\`).

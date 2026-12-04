@@ -706,6 +706,53 @@ export type GitMessages = {
     pruneWorktreesSelectedCount: string
     pruneWorktreesSuccess: string
     pruneWorktreesFailed: string
+    cleanMergedBranchesAction: string
+    cleanMergedBranchesConfirmTitle: string
+    cleanMergedBranchesConfirmDesc: string
+    cleanMergedBranchesSuccess: string
+    cleanMergedBranchesFailed: string
+    cleanStaleStashesAction: string
+    cleanStaleStashesConfirmTitle: string
+    cleanStaleStashesConfirmDesc: string
+    cleanStaleStashesReasonMerged: string
+    cleanStaleStashesReasonStale: string
+    cleanStaleStashesSuccess: string
+    cleanStaleStashesFailed: string
+    reviewStaleBranchesAction: string
+    reviewStaleBranchesConfirmTitle: string
+    reviewStaleBranchesConfirmDesc: string
+    reviewStaleBranchesAgeAndDelta: string
+    reviewStaleBranchesDeleteConfirmBtn: string
+    reviewStaleBranchesSuccess: string
+    reviewStaleBranchesFailed: string
+    cleanupGroupMerged: string
+    cleanupGroupAbandoned: string
+    cleanupUncheckedIgnoreHint: string
+    cleanupIgnoreAllBtn: string
+    cleanupIgnoreSuccess: string
+    cleanupRestoreIgnored: string
+    cleanupReasonRemoteGone: string
+    cleanupReasonCherryMerged: string
+    cleanupReasonScopedBehind: string
+    cleanupReasonFilesDeleted: string
+    cleanupReasonMergeConflicts: string
+    cleanupReasonMissingWorktree: string
+    cleanWorktreesSuccess: string
+    cleanWorktreesFailed: string
+    deleteBranchLinkedWorktreesWarning: string
+    cleanupLinkedWorktreeTag: string
+    worktreeAlsoDeleteBranch: string
+    worktreeAlsoDeleteMergedBranches: string
+    worktreeAlsoDeleteUnmergedBranches: string
+    worktreeAlsoDeleteBranchesGeneric: string
+    deleteWorktree: string
+    deleteWorktreeConfirm: string
+    deleteWorktreeSuccess: string
+    deleteWorktreeFailed: string
+    deleteSelectedWorktrees: string
+    forceDeleteUnmergedBranchTitle: string
+    forceDeleteUnmergedBranchDesc: string
+    forceDeleteBranchBtn: string
     remotePullUrlRequired: string
     remotePullUrlLabel: string
     remotePushUrlLabel: string

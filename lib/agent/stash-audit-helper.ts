@@ -1,3 +1,4 @@
+import { computeAgeDays, condenseStashSubject, extractStashSourceBranch } from '@/lib/git/branch-hygiene'
 import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitStash } from '@/lib/git/types'
 
@@ -11,6 +12,7 @@ export interface AuditedStashEntry {
   subject?: string
   sourceBranch?: string
   sourceBranchExists?: boolean | null
+  sourceBranchMerged?: boolean
   baseKnown?: boolean
   hidden?: boolean
 }
@@ -21,19 +23,7 @@ export const MAX_SIDEBAR_SPOTLIGHT_ITEMS = 100
  * Condense verbose `On <branch>: WIP on <branch>: <note>` stash subjects into a short scannable label.
  */
 export function formatConciseStashLabel(subject: string | undefined, sourceBranch?: string, fallbackId = ''): string {
-  const raw = (subject || '').trim()
-  if (!raw) return sourceBranch || fallbackId
-  let text = raw
-  // Strip repeated `On <branch>:` / `WIP on <branch>:` prefixes produced by git stash / Yggit auto-stash
-  for (let i = 0; i < 2; i += 1) {
-    const stripped = text.replace(/^(?:WIP on|On|auto-stash(?:ed)? on)\s+[^:\s]+:\s*/i, '').trim()
-    if (!stripped || stripped === text) break
-    text = stripped
-  }
-  // If stripped message only repeats `WIP on <branch>` with no note, fall back concisely to branch or message
-  const wipOnly = /^(?:WIP on|On)\s+(.+)$/i.exec(text)
-  const concise = wipOnly ? wipOnly[1].trim() : text
-  const finalLabel = concise || sourceBranch || raw || fallbackId
+  const finalLabel = condenseStashSubject(subject, sourceBranch, fallbackId)
   return finalLabel.length <= 56 ? finalLabel : `${finalLabel.slice(0, 56)}...`
 }
 
@@ -128,7 +118,6 @@ export function evaluateAndFilterStashes(params: {
   nowMs?: number
 }): EvaluatedStashEntry[] {
   const { stashes, branches, remotes, commits = [], hidden = [], criteria, nowMs = Date.now() } = params
-  const dayMs = 86_400_000
   const localBranches = new Set(branches.map((b) => b.name))
   const remoteBranches = new Set(remotes.map((r) => r.branch || r.name.replace(/^[^/]+\//, '')))
   const loadedCommits = commits.length > 0 ? new Set(commits.map((c) => c.hash)) : null
@@ -138,11 +127,10 @@ export function evaluateAndFilterStashes(params: {
       const idMatch = /^stash@\{(\d+)\}$/.exec(stash.name)
       const index = idMatch ? Number(idMatch[1]) : -1
       const date = stash.date ? stash.date.slice(0, 10) : ''
-      const parsedTs = Date.parse(stash.date)
-      const ageDays = Number.isFinite(parsedTs) ? Math.max(0, Math.floor((nowMs - parsedTs) / dayMs)) : null
-      const branchMatch = /^(?:WIP on|On)\s+([^:\s]+):/i.exec(stash.subject || '')
-      const sourceBranch = branchMatch?.[1] || null
+      const ageDays = computeAgeDays(stash.date, nowMs)
+      const sourceBranch = extractStashSourceBranch(stash.subject)
       const sourceBranchExists = sourceBranch ? localBranches.has(sourceBranch) || remoteBranches.has(sourceBranch) : null
+      const sourceBranchMerged = Boolean(stash.sourceBranchMerged)
       const isBaseKnown = loadedCommits && stash.base ? loadedCommits.has(stash.base) : false
       const isHidden = hidden.length > 0 ? isStashHidden(hidden, stash) : false
       const audited: AuditedStashEntry = {
@@ -151,6 +139,7 @@ export function evaluateAndFilterStashes(params: {
         ageDays,
         subject: stash.subject,
         ...(sourceBranch ? { sourceBranch, sourceBranchExists } : {}),
+        ...(sourceBranchMerged ? { sourceBranchMerged: true } : {}),
         ...(isBaseKnown ? { baseKnown: true } : {}),
         ...(isHidden ? { hidden: true } : {}),
       }
@@ -218,6 +207,7 @@ export function extractAuditedStashesFromToolResult(result: unknown): AuditedSta
       subject: typeof item.subject === 'string' ? item.subject : undefined,
       sourceBranch: typeof item.sourceBranch === 'string' ? item.sourceBranch : undefined,
       sourceBranchExists: typeof item.sourceBranchExists === 'boolean' ? item.sourceBranchExists : null,
+      sourceBranchMerged: item.sourceBranchMerged === true,
       baseKnown: item.baseKnown === true,
       hidden: item.hidden === true,
     })

@@ -8,10 +8,18 @@ import { currentLocale } from '@/lib/i18n/current'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
 import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
-import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
-import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import { type AgentContextValue, DEFAULT_REDACTION_OPTIONS, useOptionalPathname, useOptionalRouter } from './agent-context-types'
+import {
+  type AgentContextValue,
+  applyServerUiEffectsToSpotlight,
+  DEFAULT_REDACTION_OPTIONS,
+  loadStoredRedactionOptions,
+  prepareBaseHistoryForLlm,
+  REDACTION_OPTIONS_STORAGE_KEY,
+  resolveDispatchTransport,
+  useOptionalPathname,
+  useOptionalRouter,
+} from './agent-context-types'
 import { runResolveApprovalCard, runTriggerSuggestionAction } from './card-action-executors'
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
 import { resolveModelBudgetTier } from './context-compaction'
@@ -25,22 +33,21 @@ import {
   type ClientServerUiEffect,
   startLocalServerRun,
 } from './local-server-sync'
-import { isModelAllowed } from './model-filter'
 import type { AgentRuntimeScope } from './permissions'
 import { createRedactionSession } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
-import { type AgentCodeAnnotation, type AgentSidebarAnnotation, useOptionalSpotlight } from './spotlight-context'
+import { useOptionalSpotlight } from './spotlight-context'
 import { buildSteeredConversationHistory } from './steer-history'
-import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode } from './types'
-import { useAgentChatSync } from './use-agent-chat-sync'
+import { resolveSystemPromptForConfig } from './system-prompts'
+import type { AgentChatMessage, AgentDockMode, EphemeralAgentConfig } from './types'
+import { type AgentSessionTarget, useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
 import { type ResolvedProfileSnapshot, useAgentProfiles } from './use-agent-profiles'
+import { makeSessionScopeKey } from './use-agent-session-actions'
 import { getWorkdeskContext } from './workdesk-context'
 export { type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
 
 export const AgentContext = createContext<AgentContextValue | null>(null)
-
-const REDACTION_OPTIONS_STORAGE_KEY = 'yggit.agent.redaction-options.v1'
 
 export function AgentProvider({ children, currentRepo }: { children: React.ReactNode; currentRepo?: string }) {
   const router = useOptionalRouter()
@@ -71,27 +78,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   const clientApprovalResolverRef = useRef<((decision: AgentApprovalDecision) => void) | null>(null)
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(REDACTION_OPTIONS_STORAGE_KEY)
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<RedactionOptions>
-        if (parsed && typeof parsed === 'object') {
-          setRedactionOptions({
-            enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_REDACTION_OPTIONS.enabled,
-            categories: {
-              secrets: typeof parsed.categories?.secrets === 'boolean' ? parsed.categories.secrets : DEFAULT_REDACTION_OPTIONS.categories.secrets,
-              pii: typeof parsed.categories?.pii === 'boolean' ? parsed.categories.pii : DEFAULT_REDACTION_OPTIONS.categories.pii,
-              network: typeof parsed.categories?.network === 'boolean' ? parsed.categories.network : DEFAULT_REDACTION_OPTIONS.categories.network,
-              custom: typeof parsed.categories?.custom === 'boolean' ? parsed.categories.custom : DEFAULT_REDACTION_OPTIONS.categories.custom,
-            },
-            customWords: Array.isArray(parsed.customWords) ? parsed.customWords : DEFAULT_REDACTION_OPTIONS.customWords,
-            allowList: Array.isArray(parsed.allowList) ? parsed.allowList : DEFAULT_REDACTION_OPTIONS.allowList,
-          })
-        }
-      }
-    } catch {
-      // Keep default redaction options when storage is unavailable.
-    }
+    setRedactionOptions(loadStoredRedactionOptions())
     setRedactionLoaded(true)
   }, [])
 
@@ -133,33 +120,29 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
   const spotlightCtx = useOptionalSpotlight()
   const redactionSessionRef = useRef<RedactionSession>(createRedactionSession())
-  const clientAbortControllerRef = useRef<AbortController | null>(null)
+  const clientAbortControllersRef = useRef<Map<string, AbortController>>(new Map())
   const supersededControllersRef = useRef<WeakSet<AbortController>>(new WeakSet())
-  const dispatchSeqRef = useRef(0)
-  const clientTurnInFlightRef = useRef(false)
+  const dispatchSeqByScopeRef = useRef<Map<string, number>>(new Map())
+  const clientTurnsInFlightRef = useRef<Set<string>>(new Set())
+
+  const getScopeSeq = useCallback((scopeKey: string) => dispatchSeqByScopeRef.current.get(scopeKey) ?? 0, [])
+  const bumpScopeSeq = useCallback((scopeKey: string) => {
+    const next = (dispatchSeqByScopeRef.current.get(scopeKey) ?? 0) + 1
+    dispatchSeqByScopeRef.current.set(scopeKey, next)
+    return next
+  }, [])
+  const abortScopeController = useCallback((scopeKey: string) => {
+    const ctrl = clientAbortControllersRef.current.get(scopeKey)
+    if (ctrl) {
+      supersededControllersRef.current.add(ctrl)
+      ctrl.abort()
+      clientAbortControllersRef.current.delete(scopeKey)
+    }
+  }, [])
 
   const applyServerUiEffects = useCallback(
     (effects: ClientServerUiEffect[]) => {
-      for (const eff of effects) {
-        if (eff.tool === 'spotlight_commits' && Array.isArray(eff.args.targets)) {
-          spotlightCtx?.setSpotlightTargets(eff.args.targets as SpotlightTarget[])
-        } else if (eff.tool === 'yggit_mark_sidebar_items' && Array.isArray(eff.args.targets)) {
-          spotlightCtx?.setSidebarSpotlightTargets?.(eff.args.targets as AgentSidebarAnnotation[])
-        } else if (eff.tool === 'inspect_code_issue' && spotlightCtx) {
-          spotlightCtx.setCodeAnnotation({
-            file: String(eff.args.file || ''),
-            startLine: Number(eff.args.startLine) || 1,
-            endLine: eff.args.endLine ? Number(eff.args.endLine) : undefined,
-            commitHash: eff.args.commitHash ? String(eff.args.commitHash) : undefined,
-            title: eff.args.title ? String(eff.args.title) : undefined,
-            message: String(eff.args.message || ''),
-            severity: 'agent',
-            author: 'Git Agent',
-          } satisfies AgentCodeAnnotation)
-        } else if (eff.tool === 'set_ui_theme' && typeof eff.args.theme === 'string') {
-          writeStoredTheme(eff.args.theme as ThemePreference)
-        }
-      }
+      applyServerUiEffectsToSpotlight(effects, spotlightCtx)
     },
     [spotlightCtx]
   )
@@ -169,6 +152,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     chatProjectKey,
     sessionId,
     sessions,
+    runningSessionIds,
     createNewSession,
     switchSession,
     renameSession,
@@ -200,11 +184,12 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
   const handleSwitchSession = useCallback(
     (targetSessionId: string) => {
+      if (targetSessionId === sessionId) return
       switchSession(targetSessionId)
       redactionSessionRef.current = createRedactionSession()
       spotlightCtx?.clearSpotlight()
     },
-    [switchSession, spotlightCtx]
+    [sessionId, switchSession, spotlightCtx]
   )
 
   const handleArchiveSession = useCallback(
@@ -247,25 +232,37 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setClientPendingApproval(null)
       resolve(false)
     }
-    if (clientAbortControllerRef.current) {
-      supersededControllersRef.current.add(clientAbortControllerRef.current)
-      clientAbortControllerRef.current.abort()
-      clientAbortControllerRef.current = null
+    for (const [scopeKey, ctrl] of clientAbortControllersRef.current.entries()) {
+      supersededControllersRef.current.add(ctrl)
+      ctrl.abort()
+      clientAbortControllersRef.current.delete(scopeKey)
+      bumpScopeSeq(scopeKey)
     }
-    clientTurnInFlightRef.current = false
-    dispatchSeqRef.current += 1
+    clientTurnsInFlightRef.current.clear()
     clearThread()
     redactionSessionRef.current = createRedactionSession()
     if (spotlightCtx) {
       spotlightCtx.clearSpotlight()
     }
-  }, [clearThread, spotlightCtx])
+  }, [bumpScopeSeq, clearThread, spotlightCtx])
 
   const executeAgentTurn = useCallback(
-    async (updatedHistory: AgentChatMessage[], trimmed: string, initialAssistantId: string, repo: string, explicitRunId?: string, resolvedSnapshot?: ResolvedProfileSnapshot) => {
+    async (
+      updatedHistory: AgentChatMessage[],
+      trimmed: string,
+      initialAssistantId: string,
+      repo: string,
+      explicitRunId?: string,
+      resolvedSnapshot?: ResolvedProfileSnapshot,
+      turnTarget?: AgentSessionTarget
+    ) => {
+      const targetProj = turnTarget?.projectKey || chatProjectKey
+      const targetSess = turnTarget?.sessionId || sessionId
+      const targetScopeKey = makeSessionScopeKey(targetProj, targetSess)
       const abortController = new AbortController()
-      clientAbortControllerRef.current = abortController
+      clientAbortControllersRef.current.set(targetScopeKey, abortController)
       const isSuperseded = () => supersededControllersRef.current.has(abortController)
+      const targetRef: AgentSessionTarget = { projectKey: targetProj, sessionId: targetSess }
       const effectiveConfig = resolvedSnapshot?.config ?? config
       const effectiveProfileId = resolvedSnapshot?.activeProfileId ?? activeProfileId
       const effectiveProfileName = resolvedSnapshot?.activeProfile?.name ?? activeProfile?.name
@@ -278,7 +275,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           repo,
           explicitRunId,
           abortSignal: abortController.signal,
-          sessionId,
+          sessionId: targetSess,
           config: effectiveConfig,
           activeProfileId: effectiveProfileId,
           activeProfileName: effectiveProfileName,
@@ -291,51 +288,62 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             if (!isSuperseded()) setClientPendingApproval(next)
           },
           setMessages: (updater) => {
-            if (!isSuperseded()) setMessages(updater)
+            if (!isSuperseded()) setMessages(updater, targetRef)
           },
           setActiveResultSummary: (updater) => {
-            if (!isSuperseded()) setActiveResultSummary(updater)
+            if (!isSuperseded()) setActiveResultSummary(updater, targetRef)
           },
           setIsProcessing: (updater) => {
-            if (!isSuperseded()) setIsProcessing(updater)
+            if (!isSuperseded()) setIsProcessing(updater, targetRef)
           },
           spotlightCtx,
           router,
         })
       } finally {
-        if (clientAbortControllerRef.current === abortController) {
-          clientAbortControllerRef.current = null
+        if (clientAbortControllersRef.current.get(targetScopeKey) === abortController) {
+          clientAbortControllersRef.current.delete(targetScopeKey)
         }
         if (!isSuperseded()) {
-          clientTurnInFlightRef.current = false
+          clientTurnsInFlightRef.current.delete(targetScopeKey)
         }
       }
     },
-    [config, activeProfileId, activeProfile?.name, redactionOptions, spotlightCtx, modelFilter, router, sessionId, setMessages, setActiveResultSummary, setIsProcessing]
+    [
+      chatProjectKey,
+      config,
+      activeProfileId,
+      activeProfile?.name,
+      redactionOptions,
+      spotlightCtx,
+      modelFilter,
+      router,
+      sessionId,
+      setMessages,
+      setActiveResultSummary,
+      setIsProcessing,
+    ]
   )
 
   const stopRun = useCallback(() => {
-    dispatchSeqRef.current += 1
-    clientTurnInFlightRef.current = false
+    const activeScopeKey = makeSessionScopeKey(chatProjectKey, sessionId)
+    bumpScopeSeq(activeScopeKey)
+    clientTurnsInFlightRef.current.delete(activeScopeKey)
     if (clientApprovalResolverRef.current) {
       const resolve = clientApprovalResolverRef.current
       clientApprovalResolverRef.current = null
       setClientPendingApproval(null)
       resolve(false)
     }
-    if (clientAbortControllerRef.current) {
-      clientAbortControllerRef.current.abort()
-      clientAbortControllerRef.current = null
-    }
+    abortScopeController(activeScopeKey)
     if (serverActiveRun && serverActiveRun.projectKey === chatProjectKey) {
       void cancelLocalServerRun(serverActiveRun.runId).then((cancelled) => {
-        if (cancelled) void refreshServerThread()
+        if (cancelled) void refreshServerThread(sessionId)
       })
     }
     if (edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === chatProjectKey) {
       cancelEdgeWorkerRun(edgeWorkerActiveRun.runId)
     }
-  }, [serverActiveRun, edgeWorkerActiveRun, chatProjectKey, refreshServerThread])
+  }, [abortScopeController, bumpScopeSeq, chatProjectKey, edgeWorkerActiveRun, refreshServerThread, serverActiveRun, sessionId])
 
   const resolveRepoTarget = useCallback(
     (repoPath?: string) => {
@@ -355,44 +363,41 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       initialAssistantMessage: AgentChatMessage,
       promptForLlm: string,
       repo: string,
-      dispatchOptions?: { steer?: boolean; dispatchSeq?: number }
+      dispatchOptions?: { steer?: boolean; dispatchSeq?: number; projectKey?: string; sessionId?: string }
     ) => {
-      const expectedSeq = dispatchOptions?.dispatchSeq ?? dispatchSeqRef.current
+      const targetProj = dispatchOptions?.projectKey || chatProjectKey
+      const targetSess = dispatchOptions?.sessionId || sessionId
+      const targetScopeKey = makeSessionScopeKey(targetProj, targetSess)
+      const expectedSeq = dispatchOptions?.dispatchSeq ?? getScopeSeq(targetScopeKey)
       const isSteer = Boolean(dispatchOptions?.steer)
       const runId = initialAssistantMessage.runId || createAgentRunId()
       const assistantWithIds: AgentChatMessage = {
         ...initialAssistantMessage,
-        sessionId: initialAssistantMessage.sessionId || sessionId,
+        sessionId: initialAssistantMessage.sessionId || targetSess,
         runId,
       }
-      const baseHistoryForLlm = (() => {
-        if (!promptForLlm || baseHistory.length === 0) return baseHistory
-        const lastIdx = baseHistory.length - 1
-        const lastMsg = baseHistory[lastIdx]
-        if (lastMsg?.role === 'user' && lastMsg.content !== promptForLlm) {
-          const copy = [...baseHistory]
-          copy[lastIdx] = { ...lastMsg, content: promptForLlm }
-          return copy
-        }
-        return baseHistory
-      })()
+      const baseHistoryForLlm = prepareBaseHistoryForLlm(baseHistory, promptForLlm)
       const resolvedSnapshot = readLoadedProfileSnapshot() ?? (await ensureProfilesLoaded())
-      if (expectedSeq !== dispatchSeqRef.current) {
+      if (expectedSeq !== getScopeSeq(targetScopeKey)) {
         return
       }
-      const effectiveConfig = resolvedSnapshot.config
+      const resolvedPrompt = resolveSystemPromptForConfig(resolvedSnapshot.config)
+      const effectiveConfig: EphemeralAgentConfig = { ...resolvedSnapshot.config, systemPrompt: resolvedPrompt.content }
+      const snapshotWithPrompt = { ...resolvedSnapshot, config: effectiveConfig }
       const effectiveProfileId = resolvedSnapshot.activeProfileId
-      const effectiveModelFilter = resolvedSnapshot.modelFilter
-      const isBrowserOnly = effectiveConfig.provider === 'browser-ai' || effectiveConfig.provider === 'browser-local'
-      const isAllowed = isModelAllowed(effectiveConfig.model, effectiveModelFilter)
-      const shouldTryServer = !isBrowserOnly && isAllowed && chatMode === 'local'
-      const shouldTryEdgeWorker = !isBrowserOnly && isAllowed && chatMode === 'edge' && !AGENT_PRESETS[effectiveConfig.provider]?.isCli && isEdgeSharedWorkerSupported()
+      const { shouldTryServer, shouldTryEdgeWorker } = resolveDispatchTransport({
+        config: effectiveConfig,
+        modelFilter: resolvedSnapshot.modelFilter,
+        chatMode,
+        repo,
+        edgeWorkerSupported: isEdgeSharedWorkerSupported(),
+      })
 
       if (isSteer) {
-        if (!shouldTryServer && serverActiveRun && serverActiveRun.projectKey === chatProjectKey) {
+        if (!shouldTryServer && serverActiveRun && serverActiveRun.projectKey === targetProj) {
           void cancelLocalServerRun(serverActiveRun.runId)
         }
-        if (!shouldTryEdgeWorker && edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === chatProjectKey) {
+        if (!shouldTryEdgeWorker && edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === targetProj) {
           cancelEdgeWorkerRun(edgeWorkerActiveRun.runId)
         }
       }
@@ -407,13 +412,13 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         } catch {
           // Ignore skill lookup failure
         }
-        if (expectedSeq !== dispatchSeqRef.current) {
+        if (expectedSeq !== getScopeSeq(targetScopeKey)) {
           return
         }
 
         if (shouldTryServer) {
           const serverRes = await startLocalServerRun({
-            projectKey: chatProjectKey,
+            projectKey: targetProj,
             messages: [...baseHistoryForLlm, assistantWithIds],
             assistantMsgId: assistantWithIds.id,
             config: effectiveConfig,
@@ -424,24 +429,24 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             extraSystemPrompt: extraSystemPrompt || undefined,
             permissionMode: permissionConfigRef.current.mode,
             permissionConfig: permissionConfigRef.current,
-            sessionId,
+            sessionId: targetSess,
             runId,
             steer: isSteer,
           })
-          if (expectedSeq !== dispatchSeqRef.current) {
+          if (expectedSeq !== getScopeSeq(targetScopeKey)) {
             if (serverRes && serverRes.ok) {
               void cancelLocalServerRun(serverRes.runId)
             }
             return
           }
           if (serverRes && serverRes.ok) {
-            clientTurnInFlightRef.current = false
+            clientTurnsInFlightRef.current.delete(targetScopeKey)
             applyServerThread(serverRes.thread)
             return
           }
           if (serverRes && !serverRes.ok && serverRes.conflict) {
-            clientTurnInFlightRef.current = false
-            await refreshServerThread()
+            clientTurnsInFlightRef.current.delete(targetScopeKey)
+            await refreshServerThread(targetSess)
             return
           }
         } else if (shouldTryEdgeWorker) {
@@ -452,11 +457,11 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
               edgeConfig = { ...effectiveConfig, apiKey: ephemeralKey }
             }
           }
-          if (expectedSeq !== dispatchSeqRef.current) {
+          if (expectedSeq !== getScopeSeq(targetScopeKey)) {
             return
           }
           const edgeRes = await startEdgeWorkerRun({
-            projectKey: chatProjectKey,
+            projectKey: targetProj,
             messages: [...baseHistoryForLlm, assistantWithIds],
             assistantMsgId: assistantWithIds.id,
             config: edgeConfig,
@@ -464,40 +469,44 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             branch: activeBranch || undefined,
             redactionOptions,
             extraSystemPrompt: extraSystemPrompt || undefined,
-            sessionId,
+            sessionId: targetSess,
             runId,
             steer: isSteer,
             locale: currentLocale(),
           })
-          if (expectedSeq !== dispatchSeqRef.current) {
+          if (expectedSeq !== getScopeSeq(targetScopeKey)) {
             if (edgeRes && edgeRes.ok) {
               cancelEdgeWorkerRun(edgeRes.thread.activeRun?.runId || assistantWithIds.id)
             }
             return
           }
           if (edgeRes && edgeRes.ok) {
-            clientTurnInFlightRef.current = false
+            clientTurnsInFlightRef.current.delete(targetScopeKey)
             applyEdgeWorkerThread(edgeRes.thread)
             return
           }
           if (edgeRes && !edgeRes.ok && edgeRes.conflict && edgeRes.thread) {
-            clientTurnInFlightRef.current = false
+            clientTurnsInFlightRef.current.delete(targetScopeKey)
             applyEdgeWorkerThread(edgeRes.thread)
             return
           }
         }
       }
 
-      if (expectedSeq !== dispatchSeqRef.current) {
+      if (expectedSeq !== getScopeSeq(targetScopeKey)) {
         return
       }
-      beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id)
-      await executeAgentTurn(baseHistoryForLlm, promptForLlm, assistantWithIds.id, repo, runId, resolvedSnapshot)
+      beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id, targetSess)
+      await executeAgentTurn(baseHistoryForLlm, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
+        projectKey: targetProj,
+        sessionId: targetSess,
+      })
     },
     [
       chatMode,
       chatProjectKey,
       sessionId,
+      getScopeSeq,
       readLoadedProfileSnapshot,
       ensureProfilesLoaded,
       activeBranch,
@@ -517,15 +526,19 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       const trimmed = userText.trim()
       if (!trimmed) return
 
-      const isActiveRun = isProcessing || clientTurnInFlightRef.current
+      const turnProjectKey = chatProjectKey
+      const turnSessionId = sessionId
+      const turnScopeKey = makeSessionScopeKey(turnProjectKey, turnSessionId)
+      const clientInFlight = clientTurnsInFlightRef.current.has(turnScopeKey)
+      const isActiveRun = isProcessing || clientInFlight
       const canSteerActiveRun =
-        clientTurnInFlightRef.current ||
-        Boolean(clientAbortControllerRef.current) ||
-        Boolean(serverActiveRun && serverActiveRun.projectKey === chatProjectKey) ||
-        Boolean(edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === chatProjectKey)
+        clientInFlight ||
+        clientAbortControllersRef.current.has(turnScopeKey) ||
+        Boolean(serverActiveRun && serverActiveRun.projectKey === turnProjectKey) ||
+        Boolean(edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === turnProjectKey)
       if (isActiveRun && !canSteerActiveRun) return
 
-      const dispatchSeq = (dispatchSeqRef.current += 1)
+      const dispatchSeq = bumpScopeSeq(turnScopeKey)
       if (isActiveRun) {
         if (clientApprovalResolverRef.current) {
           const resolve = clientApprovalResolverRef.current
@@ -533,11 +546,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           setClientPendingApproval(null)
           resolve(false)
         }
-        if (clientAbortControllerRef.current) {
-          supersededControllersRef.current.add(clientAbortControllerRef.current)
-          clientAbortControllerRef.current.abort()
-          clientAbortControllerRef.current = null
-        }
+        abortScopeController(turnScopeKey)
       }
 
       const repo = resolveRepoTarget(repoPath)
@@ -547,7 +556,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         id: userMsgId,
         role: 'user',
         content: trimmed,
-        sessionId,
+        sessionId: turnSessionId,
         runId,
         ...(options?.quotedMessage ? { quotedMessage: options.quotedMessage } : {}),
         createdAt: Date.now(),
@@ -558,7 +567,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         id: assistantMsgId,
         role: 'assistant',
         content: '',
-        sessionId,
+        sessionId: turnSessionId,
         runId,
         isStreaming: true,
         createdAt: Date.now() + 1,
@@ -566,11 +575,16 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
       const updatedHistory = isActiveRun ? buildSteeredConversationHistory(messagesRef.current, userMessage) : [...messagesRef.current, userMessage]
       messagesRef.current = updatedHistory
-      clientTurnInFlightRef.current = true
+      clientTurnsInFlightRef.current.add(turnScopeKey)
       const promptForLlm = options?.llmPrompt?.trim() || trimmed
-      await dispatchAgentTurn(updatedHistory, initialAssistantMessage, promptForLlm, repo, { steer: isActiveRun, dispatchSeq })
+      await dispatchAgentTurn(updatedHistory, initialAssistantMessage, promptForLlm, repo, {
+        steer: isActiveRun,
+        dispatchSeq,
+        projectKey: turnProjectKey,
+        sessionId: turnSessionId,
+      })
     },
-    [isProcessing, serverActiveRun, edgeWorkerActiveRun, chatProjectKey, sessionId, messagesRef, resolveRepoTarget, dispatchAgentTurn]
+    [isProcessing, serverActiveRun, edgeWorkerActiveRun, chatProjectKey, sessionId, messagesRef, resolveRepoTarget, dispatchAgentTurn, bumpScopeSeq, abortScopeController]
   )
 
   const retryMessage = useCallback(
@@ -711,6 +725,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setDockMode,
       sessionId,
       sessions,
+      runningSessionIds,
       createNewSession: handleCreateNewSession,
       switchSession: handleSwitchSession,
       renameSession,
@@ -755,6 +770,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       dockMode,
       sessionId,
       sessions,
+      runningSessionIds,
       handleCreateNewSession,
       handleSwitchSession,
       renameSession,

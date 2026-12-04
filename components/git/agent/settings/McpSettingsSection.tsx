@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useState } from 'react'
-import { LuChevronRight, LuNetwork, LuPlus, LuServer } from 'react-icons/lu'
+import { LuChevronRight, LuPlug, LuPlus, LuServer } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -47,7 +47,7 @@ export function McpSettingsSection() {
       <SettingsSectionCard
         title={
           <div className="flex items-center gap-2">
-            <LuNetwork className="size-4 text-accent" />
+            <LuPlug className="size-4 text-accent" />
             <span>{t('gitAgent.tabMcp') || 'HTTP MCP Server Management (Model Context Protocol)'}</span>
           </div>
         }

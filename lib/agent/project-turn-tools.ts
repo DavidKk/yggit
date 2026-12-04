@@ -2,6 +2,7 @@ import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
 import { repoLogCacheKey } from '@/lib/git/log-view-cache'
 import { remoteIdentity } from '@/lib/git/project-access'
+import { getLivePageTools } from '@/lib/mcp/live-page-tools'
 
 import { AGENT_GIT_TOOLS, executeAgentTool, type ToolExecutionResponse } from './tools'
 import type { AgentToolDefinition } from './types'
@@ -28,7 +29,13 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
   const active = getActiveAgentProject()
   const project = active?.mode === mode && matchesRequestedRepo(active, requestedRepo) ? active : null
   const localReads = Boolean(project?.cwd && !isCli)
-  const projectTools = new Map(project?.tools.map((tool) => [tool.name, tool]))
+  const activeTools = new Map(project?.tools.map((tool) => [tool.name, tool]))
+  for (const liveTool of getLivePageTools()) {
+    if (!activeTools.has(liveTool.name)) {
+      activeTools.set(liveTool.name, liveTool)
+    }
+  }
+  const projectTools = activeTools
   const repo = project?.repo || requestedRepo
   const definitions: AgentToolDefinition[] = AGENT_GIT_TOOLS.filter(({ function: { name } }) => {
     if (name === 'run_git_command') return mode === 'local' && !isCli
@@ -71,7 +78,12 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     if (!allowed.has(name)) return { ok: false, result: 'This tool is unavailable in the current session.' }
     const live = resolveLiveProject()
     if (live === null) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
-    const activeTools = live && live !== project ? new Map(live.tools.map((tool) => [tool.name, tool])) : projectTools
+    const activeTools = new Map((live && live !== project ? live.tools : Array.from(projectTools.values())).map((tool) => [tool.name, tool]))
+    for (const liveTool of getLivePageTools()) {
+      if (!activeTools.has(liveTool.name)) {
+        activeTools.set(liveTool.name, liveTool)
+      }
+    }
     const pageTool = activeTools.get(name)
     if (!pageTool) {
       const response = await executeAgentTool(name, args, repo, traceId, options)

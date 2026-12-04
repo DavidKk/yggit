@@ -8,6 +8,9 @@ import type { AgentContextValue } from '@/lib/agent/agent-context-types'
 import { AGENT_CHAT_RUN_STALE_MS, extractRepoHintFromLocation, normalizeThreadForTab, registerAgentChatProjectAlias, resolveAgentChatProjectKey } from '@/lib/agent/chat-storage'
 import { sendAgentCompletion } from '@/lib/agent/openapi-client'
 import type { AgentChatMessage } from '@/lib/agent/types'
+import { publishAgentProject } from '@/lib/git/active-agent-project'
+import type { GitLogView } from '@/lib/git/types'
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales'
 
 // @ts-expect-error global flag for react act
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -103,6 +106,73 @@ describe('Agent chat local persistence and cross-tab sync', () => {
     )
     expect(extractRepoHintFromLocation('/local/git/git.inshopline.com/shopline/admin', '')).toBe('git.inshopline.com/shopline/admin')
     expect(extractRepoHintFromLocation('/settings/models', '')).toBe('')
+  })
+
+  it.each([
+    ['zh', '列出 zhongjiahao 提交的、进了 test 还没进 master 的 hotfix', '看看哪些是本地的', '符合条件的本地分支（1 个）'],
+    ['en', 'Which hotfix branches by zhongjiahao reached test but have yet to land in master?', 'Only check local branches now.', 'Matching local branches (1)'],
+    ['ja', 'zhongjiahao の hotfix で、test に入っていて master には入っていないものを教えて', '今度はローカルだけ確認して', '条件に一致するローカルブランチ（1 件）'],
+  ])('executes model-selected branch filters and rechecks local refs for a %s follow-up', async (locale, question, followUp, localHeading) => {
+    window.history.replaceState(null, '', '/local/git/admin')
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale)
+    const repo = '/repo/admin'
+    const filters = { author: 'zhongjiahao', prefix: 'hotfix', mergedInto: 'test', notMergedInto: 'master' }
+    const toolName = 'yggit_audit_branches'
+    const callsAudit = (id: string, args: Record<string, unknown>) => ({
+      id,
+      content: '',
+      toolCalls: [{ id: `call_${id}`, type: 'function' as const, function: { name: toolName, arguments: JSON.stringify(args) } }],
+    })
+    const local = { name: 'hotfix/v26.12.04/ECBUG-64707', kind: 'local', mergedIntoTarget: true }
+    const remote = { ...local, name: `origin/${local.name}`, kind: 'remote' }
+    mockSendAgentCompletion
+      .mockResolvedValueOnce(callsAudit('response_1', { ...filters, kind: 'remote' }))
+      .mockResolvedValueOnce({ id: 'response_2', content: remote.name })
+      .mockResolvedValueOnce(callsAudit('response_3', { reusePreviousFilters: true, kind: 'local' }))
+      .mockResolvedValueOnce({ id: 'response_4', content: `Local: ${remote.name}` })
+    const execute = jest.fn(async ({ kind }: Record<string, unknown>) => ({
+      ok: true,
+      kind,
+      filters,
+      matchingLocal: kind === 'local' ? 1 : 0,
+      matchingRemote: kind === 'local' ? 0 : 1,
+      returned: 1,
+      items: kind === 'local' ? [local] : [remote],
+      mergedIntoRef: 'refs/heads/test',
+      notMergedIntoRef: 'refs/heads/master',
+    }))
+    const unpublish = publishAgentProject({
+      getProject: () => ({ mode: 'local', view: { repo } as GitLogView, confirmWrite: jest.fn(), refresh: jest.fn() }),
+      tools: [
+        {
+          name: toolName,
+          description: 'Audit branches',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false },
+          execute,
+        },
+      ],
+    })
+    try {
+      const agent = mountAgent(repo)
+      await act(async () => {
+        await agent.current!.sendMessage(question)
+      })
+      expect(agent.current!.messages.at(-1)?.content).toContain(remote.name)
+      await act(async () => {
+        await agent.current!.sendMessage(followUp)
+      })
+      expect(execute.mock.calls.map(([args]) => args)).toEqual([
+        { ...filters, kind: 'remote' },
+        { ...filters, kind: 'local' },
+      ])
+      expect(agent.current!.messages.at(-1)?.content).toContain(localHeading)
+      expect(agent.current!.messages.at(-1)?.content).toContain(`- \`${local.name}\``)
+      expect(agent.current!.messages.at(-1)?.content).not.toContain(remote.name)
+      expect(mockSendAgentCompletion).toHaveBeenCalledTimes(4)
+    } finally {
+      unpublish()
+    }
   })
 
   it('persists conversation per project across reloads and isolates different projects', async () => {

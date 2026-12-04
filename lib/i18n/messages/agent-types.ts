@@ -836,6 +836,17 @@ export type GitAgentMessages = {
   locateBranchTooltip: string
   stashAuditCompleteHeader: string
   stashAuditSummaryHeader: string
+  branchAudit: {
+    prefix: string
+    author: string
+    mergedInto: string
+    notMergedInto: string
+    local: string
+    remote: string
+    merged: string
+    partial: string
+    failed: string
+  }
   sessionMenuTooltip: string
   newSession: string
   newSessionTooltip: string
@@ -881,4 +892,77 @@ export type GitAgentMessages = {
   devEmbeddingRunBatch?: string
   devEmbeddingBatchResultTitle?: string
   aboutOpenEmbeddingLab?: string
+  tabPrompts?: string
+  promptsSectionDesc?: string
+  promptsPresetCardTitle?: string
+  promptsPresetCardDesc?: string
+  promptsCustomCardTitle?: string
+  promptsCustomCardDesc?: string
+  promptsAddBtn?: string
+  promptsEmptyTitle?: string
+  promptsEmptyDesc?: string
+  promptsBadgePreset?: string
+  promptsBadgeCustom?: string
+  promptsBadgeStandard?: string
+  promptsBadgeCompact?: string
+  promptsBadgeReadonly?: string
+  promptsActionView?: string
+  promptsActionEdit?: string
+  promptsActionDuplicate?: string
+  promptsActionDelete?: string
+  promptsReadonlyNotice?: string
+  promptsDetailViewTitle?: string
+  promptsDetailViewDesc?: string
+  promptsDetailEditDesc?: string
+  promptsDetailNotFound?: string
+  promptsSavedSuccess?: string
+  promptsCreatedSuccess?: string
+  promptsDeletedSuccess?: string
+  promptsDeleteConfirmTitle?: string
+  promptsDeleteConfirmDesc?: string
+  promptsModalCreateTitle?: string
+  promptsModalEditTitle?: string
+  promptsFieldName?: string
+  promptsFieldNamePlaceholder?: string
+  promptsFieldDesc?: string
+  promptsFieldDescPlaceholder?: string
+  promptsFieldTier?: string
+  promptsFieldTierStandard?: string
+  promptsFieldTierCompact?: string
+  promptsFieldContent?: string
+  promptsFieldContentPlaceholder?: string
+  promptsFieldStats?: string
+  promptsAiAssistBtn?: string
+  promptsAiAssistPrompt?: string
+  promptsOptionalTag?: string
+  promptsEditorLabel?: string
+  promptsInlineAssistLabel?: string
+  promptsInlineActionGenerate?: string
+  promptsInlineActionOptimize?: string
+  promptsInlineActionConcise?: string
+  promptsInlineInputPlaceholder?: string
+  promptsInlineRunningGenerate?: string
+  promptsInlineRunningOptimize?: string
+  promptsInlineRunningConcise?: string
+  promptsInlineRunningCustom?: string
+  promptsInlineStop?: string
+  promptsInlineReviewTitle?: string
+  promptsInlineReject?: string
+  promptsInlineAccept?: string
+  promptsInlineNeedModel?: string
+  promptsInlineNeedContent?: string
+  promptsInlineErrorFallback?: string
+  promptsPresetStandardName?: string
+  promptsPresetStandardDesc?: string
+  promptsPresetCompactName?: string
+  promptsPresetCompactDesc?: string
+  modelSmallLabel?: string
+  modelSmallDesc?: string
+  modelSmallBadge?: string
+  modelPromptLabel?: string
+  modelPromptDesc?: string
+  modelPromptAutoOption?: string
+  modelPromptAutoResolvedHint?: string
+  modelPromptManageLink?: string
+  modelPromptCustomBadge?: string
 }

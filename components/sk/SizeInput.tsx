@@ -114,7 +114,7 @@ export function SizeInput({
   return (
     <div
       className={cn(
-        'inline-flex h-8 w-max max-w-full min-w-0 items-center gap-1 overflow-visible rounded-[0.25rem] border border-line bg-paper py-0 pr-2 pl-2',
+        'inline-flex h-8 w-max max-w-full min-w-0 items-center gap-1 overflow-visible rounded-[0.25rem] border border-line bg-panel dark:bg-paper py-0 pr-2 pl-2',
         'focus-within:border-[color-mix(in_oklab,var(--accent)_55%,var(--line))]',
         className
       )}

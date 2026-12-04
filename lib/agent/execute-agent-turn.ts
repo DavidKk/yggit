@@ -13,6 +13,7 @@ import { listSkills } from '@/lib/skills/storage'
 
 import { applyToolExecutionSideEffects, buildAgentSystemMessages, resolveFallbackUiRoute, type useOptionalRouter } from './agent-context-types'
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
+import { BRANCH_AUDIT_TOOL_NAME, readBranchAuditReport } from './branch-audit-report'
 import {
   type BranchQueryReport,
   extractBranchQueryReportFromToolResult,
@@ -39,12 +40,13 @@ import type { useOptionalSpotlight } from './spotlight-context'
 import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from './subtask-orchestrator'
 import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from './suggestion-card-tool'
+import { shouldAllowAutoCompactPromptDowngrade } from './system-prompt'
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
-import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from './tool-pruning'
+import { applyCompactPromptIfNeeded } from './tool-pruning'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
 import { executePlannedStagesAndSynthesize, learnOverflowContextLimit, recoverOverflowSplitStrategy, resolveTurnExecutionStrategy } from './turn-context-strategy'
-import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeTurnBatchWithApproval } from './turn-tool-executor'
+import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeTurnBatchWithApproval, prepareTurnToolCall } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentPersistedSuggestionCard, type EphemeralAgentConfig } from './types'
 
 export interface ExecuteClientAgentTurnParams {
@@ -206,7 +208,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     })
 
   const preEstimationTier = resolveModelBudgetTier(effectiveConfig)
-  const estimationHistory = buildAgentSystemMessages(updatedHistory, buildSkillsText(preEstimationTier))
+  const estimationHistory = buildAgentSystemMessages(updatedHistory, buildSkillsText(preEstimationTier), effectiveConfig)
   let strategy = await resolveTurnExecutionStrategy({
     config: effectiveConfig,
     prompt: trimmed,
@@ -224,7 +226,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   let allowedToolNames = strategy.allowedToolNames
   const toolParamNames = new Map(combinedTools.map((tool) => [tool.function.name, Object.keys(tool.function.parameters?.properties || {})]))
   const buildSystemHistory = (history: AgentChatMessage[], tierOverride = budgetTier) => {
-    const withSystem = applyCompactPromptIfNeeded(buildAgentSystemMessages(history, skillsPrompt), tierOverride)
+    const baseMessages = buildAgentSystemMessages(history, skillsPrompt, effectiveConfig)
+    const withSystem = shouldAllowAutoCompactPromptDowngrade(effectiveConfig) ? applyCompactPromptIfNeeded(baseMessages, tierOverride) : baseMessages
     return compactHistoryForModel(withSystem, tierOverride)
   }
 
@@ -389,6 +392,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let hitLoopGuard = false
     let latestAuditedStashes: AuditedStashEntry[] = []
     let latestBranchReport: BranchQueryReport | null = null
+    let auditReply: string | undefined
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     let deferredApproval: DeferredApprovalPayload | null = null
     const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
@@ -421,17 +425,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         )
       )
 
-      const preparedCalls = toolCalls.map((tc) => {
-        let parsedArgs: Record<string, unknown> = {}
-        try {
-          const parsed: unknown = JSON.parse(tc.function.arguments)
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parsedArgs = parsed as Record<string, unknown>
-        } catch {
-          parsedArgs = {}
-        }
-        const normalizedArgs = normalizeToolArgsForExecution(parsedArgs, activeToolDefsByName.get(tc.function.name))
-        return { tc, parsedArgs: normalizedArgs, toolName: tc.function.name }
-      })
+      const preparedCalls = toolCalls.map((tc) => prepareTurnToolCall(tc, activeToolDefsByName.get(tc.function.name), history))
 
       const toolMessages: AgentChatMessage[] = []
       const stepStartTimes = new Map<number, number>()
@@ -573,14 +567,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
         if (tc.function.name === 'yggit_audit_stashes' && toolExec.ok) {
           const audited = extractAuditedStashesFromToolResult(toolExec.result)
-          if (audited.length > 0) {
-            latestAuditedStashes = audited
-          }
+          if (audited.length > 0) latestAuditedStashes = audited
         }
         const branchReport = toolExec.ok ? extractBranchQueryReportFromToolResult(tc.function.name, toolExec.result) : null
-        if (branchReport) {
-          latestBranchReport = branchReport
-        }
+        if (branchReport) latestBranchReport = branchReport
+        const isAudit = tc.function.name === BRANCH_AUDIT_TOOL_NAME
+        const auditReport = isAudit && toolExec.ok ? readBranchAuditReport(toolExec.result, tNow) : null
+        if (isAudit) auditReply = auditReport?.content ?? tNow('gitAgent.branchAudit.failed')
 
         const nestedSpotlight =
           !toolExec.sidebarSpotlightTargets && toolExec.result && typeof toolExec.result === 'object'
@@ -598,6 +591,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           tool_call_id: tc.id,
           content: shapedForModel,
           createdAt: Date.now(),
+          branchAuditFilters: auditReport?.filters,
         })
       }
 
@@ -692,6 +686,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       deferredProse,
       latestAuditedStashes,
       latestBranchReport,
+      auditReply,
       toolExecutions,
       hitLoopGuard,
       t: tNow,

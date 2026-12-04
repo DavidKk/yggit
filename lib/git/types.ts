@@ -3,6 +3,19 @@ export type BranchMark = {
   destination: string
 }
 
+export interface GitAbandonmentMetrics {
+  /** True when `git cherry` shows all unmerged commits are patch-equivalent on primary. */
+  cherryEquivalent?: boolean
+  /** Number of commits on primary touching the same files since base. */
+  scopedCommitsBehind?: number
+  /** Number of modified files that no longer exist on primary. */
+  deletedTouchedFiles?: number
+  /** Total modified files evaluated against primary. */
+  totalTouchedFiles?: number
+  /** Estimated conflict count from `git merge-tree --write-tree`. */
+  mergeConflicts?: number
+}
+
 export type GitBranch = {
   name: string
   upstream: string
@@ -11,6 +24,12 @@ export type GitBranch = {
   ahead?: number
   behind?: number
   gone?: boolean
+  mergedIntoPrimary?: boolean
+  aheadPrimary?: number
+  behindPrimary?: number
+  abandonment?: GitAbandonmentMetrics
+  author?: string
+  date?: string
 }
 
 export type GitCommit = {
@@ -51,6 +70,8 @@ export type GitRemoteBranch = {
   remote: string
   branch: string
   tip: string
+  author?: string
+  date?: string
 }
 
 /** Lightweight remote probe (`git ls-remote`) vs local tracking refs — no fetch. */
@@ -82,6 +103,12 @@ export type GitStash = {
   base: string
   date: string
   subject: string
+  /** True when the stash source branch has already been merged into the primary branch. */
+  sourceBranchMerged?: boolean
+  /** Number of commits on the primary branch (or HEAD) ahead of `stash.base`. */
+  commitsBehind?: number
+  /** Deeper abandonment signals for >90d stashes. */
+  abandonment?: GitAbandonmentMetrics
 }
 
 /** Synthetic commit so stash selection reuses the commit panel. */
@@ -132,6 +159,7 @@ export type GitLogView = {
   head: string
   headOid?: string
   branch: string
+  primaryBranch?: string
   branches: GitBranch[]
   remotes: GitRemoteBranch[]
   remoteSources?: GitRemoteSource[]

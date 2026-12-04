@@ -80,6 +80,10 @@ export interface EphemeralAgentConfig {
   temperature?: number
   maxTokens?: number
   stream?: boolean
+  isSmallModel?: boolean
+  systemPromptId?: string
+  /** Transient runtime-resolved system prompt forwarded to workers/server runs; stripped from persisted model profiles. */
+  systemPrompt?: string
 }
 
 export interface ModelPresetDefinition {
@@ -449,6 +453,7 @@ export interface AgentChatMessage {
   runId?: string
   traceId?: string
   statusTool?: { name: string; branch?: string }
+  branchAuditFilters?: Record<string, unknown>
   approvalCard?: AgentPersistedApprovalCard
   suggestionCard?: AgentPersistedSuggestionCard
 }

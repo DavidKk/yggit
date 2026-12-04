@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import React from 'react'
-import { LuArrowLeft, LuCpu, LuInfo, LuLock, LuMousePointerClick, LuNetwork, LuShieldCheck, LuSlidersHorizontal, LuSparkles } from 'react-icons/lu'
+import { LuArrowLeft, LuCpu, LuInfo, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -29,6 +29,8 @@ import { SettingsColumns } from './SettingsColumns'
 import { type SettingsSectionKey, SettingsSideNav } from './SettingsSideNav'
 import { SkillEditor } from './SkillEditor'
 import { SkillsSettingsSection } from './SkillsSettingsSection'
+import { SystemPromptDetailEditor } from './SystemPromptDetailEditor'
+import { SystemPromptsSettingsSection } from './SystemPromptsSettingsSection'
 
 /**
  * Git Agent configuration page layout adhering to ticket-janitor / Calm Ops UI/UX standards.
@@ -43,10 +45,11 @@ interface AgentSettingsPageContentProps {
   menuActionId?: string
   skillId?: string
   mcpServerId?: string
+  promptId?: string
   section?: SettingsSectionKey
 }
 
-export function AgentSettingsPageContent({ section = 'models', menuActionId, skillId, mcpServerId }: AgentSettingsPageContentProps = {}) {
+export function AgentSettingsPageContent({ section = 'models', menuActionId, skillId, mcpServerId, promptId }: AgentSettingsPageContentProps = {}) {
   const t = useT()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -64,12 +67,16 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       router.replace(mode === 'local' && canViewUsersAdmin ? '/admin' : modeHref('/settings/models'))
       return
     }
-    if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'].includes(tabParam)) {
+    if (tabParam && ['models', 'prompts', 'skills', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'].includes(tabParam)) {
       router.replace(modeHref(`/settings/${tabParam}`))
     }
   }, [tabParam, mode, modeHref, router, canViewUsersAdmin])
 
   const handleBack = () => {
+    if (promptId) {
+      router.replace(modeHref('/settings/prompts'))
+      return
+    }
     if (skillId) {
       router.replace(modeHref('/settings/skills'))
       return
@@ -105,6 +112,11 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       desc: t('gitAgent.modelListDesc'),
       icon: <LuCpu className="size-4 text-accent" aria-hidden="true" />,
     },
+    prompts: {
+      title: t('gitAgent.tabPrompts') || 'System Prompts',
+      desc: t('gitAgent.promptsSectionDesc') || 'Manage built-in system prompt presets and reusable custom prompts for model channels.',
+      icon: <LuScrollText className="size-4 text-accent" aria-hidden="true" />,
+    },
     skills: {
       title: t('gitAgent.tabSkills') || 'Agent Skills',
       desc: t('gitAgent.skillsSectionDesc') || 'Import and manage external workflow specifications and guidelines (SKILL.md).',
@@ -113,7 +125,7 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
     mcp: {
       title: t('gitAgent.tabMcp') || 'MCP Tools',
       desc: t('gitAgent.mcpSectionDesc') || 'Configure and manage external HTTP MCP Server tool services.',
-      icon: <LuNetwork className="size-4 text-accent" aria-hidden="true" />,
+      icon: <LuPlug className="size-4 text-accent" aria-hidden="true" />,
     },
     privacy: {
       title: t('gitAgent.tabPrivacy'),
@@ -123,12 +135,12 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
     permissions: {
       title: t('gitAgent.permissionsSectionTitle'),
       desc: t('gitAgent.permissionsSectionDesc'),
-      icon: <LuLock className="size-4 text-accent" aria-hidden="true" />,
+      icon: <LuKeyRound className="size-4 text-accent" aria-hidden="true" />,
     },
     general: {
       title: t('gitAgent.tabGeneral') || 'General Settings',
       desc: t('gitAgent.generalSectionDesc') || 'Manage appearance theme, language preference, Git view interactions, and execution mode.',
-      icon: <LuSlidersHorizontal className="size-4 text-accent" aria-hidden="true" />,
+      icon: <LuSettings className="size-4 text-accent" aria-hidden="true" />,
     },
     menus: {
       title: t('gitAgent.menusSettingsTitle'),
@@ -149,7 +161,21 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
   let displayTitle = currentMeta.title
   let displayDesc = currentMeta.desc
 
-  if (activeSection === 'skills' && skillId) {
+  if (activeSection === 'prompts' && promptId) {
+    const isPresetPrompt = promptId === 'preset:standard' || promptId === 'preset:compact'
+    displayTitle =
+      promptId === 'new'
+        ? t('gitAgent.promptsModalCreateTitle') || 'New Custom System Prompt'
+        : isPresetPrompt
+          ? t('gitAgent.promptsDetailViewTitle') || 'Preset System Prompt Details'
+          : t('gitAgent.promptsModalEditTitle') || 'Custom System Prompt Details'
+    displayDesc =
+      promptId === 'new'
+        ? t('gitAgent.promptsCustomCardDesc') || 'Create a custom system prompt.'
+        : isPresetPrompt
+          ? t('gitAgent.promptsDetailViewDesc') || 'Read-only built-in system prompt instructions.'
+          : t('gitAgent.promptsDetailEditDesc') || 'View and edit custom system prompt details and instructions.'
+  } else if (activeSection === 'skills' && skillId) {
     displayTitle = skillId === 'new' ? 'New Skill' : 'Skill Details & Configuration'
     displayDesc = skillId === 'new' ? 'Import a local SKILL.md or link a Skill from a GitHub repository.' : 'View and manage skill instructions, source metadata, and status.'
   } else if (activeSection === 'mcp' && mcpServerId) {
@@ -196,10 +222,12 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
                 type="button"
                 onClick={handleBack}
                 className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent active:scale-95 transition-all cursor-pointer"
-                title={skillId || mcpServerId || menuActionId ? t('gitAgent.backToModels') || 'Back' : t('gitAgent.backToGraph') || 'Back to Graph'}
+                title={promptId || skillId || mcpServerId || menuActionId ? t('gitAgent.backToModels') || 'Back' : t('gitAgent.backToGraph') || 'Back to Graph'}
               >
                 <LuArrowLeft className="size-4" aria-hidden="true" />
-                <span className="sr-only">{skillId || mcpServerId || menuActionId ? t('gitAgent.backToModels') || 'Back' : t('gitAgent.backToGraph') || 'Back to Graph'}</span>
+                <span className="sr-only">
+                  {promptId || skillId || mcpServerId || menuActionId ? t('gitAgent.backToModels') || 'Back' : t('gitAgent.backToGraph') || 'Back to Graph'}
+                </span>
               </button>
               <div className="min-w-0 flex-1">
                 <h1 className="text-xs font-bold text-ink">{displayTitle}</h1>
@@ -212,6 +240,7 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
           <div className="@container/settings flex-1 min-h-0 overflow-y-auto p-3 pb-24">
             <div className="grid w-full gap-3">
               {activeSection === 'models' && <ModelChannelSection />}
+              {activeSection === 'prompts' && (promptId ? <SystemPromptDetailEditor promptId={promptId} /> : <SystemPromptsSettingsSection />)}
               {activeSection === 'skills' && <div className="max-w-4xl">{skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />}</div>}
               {activeSection === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
               {activeSection === 'privacy' && <PrivacyRedactSection />}

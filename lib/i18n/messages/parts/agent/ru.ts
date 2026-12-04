@@ -3,6 +3,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 import { gitAgentEn } from './en'
 import { generalMenusRu } from './general-menus-locales-west'
 import { permissionsRu } from './permissions-locales-west'
+import { systemPromptRu } from './system-prompt-locales-west'
 
 export const gitAgentRu: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -23,5 +24,6 @@ export const gitAgentRu: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Спрашивайте о статистике веток, проверке слияний, истории коммитов и диагностике репозитория.',
     ...generalMenusRu,
     ...permissionsRu,
+    ...systemPromptRu,
   },
 }

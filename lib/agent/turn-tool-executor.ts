@@ -1,8 +1,24 @@
 import { type AuditedBranchEntry, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
+import { BRANCH_AUDIT_TOOL_NAME, resolveBranchAuditArguments } from './branch-audit-report'
 import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate, ClientServerPendingApprovalStashCandidate } from './local-server-sync'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, runWithAgentBatchPreapproval } from './permissions'
 import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './stash-audit-helper'
+import { normalizeToolArgsForExecution } from './tool-pruning'
 import type { ToolExecutionResponse } from './tools'
+import type { AgentChatMessage, AgentToolCall, AgentToolDefinition } from './types'
+
+export function prepareTurnToolCall(tc: AgentToolCall, definition: AgentToolDefinition | undefined, history: AgentChatMessage[]) {
+  let parsedArgs: Record<string, unknown> = {}
+  try {
+    const parsed: unknown = JSON.parse(tc.function.arguments)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parsedArgs = parsed as Record<string, unknown>
+  } catch {
+    parsedArgs = {}
+  }
+  const normalizedArgs = normalizeToolArgsForExecution(parsedArgs, definition)
+  const toolName = tc.function.name
+  return { tc, parsedArgs: toolName === BRANCH_AUDIT_TOOL_NAME ? resolveBranchAuditArguments(normalizedArgs, history) : normalizedArgs, toolName }
+}
 
 export interface TurnBatchCallInput {
   toolName: string

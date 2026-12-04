@@ -172,4 +172,19 @@ describe('git stash history', () => {
     })
     expect(searchHash.commits.some((c) => c.hash === targetHash)).toBe(true)
   })
+
+  it('marks non-protected local branches merged into primaryBranch inside readGitLog', async () => {
+    git('branch', 'feature/cleanable-merged', 'main')
+    git('checkout', '-qb', 'feature/unmerged-work', 'main')
+    fs.writeFileSync(path.join(repo, 'unmerged.txt'), 'wip\n')
+    git('add', '.')
+    git('commit', '-qm', 'unmerged commit')
+    git('checkout', '-q', 'main')
+
+    const logView = await readGitLog({ repo })
+    expect(logView.primaryBranch).toBe('main')
+    expect(logView.branches.find((b) => b.name === 'feature/cleanable-merged')?.mergedIntoPrimary).toBe(true)
+    expect(logView.branches.find((b) => b.name === 'feature/unmerged-work')?.mergedIntoPrimary).toBeUndefined()
+    expect(logView.branches.find((b) => b.name === 'main')?.mergedIntoPrimary).toBeUndefined()
+  })
 })

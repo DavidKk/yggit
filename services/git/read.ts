@@ -7,9 +7,20 @@ import { promisify } from 'node:util'
 import { ROOT_PATH } from '@/constants/paths'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { GIT_LOG_PAGE_SIZE, normalizeRemote } from '@/lib/git/identity'
-import { parseGitBranches, parseGitLog, parseGitRemotes, parseGitStashes, parseGitSubmodules, parseGitTags, parseGitWorktrees } from '@/lib/git/parse'
+import {
+  GIT_BRANCH_REF_FORMAT,
+  GIT_REMOTE_REF_FORMAT,
+  parseGitBranches,
+  parseGitLog,
+  parseGitRemotes,
+  parseGitStashes,
+  parseGitSubmodules,
+  parseGitTags,
+  parseGitWorktrees,
+} from '@/lib/git/parse'
 import { decodeHistoryTips } from '@/lib/git/scope'
 import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib/git/types'
+import { enrichRepoHygieneMetadata } from '@/services/git/branch-hygiene-probe'
 
 import { isEphemeralRepoPath } from './ephemeral'
 import { readBranchMarks } from './marks'
@@ -383,8 +394,8 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
   let projectRemotes: Awaited<ReturnType<typeof getProjectRemotes>> = []
   try {
     ;[branchText, remoteText, tagText, stashText, worktreeText, submoduleText, page, status, origin, projectRemotes] = await Promise.all([
-      git(repo, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)']),
-      gitOptional(repo, ['for-each-ref', 'refs/remotes', '--format=%(refname:short)%00%(objectname)']),
+      git(repo, ['for-each-ref', 'refs/heads', `--format=${GIT_BRANCH_REF_FORMAT}`]),
+      gitOptional(repo, ['for-each-ref', 'refs/remotes', `--format=${GIT_REMOTE_REF_FORMAT}`]),
       gitOptional(repo, ['for-each-ref', 'refs/tags', '--sort=-creatordate', '--format=%(refname:short)%00%(*objectname)%00%(objectname)']),
       gitOptional(repo, ['stash', 'list', '--format=%gd%x1f%H%x1f%P%x1f%cI%x1f%gs']),
       gitOptional(repo, ['worktree', 'list', '--porcelain']),
@@ -401,10 +412,20 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
   if (!ephemeralRepo) {
     void rememberLocalProject(repo).catch(() => undefined)
   }
-  const branches = parseGitBranches(branchText)
-  if (head && !branches.some((item) => item.name === head)) {
-    branches.unshift({ name: head, upstream: '', current: true, tip: '' })
+  const rawBranches = parseGitBranches(branchText)
+  if (head && !rawBranches.some((item) => item.name === head)) {
+    rawBranches.unshift({ name: head, upstream: '', current: true, tip: '' })
   }
+  const remotes = parseGitRemotes(remoteText)
+  const parsedStashes = parseGitStashes(stashText)
+  const { primaryBranch, branches, stashes } = await enrichRepoHygieneMetadata({
+    repo,
+    branches: rawBranches,
+    remotes,
+    stashes: parsedStashes,
+    gitOptional,
+  })
+
   const requested = (input?.branch || '').trim()
   const branch = requested && branches.some((item) => item.name === requested) ? requested : head
   const worktrees = buildWorktreeEntries(worktreeText, repo)
@@ -415,11 +436,12 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
     remoteKey: remoteIdentity?.key || undefined,
     head,
     branch,
+    ...(primaryBranch ? { primaryBranch } : {}),
     branches,
-    remotes: parseGitRemotes(remoteText),
+    remotes,
     remoteSources: projectRemotes,
     tags: parseGitTags(tagText),
-    stashes: parseGitStashes(stashText),
+    stashes,
     worktrees,
     submodules: parseGitSubmodules(submoduleText, repo),
     commits: page.commits,

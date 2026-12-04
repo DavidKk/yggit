@@ -121,6 +121,18 @@ export function quoteFolderToAgent(folderPath: string, repoId?: string) {
   quoteToAgent({ title, kind: 'folder', folder: folderPath, repoId, prompt })
 }
 
+export function quoteBranchFolderToAgent(folderPath: string, branches: string[], isRemote?: boolean, repoId?: string) {
+  const scopeLabel = isRemote ? '远端' : '本地'
+  const previewList = branches
+    .slice(0, 30)
+    .map((b) => `- ${b}`)
+    .join('\n')
+  const truncatedNote = branches.length > 30 ? `\n...（共 ${branches.length} 个分支）` : ''
+  const title = `${scopeLabel}分支目录: ${folderPath} (${branches.length})`
+  const prompt = `请帮我分析${scopeLabel}分支目录「${folderPath}」下的 ${branches.length} 个分支（合并状态、活跃度与清理建议）：\n${previewList}${truncatedNote}`
+  quoteToAgent({ title, kind: 'folder', folder: folderPath, repoId, prompt })
+}
+
 export function quoteTagToAgent(tagName: string, commitHash?: string, repoId?: string) {
   const title = `标签: ${tagName}`
   const prompt = `请协助检查发布标签 ${tagName}${commitHash ? ` (${commitHash.slice(0, 7)})` : ''} 的关联版本与变更集。`

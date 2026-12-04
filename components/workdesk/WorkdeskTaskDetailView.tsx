@@ -17,18 +17,10 @@ import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
 import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
+import { CARD_I18N_MAP } from './WorkdeskCard'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
 
 export { getCrAnalysis, getItemCardSummary, getItemProblemTitle }
-
-const CARD_I18N_MAP: Record<string, string> = {
-  'sync-default-branches': 'syncDefaultBranches',
-  'worktree-parallel-dev': 'worktreeParallelDev',
-  'merge-diverged-branches': 'mergeDivergedBranches',
-  'standard-repo-hygiene': 'standardRepoHygiene',
-  'standard-project-organization': 'standardProjectOrganization',
-  'review-pending-commits': 'reviewPendingCommits',
-}
 
 interface WorkdeskTaskDetailViewProps {
   taskId: string

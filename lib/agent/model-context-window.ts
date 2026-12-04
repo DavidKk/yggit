@@ -189,3 +189,22 @@ export function shouldSplitTurnExecution(params: {
 
   return { split: false, reason: 'passthrough', contextWindow, estimatedTokens }
 }
+
+/**
+ * Determine whether a model configuration should be treated as a small/compact-context model.
+ * Honors an explicit `isSmallModel` marker first, then falls back to small-context detection
+ * (e.g. browser-ai, browser-local, or configured context window <= 16,384).
+ */
+export function isSmallModelConfig(config?: Partial<Pick<EphemeralAgentConfig, 'provider' | 'model' | 'baseUrl' | 'contextWindow' | 'isSmallModel'>> | null): boolean {
+  if (!config) return false
+  if (config.isSmallModel === true) return true
+  if (!config.provider || !config.model) return false
+  return (
+    resolveEffectiveContextWindow({
+      provider: config.provider,
+      model: config.model,
+      baseUrl: config.baseUrl,
+      contextWindow: config.contextWindow,
+    }) <= COMPACT_SPLIT_CONTEXT_THRESHOLD
+  )
+}

@@ -50,6 +50,11 @@ export interface UseBranchContextMenuOptions {
   onClearRemoteBranchSelection?: () => void
   setDeleteFolderModal?: (v: BatchDeleteBranchesModalState | null) => void
   onSelect: (selection: GitSelection) => void
+  onOpenCleanMergedBranches?: () => void
+  cleanMergedBranchCount?: number
+  onOpenReviewStaleBranches?: () => void
+  staleBranchCount?: number
+  staleBranchNames?: Set<string>
   setContextMenu: (m: { anchor: { x: number; y: number }; ariaLabel: string; items: FloatingMenuItem[] } | null) => void
 }
 
@@ -80,6 +85,11 @@ export function useBranchContextMenu({
   onClearLocalBranchSelection,
   onClearRemoteBranchSelection,
   setDeleteFolderModal,
+  onOpenCleanMergedBranches,
+  cleanMergedBranchCount = 0,
+  onOpenReviewStaleBranches,
+  staleBranchCount = 0,
+  staleBranchNames,
   onSelect,
   setContextMenu,
 }: UseBranchContextMenuOptions) {
@@ -108,7 +118,7 @@ export function useBranchContextMenu({
             `Delete ${branchesToDelete.length} selected ${kind === 'remote' ? 'remote ' : ''}branches`,
           icon: React.createElement(LuTrash2, { className: 'size-3.5 shrink-0 text-fail' }),
           danger: true,
-          onSelect: () => {
+          onSelect: async () => {
             if (setDeleteFolderModal) {
               setDeleteFolderModal({
                 open: true,
@@ -120,7 +130,7 @@ export function useBranchContextMenu({
               })
             } else {
               for (const b of branchesToDelete) {
-                void onDeleteBranch?.(b)
+                await onDeleteBranch?.(b)
               }
               clearActiveSelection?.()
             }
@@ -288,10 +298,29 @@ export function useBranchContextMenu({
       },
     })
 
+    const branchRecord = kind === 'local' ? view.branches.find((b) => b.name === item.name) : undefined
+    const items = [...actionItems]
+    if (!isCurrentBranch && (branchRecord?.mergedIntoPrimary || staleBranchNames?.has(item.name)) && cleanMergedBranchCount + staleBranchCount > 0 && onOpenCleanMergedBranches) {
+      const insertAt = items.findIndex((i) => i.key === 'delete-branch')
+      const totalClean = cleanMergedBranchCount + staleBranchCount
+      const cleanItem: FloatingMenuItem = {
+        key: 'clean-merged-branches',
+        label: t('git.operations.cleanMergedBranchesAction', { count: totalClean }) || `Clean merged or abandoned branches (${totalClean})`,
+        icon: React.createElement(LuEraser, { className: 'size-3.5 shrink-0 text-warn' }),
+        onSelect: () => onOpenCleanMergedBranches(),
+      }
+      if (insertAt >= 0) {
+        items.splice(insertAt, 0, cleanItem)
+      } else {
+        items.push(cleanItem)
+      }
+    }
+    void onOpenReviewStaleBranches
+
     setContextMenu({
       anchor: { x: e.clientX, y: e.clientY },
       ariaLabel: item.name,
-      items: actionItems,
+      items,
     })
   }
 }

@@ -2,6 +2,8 @@ export { AffixedTextInput, type AffixedTextInputProps } from '@/components/sk/Af
 export { API_KEY_SEALED_MASK, ApiKeyInput, type ApiKeyInputProps, type ApiKeySaveAction, resolveApiKeySaveAction } from '@/components/sk/ApiKeyInput'
 export { Badge, type BadgeProps, type BadgeTone } from '@/components/sk/Badge'
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '@/components/sk/Button'
+export { CodeEditor, type CodeEditorProps, type CodeEditorViewMode, type CodeEditorWordWrap } from '@/components/sk/CodeEditor'
+export type { CodeEditorInlineAssistConfig, CodeEditorInlineAssistLabels, CodeEditorInlinePhase, CodeEditorInlinePresetAction } from '@/components/sk/CodeEditorInlineAssist'
 export { Combobox, type ComboboxProps } from '@/components/sk/Combobox'
 export { CopyField, type CopyFieldProps } from '@/components/sk/CopyField'
 export { DataList, type DataListColumn, type DataListProps, type DataListSortState } from '@/components/sk/DataList'
@@ -9,6 +11,19 @@ export { DataTable, type DataTableColumn, type DataTableProps, type DataTableSor
 export { DurationInput, type DurationInputProps } from '@/components/sk/DurationInput'
 export { EmptyState } from '@/components/sk/EmptyState'
 export { FilterToggle, type FilterToggleProps, type FilterToggleTone } from '@/components/sk/FilterToggle'
+export {
+  Form,
+  FormActions,
+  type FormActionsProps,
+  type FormControlAlign,
+  type FormControlWidth,
+  FormField,
+  type FormFieldProps,
+  type FormLayout,
+  type FormProps,
+  FormSection,
+  type FormSectionProps,
+} from '@/components/sk/Form'
 export { FormMessageDropdown } from '@/components/sk/FormMessageDropdown'
 export { GateButton, type GateButtonProps } from '@/components/sk/GateButton'
 export { GradientButton, type GradientButtonProps } from '@/components/sk/GradientButton'
@@ -28,6 +43,7 @@ export { Switch, type SwitchProps, SwitchToggle, type SwitchToggleProps } from '
 export { SWITCH_BORDER, SWITCH_INSET, SWITCH_THUMB, SWITCH_TRACK_H, SWITCH_TRACK_W, SWITCH_TRAVEL } from '@/components/sk/switch-geometry'
 export { TagInput, type TagInputProps } from '@/components/sk/TagInput'
 export { TextAction, type TextActionProps } from '@/components/sk/TextAction'
+export { Textarea, type TextareaProps } from '@/components/sk/Textarea'
 export { TextInput, type TextInputProps } from '@/components/sk/TextInput'
 export { computeTooltipPosition, Tooltip, type TooltipPlacement, withTooltip } from '@/components/sk/Tooltip'
 export { TruncateText, type TruncateTextProps } from '@/components/sk/TruncateText'

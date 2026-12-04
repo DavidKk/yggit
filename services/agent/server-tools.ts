@@ -12,6 +12,7 @@ import {
   getGitUnmergedBranches,
   getTodayMerges,
 } from '@/services/git/agent-impact'
+import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
 import { listGitCatalog } from '@/services/git/projects'
 
@@ -39,6 +40,14 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
 
   try {
     switch (tool) {
+      case 'yggit_read_branch_audit_refs': {
+        const kind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+        const mergedInto = typeof args.mergedInto === 'string' ? args.mergedInto : undefined
+        const notMergedInto = typeof args.notMergedInto === 'string' ? args.notMergedInto : undefined
+        const data = await readBranchAuditRefs({ repo, kind, mergedInto, notMergedInto })
+        return { ok: true, data }
+      }
+
       case 'focus_branch': {
         const branchName = typeof args.branchName === 'string' ? args.branchName : ''
         if (!branchName) return { ok: false, error: 'branchName is required' }
@@ -57,7 +66,12 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch : undefined
         const includeRemote = typeof args.includeRemote === 'boolean' ? args.includeRemote : undefined
         const limit = typeof args.limit === 'number' ? args.limit : undefined
-        const data = await getGitMergedBranches({ repo, targetBranch, includeRemote, limit })
+        const query = typeof args.query === 'string' ? args.query : undefined
+        const prefix = typeof args.prefix === 'string' ? args.prefix : undefined
+        const author = typeof args.author === 'string' ? args.author : undefined
+        const sortBy = args.sortBy === 'recent' || args.sortBy === 'name' ? args.sortBy : undefined
+        const includeMergeCommits = typeof args.includeMergeCommits === 'boolean' ? args.includeMergeCommits : undefined
+        const data = await getGitMergedBranches({ repo, targetBranch, includeRemote, limit, query, prefix, author, sortBy, includeMergeCommits })
         return { ok: true, data: data as unknown as Record<string, unknown> }
       }
 
@@ -80,8 +94,12 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
       }
 
       case 'get_today_merges': {
+        const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch : undefined
         const since = typeof args.since === 'string' ? args.since : undefined
-        const data = await getTodayMerges({ repo, since })
+        const maxCount = typeof args.maxCount === 'number' ? args.maxCount : undefined
+        const query = typeof args.query === 'string' ? args.query : undefined
+        const author = typeof args.author === 'string' ? args.author : undefined
+        const data = await getTodayMerges({ repo, targetBranch, since, maxCount, query, author })
         return { ok: true, data: data as unknown as Record<string, unknown> }
       }
 

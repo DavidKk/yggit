@@ -61,6 +61,15 @@ export function setCachedRepoLog(repo: string, view: GitLogView, mode = getDrive
   }
 }
 
+/** Remove any cached or in-flight GitLogView entry for a repo after mutating refs/worktrees. */
+export function invalidateCachedRepoLog(repo: string, mode = getDriverMode()): void {
+  const identity = repoLogCacheKey(repo)
+  if (!identity) return
+  const key = `${mode}:${identity}`
+  memoryCache.delete(key)
+  inFlightLoads.delete(key)
+}
+
 /** Compare two GitLogView snapshots to avoid redundant UI resets during background revalidation. */
 export function hasGitLogViewChanged(prev: GitLogView, next: GitLogView): boolean {
   return (

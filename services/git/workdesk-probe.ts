@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { parseGitBranches, parseGitRemotes } from '@/lib/git/parse'
+import { GIT_BRANCH_REF_FORMAT, GIT_REMOTE_REF_FORMAT, parseGitBranches, parseGitRemotes, parseGitStashes } from '@/lib/git/parse'
 import type { GitLogView } from '@/lib/git/types'
 
+import { enrichRepoHygieneMetadata } from './branch-hygiene-probe'
 import { buildWorktreeEntries, git, gitOptional, readHead, readLogPage, readWorktree, resolveGitRepo } from './read'
 import { parseGitHubRepo, readRemoteGitLog } from './remote-provider'
 
@@ -71,6 +72,8 @@ export function computeLocalRepoSignature(repoRoot: string): string {
     [path.join(commonDir, 'packed-refs'), 'packed-refs'],
     [path.join(commonDir, 'refs', 'heads'), 'refs/heads'],
     [path.join(commonDir, 'refs', 'remotes'), 'refs/remotes'],
+    [path.join(commonDir, 'refs', 'stash'), 'refs/stash'],
+    [path.join(commonDir, 'logs', 'refs', 'stash'), 'logs/stash'],
   ]
 
   return targets.map(([target, label]) => statSignature(target, label)).join('|')
@@ -99,19 +102,29 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     return { unchanged: true, signature }
   }
 
-  const [head, branchText, remoteText, worktreeText, status, page] = await Promise.all([
+  const [head, branchText, remoteText, stashText, worktreeText, status, page] = await Promise.all([
     readHead(repo),
-    git(repo, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)']),
-    gitOptional(repo, ['for-each-ref', 'refs/remotes', '--format=%(refname:short)%00%(objectname)']),
+    git(repo, ['for-each-ref', 'refs/heads', `--format=${GIT_BRANCH_REF_FORMAT}`]),
+    gitOptional(repo, ['for-each-ref', 'refs/remotes', `--format=${GIT_REMOTE_REF_FORMAT}`]),
+    gitOptional(repo, ['stash', 'list', '--format=%gd%x1f%H%x1f%P%x1f%cI%x1f%gs']),
     gitOptional(repo, ['worktree', 'list', '--porcelain']),
     readWorktree(repo),
     readLogPage(repo, '*', 0, 15).catch(() => ({ commits: [], hasMore: false })),
   ])
 
-  const branches = parseGitBranches(branchText)
-  if (head && !branches.some((item) => item.name === head)) {
-    branches.unshift({ name: head, upstream: '', current: true, tip: '' })
+  const rawBranches = parseGitBranches(branchText)
+  if (head && !rawBranches.some((item) => item.name === head)) {
+    rawBranches.unshift({ name: head, upstream: '', current: true, tip: '' })
   }
+  const remotes = parseGitRemotes(remoteText)
+  const parsedStashes = parseGitStashes(stashText)
+  const { primaryBranch, branches, stashes } = await enrichRepoHygieneMetadata({
+    repo,
+    branches: rawBranches,
+    remotes,
+    stashes: parsedStashes,
+    gitOptional,
+  })
   const worktrees = buildWorktreeEntries(worktreeText, repo)
 
   const logView: GitLogView = {
@@ -119,10 +132,11 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     displayPath: repo,
     head,
     branch: head,
+    ...(primaryBranch ? { primaryBranch } : {}),
     branches,
-    remotes: parseGitRemotes(remoteText),
+    remotes,
     tags: [],
-    stashes: [],
+    stashes,
     worktrees,
     submodules: [],
     commits: page.commits,

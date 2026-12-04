@@ -52,6 +52,7 @@ export interface LocalAgentRunRecord {
 export interface LocalServerAgentThread {
   version: 1
   projectKey: string
+  sessionId?: string
   updatedAt: number
   seq: number
   messages: AgentChatMessage[]
@@ -110,23 +111,31 @@ function sanitizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
   })
 }
 
+/** Build a per-session storage key when `sessionId` is present while preserving legacy project-level keys. */
+export function resolveServerThreadKey(projectKey: string, sessionId?: string): string {
+  const cleanSession = sessionId?.trim()
+  return cleanSession ? `${projectKey || 'local:global'}::session:${cleanSession}` : projectKey
+}
+
 export function getAgentChatsDir(dataDir = DATA_DIR): string {
   return path.join(dataDir, 'agent-chats')
 }
 
-export function getServerThreadFilePath(projectKey: string, dataDir = DATA_DIR): string {
+export function getServerThreadFilePath(projectKey: string, dataDir = DATA_DIR, sessionId?: string): string {
+  const threadKey = resolveServerThreadKey(projectKey, sessionId)
   const hash = crypto
     .createHash('sha256')
-    .update(projectKey || 'local:global')
+    .update(threadKey || 'local:global')
     .digest('hex')
     .slice(0, 32)
   return path.join(getAgentChatsDir(dataDir), `${hash}.json`)
 }
 
-export function emptyServerThread(projectKey: string): LocalServerAgentThread {
+export function emptyServerThread(projectKey: string, sessionId?: string): LocalServerAgentThread {
   return {
     version: 1,
     projectKey,
+    ...(sessionId?.trim() ? { sessionId: sessionId.trim() } : {}),
     updatedAt: 0,
     seq: 0,
     messages: [],
@@ -136,18 +145,21 @@ export function emptyServerThread(projectKey: string): LocalServerAgentThread {
   }
 }
 
-export function readServerAgentThread(projectKey: string, options?: { dataDir?: string }): LocalServerAgentThread {
-  const filePath = getServerThreadFilePath(projectKey, options?.dataDir)
+export function readServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
+  const cleanSession = options?.sessionId?.trim()
+  const filePath = getServerThreadFilePath(projectKey, options?.dataDir, cleanSession)
   try {
-    if (!fs.existsSync(filePath)) return emptyServerThread(projectKey)
+    if (!fs.existsSync(filePath)) return emptyServerThread(projectKey, cleanSession)
     const raw = fs.readFileSync(filePath, 'utf8')
     const parsed = JSON.parse(raw) as Partial<LocalServerAgentThread> | null
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.messages)) {
-      return emptyServerThread(projectKey)
+      return emptyServerThread(projectKey, cleanSession)
     }
+    const storedSession = typeof parsed.sessionId === 'string' && parsed.sessionId.trim() ? parsed.sessionId.trim() : cleanSession
     return {
       version: 1,
       projectKey: typeof parsed.projectKey === 'string' ? parsed.projectKey : projectKey,
+      ...(storedSession ? { sessionId: storedSession } : {}),
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
       seq: typeof parsed.seq === 'number' ? parsed.seq : 0,
       messages: parsed.messages as AgentChatMessage[],
@@ -156,17 +168,19 @@ export function readServerAgentThread(projectKey: string, options?: { dataDir?: 
       lastCompletedRunId: typeof parsed.lastCompletedRunId === 'string' ? parsed.lastCompletedRunId : null,
     }
   } catch {
-    return emptyServerThread(projectKey)
+    return emptyServerThread(projectKey, cleanSession)
   }
 }
 
-export function writeServerAgentThread(thread: LocalServerAgentThread, options?: { dataDir?: string }): LocalServerAgentThread {
+export function writeServerAgentThread(thread: LocalServerAgentThread, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
   const dir = getAgentChatsDir(options?.dataDir)
   fs.mkdirSync(dir, { recursive: true })
-  const filePath = getServerThreadFilePath(thread.projectKey, options?.dataDir)
+  const effectiveSession = options?.sessionId?.trim() || thread.sessionId?.trim()
+  const filePath = getServerThreadFilePath(thread.projectKey, options?.dataDir, effectiveSession)
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
   const sanitized: LocalServerAgentThread = {
     ...thread,
+    ...(effectiveSession ? { sessionId: effectiveSession } : {}),
     messages: sanitizeMessages(thread.messages),
   }
   fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf8')
@@ -174,8 +188,8 @@ export function writeServerAgentThread(thread: LocalServerAgentThread, options?:
   return sanitized
 }
 
-export function deleteServerAgentThread(projectKey: string, options?: { dataDir?: string }): void {
-  const filePath = getServerThreadFilePath(projectKey, options?.dataDir)
+export function deleteServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): void {
+  const filePath = getServerThreadFilePath(projectKey, options?.dataDir, options?.sessionId)
   try {
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath)

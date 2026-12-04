@@ -7,6 +7,7 @@ import { AddRemoteModal, EditRemoteModal, SetUpstreamModal } from '@/components/
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Modal } from '@/components/sk'
+import { cleanLinkedWorktreesForBranch, findLinkedWorktreesForBranch } from '@/lib/git/branch-hygiene'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteAdd, applyOptimisticRemoteUpdate } from '@/lib/git/optimistic-updates'
 import type { GitLogView } from '@/lib/git/types'
@@ -72,6 +73,12 @@ export function SidebarModals({
     try {
       for (const b of branchesToDelete) {
         try {
+          if (!isRemote) {
+            const linkedWorktrees = findLinkedWorktreesForBranch(view.worktrees, b)
+            if (linkedWorktrees.length > 0) {
+              await cleanLinkedWorktreesForBranch({ driver, repo: view.repo, worktrees: linkedWorktrees })
+            }
+          }
           const res = isRemote ? await driver.deleteBranch(view.repo, b, true, { isRemote: true }) : await driver.deleteBranch(view.repo, b, true)
           if (res.ok === false) {
             failedReasons.push(`${b}: ${res.message || 'Failed to delete branch'}`)
@@ -87,6 +94,8 @@ export function SidebarModals({
       if (successCount > 0) {
         onCompleted?.()
         notify.success(t('git.operations.deleteFolderBranchesSuccess', { count: successCount }) || `Successfully deleted ${successCount} branch${successCount > 1 ? 'es' : ''}`)
+      }
+      if (successCount > 0 || failedReasons.length > 0) {
         await onRefresh?.()
       }
       if (failedReasons.length > 0) {
@@ -233,6 +242,22 @@ export function SidebarModals({
                 </span>
               </div>
             ) : null}
+            {(() => {
+              if (deleteFolderModal.isRemote) return null
+              const linked = deleteFolderModal.branchesToDelete.flatMap((b) => findLinkedWorktreesForBranch(view.worktrees, b))
+              if (linked.length === 0) return null
+              return (
+                <div className="flex items-center gap-2 rounded border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
+                  <LuCircleAlert className="size-4 shrink-0 text-warn" />
+                  <span>
+                    {t('git.operations.deleteBranchLinkedWorktreesWarning', {
+                      count: linked.length,
+                      paths: linked.map((wt) => wt.path).join(', '),
+                    }) || `Deleting this will also remove ${linked.length} linked worktree(s): ${linked.map((wt) => wt.path).join(', ')}`}
+                  </span>
+                </div>
+              )
+            })()}
             <div className="text-xs text-ink-soft">{t('git.operations.branchesToBeDeleted') || 'Branches to be deleted:'}</div>
             <div className="max-h-48 overflow-y-auto rounded border border-line bg-surface-panel p-2 flex flex-col gap-1">
               {deleteFolderModal.branchesToDelete.map((b) => (

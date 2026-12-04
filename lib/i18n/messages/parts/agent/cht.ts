@@ -1,13 +1,16 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { branchAuditCht } from './branch-audit-locales'
 import { toolEmbeddingCht } from './embedding-locales'
 import { generalMenusCht } from './general-menus-locales-cjk'
 import { permissionsCht } from './permissions-locales-cjk'
+import { systemPromptCht } from './system-prompt-locales'
 import { gitAgentZh } from './zh'
 
 export const gitAgentCht: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentZh.gitAgent,
+    branchAudit: branchAuditCht,
     barDragHint: '按住拖曳位置',
     barPlaceholder: '向 Yggi 提問（如：查詢今日 merge / 分支污染排查）...',
     settingsTitle: '設定',
@@ -401,5 +404,6 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     ...generalMenusCht,
     ...permissionsCht,
     ...toolEmbeddingCht,
+    ...systemPromptCht,
   },
 }

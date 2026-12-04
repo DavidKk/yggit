@@ -519,7 +519,7 @@ export class EdgeGitDriver implements IGitDriver {
     this.unsupportedInEdge('Worktree')
   }
 
-  async removeWorktree(_repo: string, _worktreePath: string): Promise<{ ok: boolean; message: string }> {
+  async removeWorktree(_repo: string, _worktreePath: string, _options?: { allowActive?: boolean; force?: boolean }): Promise<{ ok: boolean; message: string }> {
     this.unsupportedInEdge('Worktree')
   }
 

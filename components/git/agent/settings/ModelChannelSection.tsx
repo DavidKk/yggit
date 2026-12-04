@@ -8,8 +8,11 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
+import { isSmallModelConfig } from '@/lib/agent/model-context-window'
 import { getModelFilterConflicts, isModelAllowed } from '@/lib/agent/model-filter'
 import type { AgentModelProfile } from '@/lib/agent/model-profiles'
+import { AUTO_SYSTEM_PROMPT_ID, PRESET_COMPACT_PROMPT_ID, PRESET_STANDARD_PROMPT_ID } from '@/lib/agent/system-prompt'
+import { getSystemPromptById, subscribeSystemPrompts } from '@/lib/agent/system-prompts'
 import { AGENT_PRESETS, DEFAULT_AGENT_CONFIG } from '@/lib/agent/types'
 import { useLocalProfileReadiness } from '@/lib/agent/use-local-readiness'
 import { getDriverMode, useModeHref } from '@/lib/git/driver'
@@ -43,10 +46,17 @@ export function ModelChannelSection({ inline = false, onAdd, onEdit }: ModelChan
   const notify = useNotification()
   const [inlineEditing, setInlineEditing] = useState<AgentModelProfile | null>(null)
   const [draftFilter, setDraftFilter] = useState(modelFilter)
+  const [, setPromptTick] = useState(0)
 
   useEffect(() => {
     setDraftFilter(modelFilter)
   }, [modelFilter])
+
+  useEffect(() => {
+    return subscribeSystemPrompts(() => {
+      setPromptTick((n) => n + 1)
+    })
+  }, [])
 
   const isFilterDirty = useMemo(() => JSON.stringify(draftFilter) !== JSON.stringify(modelFilter), [draftFilter, modelFilter])
 
@@ -113,6 +123,16 @@ export function ModelChannelSection({ inline = false, onAdd, onEdit }: ModelChan
             const hasWhitelist = Boolean(profile.filter?.whitelist?.length)
             const isReady = readinessMap[profile.id] !== false
             const isEnabled = isReady && profile.enabled !== false
+            const isSmallModel = isSmallModelConfig(profile.config)
+            const pinnedPromptId = profile.config.systemPromptId?.trim()
+            const pinnedPrompt = pinnedPromptId && pinnedPromptId !== AUTO_SYSTEM_PROMPT_ID ? getSystemPromptById(pinnedPromptId) : undefined
+            const pinnedPromptLabel = pinnedPrompt
+              ? pinnedPrompt.id === PRESET_STANDARD_PROMPT_ID
+                ? t('gitAgent.promptsPresetStandardName') || pinnedPrompt.name
+                : pinnedPrompt.id === PRESET_COMPACT_PROMPT_ID
+                  ? t('gitAgent.promptsPresetCompactName') || pinnedPrompt.name
+                  : pinnedPrompt.name
+              : undefined
 
             return (
               <li key={profile.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5">
@@ -122,9 +142,19 @@ export function ModelChannelSection({ inline = false, onAdd, onEdit }: ModelChan
                   className="min-w-0 flex-1 text-left hover:text-accent cursor-pointer group"
                   onClick={() => handleEdit(profile)}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="block text-sm font-medium break-words group-hover:text-accent transition-colors">{profile.name || profile.config.model}</span>
                     <LuPencil className="size-3 text-ink-soft/40 group-hover:text-accent transition-colors shrink-0" aria-hidden="true" />
+                    {isSmallModel && (
+                      <Badge tone="warn" size="mini">
+                        {t('gitAgent.modelSmallBadge') || 'Small Model'}
+                      </Badge>
+                    )}
+                    {pinnedPromptLabel && (
+                      <Badge tone="info" size="mini">
+                        {(t('gitAgent.modelPromptCustomBadge') || 'Prompt: {name}').replace('{name}', pinnedPromptLabel)}
+                      </Badge>
+                    )}
                     {hasBlacklist && (
                       <span className="rounded bg-fail/10 px-1.5 py-0.5 text-[10px] font-medium text-fail">
                         {(t('gitAgent.modelBlacklistBadge') || 'Blacklist: {count}').replace('{count}', String(profile.filter?.blacklist?.length || 0))}

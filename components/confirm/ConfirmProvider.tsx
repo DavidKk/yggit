@@ -26,6 +26,12 @@ export type ConfirmRequest = {
   onConfirm?: () => void | Promise<void>
   /** 强制输入验证短语（如 DELETE my-project），必须完全匹配才允许确认 */
   challengePhrase?: string
+  /** 可选附加复选框，确认前可由用户切换勾选状态 */
+  checkbox?: {
+    label: string
+    defaultChecked?: boolean
+    onChange?: (checked: boolean) => void
+  }
 }
 
 type Session = {
@@ -58,6 +64,7 @@ export function ConfirmProvider({
   const [session, setSession] = useState<Session | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [challengeInput, setChallengeInput] = useState('')
+  const [checkboxChecked, setCheckboxChecked] = useState(false)
   const seqRef = useRef(0)
   const sessionRef = useRef<Session | null>(null)
   sessionRef.current = session
@@ -93,6 +100,8 @@ export function ConfirmProvider({
         signal?.addEventListener('abort', onAbort, { once: true })
         sessionRef.current = next
         setChallengeInput('')
+        setCheckboxChecked(Boolean(request.checkbox?.defaultChecked))
+        request.checkbox?.onChange?.(Boolean(request.checkbox?.defaultChecked))
         setSession(next)
       })
     },
@@ -165,6 +174,22 @@ export function ConfirmProvider({
           description={
             <div className="flex flex-col gap-3">
               {req.description ? <div className="wrap-anywhere whitespace-pre-wrap">{req.description}</div> : null}
+              {req.checkbox ? (
+                <label className="flex items-center gap-2 rounded border border-line bg-panel-2/50 px-3 py-2 text-xs text-ink cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={checkboxChecked}
+                    disabled={confirming}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                      setCheckboxChecked(next)
+                      req.checkbox?.onChange?.(next)
+                    }}
+                    className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+                  />
+                  <span>{req.checkbox.label}</span>
+                </label>
+              ) : null}
               {req.challengePhrase ? (
                 <div className="flex flex-col gap-2 rounded border border-rose-500/35 bg-rose-500/10 p-3">
                   <div className="flex items-center justify-between text-xs text-rose-300">

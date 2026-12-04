@@ -5,7 +5,7 @@ import { createRedactionSession, RedactionEngine } from './redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types'
 import { StreamingUnmasker, unmaskText } from './redact/unmask'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController } from './run-runtime-policy'
-import { withSystemPrompt } from './system-prompt'
+import { shouldAllowAutoCompactPromptDowngrade, withSystemPrompt } from './system-prompt'
 import { applyCompactPromptIfNeeded } from './tool-pruning'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 
@@ -70,8 +70,8 @@ function finalizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
   return messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
 }
 
-function buildMessagesForEdgeWorker(history: AgentChatMessage[], repo?: string, branch?: string, extraSystemPrompt?: string): AgentChatMessage[] {
-  const base = withSystemPrompt(history)
+function buildMessagesForEdgeWorker(history: AgentChatMessage[], repo?: string, branch?: string, extraSystemPrompt?: string, config?: EphemeralAgentConfig): AgentChatMessage[] {
+  const base = withSystemPrompt(history, config)
   const extraParts: string[] = []
   if (repo || branch) {
     extraParts.push(`[Active Repository Context]\n- Repository: ${repo || ''}\n- Active Branch: ${branch || ''}`)
@@ -179,7 +179,9 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       const session = redactionEngine ? redactionEngine.getSession() : undefined
       const history = current.messages.slice(0, -1)
       const budgetTier = resolveModelBudgetTier(config)
-      const shapedHistory = compactHistoryForModel(applyCompactPromptIfNeeded(buildMessagesForEdgeWorker(history, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
+      const baseHistory = buildMessagesForEdgeWorker(history, repo, branch, extraSystemPrompt, config)
+      const withCompactIfAllowed = shouldAllowAutoCompactPromptDowngrade(config) ? applyCompactPromptIfNeeded(baseHistory, budgetTier) : baseHistory
+      const shapedHistory = compactHistoryForModel(withCompactIfAllowed, budgetTier)
       const llmMessages = shapedHistory.map((m) => ({
         role: m.role,
         content: redactionEngine && m.content ? redactionEngine.mask(m.content).sanitizedText : m.content,

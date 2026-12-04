@@ -389,6 +389,7 @@ const READONLY_TOOL_NAMES = new Set([
   'query_session_logs',
   'run_subtask',
   'propose_follow_up_actions',
+  'yggit_update_prompt_draft',
 ])
 
 const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {

@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { LuArchive, LuFingerprint, LuPencil, LuPlus } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal, Tooltip } from '@/components/sk'
+import { Button, Modal, Spinner, Tooltip } from '@/components/sk'
 import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
 import { useUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useAgent } from '@/lib/agent/agent-context'
@@ -16,12 +16,24 @@ import { cn } from '@/lib/utils'
 /**
  * Header Session ID icon dropdown:
  * - Header: clickable Session ID (auto-copies on click) + New (`LuPlus`) icon button.
- * - Menu: switchable list of sessions in the active project; clicking anywhere on a row (including its ID text) switches sessions, with per-row Rename (`LuPencil` -> Modal dialog) and Archive (`LuArchive` with undo toast).
+ * - Menu: switchable list of session titles (ordered by last update, without repeating session IDs per row); hover reveals per-row Rename (`LuPencil` -> Modal dialog) and Archive (`LuArchive` with undo toast), while active/streaming runs display a text-free right-side Spinner.
  */
 export function AgentSessionPopover() {
   const t = useT()
   const { showUndo } = useUndoToast()
-  const { sessionId = '', sessions = [], messages = [], createNewSession, switchSession, renameSession, archiveSession, restoreSession, deleteSession } = useAgent()
+  const {
+    sessionId = '',
+    sessions = [],
+    runningSessionIds = [],
+    messages = [],
+    isProcessing = false,
+    createNewSession,
+    switchSession,
+    renameSession,
+    archiveSession,
+    restoreSession,
+    deleteSession,
+  } = useAgent()
   const [open, setOpen] = useState(false)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null)
@@ -35,22 +47,27 @@ export function AgentSessionPopover() {
     setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800)
   }
 
-  // Ensure the active session is always represented cleanly at the top
+  // Order sessions strictly by last updated time (newest first)
   const items = React.useMemo(() => {
     const map = new Map(sessions.map((s) => [s.sessionId, s]))
+    const msgSessionId = messages.find((m) => m.sessionId)?.sessionId
+    const matchedActiveMessages = !msgSessionId || msgSessionId === sessionId ? messages : []
     if (sessionId && !map.has(sessionId)) {
+      const latestMsgTime = matchedActiveMessages.reduce((max, m) => Math.max(max, m.createdAt || 0), 0)
       map.set(sessionId, {
         sessionId,
-        title: deriveAgentSessionTitle(messages),
-        updatedAt: 0,
-        messages,
+        title: deriveAgentSessionTitle(matchedActiveMessages),
+        updatedAt: latestMsgTime,
+        messages: matchedActiveMessages,
         activeResultSummary: null,
       })
     }
     return [...map.values()].sort((a, b) => {
+      const diff = (b.updatedAt || 0) - (a.updatedAt || 0)
+      if (diff !== 0) return diff
       if (a.sessionId === sessionId) return -1
       if (b.sessionId === sessionId) return 1
-      return (b.updatedAt || 0) - (a.updatedAt || 0)
+      return b.sessionId.localeCompare(a.sessionId)
     })
   }, [sessions, sessionId, messages])
 
@@ -127,12 +144,18 @@ export function AgentSessionPopover() {
               <div className="max-h-60 overflow-y-auto py-1">
                 {items.map((item) => {
                   const isActive = item.sessionId === sessionId
-                  const preview = item.title || deriveAgentSessionTitle(item.messages) || t('gitAgent.emptySession') || 'New conversation'
+                  const msgSessionId = messages.find((m) => m.sessionId)?.sessionId
+                  const canUseLiveMessages = isActive && (!msgSessionId || msgSessionId === item.sessionId)
+                  const sessionMessages = canUseLiveMessages ? messages : item.messages
+                  const isRunning =
+                    runningSessionIds.includes(item.sessionId) || (isActive && isProcessing) || sessionMessages.some((m) => m.role === 'assistant' && Boolean(m.isStreaming))
+                  const preview = item.customTitle || item.title || deriveAgentSessionTitle(sessionMessages) || t('gitAgent.emptySession') || 'New conversation'
                   return (
                     <div
                       key={item.sessionId}
                       role="menuitem"
                       tabIndex={0}
+                      aria-busy={isRunning || undefined}
                       onClick={() => {
                         switchSession?.(item.sessionId)
                         setOpen(false)
@@ -154,50 +177,54 @@ export function AgentSessionPopover() {
                           <span className={cn('size-1.5 shrink-0 rounded-full', isActive ? 'bg-accent' : 'bg-transparent')} />
                           <span className={cn('truncate text-[11px] font-medium', isActive ? 'text-accent' : 'text-ink')}>{preview}</span>
                         </div>
-                        <div className="pl-3">
-                          <span className="block truncate font-mono text-[10px] text-ink-soft">{item.sessionId}</span>
-                        </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <Tooltip content={t('gitAgent.renameSessionTooltip') || 'Rename session'} placement="left">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setDraftTitle(item.title || deriveAgentSessionTitle(item.messages) || '')
-                              setRenameTargetId(item.sessionId)
-                              setOpen(false)
-                            }}
-                            className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-soft opacity-70 hover:opacity-100 hover:bg-[var(--overlay-08)] hover:text-ink transition-colors cursor-pointer"
-                            aria-label={`${t('gitAgent.renameSessionTooltip') || 'Rename session'}: ${item.sessionId}`}
-                          >
-                            <LuPencil className="size-3" />
-                          </button>
-                        </Tooltip>
-                        <Tooltip content={t('gitAgent.archiveSessionTooltip') || 'Archive session'} placement="left">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              if (archiveSession) {
-                                archiveSession(item.sessionId)
-                                showUndo({
-                                  message: t('gitAgent.sessionArchivedNotice', { name: preview }) || `Archived "${preview}"`,
-                                  undoLabel: t('gitAgent.undoArchiveSession') || 'Undo',
-                                  position: 'top',
-                                  onUndo: () => restoreSession?.(item.sessionId),
-                                })
-                              } else {
-                                deleteSession?.(item.sessionId)
-                              }
-                            }}
-                            className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-soft opacity-70 hover:opacity-100 hover:bg-[var(--overlay-08)] hover:text-ink transition-colors cursor-pointer"
-                            aria-label={`${t('gitAgent.archiveSessionTooltip') || 'Archive session'}: ${item.sessionId}`}
-                          >
-                            <LuArchive className="size-3" />
-                          </button>
-                        </Tooltip>
+                      <div className="relative flex h-5 shrink-0 items-center justify-end">
+                        <div className="flex items-center gap-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
+                          <Tooltip content={t('gitAgent.renameSessionTooltip') || 'Rename session'} placement="left">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setDraftTitle(item.title || deriveAgentSessionTitle(item.messages) || '')
+                                setRenameTargetId(item.sessionId)
+                                setOpen(false)
+                              }}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-soft opacity-70 hover:opacity-100 hover:bg-[var(--overlay-08)] hover:text-ink transition-colors cursor-pointer"
+                              aria-label={`${t('gitAgent.renameSessionTooltip') || 'Rename session'}: ${item.sessionId}`}
+                            >
+                              <LuPencil className="size-3" />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content={t('gitAgent.archiveSessionTooltip') || 'Archive session'} placement="left">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (archiveSession) {
+                                  archiveSession(item.sessionId)
+                                  showUndo({
+                                    message: t('gitAgent.sessionArchivedNotice', { name: preview }) || `Archived "${preview}"`,
+                                    undoLabel: t('gitAgent.undoArchiveSession') || 'Undo',
+                                    position: 'top',
+                                    onUndo: () => restoreSession?.(item.sessionId),
+                                  })
+                                } else {
+                                  deleteSession?.(item.sessionId)
+                                }
+                              }}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-soft opacity-70 hover:opacity-100 hover:bg-[var(--overlay-08)] hover:text-ink transition-colors cursor-pointer"
+                              aria-label={`${t('gitAgent.archiveSessionTooltip') || 'Archive session'}: ${item.sessionId}`}
+                            >
+                              <LuArchive className="size-3" />
+                            </button>
+                          </Tooltip>
+                        </div>
+                        {isRunning && (
+                          <span className="pointer-events-none absolute right-0 inline-flex size-5 items-center justify-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                            <Spinner className="size-3 text-accent" />
+                          </span>
+                        )}
                       </div>
                     </div>
                   )
