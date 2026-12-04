@@ -18,6 +18,7 @@ import {
   LuGitCommitHorizontal,
   LuGitMerge,
   LuHash,
+  LuLogOut,
   LuPencil,
   LuText,
   LuTrash2,
@@ -234,6 +235,8 @@ export function useSidebarContextMenus({
     e.preventDefault()
     e.stopPropagation()
     const switchTarget = onSwitchWorktree ?? onOpenRepo
+    const mainWorktree = view.worktrees[0] && !view.worktrees[0].bare && !view.worktrees[0].prunable ? view.worktrees[0] : undefined
+    const exitable = !isEdge && Boolean(entry.current && mainWorktree && entry.path !== mainWorktree.path && !entry.prunable && !entry.bare && switchTarget)
     const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare && Boolean(switchTarget)
     const groupWorktree = t('git.operations.groupWorktree') || 'Worktree'
     const groupView = t('git.operations.groupView') || 'View'
@@ -241,6 +244,15 @@ export function useSidebarContextMenus({
     const maskedPath = maskUserHomePath(entry.path)
     const items: FloatingMenuItem[] = []
 
+    if (exitable && mainWorktree && switchTarget) {
+      items.push({
+        key: 'exit-worktree',
+        label: t('git.operations.exitWorktree') || 'Exit linked worktree workspace',
+        icon: <LuLogOut className="size-3.5 shrink-0 text-accent" />,
+        group: groupWorktree,
+        onSelect: () => switchTarget(mainWorktree.path),
+      })
+    }
     if (switchable && switchTarget) {
       items.push({
         key: 'switch-worktree',

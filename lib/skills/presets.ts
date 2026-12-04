@@ -4,38 +4,39 @@ export const PRESET_SKILLS: SkillDescriptor[] = [
   {
     id: 'builtin_branch_hygiene_advisory',
     presetId: 'builtin_branch_hygiene_advisory',
-    presetVersion: 1,
+    presetVersion: 2,
     name: 'Branch Hygiene & Cleanup Advisory',
-    description: 'Guides merged/unmerged branch follow-ups and proactively recommends safe local cleanup or main-branch sync cards.',
+    description: 'Guides merged/unmerged branch queries, distinguishes full results vs local-only follow-ups, and recommends safe local cleanup cards.',
     triggers: {
       keywords: ['合并', '已合并', '未合并', 'merged', 'unmerged', '本地分支', 'master', 'main', '清理分支', '删除分支'],
       afterTools: ['get_merged_branches', 'get_unmerged_branches', 'yggit_audit_branches', 'check_branch_containment'],
     },
     compactHint:
-      'On follow-ups like "本地的分支有哪些？", stay scoped to localMergedBranches or call get_merged_branches(includeRemote=false); if local branches are merged into origin/master, call propose_follow_up_actions or ask before deleting.',
+      'When user asks generally which branches are merged (no "本地"/"local"), report BOTH local and remote origin/... branches with counts. ONLY filter to localMergedBranches/includeRemote=false when the user asks specifically for local branches (e.g. "本地的分支有哪些？"). Suggest cleanup in plain text or via propose_follow_up_actions only—NEVER invoke yggit_cleanup_branches on read-only queries.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/branch-hygiene-advisory',
     },
     content: `---
 name: Branch Hygiene & Cleanup Advisory
-description: Guides merged/unmerged branch follow-ups and proactively recommends safe local cleanup or main-branch sync cards.
+description: Guides merged/unmerged branch queries, distinguishes full results vs local-only follow-ups, and recommends safe local cleanup cards.
 keywords: [合并, 已合并, 未合并, merged, unmerged, 本地分支, master, main, 清理分支, 删除分支]
 afterTools: [get_merged_branches, get_unmerged_branches, yggit_audit_branches, check_branch_containment]
-compactHint: On follow-ups like "本地的分支有哪些？", stay scoped to localMergedBranches or call get_merged_branches(includeRemote=false); if local branches are merged into origin/master, call propose_follow_up_actions or ask before deleting.
+compactHint: When user asks generally which branches are merged (no "本地"/"local"), report BOTH local and remote origin/... branches with counts. ONLY filter to localMergedBranches/includeRemote=false when the user asks specifically for local branches (e.g. "本地的分支有哪些？"). Suggest cleanup in plain text or via propose_follow_up_actions only—NEVER invoke yggit_cleanup_branches on read-only queries.
 ---
 
 # Branch Hygiene & Cleanup Advisory
 
 Follow these workflow standards when analyzing merged/unmerged branches or branch cleanup requests:
 
-1. **Preserve Complete Local Results**: Separate local branches from remote \`origin/...\` refs clearly and list every matching local branch completely without dropping tail entries.
-2. **Scoped Follow-Ups**: When the user follows up asking which of those branches are local (e.g. "本地的分支有哪些？"), stay strictly scoped to the prior merged/unmerged result (read \`localMergedBranches\` / non-\`origin/\` branches, or call \`get_merged_branches(includeRemote=false)\` / \`yggit_audit_branches(kind="local", onlyMerged=true)\`). NEVER dump unrelated sidebar branches and NEVER ask the user to supply branch names.
-3. **Proactive Action Suggestion Card**:
-   - After listing results, inspect \`cleanupEligibleLocalBranches\`, \`remoteTargetRef\` (e.g. \`origin/master\`), \`mergedIntoRemoteTarget\`, and \`originAheadBy\`.
+1. **Match User Scope Accurately**:
+   - **General query** (e.g. "找出已经合并到 master 的分支", without asking specifically for local/本地 branches): ALWAYS report **both local and remote (\`origin/...\`) merged branches** with counts (\`totalMergedCount\`, \`localMergedCount\`, \`remoteMergedCount\`), listing local branches and representative/returned remote branches clearly (noting when the remote list is truncated). Do **NOT** filter out remote branches when the user did not ask for local-only!
+   - **Scoped local query / follow-up** (when the user explicitly asks for local branches, e.g. "本地的分支有哪些？" or "只看本地"): stay strictly scoped to the merged/unmerged result (read \`localMergedBranches\` / non-\`origin/\` branches, or call \`get_merged_branches(includeRemote=false)\` / \`yggit_audit_branches(kind="local", onlyMerged=true)\`). List every matching local branch completely; NEVER dump unrelated sidebar branches and NEVER ask the user to supply branch names.
+2. **Proactive Action Suggestion Card**:
+   - After listing results (especially when the user asks about local branches or when local cleanup candidates are highlighted), inspect \`cleanupEligibleLocalBranches\`, \`remoteTargetRef\` (e.g. \`origin/master\`), \`mergedIntoRemoteTarget\`, and \`originAheadBy\`.
    - If non-protected local branches are already merged into remote \`origin/master\` (or \`mergedIntoRemoteTarget: true\`) and the user has not dismissed this suggestion in the current session, call \`propose_follow_up_actions\` with a concise suggestion card offering \`yggit_cleanup_branches\` (\`kind: "local"\`, \`onlyMerged: true\`, \`names: cleanupEligibleLocalBranches\`).
    - If \`originAheadBy > 0\` (local trunk is behind remote), include an additional action for \`sync_branch\` (\`branch: resolvedTargetBranch\`).
-4. **Safety Guard**: Never bypass interactive confirmation when deleting branches; only trigger cleanup through \`yggit_cleanup_branches\` so the user reviews the confirmation checklist first.
+3. **Safety Guard**: Never call \`yggit_cleanup_branches\` during a read-only inspection query; only invoke \`yggit_cleanup_branches\` after the user explicitly instructs deleting/cleaning branches (or clicks a follow-up suggestion action) so the confirmation checklist opens intentionally.
 `,
     enabled: true,
     trusted: true,

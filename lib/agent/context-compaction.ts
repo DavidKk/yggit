@@ -1,3 +1,4 @@
+import { COMPACT_SPLIT_CONTEXT_THRESHOLD, resolveEffectiveContextWindow } from './model-context-window'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 
 export type ModelBudgetTier = 'compact' | 'standard' | 'large'
@@ -9,22 +10,20 @@ export interface ContextBudgetSpec {
   keepVerbatimToolMessages: number
 }
 
-const COMPACT_MODEL_PATTERN = /(?:gemini-nano|nano\b|:\s*(?:0\.5|1|1\.5|2|3|4|7|8)b\b|\bqwen.*(?:3b|4b|7b)|\bllama.*(?:1b|3b|7b|8b)|\bphi-[234])/i
-const LARGE_MODEL_PATTERN = /(?:claude-3|claude-sonnet-4|claude-opus-4|gpt-4|gpt-5|o1|o3|o4|gemini-2|deepseek-r1|deepseek-v3)/i
-
 export const TRACE_PREVIEW_MAX_CHARS = 8_192
 
-export function resolveModelBudgetTier(config: Pick<EphemeralAgentConfig, 'provider' | 'model'>): ModelBudgetTier {
-  if (config.provider === 'browser-ai' || config.provider === 'browser-local') {
+export function resolveModelBudgetTier(
+  config: Pick<EphemeralAgentConfig, 'provider' | 'model' | 'baseUrl' | 'contextWindow'>,
+  effectiveContextWindowOverride?: number
+): ModelBudgetTier {
+  const effectiveWindow = effectiveContextWindowOverride ?? resolveEffectiveContextWindow(config)
+  if (effectiveWindow <= COMPACT_SPLIT_CONTEXT_THRESHOLD) {
     return 'compact'
   }
-  if (COMPACT_MODEL_PATTERN.test(config.model || '')) {
-    return 'compact'
+  if (effectiveWindow <= 64_000) {
+    return 'standard'
   }
-  if (config.provider.endsWith('-cli') || LARGE_MODEL_PATTERN.test(config.model || '')) {
-    return 'large'
-  }
-  return 'standard'
+  return 'large'
 }
 
 export function getContextBudgetSpec(tier: ModelBudgetTier): ContextBudgetSpec {
@@ -56,16 +55,47 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>
       for (const arrayKey of ['items', 'commits', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
-        const list = parsed[arrayKey]
-        if (!Array.isArray(list)) continue
+        const rawList = parsed[arrayKey]
+        if (!Array.isArray(rawList)) continue
+        const isBranchList = arrayKey === 'mergedBranches' || arrayKey === 'unmergedBranches'
+        const list = isBranchList
+          ? rawList.map((entry) => {
+              if (!entry || typeof entry !== 'object') return entry
+              const rec = entry as Record<string, unknown>
+              const latest = rec.latestCommit && typeof rec.latestCommit === 'object' ? (rec.latestCommit as Record<string, unknown>) : null
+              return {
+                name: rec.name,
+                isRemote: rec.isRemote,
+                ...(typeof rec.unmergedCommitsCount === 'number' ? { ahead: rec.unmergedCommitsCount } : {}),
+                ...(typeof latest?.shortHash === 'string' && latest.shortHash ? { commit: latest.shortHash } : {}),
+              }
+            })
+          : rawList
         const kept: unknown[] = []
         const baseMeta: Record<string, unknown> = { ...parsed }
         delete baseMeta[arrayKey]
         delete baseMeta.sidebarSpotlightTargets
+        // Trim oversized summary prose only when it alone starves the array item budget.
+        const maxMetaChars = Math.floor(maxChars * 0.55)
+        if (typeof baseMeta.summary === 'string' && JSON.stringify(baseMeta).length > maxMetaChars) {
+          const overhead = JSON.stringify({ ...baseMeta, summary: '' }).length
+          const allowedSummary = Math.max(120, maxMetaChars - overhead - 4)
+          if (baseMeta.summary.length > allowedSummary) {
+            baseMeta.summary = `${baseMeta.summary.slice(0, allowedSummary)}...`
+          }
+        }
+        const total =
+          typeof parsed.total === 'number'
+            ? parsed.total
+            : typeof parsed.totalMergedCount === 'number'
+              ? parsed.totalMergedCount
+              : typeof parsed.totalUnmergedCount === 'number'
+                ? parsed.totalUnmergedCount
+                : list.length
         for (const entry of list) {
           const candidate = JSON.stringify({
             ...baseMeta,
-            total: typeof parsed.total === 'number' ? parsed.total : list.length,
+            total,
             shown: kept.length + 1,
             truncatedForContext: true,
             [arrayKey]: [...kept, entry],
@@ -92,7 +122,7 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
             const headKept = kept.slice(0, Math.min(kept.length, 2))
             const headLen = JSON.stringify({
               ...baseMeta,
-              total: typeof parsed.total === 'number' ? parsed.total : list.length,
+              total,
               shown: headKept.length,
               truncatedForContext: true,
               [arrayKey]: headKept,
@@ -111,12 +141,13 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
             }
           }
         }
+        const coveredCount = compactDigest ? Math.max(effectiveKept.length, compactDigest.length) : effectiveKept.length
         const allCoveredByDigest = Boolean(compactDigest && compactDigest.length >= list.length)
         return JSON.stringify({
           ...baseMeta,
-          total: typeof parsed.total === 'number' ? parsed.total : list.length,
-          shown: allCoveredByDigest ? list.length : effectiveKept.length,
-          truncatedForContext: allCoveredByDigest ? false : effectiveKept.length < list.length,
+          total,
+          shown: allCoveredByDigest ? list.length : coveredCount,
+          truncatedForContext: allCoveredByDigest ? false : coveredCount < list.length,
           [arrayKey]: effectiveKept,
           ...(compactDigest ? { compactSummaryRows: compactDigest } : {}),
         })

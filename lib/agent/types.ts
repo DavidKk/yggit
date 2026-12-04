@@ -76,6 +76,7 @@ export interface EphemeralAgentConfig {
   baseUrl?: string
   cliCommand?: string
   modelsEndpoint?: string
+  contextWindow?: number
   temperature?: number
   maxTokens?: number
   stream?: boolean

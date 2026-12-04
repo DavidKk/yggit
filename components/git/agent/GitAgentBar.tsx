@@ -1,10 +1,10 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { LuBot, LuSend, LuSparkles, LuX } from 'react-icons/lu'
+import { LuBot, LuSend, LuSparkles, LuSquare, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Spinner, Tooltip } from '@/components/sk'
+import { Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import { type AgentOpenEventDetail, type AgentReference, isAgentSidebarOpen } from '@/lib/agent/agent-quote'
 import { isModelAllowed } from '@/lib/agent/model-filter'
@@ -35,7 +35,7 @@ export function getPillDistance(pos: { x: number; y: number }): number {
 
 export function GitAgentBar({ repoPath, className }: Props) {
   const t = useT()
-  const { sendMessage, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter } = useAgent()
+  const { sendMessage, stopRun, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter } = useAgent()
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -367,7 +367,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const trimmed = input.trim()
-    if ((!trimmed && !reference) || isProcessing || isModelBlocked) return
+    if ((!trimmed && !reference) || isModelBlocked) return
 
     let finalPrompt = trimmed
     if (reference) {
@@ -726,25 +726,40 @@ export function GitAgentBar({ repoPath, className }: Props) {
           {/* Quick Model & Platform Popover */}
           <AgentQuickModelPopover tabIndex={contentVisible ? 0 : -1} />
 
-          {/* Send Button */}
-          <Tooltip content={isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.send')} placement="top">
-            <span className="inline-flex">
-              <button
-                type="submit"
-                disabled={(!input.trim() && !reference) || isProcessing || isModelBlocked}
-                className={cn(
-                  'flex size-7 shrink-0 items-center justify-center rounded-full transition-all',
-                  (input.trim() || reference) && !isProcessing && !isModelBlocked
-                    ? 'bg-accent text-accent-ink shadow-xs hover:brightness-110 active:scale-95 cursor-pointer'
-                    : 'bg-[var(--overlay-06)] text-ink-soft/40 cursor-not-allowed opacity-50'
-                )}
-                aria-label={t('gitAgent.send')}
-                tabIndex={contentVisible ? 0 : -1}
-              >
-                {isProcessing ? <Spinner className="size-3 text-accent" /> : <LuSend className="size-3.5" />}
-              </button>
-            </span>
-          </Tooltip>
+          {/* Send / Stop Button */}
+          {(() => {
+            const hasSubmitPayload = Boolean(input.trim() || reference)
+            const canStop = isProcessing && !hasSubmitPayload
+            const disabled = !canStop && (!hasSubmitPayload || isModelBlocked)
+            return (
+              <Tooltip content={canStop ? t('gitAgent.stop') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.send')} placement="top">
+                <span className="inline-flex">
+                  <button
+                    type={canStop ? 'button' : 'submit'}
+                    disabled={disabled}
+                    onClick={
+                      canStop
+                        ? (e) => {
+                            e.stopPropagation()
+                            stopRun?.()
+                          }
+                        : undefined
+                    }
+                    className={cn(
+                      'flex size-7 shrink-0 items-center justify-center rounded-full transition-all',
+                      canStop || (hasSubmitPayload && !isModelBlocked)
+                        ? 'bg-accent text-accent-ink shadow-xs hover:brightness-110 active:scale-95 cursor-pointer'
+                        : 'bg-[var(--overlay-06)] text-ink-soft/40 cursor-not-allowed opacity-50'
+                    )}
+                    aria-label={canStop ? t('gitAgent.stop') : t('gitAgent.send')}
+                    tabIndex={contentVisible ? 0 : -1}
+                  >
+                    {canStop ? <LuSquare className="size-2.5 fill-current" /> : <LuSend className="size-3.5" />}
+                  </button>
+                </span>
+              </Tooltip>
+            )
+          })()}
         </div>
       </form>
     </>

@@ -2,6 +2,7 @@
 import { buildGitFileViewerTools, type GitFileViewerToolContext } from '@/components/git/diff/file-viewer-webmcp-tools'
 import { buildGitHistoryTools, type GitHistoryToolContext } from '@/components/git/history/history-webmcp-tools'
 import { buildGitHistoryWriteTools, type GitHistoryWriteToolContext } from '@/components/git/history/history-write-webmcp-tools'
+import { buildGitPanelWebMcpTools } from '@/components/git/sidebar/panel-webmcp-tools'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitCommit, GitLogView } from '@/lib/git/types'
 
@@ -190,6 +191,10 @@ describe('Git Center Pane & File Viewer WebMCP tools (isolated mocks only)', () 
 
     // GitHub remote excludes all mutating center-pane tools
     expect(buildGitHistoryWriteTools('github-remote', false, () => ctx)).toEqual([])
+
+    // History write tools must not collide with sidebar panel WebMCP tool names such as yggit_create_tag
+    const panelNames = new Set(buildGitPanelWebMcpTools('local', () => null).map((tool) => tool.name))
+    expect(Array.from(tools.keys()).filter((name) => panelNames.has(name))).toEqual([])
   })
 
   it('controls commit file listing, opening modes, and stepping in the file viewer', async () => {

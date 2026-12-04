@@ -647,6 +647,7 @@ export const gitCht: GitMessages = {
     deleteBranch: '刪除此分支',
     checkoutWorktree: '在獨立 Worktree 中檢出…',
     openWorktree: '開啟關聯 Worktree 工作區',
+    exitWorktree: '退出此 Worktree 工作區',
     openRemote: '在遠端倉庫開啟',
     openRemoteCommit: '在網頁開啟此 Commit',
     openRemoteBranch: '在網頁開啟此分支',

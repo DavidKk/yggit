@@ -112,6 +112,7 @@ export async function startLocalServerRun(params: {
   permissionConfig?: AgentRuntimePermissionConfig
   sessionId?: string
   runId?: string
+  steer?: boolean
 }): Promise<{ ok: true; runId: string; thread: ClientServerThreadPayload } | { ok: false; conflict: boolean } | null> {
   if (typeof fetch !== 'function') return null
   try {

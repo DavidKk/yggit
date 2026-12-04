@@ -123,7 +123,7 @@ export function GeneralSettingsSection() {
 
       <div className="flex items-center justify-between rounded-xl border border-line/70 bg-panel/60 px-4 py-2.5 text-xs text-ink-soft">
         <span>{t('gitAgent.generalDiagnosticsHint')}</span>
-        <Link href="/dev/logs/context" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
+        <Link href="/dev/logs/context" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
           <span>{t('gitAgent.generalDiagnosticsLink')}</span>
           <LuArrowUpRight className="size-3.5" aria-hidden="true" />
         </Link>

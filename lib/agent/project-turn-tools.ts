@@ -45,8 +45,20 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     })
   }
 
+  function resolveLiveProject() {
+    if (getDriverMode() !== mode) return null
+    if (project?.isActive()) return project
+    if (!project) return undefined
+    const latest = getActiveAgentProject()
+    if (latest && latest.mode === mode && matchesRequestedRepo(latest, repo)) {
+      return latest
+    }
+    return null
+  }
+
   function isActive() {
-    return getDriverMode() === mode && (!project || project.isActive())
+    const live = resolveLiveProject()
+    return live !== null
   }
 
   async function execute(
@@ -57,12 +69,15 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     options?: Parameters<typeof executeAgentTool>[4]
   ): Promise<ToolExecutionResponse> {
     if (!allowed.has(name)) return { ok: false, result: 'This tool is unavailable in the current session.' }
-    if (!isActive()) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
-    const pageTool = projectTools.get(name)
+    const live = resolveLiveProject()
+    if (live === null) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
+    const activeTools = live && live !== project ? new Map(live.tools.map((tool) => [tool.name, tool])) : projectTools
+    const pageTool = activeTools.get(name)
     if (!pageTool) {
       const response = await executeAgentTool(name, args, repo, traceId, options)
-      if (name === 'sync_branch' && response.ok && project?.refresh) {
-        await project.refresh(isActive).catch(() => undefined)
+      const refreshFn = live?.refresh ?? project?.refresh
+      if (name === 'sync_branch' && response.ok && refreshFn) {
+        await refreshFn(isActive).catch(() => undefined)
       }
       return response
     }

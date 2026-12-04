@@ -41,7 +41,7 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   const hints: string[] = []
   if (names.has('get_merged_branches')) {
     hints.push(
-      'Use get_merged_branches(targetBranch="master") for read-only queries asking which branches have already been merged into master/main (NEVER call yggit_merge_branch for read-only merge-status questions). On follow-ups asking "本地的分支有哪些？", return ONLY the local branches from that merged set (using localMergedBranches, includeRemote=false, or yggit_audit_branches(kind="local", onlyMerged=true)) and proactively ask whether to delete them if merged into master/origin/master.'
+      'Use get_merged_branches(targetBranch="master") for read-only queries asking which branches have already been merged into master/main (do NOT modify or delete branches). For broad queries without "本地"/"local", include BOTH local and remote origin/... branches and counts. Only on explicit local queries/follow-ups like "本地的分支有哪些？", return ONLY the local branches from that merged set (using localMergedBranches, includeRemote=false, or yggit_audit_branches(kind="local", onlyMerged=true)).'
     )
   }
   if (names.has('sync_branch')) {

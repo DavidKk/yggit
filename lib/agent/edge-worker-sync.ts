@@ -108,6 +108,19 @@ export async function startEdgeWorkerRun(
   })
 }
 
+/** Request cancellation of an active EDGE SharedWorker run by assistant message/run ID. */
+export function cancelEdgeWorkerRun(runId: string): boolean {
+  if (!runId) return false
+  const port = getEdgeWorkerPort()
+  if (!port) return false
+  try {
+    port.postMessage({ type: 'cancel_run', runId } satisfies EdgeWorkerClientMessage)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Clear EDGE IndexedDB + SharedWorker state for a project. */
 export async function clearEdgeWorkerThread(projectKey: string): Promise<void> {
   const port = getEdgeWorkerPort()

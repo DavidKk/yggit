@@ -121,5 +121,13 @@ describe('Agent Git Branches & Repo Summary Tools', () => {
     expect(remoteDirect.targetIsRemote).toBe(true)
     expect(remoteDirect.mergedIntoRemoteTarget).toBe(true)
     expect(remoteDirect.localMergedBranches).toContain('feature/already-merged')
+
+    // Simulate a merged remote branch and verify full merged summary includes remote branch names alongside local ones
+    git('update-ref', 'refs/remotes/origin/feature/remote-merged', mainHash)
+    const withRemoteMerged = await getGitMergedBranches({ repo, targetBranch: 'main', includeRemote: true })
+    expect(withRemoteMerged.remoteMergedCount).toBe(1)
+    expect(withRemoteMerged.mergedBranches.map((b) => b.name)).toContain('origin/feature/remote-merged')
+    expect(withRemoteMerged.summary).toContain('origin/feature/remote-merged')
+    expect(withRemoteMerged.summary).toContain('feature/already-merged')
   })
 })

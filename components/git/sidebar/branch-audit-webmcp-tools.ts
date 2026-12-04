@@ -92,7 +92,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
   const cleanupBranches: WebMcpToolDefinition = {
     name: 'yggit_cleanup_branches',
     description:
-      'Safely delete multiple matching local or remote branches after user confirmation. Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, query, or explicit names=[...]. Always skips the currently checked-out branch. Use this instead of calling yggit_delete_branch repeatedly.',
+      'DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, query, or explicit names=[...]. Always skips the currently checked-out branch.',
     annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true },
     inputSchema: {
       type: 'object',

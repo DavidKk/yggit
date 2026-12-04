@@ -151,6 +151,7 @@ export type GitAgentMessages = {
   processingCode?: string
   executedTool: string
   send: string
+  stop: string
   quickModelPopoverTitle: string
   quickSwitchModel: string
   channelProfile: string

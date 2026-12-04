@@ -660,6 +660,7 @@ export const gitZh: GitMessages = {
     deleteBranch: '删除此分支',
     checkoutWorktree: '在独立 Worktree 中检出…',
     openWorktree: '打开关联 Worktree 工作区',
+    exitWorktree: '退出此 Worktree 工作区',
     openRemote: '在远程仓库打开',
     openRemoteCommit: '在网页打开此 Commit',
     openRemoteBranch: '在网页打开此分支',

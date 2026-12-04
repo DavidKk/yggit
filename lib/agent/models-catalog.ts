@@ -1,8 +1,13 @@
 import { type GitDriverMode } from '@/lib/git/driver'
 
+import { recordKnownContextWindow } from './model-context-window'
+import type { AgentProviderType } from './types'
+
 export interface ModelCatalogItem {
   id: string
   name: string
+  contextWindow?: number
+  maxOutputTokens?: number
 }
 
 export interface ModelCatalogProbeRequest {
@@ -19,6 +24,7 @@ export interface ModelCatalogProbePlan {
   primaryUrl: string
   v1FallbackUrl: string | null
   ollamaTagsUrl: string | null
+  geminiNativeModelsUrl?: string | null
 }
 
 export interface ModelCatalogResult {
@@ -29,6 +35,17 @@ export interface ModelCatalogResult {
 
 export type ModelCatalogJsonFetcher = (url: string, headers: Record<string, string>, timeoutMs: number) => Promise<{ status: number; ok: boolean; json: unknown }>
 
+function pickPositiveInt(obj: Record<string, unknown>, keys: readonly string[]): number | undefined {
+  for (const key of keys) {
+    const raw = obj[key]
+    const num = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN
+    if (Number.isFinite(num) && num >= 512) {
+      return Math.trunc(num)
+    }
+  }
+  return undefined
+}
+
 /**
  * Parses diverse model catalogue payloads from OpenAI, Anthropic, Magpie, Ollama, LiteLLM, vLLM, etc.
  */
@@ -37,7 +54,7 @@ export function extractModelsFromResponse(json: unknown): ModelCatalogItem[] {
   const results: ModelCatalogItem[] = []
   const seen = new Set<string>()
 
-  function addModel(rawId: unknown, rawName?: unknown) {
+  function addModel(rawId: unknown, rawName?: unknown, contextWindow?: number, maxOutputTokens?: number) {
     if (typeof rawId !== 'string') return
     let id = rawId.trim()
     if (!id) return
@@ -48,7 +65,12 @@ export function extractModelsFromResponse(json: unknown): ModelCatalogItem[] {
     if (seen.has(id)) return
     seen.add(id)
     const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : id
-    results.push({ id, name })
+    results.push({
+      id,
+      name,
+      ...(contextWindow ? { contextWindow } : {}),
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    })
   }
 
   function processItem(item: unknown) {
@@ -59,11 +81,25 @@ export function extractModelsFromResponse(json: unknown): ModelCatalogItem[] {
     if (typeof item === 'object' && item !== null) {
       const obj = item as Record<string, unknown>
       const id = obj.id ?? obj.slug ?? obj.model ?? obj.model_name ?? obj.modelId ?? obj.name
-      const name = obj.display_name ?? obj.name ?? obj.model_name ?? obj.slug ?? obj.id ?? obj.model
+      const name = obj.displayName ?? obj.display_name ?? obj.name ?? obj.model_name ?? obj.slug ?? obj.id ?? obj.model
+      const contextWindow = pickPositiveInt(obj, [
+        'context_length',
+        'contextLength',
+        'context_window',
+        'contextWindow',
+        'max_model_len',
+        'maxModelLen',
+        'max_input_tokens',
+        'maxInputTokens',
+        'inputTokenLimit',
+        'max_context_length',
+        'maxContextLength',
+      ])
+      const maxOutputTokens = pickPositiveInt(obj, ['outputTokenLimit', 'max_output_tokens', 'maxOutputTokens', 'max_tokens'])
       if (id) {
-        addModel(id, name)
+        addModel(id, name, contextWindow, maxOutputTokens)
       } else if (obj.provider && obj.model) {
-        addModel(`${obj.provider}/${obj.model}`)
+        addModel(`${obj.provider}/${obj.model}`, undefined, contextWindow, maxOutputTokens)
       }
     }
   }
@@ -164,6 +200,8 @@ export function buildModelCatalogProbePlan(input: ModelCatalogProbeRequest): Mod
   const v1FallbackUrl = !ep && v1Candidate !== primaryUrl ? v1Candidate : null
   const isOllama = input.provider === 'ollama' || cleanBaseUrl.includes(':11434')
   const ollamaTagsUrl = isOllama ? `${cleanBaseUrl.replace(/\/v1$/, '')}/api/tags` : null
+  const geminiNativeModelsUrl =
+    isGemini && cleanBaseUrl.endsWith('/openai') ? `${cleanBaseUrl.slice(0, -'/openai'.length)}/models${resolvedApiKey ? `?key=${encodeURIComponent(resolvedApiKey)}` : ''}` : null
 
   return {
     cleanBaseUrl,
@@ -172,6 +210,7 @@ export function buildModelCatalogProbePlan(input: ModelCatalogProbeRequest): Mod
     primaryUrl,
     v1FallbackUrl,
     ollamaTagsUrl,
+    ...(geminiNativeModelsUrl ? { geminiNativeModelsUrl } : {}),
   }
 }
 
@@ -231,6 +270,28 @@ export async function probeModelCatalogWith(plan: ModelCatalogProbePlan, fetcher
     }
   }
 
+  // Enrich Gemini OpenAI-compat model lists with native inputTokenLimit / outputTokenLimit metadata when missing.
+  if (models.length > 0 && plan.geminiNativeModelsUrl && models.some((m) => !m.contextWindow)) {
+    try {
+      const nativeRes = await fetcher(plan.geminiNativeModelsUrl, plan.headers, 4000)
+      if (nativeRes.ok) {
+        const nativeModels = extractModelsFromResponse(nativeRes.json)
+        const byId = new Map(nativeModels.map((m) => [m.id, m]))
+        models = models.map((m) => {
+          const nativeMatch = byId.get(m.id)
+          if (!nativeMatch) return m
+          return {
+            ...m,
+            ...(m.contextWindow || nativeMatch.contextWindow ? { contextWindow: m.contextWindow ?? nativeMatch.contextWindow } : {}),
+            ...(m.maxOutputTokens || nativeMatch.maxOutputTokens ? { maxOutputTokens: m.maxOutputTokens ?? nativeMatch.maxOutputTokens } : {}),
+          }
+        })
+      }
+    } catch {
+      // Ignore optional Gemini native metadata enrichment failures
+    }
+  }
+
   return {
     models,
     status: lastStatus,
@@ -247,6 +308,14 @@ export async function fetchModelsCatalogForMode(
   mode: GitDriverMode,
   input: ModelCatalogProbeRequest & { profileId?: string }
 ): Promise<{ ok: boolean; models: ModelCatalogItem[]; message?: string }> {
+  const recordCatalogWindows = (items: ModelCatalogItem[]) => {
+    for (const item of items) {
+      if (item.contextWindow && item.contextWindow >= 512) {
+        recordKnownContextWindow({ provider: (input.provider || 'byop') as AgentProviderType, baseUrl: input.baseUrl, model: item.id }, item.contextWindow)
+      }
+    }
+  }
+
   if (mode === 'local') {
     const res = await fetch('/api/git/agent/models', {
       method: 'POST',
@@ -260,9 +329,11 @@ export async function fetchModelsCatalogForMode(
       }),
     })
     const data = (await res.json().catch(() => null)) as { models?: ModelCatalogItem[]; message?: string } | null
+    const models = Array.isArray(data?.models) ? data.models : []
+    recordCatalogWindows(models)
     return {
-      ok: res.ok && Array.isArray(data?.models) && data.models.length > 0,
-      models: Array.isArray(data?.models) ? data.models : [],
+      ok: res.ok && models.length > 0,
+      models,
       message: data?.message,
     }
   }
@@ -297,6 +368,7 @@ export async function fetchModelsCatalogForMode(
   }
 
   const result = await probeModelCatalogWith(plan, directFetcher, { allowUnauthRetry: Boolean(input.apiKey) })
+  recordCatalogWindows(result.models)
   return {
     ok: result.models.length > 0,
     models: result.models,

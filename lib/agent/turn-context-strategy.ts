@@ -1,0 +1,209 @@
+import type { TranslateFn } from './agent-reply-fallback'
+import { type ModelBudgetTier, resolveModelBudgetTier } from './context-compaction'
+import { DESTRUCTIVE_OR_MUTATING_TOOLS, type PlannedSubtaskStep, planTurnWithIntentSubagent, type TurnExecutionPlan } from './intent-planner'
+import {
+  COMPACT_SPLIT_CONTEXT_THRESHOLD,
+  estimatePromptTokens,
+  extractContextWindowFromError,
+  isContextOverflowError,
+  recordKnownContextWindow,
+  shouldSplitTurnExecution,
+  type SplitTurnDecision,
+} from './model-context-window'
+import type { RecordSessionLogInput } from './session-log-store'
+import { executeSubtaskOrchestration } from './subtask-orchestrator'
+import type { AgentChatMessage, AgentCompletionResponse, AgentToolDefinition, EphemeralAgentConfig } from './types'
+
+export interface TurnExecutionStrategy {
+  isSplit: boolean
+  decision: SplitTurnDecision
+  budgetTier: ModelBudgetTier
+  activeTools: AgentToolDefinition[]
+  allowedToolNames: Set<string>
+  executionPlan: TurnExecutionPlan | null
+}
+
+export function resolvePassthroughStrategySync(params: {
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow'>
+  systemMessagesForEstimation: AgentChatMessage[]
+  availableTools: AgentToolDefinition[]
+  forceSplit?: boolean
+}): TurnExecutionStrategy | null {
+  const decision = shouldSplitTurnExecution({
+    config: params.config,
+    messages: params.systemMessagesForEstimation,
+    tools: params.availableTools,
+    forceSplit: params.forceSplit,
+  })
+  if (decision.split) return null
+  return {
+    isSplit: false,
+    decision,
+    budgetTier: resolveModelBudgetTier(params.config, decision.contextWindow),
+    activeTools: params.availableTools,
+    allowedToolNames: new Set(params.availableTools.map((t) => t.function.name)),
+    executionPlan: null,
+  }
+}
+
+/**
+ * Resolve execution strategy for a turn:
+ * - Unknown / >= 200K / sufficient context window: direct full passthrough with zero pre-pruning.
+ * - Insufficient context window or overflow fallback: run AI Intent & Task Planner Subagent and isolate scoped tools.
+ */
+export async function resolveTurnExecutionStrategy(params: {
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow'>
+  prompt: string
+  history: AgentChatMessage[]
+  systemMessagesForEstimation: AgentChatMessage[]
+  availableTools: AgentToolDefinition[]
+  forceSplit?: boolean
+  signal: AbortSignal
+  runPlannerStep: (messages: AgentChatMessage[], signal: AbortSignal) => Promise<AgentCompletionResponse>
+}): Promise<TurnExecutionStrategy> {
+  const syncPassthrough = resolvePassthroughStrategySync(params)
+  if (syncPassthrough) return syncPassthrough
+
+  const { config, prompt, history, systemMessagesForEstimation, availableTools, forceSplit, signal, runPlannerStep } = params
+  const decision = shouldSplitTurnExecution({
+    config,
+    messages: systemMessagesForEstimation,
+    tools: availableTools,
+    forceSplit,
+  })
+
+  const effectiveSplitWindow = forceSplit ? Math.min(decision.contextWindow, COMPACT_SPLIT_CONTEXT_THRESHOLD) : decision.contextWindow
+  const budgetTier = resolveModelBudgetTier(config, effectiveSplitWindow)
+  const plan = await planTurnWithIntentSubagent({
+    prompt,
+    history,
+    availableTools,
+    signal,
+    runPlannerStep,
+  })
+
+  const allowMutating = plan.intent === 'cleanup_or_delete' || plan.intent === 'mutate'
+  const safePool = allowMutating ? availableTools : availableTools.filter((t) => !DESTRUCTIVE_OR_MUTATING_TOOLS.has(t.function.name))
+
+  let activeTools: AgentToolDefinition[]
+  if (plan.intent === 'chat' && plan.tasks.length === 0) {
+    activeTools = []
+  } else {
+    const plannedNames = new Set(plan.tasks.flatMap((task) => task.toolNames))
+    activeTools = safePool.filter((t) => plannedNames.has(t.function.name))
+    if (activeTools.length === 0 && plan.tasks.length > 0) {
+      activeTools = safePool.slice(0, 6)
+    }
+  }
+
+  return {
+    isSplit: true,
+    decision,
+    budgetTier,
+    activeTools,
+    allowedToolNames: new Set(safePool.map((t) => t.function.name)),
+    executionPlan: plan,
+  }
+}
+
+/**
+ * Learn real context window limit when an upstream API throws a context overflow error,
+ * persisting it so subsequent turns (and immediate retry) automatically split safely.
+ */
+export function learnOverflowContextLimit(params: {
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model'>
+  error: unknown
+  systemMessages: AgentChatMessage[]
+  tools: AgentToolDefinition[]
+}): number | null {
+  if (!isContextOverflowError(params.error)) return null
+  const reported = extractContextWindowFromError(params.error)
+  const estimated = estimatePromptTokens(params.systemMessages, params.tools)
+  const learned = reported ?? Math.max(2_048, Math.min(COMPACT_SPLIT_CONTEXT_THRESHOLD, Math.floor(estimated * 0.65)))
+  recordKnownContextWindow(params.config, learned)
+  return learned
+}
+
+export async function recoverOverflowSplitStrategy(params: {
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow'>
+  error: unknown
+  isAlreadySplit: boolean
+  signal: AbortSignal
+  systemMessages: AgentChatMessage[]
+  tools: AgentToolDefinition[]
+  prompt: string
+  history: AgentChatMessage[]
+  systemMessagesForEstimation: AgentChatMessage[]
+  availableTools: AgentToolDefinition[]
+  runPlannerStep: (messages: AgentChatMessage[], signal: AbortSignal) => Promise<AgentCompletionResponse>
+}): Promise<{ learnedLimit: number; strategy: TurnExecutionStrategy } | null> {
+  if (params.isAlreadySplit || params.signal.aborted) return null
+  const learnedLimit = learnOverflowContextLimit({
+    config: params.config,
+    error: params.error,
+    systemMessages: params.systemMessages,
+    tools: params.tools,
+  })
+  if (learnedLimit === null) return null
+  const strategy = await resolveTurnExecutionStrategy({
+    config: params.config,
+    prompt: params.prompt,
+    history: params.history,
+    systemMessagesForEstimation: params.systemMessagesForEstimation,
+    availableTools: params.availableTools,
+    forceSplit: true,
+    signal: params.signal,
+    runPlannerStep: params.runPlannerStep,
+  })
+  return { learnedLimit, strategy }
+}
+
+export function buildMultiStageSynthMessages(userPrompt: string, subtaskResult: unknown): AgentChatMessage[] {
+  return [
+    {
+      id: 'split_synth_sys',
+      role: 'system',
+      content: 'Do NOT output any tool_code. Synthesize the verified subtask results into one concise, factual answer in the user language.',
+      createdAt: 0,
+    },
+    {
+      id: 'split_synth_usr',
+      role: 'user',
+      content: `User request: ${userPrompt}\n\nSubtask findings:\n${JSON.stringify(subtaskResult)}`,
+      createdAt: Date.now(),
+    },
+  ]
+}
+
+export async function executePlannedStagesAndSynthesize(params: {
+  prompt: string
+  tasks: PlannedSubtaskStep[]
+  availableTools: AgentToolDefinition[]
+  allowedToolNames: Set<string>
+  budgetTier: ModelBudgetTier
+  signal: AbortSignal
+  sessionId?: string
+  runId?: string
+  t: TranslateFn
+  onLog?: (entry: RecordSessionLogInput) => void
+  onStageProgress?: (markdownProgress: string) => void
+  runLlmStep: (opts: { messages: AgentChatMessage[]; tools: AgentToolDefinition[]; signal: AbortSignal }) => Promise<AgentCompletionResponse>
+  executeTool: (name: string, parsedArgs: Record<string, unknown>) => Promise<{ ok: boolean; result: unknown }>
+  runSynthesis: (messages: AgentChatMessage[]) => Promise<AgentCompletionResponse>
+}): Promise<AgentCompletionResponse> {
+  const stagePool = params.availableTools.filter((tool) => params.allowedToolNames.has(tool.function.name))
+  const subOut = await executeSubtaskOrchestration({
+    args: { tasks: params.tasks },
+    availableTools: stagePool,
+    budgetTier: params.budgetTier,
+    signal: params.signal,
+    sessionId: params.sessionId,
+    runId: params.runId,
+    t: params.t,
+    onLog: params.onLog,
+    onStageProgress: params.onStageProgress ? (md) => params.onStageProgress?.(md) : undefined,
+    runLlmStep: params.runLlmStep,
+    executeTool: params.executeTool,
+  })
+  return params.runSynthesis(buildMultiStageSynthMessages(params.prompt, subOut.result))
+}

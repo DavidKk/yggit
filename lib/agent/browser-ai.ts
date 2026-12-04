@@ -4,6 +4,7 @@ import { removeBrowserDownload, requestOpenDownloadCenter, upsertBrowserDownload
 
 import { getBrowserAiDebugOverride, setBrowserAiDebugOverride } from './browser-ai-debug'
 import { markLocalRuntimeWarmedUp } from './local-warmup'
+import { recordKnownContextWindow } from './model-context-window'
 import { RedactionEngine } from './redact/engine'
 import { StreamingUnmasker, unmaskText } from './redact/unmask'
 import type { AgentChatMessage, AgentCompletionResponse } from './types'
@@ -41,12 +42,11 @@ interface LanguageModelApi {
 const BROWSER_AI_DOWNLOAD_ID = 'browser-ai:gemini-nano'
 
 const COMPACT_BROWSER_AI_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
-When repository action or data is needed, output ONLY a fenced \`\`\`tool_code block using JSON {"name": "...", "arguments": {...}}, e.g.:
+When a tool call is needed from the Available tools list provided below, output ONLY a fenced \`\`\`tool_code block using JSON {"name": "...", "arguments": {...}}, e.g.:
 \`\`\`tool_code
-{"name": "sync_branch", "arguments": {"branch": "master"}}
+{"name": "<tool_name>", "arguments": {"targetBranch": "master"}}
 \`\`\`
-Use yggit_audit_stashes (pagination offset/limit + month, branch, query, dateFrom/dateTo, minAgeDays, onlyOrphanBranch) for stashes, yggit_inspect_stashes_files when file counts/paths matter, yggit_cleanup_stale_stashes for batch stash deletion, get_merged_branches / get_unmerged_branches / check_branch_containment for read-only merge status queries (NEVER call yggit_merge_branch for read-only questions), yggit_audit_branches / yggit_cleanup_branches for branch filtering or batch deletion, and run_git_command(args=[...]) as LOCAL fallback.
-Follow-up rule: When the user follows up asking which of the prior merged/unmerged branches are local (e.g. "本地的分支有哪些？"), stay scoped to those branches (read localMergedBranches / non-"origin/" entries or call get_merged_branches(includeRemote=false) / yggit_audit_branches(kind="local", onlyMerged=true)) — NEVER list unrelated local sidebar branches via yggit_list_sidebar_items and NEVER ask the user to supply branch names. List ALL matching local branches completely without dropping tail items, and if local branches are merged into master (especially remote origin/master), proactively ask the user whether they want to delete those merged local branches. Reply concisely in Simplified Chinese when the user writes in Chinese.`
+ONLY call tools that appear in the Available tools list provided in this request. NEVER invent tool names, and NEVER invoke destructive cleanup/delete/merge/sync tools unless the user explicitly requested that destructive operation and that tool is provided in Available tools. Reply concisely in Simplified Chinese when the user writes in Chinese.`
 
 /** Compact JSON tool payloads cleanly without amputating `total` / `count` / local branch summary fields. */
 function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
@@ -116,6 +116,7 @@ function buildCompactBrowserAiInput(
   maxTotalChars = 6000
 ): { systemPrompt: string; promptText: string } {
   const synthOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Do NOT output any tool_code'))
+  const plannerOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Yggi Intent & Task Planner'))
   const extraSystem = messages
     .filter((m) => m.role === 'system' && m.content && !m.content.includes('You are Git Agent, an expert Git diagnostic'))
     .map((m) => m.content.trim())
@@ -124,10 +125,12 @@ function buildCompactBrowserAiInput(
     .slice(0, 4800)
 
   const today = new Date().toISOString().slice(0, 10)
-  const basePrompt = synthOnly
-    ? 'You are Yggi, a Git assistant in Yggdrasil. Do NOT output any tool_code or JSON tool block. Answer directly in plain concise text (reply in Simplified Chinese if the user writes in Chinese).'
-    : COMPACT_BROWSER_AI_SYSTEM_PROMPT
-  const systemPrompt = extraSystem ? `${basePrompt}\nToday: ${today}\n\n${extraSystem}` : `${basePrompt}\nToday: ${today}`
+  const basePrompt = plannerOnly
+    ? 'You are Yggi Intent & Task Planner. Output strictly valid JSON only.'
+    : synthOnly
+      ? 'You are Yggi, a Git assistant in Yggdrasil. Do NOT output any tool_code or JSON tool block. Answer directly in plain concise text (reply in Simplified Chinese if the user writes in Chinese).'
+      : COMPACT_BROWSER_AI_SYSTEM_PROMPT
+  const systemPrompt = plannerOnly ? extraSystem || basePrompt : extraSystem ? `${basePrompt}\nToday: ${today}\n\n${extraSystem}` : `${basePrompt}\nToday: ${today}`
 
   const nonSystem = messages.filter((m) => m.role !== 'system').slice(-maxMessages)
   const formatted: string[] = []
@@ -317,11 +320,11 @@ export async function ensureBrowserAiSession(options: EnsureBrowserAiOptions = {
     throw new Error('Browser AI model is unavailable on this device or Chrome Prompt API is disabled.')
   }
 
-  if (activeSessionPromise) {
+  const needsDownload = status === 'downloadable' || status === 'downloading'
+  if (needsDownload && activeSessionPromise) {
     return activeSessionPromise
   }
 
-  const needsDownload = status === 'downloadable' || status === 'downloading'
   const startedAt = Date.now()
 
   const run = async (): Promise<LanguageModelSession> => {
@@ -396,6 +399,10 @@ export async function ensureBrowserAiSession(options: EnsureBrowserAiOptions = {
       }
 
       const session = await api.create(createOptions)
+      const reportedWindow = (session as { contextWindow?: unknown; inputQuota?: unknown }).contextWindow ?? (session as { inputQuota?: unknown }).inputQuota
+      if (typeof reportedWindow === 'number' && Number.isFinite(reportedWindow) && reportedWindow >= 512) {
+        recordKnownContextWindow({ provider: 'browser-ai', model: 'gemini-nano' }, reportedWindow)
+      }
       markLocalRuntimeWarmedUp('browser-ai')
       if (needsDownload) {
         removeBrowserDownload(BROWSER_AI_DOWNLOAD_ID)
@@ -445,6 +452,9 @@ export async function runBrowserAiCompletion(options: {
         const stream = session.promptStreaming(promptText, { signal })
         let previousText = ''
         for await (const chunk of stream) {
+          if (signal?.aborted) {
+            throw new DOMException('The operation was aborted.', 'AbortError')
+          }
           // Chrome's promptStreaming can yield either incremental deltas or cumulative text depending on channel/version
           const delta = chunk.startsWith(previousText) && previousText.length > 0 ? chunk.slice(previousText.length) : chunk
           previousText = chunk.startsWith(previousText) ? chunk : previousText + chunk
@@ -489,7 +499,7 @@ export async function runBrowserAiCompletion(options: {
   try {
     return await runAttempt(8, 6000)
   } catch (err) {
-    if (isInputTooLargeError(err)) {
+    if (!signal?.aborted && isInputTooLargeError(err)) {
       return await runAttempt(3, 1800)
     }
     throw err

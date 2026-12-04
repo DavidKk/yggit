@@ -181,6 +181,7 @@ export interface AgentContextValue {
   messages: AgentChatMessage[]
   isProcessing: boolean
   sendMessage: (content: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage']; llmPrompt?: string }) => Promise<void>
+  stopRun?: () => void
   retryMessage: (assistantMsgId?: string) => Promise<void>
   clearMessages: () => void
   activeResultSummary: string | null

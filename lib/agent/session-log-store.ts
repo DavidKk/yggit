@@ -145,6 +145,21 @@ export function querySessionLogs(filter: { sessionId?: string; runId?: string; k
   return matched.slice(-limit)
 }
 
+export function executeClientSessionLogQuery(
+  parsedArgs: Record<string, unknown>,
+  fallbackSessionId: string
+): { ok: true; result: { sessionId: string; total: number; entries: SessionLogEntry[] } } {
+  const resolvedSessionId = typeof parsedArgs.sessionId === 'string' && parsedArgs.sessionId.trim() ? parsedArgs.sessionId.trim() : fallbackSessionId
+  const entries = querySessionLogs({
+    sessionId: resolvedSessionId,
+    runId: typeof parsedArgs.runId === 'string' && parsedArgs.runId.trim() ? parsedArgs.runId.trim() : undefined,
+    kind: typeof parsedArgs.kind === 'string' && parsedArgs.kind.trim() ? (parsedArgs.kind.trim() as SessionLogKind) : undefined,
+    query: typeof parsedArgs.query === 'string' && parsedArgs.query.trim() ? parsedArgs.query.trim() : undefined,
+    limit: typeof parsedArgs.limit === 'number' ? parsedArgs.limit : undefined,
+  })
+  return { ok: true, result: { sessionId: resolvedSessionId, total: entries.length, entries } }
+}
+
 /** Clear cached session logs (useful in unit tests or when purging local state). */
 export function clearSessionLogs(sessionId?: string): void {
   hydrateIfNeeded()

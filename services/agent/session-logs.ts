@@ -100,3 +100,20 @@ export function readServerSessionLogs(filter: {
   entries.sort((a, b) => a.timestamp - b.timestamp)
   return entries.slice(-limit)
 }
+
+export function executeServerSessionLogQuery(
+  parsedArgs: Record<string, unknown>,
+  fallbackSessionId: string,
+  dataDir?: string
+): { ok: true; data: { sessionId: string; total: number; entries: SessionLogEntry[] } } {
+  const resolvedSessionId = typeof parsedArgs.sessionId === 'string' && parsedArgs.sessionId.trim() ? parsedArgs.sessionId.trim() : fallbackSessionId
+  const entries = readServerSessionLogs({
+    sessionId: resolvedSessionId,
+    runId: typeof parsedArgs.runId === 'string' && parsedArgs.runId.trim() ? parsedArgs.runId.trim() : undefined,
+    kind: typeof parsedArgs.kind === 'string' && parsedArgs.kind.trim() ? (parsedArgs.kind.trim() as SessionLogKind) : undefined,
+    query: typeof parsedArgs.query === 'string' && parsedArgs.query.trim() ? parsedArgs.query.trim() : undefined,
+    limit: typeof parsedArgs.limit === 'number' ? parsedArgs.limit : undefined,
+    dataDir,
+  })
+  return { ok: true, data: { sessionId: resolvedSessionId, total: entries.length, entries } }
+}

@@ -105,6 +105,8 @@ export function AboutSettingsSection() {
             <div className="-mx-4 -my-3 divide-y divide-line/70">
               <Link
                 href="/dev/logs/operations"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="flex items-center justify-between px-4 py-3 text-xs font-medium text-ink hover:bg-panel-2/70 hover:text-accent transition-colors"
               >
                 <span>{t('gitAgent.aboutOpenLogs') || 'Runtime Logs'}</span>
@@ -112,6 +114,8 @@ export function AboutSettingsSection() {
               </Link>
               <Link
                 href="/dev/logs/context"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="flex items-center justify-between px-4 py-3 text-xs font-medium text-ink hover:bg-panel-2/70 hover:text-accent transition-colors"
               >
                 <span>{t('gitAgent.aboutOpenAgentLogs') || 'Agent Logs'}</span>

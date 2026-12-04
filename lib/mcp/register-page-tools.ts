@@ -17,7 +17,9 @@ export async function registerPageTools(tools: WebMcpToolDefinition[], controlle
     await Promise.all(
       tools.map(async (tool) => {
         if (signal.aborted) return
-        if (owners.has(tool.name)) throw new Error(`WebMCP tool "${tool.name}" already has an owner.`)
+        if (owners.has(tool.name)) {
+          throw new Error(`WebMCP tool "${tool.name}" already has an owner.`)
+        }
         owners.set(tool.name, signal)
         let registered = false
         signal.addEventListener(

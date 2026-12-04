@@ -13,6 +13,13 @@ import { listSkills } from '@/lib/skills/storage'
 
 import { applyToolExecutionSideEffects, buildAgentSystemMessages, resolveFallbackUiRoute, type useOptionalRouter } from './agent-context-types'
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
+import {
+  type BranchQueryReport,
+  extractBranchQueryReportFromToolResult,
+  resolveFinalAgentReplyText,
+  shouldForceCompactSynthesis,
+  withForcedSynthesisPrompt,
+} from './branch-reply-helper'
 import { createAgentRunId } from './chat-storage'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from './context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -26,28 +33,17 @@ import { projectTurnTools } from './project-turn-tools'
 import { RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from './run-runtime-policy'
-import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME, querySessionLogs, recordSessionLog, type SessionLogKind } from './session-log-store'
+import { executeClientSessionLogQuery, QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME, recordSessionLog } from './session-log-store'
 import type { AgentSidebarAnnotation } from './spotlight-context'
 import type { useOptionalSpotlight } from './spotlight-context'
-import { type AuditedStashEntry, buildDirectStashAuditReply, ensureCompleteStashAuditReply, extractAuditedStashesFromToolResult } from './stash-audit-helper'
+import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from './subtask-orchestrator'
 import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from './suggestion-card-tool'
-
-function executeClientSessionLogQuery(parsedArgs: Record<string, unknown>, fallbackSessionId: string): ToolExecutionResponse {
-  const resolvedSessionId = typeof parsedArgs.sessionId === 'string' && parsedArgs.sessionId.trim() ? parsedArgs.sessionId.trim() : fallbackSessionId
-  const entries = querySessionLogs({
-    sessionId: resolvedSessionId,
-    runId: typeof parsedArgs.runId === 'string' && parsedArgs.runId.trim() ? parsedArgs.runId.trim() : undefined,
-    kind: typeof parsedArgs.kind === 'string' && parsedArgs.kind.trim() ? (parsedArgs.kind.trim() as SessionLogKind) : undefined,
-    query: typeof parsedArgs.query === 'string' && parsedArgs.query.trim() ? parsedArgs.query.trim() : undefined,
-    limit: typeof parsedArgs.limit === 'number' ? parsedArgs.limit : undefined,
-  })
-  return { ok: true, result: { sessionId: resolvedSessionId, total: entries.length, entries } }
-}
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
-import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution, selectRelevantTools } from './tool-pruning'
+import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from './tool-pruning'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
+import { executePlannedStagesAndSynthesize, learnOverflowContextLimit, recoverOverflowSplitStrategy, resolveTurnExecutionStrategy } from './turn-context-strategy'
 import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeTurnBatchWithApproval } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentPersistedSuggestionCard, type EphemeralAgentConfig } from './types'
 
@@ -57,6 +53,7 @@ export interface ExecuteClientAgentTurnParams {
   initialAssistantId: string
   repo: string
   explicitRunId?: string
+  abortSignal?: AbortSignal
   sessionId: string
   config: EphemeralAgentConfig
   activeProfileId: string
@@ -144,26 +141,35 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     // Fallback
   }
 
-  const budgetTier = resolveModelBudgetTier(config)
-  const budgetSpec = getContextBudgetSpec(budgetTier)
-  const runStartedAt = Date.now()
+  let effectiveConfig = config
+  if (mode === 'edge' && !config.apiKey && config.hasApiKey) {
+    try {
+      const ephemeralKey = await openEdgeSecret(activeProfileId)
+      if (ephemeralKey) {
+        effectiveConfig = { ...config, apiKey: ephemeralKey }
+      }
+    } catch {
+      // Proceed with existing config
+    }
+  }
+
   let matchedSkillNames: string[] = []
-  let skillsPrompt = ''
+  let matchedSkills: Awaited<ReturnType<typeof listSkills>> = []
+  const runStartedAt = Date.now()
   try {
     const skills = await listSkills()
     const skillContext = extractSkillMatchContext(updatedHistory)
-    const matched = matchSkillsForPrompt(trimmed, skills, skillContext)
-    if (matched.length > 0) {
-      matchedSkillNames = matched.map((s) => s.name)
-      skillsPrompt = buildSkillsSystemPrompt(matched, budgetTier === 'compact' ? 'compact' : 'full')
+    matchedSkills = matchSkillsForPrompt(trimmed, skills, skillContext)
+    if (matchedSkills.length > 0) {
+      matchedSkillNames = matchedSkills.map((s) => s.name)
       if (activeTaskId) {
         await addStepToTask(activeTaskId, {
           type: 'skill_match',
-          title: `Matched Skills: ${matched.map((s) => s.name).join(', ')}`,
-          detail: matched.map((s) => s.description).join('; '),
+          title: `Matched Skills: ${matchedSkills.map((s) => s.name).join(', ')}`,
+          detail: matchedSkills.map((s) => s.description).join('; '),
         })
       }
-      traceLog.info(`Matched ${matched.length} skills for prompt: ${matched.map((s) => s.name).join(', ')}`, undefined, 'skill')
+      traceLog.info(`Matched ${matchedSkills.length} skills for prompt: ${matchedSkills.map((s) => s.name).join(', ')}`, undefined, 'skill')
     }
   } catch {
     // Fallback
@@ -180,16 +186,49 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     // Fallback
   }
 
-  const activeTools = selectRelevantTools(trimmed, combinedTools, budgetTier, updatedHistory)
-  const activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
-  const allowedToolNames = new Set(combinedTools.map((tool) => tool.function.name))
+  const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, params.abortSignal)
+  const buildSkillsText = (tier: ReturnType<typeof resolveModelBudgetTier>) =>
+    matchedSkills.length > 0 ? buildSkillsSystemPrompt(matchedSkills, tier === 'compact' ? 'compact' : 'full') : ''
+
+  const runPlannerStep = (plannerMessages: AgentChatMessage[], plannerSignal: AbortSignal) =>
+    sendAgentCompletion({
+      config: effectiveConfig,
+      profileId: activeProfileId,
+      cwd: session.cwd,
+      permissionMode: permissionConfig.mode,
+      permissionConfig,
+      messages: plannerMessages,
+      tools: [],
+      redactionEngine: engine,
+      purpose: 'task',
+      taskId: activeTaskId,
+      signal: plannerSignal,
+    })
+
+  const preEstimationTier = resolveModelBudgetTier(effectiveConfig)
+  const estimationHistory = buildAgentSystemMessages(updatedHistory, buildSkillsText(preEstimationTier))
+  let strategy = await resolveTurnExecutionStrategy({
+    config: effectiveConfig,
+    prompt: trimmed,
+    history: updatedHistory,
+    systemMessagesForEstimation: estimationHistory,
+    availableTools: combinedTools,
+    signal: deadline.signal,
+    runPlannerStep,
+  })
+  let budgetTier = strategy.budgetTier
+  let budgetSpec = getContextBudgetSpec(budgetTier)
+  let skillsPrompt = buildSkillsText(budgetTier)
+  let activeTools = strategy.activeTools
+  let activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
+  let allowedToolNames = strategy.allowedToolNames
   const toolParamNames = new Map(combinedTools.map((tool) => [tool.function.name, Object.keys(tool.function.parameters?.properties || {})]))
-  const buildSystemHistory = (history: AgentChatMessage[]) => {
-    const withSystem = applyCompactPromptIfNeeded(buildAgentSystemMessages(history, skillsPrompt), budgetTier)
-    return compactHistoryForModel(withSystem, budgetTier)
+  const buildSystemHistory = (history: AgentChatMessage[], tierOverride = budgetTier) => {
+    const withSystem = applyCompactPromptIfNeeded(buildAgentSystemMessages(history, skillsPrompt), tierOverride)
+    return compactHistoryForModel(withSystem, tierOverride)
   }
 
-  const requestHistory = buildSystemHistory(updatedHistory)
+  let requestHistory = buildSystemHistory(updatedHistory)
   const traceBase = {
     traceId: traceLog.traceId,
     sessionId,
@@ -207,19 +246,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   const nativeToolCalls: Array<{ name: string; arguments: string }> = []
   const fallbackToolCalls: Array<{ name: string; arguments: string }> = []
   let rawTurnOneContent = ''
-  const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS)
 
   try {
     if (isCli && mode === 'local' && repo && !session.cwd) throw new Error('Open the local Git project before using its CLI agent.')
     if (!session.isActive()) throw new Error('The active Git project changed.')
-    let accumulatedDelta = ''
-    let effectiveConfig = config
-    if (mode === 'edge' && !config.apiKey && config.hasApiKey) {
-      const ephemeralKey = await openEdgeSecret(activeProfileId)
-      if (ephemeralKey) {
-        effectiveConfig = { ...config, apiKey: ephemeralKey }
-      }
-    }
 
     const needsLocalWarmup =
       (effectiveConfig.provider === 'browser-ai' && !isLocalRuntimeWarmedUp('browser-ai')) ||
@@ -228,24 +258,120 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: '__local_warmup__' } } : m)))
     }
 
-    let res = await sendAgentCompletion({
-      config: effectiveConfig,
-      profileId: activeProfileId,
-      cwd: session.cwd,
-      permissionMode: permissionConfig.mode,
-      permissionConfig,
-      messages: requestHistory,
-      tools: activeTools,
-      redactionEngine: engine,
-      purpose: 'chat',
-      taskId: activeTaskId,
-      signal: deadline.signal,
-      onDelta: (chunk) => {
-        accumulatedDelta += chunk
-        const visibleContent = stripToolCodeBlocks(accumulatedDelta)
-        setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: visibleContent, statusTool: undefined } : m)))
-      },
-    })
+    const runStreamedCompletion = (targetId: string, msgs: AgentChatMessage[], toolsForCall: typeof activeTools) => {
+      let deltaBuf = ''
+      return sendAgentCompletion({
+        config: effectiveConfig,
+        profileId: activeProfileId,
+        cwd: session.cwd,
+        permissionMode: permissionConfig.mode,
+        permissionConfig,
+        messages: msgs,
+        tools: toolsForCall,
+        redactionEngine: engine,
+        purpose: 'chat',
+        taskId: activeTaskId,
+        signal: deadline.signal,
+        onDelta: (chunk) => {
+          deltaBuf += chunk
+          const visible = stripToolCodeBlocks(deltaBuf)
+          setMessages((prev) => prev.map((m) => (m.id === targetId ? { ...m, content: visible, statusTool: undefined } : m)))
+        },
+      })
+    }
+
+    const executePlannedStagesIfMultiTask = async (): Promise<Awaited<ReturnType<typeof sendAgentCompletion>> | null> => {
+      if (!strategy.isSplit || !strategy.executionPlan || strategy.executionPlan.tasks.length <= 1) return null
+      setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
+      return executePlannedStagesAndSynthesize({
+        prompt: trimmed,
+        tasks: strategy.executionPlan.tasks,
+        availableTools: combinedTools,
+        allowedToolNames: strategy.allowedToolNames,
+        budgetTier,
+        signal: deadline.signal,
+        sessionId,
+        runId,
+        t: tNow,
+        onLog: (entry) => recordSessionLog(entry),
+        onStageProgress: (md) => {
+          setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
+        },
+        runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
+          sendAgentCompletion({
+            config: effectiveConfig,
+            profileId: activeProfileId,
+            cwd: session.cwd,
+            permissionMode: permissionConfig.mode,
+            permissionConfig,
+            messages: subMsgs,
+            tools: subTools,
+            redactionEngine: engine,
+            purpose: 'chat',
+            taskId: activeTaskId,
+            signal: subSignal,
+          }),
+        executeTool: async (childName, childArgs) => {
+          if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
+            return executeClientSessionLogQuery(childArgs, sessionId)
+          }
+          const resArr = await executeTurnBatchWithApproval({
+            calls: [{ toolName: childName, parsedArgs: childArgs }],
+            navigated: false,
+            permissionConfig,
+            executeCall: async (c, _idx, execOpts) => session.execute(c.toolName, c.parsedArgs, traceLog.traceId, strategy.allowedToolNames, execOpts),
+            requestApproval: (approvalItem) =>
+              new Promise<AgentApprovalDecision>((resolve) => {
+                clientApprovalResolverRef.current = resolve
+                setClientPendingApproval(approvalItem)
+              }),
+          })
+          return resArr[0] ?? { ok: false, result: 'Tool execution skipped.' }
+        },
+        runSynthesis: (synthMsgs) => runStreamedCompletion(assistantMsgId, synthMsgs, []),
+      })
+    }
+
+    let res: Awaited<ReturnType<typeof sendAgentCompletion>>
+    const multiStageResult = await executePlannedStagesIfMultiTask()
+    if (multiStageResult) {
+      res = multiStageResult
+    } else {
+      try {
+        res = await runStreamedCompletion(assistantMsgId, requestHistory, activeTools)
+      } catch (turnOneErr) {
+        const recovered = await recoverOverflowSplitStrategy({
+          config: effectiveConfig,
+          error: turnOneErr,
+          isAlreadySplit: strategy.isSplit,
+          signal: deadline.signal,
+          systemMessages: requestHistory,
+          tools: activeTools,
+          prompt: trimmed,
+          history: updatedHistory,
+          systemMessagesForEstimation: estimationHistory,
+          availableTools: combinedTools,
+          runPlannerStep,
+        })
+        if (!recovered) throw turnOneErr
+        traceLog.info(`Context overflow detected; learned limit=${recovered.learnedLimit} tokens and retrying with split planner [run=${runId}]`)
+        strategy = recovered.strategy
+        budgetTier = strategy.budgetTier
+        budgetSpec = getContextBudgetSpec(budgetTier)
+        skillsPrompt = buildSkillsText(budgetTier)
+        activeTools = strategy.activeTools
+        activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
+        allowedToolNames = strategy.allowedToolNames
+        requestHistory = buildSystemHistory(updatedHistory)
+        traceBase.toolNames = activeTools.map((t) => t.function.name)
+        traceBase.requestMessages = requestHistory.map((m) => ({ role: m.role, content: m.content }))
+        res = (await executePlannedStagesIfMultiTask()) ?? (await runStreamedCompletion(assistantMsgId, requestHistory, activeTools))
+      }
+    }
+
+    if (deadline.signal.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError')
+    }
 
     if (activeTaskId) {
       await addStepToTask(activeTaskId, {
@@ -262,11 +388,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let navigated = false
     let hitLoopGuard = false
     let latestAuditedStashes: AuditedStashEntry[] = []
+    let latestBranchReport: BranchQueryReport | null = null
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     let deferredApproval: DeferredApprovalPayload | null = null
     const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
     let deferredProse = ''
     const stuckDetector = createStuckLoopDetector()
+    const seenRoundSignatures = new Set<string>()
 
     for (let round = 0; !deadline.signal.aborted; round++) {
       const native = res.toolCalls ?? []
@@ -328,6 +456,9 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
                 deferredProse = effectiveContent
               },
               executeCall: async ({ toolName, parsedArgs }, index, execOptions) => {
+                if (deadline.signal.aborted) {
+                  throw new DOMException('The operation was aborted.', 'AbortError')
+                }
                 const branchArg = typeof parsedArgs.branch === 'string' && parsedArgs.branch.trim() ? parsedArgs.branch.trim() : undefined
                 setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: toolName, branch: branchArg } } : m)))
                 stepStartTimes.set(index, Date.now())
@@ -446,6 +577,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
             latestAuditedStashes = audited
           }
         }
+        const branchReport = toolExec.ok ? extractBranchQueryReportFromToolResult(tc.function.name, toolExec.result) : null
+        if (branchReport) {
+          latestBranchReport = branchReport
+        }
 
         const nestedSpotlight =
           !toolExec.sidebarSpotlightTargets && toolExec.result && typeof toolExec.result === 'object'
@@ -464,6 +599,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           content: shapedForModel,
           createdAt: Date.now(),
         })
+      }
+
+      if (deadline.signal.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError')
       }
 
       if (deferredApproval) {
@@ -507,26 +646,32 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       ])
       if (isCli && (navigated || !session.isActive())) throw new Error('The active Git project changed.')
 
-      let secondTurnDelta = ''
-      const allowToolsNext = !navigated && session.isActive()
-      res = await sendAgentCompletion({
-        config: effectiveConfig,
-        profileId: activeProfileId,
-        cwd: session.cwd,
-        permissionMode: permissionConfig.mode,
-        permissionConfig,
-        messages: buildSystemHistory(history),
-        tools: allowToolsNext ? activeTools : [],
-        redactionEngine: engine,
-        purpose: 'chat',
-        taskId: activeTaskId,
-        signal: deadline.signal,
-        onDelta: (chunk) => {
-          secondTurnDelta += chunk
-          const visibleContent = stripToolCodeBlocks(secondTurnDelta)
-          setMessages((prev) => prev.map((m) => (m.id === nextAssistantId ? { ...m, content: visibleContent } : m)))
-        },
+      const forceCompactSynth = shouldForceCompactSynthesis({
+        isSplit: strategy.isSplit,
+        isCompactTier: budgetTier === 'compact',
+        plannedTaskCount: strategy.executionPlan?.tasks.length,
+        currentSig,
+        seenSignatures: seenRoundSignatures,
+        roundCalls: preparedCalls.map((c, idx) => ({ toolName: c.toolName, ok: Boolean(batchResults[idx]?.ok) })),
       })
+      seenRoundSignatures.add(currentSig)
+
+      const allowToolsNext = !navigated && session.isActive() && !forceCompactSynth
+      const nextTools = allowToolsNext ? activeTools : []
+      const nextMessages = withForcedSynthesisPrompt(buildSystemHistory(history), forceCompactSynth)
+      try {
+        res = await runStreamedCompletion(nextAssistantId, nextMessages, nextTools)
+      } catch (followUpErr) {
+        const learned = !deadline.signal.aborted ? learnOverflowContextLimit({ config: effectiveConfig, error: followUpErr, systemMessages: nextMessages, tools: nextTools }) : null
+        if (learned === null) throw followUpErr
+        budgetTier = 'compact'
+        budgetSpec = getContextBudgetSpec('compact')
+        res = await runStreamedCompletion(nextAssistantId, buildSystemHistory(history, 'compact'), [])
+      }
+
+      if (deadline.signal.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError')
+      }
 
       usage = res.usage ?? usage
       if (activeTaskId) {
@@ -541,19 +686,16 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     }
 
     const resolvedDeferred = deferredApproval as DeferredApprovalPayload | null
-    const strippedContent = stripToolCodeBlocks(res.content)
-    const isEmptyModelReply = !strippedContent.trim()
-    const resolvedFromStashAudit = !resolvedDeferred && isEmptyModelReply && latestAuditedStashes.length > 0
-    const isFallbackReply = !resolvedDeferred && isEmptyModelReply && !resolvedFromStashAudit
-    const cleanedContent = resolvedDeferred
-      ? deferredProse.trim() || tNow('gitAgent.approvalCardPrompt') || 'Please confirm the operation in the card below.'
-      : resolvedFromStashAudit
-        ? buildDirectStashAuditReply(latestAuditedStashes, tNow)
-        : !isEmptyModelReply
-          ? latestAuditedStashes.length > 0
-            ? ensureCompleteStashAuditReply(strippedContent, latestAuditedStashes, tNow)
-            : strippedContent
-          : resolveFallbackAssistantContent({ rawContent: res.content, toolExecutions, hitToolLimit: hitLoopGuard }, tNow)
+    const { cleanedContent, isFallbackReply } = resolveFinalAgentReplyText({
+      rawContent: res.content,
+      hasDeferredApproval: Boolean(resolvedDeferred),
+      deferredProse,
+      latestAuditedStashes,
+      latestBranchReport,
+      toolExecutions,
+      hitLoopGuard,
+      t: tNow,
+    })
     const deferredCard = resolvedDeferred
       ? {
           approval: resolvedDeferred.approval,
@@ -607,38 +749,56 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   } catch (err) {
     const rawErr = err instanceof Error ? err.message : 'Agent invocation failed'
     const timedOut = deadline.didTimeout()
-    const errorMsg = timedOut && toolExecutions.length > 0 ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, tNow) : localizeAgentError(err, tNow)
+    const cancelledByUser = Boolean(params.abortSignal?.aborted) && !timedOut
+    const abortedWithPartialOrTools = cancelledByUser || (timedOut && toolExecutions.length > 0)
+    const fallbackMsg = abortedWithPartialOrTools ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, tNow) : localizeAgentError(err, tNow)
     if (activeTaskId) {
-      await failTask(activeTaskId, errorMsg)
+      if (cancelledByUser) {
+        await completeTask(activeTaskId, {})
+      } else {
+        await failTask(activeTaskId, fallbackMsg)
+      }
     }
-    traceLog.error(`Agent task failed [session=${sessionId}] [run=${runId}]: ${rawErr}`)
+    if (cancelledByUser) {
+      traceLog.info(`Agent task cancelled by user [session=${sessionId}] [run=${runId}]`)
+    } else {
+      traceLog.error(`Agent task failed [session=${sessionId}] [run=${runId}]: ${rawErr}`)
+    }
+    let finalVisibleContent = fallbackMsg
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== assistantMsgId) return m
+        const existingContent = m.content?.trim() ? m.content : ''
+        const resolvedContent = abortedWithPartialOrTools && existingContent ? existingContent : fallbackMsg
+        finalVisibleContent = resolvedContent
+        return {
+          ...m,
+          content: resolvedContent,
+          sessionId,
+          runId,
+          traceId: traceLog.traceId,
+          isStreaming: false,
+          statusTool: undefined,
+          isError: !abortedWithPartialOrTools,
+          isFallback: abortedWithPartialOrTools && !existingContent ? true : undefined,
+          durationMs: Date.now() - runStartedAt,
+        }
+      })
+    )
+    if (cancelledByUser) {
+      setActiveResultSummary(finalVisibleContent.slice(0, 120))
+    }
     recordAgentTrace({
       ...traceBase,
       durationMs: Date.now() - runStartedAt,
-      status: 'error',
+      status: cancelledByUser ? 'success' : 'error',
       nativeToolCalls,
       fallbackToolCalls,
       toolExecutions,
       rawTurnOneContent,
-      visibleContent: errorMsg,
-      error: rawErr,
+      visibleContent: finalVisibleContent,
+      error: cancelledByUser ? undefined : rawErr,
     })
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === assistantMsgId
-          ? {
-              ...m,
-              content: errorMsg,
-              sessionId,
-              runId,
-              traceId: traceLog.traceId,
-              isStreaming: false,
-              isError: !(timedOut && toolExecutions.length > 0),
-              isFallback: (timedOut && toolExecutions.length > 0) || undefined,
-            }
-          : m
-      )
-    )
   } finally {
     deadline.cleanup()
     setIsProcessing(false)

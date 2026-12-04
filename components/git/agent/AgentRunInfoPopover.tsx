@@ -53,7 +53,7 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
             key: 'trace',
             label: t('gitAgent.traceIdLabel') || 'Trace ID',
             value: traceId,
-            href: `/dev/logs/context?id=${encodeURIComponent(traceId)}`,
+            href: `/dev/logs/context?q=${encodeURIComponent(traceId)}&id=${encodeURIComponent(traceId)}`,
           },
         ]
       : []),
@@ -65,16 +65,18 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        type="button"
-        aria-label={triggerLabel}
-        className={cn(
-          'inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer transition-colors',
-          open && 'bg-[var(--overlay-08)] text-accent'
-        )}
-      >
-        <LuHash className="size-3" />
-      </Popover.Trigger>
+      <Tooltip content={triggerLabel} placement="top" suppressed={open}>
+        <Popover.Trigger
+          type="button"
+          aria-label={triggerLabel}
+          className={cn(
+            'inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer transition-colors',
+            open && 'bg-[var(--overlay-08)] text-accent'
+          )}
+        >
+          <LuHash className="size-3" />
+        </Popover.Trigger>
+      </Tooltip>
 
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={6} className="z-50">
@@ -108,7 +110,11 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
                     <Tooltip content={t('gitAgent.openLogsTooltip') || 'Open in Logs'} placement="top">
                       <Link
                         href={row.href}
-                        onClick={() => setOpen(false)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                          window.setTimeout(() => setOpen(false), 0)
+                        }}
                         className="inline-flex size-5 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-accent active:scale-95 cursor-pointer transition-colors"
                         aria-label={`${t('gitAgent.openLogsTooltip') || 'Open in Logs'}: ${row.label}`}
                       >

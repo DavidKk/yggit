@@ -205,7 +205,7 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
   const source: ReturnType<typeof sidebarToolSource> | null = view ? sidebarToolSource(view, mode) : null
   const scope = view && !load.pending && load.mode === mode && isGitPage(pathname) ? JSON.stringify([mode, view.repo, source, load.revision]) : null
   const current = useRef<CurrentContextRef | null>(null)
-  const projectSession = useRef<{ stop: () => void; tools: WebMcpToolDefinition[] } | null>(null)
+  const projectSession = useRef<{ stop: () => void; tools: WebMcpToolDefinition[]; projectTools: WebMcpToolDefinition[] } | null>(null)
   const confirmProject = useRef({ t, confirm, spotlight })
   const [writableScope, setWritableScope] = useState<string | null>(null)
   const repo = view?.repo
@@ -308,7 +308,7 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
       controller.abort()
       unpublish()
     }
-    projectSession.current = { stop, tools }
+    projectSession.current = { stop, tools: [...tools, ...sidebarTools, ...agentStashTools, ...agentPanelTools, ...agentBranchTools], projectTools: tools }
     return () => {
       stop()
       projectSession.current = null
@@ -334,7 +334,15 @@ export function useGitSidebarWebMcp({ view, selection, select, openRepo, switchW
     const stashTools = source ? buildGitStashTools(source, buildStashCtx) : []
     const panelTools = source ? buildGitPanelWebMcpTools(source, buildPanelCtx) : []
     const branchTools = source ? buildGitBranchAuditTools(source, buildBranchAuditCtx, writable) : []
-    return [...sidebarTools, ...stashTools, ...panelTools, ...branchTools, ...(projectSession.current?.tools ?? [])]
+    // Deduplicate by tool name because projectSession.current.tools already includes sidebar/panel subsets for Agent turns.
+    const seen = new Set<string>()
+    const combined: WebMcpToolDefinition[] = []
+    for (const tool of [...sidebarTools, ...stashTools, ...panelTools, ...branchTools, ...(projectSession.current?.projectTools ?? [])]) {
+      if (seen.has(tool.name)) continue
+      seen.add(tool.name)
+      combined.push(tool)
+    }
+    return combined
   })
 
   function onLoadStart(repo: string) {

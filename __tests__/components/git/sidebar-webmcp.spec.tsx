@@ -228,8 +228,22 @@ it('binds the built-in local CLI turn to its project and rejects tools outside t
     result: 'This tool is unavailable in the current session.',
   })
 
+  // Same-repo view refresh must keep the active turn valid instead of falsely reporting a project change.
+  await render(makeView('/private/alpha'))
+  expect(session.isActive()).toBe(true)
+
   await render(makeView('/private/beta'))
   await expect(session.execute('yggit_get_project_context', {}, 'trace', allowed)).resolves.toMatchObject({ ok: false, result: expect.stringContaining('project changed') })
+})
+
+it('does not register duplicate WebMCP tool names such as yggit_create_tag in useGitSidebarWebMcp', async () => {
+  registerTool.mockClear()
+  await render(makeView('/private/alpha'))
+  expect(tools.has('yggit_create_tag')).toBe(true)
+  // StrictMode mounts/unmounts/remounts once; ensure each registered batch had unique names (no double yggit_create_tag within a single registration).
+  const registeredInLastPass = registerTool.mock.calls.slice(-tools.size).map(([t]) => t.name)
+  expect(new Set(registeredInLastPass).size).toBe(registeredInLastPass.length)
+  expect(registeredInLastPass.filter((n) => n === 'yggit_create_tag')).toHaveLength(1)
 })
 
 it('scopes project tools and IDs to the active page and preserves local Workdesk navigation', async () => {

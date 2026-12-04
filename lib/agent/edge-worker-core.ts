@@ -32,6 +32,7 @@ export interface EdgeWorkerStartRunPayload {
   extraSystemPrompt?: string
   sessionId?: string
   runId?: string
+  steer?: boolean
   locale?: string
 }
 
@@ -136,12 +137,19 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
     return fresh
   }
 
-  async function executeEdgeWorkerRun(payload: EdgeWorkerStartRunPayload, seedThread: EdgeStoredAgentThread, signal: AbortSignal): Promise<void> {
+  async function executeEdgeWorkerRun(
+    payload: EdgeWorkerStartRunPayload,
+    seedThread: EdgeStoredAgentThread,
+    runHandle: { runId: string; projectKey: string; controller: AbortController }
+  ): Promise<void> {
     const { projectKey, assistantMsgId, config, repo, branch, redactionOptions, extraSystemPrompt } = payload
+    const signal = runHandle.controller.signal
+    const isSuperseded = () => activeRuns.get(assistantMsgId) !== runHandle
     let current = seedThread
     let lastFlushAt = Date.now()
 
     const commit = (updater: (prev: EdgeStoredAgentThread) => EdgeStoredAgentThread, forcePersist = false) => {
+      if (isSuperseded()) return
       const next = updater(current)
       current = {
         ...next,
@@ -285,32 +293,36 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
         true
       )
     } catch (err) {
-      const t = translateForLocale(payload.locale)
-      const resolvedRunId = payload.runId || assistantMsgId
-      const cancelled = signal.aborted
-      const msg = cancelled ? resolveFallbackAssistantContent({ aborted: true }, t) : localizeAgentError(err, t)
-      commit(
-        (prev) => ({
-          ...prev,
-          messages: finalizeMessages(prev.messages).map((m) =>
-            m.id === assistantMsgId && !m.content?.trim()
-              ? { ...m, content: msg, sessionId: payload.sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
-              : m
-          ),
-          activeRun: prev.activeRun
-            ? {
-                ...prev.activeRun,
-                status: cancelled ? 'cancelled' : 'failed',
-                updatedAt: Date.now(),
-                error: msg,
-              }
-            : null,
-        }),
-        true
-      )
+      if (!isSuperseded()) {
+        const t = translateForLocale(payload.locale)
+        const resolvedRunId = payload.runId || assistantMsgId
+        const cancelled = signal.aborted
+        const msg = cancelled ? resolveFallbackAssistantContent({ aborted: true }, t) : localizeAgentError(err, t)
+        commit(
+          (prev) => ({
+            ...prev,
+            messages: finalizeMessages(prev.messages).map((m) =>
+              m.id === assistantMsgId && !m.content?.trim()
+                ? { ...m, content: msg, sessionId: payload.sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
+                : m
+            ),
+            activeRun: prev.activeRun
+              ? {
+                  ...prev.activeRun,
+                  status: cancelled ? 'cancelled' : 'failed',
+                  updatedAt: Date.now(),
+                  error: msg,
+                }
+              : null,
+          }),
+          true
+        )
+      }
     } finally {
       deadline.cleanup()
-      activeRuns.delete(assistantMsgId)
+      if (!isSuperseded()) {
+        activeRuns.delete(assistantMsgId)
+      }
     }
   }
 
@@ -341,10 +353,15 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
 
     if (msg.type === 'start_run') {
       const { requestId, payload } = msg
-      if (getActiveRunForProject(payload.projectKey)) {
-        const current = await ensureThread(payload.projectKey)
-        port.postMessage({ type: 'start_ack', requestId, ok: false, conflict: true, thread: current } satisfies EdgeWorkerServerMessage)
-        return
+      const existing = getActiveRunForProject(payload.projectKey)
+      if (existing) {
+        if (!payload.steer) {
+          const current = await ensureThread(payload.projectKey)
+          port.postMessage({ type: 'start_ack', requestId, ok: false, conflict: true, thread: current } satisfies EdgeWorkerServerMessage)
+          return
+        }
+        activeRuns.delete(existing.runId)
+        existing.controller.abort()
       }
 
       const prev = await ensureThread(payload.projectKey)
@@ -368,15 +385,16 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       void writeThread(seedThread)
 
       const controller = new AbortController()
-      activeRuns.set(payload.assistantMsgId, {
+      const runHandle = {
         runId: payload.assistantMsgId,
         projectKey: payload.projectKey,
         controller,
-      })
+      }
+      activeRuns.set(payload.assistantMsgId, runHandle)
 
       port.postMessage({ type: 'start_ack', requestId, ok: true, thread: seedThread } satisfies EdgeWorkerServerMessage)
       broadcastToPorts({ type: 'thread', thread: seedThread })
-      void executeEdgeWorkerRun(payload, seedThread, controller.signal)
+      void executeEdgeWorkerRun(payload, seedThread, runHandle)
     }
   }
 

@@ -1,17 +1,24 @@
 import crypto from 'node:crypto'
 
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
-import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from '@/lib/agent/context-compaction'
+import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
-import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME, type SessionLogKind } from '@/lib/agent/session-log-store'
+import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME } from '@/lib/agent/session-log-store'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
 import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
 import { withSystemPrompt } from '@/lib/agent/system-prompt'
-import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution, selectRelevantTools } from '@/lib/agent/tool-pruning'
+import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
+import {
+  executePlannedStagesAndSynthesize,
+  learnOverflowContextLimit,
+  recoverOverflowSplitStrategy,
+  resolvePassthroughStrategySync,
+  resolveTurnExecutionStrategy,
+} from '@/lib/agent/turn-context-strategy'
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
 import { readServerAgentPermissions } from './permission-store'
@@ -25,21 +32,8 @@ import {
   writeServerAgentThread,
 } from './run-store'
 import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
-import { executeBackgroundRunTool, getServerExecutableTools, type ServerToolDispatchResult } from './server-tools'
-import { appendServerSessionLog, readServerSessionLogs } from './session-logs'
-
-function executeServerSessionLogQuery(parsedArgs: Record<string, unknown>, fallbackSessionId: string, dataDir?: string): ServerToolDispatchResult {
-  const resolvedSessionId = typeof parsedArgs.sessionId === 'string' && parsedArgs.sessionId.trim() ? parsedArgs.sessionId.trim() : fallbackSessionId
-  const entries = readServerSessionLogs({
-    sessionId: resolvedSessionId,
-    runId: typeof parsedArgs.runId === 'string' && parsedArgs.runId.trim() ? parsedArgs.runId.trim() : undefined,
-    kind: typeof parsedArgs.kind === 'string' && parsedArgs.kind.trim() ? (parsedArgs.kind.trim() as SessionLogKind) : undefined,
-    query: typeof parsedArgs.query === 'string' && parsedArgs.query.trim() ? parsedArgs.query.trim() : undefined,
-    limit: typeof parsedArgs.limit === 'number' ? parsedArgs.limit : undefined,
-    dataDir,
-  })
-  return { ok: true, data: { sessionId: resolvedSessionId, total: entries.length, entries } }
-}
+import { executeBackgroundRunTool, getServerExecutableTools } from './server-tools'
+import { appendServerSessionLog, executeServerSessionLogQuery } from './session-logs'
 
 export interface StartServerAgentRunInput {
   projectKey: string
@@ -55,6 +49,7 @@ export interface StartServerAgentRunInput {
   permissionConfig?: AgentRuntimePermissionConfig
   sessionId?: string
   runId?: string
+  steer?: boolean
   locale?: string
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
@@ -210,8 +205,18 @@ function buildSystemMessagesForRun(history: AgentChatMessage[], repo?: string, b
  */
 export function startServerAgentRun(input: StartServerAgentRunInput): { runId: string; thread: LocalServerAgentThread } {
   const { projectKey, assistantMsgId, dataDir } = input
-  if (getActiveRunForProject(projectKey)) {
-    throw new Error('A background run is already active for this project')
+  const existing = getActiveRunForProject(projectKey)
+  if (existing) {
+    if (!input.steer) {
+      throw new Error('A background run is already active for this project')
+    }
+    const waiter = pendingApprovals.get(existing.runId)
+    if (waiter) {
+      pendingApprovals.delete(existing.runId)
+      waiter.resolve(false)
+    }
+    activeRuns.delete(existing.runId)
+    existing.controller.abort()
   }
 
   const prev = getServerAgentThread(projectKey, { dataDir })
@@ -248,15 +253,18 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
   )
 
   const controller = new AbortController()
-  activeRuns.set(assistantMsgId, { runId: assistantMsgId, projectKey, controller, dataDir })
+  const runHandle: ActiveRunHandle = { runId: assistantMsgId, projectKey, controller, dataDir }
+  activeRuns.set(assistantMsgId, runHandle)
   emitThread(initialThread)
 
-  void executeDetachedRun(input, initialThread, controller.signal)
+  void executeDetachedRun(input, initialThread, runHandle)
   return { runId: assistantMsgId, thread: initialThread }
 }
 
-async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, signal: AbortSignal): Promise<void> {
+async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: LocalServerAgentThread, runHandle: ActiveRunHandle): Promise<void> {
   const { assistantMsgId, config, profileId, repo, branch, redactionOptions, extraSystemPrompt, sessionId, runId: inputRunId, locale, dataDir, llmRunner } = input
+  const signal = runHandle.controller.signal
+  const isSuperseded = () => activeRuns.get(assistantMsgId) !== runHandle
   const resolvedRunId = inputRunId || assistantMsgId
   const t = translateForLocale(locale)
   const toolExecutions: ToolExecutionSummary[] = []
@@ -269,24 +277,57 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         : readServerAgentPermissions(dataDir)
   const runLlm = llmRunner ?? callServerLlmStep
   const allTools = [...getServerExecutableTools(), SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
-  const budgetTier = resolveModelBudgetTier(config)
-  const budgetSpec = getContextBudgetSpec(budgetTier)
   const latestPrompt =
     seedThread.messages
       .slice()
       .reverse()
       .find((m) => m.role === 'user')?.content || ''
-  const tools = selectRelevantTools(latestPrompt, allTools, budgetTier, seedThread.messages)
-  const toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
-  const allowedToolNames = new Set(allTools.map((tDef) => tDef.function.name))
-  const toolParamNames = new Map(allTools.map((tDef) => [tDef.function.name, Object.keys(tDef.function.parameters?.properties || {})]))
   const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, signal)
   const stuckDetector = createStuckLoopDetector()
+
+  const redactionOpts = redactionOptions ?? DEFAULT_REDACTION_OPTIONS
+  const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
+  const runPlannerStep = (plannerMessages: AgentChatMessage[], plannerSignal: AbortSignal) =>
+    runLlm({
+      config,
+      profileId,
+      messages: plannerMessages,
+      tools: [],
+      redactionEngine,
+      signal: plannerSignal,
+      cwd: repo || undefined,
+      permissionMode: permissionConfig.mode,
+      permissionConfig,
+    })
+
+  const estimationMessages = buildSystemMessagesForRun(seedThread.messages.slice(0, -1), repo, branch, extraSystemPrompt)
+  let strategy =
+    resolvePassthroughStrategySync({
+      config,
+      systemMessagesForEstimation: estimationMessages,
+      availableTools: allTools,
+    }) ??
+    (await resolveTurnExecutionStrategy({
+      config,
+      prompt: latestPrompt,
+      history: seedThread.messages.slice(0, -1),
+      systemMessagesForEstimation: estimationMessages,
+      availableTools: allTools,
+      signal: deadline.signal,
+      runPlannerStep,
+    }))
+  let budgetTier = strategy.budgetTier
+  let budgetSpec = getContextBudgetSpec(budgetTier)
+  let tools = strategy.activeTools
+  let toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
+  let allowedToolNames = strategy.allowedToolNames
+  const toolParamNames = new Map(allTools.map((tDef) => [tDef.function.name, Object.keys(tDef.function.parameters?.properties || {})]))
 
   let currentThread = seedThread
   let lastDiskFlush = Date.now()
 
   const commitThread = (updater: (prev: LocalServerAgentThread) => LocalServerAgentThread, options?: { forceDisk?: boolean }) => {
+    if (isSuperseded()) return
     const next = updater(currentThread)
     currentThread = {
       ...next,
@@ -302,36 +343,139 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
   }
 
   try {
-    const redactionOpts = redactionOptions ?? DEFAULT_REDACTION_OPTIONS
-    const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
     let activeAssistantId = assistantMsgId
     let loopHistory = currentThread.messages.slice(0, -1)
     let hitLoopGuard = false
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     const dismissedTitles = new Set(seedThread.messages.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
 
-    for (let step = 0; !deadline.signal.aborted; step += 1) {
-      const systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
-      let streamedText = ''
-
-      const response = await runLlm({
+    const runStepStreamed = async (msgs: AgentChatMessage[], stepTools: typeof tools): Promise<{ res: Awaited<ReturnType<typeof runLlm>>; streamed: string }> => {
+      let deltaBuf = ''
+      const res = await runLlm({
         config,
         profileId,
-        messages: systemMessages,
-        tools,
+        messages: msgs,
+        tools: stepTools,
         redactionEngine,
         signal: deadline.signal,
         cwd: repo || undefined,
         permissionMode: permissionConfig.mode,
         permissionConfig,
         onDelta: (delta) => {
-          streamedText += delta
+          deltaBuf += delta
           commitThread((prev) => ({
             ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: streamedText } : m)),
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: deltaBuf } : m)),
           }))
         },
       })
+      return { res, streamed: deltaBuf }
+    }
+
+    const executeSubStageServerTool = async (childName: string, childArgs: Record<string, unknown>) => {
+      const resolvedKey = sessionId || 'default'
+      if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
+        return { ok: true, result: executeServerSessionLogQuery(childArgs, resolvedKey, dataDir).data }
+      }
+      const decision = assessTransactionBatch([{ toolName: childName, args: childArgs }], permissionConfig)
+      if (decision.requiresApproval || decision.hasBlockedOrDenied) {
+        return { ok: false, result: 'Tool requires interactive main-thread approval.' }
+      }
+      const res = await executeBackgroundRunTool(childName, childArgs, repo)
+      return { ok: res.ok, result: res.ok ? (res.data ?? { ok: true }) : res.error || 'Tool error' }
+    }
+
+    const runMultiTaskIfPlanned = async (): Promise<{ res: Awaited<ReturnType<typeof runLlm>>; streamed: string } | null> => {
+      if (!strategy.isSplit || !strategy.executionPlan || strategy.executionPlan.tasks.length <= 1) return null
+      let synthStreamed = ''
+      const res = await executePlannedStagesAndSynthesize({
+        prompt: latestPrompt,
+        tasks: strategy.executionPlan.tasks,
+        availableTools: allTools,
+        allowedToolNames: strategy.allowedToolNames,
+        budgetTier,
+        signal: deadline.signal,
+        sessionId,
+        runId: resolvedRunId,
+        t,
+        onLog: (entry) => appendServerSessionLog(entry, { dataDir }),
+        onStageProgress: (md) => {
+          commitThread((prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
+          }))
+        },
+        runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
+          runLlm({
+            config,
+            profileId,
+            messages: subMsgs,
+            tools: subTools,
+            redactionEngine,
+            signal: subSignal,
+            cwd: repo || undefined,
+            permissionMode: permissionConfig.mode,
+            permissionConfig,
+          }),
+        executeTool: executeSubStageServerTool,
+        runSynthesis: async (synthMsgs) => {
+          const out = await runStepStreamed(synthMsgs, [])
+          synthStreamed = out.streamed
+          return out.res
+        },
+      })
+      return { res, streamed: synthStreamed }
+    }
+
+    for (let step = 0; !deadline.signal.aborted; step += 1) {
+      let systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
+      let stepResult: { res: Awaited<ReturnType<typeof runLlm>>; streamed: string }
+      const shouldRunMultiStage = step === 0 && strategy.isSplit && Boolean(strategy.executionPlan && strategy.executionPlan.tasks.length > 1)
+      const multiStageRes = shouldRunMultiStage ? await runMultiTaskIfPlanned() : null
+      if (multiStageRes) {
+        stepResult = multiStageRes
+      } else {
+        try {
+          stepResult = await runStepStreamed(systemMessages, tools)
+        } catch (stepErr) {
+          const recovered =
+            step === 0
+              ? await recoverOverflowSplitStrategy({
+                  config,
+                  error: stepErr,
+                  isAlreadySplit: strategy.isSplit,
+                  signal: deadline.signal,
+                  systemMessages,
+                  tools,
+                  prompt: latestPrompt,
+                  history: loopHistory,
+                  systemMessagesForEstimation: buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt),
+                  availableTools: allTools,
+                  runPlannerStep,
+                })
+              : null
+          if (recovered) {
+            strategy = recovered.strategy
+            budgetTier = strategy.budgetTier
+            budgetSpec = getContextBudgetSpec(budgetTier)
+            tools = strategy.activeTools
+            toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
+            allowedToolNames = strategy.allowedToolNames
+            systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), budgetTier), budgetTier)
+            stepResult = (await runMultiTaskIfPlanned()) ?? (await runStepStreamed(systemMessages, tools))
+          } else {
+            const learned = !deadline.signal.aborted ? learnOverflowContextLimit({ config, error: stepErr, systemMessages, tools }) : null
+            if (learned === null) throw stepErr
+            budgetTier = 'compact'
+            budgetSpec = getContextBudgetSpec('compact')
+            systemMessages = compactHistoryForModel(applyCompactPromptIfNeeded(buildSystemMessagesForRun(loopHistory, repo, branch, extraSystemPrompt), 'compact'), 'compact')
+            stepResult = await runStepStreamed(systemMessages, [])
+          }
+        }
+      }
+
+      const response = stepResult.res
+      const streamedText = stepResult.streamed
 
       let rawContent = response.content || streamedText
       let toolCalls: AgentToolCall[] | undefined = response.toolCalls
@@ -555,18 +699,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
                             permissionMode: permissionConfig.mode,
                             permissionConfig,
                           }),
-                        executeTool: async (childName, childArgs) => {
-                          if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
-                            const queried = executeServerSessionLogQuery(childArgs, resolvedSessionKey, dataDir)
-                            return { ok: true, result: queried.data }
-                          }
-                          const decision = assessTransactionBatch([{ toolName: childName, args: childArgs }], permissionConfig)
-                          if (decision.requiresApproval || decision.hasBlockedOrDenied) {
-                            return { ok: false, result: 'Tool requires interactive main-thread approval.' }
-                          }
-                          const res = await executeBackgroundRunTool(childName, childArgs, repo)
-                          return { ok: res.ok, result: res.ok ? (res.data ?? { ok: true }) : res.error || 'Tool error' }
-                        },
+                        executeTool: executeSubStageServerTool,
                       })
                     : await executeBackgroundRunTool(tc.function.name, normalizedToolArgs, repo)
             if ('uiEffect' in execRes && execRes.uiEffect) {
@@ -667,30 +800,34 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       { forceDisk: true }
     )
   } catch (err) {
-    const cancelled = signal.aborted || deadline.didTimeout()
-    const errMsg = cancelled ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, t) : localizeAgentError(err, t)
-    commitThread(
-      (prev) => ({
-        ...prev,
-        messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim()
-            ? { ...m, content: errMsg, sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
-            : m
-        ),
-        activeRun: prev.activeRun
-          ? {
-              ...prev.activeRun,
-              status: signal.aborted ? 'cancelled' : 'failed',
-              updatedAt: Date.now(),
-              error: errMsg,
-            }
-          : null,
-      }),
-      { forceDisk: true }
-    )
+    if (!isSuperseded()) {
+      const cancelled = signal.aborted || deadline.didTimeout()
+      const errMsg = cancelled ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, t) : localizeAgentError(err, t)
+      commitThread(
+        (prev) => ({
+          ...prev,
+          messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
+            idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim()
+              ? { ...m, content: errMsg, sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
+              : m
+          ),
+          activeRun: prev.activeRun
+            ? {
+                ...prev.activeRun,
+                status: signal.aborted ? 'cancelled' : 'failed',
+                updatedAt: Date.now(),
+                error: errMsg,
+              }
+            : null,
+        }),
+        { forceDisk: true }
+      )
+    }
   } finally {
     deadline.cleanup()
-    pendingApprovals.delete(assistantMsgId)
-    activeRuns.delete(assistantMsgId)
+    if (!isSuperseded()) {
+      pendingApprovals.delete(assistantMsgId)
+      activeRuns.delete(assistantMsgId)
+    }
   }
 }

@@ -20,7 +20,7 @@ import {
   type ServiceLogEntry,
   subscribeLogs,
 } from '@/lib/logger'
-import { getLogRetentionPolicy } from '@/lib/logger/retention'
+import { getLogRetentionPolicy, type LogRetentionPolicy } from '@/lib/logger/retention'
 import { maskSensitiveTokens } from '@/lib/logger/sanitize'
 import { cn } from '@/lib/utils'
 
@@ -47,7 +47,7 @@ export function OperationLogsPanel({ title, desc }: { title: string; desc: strin
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
-  const policy = useMemo(() => getLogRetentionPolicy(), [])
+  const [policy, setPolicy] = useState<LogRetentionPolicy>(() => getLogRetentionPolicy('edge'))
 
   const agentTracesByTraceId = useMemo(() => {
     const map = new Map<string, AgentRunTrace>()
@@ -73,6 +73,7 @@ export function OperationLogsPanel({ title, desc }: { title: string; desc: strin
   }
 
   useEffect(() => {
+    setPolicy(getLogRetentionPolicy())
     if (typeof window !== 'undefined') {
       const q = new URLSearchParams(window.location.search).get('q')
       if (q) setQuery(q)
@@ -321,7 +322,7 @@ export function OperationLogsPanel({ title, desc }: { title: string; desc: strin
                         {linkedAgentTrace ? (
                           <Tooltip content={t('gitAgent.devLogsViewAgentTrace') || 'View Agent trace'} placement="left">
                             <Link
-                              href={`/dev/logs/context?id=${encodeURIComponent(linkedAgentTrace.traceId || linkedAgentTrace.id)}`}
+                              href={`/dev/logs/context?${linkedAgentTrace.traceId ? `q=${encodeURIComponent(linkedAgentTrace.traceId)}&` : ''}id=${encodeURIComponent(linkedAgentTrace.traceId || linkedAgentTrace.id)}`}
                               aria-label={t('gitAgent.devLogsViewAgentTrace') || 'View Agent trace'}
                               className="inline-flex size-6 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-accent/12 hover:text-accent"
                             >

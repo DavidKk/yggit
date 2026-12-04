@@ -660,6 +660,7 @@ export const gitEn: GitMessages = {
     deleteBranch: 'Delete this branch',
     checkoutWorktree: 'Checkout in separate worktree…',
     openWorktree: 'Open linked worktree workspace',
+    exitWorktree: 'Exit linked worktree workspace',
     openRemote: 'Open in remote repository',
     openRemoteCommit: 'Open commit in browser',
     openRemoteBranch: 'Open branch in browser',

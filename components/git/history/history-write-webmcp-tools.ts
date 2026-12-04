@@ -119,43 +119,8 @@ export function buildGitHistoryWriteTools(
     }
   }
 
+  // yggit_create_tag is registered by buildGitPanelWebMcpTools (mounted concurrently on GitLogPage); do not duplicate it here.
   const tools: WebMcpToolDefinition[] = [
-    defineWrite(
-      'create_tag',
-      'Create a Git tag (lightweight or annotated) at the target commit or branch.',
-      {
-        type: 'object',
-        properties: {
-          tag: { type: 'string', minLength: 1, maxLength: 200 },
-          target: { type: 'string', minLength: 1, maxLength: 255 },
-          message: { type: 'string', maxLength: 2000 },
-          expectedHead: { type: 'string', pattern: '^[a-fA-F0-9]{7,64}$' },
-        },
-        required: ['tag'],
-        additionalProperties: false,
-      },
-      (input) =>
-        withMutationGate(
-          input?.expectedHead,
-          (ctx) => {
-            const tag = typeof input?.tag === 'string' ? input.tag.trim() : ''
-            if (!isValidRefName(tag)) return { error: webMcpError('invalid_input', 'Provide a valid Git tag name.') }
-            const target = typeof input?.target === 'string' && input.target.trim() ? input.target.trim() : ctx.view.headOid || ctx.view.head || ctx.view.branch || 'HEAD'
-            if (!isValidRefName(target)) return { error: webMcpError('invalid_input', 'Provide a valid target ref or commit hash.') }
-            return { kind: 'createTag', repo: ctx.view.repo, branch: ctx.view.head || ctx.view.branch, target, tag }
-          },
-          async (ctx) => {
-            const tag = String(input.tag).trim()
-            const target = typeof input?.target === 'string' && input.target.trim() ? input.target.trim() : undefined
-            const message = typeof input?.message === 'string' && input.message.trim() ? input.message.trim() : undefined
-            const driver = getGitDriver(ctx.mode)
-            if (!driver.createTag) return webMcpError('unsupported', 'Tag creation is not supported in the active driver mode.')
-            const result = await driver.createTag(ctx.view.repo, tag, { target, message })
-            if (!result.ok) return webMcpError('git_operation_failed', result.message)
-            return { ok: true, tag, target: target || 'HEAD', message: result.message }
-          }
-        )
-    ),
     defineWrite(
       'pull_branch',
       'Pull updates from a remote repository into the current branch.',

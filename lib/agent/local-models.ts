@@ -5,6 +5,7 @@ export interface LocalBrowserModelSpec {
   revision: string
   dtype: string | Record<string, string>
   estimatedBytes: number
+  contextWindow: number
   recommended?: boolean
   pipelineTask: 'qwen35' | 'text-generation'
 }
@@ -69,6 +70,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModelSpec[] = [
       vision_encoder: 'q4',
     },
     estimatedBytes: 665_845_760,
+    contextWindow: 8_192,
     recommended: true,
     pipelineTask: 'qwen35',
   },
@@ -79,6 +81,7 @@ export const LOCAL_BROWSER_MODELS: LocalBrowserModelSpec[] = [
     revision: 'main',
     dtype: 'q4',
     estimatedBytes: 296_747_008,
+    contextWindow: 4_096,
     pipelineTask: 'text-generation',
   },
 ]

@@ -40,7 +40,9 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
 
   it('compacts oversized tool JSON outputs and folds older tool turns without exceeding compact budget', () => {
     expect(resolveModelBudgetTier({ provider: 'browser-ai', model: 'gemini-nano' })).toBe('compact')
-    expect(resolveModelBudgetTier({ provider: 'ollama', model: 'qwen2.5:7b' })).toBe('compact')
+    expect(resolveModelBudgetTier({ provider: 'browser-local', model: 'qwen3.5-0.8b-q4' })).toBe('compact')
+    expect(resolveModelBudgetTier({ provider: 'ollama', model: 'qwen2.5:7b', contextWindow: 8_192 })).toBe('compact')
+    expect(resolveModelBudgetTier({ provider: 'ollama', model: 'qwen2.5:7b' })).toBe('large')
     expect(resolveModelBudgetTier({ provider: 'claude', model: 'claude-sonnet-4' })).toBe('large')
 
     const largeList = Array.from({ length: 80 }, (_, idx) => ({
@@ -412,5 +414,40 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
+  })
+
+  it('preserves local and remote merged branch entries when compacting large get_merged_branches payloads', () => {
+    const localBranches = Array.from({ length: 7 }, (_, i) => `hotfix/local-${i}`)
+    const mergedBranches = [
+      ...localBranches.map((name, i) => ({
+        name,
+        isRemote: false,
+        latestCommit: { hash: `abc000${i}1234567890`, shortHash: `abc000${i}`, subject: `fix branch ${i}`, author: 'dev', date: '2026-12-01' },
+      })),
+      ...Array.from({ length: 43 }, (_, i) => ({
+        name: `origin/feature/JZY-${3000 + i}/task`,
+        isRemote: true,
+        latestCommit: { hash: `def000${i}1234567890`, shortHash: `def000${i}`, subject: `feature ${i}`, author: 'dev', date: '2026-12-01' },
+      })),
+    ]
+    const payload = {
+      targetBranch: 'master',
+      totalMergedCount: 154,
+      localMergedCount: 7,
+      remoteMergedCount: 147,
+      localMergedBranches: localBranches,
+      cleanupEligibleLocalBranches: localBranches,
+      mergedBranches,
+      summary: `当前共有 154 个分支已合并到 master。${'x'.repeat(2400)}`,
+    }
+    const compacted = JSON.parse(compactToolResultForModel(payload, 3_200)) as {
+      shown: number
+      mergedBranches: Array<{ name: string; isRemote: boolean }>
+      compactSummaryRows?: string[]
+    }
+    expect(compacted.shown).toBeGreaterThan(7)
+    expect(compacted.mergedBranches.length).toBeGreaterThan(0)
+    const combinedNames = [...compacted.mergedBranches.map((b) => b.name), ...(compacted.compactSummaryRows ?? [])]
+    expect(combinedNames.some((n) => n.startsWith('origin/feature/'))).toBe(true)
   })
 })

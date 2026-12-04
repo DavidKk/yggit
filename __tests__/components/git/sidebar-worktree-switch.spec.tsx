@@ -117,6 +117,7 @@ describe('GitSidebar worktree switching', () => {
       expect(wtGoneRow?.querySelector('button[aria-label*="git.operations.missingWorktreeAction"]')).not.toBeNull()
       expect(wtGoneRow?.querySelector('button[aria-label*="git.operations.openFolder"]')).toBeNull()
       expect(wtGoneRow?.querySelector('button[aria-label="git.operations.openWorktree"]')).toBeNull()
+      expect(wtMainRow?.querySelector('button[aria-label="git.operations.exitWorktree"]')).toBeNull()
 
       // Hover action buttons on non-current worktree: clickable Open Folder + Switch Workspace
       const folderBtn = wtR1Row!.querySelector('button[aria-label*="git.operations.openFolder"]') as HTMLButtonElement | null
@@ -227,6 +228,49 @@ describe('GitSidebar worktree switching', () => {
     expect(onSwitchWorktree).not.toHaveBeenCalled()
     expect(onOpenRepo).not.toHaveBeenCalled()
     expect(onSelect).toHaveBeenCalledWith({ kind: 'worktree', path: '/tmp/wt-r1' })
+  })
+
+  it('shows Exit Worktree button and context menu action on active linked worktree to return to main worktree', async () => {
+    const onSelect = jest.fn()
+    const onSwitchWorktree = jest.fn()
+    const linkedActiveView: GitLogView = {
+      ...baseView,
+      repo: '/tmp/wt-r1',
+      head: 'feature/r1',
+      branch: 'feature/r1',
+      worktrees: baseView.worktrees.map((w) => ({ ...w, current: w.path === '/tmp/wt-r1' })),
+    }
+
+    await act(async () => {
+      root.render(<GitSidebar view={linkedActiveView} selection={{ kind: 'all' }} width={260} onSelect={onSelect} onOpenRepo={jest.fn()} onSwitchWorktree={onSwitchWorktree} />)
+    })
+
+    const worktreeRows = Array.from(host.querySelectorAll('[role="treeitem"]')).filter(
+      (el) => el.getAttribute('title')?.includes('/tmp/wt-') || el.getAttribute('title')?.includes('/repo/main')
+    )
+    const wtMainRow = worktreeRows.find((el) => el.getAttribute('title')?.includes('/repo/main')) as HTMLElement | undefined
+    const wtR1Row = worktreeRows.find((el) => el.getAttribute('title')?.includes('/tmp/wt-r1')) as HTMLElement | undefined
+    expect(wtMainRow?.querySelector('button[aria-label="git.operations.openWorktree"]')).not.toBeNull()
+    expect(wtMainRow?.querySelector('button[aria-label="git.operations.exitWorktree"]')).toBeNull()
+
+    const exitBtn = wtR1Row?.querySelector('button[aria-label="git.operations.exitWorktree"]') as HTMLButtonElement | null
+    expect(exitBtn).not.toBeNull()
+    await act(async () => {
+      exitBtn!.click()
+    })
+    expect(onSwitchWorktree).toHaveBeenCalledWith('/repo/main')
+    expect(onSelect).not.toHaveBeenCalled()
+
+    onSwitchWorktree.mockClear()
+    await act(async () => {
+      wtR1Row!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }))
+    })
+    const exitCtxBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('git.operations.exitWorktree'))
+    expect(exitCtxBtn).toBeDefined()
+    await act(async () => {
+      exitCtxBtn!.click()
+    })
+    expect(onSwitchWorktree).toHaveBeenCalledWith('/repo/main')
   })
 
   it('uses distinct semantic tokens for hover, current, selected, and combined states', () => {

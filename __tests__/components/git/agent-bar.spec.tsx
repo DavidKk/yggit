@@ -737,4 +737,83 @@ describe('GitAgentBar', () => {
     // GitAgentBar should NOT open or display citation
     expect(host.textContent).not.toContain('侧栏打开时不应该进底部栏')
   })
+
+  it('switches the expanded Send button to an enabled Stop button during processing and invokes stopRun', () => {
+    const stopRun = jest.fn()
+    const mockContext: AgentContextValue = {
+      config: {
+        provider: 'ollama',
+        model: 'qwen2.5:7b',
+        baseUrl: 'http://localhost:11434',
+        apiKey: '',
+        stream: true,
+      },
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: 'default',
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
+      dockMode: 'collapsed',
+      setDockMode: jest.fn(),
+      messages: [{ id: 'u1', role: 'user', content: 'Checking...', createdAt: 1 }],
+      isProcessing: true,
+      sendMessage: jest.fn(),
+      stopRun,
+      retryMessage: jest.fn(),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <GitAgentBar />
+        </AgentContext.Provider>
+      )
+    })
+
+    const form = host.querySelector('form')!
+    act(() => {
+      form.click()
+      jest.advanceTimersByTime(450)
+    })
+
+    const stopBtn = host.querySelector('button[aria-label="gitAgent.stop"]') as HTMLButtonElement | null
+    expect(stopBtn).not.toBeNull()
+    expect(stopBtn?.disabled).toBe(false)
+    expect(stopBtn?.type).toBe('button')
+
+    act(() => {
+      stopBtn!.click()
+    })
+    expect(stopRun).toHaveBeenCalledTimes(1)
+
+    const input = host.querySelector('input[type="text"]') as HTMLInputElement
+    expect(input.disabled).toBe(false)
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '只查本地分支')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    const sendBtn = host.querySelector('button[aria-label="gitAgent.send"]') as HTMLButtonElement | null
+    expect(sendBtn).not.toBeNull()
+    expect(sendBtn?.disabled).toBe(false)
+    expect(sendBtn?.type).toBe('submit')
+
+    act(() => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(mockContext.sendMessage).toHaveBeenCalledWith('只查本地分支', undefined)
+  })
 })

@@ -640,6 +640,7 @@ export type GitMessages = {
     deleteBranch: string
     checkoutWorktree: string
     openWorktree: string
+    exitWorktree: string
     openRemote: string
     openRemoteCommit: string
     openRemoteBranch: string

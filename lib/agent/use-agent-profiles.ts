@@ -6,10 +6,30 @@ import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
 import { isAllowedAgentPath } from '@/lib/security/agent-paths'
 import { deleteEdgeSecret, isWebCryptoVaultSupported, listEdgeSecretIds, sealEdgeSecret } from '@/lib/security/edge-vault'
 
+import { getBrowserAiAvailability } from './browser-ai'
 import { DEFAULT_MODEL_FILTER, type ModelFilterOptions } from './model-filter'
 import { type AgentModelProfile, DEFAULT_BROWSER_AI_PROFILE, MODEL_PROFILES_STORAGE_KEY, parseModelProfiles, serializeModelProfiles } from './model-profiles'
-import { DEFAULT_AGENT_CONFIG } from './types'
-import { markBrowserAiDismissed, useBrowserAiAutoRegister } from './use-browser-ai-auto-register'
+import { DEFAULT_AGENT_CONFIG, type EphemeralAgentConfig } from './types'
+import { BROWSER_AI_DISMISSED_KEY, markBrowserAiDismissed, useBrowserAiAutoRegister } from './use-browser-ai-auto-register'
+
+export interface ResolvedProfileSnapshot {
+  profiles: AgentModelProfile[]
+  activeProfileId: string
+  activeProfile?: AgentModelProfile
+  config: EphemeralAgentConfig
+  modelFilter: ModelFilterOptions
+}
+
+function buildProfileSnapshot(profiles: AgentModelProfile[], activeId: string): ResolvedProfileSnapshot {
+  const activeProfile = profiles.find((p) => p.id === activeId) || profiles[0]
+  return {
+    profiles,
+    activeProfileId: activeProfile?.id || activeId || '',
+    activeProfile,
+    config: activeProfile?.config || DEFAULT_AGENT_CONFIG,
+    modelFilter: activeProfile?.filter || DEFAULT_MODEL_FILTER,
+  }
+}
 
 /**
  * Manages Agent model profiles across Edge (IndexedDB/localStorage) and Local (encrypted file vault) modes.
@@ -20,7 +40,13 @@ export function useAgentProfiles(pathname: string | null) {
   const [activeProfileId, setActiveProfileId] = useState('')
   const [profilesLoaded, setProfilesLoaded] = useState(false)
   const loadedProfileScopeRef = useRef<string | null>(null)
-  const config = (profiles.find((profile) => profile.id === activeProfileId) || profiles[0])?.config || DEFAULT_AGENT_CONFIG
+  const profilesLoadedRef = useRef(profilesLoaded)
+  profilesLoadedRef.current = profilesLoaded
+  const initialSnapshot = buildProfileSnapshot(profiles, activeProfileId)
+  const snapshotRef = useRef<ResolvedProfileSnapshot>(initialSnapshot)
+  snapshotRef.current = initialSnapshot
+  const loadPromiseRef = useRef<Promise<ResolvedProfileSnapshot> | null>(null)
+  const config = initialSnapshot.config
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -49,37 +75,72 @@ export function useAgentProfiles(pathname: string | null) {
       setProfiles([])
       setActiveProfileId('')
       setProfilesLoaded(false)
+      profilesLoadedRef.current = false
+      snapshotRef.current = buildProfileSnapshot([], '')
 
       if (!allowed) {
+        loadPromiseRef.current = null
         return () => {
           cancelled = true
         }
       }
 
-      void (async () => {
+      const loadPromise = (async (): Promise<ResolvedProfileSnapshot> => {
         try {
           const res = await fetch('/api/git/agent/profiles')
-          if (!res.ok) return
-          const data = (await res.json()) as { stored?: { profiles: AgentModelProfile[]; activeId: string } | null }
-          if (!cancelled && data?.stored?.profiles?.length) {
-            setProfiles(data.stored.profiles)
-            setActiveProfileId(data.stored.activeId)
+          if (res.ok) {
+            const data = (await res.json()) as { stored?: { profiles: AgentModelProfile[]; activeId: string } | null }
+            if (!cancelled && data?.stored?.profiles?.length) {
+              const nextSnap = buildProfileSnapshot(data.stored.profiles, data.stored.activeId)
+              snapshotRef.current = nextSnap
+              setProfiles(data.stored.profiles)
+              setActiveProfileId(nextSnap.activeProfileId)
+              return nextSnap
+            }
+          }
+          // When local vault has no saved profiles yet, prefer native Browser AI over unauthenticated cloud fallback when available.
+          let dismissed = false
+          try {
+            dismissed = typeof window !== 'undefined' && window.localStorage.getItem(BROWSER_AI_DISMISSED_KEY) === '1'
+          } catch {
+            // Ignore storage access errors
+          }
+          if (!dismissed && typeof window !== 'undefined') {
+            const { status } = await getBrowserAiAvailability()
+            if (!cancelled && (status === 'available' || status === 'downloadable')) {
+              const nextSnap = buildProfileSnapshot([DEFAULT_BROWSER_AI_PROFILE], DEFAULT_BROWSER_AI_PROFILE.id)
+              snapshotRef.current = nextSnap
+              setProfiles([DEFAULT_BROWSER_AI_PROFILE])
+              setActiveProfileId(DEFAULT_BROWSER_AI_PROFILE.id)
+              return nextSnap
+            }
           }
         } catch {
           // Local backend vault unavailable
         } finally {
           settled = true
-          if (!cancelled) setProfilesLoaded(true)
+          if (!cancelled) {
+            profilesLoadedRef.current = true
+            setProfilesLoaded(true)
+          }
         }
+        return snapshotRef.current
       })()
+      loadPromiseRef.current = loadPromise
 
       return () => {
         cancelled = true
+        if (loadPromiseRef.current === loadPromise) {
+          loadPromiseRef.current = null
+        }
         if (!settled && loadedProfileScopeRef.current === scopeKey) {
           loadedProfileScopeRef.current = null
         }
       }
     }
+
+    loadPromiseRef.current = null
+    profilesLoadedRef.current = true
 
     // Edge mode (or test environment without fetch): strictly isolated browser storage + Edge IndexedDB vault
     try {
@@ -247,6 +308,31 @@ export function useAgentProfiles(pathname: string | null) {
   const activeProfile = useMemo(() => profiles.find((p) => p.id === activeProfileId) || profiles[0], [profiles, activeProfileId])
   const modelFilter = activeProfile?.filter || DEFAULT_MODEL_FILTER
 
+  const readLoadedProfileSnapshot = useCallback((): ResolvedProfileSnapshot | null => {
+    if (profilesLoadedRef.current || !loadPromiseRef.current) {
+      return snapshotRef.current
+    }
+    return null
+  }, [])
+
+  /** Await any initial LOCAL profile fetch so sends right after reload never fall back to the unauthenticated default gateway. */
+  const ensureProfilesLoaded = useCallback(async (): Promise<ResolvedProfileSnapshot> => {
+    const syncSnapshot = readLoadedProfileSnapshot()
+    if (syncSnapshot) return syncSnapshot
+    const pending = loadPromiseRef.current
+    if (!pending) return snapshotRef.current
+    try {
+      return await Promise.race([
+        pending,
+        new Promise<ResolvedProfileSnapshot>((resolve) => {
+          setTimeout(() => resolve(snapshotRef.current), 4_000)
+        }),
+      ])
+    } catch {
+      return snapshotRef.current
+    }
+  }, [readLoadedProfileSnapshot])
+
   const setModelFilter = useCallback(
     (action: React.SetStateAction<ModelFilterOptions>) => {
       setProfiles((previous) =>
@@ -269,6 +355,8 @@ export function useAgentProfiles(pathname: string | null) {
     activeProfile,
     activeProfileId,
     profilesLoaded,
+    readLoadedProfileSnapshot,
+    ensureProfilesLoaded,
     modelFilter,
     setModelFilter,
     selectProfile,

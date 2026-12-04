@@ -236,4 +236,76 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     })
     expect(writeText).toHaveBeenCalledWith('run_test_456')
   })
+
+  it('switches Send button to an enabled Stop button while processing with empty input and invokes stopRun', async () => {
+    const stopMock = jest.fn()
+    const ctx: AgentContextValue = {
+      ...buildAgentCtx([{ id: 'u1', role: 'user', content: '找出已经合并到 master 的分支', createdAt: 1 }]),
+      isProcessing: true,
+      stopRun: stopMock,
+    }
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={ctx}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const stopBtn = host.querySelector('button[aria-label="停止"]') as HTMLButtonElement | null
+    expect(stopBtn).not.toBeNull()
+    expect(stopBtn?.disabled).toBe(false)
+    expect(stopBtn?.type).toBe('button')
+
+    await act(async () => {
+      stopBtn!.click()
+    })
+    expect(stopMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows typing while processing, switches Stop back to Send, and steers immediately on submit', async () => {
+    const stopMock = jest.fn()
+    const sendMock = jest.fn(async () => {})
+    const ctx: AgentContextValue = {
+      ...buildAgentCtx([{ id: 'u1', role: 'user', content: '找出已经合并到 master 的分支', createdAt: 1 }]),
+      isProcessing: true,
+      stopRun: stopMock,
+      sendMessage: sendMock,
+    }
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={ctx}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const textarea = host.querySelector('textarea') as HTMLTextAreaElement | null
+    expect(textarea).not.toBeNull()
+    expect(textarea?.disabled).toBe(false)
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea!, '只看本地分支')
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    const sendBtn = host.querySelector('button[aria-label="发送"]') as HTMLButtonElement | null
+    expect(sendBtn).not.toBeNull()
+    expect(sendBtn?.disabled).toBe(false)
+    expect(sendBtn?.type).toBe('submit')
+    expect(host.querySelector('button[aria-label="停止"]')).toBeNull()
+
+    await act(async () => {
+      sendBtn!.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(sendMock).toHaveBeenCalledWith('只看本地分支', 'repo', undefined)
+    expect(stopMock).not.toHaveBeenCalled()
+    expect(textarea?.value).toBe('')
+  })
 })

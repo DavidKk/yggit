@@ -2,10 +2,12 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuCircleCheck, LuFlag, LuFolderGit2, LuGitBranch, LuGitFork, LuGitMerge, LuTrash2, LuUndo2 } from 'react-icons/lu'
+import { LuCircleCheck, LuFlag, LuFolderGit2, LuGitBranch, LuGitFork, LuGitMerge, LuTrash2 } from 'react-icons/lu'
 
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Tooltip } from '@/components/sk'
+import { UndoToastBar } from '@/components/undo-toast/UndoToastBar'
+import { useOptionalUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useWorkdeskWebMcp } from '@/components/workdesk/useWorkdeskWebMcp'
 import { useModeHref } from '@/lib/git/driver'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
@@ -46,6 +48,7 @@ interface TransitionState {
 
 export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: WorkdeskBoardProps) {
   const t = useT()
+  const undoToastCtx = useOptionalUndoToast()
   const { locale } = useLocale()
   const router = useRouter()
   const modeHref = useModeHref()
@@ -278,19 +281,6 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleDismissCard = useCallback(
-    (cardId: string) => {
-      const cardToDismiss = cards.find((c) => c.id === cardId)
-      dismissCard(cardId)
-      setCards((prev) => prev.filter((c) => c.id !== cardId))
-      setUndoToast({
-        cardId,
-        cardTitle: cardToDismiss?.title || cardId,
-      })
-    },
-    [cards]
-  )
-
   const handleUndoDismiss = useCallback((cardId: string) => {
     undoDismissCard(cardId)
     setUndoToast(null)
@@ -300,6 +290,26 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       setItemsMap(refreshed.items)
     }
   }, [])
+
+  const handleDismissCard = useCallback(
+    (cardId: string) => {
+      const cardToDismiss = cards.find((c) => c.id === cardId)
+      const cardTitle = cardToDismiss?.title || cardId
+      dismissCard(cardId)
+      setCards((prev) => prev.filter((c) => c.id !== cardId))
+      if (undoToastCtx) {
+        undoToastCtx.showUndo({
+          message: t('workdesk.ui.dismissedCardToast' as MessageKey, { title: cardTitle }),
+          undoLabel: t('workdesk.action.undoDismiss') || 'Undo',
+          durationMs: 10000,
+          onUndo: () => handleUndoDismiss(cardId),
+        })
+      } else {
+        setUndoToast({ cardId, cardTitle })
+      }
+    },
+    [cards, handleUndoDismiss, t, undoToastCtx]
+  )
 
   useEffect(() => {
     if (!undoToast) return
@@ -578,18 +588,16 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           })}
         </div>
 
-        {/* Undo Toast for dismissed cards */}
+        {/* Fallback centered single-line Undo Toast when rendered outside WorkspaceShell */}
         {undoToast && (
-          <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line bg-panel px-4 py-2 shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200">
-            <span className="text-xs text-ink">{t('workdesk.ui.dismissedCardToast' as MessageKey, { title: undoToast.cardTitle })}</span>
-            <button
-              type="button"
-              onClick={() => handleUndoDismiss(undoToast.cardId)}
-              className="flex items-center gap-1 text-xs font-semibold text-accent hover:underline focus-visible:outline-hidden cursor-pointer"
-            >
-              <LuUndo2 className="size-3.5" aria-hidden="true" />
-              {t('workdesk.action.undoDismiss') || '撤销'}
-            </button>
+          <div className="pointer-events-none fixed inset-x-4 top-14 z-50 flex justify-center">
+            <UndoToastBar
+              placement="top"
+              message={t('workdesk.ui.dismissedCardToast' as MessageKey, { title: undoToast.cardTitle })}
+              undoLabel={t('workdesk.action.undoDismiss') || 'Undo'}
+              onUndo={() => handleUndoDismiss(undoToast.cardId)}
+              onClose={() => setUndoToast(null)}
+            />
           </div>
         )}
       </div>

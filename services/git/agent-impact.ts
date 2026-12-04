@@ -712,7 +712,15 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
       summary = `当前没有除 ${resolvedTarget} 以外已合并到 ${resolvedTarget} 的其他分支。`
     } else {
       const localPart = localMergedBranches.length > 0 ? `本地已合并分支（${localMergedCount} 个）：${localMergedBranches.join('、')}` : '本地已合并分支 0 个'
-      const remotePart = includeRemote ? `；远程已合并分支 ${remoteMergedCount} 个` : ''
+      const remotePreview = remoteEntries
+        .slice(0, 10)
+        .map((b) => b.name)
+        .join('、')
+      const remotePart = includeRemote
+        ? remoteMergedCount > 0
+          ? `；远程已合并分支（${remoteMergedCount} 个${remoteMergedCount > 10 ? '，部分示例' : ''}）：${remotePreview}`
+          : '；远程已合并分支 0 个'
+        : ''
       const remoteTargetNote = remoteStatus.remoteTargetRef
         ? remoteStatus.originAheadBy && remoteStatus.originAheadBy > 0
           ? `（远程 ${remoteStatus.remoteTargetRef} 领先本地 ${resolvedTarget} ${remoteStatus.originAheadBy} 个提交）`
@@ -720,8 +728,7 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
             ? `（均已合并到远程 ${remoteStatus.remoteTargetRef}）`
             : ''
         : ''
-      const previewNames = mergedBranches.map((b) => b.name).join('、')
-      summary = `当前共有 ${totalMergedCount} 个分支已合并到 ${resolvedTarget}${remoteTargetNote}。${localPart}${remotePart}${truncated ? `；已返回前 ${mergedBranches.length} 个明细：${previewNames}` : ''}。`
+      summary = `当前共有 ${totalMergedCount} 个分支已合并到 ${resolvedTarget}${remoteTargetNote}。${localPart}${remotePart}${truncated ? `；已返回前 ${mergedBranches.length} 个明细（详见 mergedBranches）` : ''}。`
     }
 
     return {

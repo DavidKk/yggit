@@ -11,7 +11,7 @@ import { Button, EmptyState, ScrollArea, Select, TextInput, Tooltip } from '@/co
 import { type AgentRunTrace, clearAllAgentTraces, getMemoryAgentTraces, loadPersistedAgentTraces, subscribeAgentTraces } from '@/lib/agent/trace-logger'
 import { copyToClipboard } from '@/lib/clipboard'
 import { formatDuration } from '@/lib/format-duration'
-import { getLogRetentionPolicy } from '@/lib/logger/retention'
+import { getLogRetentionPolicy, type LogRetentionPolicy } from '@/lib/logger/retention'
 import { maskSensitiveTokens } from '@/lib/logger/sanitize'
 import { cn } from '@/lib/utils'
 
@@ -31,6 +31,7 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
   const t = useT()
   const notify = useNotification()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const userDismissedAutoSelectRef = useRef(false)
   const [traces, setTraces] = useState<AgentRunTrace[]>(() => getMemoryAgentTraces())
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'error'>('all')
@@ -38,9 +39,10 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
-  const policy = useMemo(() => getLogRetentionPolicy(), [])
+  const [policy, setPolicy] = useState<LogRetentionPolicy>(() => getLogRetentionPolicy('edge'))
 
   useEffect(() => {
+    setPolicy(getLogRetentionPolicy())
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
       const q = params.get('q')
@@ -65,6 +67,7 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
 
   const selectTrace = useCallback(
     (nextId: string | null) => {
+      userDismissedAutoSelectRef.current = nextId === null
       setSelectedId(nextId)
       syncSelectedUrl(nextId)
     },
@@ -97,6 +100,15 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
 
   const selectedTrace = useMemo(() => filtered.find((item) => item.id === selectedId || item.traceId === selectedId) ?? null, [filtered, selectedId])
 
+  // Auto-select the single remaining trace when URL query or search input narrows down to exactly 1 match.
+  useEffect(() => {
+    if (filtered.length === 1 && !selectedTrace && !userDismissedAutoSelectRef.current) {
+      const only = filtered[0]
+      setSelectedId(only.id)
+      syncSelectedUrl(only.traceId || only.id)
+    }
+  }, [filtered, selectedTrace, syncSelectedUrl])
+
   useEffect(() => {
     if (!selectedTrace) return
     const idx = filtered.findIndex((item) => item.id === selectedTrace.id)
@@ -110,6 +122,7 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
   const hasActiveFilters = Boolean(query.trim() || statusFilter !== 'all')
 
   const handleClearFilters = () => {
+    userDismissedAutoSelectRef.current = false
     setQuery('')
     setStatusFilter('all')
     setPage(1)
@@ -180,11 +193,12 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
               clearable
               value={query}
               onChange={(e) => {
+                userDismissedAutoSelectRef.current = false
                 setQuery(e.target.value)
                 setPage(1)
               }}
-              placeholder={t('gitAgent.devLogsSearchAgentPlaceholder') || 'Search prompt, model, channel...'}
-              className="w-48 shrink-0"
+              placeholder={t('gitAgent.devLogsSearchAgentPlaceholder') || 'Search prompt, Trace/Run/Session ID, model...'}
+              className="w-64 shrink-0"
             />
             <Select
               aria-label={t('gitAgent.devLogsColStatus') || 'Status'}
@@ -196,6 +210,7 @@ export function AgentContextTracePanel({ title, desc }: { title: string; desc: s
                 { value: 'error', label: t('gitAgent.devLogsStatusError') || 'Failed' },
               ]}
               onChange={(val) => {
+                userDismissedAutoSelectRef.current = false
                 setStatusFilter(val as 'all' | 'success' | 'error')
                 setPage(1)
               }}

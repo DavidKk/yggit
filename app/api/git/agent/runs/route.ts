@@ -30,6 +30,7 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       permissionConfig?: AgentRuntimePermissionConfig
       sessionId?: string
       runId?: string
+      steer?: boolean
     }
 
     const projectKey = typeof body.projectKey === 'string' ? body.projectKey.trim() : ''
@@ -56,6 +57,7 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       permissionConfig: body.permissionConfig,
       sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
       runId: typeof body.runId === 'string' ? body.runId : undefined,
+      steer: body.steer === true,
       locale: resolvedLocale,
     })
 

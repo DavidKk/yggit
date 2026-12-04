@@ -5,9 +5,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { LuArchive, LuFingerprint, LuPencil, LuPlus } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { useNotification } from '@/components/notification/useNotification'
 import { Button, Modal, Tooltip } from '@/components/sk'
 import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
+import { useUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useAgent } from '@/lib/agent/agent-context'
 import { deriveAgentSessionTitle } from '@/lib/agent/session-history'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
  */
 export function AgentSessionPopover() {
   const t = useT()
-  const notify = useNotification()
+  const { showUndo } = useUndoToast()
   const { sessionId = '', sessions = [], messages = [], createNewSession, switchSession, renameSession, archiveSession, restoreSession, deleteSession } = useAgent()
   const [open, setOpen] = useState(false)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
@@ -182,9 +182,11 @@ export function AgentSessionPopover() {
                               e.stopPropagation()
                               if (archiveSession) {
                                 archiveSession(item.sessionId)
-                                notify.info(t('gitAgent.sessionArchivedNotice', { name: preview }) || `Archived "${preview}"`, 6000, {
-                                  label: t('gitAgent.undoArchiveSession') || 'Undo',
-                                  onClick: () => restoreSession?.(item.sessionId),
+                                showUndo({
+                                  message: t('gitAgent.sessionArchivedNotice', { name: preview }) || `Archived "${preview}"`,
+                                  undoLabel: t('gitAgent.undoArchiveSession') || 'Undo',
+                                  position: 'top',
+                                  onUndo: () => restoreSession?.(item.sessionId),
                                 })
                               } else {
                                 deleteSession?.(item.sessionId)

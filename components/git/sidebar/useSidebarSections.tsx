@@ -1,7 +1,21 @@
 'use client'
 
 import React, { useCallback, useMemo } from 'react'
-import { LuArchive, LuArrowRightLeft, LuBoxes, LuChevronDown, LuChevronRight, LuCloud, LuEyeOff, LuFolder, LuFolderGit2, LuGitBranch, LuTag, LuTriangleAlert } from 'react-icons/lu'
+import {
+  LuArchive,
+  LuArrowRightLeft,
+  LuBoxes,
+  LuChevronDown,
+  LuChevronRight,
+  LuCloud,
+  LuEyeOff,
+  LuFolder,
+  LuFolderGit2,
+  LuGitBranch,
+  LuLogOut,
+  LuTag,
+  LuTriangleAlert,
+} from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
@@ -433,20 +447,27 @@ export function useSidebarSections({
         rows: filteredWorktrees.map((entry) => {
           const branchLabel = entry.branch || t('git.sidebar.detached')
           const maskedPath = maskUserHomePath(entry.path)
+          const mainWorktree = view.worktrees[0] && !view.worktrees[0].bare && !view.worktrees[0].prunable ? view.worktrees[0] : undefined
+          const isLinkedWorktreeActive = !isEdge && Boolean(entry.current && mainWorktree && entry.path !== mainWorktree.path && !entry.prunable && !entry.bare)
           const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare
           const manageMissing = !isEdge && Boolean(entry.prunable) && !entry.bare && Boolean(onManagePrunableWorktree)
           const canOpenFolder = !isEdge && !entry.prunable && !entry.bare
           const openFolderLabel = `${t('git.operations.openFolder') || 'Open folder'}: ${maskedPath}`
           const switchWorktreeLabel = t('git.operations.openWorktree') || 'Open linked worktree workspace'
+          const exitWorktreeLabel = t('git.operations.exitWorktree') || 'Exit linked worktree workspace'
           const missingActionLabel = `${t('git.operations.missingWorktreeAction') || 'Repair or Remove Worktree…'}: ${maskedPath}`
           const rowTitle = switchable
             ? `${switchWorktreeLabel} (${branchLabel}): ${maskedPath}`
-            : entry.prunable
-              ? `${maskedPath} (${branchLabel}${entry.prunableReason ? `, ${entry.prunableReason}` : ''})`
-              : `${branchLabel}: ${maskedPath}`
+            : isLinkedWorktreeActive
+              ? `${exitWorktreeLabel} (${branchLabel}): ${maskedPath}`
+              : entry.prunable
+                ? `${maskedPath} (${branchLabel}${entry.prunableReason ? `, ${entry.prunableReason}` : ''})`
+                : `${branchLabel}: ${maskedPath}`
 
           const actionButtonClass =
             'inline-flex items-center justify-center rounded p-0.5 text-ink-soft opacity-0 transition-[opacity,color,background-color] group-hover/row:opacity-100 group-focus-visible/row:opacity-100 focus-visible:opacity-100 hover:text-focus-contrast hover:bg-[var(--overlay-08)] cursor-pointer select-none'
+          const exitButtonClass =
+            'inline-flex items-center justify-center rounded p-0.5 text-ink-soft opacity-75 transition-[opacity,color,background-color] group-hover/row:opacity-100 group-focus-visible/row:opacity-100 focus-visible:opacity-100 hover:text-accent hover:bg-[var(--overlay-08)] cursor-pointer select-none'
 
           const missingBadgeTip = entry.prunableReason ? `${maskedPath} (${entry.prunableReason})` : maskedPath
           const rightSlot = entry.prunable ? (
@@ -473,7 +494,7 @@ export function useSidebarSections({
                 </span>
               </Tooltip>
             )
-          ) : canOpenFolder || switchable ? (
+          ) : canOpenFolder || switchable || isLinkedWorktreeActive ? (
             <span className="inline-flex items-center gap-0.5">
               {canOpenFolder && (
                 <Tooltip content={openFolderLabel} placement="top">
@@ -506,6 +527,23 @@ export function useSidebarSections({
                     onDoubleClick={(e) => e.stopPropagation()}
                   >
                     <LuArrowRightLeft className="size-3 shrink-0" aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
+              {isLinkedWorktreeActive && mainWorktree && (
+                <Tooltip content={exitWorktreeLabel} placement="top">
+                  <button
+                    type="button"
+                    title=""
+                    aria-label={exitWorktreeLabel}
+                    className={exitButtonClass}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      ;(onSwitchWorktree ?? onOpenRepo)(mainWorktree.path)
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    <LuLogOut className="size-3 shrink-0" aria-hidden />
                   </button>
                 </Tooltip>
               )}

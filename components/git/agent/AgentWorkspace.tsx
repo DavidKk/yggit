@@ -2,7 +2,23 @@
 
 import Link from 'next/link'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuBot, LuCheck, LuCircleAlert, LuClock, LuCopy, LuCpu, LuFileText, LuFolderGit2, LuGitBranch, LuReply, LuSearch, LuSend, LuShieldAlert, LuX } from 'react-icons/lu'
+import {
+  LuBot,
+  LuCheck,
+  LuCircleAlert,
+  LuClock,
+  LuCopy,
+  LuCpu,
+  LuFileText,
+  LuFolderGit2,
+  LuGitBranch,
+  LuReply,
+  LuSearch,
+  LuSend,
+  LuShieldAlert,
+  LuSquare,
+  LuX,
+} from 'react-icons/lu'
 
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -59,7 +75,7 @@ function clampSidebarWidth(width: number): number {
 
 export function AgentWorkspace({ repoPath, className }: Props) {
   const t = useT()
-  const { dockMode, setDockMode, sessionId, messages, pendingApproval, sendMessage, retryMessage, isProcessing, activeRepo, config, modelFilter } = useAgent()
+  const { dockMode, setDockMode, sessionId, messages, pendingApproval, sendMessage, stopRun, retryMessage, isProcessing, activeRepo, config, modelFilter } = useAgent()
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -150,17 +166,17 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const handleSendPrompt = useCallback(
     async (promptText: string) => {
       const trimmed = promptText.trim()
-      if (!trimmed || isProcessing || isModelBlocked) return
+      if (!trimmed || isModelBlocked) return
       setInput('')
       await sendMessage(trimmed, effectiveRepo)
     },
-    [isProcessing, isModelBlocked, sendMessage, effectiveRepo]
+    [isModelBlocked, sendMessage, effectiveRepo]
   )
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const trimmed = input.trim()
-    if ((!trimmed && !reference) || isProcessing || isModelBlocked) return
+    if ((!trimmed && !reference) || isModelBlocked) return
 
     let finalPrompt = trimmed
     let llmPrompt: string | undefined
@@ -386,7 +402,12 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                                 {t('gitAgent.retry') || 'Retry'}
                               </button>
                             </Tooltip>
-                            <Link href="/dev/logs/operations" className="text-xs leading-relaxed text-ink-soft hover:text-accent hover:underline">
+                            <Link
+                              href="/dev/logs/operations"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs leading-relaxed text-ink-soft hover:text-accent hover:underline"
+                            >
                               {t('gitAgent.viewDiagnosticsLog') || 'View Diagnostics Log'}
                             </Link>
                           </div>
@@ -534,7 +555,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               ref={inputRef}
               rows={2}
               value={input}
-              disabled={isProcessing || isModelBlocked}
+              disabled={isModelBlocked}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -546,13 +567,26 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               className="w-full resize-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-ink placeholder:text-ink-soft/60 outline-none disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <div className="flex items-center justify-end gap-2 px-2.5 pb-2 pt-0.5">
-              <Tooltip content={isModelBlocked ? t('gitAgent.modelBlockedNotice') : 'Send message'}>
-                <span className="inline-flex shrink-0">
-                  <Button type="submit" variant="accent" size="icon" disabled={(!input.trim() && !reference) || isProcessing || isModelBlocked} aria-label="Send message">
-                    {isProcessing ? <Spinner className="size-3.5" /> : <LuSend className="size-3.5" />}
-                  </Button>
-                </span>
-              </Tooltip>
+              {(() => {
+                const hasSubmitPayload = Boolean(input.trim() || reference)
+                const canStop = isProcessing && !hasSubmitPayload
+                return (
+                  <Tooltip content={canStop ? t('gitAgent.stop') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.send')}>
+                    <span className="inline-flex shrink-0">
+                      <Button
+                        type={canStop ? 'button' : 'submit'}
+                        variant="accent"
+                        size="icon"
+                        disabled={!canStop && (!hasSubmitPayload || isModelBlocked)}
+                        onClick={canStop ? () => stopRun?.() : undefined}
+                        aria-label={canStop ? t('gitAgent.stop') : t('gitAgent.send')}
+                      >
+                        {canStop ? <LuSquare className="size-3 fill-current" /> : <LuSend className="size-3.5" />}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                )
+              })()}
             </div>
           </form>
         </div>

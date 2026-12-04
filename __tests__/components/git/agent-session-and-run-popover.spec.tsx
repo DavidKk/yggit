@@ -27,11 +27,11 @@ const mockRenameSession = jest.fn()
 const mockArchiveSession = jest.fn()
 const mockRestoreSession = jest.fn()
 const mockDeleteSession = jest.fn()
-const mockNotifyInfo = jest.fn()
+const mockShowUndo = jest.fn()
 
 jest.mock('@/components/i18n/LocaleProvider', () => ({ useT: () => translateForLocale('zh') }))
-jest.mock('@/components/notification/useNotification', () => ({
-  useNotification: () => ({ success: jest.fn(), error: jest.fn(), info: mockNotifyInfo, warn: jest.fn() }),
+jest.mock('@/components/undo-toast/UndoToastProvider', () => ({
+  useUndoToast: () => ({ showUndo: mockShowUndo, dismissUndo: jest.fn() }),
 }))
 jest.mock('@/components/dev/logs/TraceMarkdownView', () => ({
   TraceMarkdownView: ({ content }: { content: string }) => <div>{content}</div>,
@@ -53,7 +53,11 @@ jest.mock('@/components/sk', () => ({
       </div>
     ) : null,
   ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, content, placement, suppressed }: { children: React.ReactNode; content?: React.ReactNode; placement?: string; suppressed?: boolean }) => (
+    <span data-tooltip-content={typeof content === 'string' ? content : undefined} data-tooltip-placement={placement} data-tooltip-suppressed={String(Boolean(suppressed))}>
+      {children}
+    </span>
+  ),
 }))
 jest.mock('@base-ui/react/popover', () => {
   const PopoverContext = React.createContext<{ open: boolean; setOpen: (next: boolean) => void }>({
@@ -230,9 +234,16 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
       archiveRowBtn?.click()
     })
     expect(mockArchiveSession).toHaveBeenCalledWith('sess_older_2')
-    expect(mockNotifyInfo).toHaveBeenCalledWith('已归档会话「排查未合入分支」', 6000, expect.objectContaining({ label: '撤销', onClick: expect.any(Function) }))
-    const undoAction = mockNotifyInfo.mock.calls[0]?.[2] as { onClick?: () => void } | undefined
-    undoAction?.onClick?.()
+    expect(mockShowUndo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: '已归档会话「排查未合入分支」',
+        undoLabel: '撤销',
+        position: 'top',
+        onUndo: expect.any(Function),
+      })
+    )
+    const undoOpts = mockShowUndo.mock.calls[0]?.[0] as { onUndo?: () => void } | undefined
+    undoOpts?.onUndo?.()
     expect(mockRestoreSession).toHaveBeenCalledWith('sess_older_2')
 
     // Rename session row via row pencil icon -> opens Modal dialog (zero list layout shift)
@@ -278,9 +289,16 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
 
     const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="查看与复制 Session / Run / Trace ID"]')
+    expect(trigger).toBeTruthy()
+    const tooltipHost = trigger?.closest('[data-tooltip-content]')
+    expect(tooltipHost?.getAttribute('data-tooltip-content')).toBe('查看与复制 Session / Run / Trace ID')
+    expect(tooltipHost?.getAttribute('data-tooltip-placement')).toBe('top')
+    expect(tooltipHost?.getAttribute('data-tooltip-suppressed')).toBe('false')
+
     act(() => {
       trigger?.click()
     })
+    expect(tooltipHost?.getAttribute('data-tooltip-suppressed')).toBe('true')
 
     const dialog = host.querySelector('[role="dialog"]')
     expect(dialog?.textContent).toContain('会话 ID:sess_abc')
@@ -293,8 +311,12 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     })
     expect(copySpy).toHaveBeenCalledWith('run_xyz')
 
-    const links = [...(dialog?.querySelectorAll<HTMLAnchorElement>('a') ?? [])].map((a) => a.getAttribute('href'))
-    expect(links).toEqual(['/dev/logs/context?q=sess_abc', '/dev/logs/context?q=run_xyz', '/dev/logs/context?id=tr_999'])
+    const anchorEls = [...(dialog?.querySelectorAll<HTMLAnchorElement>('a') ?? [])]
+    expect(anchorEls.map((a) => a.getAttribute('href'))).toEqual(['/dev/logs/context?q=sess_abc', '/dev/logs/context?q=run_xyz', '/dev/logs/context?q=tr_999&id=tr_999'])
+    for (const anchor of anchorEls) {
+      expect(anchor.getAttribute('target')).toBe('_blank')
+      expect(anchor.getAttribute('rel')).toBe('noopener noreferrer')
+    }
     copySpy.mockRestore()
   })
 
