@@ -29,7 +29,7 @@ import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { quoteRemoteToAgent, quoteTagToAgent, quoteWorktreeToAgent } from '@/lib/agent/agent-quote'
+import { quotePromptToAgent, quoteRemoteToAgent, quoteTagToAgent, quoteWorktreeToAgent } from '@/lib/agent/agent-quote'
 import { copyToClipboard } from '@/lib/clipboard'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
@@ -56,6 +56,8 @@ export interface UseSidebarContextMenusOptions {
   onStashAction?: (action: 'apply' | 'pop' | 'drop', index: number) => void | Promise<void>
   selectedStashes?: GitLogView['stashes']
   onClearStashSelection?: () => void
+  selectedWorktrees?: GitWorktreeEntry[]
+  onClearWorktreeSelection?: () => void
   soloRemote?: string | null
   hiddenRemotes?: string[]
   openRemotes: Record<string, boolean>
@@ -91,6 +93,8 @@ export function useSidebarContextMenus({
   onStashAction,
   selectedStashes = [],
   onClearStashSelection,
+  selectedWorktrees = [],
+  onClearWorktreeSelection,
   soloRemote,
   hiddenRemotes,
   openRemotes,
@@ -234,6 +238,82 @@ export function useSidebarContextMenus({
   const handleWorktreeContextMenu = (e: React.MouseEvent, entry: GitWorktreeEntry) => {
     e.preventDefault()
     e.stopPropagation()
+
+    if (selectedWorktrees.length > 1 && selectedWorktrees.some((w) => w.path === entry.path)) {
+      const prunableSelected = selectedWorktrees.filter((w) => Boolean(w.prunable) && !w.bare)
+      const multiItems: FloatingMenuItem[] = []
+
+      if (!isEdge && prunableSelected.length > 0) {
+        multiItems.push({
+          key: 'prune-selected-worktrees',
+          label: t('git.operations.pruneSelectedWorktrees', { count: prunableSelected.length }) || `Clean ${prunableSelected.length} selected missing worktree(s)`,
+          icon: <LuEraser className="size-3.5 shrink-0 text-fail" />,
+          danger: true,
+          onSelect: async () => {
+            const confirmed = await requestDangerConfirm(confirmModal, {
+              title: t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees',
+              description: t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.',
+              confirmLabel: t('git.operations.pruneWorktreesConfirmBtn') || 'Confirm Clean',
+              confirmVariant: 'fail',
+            })
+            if (!confirmed) return
+            try {
+              const driver = getGitDriver()
+              if (!driver.pruneWorktrees) throw new Error(t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
+              const res = await driver.pruneWorktrees(
+                view.repo,
+                prunableSelected.map((w) => w.path)
+              )
+              if (!res.ok) throw new Error(res.message || t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
+              const count = typeof res.count === 'number' ? res.count : prunableSelected.length
+              notify.success(t('git.operations.pruneWorktreesSuccess', { count }) || `Cleaned ${count} missing worktree(s)`)
+              onClearWorktreeSelection?.()
+              await onRefresh?.()
+            } catch (err) {
+              notify.error(err instanceof Error ? err.message : t('git.operations.pruneWorktreesFailed') || 'Failed to prune missing worktrees')
+            }
+          },
+        })
+      }
+
+      multiItems.push(
+        {
+          key: 'ask-agent-selected-worktrees',
+          label: t('git.operations.askAgentSelectedWorktrees', { count: selectedWorktrees.length }) || `Ask Yggi about ${selectedWorktrees.length} selected worktrees`,
+          icon: <LuBot className="size-3.5 shrink-0 text-accent" />,
+          dividerBefore: multiItems.length > 0,
+          onSelect: () => {
+            const worktreeList = selectedWorktrees.map((w) => `- ${w.branch || t('git.sidebar.detached')} (${maskUserHomePath(w.path)})`).join('\n')
+            quotePromptToAgent(`请帮我分析以下 ${selectedWorktrees.length} 个 Worktree 的状态与清理建议：\n${worktreeList}`)
+          },
+        },
+        {
+          key: 'copy-selected-worktree-paths',
+          label: t('git.operations.copySelectedWorktreePaths', { count: selectedWorktrees.length }) || `Copy ${selectedWorktrees.length} selected paths`,
+          icon: <LuCopy className="size-3.5 shrink-0 text-ink-soft" />,
+          dividerBefore: true,
+          onSelect: () => void copyValue(selectedWorktrees.map((w) => w.path).join('\n')),
+        },
+        {
+          key: 'clear-worktree-selection',
+          label: t('git.operations.clearStashSelection') || 'Clear selection',
+          icon: <LuEraser className="size-3.5 shrink-0 text-ink-soft" />,
+          dividerBefore: true,
+          onSelect: () => onClearWorktreeSelection?.(),
+        }
+      )
+
+      setContextMenu({
+        anchor: { x: e.clientX, y: e.clientY },
+        ariaLabel: `${selectedWorktrees.length} worktrees`,
+        items: multiItems,
+      })
+      return
+    }
+
+    if (selectedWorktrees.length > 1) {
+      onClearWorktreeSelection?.()
+    }
     const switchTarget = onSwitchWorktree ?? onOpenRepo
     const mainWorktree = view.worktrees[0] && !view.worktrees[0].bare && !view.worktrees[0].prunable ? view.worktrees[0] : undefined
     const exitable = !isEdge && Boolean(entry.current && mainWorktree && entry.path !== mainWorktree.path && !entry.prunable && !entry.bare && switchTarget)

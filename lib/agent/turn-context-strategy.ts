@@ -12,6 +12,8 @@ import {
 } from './model-context-window'
 import type { RecordSessionLogInput } from './session-log-store'
 import { executeSubtaskOrchestration } from './subtask-orchestrator'
+import { CORE_ANCHOR_TOOLS } from './tool-pruning'
+import { rankToolsHybridAsync } from './tool-retrieval'
 import type { AgentChatMessage, AgentCompletionResponse, AgentToolDefinition, EphemeralAgentConfig } from './types'
 
 export interface TurnExecutionStrategy {
@@ -74,10 +76,30 @@ export async function resolveTurnExecutionStrategy(params: {
 
   const effectiveSplitWindow = forceSplit ? Math.min(decision.contextWindow, COMPACT_SPLIT_CONTEXT_THRESHOLD) : decision.contextWindow
   const budgetTier = resolveModelBudgetTier(config, effectiveSplitWindow)
+
+  // Narrow oversized built-in + external MCP tool catalogs using L0/L2 retrieval before rendering the AI Planner catalog.
+  let plannerTools = availableTools
+  if (availableTools.length > 24) {
+    const retrieved = await rankToolsHybridAsync({
+      prompt,
+      liveTools: availableTools,
+      history,
+      topK: 24,
+    })
+    const pickedNames = new Set(retrieved.tools.map((t) => t.function.name))
+    for (const anchor of CORE_ANCHOR_TOOLS) {
+      pickedNames.add(anchor)
+    }
+    const prefiltered = availableTools.filter((t) => pickedNames.has(t.function.name))
+    if (prefiltered.length >= 6) {
+      plannerTools = prefiltered
+    }
+  }
+
   const plan = await planTurnWithIntentSubagent({
     prompt,
     history,
-    availableTools,
+    availableTools: plannerTools,
     signal,
     runPlannerStep,
   })
@@ -194,6 +216,7 @@ export async function executePlannedStagesAndSynthesize(params: {
   const stagePool = params.availableTools.filter((tool) => params.allowedToolNames.has(tool.function.name))
   const subOut = await executeSubtaskOrchestration({
     args: { tasks: params.tasks },
+    parentPrompt: params.prompt,
     availableTools: stagePool,
     budgetTier: params.budgetTier,
     signal: params.signal,

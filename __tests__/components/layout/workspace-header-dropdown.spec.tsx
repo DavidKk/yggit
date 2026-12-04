@@ -22,7 +22,7 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({
 
 let mockSessionState = {
   authEnabled: false,
-  user: null as null | { id: string; username: string; displayName: string; role: 'admin' | 'developer' | 'viewer'; source: 'builtin' | 'external' },
+  user: null as null | { id: string; username: string; displayName: string; role: 'admin' | 'developer' | 'viewer'; source: 'builtin' | 'external'; permissions?: string[] },
   needsSetup: false,
 }
 
@@ -252,5 +252,66 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     expect(settingsLink!.compareDocumentPosition(userAvatarBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(userAvatarBtn?.textContent?.trim()).toBe('D')
     expect(userAvatarBtn?.className).toContain('rounded-full')
+  })
+
+  it('isolates Admin, Settings, and Edge/Local header chrome and hides Agent in /local/admin', async () => {
+    const adminUser = {
+      id: 'u1',
+      username: 'david',
+      displayName: 'David',
+      role: 'admin' as const,
+      permissions: ['users:manage'],
+      disabled: false,
+      source: 'builtin' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    mockSessionState = {
+      authEnabled: true,
+      needsSetup: false,
+      user: adminUser,
+    }
+
+    // Edge /git: shows Ready badge and Settings, hides Admin Console even for admin users
+    mockPathname = '/git'
+    window.history.replaceState(null, '', '/git')
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    expect(host.querySelector('header a[aria-label="gitAgent.adminConsoleTitle"]')).toBeNull()
+    expect(host.querySelector('header [data-testid="caniuse-stub"]')).not.toBeNull()
+    expect(host.querySelector('header a[aria-label="gitAgent.settingsTitle"]')).not.toBeNull()
+
+    // Local /local/git: shows Settings (never Admin nav button) and hides Ready badge
+    mockPathname = '/local/git'
+    window.history.replaceState(null, '', '/local/git')
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    expect(host.querySelector('header a[aria-label="gitAgent.adminConsoleTitle"]')).toBeNull()
+    expect(host.querySelector('header [data-testid="caniuse-stub"]')).toBeNull()
+    expect(host.querySelector('header a[aria-label="gitAgent.settingsTitle"]')?.getAttribute('href')).toBe('/local/settings/models')
+
+    // Local Settings /local/settings/models: hides Admin Console
+    mockPathname = '/local/settings/models'
+    window.history.replaceState(null, '', '/local/settings/models')
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    expect(host.querySelector('header a[aria-label="gitAgent.adminConsoleTitle"]')).toBeNull()
+    expect(host.querySelector('header a[aria-label="gitAgent.settingsTitle"]')).not.toBeNull()
+
+    // Canonical /admin: keeps /local/git brand home link, hides Settings, Admin nav button, Ready badge, and Agent sidebar + toggle
+    mockPathname = '/admin'
+    window.history.replaceState(null, '', '/admin')
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    expect(host.querySelector('header a')?.getAttribute('href')).toBe('/local/git')
+    expect(host.querySelector('header a[aria-label="gitAgent.settingsTitle"]')).toBeNull()
+    expect(host.querySelector('header a[aria-label="gitAgent.adminConsoleTitle"]')).toBeNull()
+    expect(host.querySelector('header [data-testid="caniuse-stub"]')).toBeNull()
+    expect(host.querySelector('header button[aria-label="gitAgent.wakeYggi"]')).toBeNull()
+    expect(host.querySelector('[data-agent-sidebar]')).toBeNull()
   })
 })

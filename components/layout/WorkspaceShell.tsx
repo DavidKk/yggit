@@ -15,7 +15,7 @@ export function WorkspaceShell({ header, children }: { header?: ReactNode; child
   useWorkspaceLogsWebMcp()
   const pathname = usePathname() || ''
   const logicalPath = stripLocalPrefix(pathname)
-  const hideAgent = logicalPath.startsWith('/dev/studio') || logicalPath.startsWith('/dev/logs')
+  const hideAgent = logicalPath.startsWith('/dev') || logicalPath.startsWith('/admin')
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden">

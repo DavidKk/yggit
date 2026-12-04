@@ -312,7 +312,7 @@ describe('Agent Session Popover, Run Info Popover, and Vertical Trace Output', (
     expect(copySpy).toHaveBeenCalledWith('run_xyz')
 
     const anchorEls = [...(dialog?.querySelectorAll<HTMLAnchorElement>('a') ?? [])]
-    expect(anchorEls.map((a) => a.getAttribute('href'))).toEqual(['/dev/logs/context?q=sess_abc', '/dev/logs/context?q=run_xyz', '/dev/logs/context?q=tr_999&id=tr_999'])
+    expect(anchorEls.map((a) => a.getAttribute('href'))).toEqual(['/dev/agent-logs?q=sess_abc', '/dev/agent-logs?q=run_xyz', '/dev/agent-logs?q=tr_999&id=tr_999'])
     for (const anchor of anchorEls) {
       expect(anchor.getAttribute('target')).toBe('_blank')
       expect(anchor.getAttribute('rel')).toBe('noopener noreferrer')

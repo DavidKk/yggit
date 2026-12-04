@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { parseGitBranches, parseGitRemotes, parseGitWorktrees } from '@/lib/git/parse'
+import { parseGitBranches, parseGitRemotes } from '@/lib/git/parse'
 import type { GitLogView } from '@/lib/git/types'
 
-import { git, gitOptional, readHead, readLogPage, readWorktree, resolveGitRepo } from './read'
+import { buildWorktreeEntries, git, gitOptional, readHead, readLogPage, readWorktree, resolveGitRepo } from './read'
 import { parseGitHubRepo, readRemoteGitLog } from './remote-provider'
 
 export interface WorkdeskProbeResult {
@@ -22,7 +22,7 @@ function statSignature(targetPath: string, label: string): string {
   }
 }
 
-function resolveGitDirSync(repoRoot: string): string | null {
+export function resolveGitDirSync(repoRoot: string): string | null {
   const dotGit = path.join(repoRoot, '.git')
   try {
     const stat = fs.statSync(dotGit)
@@ -40,7 +40,7 @@ function resolveGitDirSync(repoRoot: string): string | null {
   return null
 }
 
-function resolveCommonGitDirSync(gitDir: string): string {
+export function resolveCommonGitDirSync(gitDir: string): string {
   try {
     const commonFile = path.join(gitDir, 'commondir')
     if (fs.existsSync(commonFile)) {
@@ -112,7 +112,7 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
   if (head && !branches.some((item) => item.name === head)) {
     branches.unshift({ name: head, upstream: '', current: true, tip: '' })
   }
-  const worktrees = parseGitWorktrees(worktreeText).map((entry) => ({ ...entry, current: entry.path === repo }))
+  const worktrees = buildWorktreeEntries(worktreeText, repo)
 
   const logView: GitLogView = {
     repo,

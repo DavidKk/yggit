@@ -1,5 +1,6 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { toolEmbeddingCht } from './embedding-locales'
 import { generalMenusCht } from './general-menus-locales-cjk'
 import { permissionsCht } from './permissions-locales-cjk'
 import { gitAgentZh } from './zh'
@@ -399,5 +400,6 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     authUserDisabledError: '目前帳號已被管理員停用。',
     ...generalMenusCht,
     ...permissionsCht,
+    ...toolEmbeddingCht,
   },
 }

@@ -19,7 +19,7 @@ export function useWorkspaceLogsWebMcp() {
     const mode = driverModeFromPathname(pathname)
     contextRef.current = {
       openLogsPage(tab) {
-        router.push(withDriverModePath(`/dev/logs/${tab}`, mode))
+        router.push(withDriverModePath(tab === 'context' ? '/dev/agent-logs' : '/dev/logs', mode))
       },
     }
   }, [pathname, router])

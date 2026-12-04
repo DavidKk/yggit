@@ -850,4 +850,35 @@ export type GitAgentMessages = {
   traceIdLabel: string
   runInfoMenuTooltip: string
   openLogsTooltip: string
+  toolEmbeddingTitle?: string
+  toolEmbeddingDesc?: string
+  toolEmbeddingShortDesc?: string
+  toolEmbeddingEnableLabel?: string
+  toolEmbeddingEnableHint?: string
+  toolEmbeddingModelNameLabel?: string
+  toolEmbeddingStatusReady?: string
+  toolEmbeddingStatusDownloading?: string
+  toolEmbeddingStatusPreparing?: string
+  toolEmbeddingStatusDisabledFallback?: string
+  toolEmbeddingMirrorLabel?: string
+  toolEmbeddingMirrorPlaceholder?: string
+  toolEmbeddingDownloadBtn?: string
+  toolEmbeddingEnableCachedBtn?: string
+  toolEmbeddingClearBtn?: string
+  toolEmbeddingCacheInfo?: string
+  toolEmbeddingDownloadSuccess?: string
+  toolEmbeddingDownloadFailed?: string
+  toolEmbeddingClearSuccess?: string
+  toolEmbeddingClearEmpty?: string
+  toolEmbeddingFallbackNotice?: string
+  devEmbeddingTab?: string
+  devEmbeddingTitle?: string
+  devEmbeddingDesc?: string
+  devEmbeddingOpenSettings?: string
+  devEmbeddingQueryPlaceholder?: string
+  devEmbeddingIncludeMcp?: string
+  devEmbeddingRunSingle?: string
+  devEmbeddingRunBatch?: string
+  devEmbeddingBatchResultTitle?: string
+  aboutOpenEmbeddingLab?: string
 }

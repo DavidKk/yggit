@@ -9,7 +9,7 @@ import { maskUserHomePath } from '@/lib/format-home-path'
 import { GIT_LOG_PAGE_SIZE, normalizeRemote } from '@/lib/git/identity'
 import { parseGitBranches, parseGitLog, parseGitRemotes, parseGitStashes, parseGitSubmodules, parseGitTags, parseGitWorktrees } from '@/lib/git/parse'
 import { decodeHistoryTips } from '@/lib/git/scope'
-import type { GitCommit, GitLogView, GitWorktree } from '@/lib/git/types'
+import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib/git/types'
 
 import { isEphemeralRepoPath } from './ephemeral'
 import { readBranchMarks } from './marks'
@@ -344,6 +344,20 @@ export async function readGitHistory(input: { repo?: string; ref?: string; skip?
   }
 }
 
+/**
+ * Parse `git worktree list --porcelain` and verify directory existence so deleted checkout folders are marked `prunable` immediately.
+ */
+export function buildWorktreeEntries(worktreeText: string, activeRepo: string): GitWorktreeEntry[] {
+  return parseGitWorktrees(worktreeText).map((entry) => {
+    const missingOnDisk = !entry.bare && !entry.prunable && !fs.existsSync(entry.path)
+    return {
+      ...entry,
+      current: entry.path === activeRepo,
+      ...(missingOnDisk ? { prunable: true, prunableReason: 'working tree directory does not exist' } : {}),
+    }
+  })
+}
+
 export async function readGitLog(input?: { repo?: string; branch?: string; ref?: string; skip?: number; locate?: string }): Promise<GitLogView> {
   if (input?.repo && parseGitHubRepo(input.repo)) {
     return await readRemoteGitLog(input.repo, input.branch || input.ref, input.skip)
@@ -393,7 +407,7 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
   }
   const requested = (input?.branch || '').trim()
   const branch = requested && branches.some((item) => item.name === requested) ? requested : head
-  const worktrees = parseGitWorktrees(worktreeText).map((entry) => ({ ...entry, current: entry.path === repo }))
+  const worktrees = buildWorktreeEntries(worktreeText, repo)
   return {
     repo,
     displayPath: displayPath(repo),

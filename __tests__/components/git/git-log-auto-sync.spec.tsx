@@ -152,4 +152,96 @@ describe('useGitLogAutoSync backoff', () => {
       host.remove()
     }
   })
+
+  it('queues background SSE watch change events while hidden and flushes silentRefresh on visibility return', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, message: 'ok' })
+    const readLogMock = jest.fn().mockResolvedValue(sampleView('repo-b'))
+    ;(getGitDriver as jest.Mock).mockReturnValue({
+      fetch: fetchMock,
+      readLog: readLogMock,
+      prepareRefresh: jest.fn(),
+    })
+
+    const listeners = new Map<string, Array<() => void>>()
+    globalThis.EventSource = class {
+      addEventListener(type: string, cb: () => void) {
+        const list = listeners.get(type) ?? []
+        list.push(cb)
+        listeners.set(type, list)
+      }
+      close() {}
+    } as unknown as typeof EventSource
+
+    const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    let visibility: DocumentVisibilityState = 'hidden'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+
+    function Harness({ repo }: { repo: string }) {
+      const view = sampleView(repo)
+      const viewRef = useRef(view)
+      viewRef.current = view
+      const scopeRef = useRef('*')
+      const startIndexRef = useRef(0)
+      const commitsRef = useRef(view.commits)
+      const selectedHashRef = useRef('')
+      const selectedFileRef = useRef('')
+      useGitLogAutoSync({
+        busy: false,
+        view,
+        viewRef,
+        scopeRef,
+        startIndexRef,
+        commitsRef,
+        selectedHashRef,
+        selectedFileRef,
+        isMainOverview: true,
+        setView: jest.fn(),
+        setCommits: jest.fn(),
+        setHasMore: jest.fn(),
+        setHasPrev: jest.fn(),
+        setStartIndex: jest.fn(),
+        setSelectedFile: jest.fn(),
+        setSelectedStatus: jest.fn(),
+        setConflictViewActive: jest.fn(),
+        setSelectedHash: jest.fn(),
+        setSelection: jest.fn(),
+      })
+      return null
+    }
+
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+
+    try {
+      await act(async () => {
+        root.render(<Harness repo="repo-b" />)
+      })
+      await act(async () => {
+        jest.advanceTimersByTime(5000)
+        await Promise.resolve()
+      })
+      readLogMock.mockClear()
+
+      // Watch SSE change arrives while hidden (e.g. user deleted a worktree directory in Finder)
+      for (const cb of listeners.get('change') ?? []) {
+        cb()
+      }
+      expect(readLogMock).not.toHaveBeenCalled()
+
+      // User returns to Yggit (< 45s autoFetch interval) -> pending watch change flushes silentRefresh immediately
+      visibility = 'visible'
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        jest.advanceTimersByTime(300)
+        await Promise.resolve()
+      })
+      expect(readLogMock).toHaveBeenCalledTimes(1)
+    } finally {
+      if (origVisibility) Object.defineProperty(document, 'visibilityState', origVisibility)
+      else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
+      await act(async () => root.unmount())
+      host.remove()
+    }
+  })
 })

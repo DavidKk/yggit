@@ -1,5 +1,6 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { toolEmbeddingJa } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusJa } from './general-menus-locales-cjk'
 import { permissionsJa } from './permissions-locales-cjk'
@@ -248,5 +249,6 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     modelBlacklistPlaceholder: '例: *-mini, gpt-3.5* (Enter またはカンマで追加)',
     ...generalMenusJa,
     ...permissionsJa,
+    ...toolEmbeddingJa,
   },
 }

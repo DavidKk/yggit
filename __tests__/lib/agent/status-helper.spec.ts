@@ -1,4 +1,4 @@
-import { getAgentProcessingStatus } from '@/lib/agent/status-helper'
+import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 
 describe('getAgentProcessingStatus', () => {
   it('returns project opening status when user asks to open project', () => {
@@ -34,5 +34,10 @@ describe('getAgentProcessingStatus', () => {
   it('returns default fallback status for general inquiries', () => {
     expect(getAgentProcessingStatus('你好')).toBe('Agent 正在思考并执行操作...')
     expect(getAgentProcessingStatus('')).toBe('Agent 正在思考并执行操作...')
+  })
+
+  it('shows concise analyzing status for orchestrated subtasks without leaking internal progress', () => {
+    expect(getToolExecutionStatus('run_subtask')).toBe('Analyzing...')
+    expect(getToolExecutionStatus('run_subtask', undefined, (k) => (k === 'gitAgent.analyzing' ? '分析中...' : ''))).toBe('分析中...')
   })
 })

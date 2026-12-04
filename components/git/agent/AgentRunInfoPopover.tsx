@@ -19,7 +19,7 @@ interface Props {
 
 /**
  * Click-triggered dropdown for message execution telemetry (`Session ID`, `Run ID`, `Trace ID`),
- * offering per-item copy and direct navigation into `/dev/logs/context`.
+ * offering per-item copy and direct navigation into `/dev/agent-logs`.
  */
 export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
   const t = useT()
@@ -33,7 +33,7 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
             key: 'session',
             label: t('gitAgent.sessionIdLabel') || 'Session ID',
             value: sessionId,
-            href: `/dev/logs/context?q=${encodeURIComponent(sessionId)}`,
+            href: `/dev/agent-logs?q=${encodeURIComponent(sessionId)}`,
           },
         ]
       : []),
@@ -43,7 +43,7 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
             key: 'run',
             label: t('gitAgent.runIdLabel') || 'Run ID',
             value: runId,
-            href: `/dev/logs/context?q=${encodeURIComponent(runId)}`,
+            href: `/dev/agent-logs?q=${encodeURIComponent(runId)}`,
           },
         ]
       : []),
@@ -53,7 +53,7 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
             key: 'trace',
             label: t('gitAgent.traceIdLabel') || 'Trace ID',
             value: traceId,
-            href: `/dev/logs/context?q=${encodeURIComponent(traceId)}&id=${encodeURIComponent(traceId)}`,
+            href: `/dev/agent-logs?q=${encodeURIComponent(traceId)}&id=${encodeURIComponent(traceId)}`,
           },
         ]
       : []),

@@ -294,8 +294,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         runId,
         t: tNow,
         onLog: (entry) => recordSessionLog(entry),
-        onStageProgress: (md) => {
-          setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
+        onStageProgress: () => {
+          setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
         },
         runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
           sendAgentCompletion({
@@ -493,8 +493,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
             runId,
             t: tNow,
             onLog: (entry) => recordSessionLog(entry),
-            onStageProgress: (md) => {
-              setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
+            onStageProgress: () => {
+              setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
             },
             runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
               sendAgentCompletion({

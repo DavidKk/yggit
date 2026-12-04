@@ -7,6 +7,7 @@ import { NextRequest } from 'next/server'
 import { GET as getSessionLogsRoute } from '@/app/api/git/agent/session-logs/route'
 import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { compactHistoryForModel, compactToolResultForModel, resolveModelBudgetTier } from '@/lib/agent/context-compaction'
+import { sanitizeExecutionPlan } from '@/lib/agent/intent-planner'
 import { assessAgentToolCall } from '@/lib/agent/permissions'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
 import { clearSessionLogs, QUERY_SESSION_LOGS_TOOL_DEFINITION, querySessionLogs, recordSessionLog, type RecordSessionLogInput } from '@/lib/agent/session-log-store'
@@ -449,5 +450,42 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     expect(compacted.mergedBranches.length).toBeGreaterThan(0)
     const combinedNames = [...compacted.mergedBranches.map((b) => b.name), ...(compacted.compactSummaryRows ?? [])]
     expect(combinedNames.some((n) => n.startsWith('origin/feature/'))).toBe(true)
+  })
+
+  it('collapses bare tool-name planner goals back to user prompt and passes parentPrompt to distinct subtasks', async () => {
+    const tools: AgentToolDefinition[] = ['get_merged_branches', 'find_commits'].map((name) => ({
+      type: 'function' as const,
+      function: { name, description: name, parameters: { type: 'object' as const, properties: {} } },
+    }))
+    const plan = sanitizeExecutionPlan(
+      {
+        intent: 'read_only',
+        tasks: [
+          { goal: 'get_merged_branches', toolNames: ['get_merged_branches'] },
+          { goal: 'find_commits', toolNames: ['find_commits'] },
+        ],
+      },
+      '最近合并到 test 分支是哪条',
+      tools,
+      [],
+      true
+    )
+    expect(plan.tasks).toEqual([{ goal: '最近合并到 test 分支是哪条', toolNames: ['get_merged_branches', 'find_commits'] }])
+
+    let capturedSys = ''
+    await executeSubtaskOrchestration({
+      args: { tasks: [{ goal: 'Check commits', toolNames: ['find_commits'] }] },
+      parentPrompt: '最近合并到 test 分支是哪条',
+      availableTools: tools,
+      budgetTier: 'compact',
+      signal: new AbortController().signal,
+      t: translateForLocale('zh'),
+      runLlmStep: async ({ messages }) => {
+        capturedSys = messages.find((m) => m.role === 'system')?.content || ''
+        return { id: 'ok', content: 'done' }
+      },
+      executeTool: async () => ({ ok: true, result: {} }),
+    })
+    expect(capturedSys).toContain('最近合并到 test 分支是哪条')
   })
 })

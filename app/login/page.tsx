@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 
 import { AuthCredentialsForm } from '@/components/auth/AuthCredentialsForm'
 import { getServerAuthSession } from '@/lib/auth/server-session'
-import { driverModeFromPathname } from '@/lib/git/route-mode'
+import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,8 +15,9 @@ export const metadata: Metadata = {
 export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ next?: string }> }) {
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
+  const isLocalTarget = driverModeFromPathname(sp.next) === 'local' || stripLocalPrefix(sp.next || '').startsWith('/admin')
 
-  if (status.needsSetup && driverModeFromPathname(sp.next) === 'local') {
+  if (status.needsSetup && isLocalTarget) {
     const nextSuffix = sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''
     redirect(`/setup${nextSuffix}`)
   }

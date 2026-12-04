@@ -302,7 +302,11 @@ export function useGitLogAutoSync({
         if (!isMainOverviewRef.current) return
         const now = Date.now()
         if (now - lastFetchTimeRef.current >= AUTO_FETCH_MIN_INTERVAL_MS && now >= nextFetchAllowedAtRef.current) {
+          pendingWatchRefresh = false
           void autoFetch()
+        } else if (pendingWatchRefresh) {
+          pendingWatchRefresh = false
+          void silentRefresh()
         } else if (!realtimeObserverActive && now - lastRefreshCompletedAtRef.current >= 4000) {
           void silentRefresh()
         }
@@ -317,7 +321,10 @@ export function useGitLogAutoSync({
       realtimeObserverActive = true
       eventSource = new EventSource(`/api/git/watch?repo=${encodeURIComponent(repoName)}`)
       eventSource.addEventListener('change', () => {
-        if (document.visibilityState !== 'visible' || !isMainOverviewRef.current) return
+        if (document.visibilityState !== 'visible' || !isMainOverviewRef.current) {
+          pendingWatchRefresh = true
+          return
+        }
         if (isFetchingRef.current || Date.now() - lastSyncCompletedAtRef.current < 3500) return
         if (isIdle) {
           void silentRefresh()

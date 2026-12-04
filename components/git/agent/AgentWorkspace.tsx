@@ -402,12 +402,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                                 {t('gitAgent.retry') || 'Retry'}
                               </button>
                             </Tooltip>
-                            <Link
-                              href="/dev/logs/operations"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs leading-relaxed text-ink-soft hover:text-accent hover:underline"
-                            >
+                            <Link href="/dev/logs" target="_blank" rel="noopener noreferrer" className="text-xs leading-relaxed text-ink-soft hover:text-accent hover:underline">
                               {t('gitAgent.viewDiagnosticsLog') || 'View Diagnostics Log'}
                             </Link>
                           </div>

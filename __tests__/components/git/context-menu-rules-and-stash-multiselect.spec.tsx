@@ -436,4 +436,106 @@ describe('Context menu rules, Cherry-pick wiring, and Stash multi-select batch d
     expect(deleteBranch).toHaveBeenNthCalledWith(1, '/repo/demo', 'origin/feat/remote-1', true, { isRemote: true })
     expect(deleteBranch).toHaveBeenNthCalledWith(2, '/repo/demo', 'origin/feat/remote-2', true, { isRemote: true })
   })
+
+  it('supports Cmd/Shift multi-select on worktrees and prunes selected missing worktrees after Confirm dialog', async () => {
+    const pruneWorktrees = jest.fn(async (_repo: string, paths?: string[]) => ({
+      ok: true,
+      message: 'Pruned',
+      count: paths?.length ?? 0,
+    }))
+    jest.mocked(getGitDriver).mockReturnValue({ pruneWorktrees } as unknown as ReturnType<typeof getGitDriver>)
+
+    const mockView: GitLogView = {
+      repo: '/repo/demo',
+      displayPath: 'demo',
+      head: 'main',
+      branch: 'main',
+      branches: [{ name: 'main', current: true, tip: mockCommit.hash, upstream: '' }],
+      remotes: [],
+      tags: [],
+      stashes: [],
+      worktrees: [
+        { path: '/repo/demo', branch: 'main', head: mockCommit.hash, current: true },
+        { path: '/repo/wt-missing-1', branch: 'feat/wt-1', head: mockCommit.hash, current: false, prunable: true, prunableReason: 'gitdir file points to non-existent location' },
+        { path: '/repo/wt-missing-2', branch: 'feat/wt-2', head: mockCommit.hash, current: false, prunable: true, prunableReason: 'gitdir file points to non-existent location' },
+      ],
+      submodules: [],
+      commits: [mockCommit],
+      hasMore: false,
+      marks: {},
+      worktree: null,
+    }
+
+    localStorage.setItem('git.sections:/repo/demo', JSON.stringify({ local: false, remote: false, stash: false, tag: false, worktree: true, submodule: false }))
+
+    const onRefresh = jest.fn(async () => {})
+
+    function WorktreeHarness() {
+      const [selection, setSelection] = React.useState<GitSelection>({ kind: 'all' })
+      return (
+        <NotificationProvider>
+          <ConfirmProvider>
+            <GitSidebar view={mockView} selection={selection} width={280} onSelect={setSelection} onOpenRepo={jest.fn()} onRefresh={onRefresh} />
+          </ConfirmProvider>
+        </NotificationProvider>
+      )
+    }
+
+    await act(async () => {
+      root.render(<WorktreeHarness />)
+    })
+
+    const wtSectionBtn = host.querySelector<HTMLButtonElement>('[data-git-tree-id="section:worktree"]')
+    await act(async () => {
+      wtSectionBtn?.click()
+    })
+
+    const findWtRow = (wtPath: string) => host.querySelector<HTMLElement>(`[data-sidebar-item-key="worktree:${wtPath}"]`)!
+    expect(findWtRow('/repo/demo')).not.toBeNull()
+    expect(findWtRow('/repo/wt-missing-1')).not.toBeNull()
+    expect(findWtRow('/repo/wt-missing-2')).not.toBeNull()
+
+    // Click missing-1, then Shift+Click missing-2 -> contiguous range selected with collapsed 1px seam
+    await act(async () => {
+      findWtRow('/repo/wt-missing-1').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const shiftDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, shiftKey: true })
+    await act(async () => {
+      findWtRow('/repo/wt-missing-2').dispatchEvent(shiftDown)
+      findWtRow('/repo/wt-missing-2').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+    })
+    expect(shiftDown.defaultPrevented).toBe(true)
+    expect(findWtRow('/repo/demo').getAttribute('aria-selected')).toBe('false')
+    expect(findWtRow('/repo/wt-missing-1').getAttribute('aria-selected')).toBe('true')
+    expect(findWtRow('/repo/wt-missing-2').getAttribute('aria-selected')).toBe('true')
+    expect(findWtRow('/repo/wt-missing-2').className).toContain('inset_0_-1px_0_0')
+
+    // Right-click inside selection -> shows batch prune, Ask Yggi, Copy paths, Clear selection
+    await act(async () => {
+      findWtRow('/repo/wt-missing-2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 80 }))
+    })
+
+    const batchPruneBtn = document.body.querySelector<HTMLElement>('[data-menu-key="prune-selected-worktrees"]')
+    expect(batchPruneBtn).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-key="ask-agent-selected-worktrees"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-key="copy-selected-worktree-paths"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-key="clear-worktree-selection"]')).not.toBeNull()
+
+    await act(async () => {
+      batchPruneBtn?.click()
+    })
+
+    const confirmBtn = [...document.body.querySelectorAll('button')].find(
+      (el) => el.closest('[role="dialog"]') && el.getAttribute('type') === 'button' && el.textContent?.match(/Clean|确认|清理/i)
+    )
+    expect(confirmBtn).toBeDefined()
+    await act(async () => {
+      confirmBtn?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(pruneWorktrees).toHaveBeenCalledWith('/repo/demo', ['/repo/wt-missing-1', '/repo/wt-missing-2'])
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
 })

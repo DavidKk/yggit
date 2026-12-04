@@ -44,6 +44,8 @@ export function getToolExecutionStatus(toolName: string, args?: Record<string, u
   const tr = (key: string, fallback: string, params?: Record<string, string | number>) => (t ? t(key, params) || fallback : fallback)
 
   switch (toolName) {
+    case 'run_subtask':
+      return tr('gitAgent.analyzing', 'Analyzing...')
     case '__synthesizing__':
       return tr('gitAgent.toolStatusSynthesizing', 'Synthesizing final response...')
     case '__local_warmup__':

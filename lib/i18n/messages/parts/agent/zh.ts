@@ -1,5 +1,7 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { toolEmbeddingZh } from './embedding-locales'
+
 export const gitAgentZh: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     barDragHint: '按住拖动位置',
@@ -852,5 +854,6 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     traceIdLabel: 'Trace ID',
     runInfoMenuTooltip: '查看与复制 Session / Run / Trace ID',
     openLogsTooltip: '跳转到对应日志页',
+    ...toolEmbeddingZh,
   },
 }

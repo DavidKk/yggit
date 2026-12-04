@@ -1,5 +1,6 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { toolEmbeddingKo } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusKo } from './general-menus-locales-cjk'
 import { permissionsKo } from './permissions-locales-cjk'
@@ -439,5 +440,6 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     useModel: '모델 사용',
     ...generalMenusKo,
     ...permissionsKo,
+    ...toolEmbeddingKo,
   },
 }

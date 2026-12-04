@@ -10,7 +10,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, PasswordInput, SwitchToggle, TextInput } from '@/components/sk'
 import type { AuthMode, AuthRole, AuthRuntimeConfig, AuthUser } from '@/lib/auth/types'
-import { driverModeFromPathname } from '@/lib/git/route-mode'
+import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
@@ -34,7 +34,7 @@ export function UsersSettingsSection() {
   const t = useT()
   const notify = useNotification()
   const pathname = usePathname()
-  const isLocalRoute = driverModeFromPathname(pathname) === 'local'
+  const isLocalRoute = driverModeFromPathname(pathname) === 'local' || stripLocalPrefix(pathname || '').startsWith('/admin')
   const { refreshSession } = useAuthSession()
 
   const [loading, setLoading] = useState(true)
@@ -273,7 +273,7 @@ export function UsersSettingsSection() {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent/10 px-3 py-2.5">
                 <span className="text-xs text-ink">{t('gitAgent.authSetupDesc')}</span>
                 <Link
-                  href={`/setup?next=${encodeURIComponent(pathname || '/local/admin')}`}
+                  href={`/setup?next=${encodeURIComponent(pathname || '/admin')}`}
                   className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:opacity-95"
                 >
                   <LuKeyRound className="size-3.5" aria-hidden="true" />

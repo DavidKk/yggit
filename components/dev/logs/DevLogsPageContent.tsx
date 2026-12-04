@@ -3,6 +3,7 @@
 import React from 'react'
 
 import { BrandLogo } from '@/components/BrandLogo'
+import { DevSideNav } from '@/components/dev/DevSideNav'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
@@ -10,8 +11,9 @@ import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { WorkdeskHeaderSwitcher } from '@/components/workdesk/WorkdeskHeaderSwitcher'
 
 import { AgentContextTracePanel } from './AgentContextTracePanel'
-import { type DevLogsSectionKey, DevLogsSideNav } from './DevLogsSideNav'
 import { OperationLogsPanel } from './OperationLogsPanel'
+
+export type DevLogsSectionKey = 'operations' | 'context'
 
 export function DevLogsPageContent({ section }: { section: DevLogsSectionKey }) {
   const t = useT()
@@ -49,7 +51,7 @@ export function DevLogsPageContent({ section }: { section: DevLogsSectionKey }) 
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden bg-paper">
-        <DevLogsSideNav activeSection={section} />
+        <DevSideNav activeSection={section === 'context' ? 'agent-logs' : 'logs'} />
 
         {section === 'context' ? (
           <AgentContextTracePanel title={meta.title} desc={meta.desc} />

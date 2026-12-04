@@ -1,0 +1,658 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T06:34:53.858Z",
+  "toolsHash": "sha256:91d111bd9ddc4f02d82bf528217810667c2bb8066508f004b1cc496a027eb84d",
+  "entries": [
+    {
+      "name": "analyze_project_groups",
+      "description": "Analyze all imported Git projects in the catalog, inspect their paths and remotes, and propose a structured multi-group organization plan.",
+      "parametersText": "sourceGroup: Optional group name to analyze (e.g. \"个人项目\"). If omitted, analyzes all projects.",
+      "aliases": ["分析项目分组", "整理左侧项目", "analyze project groups"],
+      "contentHash": "sha256:6bc9d475ea31ae5f9f9b473abe0d21a387b6365439c8eb7a1508043ddc22cf1e"
+    },
+    {
+      "name": "apply_project_grouping",
+      "description": "Apply the approved project grouping plan by creating folders and moving projects into their target groups.",
+      "parametersText": "groupsToCreate: List of folder names to create\nmoves: List of project moves",
+      "aliases": ["应用项目分组", "确认分组整理", "apply grouping"],
+      "contentHash": "sha256:c4d72d9d91d262bf2d7d0a3095db9fa46837471ccb6b4903165f909e0fec5a5b"
+    },
+    {
+      "name": "check_branch_containment",
+      "description": "Verify if commits from a source branch have been merged into a target branch, or check if a feature branch is polluted with commits from an unwanted branch.",
+      "parametersText": "sourceBranch: The source branch name, e.g. \"feature/xyz\" or \"TEST\"\ntargetBranch: The target branch name, e.g. \"main\" or \"master\"",
+      "aliases": ["检查提交是否合入", "包含检测", "branch containment", "is commit merged"],
+      "contentHash": "sha256:aab0de07cfd29a54ebcfc1f06a84d6858bb7b5ccf51d515a1b0de255b1c1946f"
+    },
+    {
+      "name": "find_commits",
+      "description": "Find commits by commit message keyword, author name, or date range.",
+      "parametersText": "query: Keyword to search for in commit messages\nauthor: Author name or email pattern\nsince: Time filter, e.g. \"3 days ago\", \"1 week ago\"\nmaxCount: Maximum number of commits to return (default 20)",
+      "aliases": ["查找提交", "搜索commit", "某个作者的提交", "find commits"],
+      "contentHash": "sha256:d0ee4fa29d176a52ec50a6ec2f887ce473246d168e06636b409e694ff72e383c"
+    },
+    {
+      "name": "focus_branch",
+      "description": "Focus and jump the visual Git graph view to a specific branch (e.g. \"feat/agent-system\", \"master\", \"main\"). In Yggdrasil, when a user asks to \"跳转到/切换到/定位到/选中某分支\", they mean focusing and jumping the visual Git graph to that branch's latest commit, NOT running git checkout on the local disk. ALWAYS call this tool for requests like \"帮我跳转到 xxx\", \"切换到 xxx 分支\", \"定位分支 xxx\", etc.",
+      "parametersText": "branchName: The name of the branch to jump to (e.g. \"feat/agent-system\", \"master\", \"develop\")",
+      "aliases": ["跳转分支", "切换到分支视图", "定位分支", "focus branch", "jump to branch"],
+      "contentHash": "sha256:58323327037efc66d085f7c8c702c17dda1ce817592807235f71f6d2802e0bb3"
+    },
+    {
+      "name": "get_branches",
+      "description": "Get all Git branches in the repository, including branch count, local branches, remote branches, and the currently checked out branch.",
+      "parametersText": "",
+      "aliases": ["列出分支", "所有分支", "本地分支", "远程分支", "list branches"],
+      "contentHash": "sha256:651b45d6d47d675b84d2c774ab2bff2cc6557b376c709161d0880aa051accfb1"
+    },
+    {
+      "name": "get_commit_details",
+      "description": "Get details of a specific commit: author, full message, date, and list of changed files.",
+      "parametersText": "commitHash: Full or abbreviated Git commit hash",
+      "aliases": ["提交详情", "改了哪些文件", "commit diff files"],
+      "contentHash": "sha256:852cd34eed2176197e063b35b4339f1bf0e035319472aa24fe92084d7b6f0edf"
+    },
+    {
+      "name": "get_merged_branches",
+      "description": "Read-only query: list branches that have ALREADY been merged into a target base branch (e.g. \"master\" or \"main\"). Use this whenever the user asks which branches are already merged into a target branch; never invoke yggit_merge_branch or sync_branch for read-only merge status queries.",
+      "parametersText": "targetBranch: The target base branch to check against, e.g. \"master\", \"MASTER\", or \"main\". If omitted, defaults to \"master\" or the repository default branch.\nincludeRemote: Whether to include remote-tracking branches in the merged branch check. Set to false when the user asks only about local branches (e.g. \"本地有哪些分支\"). Defaults to true.\nlimit: Optional maximum number of merged branches to return (defaults to 50, max 200).",
+      "aliases": ["已合并分支", "哪些分支合入了", "合并到master", "合并到main", "merged branches"],
+      "contentHash": "sha256:1bc9133118e3bb23770ca0acbe539e6e0bb743cfbdee8780077bdf271aad1bd6"
+    },
+    {
+      "name": "get_repo_summary",
+      "description": "Get a quick summary of the Git repository: current branch, total commit count, branch count, latest commit info, and working tree cleanliness.",
+      "parametersText": "",
+      "aliases": ["仓库概览", "项目状态摘要", "repository summary"],
+      "contentHash": "sha256:e195755bbb07e1ab91eec835685cc3ad93ecdf1ceb78eba5048846a147a49e17"
+    },
+    {
+      "name": "get_today_merges",
+      "description": "Get all merge commits created today (or since a specific time) with their commit details.",
+      "parametersText": "since: Time string like \"midnight\", \"yesterday\", or \"24 hours ago\". Defaults to \"midnight\".",
+      "aliases": ["今天合并了什么", "今日合入", "today merges"],
+      "contentHash": "sha256:0e2de6fdff91b7d2b11cb85a5b14aec658a93b2b28ae33304d68bce87207e4d0"
+    },
+    {
+      "name": "get_unmerged_branches",
+      "description": "Get all branches that have not been merged into a target base branch (e.g. \"master\" or \"main\"). Returns the total unmerged branch count, list of unmerged branches, number of unmerged commits ahead, latest commit details, and graph spotlight targets.",
+      "parametersText": "targetBranch: The target base branch to check against, e.g. \"master\", \"MASTER\", or \"main\". If omitted, defaults to \"master\" or the repository default branch.\nincludeRemote: Whether to include remote-tracking branches in the unmerged branch check. Set to false when the user asks only about local branches. Defaults to true.",
+      "aliases": ["未合并分支", "还没合入", "没合并到master", "unmerged branches"],
+      "contentHash": "sha256:2633f3058d9b22c698a420052a78552a5d3b7a2eddc0718c4d1b8db15f99bf46"
+    },
+    {
+      "name": "inspect_code_issue",
+      "description": "Quickly jump to a file and highlight a specific line or code range with an Agent diagnostic review note. Use this to pinpoint code issues, show that a change already exists in another commit, point out bugs or logic flaws directly to the developer in the code diff or file viewer.",
+      "parametersText": "file: The relative file path to view and highlight (e.g. \"w.txt\" or \"market/internal/domain/market_config_change_event.go\")\nstartLine: The 1-based line number to mark\nendLine: Optional 1-based end line number for multi-line ranges\ncommitHash: Optional commit hash where this change or issue is located\ntitle: Short title for the finding (e.g. \"改动已存在提示\" or \"代码重复风险\")\nmessage: The developer-like diagnostic finding and explanation to show directly on the line",
+      "aliases": ["代码审查", "排查问题代码", "inspect code issue"],
+      "contentHash": "sha256:62fd5b148cbd3d5e1590fb42299649b844d77e4676010d1bbb7ea83486a83f55"
+    },
+    {
+      "name": "list_projects",
+      "description": "List all registered repositories/projects in Yggdrasil, showing their names, paths, groups, and remote/local status. Call this tool when the user asks \"有哪些项目\", \"列出所有项目\", or when finding the exact project name before opening it.",
+      "parametersText": "",
+      "aliases": ["列出项目", "所有仓库", "list repositories"],
+      "contentHash": "sha256:c4ca1eaecd97ab00d93ed06aaed90e5afc3e6c2570b8d57b6864207883cdd74a"
+    },
+    {
+      "name": "navigate_ui",
+      "description": "Navigate to an application page or open a specific UI panel when the user asks to open settings, switch views, or inspect a section of Yggdrasil (e.g. \"帮我打开设置\", \"打开设置页\", \"进入模型设置\", \"打开隐私脱敏设置\", \"打开通用设置\", \"打开右键菜单设置\", \"打开工作区\", \"打开提交面板\", \"打开冲突处理\", \"查看工作树\").",
+      "parametersText": "target: The page or panel destination: \"settings_models_new\" (新增模型接入界面，当用户说\"接入新模型\"、\"新增模型\"、\"接入CHATGPT/OPENAI/CLAUDE模型\"时调用此目标), \"settings_models\" (模型接入与配置设置列表), \"settings_privacy\" (隐私与脱敏设置), \"settings_permissions\" (Agent 操作权限设置), \"settings_general\" (通用设置), \"settings_menus\" (右键菜单设置), \"panel_commit\" (工作区/未提交改动/提交面板), \"panel_conflicts\" (三向合并冲突解决面板), \"panel_worktree\" (Worktree 工作树管理), \"panel_branches\" (分支面板), \"panel_stash\" (Stash 暂存记录), \"git_home\" (仓库首页). Default is \"settings_models\" for general settings requests.: (settings_models_new, settings_models, settings_privacy, settings_permissions, settings_general, settings_menus, panel_commit, panel_conflicts, panel_worktree, panel_branches, panel_stash, panel_tags, git_home)\nreason: Brief reason or explanation for navigating, e.g. \"打开模型接入设置\"",
+      "aliases": ["打开设置页", "跳转页面", "切换界面", "open settings", "navigate page"],
+      "contentHash": "sha256:dde9ce3e50c2d5b5dbad412bf4dc6df48fbb2f5d437d6d9bb865b2259c7cfd03"
+    },
+    {
+      "name": "open_project",
+      "description": "Open or switch to a registered repository/project in Yggdrasil by its name, folder path, or ID (e.g. \"test\", \"admin\", \"/Users/davidjones/Develop/worktree/test\"). ALWAYS call this tool when the user asks \"帮我打开 xxx 项目\", \"切换到 xxx 项目\", \"打开项目 xxx\", \"进入 xxx 仓库\", etc.",
+      "parametersText": "nameOrPath: The name, folder path, or ID of the registered project to open (e.g. \"test\", \"admin\").",
+      "aliases": ["打开项目", "切换仓库", "open repository"],
+      "contentHash": "sha256:cdc934c0bd4a1aff9444de39d2f884ff4da54535c08b1142d1fc5611d79a8edc"
+    },
+    {
+      "name": "propose_follow_up_actions",
+      "description": "Emit a compact, non-blocking follow-up recommendation card below the assistant reply based on verified tool results (e.g. cleanup merged local branches, cleanup stale stashes, or sync lagging main/master). Up to 3 actions; destructive tools still pass through standard confirmation.",
+      "parametersText": "title: Concise recommendation card title (2-80 chars)\nreason: Optional short evidence summary explaining why these actions are recommended (<= 200 chars)\nactions: Up to 3 suggested follow-up actions",
+      "aliases": ["生成后续建议卡片", "快捷操作建议", "follow up actions card"],
+      "contentHash": "sha256:52de2bfd60c7eefe53c401fd1677e4133cd3e57fff24e686277444891c06d605"
+    },
+    {
+      "name": "query_session_logs",
+      "description": "Query local execution logs, completed sub-task findings, and tool history within the current Session ID (defaults to the active session). Use this when a follow-up step or Sub-Agent needs results from earlier stages.",
+      "parametersText": "sessionId: Optional Session ID; defaults to the current conversation session.\nrunId: Optional Run ID filter.\nkind: (plan, stage_done, tool_call, subtask_done, error, summary)\nquery: Optional case-insensitive keyword filter.\nlimit: Maximum entries to return (1-100, default 30).",
+      "aliases": ["查询本会话前序阶段结果", "session log query"],
+      "contentHash": "sha256:b042546543728e8f85a6819ea0ae681f6267d0cf79f96ae90e9fdc479d1304bb"
+    },
+    {
+      "name": "run_git_command",
+      "description": "LOCAL-only fallback tool to run a git subcommand directly on the active repository when specialized tools do not cover the query or action (e.g. git stash list --format=..., git branch --merged master, git merge-base, git status, or confirmed git mutations). Never include shell syntax; pass an explicit args array without the leading git binary.",
+      "parametersText": "args: Git CLI argument tokens without leading \"git\" or \"-C\", e.g. [\"stash\", \"list\", \"--date=iso\"]",
+      "aliases": ["执行git命令", "只读git排查", "run git cli"],
+      "contentHash": "sha256:803087926ad50deb060ccf70648994b536a57add45f9e16f0dca240f5dcf0b4a"
+    },
+    {
+      "name": "run_subtask",
+      "description": "Plan and execute multi-stage sub-jobs (A -> B -> C -> D) sequentially in isolated short contexts. Emits live progress immediately after each stage completes and logs findings to the current session store so later stages can query them via query_session_logs.",
+      "parametersText": "goal: Single concrete sub-goal for one sub-job (use this or tasks[]).\ntoolNames: Optional whitelist of tool names needed for this sub-job.\ntasks: Ordered stage plan ({ goal, toolNames? }) executed step-by-step with immediate progress reporting after each completed stage.",
+      "aliases": [],
+      "contentHash": "sha256:e79b9d2864606cc733cfc85840daed405c9d7af7059f797d5cf05183efb15e68"
+    },
+    {
+      "name": "set_ui_theme",
+      "description": "Switch application appearance theme between automatic (following system), light mode, or dark mode. Call this tool when the user asks \"切换深色模式\", \"切浅色模式\", \"切换为系统主题\", \"暗黑模式\", etc.",
+      "parametersText": "theme: Theme preference: \"auto\" (跟随系统), \"light\" (浅色模式), \"dark\" (深色模式): (auto, light, dark)",
+      "aliases": ["切换主题", "深色模式", "浅色模式", "dark mode", "light mode"],
+      "contentHash": "sha256:b89dd3f783e39857b0e460c905aa073148fe74d320146ea2de96f47af2870086"
+    },
+    {
+      "name": "spotlight_commits",
+      "description": "Highlight and spotlight specific commits in the Git Graph view, dimming irrelevant commits and focusing the user on relevant nodes.",
+      "parametersText": "targets: List of commit hashes and reasons to highlight in the graph",
+      "aliases": ["高亮提交", "在图谱上标记提交", "spotlight commits"],
+      "contentHash": "sha256:cf63abc51c4c052af4b5ced2728a66b61c47823690144eadb8fcb3bbd9457999"
+    },
+    {
+      "name": "sync_branch",
+      "description": "Fetch from remote and fast-forward sync a local branch (e.g. \"master\" or \"main\") with the latest remote commits, even when another branch is currently checked out. ALWAYS call this tool when the user asks to sync/update/pull a local branch such as master or main from remote (\"同步 master\", \"同步最新远程 master 代码\", \"更新本地 master 分支\").",
+      "parametersText": "branch: Local branch name to sync (e.g. \"master\", \"main\"). Defaults to \"master\" or the current branch if omitted.\nremote: Remote name (e.g. \"origin\"). Optional.",
+      "aliases": ["同步分支", "更新master", "更新main", "拉取远程分支", "fast-forward sync branch"],
+      "contentHash": "sha256:7b305e22afd912ae91bc12145cdb0a414583ac2adfd2eac55632be0bc28ddb71"
+    },
+    {
+      "name": "yggit_add_local_project",
+      "description": "Open the project switcher and focus the local folder picker button. The user chooses a folder.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:6723d1f4c270fbc03f40ff6138874fbb1ab4cffe880577e1e52f6ac3bfa0c630"
+    },
+    {
+      "name": "yggit_add_remote_project",
+      "description": "Open the Add Remote form for the user to enter the repository and submit.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:958b47930853161f957181ede10e812d8e9787a9ca792c16f71b30c1e5b7cfb3"
+    },
+    {
+      "name": "yggit_apply_stash",
+      "description": "Apply the stash to the working tree and keep the stash entry. This may produce conflicts. Requires confirmation in Yggit. Use the exact id and hash returned by yggit_list_sidebar_items for section stash.",
+      "parametersText": "id\nhash",
+      "aliases": ["恢复暂存", "恢复昨晚暂存的东西", "取出保存的改动", "应用stash", "apply stash"],
+      "contentHash": "sha256:12039dcb188213a91f86120975c2f3886f2b82fa597e95be60bb371ffb44ef61"
+    },
+    {
+      "name": "yggit_audit_branches",
+      "description": "Audit local and/or remote branches with age, latest commit date, upstream, merge status, and hidden state. Supports pagination (offset/limit) and filtering by kind (local/remote/all), prefix, query, minAgeDays/maxAgeDays, onlyMerged+mergedInto, or names=[...]. Also highlights matching rows in the sidebar.",
+      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nquery\nonlyMerged\nmergedInto\nexcludeCurrent\nforce\nnames\noffset\nlimit",
+      "aliases": ["审计分支", "分支详情", "陈旧分支", "过期分支", "可清理分支", "audit branches"],
+      "contentHash": "sha256:ad6c7f8c4349352728cbe9600cfe246bb7f9df0b2a04d1ef8d77f4a9e2ae1743"
+    },
+    {
+      "name": "yggit_audit_stashes",
+      "description": "Audit stashes with age in days, parsed source branch, branch existence, base visibility, and hidden flag. Supports pagination (offset/limit) and filtering by month (YYYY-MM), dateFrom/dateTo, branch, query, minAgeDays, maxAgeDays, onlyOrphanBranch, or ids.",
+      "parametersText": "minAgeDays\nmaxAgeDays\nmonth\ndateFrom\ndateTo\nbranch\nquery\nonlyOrphanBranch\nids\noffset\nlimit",
+      "aliases": ["查看暂存", "列出stash", "过期暂存", "audit stashes"],
+      "contentHash": "sha256:c4ce8c5be285896ec1b4c3bf64f504e05211fd0dfcb39477a28963d6a4107c6d"
+    },
+    {
+      "name": "yggit_cherry_pick_commit",
+      "description": "Cherry-pick a specific commit onto the current branch, or continue/abort an active cherry-pick (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "action: (pick, continue, abort)\nhash\nexpectedHead",
+      "aliases": ["拣选提交", "摘提交", "摘一个提交过来", "只拿某个提交", "cherry pick commit"],
+      "contentHash": "sha256:fcd5e02c08901be684f94fe9a82b5c7800d00f96f68d679e7ac37991b7c0ac25"
+    },
+    {
+      "name": "yggit_cleanup_branches",
+      "description": "DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, query, or explicit names=[...]. Always skips the currently checked-out branch.",
+      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nquery\nonlyMerged\nmergedInto\nexcludeCurrent\nforce\nnames",
+      "aliases": ["清理分支", "批量删除已合并分支", "cleanup merged branches"],
+      "contentHash": "sha256:fadf9ec2bcdcc73d8c3b05bdc0523d013b22d0c0f32e604ad947d7334bdd8aea"
+    },
+    {
+      "name": "yggit_cleanup_stale_stashes",
+      "description": "Safely drop multiple matching stashes in descending index order after confirmation. Filter by month (YYYY-MM), dateFrom/dateTo, branch, query, minAgeDays, maxAgeDays, onlyOrphanBranch, or ids (e.g. from paginated audits/inspections). Use this instead of calling yggit_drop_stash repeatedly.",
+      "parametersText": "minAgeDays\nmaxAgeDays\nmonth\ndateFrom\ndateTo\nbranch\nquery\nonlyOrphanBranch\nids",
+      "aliases": ["清理过期暂存", "清理旧stash", "cleanup stashes"],
+      "contentHash": "sha256:61aa4cf35b5981021d31dc6b12d737e914b1c098397cf8b8b83519a412c78648"
+    },
+    {
+      "name": "yggit_compare_with_worktree",
+      "description": "Compare a local or remote branch reference against the current working tree.",
+      "parametersText": "branch\nisRemote",
+      "aliases": ["对比工作区差异", "分支与工作区diff", "compare branch worktree"],
+      "contentHash": "sha256:e2cc693eb4ac066dbc7c81d52daca0f9d30763c8089747b3b25a4765a0170589"
+    },
+    {
+      "name": "yggit_create_project_folder",
+      "description": "Open the New Folder form for the user to name the folder and submit.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:814f3d5c12867637b957a96b611be1fc48dc6f80d370a21c97978b35ba651426"
+    },
+    {
+      "name": "yggit_create_tag",
+      "description": "Create a lightweight or annotated Git tag at HEAD or a specific target commit. Requires confirmation in Yggit.",
+      "parametersText": "name\ntarget\nmessage",
+      "aliases": ["新建标签", "打tag", "create tag"],
+      "contentHash": "sha256:c7185cae37d9370f4697bc9eb2bfa0c85b9b831ae72abfb3d531651de67e722e"
+    },
+    {
+      "name": "yggit_create_worktree",
+      "description": "Create a new linked Git worktree directory. Requires confirmation in Yggit.",
+      "parametersText": "path\nbranch",
+      "aliases": ["新建工作树", "创建worktree", "create worktree"],
+      "contentHash": "sha256:360154e4b1dab77611da8afddeb6976f3e0e707da00a437fe6886a368e979999"
+    },
+    {
+      "name": "yggit_delete_branch",
+      "description": "Delete a non-current local branch (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "branch\nforce",
+      "aliases": ["删除分支", "删掉分支", "delete branch"],
+      "contentHash": "sha256:6bcf1c467db61d4b95d8b161937a41195fccc5ecc8acf4d6d93cc068537f30a0"
+    },
+    {
+      "name": "yggit_delete_tag",
+      "description": "Delete a local (or remote) Git tag from the sidebar tags section. Requires confirmation in Yggit.",
+      "parametersText": "name\nremote",
+      "aliases": ["删除标签", "delete tag"],
+      "contentHash": "sha256:cdf8a2e2d15599a923a6115d09e54086a23e6acba20df2aba92f80fcef497638"
+    },
+    {
+      "name": "yggit_drop_stash",
+      "description": "Permanently remove the stash entry from the stash list. Requires confirmation in Yggit. Use the exact id and hash returned by yggit_list_sidebar_items for section stash.",
+      "parametersText": "id\nhash",
+      "aliases": ["删除暂存", "丢弃stash", "drop stash"],
+      "contentHash": "sha256:f1220e62e5ae7624c1185bb2c16fe3dea3a9b4f27efacdbe1c32928f5ca3dffb"
+    },
+    {
+      "name": "yggit_edit_stash_message",
+      "description": "Update the stash message and move its entry to the top of the stash list. Requires confirmation in Yggit. Use the exact id and hash returned by yggit_list_sidebar_items for section stash.",
+      "parametersText": "id\nhash\nmessage",
+      "aliases": [],
+      "contentHash": "sha256:ca71a9a07bf5b7f9039bca48b3bbd148f64c129120e0f38f2d1480ebfaba6c3d"
+    },
+    {
+      "name": "yggit_export_commit_share_card",
+      "description": "Generate a share URL and formatted Markdown issue card for a loaded commit or the current selection.",
+      "parametersText": "hash\nbranch\nisRemote",
+      "aliases": [],
+      "contentHash": "sha256:cab2a2f2f23d94ff6ff87f4f300501001ebdf3d30e0b14c5a41b20101b437760"
+    },
+    {
+      "name": "yggit_export_diagnostic_report",
+      "description": "Generate a sanitized Markdown issue diagnostic report summarizing recent warning and error logs.",
+      "parametersText": "traceId: Optional trace ID to focus the exported diagnostic report.",
+      "aliases": [],
+      "contentHash": "sha256:6963d02c43f8a036390a4c4fc90e8ff63c0ae972d9b2bf2d6bf55d435fe0017f"
+    },
+    {
+      "name": "yggit_filter_sidebar_section",
+      "description": "Set the sidebar search query for a section and expand it. Use an empty query to clear the filter.",
+      "parametersText": "section: (local, remote, stash, tag, worktree, submodule)\nquery",
+      "aliases": [],
+      "contentHash": "sha256:df4628ee45bd3bf32a41e98df30c9af8748ebf1d7b42cc20e853d2f76df62f37"
+    },
+    {
+      "name": "yggit_focus_branch",
+      "description": "Reveal, highlight, and select an exact branch in the sidebar without checking it out. Use the full remote branch name, for example origin/main.",
+      "parametersText": "kind: (local, remote)\nname",
+      "aliases": ["跳转分支", "聚焦分支", "选中侧边栏分支", "focus sidebar branch"],
+      "contentHash": "sha256:b22cd02842f921128c4413fc2b0daa425650d16992505b82fc37cc03fcb1c40f"
+    },
+    {
+      "name": "yggit_get_agent_traces",
+      "description": "Inspect sanitized Agent execution traces including status, matched skills, LLM turns, and tool call outcomes.",
+      "parametersText": "traceId\nsessionId: Optional Agent Session ID filter.\nrunId: Optional Agent Run ID filter.\nstatus: (success, error)\nquery\nlimit\nincludeToolPayloads",
+      "aliases": ["Agent执行链路", "查看trace日志", "agent traces"],
+      "contentHash": "sha256:068e1eeb0ed28134ec84eacca632615cea84a41023e10b4996fe4d152614ceaf"
+    },
+    {
+      "name": "yggit_get_file_viewer_state",
+      "description": "Read the active right-hand commit file tree and file diff/preview/history/blame viewer state.",
+      "parametersText": "",
+      "aliases": ["右侧文件查看器状态", "当前打开的文件diff", "file viewer state"],
+      "contentHash": "sha256:bea0fe7b57f6bcf2397cfad38f9b2c31d78428fb5ec3d106446d891c1134226d"
+    },
+    {
+      "name": "yggit_get_history_state",
+      "description": "Read the active center commit-graph state including loaded segments, active filters, selected commit or worktree, lineage highlight, and detected conflicts.",
+      "parametersText": "",
+      "aliases": ["提交图谱状态", "当前选中的提交", "history state"],
+      "contentHash": "sha256:7e3d0176df67b80ddd9a240c8653d389eeb3409bc245360de0476913fd9e95aa"
+    },
+    {
+      "name": "yggit_get_merge_lineage",
+      "description": "Inspect a merge commit topology (\"who merged into who\"), included commits, and recorded or reconstructed conflict files.",
+      "parametersText": "hash\nincludeDiffFiles",
+      "aliases": ["查看合并血缘", "谁合入了谁", "merge lineage"],
+      "contentHash": "sha256:4a2ba2aaa634cb0296bcaf5bd4d3cfb1c3e84961882528b5145651e9070010e7"
+    },
+    {
+      "name": "yggit_get_project_context",
+      "description": "Read the active Git project name, runtime, local Git working directory when available, branch, remotes, and workspace status.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:2733988908fdd4957e904e0584175c51e2b9c527ea6338991645aca5c2ae2451"
+    },
+    {
+      "name": "yggit_get_service_logs",
+      "description": "Query sanitized recent service logs across agent, mcp, skill, git, and system modules to diagnose errors and warnings.",
+      "parametersText": "level: (error, warn, info, debug)\nmodule: (agent, mcp, skill, git, system)\ntraceId: Optional trace ID to correlate logs for a single operation.\nquery: Optional case-insensitive substring filter over log message, details, or trace ID.\nsinceMinutes\nlimit",
+      "aliases": ["查看服务报错日志", "service logs", "error logs"],
+      "contentHash": "sha256:cb6835222724d16b2251ba2a9611a030e248b4fbd1da49624e5c88f6d4d930c3"
+    },
+    {
+      "name": "yggit_get_session_logs",
+      "description": "Query persisted Agent session logs, sub-task plans, completed stage findings, and tool call events filtered by sessionId or runId.",
+      "parametersText": "sessionId: Optional Agent Session ID.\nrunId: Optional Agent Run ID.\nkind: (plan, stage_done, tool_call, subtask_done, error, summary)\nquery: Optional case-insensitive substring filter over log content.\nlimit",
+      "aliases": ["查看会话日志", "session logs"],
+      "contentHash": "sha256:6cded9812d314fc469f76d6ece8b7ce1ec9c57704002c7050174a8b32883d902"
+    },
+    {
+      "name": "yggit_get_sidebar_state",
+      "description": "Get the active Git repository name, driver, sidebar selection, section availability, exact item counts (local, remote, stash, tag, worktree, submodule), and filters.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:c018a3db74a002f44bae469f2f6969219b592af6b6a7a6093c3cff1e0c85fc34"
+    },
+    {
+      "name": "yggit_get_workdesk_state",
+      "description": "Read the Yggit Workdesk 4-lane board state, including all visible task cards, item state counts, and any currently open task or item.",
+      "parametersText": "",
+      "aliases": ["工作台状态", "巡检卡片", "workdesk board"],
+      "contentHash": "sha256:b3b4e2352edfd3e603ad77bd6af833ee64ab7c1ef03766d2f1f636e31c55e748"
+    },
+    {
+      "name": "yggit_highlight_merge_lineage",
+      "description": "Highlight or clear the included commit lineage of a merge commit in the center commit graph.",
+      "parametersText": "active\nhash",
+      "aliases": [],
+      "contentHash": "sha256:7bf915617dfbeff136069c2127255586dd813be7dcca8c872ca99e6a1d4d8bd2"
+    },
+    {
+      "name": "yggit_import_remote_group",
+      "description": "Open the remote group import form for the user to enter details and submit.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:34ecfc9d285a20dbafd48e9d2220cf420d4a42c0a9604b17792d40df55bd5c2f"
+    },
+    {
+      "name": "yggit_inspect_stashes_files",
+      "description": "Inspect changed file counts and paths for stashes in small paginated batches (offset/limit, max 25). Supports all metadata filters plus optional minFiles/maxFiles filtering.",
+      "parametersText": "minAgeDays\nmaxAgeDays\nmonth\ndateFrom\ndateTo\nbranch\nquery\nonlyOrphanBranch\nids\nminFiles\nmaxFiles\noffset\nlimit",
+      "aliases": ["暂存里有什么文件", "查看stash内容", "stash files"],
+      "contentHash": "sha256:80e00ddbfdba3473bce9a0dd8a3b72a9fd416e8cc434d7f129846423983115f5"
+    },
+    {
+      "name": "yggit_list_commit_files",
+      "description": "List changed files for the selected commit/worktree or a specified commit hash, including status, staged flags, and conflict markers.",
+      "parametersText": "hash: Optional commit hash or WORKTREE. Defaults to the currently selected commit.\nquery: Optional case-insensitive path substring filter.\nonlyConflicts\nstaged: When inspecting WORKTREE, filter by staged state.\noffset\nlimit",
+      "aliases": ["提交改动的文件列表", "list commit files"],
+      "contentHash": "sha256:59f097399ed1fe5f00a7c99f2f45dcb363424e4b308500cd1d2c8e8be31bc3d1"
+    },
+    {
+      "name": "yggit_list_loaded_commits",
+      "description": "List commits currently loaded in the center commit graph with optional filtering for merges or conflict commits.",
+      "parametersText": "offset\nlimit\nonlyMerges\nonlyConflicts",
+      "aliases": [],
+      "contentHash": "sha256:df4de6d863aac9073c1d79d3e3a8b89dbe2f298a93ab4d0179561fd0a0cd10fd"
+    },
+    {
+      "name": "yggit_list_projects",
+      "description": "List projects available in the project switcher. Use the returned IDs to switch projects.",
+      "parametersText": "query\noffset\nlimit",
+      "aliases": [],
+      "contentHash": "sha256:749d4f02d490f7d2c68a029033e9ee9e28c3dec3184ba6d8d83faa116ff842d1"
+    },
+    {
+      "name": "yggit_list_sidebar_items",
+      "description": "List repository items from a sidebar section. Use the returned item IDs to select an item.",
+      "parametersText": "section: (local, remote, stash, tag, worktree, submodule)\nquery\noffset\nlimit",
+      "aliases": ["侧边栏列表", "分支tag worktree列表", "sidebar items"],
+      "contentHash": "sha256:b7e95df1ffc11294ac25fcffc14484d3527b2216f28c007c6891fede146f3a88"
+    },
+    {
+      "name": "yggit_list_workdesk_items",
+      "description": "List repository/branch diagnostic work items for a Workdesk card (or across all cards) with optional deterministic root-cause and solution analysis.",
+      "parametersText": "cardId: Optional card ID. Defaults to the active task card, or all cards if none is open.\nstate: (safe, warn, bad)\nquery: Optional substring filter across repo, branch, or summary.\nincludeAnalysis\noffset\nlimit",
+      "aliases": ["工作台待办项", "风险排查项", "workdesk items"],
+      "contentHash": "sha256:c0e2eae558adf0cc4148c11a26ab7dda6b0faff56fca9eae8fc7e569cbe1e134"
+    },
+    {
+      "name": "yggit_locate_commit",
+      "description": "Locate and scroll to a commit hash in the center graph (including across unloaded segments), jump to the top, or load more history.",
+      "parametersText": "action: (locate, jump_top, load_more)\nhash",
+      "aliases": ["定位提交", "按hash查提交", "locate commit"],
+      "contentHash": "sha256:a82ca8c82a64666b5751ff0070ca104d86716d6046956058127f3c71a123bd9d"
+    },
+    {
+      "name": "yggit_locate_current_branch",
+      "description": "Expand the local-branches section and request focus on the current branch in the sidebar.",
+      "parametersText": "",
+      "aliases": ["定位当前分支", "当前所在分支", "locate current branch"],
+      "contentHash": "sha256:14a1d32b76d4b1e94ade4a0e49b061873c4b98c75dfc8a5e2ee6c42f1d2dde8b"
+    },
+    {
+      "name": "yggit_manage_workdesk_card",
+      "description": "Dismiss or restore a Workdesk card, move it to another lane, or open an evidence repository/branch directly in the Git view.",
+      "parametersText": "action: (dismiss, undo_dismiss, move_lane, open_evidence_repo)\ncardId\nitemId\nlaneId: (branch, merge, standard, review)",
+      "aliases": [],
+      "contentHash": "sha256:e5cb928082459e634eec4dacccb4f6eb0a4292dc09d6c2a42250b913ef0fa018"
+    },
+    {
+      "name": "yggit_mark_sidebar_items",
+      "description": "Highlight and annotate one or more sidebar entries (stash, tag, worktree, submodule, local branch, remote branch) so the Agent can point directly at relevant items with diagnostic evidence and reason badges. Pass an empty targets array to clear sidebar marks.",
+      "parametersText": "targets",
+      "aliases": ["侧边栏高亮标注", "mark sidebar items"],
+      "contentHash": "sha256:386f721ad61961fa10a205d17ac258147f2fe48bccb76a2c7ebb8d1874070dc9"
+    },
+    {
+      "name": "yggit_merge_branch",
+      "description": "Merge a source branch into the currently checked-out branch (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "branch\nexpectedHead",
+      "aliases": ["合并分支", "git merge", "merge branch"],
+      "contentHash": "sha256:788adfbd3e0509f62ccf154bc66223e6300480a75f42666691d9f6450dbcc582"
+    },
+    {
+      "name": "yggit_open_commit_file",
+      "description": "Open a file from the currently selected commit in the file diff, file preview, history, blame, or conflict view, and optionally adjust diff display settings.",
+      "parametersText": "path\nview: (file, diff, history, blame, conflict)\nconflictMode: (3way, remerge)\nviewport: (group, full, split)\nwordWrap\npreviewPane: (preview, code)",
+      "aliases": [],
+      "contentHash": "sha256:98512474a23f71f5dd33b1ed7e0f8eb97ca4df1e2c40c0992c6583d0879e40a6"
+    },
+    {
+      "name": "yggit_open_conflict_view",
+      "description": "Open the 3-way conflict comparison or remerge diff view for a merge commit and optional file path.",
+      "parametersText": "hash\nfile",
+      "aliases": ["打开冲突视图", "解决合并冲突", "open conflict view"],
+      "contentHash": "sha256:ba3bb9497d0bccc73e294e26351da0d0ababa97dff8e9aa96ed28c1e4c83cdd4"
+    },
+    {
+      "name": "yggit_open_diagnostic_logs",
+      "description": "Open the Yggit Developer Logs page (service operation logs or Agent context traces).",
+      "parametersText": "tab: (operations, context)",
+      "aliases": [],
+      "contentHash": "sha256:c4cba4e2fe41528470aed0a0ed5ee4e11e132068bacc44a6b71356ead71a4a68"
+    },
+    {
+      "name": "yggit_open_project_switcher",
+      "description": "Open the project switcher in the top-left header.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:cce42bf9d495e4aeb873f730cd5924a581b30798fafb0bb7332147fbaee31133"
+    },
+    {
+      "name": "yggit_open_submodule",
+      "description": "Open a configured Git submodule repository using the exact relative id returned by yggit_list_sidebar_items for section submodule.",
+      "parametersText": "id",
+      "aliases": [],
+      "contentHash": "sha256:df365f77c5a7f71f266853a85a4b5c26d61a208619efa0defdfa66635605f14f"
+    },
+    {
+      "name": "yggit_open_workdesk",
+      "description": "Navigate to Workdesk in the current Git driver mode.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:e9a1be90d00d102fe46ce729353c14c1fe87f9ae6f383657804af796dc6356db"
+    },
+    {
+      "name": "yggit_open_workdesk_task",
+      "description": "Open a Workdesk task card and optionally select a specific repository item, or close the detail view back to the board.",
+      "parametersText": "action: (open, close)\ncardId\nitemId",
+      "aliases": ["打开工作台任务详情", "open workdesk task"],
+      "contentHash": "sha256:c6af154eb32e567658e9d707d5c44c794e98e9a7652355239dd5e98ed68e750e"
+    },
+    {
+      "name": "yggit_pop_stash",
+      "description": "Apply the stash to the working tree and remove its entry if applying succeeds. Requires confirmation in Yggit. Use the exact id and hash returned by yggit_list_sidebar_items for section stash.",
+      "parametersText": "id\nhash",
+      "aliases": ["弹出暂存", "恢复并删除暂存", "恢复昨晚暂存的东西", "pop stash"],
+      "contentHash": "sha256:3d493409c66f0565268044233324d4f5bcb3aba3eb62df9b15f66bdf964647ec"
+    },
+    {
+      "name": "yggit_prune_worktrees",
+      "description": "Clean up missing (prunable) Git worktree registrations. Requires confirmation in Yggit.",
+      "parametersText": "ids",
+      "aliases": ["清理失效工作树", "prune worktrees"],
+      "contentHash": "sha256:28900bf1122350dbbbdc3f5870ebc6ace178b09cfbff926037a2131c46dd7751"
+    },
+    {
+      "name": "yggit_pull_branch",
+      "description": "Pull updates from a remote repository into the current branch. Requires explicit user confirmation in Yggit.",
+      "parametersText": "remote\nbranch\nrebase\nffOnly\nexpectedHead",
+      "aliases": ["拉取远程更新", "git pull", "pull updates"],
+      "contentHash": "sha256:cfb71fa99fd85890c4036410b472d1f24638d2e03737cfacfe51eac859376f7c"
+    },
+    {
+      "name": "yggit_push_branch",
+      "description": "Push a branch to a remote without force flags (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "branch\nremote\nsetUpstream\nexpectedHead",
+      "aliases": ["推送分支", "git push", "push branch"],
+      "contentHash": "sha256:397cb3a4d3b01043f2528d04c4e123a441f838e540d9af02edf46bd6ab40ccd8"
+    },
+    {
+      "name": "yggit_rebase_branch",
+      "description": "Rebase the current branch onto a target branch, or continue/abort an ongoing rebase (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "action: (rebase, continue, abort)\nbranch\nexpectedHead",
+      "aliases": ["变基分支", "git rebase", "rebase branch"],
+      "contentHash": "sha256:1905617505079da021de1495cb3c82eb6819ae9a83f9b18cae04ab2c8b8e6a58"
+    },
+    {
+      "name": "yggit_remove_worktree",
+      "description": "Remove a linked or missing Git worktree using the exact id returned by yggit_list_sidebar_items for section worktree. Requires confirmation in Yggit.",
+      "parametersText": "id",
+      "aliases": ["删除工作树", "移除worktree", "remove worktree"],
+      "contentHash": "sha256:ba74ab78656a8dea0b9c311253c7d591c42cad0184dee21e4ce42c4c04663e1b"
+    },
+    {
+      "name": "yggit_rename_branch",
+      "description": "Rename a local branch (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "oldName\nnewName",
+      "aliases": ["重命名分支", "改分支名", "rename branch"],
+      "contentHash": "sha256:43e0d7833646738816c7ed0fba501a4d3d17e9530f50074f5d1da359fbd31a80"
+    },
+    {
+      "name": "yggit_reset_branch",
+      "description": "Reset the current branch to a target commit in soft or mixed mode (hard reset is disabled for safety; local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "target\nmode: (soft, mixed)\nexpectedHead",
+      "aliases": ["重置分支", "回退分支指针", "git reset", "reset branch"],
+      "contentHash": "sha256:ced719e4af896ec7fc1e2bc67d4d0227ba6ad9aff3ba47a15dfb87458adf5ff8"
+    },
+    {
+      "name": "yggit_revert_commit",
+      "description": "Create a new commit reverting the changes introduced by the specified commit (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "hash\nexpectedHead",
+      "aliases": ["回滚提交", "撤销某个提交", "revert commit"],
+      "contentHash": "sha256:4a829c179713a52804e753ccb9304ef496f7a0653aec3f5f063c2c71f70941a7"
+    },
+    {
+      "name": "yggit_save_stash",
+      "description": "Stash current working tree changes with an optional message and path list. Requires confirmation in Yggit.",
+      "parametersText": "message\npaths",
+      "aliases": ["保存暂存", "存一下工作区改动", "git stash push", "save stash"],
+      "contentHash": "sha256:cc4a19e6c3014dbe125bf998ccb9fbdda56344651ff360d32d3126b2b9a9b747"
+    },
+    {
+      "name": "yggit_scan_workdesk",
+      "description": "Trigger a fresh read-only diagnostic scan across configured repositories on the Yggit Workdesk and return updated card counts.",
+      "parametersText": "",
+      "aliases": ["重新扫描工作台", "刷新工作台巡检", "rescan workdesk"],
+      "contentHash": "sha256:ebfc3a4630f803d6c6fa1618b45e94eddf6159052c6f5f4ea4c53276e4088b98"
+    },
+    {
+      "name": "yggit_search_commits",
+      "description": "Search commits by message, author, or hash. Uses deep native Git log search in local mode, and filters loaded commits in Edge/GitHub modes.",
+      "parametersText": "query\nlimit",
+      "aliases": ["搜索提交历史", "深搜commit", "search commits"],
+      "contentHash": "sha256:f1a88fa5a859a6e9dfd3d6f489dfae303540075e777d4f4cffc1a93ff0aeff03"
+    },
+    {
+      "name": "yggit_search_projects",
+      "description": "Open and filter the project switcher with a search query. Use an empty query to clear it.",
+      "parametersText": "query\noffset\nlimit",
+      "aliases": [],
+      "contentHash": "sha256:4d6ec407e174b931fd8000a388d8e667d6e77cd33a84c80b70a130ee4a9ee8ac"
+    },
+    {
+      "name": "yggit_select_history_node",
+      "description": "Select a loaded commit or the working tree row in the center graph to inspect its files and merge lineage.",
+      "parametersText": "target: (commit, worktree)\nhash",
+      "aliases": [],
+      "contentHash": "sha256:bb628cdb2edcfa719642d4654ba751cb36666f78ff2d81eb670b97cfdde2340c"
+    },
+    {
+      "name": "yggit_select_sidebar_item",
+      "description": "Select an item in the Git view or open a configured submodule. Commit graph location may continue in the background.",
+      "parametersText": "section: (local, remote, stash, tag, worktree, submodule)\nid",
+      "aliases": [],
+      "contentHash": "sha256:2213424cfc2c1a27c78249e31c66b42338a7576bc2a55ad4e2f1beeb4ac2104b"
+    },
+    {
+      "name": "yggit_set_branch_history_filter",
+      "description": "Show commits reachable from the selected branch tips in the graph. Pass an empty array to restore full history. Public GitHub URL views support one distinct tip.",
+      "parametersText": "branches",
+      "aliases": [],
+      "contentHash": "sha256:5c647a47fb6bb32949737ff6dafd365c2c6b54e06588f54e459f06bc62b3865b"
+    },
+    {
+      "name": "yggit_set_graph_branch_state",
+      "description": "Pin, unpin, hide, or unhide a branch in the commit graph/sidebar preferences, or clear active branch history filtering.",
+      "parametersText": "action: (pin, unpin, hide, unhide, clear_filter)\nbranch",
+      "aliases": [],
+      "contentHash": "sha256:d2e60c4cc90932847d0dd3f57dfb55f151551a101bb85333ffd914698e82e1ef"
+    },
+    {
+      "name": "yggit_set_stash_hidden",
+      "description": "Hide or reveal a stash in the sidebar and commit graph. Use the exact id and hash returned by yggit_list_sidebar_items for section stash.",
+      "parametersText": "id\nhash\nhidden",
+      "aliases": [],
+      "contentHash": "sha256:06d11498d08e97a2074f0e10f4cd06574f4f225a349ffa569de8bc0bdc2ced55"
+    },
+    {
+      "name": "yggit_set_tag_hidden",
+      "description": "Hide or reveal a tag in the sidebar tags list.",
+      "parametersText": "name\nhidden",
+      "aliases": [],
+      "contentHash": "sha256:e9e33a8381ffd405a1c08b6bfb71be3a41a408dbdbebc12c548bad5de2c7ca33"
+    },
+    {
+      "name": "yggit_step_commit_file",
+      "description": "Navigate to the next or previous changed file in the selected commit, or close the open file/diff viewer.",
+      "parametersText": "action: (next, prev, close)",
+      "aliases": [],
+      "contentHash": "sha256:091eae0e5a3cc46f88005de9dec925475fe1d952b2eb6238caeec5245b46549a"
+    },
+    {
+      "name": "yggit_switch_project",
+      "description": "Open an available project by its ID from the project list or search results.",
+      "parametersText": "id",
+      "aliases": [],
+      "contentHash": "sha256:9df9543742d34a09005edecbd835ba3e2cc68a0d26f4732e4b0f90ce40ec6e3d"
+    },
+    {
+      "name": "yggit_switch_worktree",
+      "description": "Switch the active Git view to another linked worktree workspace using the exact id returned by yggit_list_sidebar_items for section worktree.",
+      "parametersText": "id",
+      "aliases": ["切换工作树", "进入worktree", "switch worktree"],
+      "contentHash": "sha256:933af3eeaaef1ec1dc3f39048d638429a9ad3a7a7a9cb731879cfac8fa34c9c6"
+    }
+  ]
+}

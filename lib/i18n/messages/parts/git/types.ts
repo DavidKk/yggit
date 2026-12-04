@@ -784,6 +784,9 @@ export type GitMessages = {
     deleteSelectedBranches: string
     deleteSelectedRemoteBranchesConfirmDesc: string
     askAgentSelectedBranches: string
+    pruneSelectedWorktrees: string
+    askAgentSelectedWorktrees: string
+    copySelectedWorktreePaths: string
     hideSelectedStashes: string
     clearStashSelection: string
     deleteSelectedStashesSuccess: string

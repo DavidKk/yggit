@@ -294,7 +294,7 @@ export function AgentTraceDetailCard({ trace, copied, onCopyJson, onClose }: Age
                 </Tooltip>
                 <Tooltip content={t('gitAgent.devLogsViewOpLogs') || 'View correlated operation logs'}>
                   <Link
-                    href={`/dev/logs/operations?q=${encodeURIComponent(trace.traceId)}`}
+                    href={`/dev/logs?q=${encodeURIComponent(trace.traceId)}`}
                     aria-label={t('gitAgent.devLogsViewOpLogs') || 'View correlated operation logs'}
                     className="inline-flex items-center rounded p-0.5 text-ink-soft transition-colors hover:bg-accent/10 hover:text-accent"
                   >

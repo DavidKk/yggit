@@ -805,6 +805,9 @@ export const gitEn: GitMessages = {
     deleteSelectedRemoteBranchesConfirmDesc:
       'Are you sure you want to delete {count} selected remote branches? This will push deletions to the remote repository and cannot be undone.',
     askAgentSelectedBranches: 'Ask Yggi about {count} selected branches',
+    pruneSelectedWorktrees: 'Clean {count} selected missing worktree(s)',
+    askAgentSelectedWorktrees: 'Ask Yggi about {count} selected worktrees',
+    copySelectedWorktreePaths: 'Copy {count} selected paths',
     hideSelectedStashes: 'Hide {count} selected stashes',
     clearStashSelection: 'Clear selection',
     deleteSelectedStashesSuccess: 'Deleted {count} stashes',

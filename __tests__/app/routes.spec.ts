@@ -61,4 +61,31 @@ describe('页面路由契约', () => {
     const { default: LegacyRepoRedirectPage } = await import('@/app/repo/[...slug]/page')
     expect(typeof LegacyRepoRedirectPage).toBe('function')
   })
+
+  it('/dev 导出开发者工具重定向页面', async () => {
+    const { default: DevIndexPage } = await import('@/app/(workspace)/dev/page')
+    expect(typeof DevIndexPage).toBe('function')
+  })
+
+  it('/dev/logs 导出操作与错误日志页面', async () => {
+    const { default: DevLogsPage } = await import('@/app/(workspace)/dev/logs/page')
+    expect(typeof DevLogsPage).toBe('function')
+  })
+
+  it('/dev/agent-logs 导出 Agent 上下文追踪页面', async () => {
+    const { default: DevAgentLogsPage } = await import('@/app/(workspace)/dev/agent-logs/page')
+    expect(typeof DevAgentLogsPage).toBe('function')
+  })
+
+  it('/dev/embedding 导出工具检索与 Embedding 测试台页面', async () => {
+    const { default: DevEmbeddingPage } = await import('@/app/(workspace)/dev/embedding/page')
+    expect(typeof DevEmbeddingPage).toBe('function')
+  })
+
+  it('/dev/studio 与 /dev/assets 导出官网开发者编辑器与资产页面', async () => {
+    const { default: DevStudioPage } = await import('@/app/(workspace)/dev/studio/page')
+    const { default: DevAssetsPage } = await import('@/app/(workspace)/dev/assets/page')
+    expect(typeof DevStudioPage).toBe('function')
+    expect(typeof DevAssetsPage).toBe('function')
+  })
 })

@@ -19,6 +19,7 @@ import { ModelFilterInputs } from './ModelFilterInputs'
 import { RuleDebugger } from './RuleDebugger'
 import { SettingsColumns } from './SettingsColumns'
 import { SettingsSectionCard } from './SettingsSectionCard'
+import { ToolEmbeddingSettingsCard } from './ToolEmbeddingSettingsCard'
 
 interface ModelChannelSectionProps {
   inline?: boolean
@@ -204,6 +205,7 @@ export function ModelChannelSection({ inline = false, onAdd, onEdit }: ModelChan
           </Button>
         </div>
       </SettingsSectionCard>
+      {!inline && <ToolEmbeddingSettingsCard />}
     </div>
   )
   return inline ? content : <SettingsColumns tools={<RuleDebugger filter={draftFilter} modelId={currentProfile?.config.model} />}>{content}</SettingsColumns>

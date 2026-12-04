@@ -183,5 +183,29 @@ describe('Admin-only Users & Access settings', () => {
 
     expect(host.querySelector('a[href*="/settings/users"]')).toBeNull()
     expect(host.querySelector('a[href*="/admin"]')).toBeNull()
+    expect(host.querySelector('a[href="/local/settings/about"]')).not.toBeNull()
+
+    globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }) as Response)
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="en" initialPreference="en">
+          <ThemeProvider initialTheme="light" initialPreference="light">
+            <NotificationProvider>
+              <ConfirmProvider>
+                <AuthSessionProvider initialSession={adminSession}>
+                  <WorkspaceHeaderProvider>
+                    <AdminPageContent section="users" />
+                  </WorkspaceHeaderProvider>
+                </AuthSessionProvider>
+              </ConfirmProvider>
+            </NotificationProvider>
+          </ThemeProvider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.querySelector('aside[aria-label="Admin Console Navigation"] a[href="/admin"]')).not.toBeNull()
+    expect(host.querySelector('aside[aria-label="Admin Console Navigation"] a[href="/local/settings/about"]')).not.toBeNull()
   })
 })

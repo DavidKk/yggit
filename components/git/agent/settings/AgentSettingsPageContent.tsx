@@ -61,13 +61,13 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
   // Canonical path redirection: if accessed with legacy ?tab= query parameter, redirect to canonical route
   React.useEffect(() => {
     if (tabParam === 'users') {
-      router.replace(modeHref(canViewUsersAdmin ? '/admin' : '/settings/models'))
+      router.replace(mode === 'local' && canViewUsersAdmin ? '/admin' : modeHref('/settings/models'))
       return
     }
     if (tabParam && ['models', 'skills', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'].includes(tabParam)) {
       router.replace(modeHref(`/settings/${tabParam}`))
     }
-  }, [tabParam, modeHref, router, canViewUsersAdmin])
+  }, [tabParam, mode, modeHref, router, canViewUsersAdmin])
 
   const handleBack = () => {
     if (skillId) {

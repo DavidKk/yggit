@@ -7,7 +7,7 @@ import { WorkspaceHeader } from '@/components/layout/WorkspaceHeader'
 import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderContext'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
 import { getServerAuthSession } from '@/lib/auth/server-session'
-import { driverModeFromPathname } from '@/lib/git/route-mode'
+import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 
 export const metadata: Metadata = {
   title: 'Yggit',
@@ -16,12 +16,14 @@ export const metadata: Metadata = {
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { status, pathname } = await getServerAuthSession()
+  const isAdminTarget = stripLocalPrefix(pathname || '').startsWith('/admin')
 
   if (status.authEnabled && !status.user) {
-    if (status.needsSetup && driverModeFromPathname(pathname) === 'local') {
-      redirect(`/setup?next=${encodeURIComponent(pathname)}`)
+    const targetNext = isAdminTarget ? '/admin' : pathname
+    if (status.needsSetup && (driverModeFromPathname(targetNext) === 'local' || isAdminTarget)) {
+      redirect(`/setup?next=${encodeURIComponent(targetNext)}`)
     }
-    const nextParam = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : ''
+    const nextParam = targetNext && targetNext !== '/' ? `?next=${encodeURIComponent(targetNext)}` : ''
     redirect(`/login${nextParam}`)
   }
 

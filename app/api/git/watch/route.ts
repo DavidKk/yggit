@@ -2,10 +2,25 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { defineApiRoute } from '@/initializer/controller'
-import { resolveGitRepo } from '@/services/git/read'
+import { parseGitWorktrees } from '@/lib/git/parse'
+import type { GitWorktreeEntry } from '@/lib/git/types'
+import { gitOptional, resolveGitRepo } from '@/services/git/read'
+import { resolveCommonGitDirSync, resolveGitDirSync } from '@/services/git/workdesk-probe'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+const WORKTREE_POLL_MS = 15_000
+const WORKTREE_GIT_REFRESH_TICKS = 4
+
+function computeWorktreeSignature(entries: GitWorktreeEntry[]): string {
+  return entries
+    .map((entry) => {
+      const exists = entry.bare ? 'bare' : fs.existsSync(entry.path) ? '1' : '0'
+      return `${entry.path}:${exists}:${entry.prunable ? '1' : '0'}`
+    })
+    .join('|')
+}
 
 export const GET = defineApiRoute('get:/api/git/watch', async ({ request }) => {
   const url = new URL(request.url)
@@ -25,6 +40,7 @@ export const GET = defineApiRoute('get:/api/git/watch', async ({ request }) => {
   const watchers: fs.FSWatcher[] = []
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  let worktreeTimer: ReturnType<typeof setInterval> | null = null
   let closed = false
 
   const cleanup = () => {
@@ -32,6 +48,7 @@ export const GET = defineApiRoute('get:/api/git/watch', async ({ request }) => {
     closed = true
     if (debounceTimer) clearTimeout(debounceTimer)
     if (heartbeatTimer) clearInterval(heartbeatTimer)
+    if (worktreeTimer) clearInterval(worktreeTimer)
     for (const watcher of watchers) {
       try {
         watcher.close()
@@ -74,11 +91,52 @@ export const GET = defineApiRoute('get:/api/git/watch', async ({ request }) => {
         }
       }
 
-      const gitDir = path.join(repoPath, '.git')
-      watchTarget(path.join(gitDir, 'HEAD'))
-      watchTarget(path.join(gitDir, 'index'))
-      watchTarget(path.join(gitDir, 'refs'), true)
+      const activeGitDir = resolveGitDirSync(repoPath) || path.join(repoPath, '.git')
+      const commonGitDir = resolveCommonGitDirSync(activeGitDir)
+
+      watchTarget(path.join(activeGitDir, 'HEAD'))
+      watchTarget(path.join(activeGitDir, 'index'))
+      watchTarget(path.join(commonGitDir, 'refs'), true)
+      watchTarget(path.join(commonGitDir, 'worktrees'), true)
       watchTarget(repoPath, false)
+
+      let cachedWorktrees: GitWorktreeEntry[] = []
+      let lastWorktreeSig = ''
+      let pollTick = 0
+      let pollingWorktrees = false
+
+      const syncWorktreeList = async () => {
+        if (closed) return ''
+        const raw = await gitOptional(repoPath, ['worktree', 'list', '--porcelain']).catch(() => '')
+        if (closed) return lastWorktreeSig
+        cachedWorktrees = parseGitWorktrees(raw)
+        return computeWorktreeSignature(cachedWorktrees)
+      }
+
+      void syncWorktreeList().then((sig) => {
+        if (!closed) {
+          lastWorktreeSig = sig
+        }
+      })
+
+      worktreeTimer = setInterval(() => {
+        if (closed || pollingWorktrees) return
+        pollingWorktrees = true
+        void (async () => {
+          try {
+            pollTick += 1
+            const quickSig = computeWorktreeSignature(cachedWorktrees)
+            const needGitRefresh = quickSig !== lastWorktreeSig || pollTick % WORKTREE_GIT_REFRESH_TICKS === 0
+            const nextSig = needGitRefresh ? await syncWorktreeList() : quickSig
+            if (!closed && nextSig !== lastWorktreeSig) {
+              lastWorktreeSig = nextSig
+              scheduleNotify('worktrees')
+            }
+          } finally {
+            pollingWorktrees = false
+          }
+        })()
+      }, WORKTREE_POLL_MS)
 
       sendEvent('ready', { ts: Date.now() })
       heartbeatTimer = setInterval(() => {

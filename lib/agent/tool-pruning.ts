@@ -1,7 +1,12 @@
 import type { ModelBudgetTier } from './context-compaction'
+import prebuiltSearchIndexJson from './generated/tool-search-index.json'
+import { rankToolsWithBm25 } from './tool-bm25'
+import type { ToolSearchIndexFile } from './tool-retrieval-types'
 import type { AgentChatMessage, AgentToolDefinition } from './types'
 
-const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command'])
+const PREBUILT_SEARCH_INDEX = prebuiltSearchIndexJson as ToolSearchIndexFile
+
+export const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command'])
 
 const COMPACT_SYSTEM_PROMPT = `You are Yggi, a Git assistant in Yggdrasil.
 Call tools whenever repository data or actions are needed, breaking complex questions into multiple steps if needed. Use read-only query tools (get_merged_branches, get_unmerged_branches, check_branch_containment, yggit_audit_branches) when the user asks which branches are merged or unmerged; NEVER invoke yggit_merge_branch, sync_branch, yggit_cleanup_branches, yggit_delete_branch, yggit_drop_stash, or yggit_cleanup_stale_stashes unless the user explicitly asks to perform that delete, cleanup, merge, or sync action.
@@ -75,19 +80,15 @@ const BROAD_FALLBACK_TOOLS = new Set([
 /**
  * Prune tool schemas for compact / low-tier models so irrelevant JSON tool definitions
  * do not consume context budget or confuse tool selection.
- * Preserves prior-turn intent groups & tool names when handling contextual follow-ups.
+ * Combines prebuilt L0 BM25 + colloquial alias matching, domain groups, external `mcp_*` top-K filtering,
+ * and recent multi-turn continuity.
  */
 export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[], tier: ModelBudgetTier, history?: AgentChatMessage[]): AgentToolDefinition[] {
   if (tier === 'large' || tools.length <= 10) return tools
 
   const selected = new Set<string>(CORE_ANCHOR_TOOLS)
-  for (const tool of tools) {
-    if (tool.function.name.startsWith('mcp_')) {
-      selected.add(tool.function.name)
-    }
-  }
-
   let matchedGroup = false
+
   for (const group of TOOL_INTENT_GROUPS) {
     if (group.pattern.test(prompt)) {
       matchedGroup = true
@@ -95,10 +96,11 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
     }
   }
 
+  let recentContextText = ''
   // Always inherit active domain groups and previously invoked tools from recent history so multi-turn follow-ups keep domain continuity.
   if (history && history.length > 0) {
     const recentSlice = history.slice(-8)
-    const contextText = recentSlice
+    recentContextText = recentSlice
       .map((msg) => {
         const quoted = msg.quotedMessage?.content || ''
         const cardText = msg.approvalCard ? `${msg.approvalCard.approval.tool} ${msg.approvalCard.approval.summary}` : ''
@@ -110,7 +112,7 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
       .join('\n')
 
     for (const group of TOOL_INTENT_GROUPS) {
-      if (group.pattern.test(contextText)) {
+      if (group.pattern.test(recentContextText)) {
         matchedGroup = true
         for (const name of group.tools) selected.add(name)
       }
@@ -136,7 +138,35 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
     }
   }
 
-  if (!matchedGroup) {
+  // Run L0 BM25 over prompt (plus brief user context) to catch colloquial phrases, ungrouped built-ins, and relevant mcp_* tools.
+  const queryForBm25 = [prompt.trim(), recentContextText].filter(Boolean).join('\n')
+  const bm25Ranked = rankToolsWithBm25(queryForBm25, tools, PREBUILT_SEARCH_INDEX.entries)
+  const topBm25Limit = tier === 'compact' ? 6 : 8
+  let bm25Added = 0
+  for (const hit of bm25Ranked) {
+    if (bm25Added >= topBm25Limit) break
+    if (hit.bm25 <= 0 && !hit.exactNameHit) continue
+    // Prevent generic merge-status queries from pulling in mutating merge execution tools when not requested as a write action.
+    if (!matchedGroup || hit.bm25 >= 1.5 || hit.exactNameHit) {
+      if (hit.name !== 'yggit_merge_branch' || /yggit_merge_branch|merge_branch|执行合并|帮我合并|merge\s+/i.test(prompt)) {
+        selected.add(hit.name)
+        bm25Added += 1
+      }
+    }
+  }
+
+  // Ensure external mcp_* tools can still be selected by relevance (bounded Top-K) rather than injecting all of them.
+  let mcpCount = 0
+  for (const hit of bm25Ranked) {
+    if (!hit.name.startsWith('mcp_')) continue
+    if (mcpCount >= 4) break
+    if (hit.bm25 > 0 || hit.exactNameHit) {
+      selected.add(hit.name)
+      mcpCount += 1
+    }
+  }
+
+  if (!matchedGroup && bm25Added === 0) {
     for (const name of BROAD_FALLBACK_TOOLS) selected.add(name)
   }
 

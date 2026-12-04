@@ -104,7 +104,7 @@ export function AboutSettingsSection() {
           <SettingsSectionCard title={t('gitAgent.aboutDiagnosticsTitle') || 'Diagnostics & Support'}>
             <div className="-mx-4 -my-3 divide-y divide-line/70">
               <Link
-                href="/dev/logs/operations"
+                href="/dev/logs"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-between px-4 py-3 text-xs font-medium text-ink hover:bg-panel-2/70 hover:text-accent transition-colors"
@@ -113,12 +113,21 @@ export function AboutSettingsSection() {
                 <LuArrowUpRight className="size-3.5 text-ink-soft" aria-hidden="true" />
               </Link>
               <Link
-                href="/dev/logs/context"
+                href="/dev/agent-logs"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-between px-4 py-3 text-xs font-medium text-ink hover:bg-panel-2/70 hover:text-accent transition-colors"
               >
                 <span>{t('gitAgent.aboutOpenAgentLogs') || 'Agent Logs'}</span>
+                <LuArrowUpRight className="size-3.5 text-ink-soft" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/dev/embedding"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between px-4 py-3 text-xs font-medium text-ink hover:bg-panel-2/70 hover:text-accent transition-colors"
+              >
+                <span>{t('gitAgent.aboutOpenEmbeddingLab') || 'Embedding Retrieval Lab'}</span>
                 <LuArrowUpRight className="size-3.5 text-ink-soft" aria-hidden="true" />
               </Link>
             </div>

@@ -50,6 +50,7 @@ export interface SubtaskStageResult {
 
 export interface SubtaskOrchestratorOptions {
   args: Record<string, unknown>
+  parentPrompt?: string
   availableTools: AgentToolDefinition[]
   budgetTier: ModelBudgetTier
   signal: AbortSignal
@@ -103,7 +104,7 @@ function formatIncrementalPlanProgress(specs: SingleSubtaskSpec[], completed: Su
 }
 
 async function runSingleSubtask(spec: SingleSubtaskSpec, index: number, priorStages: SubtaskStageResult[], options: SubtaskOrchestratorOptions): Promise<SubtaskStageResult> {
-  const { availableTools, budgetTier, signal, t, runLlmStep, executeTool } = options
+  const { availableTools, budgetTier, parentPrompt, signal, t, runLlmStep, executeTool } = options
   const budget = getContextBudgetSpec(budgetTier)
 
   // Never allow nested recursive subtask calls; always include query_session_logs if available
@@ -124,10 +125,13 @@ async function runSingleSubtask(spec: SingleSubtaskSpec, index: number, priorSta
           .join('\n')}`
       : ''
 
+  const cleanParentPrompt = parentPrompt?.trim()
+  const parentContext = cleanParentPrompt && cleanParentPrompt !== spec.goal ? `\n\nOriginal user request (preserve target branch names & constraints): ${cleanParentPrompt}` : ''
+
   const systemMsg: AgentChatMessage = {
     id: `sub_sys_${index}`,
     role: 'system',
-    content: `You are an isolated Yggi sub-job runner. Use ONLY the provided tools to resolve this stage concisely, citing concrete names, IDs, or counts.${priorContext}`,
+    content: `You are an isolated Yggi sub-job runner. Use ONLY the provided tools to resolve this stage concisely, citing concrete names, IDs, or counts.${parentContext}${priorContext}`,
     createdAt: 0,
   }
   const userMsg: AgentChatMessage = {

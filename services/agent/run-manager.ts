@@ -399,10 +399,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         runId: resolvedRunId,
         t,
         onLog: (entry) => appendServerSessionLog(entry, { dataDir }),
-        onStageProgress: (md) => {
+        onStageProgress: () => {
           commitThread((prev) => ({
             ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
           }))
         },
         runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
@@ -681,10 +681,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
                         runId: resolvedRunId,
                         t,
                         onLog: (entry) => appendServerSessionLog(entry, { dataDir }),
-                        onStageProgress: (md) => {
+                        onStageProgress: () => {
                           commitThread((prev) => ({
                             ...prev,
-                            messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: md, statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
+                            messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
                           }))
                         },
                         runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSig }) =>

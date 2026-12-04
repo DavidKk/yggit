@@ -113,7 +113,9 @@ export function sanitizeExecutionPlan(
   for (const item of rawTasks.slice(0, 4)) {
     if (!item || typeof item !== 'object') continue
     const rec = item as Record<string, unknown>
-    const goal = typeof rec.goal === 'string' && rec.goal.trim() ? rec.goal.trim() : prompt
+    const rawGoal = typeof rec.goal === 'string' ? rec.goal.trim() : ''
+    const isBareIdentifierGoal = !rawGoal || validToolSet.has(rawGoal) || /^[a-z0-9_.:-]+$/i.test(rawGoal)
+    const goal = isBareIdentifierGoal ? prompt : rawGoal
     const requested = Array.isArray(rec.toolNames) ? rec.toolNames : Array.isArray(rec.tools) ? rec.tools : []
     let filteredTools = requested
       .filter((n): n is string => typeof n === 'string')
@@ -141,6 +143,11 @@ export function sanitizeExecutionPlan(
       .filter((n) => n !== 'run_subtask')
       .slice(0, 6)
     sanitizedTasks.push({ goal: prompt, toolNames: fallbackTools })
+  }
+
+  if (sanitizedTasks.length > 1 && sanitizedTasks.every((task) => task.goal === prompt)) {
+    const mergedTools = Array.from(new Set(sanitizedTasks.flatMap((task) => task.toolNames))).slice(0, 6)
+    sanitizedTasks.splice(0, sanitizedTasks.length, { goal: prompt, toolNames: mergedTools })
   }
 
   return {
@@ -182,7 +189,8 @@ export async function planTurnWithIntentSubagent(params: {
       '- "chat": simple greeting or conceptual question needing no repository or UI tools (tasks=[]).',
       'Rules:',
       '1. NEVER select tools marked [MUTATING] when intent is "read_only". For example, "找出已经合并到 master 的分支" MUST be "read_only" with ["get_merged_branches", "yggit_audit_branches"] — NEVER include yggit_cleanup_branches.',
-      '2. Break multi-part requests into 1..4 sequential atomic tasks, selecting only 1..4 exact tool names per task from the catalog below.',
+      '2. Break genuinely multi-part requests into 1..4 sequential atomic tasks, selecting only 1..4 exact tool names per task from the catalog below. Keep simple single-question queries as 1 task.',
+      '3. Each "goal" MUST be a concrete natural-language instruction containing target branch names or filters from the request (NEVER output just a bare tool name as "goal").',
       '',
       'Tool Catalog:',
       catalog,

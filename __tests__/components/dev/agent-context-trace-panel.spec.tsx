@@ -78,7 +78,7 @@ describe('AgentContextTracePanel single-match auto-selection and ID filtering', 
 
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-    window.history.replaceState(null, '', '/dev/logs/context?q=run_mx8izv01_q73tix')
+    window.history.replaceState(null, '', '/dev/agent-logs?q=run_mx8izv01_q73tix')
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
@@ -89,7 +89,7 @@ describe('AgentContextTracePanel single-match auto-selection and ID filtering', 
       root.unmount()
     })
     host.remove()
-    window.history.replaceState(null, '', '/dev/logs/context')
+    window.history.replaceState(null, '', '/dev/agent-logs')
   })
 
   const renderPanel = async () => {
@@ -131,7 +131,7 @@ describe('AgentContextTracePanel single-match auto-selection and ID filtering', 
   })
 
   it('filters by traceId / sessionId / runId from search input and auto-selects when narrowed to one item', async () => {
-    window.history.replaceState(null, '', '/dev/logs/context')
+    window.history.replaceState(null, '', '/dev/agent-logs')
     await renderPanel()
 
     const searchInput = host.querySelector<HTMLInputElement>('input')

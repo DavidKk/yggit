@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 export default async function SettingsUsersPage() {
   const { status, pathname } = await getServerAuthSession()
   const mode = driverModeFromPathname(pathname)
-  if (!canAccessAdminUsersSettings(status)) {
+  if (mode !== 'local' || !canAccessAdminUsersSettings(status)) {
     redirect(withDriverModePath('/settings/models', mode))
   }
-  redirect(withDriverModePath('/admin', mode))
+  redirect('/admin')
 }

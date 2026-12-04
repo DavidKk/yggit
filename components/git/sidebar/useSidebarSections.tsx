@@ -97,6 +97,8 @@ export interface UseSidebarSectionsOptions {
   filteredTags: GitLogView['tags']
   handleTagContextMenu: (e: React.MouseEvent, tag: { name: string; tip: string }) => void
   filteredWorktrees: GitLogView['worktrees']
+  selectedWorktrees?: Set<string>
+  onWorktreeClick?: (e: React.MouseEvent | undefined, entry: GitWorktreeEntry) => void
   handleWorktreeContextMenu: (e: React.MouseEvent, entry: GitWorktreeEntry) => void
   filteredSubmodules: GitLogView['submodules']
   onOpenRepo: (repo: string) => void
@@ -152,6 +154,8 @@ export function useSidebarSections({
   filteredTags,
   handleTagContextMenu,
   filteredWorktrees,
+  selectedWorktrees,
+  onWorktreeClick,
   handleWorktreeContextMenu,
   filteredSubmodules,
   onOpenRepo,
@@ -444,9 +448,12 @@ export function useSidebarSections({
         matchCount: filteredWorktrees.length,
         icon: LuFolderGit2,
         searchPlaceholder: t('git.sidebar.search.worktree'),
-        rows: filteredWorktrees.map((entry) => {
+        rows: filteredWorktrees.map((entry, index) => {
           const branchLabel = entry.branch || t('git.sidebar.detached')
           const maskedPath = maskUserHomePath(entry.path)
+          const isSelected = Boolean(selectedWorktrees?.has(entry.path)) || active === `worktree:${entry.path}`
+          const prevEntry = index > 0 ? filteredWorktrees[index - 1] : null
+          const prevSelected = Boolean(prevEntry && (Boolean(selectedWorktrees?.has(prevEntry.path)) || active === `worktree:${prevEntry.path}`))
           const mainWorktree = view.worktrees[0] && !view.worktrees[0].bare && !view.worktrees[0].prunable ? view.worktrees[0] : undefined
           const isLinkedWorktreeActive = !isEdge && Boolean(entry.current && mainWorktree && entry.path !== mainWorktree.path && !entry.prunable && !entry.bare)
           const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare
@@ -558,14 +565,16 @@ export function useSidebarSections({
                 label={branchLabel}
                 title={rowTitle}
                 depth={1}
+                multiSelectable
                 current={entry.current}
-                active={active === `worktree:${entry.path}`}
+                active={isSelected}
+                adjacentPrevActive={isSelected && prevSelected}
                 parentId="section:worktree"
                 sidebarItemKey={`worktree:${entry.path}`}
                 spotlightTarget={sidebarSpotlightMap?.get(`worktree:${entry.path}`)}
                 onClearSpotlight={onClearSidebarSpotlight}
                 rightSlot={rightSlot}
-                onClick={() => onSelect({ kind: 'worktree', path: entry.path })}
+                onClick={(event) => (onWorktreeClick ? onWorktreeClick(event, entry) : onSelect({ kind: 'worktree', path: entry.path }))}
                 onDoubleClick={switchable ? () => (onSwitchWorktree ?? onOpenRepo)(entry.path) : manageMissing ? () => onManagePrunableWorktree?.(entry) : undefined}
                 onContextMenu={(e) => handleWorktreeContextMenu(e, entry)}
               />

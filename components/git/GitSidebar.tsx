@@ -29,7 +29,7 @@ import { useSidebarContextMenus } from '@/components/git/sidebar/useSidebarConte
 import { useSidebarLocate } from '@/components/git/sidebar/useSidebarLocate'
 import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { useSidebarShortcuts } from '@/components/git/sidebar/useSidebarShortcuts'
-import { useSidebarMultiSelect, useStashMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
+import { useSidebarMultiSelect, useStashMultiSelect, useWorktreeMultiSelect } from '@/components/git/sidebar/useStashMultiSelect'
 import type { GitSidebarControls } from '@/components/git/sidebar/webmcp-tools'
 import { WorktreeModals } from '@/components/git/sidebar/WorktreeModals'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
@@ -251,6 +251,12 @@ export function GitSidebar({
     () => view.worktrees.filter((entry) => nameMatch(entry.branch || '', worktreeNeedle) || nameMatch(entry.path, worktreeNeedle)),
     [view.worktrees, worktreeNeedle]
   )
+  const { selectedWorktrees, selectedWorktreeSet, handleWorktreeClick, clearWorktreeSelection } = useWorktreeMultiSelect({
+    prefRepo,
+    selection,
+    filteredWorktrees,
+    onSelect,
+  })
   const prunableWorktrees = useMemo(() => view.worktrees.filter((entry) => entry.prunable && !entry.bare), [view.worktrees])
   const filteredSubmodules = useMemo(
     () => view.submodules.filter((sub) => nameMatch(sub.path, submoduleNeedle) || nameMatch(sub.describe || '', submoduleNeedle)),
@@ -488,6 +494,8 @@ export function GitSidebar({
     onStashAction,
     selectedStashes,
     onClearStashSelection: clearStashSelection,
+    selectedWorktrees,
+    onClearWorktreeSelection: clearWorktreeSelection,
     soloRemote,
     hiddenRemotes,
     openRemotes,
@@ -549,6 +557,8 @@ export function GitSidebar({
     filteredTags,
     handleTagContextMenu,
     filteredWorktrees,
+    selectedWorktrees: selectedWorktreeSet,
+    onWorktreeClick: handleWorktreeClick,
     handleWorktreeContextMenu,
     filteredSubmodules,
     onOpenRepo,

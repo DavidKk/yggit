@@ -322,7 +322,7 @@ export function OperationLogsPanel({ title, desc }: { title: string; desc: strin
                         {linkedAgentTrace ? (
                           <Tooltip content={t('gitAgent.devLogsViewAgentTrace') || 'View Agent trace'} placement="left">
                             <Link
-                              href={`/dev/logs/context?${linkedAgentTrace.traceId ? `q=${encodeURIComponent(linkedAgentTrace.traceId)}&` : ''}id=${encodeURIComponent(linkedAgentTrace.traceId || linkedAgentTrace.id)}`}
+                              href={`/dev/agent-logs?${linkedAgentTrace.traceId ? `q=${encodeURIComponent(linkedAgentTrace.traceId)}&` : ''}id=${encodeURIComponent(linkedAgentTrace.traceId || linkedAgentTrace.id)}`}
                               aria-label={t('gitAgent.devLogsViewAgentTrace') || 'View Agent trace'}
                               className="inline-flex size-6 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-accent/12 hover:text-accent"
                             >

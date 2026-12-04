@@ -1,5 +1,7 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
+import { toolEmbeddingEn } from './embedding-locales'
+
 export const gitAgentEn: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     barDragHint: 'Drag to reposition',
@@ -855,5 +857,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     traceIdLabel: 'Trace ID',
     runInfoMenuTooltip: 'Session / Run / Trace IDs',
     openLogsTooltip: 'Open in Logs',
+    ...toolEmbeddingEn,
   },
 }

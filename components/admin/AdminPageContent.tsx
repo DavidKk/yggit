@@ -13,9 +13,8 @@ import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
-import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastGitUrl } from '@/lib/git/last-git-url'
-import { stripLocalPrefix } from '@/lib/git/route-mode'
+import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 
 import { type AdminSectionKey, AdminSideNav } from './AdminSideNav'
 
@@ -31,8 +30,6 @@ export function AdminPageContent({ section = 'users' }: AdminPageContentProps = 
   const t = useT()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { mode } = useGitDriver()
-  const modeHref = useModeHref()
   const { session } = useAuthSession()
   const canViewAdmin = canAccessAdminUsersSettings(session)
   const inWorkspace = useInWorkspaceHeader()
@@ -40,10 +37,10 @@ export function AdminPageContent({ section = 'users' }: AdminPageContentProps = 
   const handleBack = () => {
     const returnTo = searchParams.get('returnTo') || searchParams.get('from')
     if (returnTo && stripLocalPrefix(returnTo).startsWith('/git')) {
-      router.push(modeHref(returnTo))
+      router.push(withDriverModePath(returnTo, 'local'))
       return
     }
-    router.push(getLastGitUrl(mode))
+    router.push(getLastGitUrl('local'))
   }
 
   const sectionMeta: Record<AdminSectionKey, { title: string; desc: string }> = {
@@ -111,7 +108,7 @@ export function AdminPageContent({ section = 'users' }: AdminPageContentProps = 
                   >
                     <button
                       type="button"
-                      onClick={() => router.replace(modeHref('/git'))}
+                      onClick={() => router.replace('/local/git')}
                       className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink hover:bg-panel-2 cursor-pointer"
                     >
                       <LuArrowLeft className="size-3.5" aria-hidden="true" />

@@ -4,7 +4,7 @@ import { Menu } from '@base-ui/react/menu'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import React from 'react'
-import { LuLogOut, LuSettings, LuShield, LuUser } from 'react-icons/lu'
+import { LuLogOut, LuSettings, LuUser } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -20,7 +20,6 @@ import { Tooltip } from '@/components/sk'
 import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
-import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastGitUrl, saveLastGitUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
@@ -38,11 +37,11 @@ export function WorkspaceHeader() {
   const isSettings = logicalPath.startsWith('/settings')
   const isAdmin = logicalPath.startsWith('/admin')
   const isDev = logicalPath.startsWith('/dev')
-  const canViewAdmin = canAccessAdminUsersSettings(session)
-  const hideAgent = logicalPath.startsWith('/dev/studio') || logicalPath.startsWith('/dev/logs')
+  const effectiveMode = isAdmin ? 'local' : mode
+  const hideAgent = logicalPath.startsWith('/dev') || isAdmin
   const isSidebarOpen = dockMode !== 'collapsed'
   const sidebarTooltip = isSidebarOpen ? t('gitAgent.collapseYggi') || 'Collapse Yggi' : t('gitAgent.wakeYggi') || 'Wake Yggi'
-  const [lastGitHomeHref, setLastGitHomeHref] = React.useState(() => modeHref('/git'))
+  const [lastGitHomeHref, setLastGitHomeHref] = React.useState(() => getLastGitUrl(effectiveMode))
   const userInitial = (session.user?.displayName || session.user?.username || '').trim().slice(0, 1).toUpperCase()
 
   React.useEffect(() => {
@@ -50,9 +49,9 @@ export function WorkspaceHeader() {
       saveLastGitUrl(window.location.pathname + window.location.search)
     }
     if (isSettings || isAdmin || isDev) {
-      setLastGitHomeHref(getLastGitUrl(mode))
+      setLastGitHomeHref(getLastGitUrl(effectiveMode))
     }
-  }, [pathname, logicalPath, isSettings, isAdmin, isDev, mode])
+  }, [pathname, logicalPath, isSettings, isAdmin, isDev, effectiveMode])
 
   const homeHref = logicalPath.startsWith('/workdesk')
     ? modeHref('/workdesk')
@@ -89,52 +88,36 @@ export function WorkspaceHeader() {
       <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1.5">
         <div ref={ctx?.setActionsNode} className="flex items-center gap-1.5" />
 
-        {/* Git Mode Switcher (Edge / Local) retained across development view (hidden in /dev pages) */}
-        {!logicalPath.startsWith('/dev') && process.env.NODE_ENV === 'development' && (
+        {/* Git Mode Switcher (Edge / Local) retained across development workspace view (hidden in /dev and /admin) */}
+        {!isDev && !isAdmin && process.env.NODE_ENV === 'development' && (
           <>
             <GitModeSwitcher />
             <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden="true" />
           </>
         )}
 
-        <DownloadCenter />
-        {mode === 'edge' ? <CanIUseBadge compact /> : null}
+        {!isAdmin ? <DownloadCenter /> : null}
+        {mode === 'edge' && !isAdmin && !isDev ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
 
-        {canViewAdmin ? (
-          <Tooltip content={t('gitAgent.adminConsoleTitle') || 'Admin Console'} placement="bottom">
+        {!isAdmin ? (
+          <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
             <Link
-              href={modeHref('/admin')}
+              href={modeHref('/settings/models')}
               onClick={() => {
                 if (logicalPath.startsWith('/git')) {
                   saveLastGitUrl(window.location.pathname + window.location.search)
                 }
               }}
-              className={cn(dropdownTriggerClass, isAdmin && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
-              aria-label={t('gitAgent.adminConsoleTitle') || 'Admin Console'}
+              className={cn(dropdownTriggerClass, isSettings && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
+              aria-label={t('gitAgent.settingsTitle')}
             >
-              <LuShield className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="sr-only sm:not-sr-only">{t('gitAgent.adminConsoleNavLabel') || 'Admin'}</span>
+              <LuSettings className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">{t('gitAgent.settingsTitle')}</span>
             </Link>
           </Tooltip>
         ) : null}
-
-        <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
-          <Link
-            href={modeHref('/settings/models')}
-            onClick={() => {
-              if (logicalPath.startsWith('/git')) {
-                saveLastGitUrl(window.location.pathname + window.location.search)
-              }
-            }}
-            className={cn(dropdownTriggerClass, isSettings && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
-            aria-label={t('gitAgent.settingsTitle')}
-          >
-            <LuSettings className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="sr-only sm:not-sr-only">{t('gitAgent.settingsTitle')}</span>
-          </Link>
-        </Tooltip>
 
         {session.user ? (
           <Menu.Root>
