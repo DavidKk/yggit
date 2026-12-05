@@ -697,8 +697,8 @@ export function useAgentChatSync(
         return
       }
 
-      const nextMessages = typeof updater === 'function' ? updater(messagesRef.current) : updater
       if (targetProj === currentProjectKeyRef.current && targetSess === sessionIdRef.current) {
+        const nextMessages = typeof updater === 'function' ? updater(messagesRef.current) : updater
         messagesRef.current = nextMessages
         setMessagesState(nextMessages)
         const prevSeq = lastRevisionRef.current.get(targetProj)?.seq ?? 0
@@ -712,15 +712,25 @@ export function useAgentChatSync(
         })
         recordRevision(targetProj, thread.seq, thread.updatedAt)
       } else {
-        setSessions(
-          upsertStoredAgentSession(targetProj, {
-            sessionId: targetSess,
-            title: deriveAgentSessionTitle(nextMessages),
-            messages: nextMessages,
-            activeResultSummary: null,
-            preserveTimestampIfUnchanged: true,
-          })
-        )
+        const snapshot = loadAgentChatSnapshot(targetProj, tabId)
+        const isSnapshotSession = extractMessagesSessionId(snapshot.messages) === targetSess
+        const stored = listStoredAgentSessions(targetProj, { includeArchived: true }).find((session) => session.sessionId === targetSess)
+        const previous = isSnapshotSession ? snapshot.messages : (stored?.messages ?? [])
+        const nextMessages = typeof updater === 'function' ? updater(previous) : updater
+        if (!previous.length && !nextMessages.length) return
+        const summary = isSnapshotSession ? snapshot.activeResultSummary : (stored?.activeResultSummary ?? null)
+        const nextSessions = upsertStoredAgentSession(targetProj, {
+          sessionId: targetSess,
+          title: deriveAgentSessionTitle(nextMessages),
+          messages: nextMessages,
+          activeResultSummary: summary,
+          preserveTimestampIfUnchanged: true,
+        })
+        if (targetProj === currentProjectKeyRef.current) setSessions(nextSessions)
+        if (isSnapshotSession && !snapshot.running) {
+          const thread = publishAgentChatThread({ projectKey: targetProj, tabId, messages: nextMessages, activeResultSummary: summary, running: null })
+          recordRevision(targetProj, thread.seq, thread.updatedAt)
+        }
       }
     },
     [scheduleRunFlush, tabId, recordRevision]

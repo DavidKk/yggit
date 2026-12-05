@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
+import { useNotification } from '@/components/notification/useNotification'
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { extractRepoSlugFromPathname } from '@/lib/git/route-mode'
 import { currentLocale } from '@/lib/i18n/current'
@@ -14,7 +15,6 @@ import {
   applyServerUiEffectsToSpotlight,
   DEFAULT_REDACTION_OPTIONS,
   loadStoredRedactionOptions,
-  prepareBaseHistoryForLlm,
   REDACTION_OPTIONS_STORAGE_KEY,
   resolveDispatchTransport,
   useOptionalPathname,
@@ -33,6 +33,8 @@ import {
   type ClientServerUiEffect,
   startLocalServerRun,
 } from './local-server-sync'
+import { formatReferencedUserMessage } from './message-reference'
+import { runPageCapabilityAction } from './page-capability-executor'
 import type { AgentRuntimeScope } from './permissions'
 import { createRedactionSession } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
@@ -52,6 +54,7 @@ export const AgentContext = createContext<AgentContextValue | null>(null)
 export function AgentProvider({ children, currentRepo }: { children: React.ReactNode; currentRepo?: string }) {
   const router = useOptionalRouter()
   const pathname = useOptionalPathname()
+  const notify = useNotification()
 
   const {
     config,
@@ -376,7 +379,6 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         sessionId: initialAssistantMessage.sessionId || targetSess,
         runId,
       }
-      const baseHistoryForLlm = prepareBaseHistoryForLlm(baseHistory, promptForLlm)
       const resolvedSnapshot = readLoadedProfileSnapshot() ?? (await ensureProfilesLoaded())
       if (expectedSeq !== getScopeSeq(targetScopeKey)) {
         return
@@ -389,7 +391,6 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         config: effectiveConfig,
         modelFilter: resolvedSnapshot.modelFilter,
         chatMode,
-        repo,
         edgeWorkerSupported: isEdgeSharedWorkerSupported(),
       })
 
@@ -406,7 +407,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         let extraSystemPrompt = ''
         try {
           const allSkills = await listSkills()
-          const matched = matchSkillsForPrompt(promptForLlm, allSkills, extractSkillMatchContext(baseHistoryForLlm))
+          const matched = matchSkillsForPrompt(promptForLlm, allSkills, extractSkillMatchContext(baseHistory))
           const tier = resolveModelBudgetTier(effectiveConfig)
           extraSystemPrompt = buildSkillsSystemPrompt(matched, tier === 'compact' ? 'compact' : 'full')
         } catch {
@@ -419,7 +420,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         if (shouldTryServer) {
           const serverRes = await startLocalServerRun({
             projectKey: targetProj,
-            messages: [...baseHistoryForLlm, assistantWithIds],
+            messages: [...baseHistory, assistantWithIds],
             assistantMsgId: assistantWithIds.id,
             config: effectiveConfig,
             profileId: effectiveProfileId || undefined,
@@ -462,7 +463,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           }
           const edgeRes = await startEdgeWorkerRun({
             projectKey: targetProj,
-            messages: [...baseHistoryForLlm, assistantWithIds],
+            messages: [...baseHistory, assistantWithIds],
             assistantMsgId: assistantWithIds.id,
             config: edgeConfig,
             repo,
@@ -497,7 +498,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         return
       }
       beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id, targetSess)
-      await executeAgentTurn(baseHistoryForLlm, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
+      await executeAgentTurn(baseHistory, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
         projectKey: targetProj,
         sessionId: targetSess,
       })
@@ -522,9 +523,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const sendMessage = useCallback(
-    async (userText: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage']; llmPrompt?: string }) => {
+    async (userText: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage'] }) => {
       const trimmed = userText.trim()
-      if (!trimmed) return
+      if (!trimmed && !options?.quotedMessage?.content) return
 
       const turnProjectKey = chatProjectKey
       const turnSessionId = sessionId
@@ -576,7 +577,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       const updatedHistory = isActiveRun ? buildSteeredConversationHistory(messagesRef.current, userMessage) : [...messagesRef.current, userMessage]
       messagesRef.current = updatedHistory
       clientTurnsInFlightRef.current.add(turnScopeKey)
-      const promptForLlm = options?.llmPrompt?.trim() || trimmed
+      const promptForLlm = formatReferencedUserMessage(trimmed, userMessage.quotedMessage)
       await dispatchAgentTurn(updatedHistory, initialAssistantMessage, promptForLlm, repo, {
         steer: isActiveRun,
         dispatchSeq,
@@ -619,7 +620,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
 
       const targetRepo = resolveRepoTarget()
-      await dispatchAgentTurn(baseHistory, initialAssistantMessage, userMsg.content, targetRepo)
+      await dispatchAgentTurn(baseHistory, initialAssistantMessage, formatReferencedUserMessage(userMsg.content, userMsg.quotedMessage), targetRepo)
     },
     [isProcessing, sessionId, messagesRef, resolveRepoTarget, dispatchAgentTurn]
   )
@@ -681,10 +682,41 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const triggerSuggestionAction = useCallback(
-    async (messageId: string, actionId: string) => {
+    async (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[] }) => {
+      const card = messagesRef.current.find((message) => message.id === messageId)?.suggestionCard
+      if (card?.actions.some((action) => action.id === actionId && action.kind === 'open_page_capability')) {
+        if (!router) return
+        const source = { projectKey: chatProjectKey, sessionId }
+        await runPageCapabilityAction({
+          card,
+          actionId,
+          projectValue,
+          navigate: (path) => router.push(path),
+          notify,
+          requestApproval: (item) =>
+            new Promise<AgentApprovalDecision>((resolve) => {
+              if (clientApprovalResolverRef.current || serverPendingApproval) {
+                resolve(false)
+                return
+              }
+              clientApprovalResolverRef.current = resolve
+              setClientPendingApproval(item)
+            }),
+          updateMessage: (update) =>
+            setMessages(
+              (previous) =>
+                previous.map((message) =>
+                  message.id === messageId && message.suggestionCard?.id === card.id && message.suggestionCard.status === 'active' ? update(message) : message
+                ),
+              source
+            ),
+        })
+        return
+      }
       await runTriggerSuggestionAction({
         messageId,
         actionId,
+        selectedIds: options?.selectedIds,
         messages: messagesRef.current,
         activeRepo,
         sessionId,
@@ -695,7 +727,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         sendMessage,
       })
     },
-    [activeRepo, messagesRef, router, sendMessage, sessionId, setMessages, spotlightCtx]
+    [activeRepo, chatProjectKey, messagesRef, notify, router, sendMessage, serverPendingApproval, sessionId, setMessages, spotlightCtx]
   )
 
   const value = useMemo(

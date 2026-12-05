@@ -4,6 +4,8 @@ import { repoLogCacheKey } from '@/lib/git/log-view-cache'
 import { remoteIdentity } from '@/lib/git/project-access'
 import { getLivePageTools } from '@/lib/mcp/live-page-tools'
 
+import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
+import { branchAuditCapabilityDefinition } from './page-capabilities'
 import { AGENT_GIT_TOOLS, executeAgentTool, type ToolExecutionResponse } from './tools'
 import type { AgentToolDefinition } from './types'
 
@@ -36,12 +38,15 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     }
   }
   const projectTools = activeTools
+  const hasBranchAudit = Boolean(project?.tools.some((tool) => tool.name === BRANCH_AUDIT_TOOL_NAME))
   const repo = project?.repo || requestedRepo
   const definitions: AgentToolDefinition[] = AGENT_GIT_TOOLS.filter(({ function: { name } }) => {
-    if (name === 'run_git_command') return mode === 'local' && !isCli
+    if (name === 'run_git_command') return mode === 'local' && localReads
     return applicationTools.has(name) || (localReads && name !== 'focus_branch' && name !== 'apply_project_grouping')
   })
   for (const tool of projectTools.values()) {
+    if (tool.name === BRANCH_AUDIT_TOOL_NAME && !isCli) continue
+    if (tool.name === 'yggit_cleanup_branches' && !project?.tools.includes(tool)) continue
     definitions.push({
       type: 'function',
       function: {
@@ -51,6 +56,7 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
       },
     })
   }
+  if (!isCli) definitions.push(branchAuditCapabilityDefinition(hasBranchAudit, mode))
 
   function resolveLiveProject() {
     if (getDriverMode() !== mode) return null
@@ -85,6 +91,13 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
       }
     }
     const pageTool = activeTools.get(name)
+    const activeProject = getActiveAgentProject()
+    if (
+      (name === BRANCH_AUDIT_TOOL_NAME || name === 'yggit_cleanup_branches') &&
+      (!live?.tools.some((tool) => tool === pageTool) || !activeProject || !matchesRequestedRepo(activeProject, repo))
+    ) {
+      return { ok: false, result: 'Open the matching Git project before using this branch tool.' }
+    }
     if (!pageTool) {
       const response = await executeAgentTool(name, args, repo, traceId, options)
       const refreshFn = live?.refresh ?? project?.refresh
@@ -97,5 +110,5 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     return { ok: !(result && typeof result === 'object' && 'ok' in result && result.ok === false), result }
   }
 
-  return { cwd: project?.cwd, definitions, execute, isActive, repo }
+  return { cwd: project?.cwd, definitions, execute, hasBranchAudit, isActive, repo }
 }

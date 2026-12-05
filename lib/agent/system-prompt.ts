@@ -1,4 +1,4 @@
-import { BRANCH_AUDIT_MODEL_GUIDANCE } from './branch-audit-report'
+import { BRANCH_AUDIT_MODEL_GUIDANCE } from './branch-audit-capability'
 import { isSmallModelConfig } from './model-context-window'
 import { COMPACT_SYSTEM_PROMPT } from './tool-pruning'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
@@ -23,6 +23,7 @@ export const AGENT_SYSTEM_PROMPT: AgentChatMessage = {
 - Understand the user's true intent across languages before acting: distinguish read-only questions, conceptual explanations, negations ("don't open", "only check, do not delete"), and explicit action requests.
 - Ground every repository or workspace claim in live tool results from the active turn; never fabricate branch names, commit hashes, counts, diffs, or unexecuted UI navigations.
 - Write/destructive actions (\`yggit_cleanup_branches\`, \`yggit_delete_branch\`, \`yggit_merge_branch\`, \`sync_branch\`, \`yggit_cleanup_stale_stashes\`, \`yggit_drop_stash\`, write \`run_git_command\`) require an explicit user instruction. Ambiguous short replies (e.g. "ok" / "yes") without an active proposal, or requests that ask only to inspect/list/explain, must stay strictly read-only. If critical intent or target info is unclear, ask one concise clarifying question.
+- For explicit branch deletion requests, use \`yggit_cleanup_branches\` when available and pass the requested scope and filters. The tool shows the matching branches for the user to select.
 
 [Git Repository & Branch Query Rules]
 - Preserve exact Git refs and branch names verbatim (including prefixes and suffixes like \`feature/release-branch\`); never strip suffixes or silently substitute another target branch.

@@ -1,7 +1,10 @@
 import { buildGitBranchAuditTools } from '@/components/git/sidebar/branch-audit-webmcp-tools'
 import { evaluateAndFilterBranches, parseBranchFilterCriteria } from '@/lib/agent/branch-audit-helper'
 import { buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from '@/lib/agent/branch-reply-helper'
+import { normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { executeAgentTool } from '@/lib/agent/tools'
+import { buildApprovalPreviewResolvers, executeDeferredApprovalCalls, executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
+import { getGitDriver } from '@/lib/git/driver'
 import { parseGitBranches, parseGitRemotes } from '@/lib/git/parse'
 import type { GitLogView } from '@/lib/git/types'
 
@@ -219,6 +222,66 @@ describe('branch parsing & audit filtering', () => {
       })
     }
     expect(confirmCleanupBranches).not.toHaveBeenCalled()
+  })
+
+  it('previews cleanup without the audit tool and executes only selected refs from the approval card', async () => {
+    const view = createMockView()
+    const sharedName = view.remotes[0].name
+    view.branches.push({ ...view.branches[1], name: sharedName })
+    const deleteBranch = jest.fn(async () => ({ ok: true, message: 'deleted' }))
+    jest.mocked(getGitDriver).mockReturnValue({ deleteBranch } as unknown as ReturnType<typeof getGitDriver>)
+    mockExecuteAgentTool.mockResolvedValue({ ok: true, result: { branches: view.branches, remotes: view.remotes } })
+    const cleanup = buildGitBranchAuditTools('local', () => ({
+      view,
+      confirmCleanupBranches: async () => true,
+      refreshAfterBranchAction: async () => {},
+    })).find((tool) => tool.name === 'yggit_cleanup_branches')!
+    const executeTool = jest.fn(async (_name: string, args: Record<string, unknown>) => {
+      const result = (await cleanup.execute(args)) as { ok: boolean }
+      return { ok: result.ok, result }
+    })
+    const permissionConfig = normalizeRuntimePermissionConfig('skip_all')
+    const { resolveBranchPreview } = buildApprovalPreviewResolvers({
+      allowedToolNames: new Set([cleanup.name]),
+      traceId: 'cleanup',
+      permissionConfig,
+      executeTool,
+    })
+    const onDeferApproval = jest.fn()
+    const executeCall = jest.fn((call: { toolName: string; parsedArgs: Record<string, unknown> }) => executeTool(call.toolName, call.parsedArgs))
+    const args = { kind: 'all', names: ['main', sharedName] }
+    await executeTurnBatchWithApproval({
+      calls: [{ toolName: cleanup.name, parsedArgs: args }],
+      permissionConfig,
+      navigated: false,
+      resolveBranchPreview,
+      onDeferApproval,
+      executeCall,
+    })
+    expect(executeTool).toHaveBeenCalledTimes(1)
+    expect(deleteBranch).not.toHaveBeenCalled()
+    expect(onDeferApproval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        approval: expect.objectContaining({
+          branchCandidates: [expect.objectContaining({ id: `refs/heads/${sharedName}` }), expect.objectContaining({ id: `refs/remotes/${sharedName}` })],
+        }),
+      })
+    )
+    const { calls } = onDeferApproval.mock.calls[0][0]
+    const execOptions = { permissionMode: 'skip_all' as const, permissionConfig, approved: true }
+    await executeDeferredApprovalCalls({ calls, selectedIds: [], execOptions, executeCall })
+    expect(executeCall).not.toHaveBeenCalled()
+    await executeDeferredApprovalCalls({ calls, selectedIds: [`refs/heads/${sharedName}`, 'refs/heads/main'], execOptions, executeCall })
+    expect(deleteBranch).toHaveBeenCalledTimes(1)
+    expect(deleteBranch).toHaveBeenCalledWith('/tmp/admin', sharedName, false, undefined)
+
+    mockExecuteAgentTool.mockResolvedValue({
+      ok: true,
+      result: { branches: view.branches, remotes: view.remotes.map((branch) => ({ ...branch, tip: 'changed' })) },
+    })
+    const [stale] = await executeDeferredApprovalCalls({ calls, selectedIds: [`refs/remotes/${sharedName}`], execOptions, executeCall })
+    expect(stale).toMatchObject({ ok: false, result: { error: { code: 'branch_preview_stale' } } })
+    expect(deleteBranch).toHaveBeenCalledTimes(1)
   })
 
   it('extracts recentMerges and scopes limited get_merged_branches replies instead of dumping unfiltered branches', () => {

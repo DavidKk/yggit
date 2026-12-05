@@ -25,11 +25,27 @@ async function resolveTarget(repo: string, target: string) {
   throw new Error(`Branch audit target not found: ${target}`)
 }
 
+async function resolveMergedTargets(repo: string, raw: string) {
+  const names = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (names.length <= 1) {
+    return [await resolveTarget(repo, names[0] || raw)]
+  }
+  const settled = await Promise.allSettled(names.map((name) => resolveTarget(repo, name)))
+  const resolved = settled.flatMap((res) => (res.status === 'fulfilled' ? [res.value] : []))
+  if (resolved.length === 0) {
+    throw new Error(`Branch audit target not found: ${raw}`)
+  }
+  return resolved
+}
+
 export async function readBranchAuditRefs({ repo: input, kind, mergedInto, notMergedInto }: Options) {
   if (!input) throw new Error('A Git repository is required for a branch audit.')
   const repo = await resolveGitRepo(input)
-  const [included, excluded] = await Promise.all([mergedInto ? resolveTarget(repo, mergedInto) : undefined, notMergedInto ? resolveTarget(repo, notMergedInto) : undefined])
-  const filters = [...(included ? [`--merged=${included.hash}`] : []), ...(excluded ? [`--no-merged=${excluded.hash}`] : [])]
+  const [included, excluded] = await Promise.all([mergedInto ? resolveMergedTargets(repo, mergedInto) : undefined, notMergedInto ? resolveTarget(repo, notMergedInto) : undefined])
+  const filters = [...(included ? included.map((t) => `--merged=${t.hash}`) : []), ...(excluded ? [`--no-merged=${excluded.hash}`] : [])]
   const readRefs = (namespace: string, format: string) =>
     git(repo, ['for-each-ref', `--format=${format.replace('%(refname:short)', '%(refname:lstrip=2)')}`, ...filters, namespace])
   const [local, remote] = await Promise.all([
@@ -39,7 +55,7 @@ export async function readBranchAuditRefs({ repo: input, kind, mergedInto, notMe
   return {
     branches: parseGitBranches(local),
     remotes: parseGitRemotes(remote),
-    mergedIntoRef: included?.ref,
+    mergedIntoRef: included?.[0]?.ref,
     notMergedIntoRef: excluded?.ref,
   }
 }

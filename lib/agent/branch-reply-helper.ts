@@ -158,12 +158,14 @@ export function shouldForceCompactSynthesis(params: {
   isSplit: boolean
   isCompactTier: boolean
   plannedTaskCount?: number
+  intent?: 'read_only' | 'mutate' | 'cleanup_or_delete' | 'chat'
   currentSig: string
   seenSignatures: Set<string>
   roundCalls: Array<{ toolName: string; ok: boolean }>
 }): boolean {
   if (!params.isCompactTier && !params.isSplit) return false
   if (params.seenSignatures.has(params.currentSig)) return true
+  if (params.intent === 'cleanup_or_delete' || params.intent === 'mutate') return false
   if (
     params.isSplit &&
     (params.plannedTaskCount ?? 0) <= 1 &&

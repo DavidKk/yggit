@@ -1,4 +1,4 @@
-import { BRANCH_AUDIT_MODEL_GUIDANCE, BRANCH_AUDIT_TOOL_NAME } from './branch-audit-report'
+import { BRANCH_AUDIT_MODEL_GUIDANCE, BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 import type { ModelBudgetTier } from './context-compaction'
 import prebuiltSearchIndexJson from './generated/tool-search-index.json'
 import { rankToolsWithBm25 } from './tool-bm25'
@@ -217,6 +217,32 @@ export function normalizeToolArgsForExecution(args: Record<string, unknown>, too
       }
     }
   }
+
+  // Strip zero/empty schema placeholder defaults injected by small structured-output models on branch filter tools.
+  const toolName = toolDef?.function.name
+  if (toolName === 'yggit_cleanup_branches' || toolName === 'yggit_audit_branches') {
+    const hadEmptySchemaDefaults =
+      normalized.author === '' || normalized.mergedInto === '' || normalized.notMergedInto === '' || (Array.isArray(normalized.names) && normalized.names.length === 0)
+    for (const strKey of ['prefix', 'author', 'query', 'mergedInto', 'notMergedInto'] as const) {
+      if (typeof normalized[strKey] === 'string' && !normalized[strKey].trim()) {
+        delete normalized[strKey]
+      }
+    }
+    if (Array.isArray(normalized.names) && normalized.names.length === 0) {
+      delete normalized.names
+    }
+    if (normalized.minAgeDays === 0) {
+      delete normalized.minAgeDays
+      if (normalized.maxAgeDays === 0 && hadEmptySchemaDefaults) {
+        delete normalized.maxAgeDays
+      }
+    }
+    if (typeof normalized.query === 'string' && /^(?:已(?:经)?合并(?:过)?(?:的|分支)?|merged(?:\s+branches?)?)$/i.test(normalized.query.trim())) {
+      delete normalized.query
+      normalized.onlyMerged = true
+    }
+  }
+
   return normalized
 }
 

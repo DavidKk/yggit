@@ -1,6 +1,6 @@
 'use client'
 
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 
 import type { GitBranch, GitRemoteBranch, GitStash } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
@@ -79,35 +79,89 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const [focusedSidebarItem, setFocusedSidebarItem] = useState<AgentSidebarAnnotation | null>(null)
   const [sidebarStashes, setSidebarStashesState] = useState<GitStash[]>([])
   const [sidebarBranches, setSidebarBranchesState] = useState<{ local: GitBranch[]; remotes: GitRemoteBranch[] }>({ local: [], remotes: [] })
+  const lastSyncedStashesRef = useRef<GitStash[] | null>(null)
+  const lastSyncedBranchesRef = useRef<{ local: GitBranch[]; remotes: GitRemoteBranch[] } | null>(null)
 
-  const setSidebarStashes = useCallback((nextStashes: GitStash[]) => {
-    setSidebarStashesState((prev) => {
-      if (
-        prev === nextStashes ||
-        (prev.length === nextStashes.length &&
-          prev.every(
-            (s, idx) => s.name === nextStashes[idx]?.name && s.hash === nextStashes[idx]?.hash && s.subject === nextStashes[idx]?.subject && s.date === nextStashes[idx]?.date
-          ))
-      ) {
-        return prev
+  const pruneSidebarTargets = useCallback((shouldKeep: (item: AgentSidebarAnnotation) => boolean) => {
+    setSidebarTargets((prevTargets) => {
+      if (prevTargets.length === 0) return prevTargets
+      const nextTargets = prevTargets.filter(shouldKeep)
+      if (nextTargets.length === prevTargets.length) return prevTargets
+      if (nextTargets.length === 0) {
+        setSidebarCurrentIndex(0)
+        setFocusedSidebarItem(null)
+        return nextTargets
       }
-      return nextStashes
+      setSidebarCurrentIndex((prevIdx) => Math.min(prevIdx, nextTargets.length - 1))
+      setFocusedSidebarItem((prevFocused) => {
+        if (prevFocused && nextTargets.some((t) => t.section === prevFocused.section && t.id === prevFocused.id)) {
+          return prevFocused
+        }
+        return nextTargets[0] ?? null
+      })
+      return nextTargets
     })
   }, [])
 
-  const setSidebarBranches = useCallback((local: GitBranch[], remotes: GitRemoteBranch[]) => {
-    setSidebarBranchesState((prev) => {
+  const setSidebarStashes = useCallback(
+    (nextStashes: GitStash[]) => {
+      const prev = lastSyncedStashesRef.current
       if (
+        prev &&
+        (prev === nextStashes ||
+          (prev.length === nextStashes.length &&
+            prev.every(
+              (s, idx) => s.name === nextStashes[idx]?.name && s.hash === nextStashes[idx]?.hash && s.subject === nextStashes[idx]?.subject && s.date === nextStashes[idx]?.date
+            )))
+      ) {
+        return
+      }
+      const stashCountDropped = Boolean(prev && prev.length > 0 && nextStashes.length < prev.length)
+      if (prev !== null || nextStashes.length > 0) {
+        lastSyncedStashesRef.current = nextStashes
+      }
+      setSidebarStashesState(nextStashes)
+      if (stashCountDropped) {
+        // Stash indices (stash@{N}) shift on drop, so clear stale stash inspection highlights.
+        pruneSidebarTargets((item) => item.section !== 'stash')
+      }
+    },
+    [pruneSidebarTargets]
+  )
+
+  const setSidebarBranches = useCallback(
+    (local: GitBranch[], remotes: GitRemoteBranch[]) => {
+      const prev = lastSyncedBranchesRef.current
+      if (
+        prev &&
         prev.local.length === local.length &&
         prev.remotes.length === remotes.length &&
         prev.local.every((b, idx) => b.name === local[idx]?.name) &&
         prev.remotes.every((r, idx) => r.name === remotes[idx]?.name)
       ) {
-        return prev
+        return
       }
-      return { local, remotes }
-    })
-  }, [])
+      const hadPriorBranches = Boolean(prev && (prev.local.length > 0 || prev.remotes.length > 0))
+      if (hadPriorBranches || local.length > 0 || remotes.length > 0) {
+        lastSyncedBranchesRef.current = { local, remotes }
+      }
+      setSidebarBranchesState({ local, remotes })
+      if (hadPriorBranches || local.length > 0 || remotes.length > 0) {
+        const localNames = new Set(local.map((b) => b.name))
+        const remoteNames = new Set(remotes.map((r) => r.name))
+        pruneSidebarTargets((item) => {
+          if (item.section === 'local') {
+            return localNames.has(item.id) || Boolean(item.itemId && localNames.has(item.itemId))
+          }
+          if (item.section === 'remote') {
+            return remoteNames.has(item.id) || Boolean(item.itemId && remoteNames.has(item.itemId))
+          }
+          return true
+        })
+      }
+    },
+    [pruneSidebarTargets]
+  )
   const clearCodeAnnotation = useCallback(() => setCodeAnnotation(null), [])
   const sidebarLocateRef = React.useRef<((section: SidebarSpotlightSection, id: string) => void) | undefined>(undefined)
 

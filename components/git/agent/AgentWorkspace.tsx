@@ -26,6 +26,7 @@ import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { getQuotedMessage } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -34,6 +35,7 @@ import { cn } from '@/lib/utils'
 import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentFormattedMessage as FormattedMessage } from './AgentFormattedMessage'
+import { AgentMessageQuote } from './AgentMessageQuote'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentRunInfoPopover } from './AgentRunInfoPopover'
@@ -178,30 +180,9 @@ export function AgentWorkspace({ repoPath, className }: Props) {
     const trimmed = input.trim()
     if ((!trimmed && !reference) || isModelBlocked) return
 
-    let finalPrompt = trimmed
-    let llmPrompt: string | undefined
-    let quotedMessage: { id: string; role: 'user' | 'assistant'; content: string } | undefined
-
-    if (reference) {
-      if (reference.kind === 'reply' && typeof reference.quotedMessageId === 'string') {
-        const quotedContent = String(reference.summary || reference.title || '')
-        quotedMessage = {
-          id: reference.quotedMessageId,
-          role: reference.quotedRole === 'user' ? 'user' : 'assistant',
-          content: quotedContent,
-        }
-        finalPrompt = trimmed || quotedContent
-        llmPrompt = trimmed ? `Quoted message:\n> ${quotedContent.slice(0, 300)}\n\nFollow-up: ${trimmed}` : quotedContent
-      } else if (trimmed) {
-        finalPrompt = `${reference.prompt || reference.title}\n\nFollow-up question: ${trimmed}`
-      } else {
-        finalPrompt = reference.prompt || reference.title
-      }
-    }
-
     setInput('')
     setReference(null)
-    await sendMessage(finalPrompt, effectiveRepo, quotedMessage ? { quotedMessage, llmPrompt } : undefined)
+    await sendMessage(trimmed, effectiveRepo, reference ? { quotedMessage: getQuotedMessage(reference, trimmed) } : undefined)
   }
 
   const handleCopy = (id: string, text: string) => {
@@ -290,7 +271,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
           </div>
 
           {/* Message List */}
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 select-text">
+          <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 select-text">
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center px-2 py-6">
                 <AgentFairyIcon className="size-10" active={isProcessing} />
@@ -353,26 +334,10 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     : undefined)
 
                 return (
-                  <div key={m.id} id={`agent-msg-${m.id}`} className={cn('group flex flex-col gap-1', isUser ? 'items-end' : 'items-start')}>
-                    {isUser && m.quotedMessage && (
-                      <div className="flex max-w-[85%] flex-col items-end">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            document.getElementById(`agent-msg-${m.quotedMessage?.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                          }}
-                          className="rounded-xl border border-line/80 bg-panel-2/85 px-3 py-1.5 text-left text-[11px] leading-relaxed text-ink-soft hover:border-accent/50 hover:text-ink transition-colors cursor-pointer shadow-2xs"
-                          title={t('gitAgent.jumpToOriginalMessage') || 'Jump to original message'}
-                        >
-                          <div className="line-clamp-2 whitespace-pre-wrap">{m.quotedMessage.content}</div>
-                        </button>
-                        <svg width="24" height="14" viewBox="0 0 24 14" fill="none" aria-hidden="true" className="mr-3 text-accent/65 shrink-0">
-                          <path d="M4 1 C14 1, 18 4, 18 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                          <path d="M14.5 8.5 L18 12 L21.5 8.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </div>
-                    )}
+                  <div key={m.id} id={`agent-msg-${m.id}`} className={cn('group flex min-w-0 max-w-full flex-col gap-1', isUser ? 'items-end' : 'items-start')}>
+                    {isUser && m.quotedMessage && <AgentMessageQuote quote={m.quotedMessage} />}
                     <div
+                      hidden={isUser && !m.content}
                       className={cn(
                         'relative min-w-0 max-w-[90%] px-3.5 py-2 text-xs leading-relaxed select-text break-words [overflow-wrap:anywhere]',
                         isUser
@@ -558,7 +523,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                   void handleSend()
                 }
               }}
-              placeholder={reference ? 'Ask Yggi a follow-up or press Enter to send...' : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.inputPlaceholder')}
+              placeholder={reference ? t('gitAgent.quoteFollowUpPlaceholder') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.inputPlaceholder')}
               className="w-full resize-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-ink placeholder:text-ink-soft/60 outline-none disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <div className="flex items-center justify-end gap-2 px-2.5 pb-2 pt-0.5">

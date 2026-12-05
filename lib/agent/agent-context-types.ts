@@ -5,7 +5,6 @@ import type React from 'react'
 
 import { type GitDriverMode } from '@/lib/git/driver'
 import { withDriverModePath } from '@/lib/git/route-mode'
-import { getLivePageTools } from '@/lib/mcp/live-page-tools'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
@@ -21,32 +20,17 @@ import type { ToolExecutionResponse } from './tools'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode, type EphemeralAgentConfig } from './types'
 import { getWorkdeskContext } from './workdesk-context'
 
-export function prepareBaseHistoryForLlm(baseHistory: AgentChatMessage[], promptForLlm: string): AgentChatMessage[] {
-  if (!promptForLlm || baseHistory.length === 0) return baseHistory
-  const lastIdx = baseHistory.length - 1
-  const lastMsg = baseHistory[lastIdx]
-  if (lastMsg?.role === 'user' && lastMsg.content !== promptForLlm) {
-    const copy = [...baseHistory]
-    copy[lastIdx] = { ...lastMsg, content: promptForLlm }
-    return copy
-  }
-  return baseHistory
-}
-
-export function resolveDispatchTransport(params: {
-  config: EphemeralAgentConfig
-  modelFilter: ModelFilterOptions
-  chatMode: GitDriverMode
-  repo: string
-  edgeWorkerSupported: boolean
-}): { shouldTryServer: boolean; shouldTryEdgeWorker: boolean } {
+export function resolveDispatchTransport(params: { config: EphemeralAgentConfig; modelFilter: ModelFilterOptions; chatMode: GitDriverMode; edgeWorkerSupported: boolean }): {
+  shouldTryServer: boolean
+  shouldTryEdgeWorker: boolean
+} {
   const isBrowserOnly = params.config.provider === 'browser-ai' || params.config.provider === 'browser-local'
   const isCli = Boolean(AGENT_PRESETS[params.config.provider]?.isCli)
-  const hasInteractivePageTools = getLivePageTools().length > 0 && !params.repo && !isCli
+  const usesPageCapabilities = typeof window !== 'undefined' && !isCli
   const isAllowed = isModelAllowed(params.config.model, params.modelFilter)
   return {
-    shouldTryServer: !isBrowserOnly && !hasInteractivePageTools && isAllowed && params.chatMode === 'local',
-    shouldTryEdgeWorker: !isBrowserOnly && !hasInteractivePageTools && isAllowed && params.chatMode === 'edge' && !isCli && params.edgeWorkerSupported,
+    shouldTryServer: !isBrowserOnly && !usesPageCapabilities && isAllowed && params.chatMode === 'local',
+    shouldTryEdgeWorker: !isBrowserOnly && !usesPageCapabilities && isAllowed && params.chatMode === 'edge' && !isCli && params.edgeWorkerSupported,
   }
 }
 
@@ -128,8 +112,13 @@ export function applyToolExecutionSideEffects(params: {
   if (toolExec.spotlightTargets && spotlightCtx) {
     spotlightCtx.setSpotlightTargets(toolExec.spotlightTargets)
   }
-  if (toolExec.sidebarSpotlightTargets && spotlightCtx?.setSidebarSpotlightTargets) {
-    spotlightCtx.setSidebarSpotlightTargets(toolExec.sidebarSpotlightTargets)
+  const nestedSidebarTargets =
+    !toolExec.sidebarSpotlightTargets && toolExec.result && typeof toolExec.result === 'object'
+      ? (toolExec.result as { sidebarSpotlightTargets?: AgentSidebarAnnotation[] }).sidebarSpotlightTargets
+      : undefined
+  const nextSidebarTargets = toolExec.sidebarSpotlightTargets ?? nestedSidebarTargets
+  if (nextSidebarTargets && spotlightCtx?.setSidebarSpotlightTargets) {
+    spotlightCtx.setSidebarSpotlightTargets(nextSidebarTargets)
   }
   if (toolExec.codeAnnotation && spotlightCtx) {
     spotlightCtx.setCodeAnnotation(toolExec.codeAnnotation)
@@ -248,7 +237,7 @@ export interface AgentContextValue {
   resolvePendingApproval: (approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   resolveApprovalCard?: (messageId: string, approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   dismissSuggestionCard?: (messageId: string) => void
-  triggerSuggestionAction?: (messageId: string, actionId: string) => Promise<void>
+  triggerSuggestionAction?: (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[] }) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
   sessionId?: string
@@ -262,7 +251,7 @@ export interface AgentContextValue {
   deleteSession?: (sessionId: string) => void
   messages: AgentChatMessage[]
   isProcessing: boolean
-  sendMessage: (content: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage']; llmPrompt?: string }) => Promise<void>
+  sendMessage: (content: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage'] }) => Promise<void>
   stopRun?: () => void
   retryMessage: (assistantMsgId?: string) => Promise<void>
   clearMessages: () => void

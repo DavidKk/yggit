@@ -1,18 +1,17 @@
 import type { TranslateFn } from './agent-reply-fallback'
-import { extractAuditedBranchesFromToolResult } from './branch-audit-helper'
+import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
+import { branchAuditFilters, extractAuditedBranchesFromToolResult, parseBranchAuditCriteria } from './branch-audit-helper'
 import type { AgentChatMessage } from './types'
 
-export const BRANCH_AUDIT_TOOL_NAME = 'yggit_audit_branches'
+export { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 
-export const BRANCH_AUDIT_MODEL_GUIDANCE =
-  'When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion. Both may apply to the same query. Use kind="all" if the user leaves scope open. For a follow-up that only changes the previous audit scope, call yggit_audit_branches with the requested kind and reusePreviousFilters=true. Treat the current tool result as evidence for scope, filters and counts. If a new result is unavailable, say the requested scope could not be verified.'
-
-export function resolveBranchAuditArguments(args: Record<string, unknown>, history: AgentChatMessage[]): Record<string, unknown> {
+export function resolveBranchAuditArguments(args: Record<string, unknown>, history: AgentChatMessage[], repoKey: string): Record<string, unknown> {
   if (args.reusePreviousFilters !== true || (args.kind !== 'local' && args.kind !== 'remote' && args.kind !== 'all')) return args
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const message = history[index]
-    if (message.role === 'tool' && message.name === BRANCH_AUDIT_TOOL_NAME && message.branchAuditFilters) {
-      return { ...message.branchAuditFilters, kind: args.kind }
+    if (message.branchAuditRepo === repoKey && message.branchAuditFilters && (message.role === 'assistant' || message.name === BRANCH_AUDIT_TOOL_NAME)) {
+      const { reusePreviousFilters: _reuse, ...requested } = args
+      return { ...message.branchAuditFilters, ...requested }
     }
   }
   return args
@@ -25,7 +24,7 @@ function codeSpan(value: string) {
   return `${fence} ${value} ${fence}`
 }
 
-export function readBranchAuditReport(raw: unknown, t: TranslateFn) {
+export function readBranchAuditReport(raw: unknown, t: TranslateFn, args: Record<string, unknown>) {
   if (!raw || typeof raw !== 'object') return null
   const result = raw as Record<string, unknown>
   const { kind, matchingLocal, matchingRemote, returned, filters, mergedIntoRef, notMergedIntoRef } = result
@@ -52,6 +51,15 @@ export function readBranchAuditReport(raw: unknown, t: TranslateFn) {
   }
 
   const applied = filters as Record<string, unknown>
+  const criteria = parseBranchAuditCriteria(args)
+  const expected = Object.entries(branchAuditFilters(criteria))
+  if (
+    kind !== criteria.kind ||
+    expected.length !== Object.keys(applied).length ||
+    expected.some(([key, value]) => (Array.isArray(value) ? !Array.isArray(applied[key]) || JSON.stringify(value) !== JSON.stringify(applied[key]) : applied[key] !== value))
+  ) {
+    return null
+  }
   const mergeFilters = [
     ['mergedInto', mergedIntoRef],
     ['notMergedInto', notMergedIntoRef],

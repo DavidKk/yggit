@@ -1,3 +1,4 @@
+import { formatReferencedUserMessage } from './message-reference'
 import { COMPACT_SPLIT_CONTEXT_THRESHOLD, resolveEffectiveContextWindow } from './model-context-window'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 
@@ -264,14 +265,8 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
 
   const compactedNonSystem = nonSystem.map((msg, idx) => {
     if (msg.role === 'user' && msg.quotedMessage?.content) {
-      const quotedPreview = msg.quotedMessage.content.trim().slice(0, 600)
-      if (quotedPreview && !msg.content.includes(quotedPreview)) {
-        return {
-          ...msg,
-          content: `[Quoted ${msg.quotedMessage.role} message]:\n${quotedPreview}\n\n${msg.content}`,
-        }
-      }
-      return msg
+      const { quotedMessage, ...message } = msg
+      return { ...message, content: formatReferencedUserMessage(message.content, quotedMessage) }
     }
     if (msg.role === 'assistant' && msg.approvalCard) {
       const card = msg.approvalCard

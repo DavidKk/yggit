@@ -51,20 +51,23 @@ export async function runResolveApprovalCard(params: {
   const mode = getDriverMode()
   const cardSession = projectTurnTools(mode, card.repo || activeRepo, false)
   const allowedNames = new Set(cardSession.definitions.map((d) => d.function.name))
-  const results = await executeDeferredApprovalCalls({
-    calls: card.calls,
-    selectedIds,
-    execOptions: {
-      permissionMode: 'skip_all',
-      permissionConfig,
-      approved: true,
-    },
-    executeCall: async (call, _idx, execOpts) => {
-      const toolExec = await cardSession.execute(call.toolName, call.parsedArgs, card.approval.id, allowedNames, execOpts)
-      applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
-      return toolExec
-    },
-  })
+  const missingBranchPreview = card.calls.some((call) => call.toolName === 'yggit_cleanup_branches' && !call.branchCandidates)
+  const results = missingBranchPreview
+    ? [{ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') }]
+    : await executeDeferredApprovalCalls({
+        calls: card.calls,
+        selectedIds,
+        execOptions: {
+          permissionMode: 'skip_all',
+          permissionConfig,
+          approved: true,
+        },
+        executeCall: async (call, _idx, execOpts) => {
+          const toolExec = await cardSession.execute(call.toolName, call.parsedArgs, card.approval.id, allowedNames, execOpts)
+          applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
+          return toolExec
+        },
+      })
 
   const allOk = results.every((r) => r.ok)
   const candidateLabels = new Map((card.approval.stashCandidates ?? []).map((c) => [c.id, formatConciseStashLabel(c.subject, c.sourceBranch, c.id)]))
@@ -82,6 +85,8 @@ export async function runResolveApprovalCard(params: {
       summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
     } else if (!r.ok && typeof r.result === 'string') {
       summaries.push(r.result)
+    } else if (resObj?.error && typeof resObj.error === 'object' && 'code' in resObj.error && resObj.error.code === 'branch_preview_stale') {
+      summaries.push(tNow('gitAgent.branchAudit.cleanupPreviewUnavailable'))
     } else if (resObj && typeof resObj.message === 'string') {
       summaries.push(resObj.message)
     }
@@ -110,6 +115,7 @@ export async function runResolveApprovalCard(params: {
 export async function runTriggerSuggestionAction(params: {
   messageId: string
   actionId: string
+  selectedIds?: string[]
   messages: AgentChatMessage[]
   activeRepo: string
   sessionId: string
@@ -119,11 +125,17 @@ export async function runTriggerSuggestionAction(params: {
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
   sendMessage: (prompt: string, repo?: string) => Promise<void>
 }): Promise<void> {
-  const { messageId, actionId, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } = params
+  const { messageId, actionId, selectedIds, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } = params
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.suggestionCard
   const action = card?.actions.find((a) => a.id === actionId)
   if (!card || !action || card.status === 'triggered') return
+
+  const selectedSet = Array.isArray(selectedIds) ? new Set(selectedIds) : null
+  const selectedCandidates = selectedSet && card.branchCandidates?.length ? card.branchCandidates.filter((c) => selectedSet.has(c.id)) : null
+  if (action.toolName === 'yggit_cleanup_branches' && selectedCandidates && selectedCandidates.length === 0) {
+    return
+  }
 
   setMessages((prev) =>
     prev.map((m) => (m.id === messageId && m.suggestionCard ? { ...m, suggestionCard: { ...m.suggestionCard, status: 'triggered', triggeredActionId: actionId } } : m))
@@ -147,13 +159,32 @@ export async function runTriggerSuggestionAction(params: {
       executeTool: toolSession.execute,
     })
 
+    let effectiveToolArgs = action.toolArgs ?? {}
+    if (action.toolName === 'yggit_cleanup_branches' && selectedCandidates) {
+      const kinds = new Set(selectedCandidates.map((c) => c.kind))
+      const narrowedKind = kinds.size === 1 ? (kinds.has('local') ? 'local' : 'remote') : 'all'
+      effectiveToolArgs = {
+        ...effectiveToolArgs,
+        kind: narrowedKind,
+        names: Array.from(new Set(selectedCandidates.map((c) => c.name))),
+      }
+    }
+
+    const filteredResolveBranchPreview = async (call: Parameters<typeof resolveBranchPreview>[0]) => {
+      const candidates = await resolveBranchPreview(call)
+      if (!candidates || !selectedCandidates) return candidates
+      const allowedIds = new Set(selectedCandidates.map((c) => c.id))
+      const allowedNamesOnly = new Set(selectedCandidates.map((c) => c.name))
+      return candidates.filter((c) => allowedIds.has(c.id) || allowedNamesOnly.has(c.name))
+    }
+
     let deferredPayload: DeferredApprovalPayload | null = null
     const results = await executeTurnBatchWithApproval({
-      calls: [{ toolName: action.toolName, parsedArgs: action.toolArgs ?? {} }],
+      calls: [{ toolName: action.toolName, parsedArgs: effectiveToolArgs }],
       navigated: false,
       permissionConfig,
       resolveStashPreview,
-      resolveBranchPreview,
+      resolveBranchPreview: filteredResolveBranchPreview,
       onDeferApproval: (payload) => {
         deferredPayload = payload
       },

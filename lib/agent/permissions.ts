@@ -1,3 +1,4 @@
+import { branchCleanupKind } from './branch-audit-helper'
 import { type ClassifiedGitCommand, classifyLocalGitArgs } from './git-command-classifier'
 
 export type { ClassifiedGitCommand }
@@ -531,7 +532,7 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
       Array.isArray(args.names) && args.names.length > 0 ? `${args.names.length} branches` : '',
     ].filter(Boolean)
     const desc = scopeParts.join(', ') || 'filtered branches'
-    const includesRemote = args.kind === 'remote' || args.kind === 'all'
+    const includesRemote = branchCleanupKind(args) !== 'local'
     return {
       risk: 'destructive',
       scope: includesRemote ? 'remote' : 'local',
@@ -578,6 +579,15 @@ export interface TransactionBatchItem extends AssessedAgentToolCall {
   decision: AgentRuleAction
 }
 
+export function evaluateBranchCleanupDecision(configOrMode: AgentRuntimePermissionConfig | AgentPermissionMode, args: Record<string, unknown>): AgentRuleAction {
+  const kind = branchCleanupKind(args)
+  const local = kind === 'remote' ? 'allow' : evaluateAgentOperationDecision(configOrMode, 'destructive', 'branch_delete')
+  const remote = kind === 'local' ? 'allow' : evaluateAgentOperationDecision(configOrMode, 'destructive', 'remote_force_delete')
+  if (local === 'deny' || remote === 'deny') return 'deny'
+  if (local === 'ask' || remote === 'ask') return 'ask'
+  return 'allow'
+}
+
 export interface AssessedTransactionBatch {
   items: TransactionBatchItem[]
   hasBlockedOrDenied: boolean
@@ -605,7 +615,8 @@ export function assessTransactionBatch(
 ): AssessedTransactionBatch {
   const items: TransactionBatchItem[] = calls.map(({ toolName, args }) => {
     const assessment = assessAgentToolCall(toolName, args)
-    const decision = evaluateAgentOperationDecision(configOrMode, assessment.risk, assessment.category)
+    const decision =
+      toolName === 'yggit_cleanup_branches' ? evaluateBranchCleanupDecision(configOrMode, args) : evaluateAgentOperationDecision(configOrMode, assessment.risk, assessment.category)
     return { ...assessment, tool: toolName, args, decision }
   })
 

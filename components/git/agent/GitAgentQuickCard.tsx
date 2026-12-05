@@ -11,6 +11,7 @@ import type { AgentChatMessage } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
 
 import { AgentApprovalBanner } from './AgentApprovalBanner'
+import { AgentMessageQuote } from './AgentMessageQuote'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { FormattedMessage } from './AgentWorkspace'
@@ -99,6 +100,12 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
 
       {/* Content Body */}
       <div className="max-h-64 overflow-y-auto px-4 py-3 text-xs leading-relaxed text-ink select-text">
+        {lastUserMessage?.quotedMessage && (
+          <div className="mb-2 flex flex-col items-end gap-1">
+            <AgentMessageQuote quote={lastUserMessage.quotedMessage} canJump={false} />
+            {lastUserMessage.content && <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-accent px-2 py-1 text-white">{lastUserMessage.content}</p>}
+          </div>
+        )}
         {lastAssistantMessage && (lastAssistantMessage.content || !lastAssistantMessage.isStreaming) ? (
           lastAssistantMessage.isError ? (
             <div className="flex flex-col gap-2 rounded-xl border border-fail/35 bg-fail/10 px-3 py-2.5">

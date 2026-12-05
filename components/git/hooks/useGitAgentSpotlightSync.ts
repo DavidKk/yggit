@@ -28,6 +28,11 @@ export function useGitAgentSpotlightSync({
 }) {
   const spotlight = useOptionalSpotlight()
   const agent = useOptionalAgent()
+  const activeRepo = agent?.activeRepo
+  const activeBranch = agent?.activeBranch
+  const setActiveRepo = agent?.setActiveRepo
+  const setActiveBranch = agent?.setActiveBranch
+  const registerNavigateHandler = spotlight?.registerNavigateHandler
 
   useEffect(() => {
     if (view?.repo) {
@@ -35,22 +40,24 @@ export function useGitAgentSpotlightSync({
       if (remote) {
         registerAgentChatProjectAlias(view.repo, remote)
       }
-      agent?.setActiveRepo?.(view.repo)
+      if (setActiveRepo && view.repo !== activeRepo) {
+        setActiveRepo(view.repo)
+      }
     }
     const currentBranch = view?.head || view?.branch || ''
-    if (currentBranch && agent?.setActiveBranch) {
-      agent.setActiveBranch(currentBranch)
+    if (currentBranch && setActiveBranch && currentBranch !== activeBranch) {
+      setActiveBranch(currentBranch)
     }
-  }, [view?.repo, view?.remoteKey, view?.remoteUrl, view?.head, view?.branch, agent])
+  }, [view?.repo, view?.remoteKey, view?.remoteUrl, view?.head, view?.branch, activeRepo, activeBranch, setActiveRepo, setActiveBranch])
 
   useEffect(() => {
-    if (spotlight?.registerNavigateHandler) {
-      return spotlight.registerNavigateHandler((hash) => {
+    if (registerNavigateHandler) {
+      return registerNavigateHandler((hash) => {
         setSelectedHash(hash)
         setFocusRequest({ hash })
       })
     }
-  }, [spotlight, setFocusRequest, setSelectedHash])
+  }, [registerNavigateHandler, setFocusRequest, setSelectedHash])
 
   useEffect(() => {
     if (spotlight?.codeAnnotation) {

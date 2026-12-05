@@ -215,6 +215,7 @@ export type GitProjectView = {
   group: GitProjectGroup
   host: GitProjectHost
   localPath: string
+  canonicalLocalPath?: string
   httpsUrl: string
   local: boolean
   remote: boolean

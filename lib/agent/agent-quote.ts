@@ -2,6 +2,8 @@
 
 import { useCallback } from 'react'
 
+import { tNow } from '@/lib/i18n/current'
+
 export type AgentQuoteKind = 'branch' | 'commit' | 'file' | 'folder' | 'tag' | 'remote' | 'worktree' | 'stash' | 'task' | 'reply'
 
 export type AgentQuoteTarget = 'sidebar' | 'bottom' | 'auto'
@@ -10,6 +12,7 @@ export interface AgentReference {
   title: string
   kind?: AgentQuoteKind
   prompt?: string
+  context?: string
   repoId?: string
   repoAlias?: string
   branch?: string
@@ -122,15 +125,15 @@ export function quoteFolderToAgent(folderPath: string, repoId?: string) {
 }
 
 export function quoteBranchFolderToAgent(folderPath: string, branches: string[], isRemote?: boolean, repoId?: string) {
-  const scopeLabel = isRemote ? '远端' : '本地'
-  const previewList = branches
-    .slice(0, 30)
+  const scope = isRemote ? 'remote' : 'local'
+  const title = tNow(`gitAgent.branchAudit.quote.${scope}Folder`, { folder: folderPath, count: branches.length })
+  const names = branches
+    .slice(0, 100)
     .map((b) => `- ${b}`)
     .join('\n')
-  const truncatedNote = branches.length > 30 ? `\n...（共 ${branches.length} 个分支）` : ''
-  const title = `${scopeLabel}分支目录: ${folderPath} (${branches.length})`
-  const prompt = `请帮我分析${scopeLabel}分支目录「${folderPath}」下的 ${branches.length} 个分支（合并状态、活跃度与清理建议）：\n${previewList}${truncatedNote}`
-  quoteToAgent({ title, kind: 'folder', folder: folderPath, repoId, prompt })
+  const context = `${title}\n${names}`
+  const prompt = `${tNow('gitAgent.branchAudit.quote.analyzeFolder')}\n${context}`
+  quoteToAgent({ title, kind: 'folder', folder: folderPath, repoId, context, prompt })
 }
 
 export function quoteTagToAgent(tagName: string, commitHash?: string, repoId?: string) {

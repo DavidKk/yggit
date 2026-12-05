@@ -5,6 +5,7 @@ import { type GitDriverMode } from '@/lib/git/driver'
 import { remoteIdentity } from '@/lib/git/project-access'
 import { driverModeFromPathname } from '@/lib/git/route-mode'
 
+import { MAX_AGENT_REFERENCE_CHARS } from './message-reference'
 import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from './types'
 
 export { AGENT_CHAT_MAX_MESSAGES }
@@ -107,7 +108,6 @@ export function getOrCreateAgentSessionId(projectKey: string): string {
     return createAgentSessionId()
   }
 }
-
 /** Rotate and persist a fresh Session ID when clearing conversation history. */
 export function rotateAgentSessionId(projectKey: string): string {
   const storageKey = `${CHAT_SESSION_PREFIX}${projectKey || 'global'}`
@@ -343,11 +343,15 @@ function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMess
     if (msg.traceId) clean.traceId = msg.traceId
     if (msg.approvalCard) clean.approvalCard = msg.approvalCard
     if (msg.suggestionCard) clean.suggestionCard = msg.suggestionCard
+    if (msg.branchAuditFilters && msg.branchAuditRepo) {
+      clean.branchAuditFilters = msg.branchAuditFilters
+      clean.branchAuditRepo = msg.branchAuditRepo
+    }
     if (msg.quotedMessage) {
       clean.quotedMessage = {
-        id: msg.quotedMessage.id,
-        role: msg.quotedMessage.role,
-        content: truncateText(msg.quotedMessage.content, 2_000),
+        ...msg.quotedMessage,
+        title: msg.quotedMessage.title?.slice(0, 240),
+        content: truncateText(msg.quotedMessage.content, msg.quotedMessage.role === 'reference' ? MAX_AGENT_REFERENCE_CHARS : 2_000),
       }
     }
     return clean

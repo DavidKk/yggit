@@ -140,6 +140,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     deepDiscussion: 'Dock to sidebar for in-depth discussion',
     clearHistory: 'Clear History',
     inputPlaceholder: 'Ask about Git history, branches or debugging clues...',
+    quoteFollowUpPlaceholder: 'Ask a follow-up or press Enter to send the reference…',
     welcomeTitle: 'Welcome to Yggi',
     welcomeDesc: 'Ask about branch stats, merge detection, commit logs, or repository diagnostics.',
     capabilitiesButton: 'Capabilities',

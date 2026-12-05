@@ -4,6 +4,7 @@ import { removeBrowserDownload, requestOpenDownloadCenter, upsertBrowserDownload
 
 import { getBrowserAiDebugOverride, setBrowserAiDebugOverride } from './browser-ai-debug'
 import { markLocalRuntimeWarmedUp } from './local-warmup'
+import { formatReferencedUserMessage } from './message-reference'
 import { recordKnownContextWindow } from './model-context-window'
 import { RedactionEngine } from './redact/engine'
 import { StreamingUnmasker, unmaskText } from './redact/unmask'
@@ -140,14 +141,9 @@ function buildCompactBrowserAiInput(
   // Keep most recent messages first within character budget
   for (let i = nonSystem.length - 1; i >= 0; i--) {
     const m = nonSystem[i]
-    const label = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : `Tool(${m.name || 'tool'})`
+    const label = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : `[tool ${m.name || 'tool'}]`
     let raw = (m.content || '').trim()
-    if (m.role === 'user' && m.quotedMessage?.content) {
-      const q = m.quotedMessage.content.trim().slice(0, 400)
-      if (q && !raw.includes(q.slice(0, 100))) {
-        raw = `Quoted: "${q}"\n${raw}`
-      }
-    }
+    if (m.role === 'user') raw = formatReferencedUserMessage(raw, m.quotedMessage, 400)
     if (!raw && m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
       raw = `[calling ${m.tool_calls.map((tc) => tc.function.name).join(', ')}]`
     }

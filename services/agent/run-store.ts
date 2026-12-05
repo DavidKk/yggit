@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { DATA_DIR } from '@/constants/paths'
+import { MAX_AGENT_REFERENCE_CHARS } from '@/lib/agent/message-reference'
 import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from '@/lib/agent/types'
 
@@ -102,9 +103,9 @@ function sanitizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
     if (msg.traceId) clean.traceId = msg.traceId
     if (msg.quotedMessage) {
       clean.quotedMessage = {
-        id: msg.quotedMessage.id,
-        role: msg.quotedMessage.role,
-        content: truncate(msg.quotedMessage.content, 2_000),
+        ...msg.quotedMessage,
+        title: msg.quotedMessage.title?.slice(0, 240),
+        content: truncate(msg.quotedMessage.content, msg.quotedMessage.role === 'reference' ? MAX_AGENT_REFERENCE_CHARS : 2_000),
       }
     }
     return clean

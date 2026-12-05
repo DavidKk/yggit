@@ -5,7 +5,13 @@ import { type MutableRefObject, useCallback, useEffect, useLayoutEffect, useRef,
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { type AgentPermissionCategory, evaluateAgentOperationDecision, isAgentBatchPreapproved, readAgentPermissionConfig } from '@/lib/agent/permissions'
+import {
+  type AgentPermissionCategory,
+  evaluateAgentOperationDecision,
+  evaluateBranchCleanupDecision,
+  isAgentBatchPreapproved,
+  readAgentPermissionConfig,
+} from '@/lib/agent/permissions'
 import { type AgentSidebarAnnotation, useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { publishAgentProject } from '@/lib/git/active-agent-project'
 import { type AgentProject, buildAgentProjectTools, canWriteEdgeRepository } from '@/lib/git/agent-project-tools'
@@ -165,12 +171,10 @@ function createStashAndPanelContexts(params: {
       return {
         view: active.context.view,
         refreshAfterBranchAction: active.refreshAfterStash,
-        confirmCleanupBranches({ repo, kind, count, filterDesc, previewNames }) {
-          const risk = 'destructive'
-          const category: AgentPermissionCategory = kind === 'remote' || kind === 'all' ? 'remote_force_delete' : 'branch_delete'
-          const decision = evaluateAgentOperationDecision(readAgentPermissionConfig(), risk, category)
+        confirmCleanupBranches({ repo, kind, count, filterDesc, previewNames, approved }) {
+          const decision = evaluateBranchCleanupDecision(readAgentPermissionConfig(), { kind })
           if (decision === 'deny') return Promise.resolve(false)
-          if (isAgentBatchPreapproved() || decision === 'allow') return Promise.resolve(true)
+          if (approved || decision === 'allow') return Promise.resolve(true)
           const { t: tr, confirm: showConfirm } = confirmProject.current
           const listPreview = `${previewNames.join(', ')}${count > previewNames.length ? ', ...' : ''}`
           return (

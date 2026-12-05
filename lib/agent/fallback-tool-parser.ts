@@ -1,6 +1,6 @@
 import type { AgentToolCall } from './types'
 
-const UNFENCED_TOOL_CALL_RE = /^(?:Tool\s*:\s*)?(\{\s*"(?:name|tool)"\s*:\s*"[^"]+"[^\n]*\})\s*$/gm
+const UNFENCED_TOOL_CALL_RE = /^(?:Tool(?:\s*\([^)\n]+\))?\s*:\s*)?(\{\s*"(?:name|tool)"\s*:\s*"[^"]+"[^\n]*\})\s*$/gm
 
 /**
  * Extracts structured tool calls from fenced text blocks (e.g. `tool_code`, `tool_call`, `json`)
@@ -67,8 +67,8 @@ export function stripToolCodeBlocks(content: string): string {
   return content
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*?```/gi, '')
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*$/i, '')
-    .replace(/^\s*Tool\s*:\s*\{\s*"(?:name|tool)"\s*:[^\n]*$/gm, '')
-    .replace(/^\s*Assistant\s*:\s*/i, '')
+    .replace(/^\s*Tool(?:\s*\([^)\n]+\))?\s*:\s*\{\s*"(?:name|tool)"\s*:[^\n]*$/gm, '')
+    .replace(/^\s*(?:Assistant|助理|助手)\s*[:：]\s*/i, '')
     .trim()
 }
 

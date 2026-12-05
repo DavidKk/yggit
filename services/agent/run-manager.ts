@@ -1,15 +1,17 @@
 import crypto from 'node:crypto'
 
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
+import { formatReferencedUserMessage } from '@/lib/agent/message-reference'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
 import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME } from '@/lib/agent/session-log-store'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
-import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
+import { PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
 import { shouldAllowAutoCompactPromptDowngrade, withSystemPrompt } from '@/lib/agent/system-prompt'
 import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
 import {
@@ -22,6 +24,7 @@ import {
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
 import { readServerAgentPermissions } from './permission-store'
+import { applyRunFailureThread, applyRunLimitFallbackThread, finalizeStreamingMessages } from './run-manager-outcomes'
 import {
   deleteServerAgentThread,
   type LocalAgentPendingApproval,
@@ -105,10 +108,6 @@ function getActiveRunForThread(threadKey: string): ActiveRunHandle | undefined {
     if (handle.threadKey === threadKey) return handle
   }
   return undefined
-}
-
-function finalizeStreamingMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
-  return messages.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
 }
 
 /** Read a project/session thread, reconciling any orphaned `running` or `awaiting_approval` marker from a previous server lifetime. */
@@ -296,11 +295,11 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         : readServerAgentPermissions(dataDir)
   const runLlm = llmRunner ?? callServerLlmStep
   const allTools = [...getServerExecutableTools(), SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
-  const latestPrompt =
-    seedThread.messages
-      .slice()
-      .reverse()
-      .find((m) => m.role === 'user')?.content || ''
+  const latestUserMessage = seedThread.messages
+    .slice()
+    .reverse()
+    .find((message) => message.role === 'user')
+  const latestPrompt = latestUserMessage ? formatReferencedUserMessage(latestUserMessage.content, latestUserMessage.quotedMessage) : ''
   const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, signal)
   const stuckDetector = createStuckLoopDetector()
 
@@ -366,6 +365,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     let loopHistory = currentThread.messages.slice(0, -1)
     let hitLoopGuard = false
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
+    const branchToolRecords: BranchToolRecord[] = []
     const dismissedTitles = new Set(seedThread.messages.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
 
     const runStepStreamed = async (msgs: AgentChatMessage[], stepTools: typeof tools): Promise<{ res: Awaited<ReturnType<typeof runLlm>>; streamed: string }> => {
@@ -514,6 +514,15 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       }
 
       if (!toolCalls?.length) {
+        latestSuggestionCard = await finalizeBranchCleanupSuggestionCard({
+          latestSuggestionCard,
+          prompt: latestPrompt,
+          history: seedThread.messages,
+          branchToolRecords,
+          allowedToolNames,
+          allowClientFollowUpSuggestion: Boolean(repo),
+          t,
+        })
         const cleaned = stripToolCodeBlocks(rawContent)
         const isFallbackReply = !cleaned.trim()
         const resolvedContent = !isFallbackReply ? cleaned : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
@@ -689,13 +698,15 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
               tc.function.name === QUERY_SESSION_LOGS_TOOL_NAME
                 ? executeServerSessionLogQuery(normalizedToolArgs, resolvedSessionKey, dataDir)
                 : tc.function.name === SUGGESTION_CARD_TOOL_NAME
-                  ? (() => {
-                      const cardOut = executeSuggestionCardTool(normalizedToolArgs, allowedToolNames)
-                      if (cardOut.ok && cardOut.suggestionCard && !dismissedTitles.has(cardOut.suggestionCard.title)) {
-                        latestSuggestionCard = cardOut.suggestionCard
-                      }
-                      return { ok: cardOut.ok, result: cardOut.result }
-                    })()
+                  ? runServerSuggestionCardTool({
+                      args: normalizedToolArgs,
+                      allowedToolNames,
+                      hasRepo: Boolean(repo),
+                      dismissedTitles,
+                      onCard: (c) => {
+                        latestSuggestionCard = c
+                      },
+                    })
                   : tc.function.name === SUBTASK_TOOL_NAME
                     ? await executeSubtaskOrchestration({
                         args: normalizedToolArgs,
@@ -736,6 +747,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             }
 
             const rawResultObj = 'result' in execRes ? execRes.result : execRes.ok ? (execRes.data ?? { ok: true }) : { ok: false, error: execRes.error || 'Tool error' }
+            recordBranchToolResult(branchToolRecords, tc.function.name, normalizedToolArgs, execRes.ok, rawResultObj)
             const shapedText = compactToolResultForModel(rawResultObj, budgetSpec.maxToolResultChars)
             toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: compactTracePreview(shapedText) })
             appendServerSessionLog(
@@ -808,45 +820,12 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
 
     // Reached safety step ceiling or repeated identical tool loop without final prose answer
     const limitFallback = resolveFallbackAssistantContent({ toolExecutions, hitToolLimit: hitLoopGuard || toolExecutions.length > 0 }, t)
-    commitThread(
-      (prev) => ({
-        ...prev,
-        messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-          idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim() ? { ...m, content: limitFallback, sessionId, runId: resolvedRunId, isFallback: true } : m
-        ),
-        activeResultSummary:
-          limitFallback
-            .split('\n')
-            .find((line) => line.trim())
-            ?.slice(0, 120) || limitFallback.slice(0, 120),
-        lastCompletedRunId: assistantMsgId,
-        activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
-      }),
-      { forceDisk: true }
-    )
+    commitThread((prev) => applyRunLimitFallbackThread(prev, { limitFallback, sessionId, runId: resolvedRunId, assistantMsgId }), { forceDisk: true })
   } catch (err) {
     if (!isSuperseded()) {
       const cancelled = signal.aborted || deadline.didTimeout()
       const errMsg = cancelled ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, t) : localizeAgentError(err, t)
-      commitThread(
-        (prev) => ({
-          ...prev,
-          messages: finalizeStreamingMessages(prev.messages).map((m, idx, arr) =>
-            idx === arr.length - 1 && m.role === 'assistant' && !m.content?.trim()
-              ? { ...m, content: errMsg, sessionId, runId: resolvedRunId, isError: !cancelled, isFallback: cancelled || undefined }
-              : m
-          ),
-          activeRun: prev.activeRun
-            ? {
-                ...prev.activeRun,
-                status: signal.aborted ? 'cancelled' : 'failed',
-                updatedAt: Date.now(),
-                error: errMsg,
-              }
-            : null,
-        }),
-        { forceDisk: true }
-      )
+      commitThread((prev) => applyRunFailureThread(prev, { errMsg, aborted: signal.aborted, cancelled, sessionId, runId: resolvedRunId }), { forceDisk: true })
     }
   } finally {
     deadline.cleanup()

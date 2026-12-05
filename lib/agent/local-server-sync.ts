@@ -37,6 +37,7 @@ export interface ClientServerPendingApprovalBranchCandidate {
   date?: string
   ageDays?: number | null
   upstream?: string
+  latestCommitHash?: string
   mergedIntoTarget?: boolean | null
 }
 

@@ -2,15 +2,19 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { AgentApprovalBanner } from '@/components/git/agent/AgentApprovalBanner'
 import { AgentWorkspace } from '@/components/git/agent/AgentWorkspace'
 import { GitAgentQuickCard } from '@/components/git/agent/GitAgentQuickCard'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { AgentContext, type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context'
+import { type AgentOpenEventDetail, quoteBranchFolderToAgent } from '@/lib/agent/agent-quote'
 import { resolveFallbackAssistantContent, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { formatReferencedUserMessage, getQuotedMessage } from '@/lib/agent/message-reference'
 import { DEFAULT_MODEL_FILTER } from '@/lib/agent/model-filter'
 import { DEFAULT_MODEL_PROFILE } from '@/lib/agent/model-profiles'
 import { defaultAgentPermissionStore } from '@/lib/agent/permissions'
 import type { AgentChatMessage } from '@/lib/agent/types'
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales'
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
@@ -70,6 +74,83 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     await act(async () => root.unmount())
     host.remove()
     jest.resetAllMocks()
+  })
+
+  it('renders a branch folder as a short Chinese quote and keeps the full ref list in model context', async () => {
+    const branches = Array.from({ length: 7 }, (_, index) => `merge/snapshot-${index + 1}`)
+    const capture = jest.fn()
+    const originalLocale = localStorage.getItem(LOCALE_STORAGE_KEY)
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh')
+      window.addEventListener('yggit:agent_open', capture, { once: true })
+      quoteBranchFolderToAgent('merge', branches)
+    } finally {
+      if (originalLocale === null) localStorage.removeItem(LOCALE_STORAGE_KEY)
+      else localStorage.setItem(LOCALE_STORAGE_KEY, originalLocale)
+    }
+    const { reference } = (capture.mock.calls[0][0] as CustomEvent<AgentOpenEventDetail>).detail
+    const request = '里面的分支有哪些已经合并到 test 或者 release？'
+    const quotedMessage = getQuotedMessage(reference ?? null, request)
+    const message: AgentChatMessage = { id: 'quote-user', role: 'user', content: request, quotedMessage }
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={buildAgentCtx([message])}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+    const rendered = host.querySelector('#agent-msg-quote-user')
+    expect(rendered?.children[0].textContent).toBe('本地分支目录「merge」（7 个分支）')
+    expect(rendered?.children[1].textContent).toBe(request)
+    const modelInput = formatReferencedUserMessage(request, message.quotedMessage)
+    for (const branch of branches) {
+      expect(rendered?.textContent).not.toContain(branch)
+      expect(modelInput).toContain(branch)
+    }
+    expect(modelInput).toContain(request)
+    expect(modelInput).not.toContain('请检查这些分支')
+  })
+
+  it('renders branch deletion checkboxes and sends the selected ref IDs', async () => {
+    const ctx = buildAgentCtx([])
+    const resolvePendingApproval = jest.fn(async () => {})
+    const branchCandidates = [
+      { id: 'refs/heads/merge/a', kind: 'local' as const, name: 'merge/a' },
+      { id: 'refs/heads/merge/b', kind: 'local' as const, name: 'merge/b' },
+    ]
+    const pendingApproval = {
+      id: 'branch-approval',
+      tool: 'yggit_cleanup_branches',
+      source: 'client' as const,
+      risk: 'destructive' as const,
+      args: { kind: 'local' },
+      summary: 'Delete branches',
+      commandPreview: 'yggit_cleanup_branches',
+      createdAt: 1,
+      branchCandidates,
+    }
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={{ ...ctx, pendingApproval, resolvePendingApproval }}>
+            <AgentApprovalBanner />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+    const checkboxes = Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    expect(checkboxes).toHaveLength(3)
+    expect(checkboxes[1].getAttribute('aria-label')).toContain('merge/a')
+    expect(checkboxes[2].getAttribute('aria-label')).toContain('merge/b')
+    const submit = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === translateForLocale('zh')('gitAgent.approvalApproveSelected'))
+    await act(async () => checkboxes[0].click())
+    expect(submit?.disabled).toBe(true)
+    await act(async () => checkboxes[2].click())
+    expect(submit?.disabled).toBe(false)
+    await act(async () => submit?.click())
+    expect(resolvePendingApproval).toHaveBeenCalledWith(true, { selectedIds: ['refs/heads/merge/b'] })
   })
 
   it('renders an inline clickable retry button after empty fallback notice in AgentWorkspace and invokes retryMessage', async () => {

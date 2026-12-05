@@ -7,6 +7,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import { type AgentOpenEventDetail, type AgentReference, isAgentSidebarOpen } from '@/lib/agent/agent-quote'
+import { getQuotedMessage } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { cn } from '@/lib/utils'
 
@@ -369,19 +370,11 @@ export function GitAgentBar({ repoPath, className }: Props) {
     const trimmed = input.trim()
     if ((!trimmed && !reference) || isModelBlocked) return
 
-    let finalPrompt = trimmed
-    if (reference) {
-      if (trimmed) {
-        finalPrompt = `${reference.prompt || reference.title}\n\nFollow-up question: ${trimmed}`
-      } else {
-        finalPrompt = reference.prompt || reference.title
-      }
-    }
-
     setInput('')
     setReference(null)
     setQuickCardOpen(true)
-    await sendMessage(finalPrompt, repoPath)
+    if (reference) await sendMessage(trimmed, repoPath, { quotedMessage: getQuotedMessage(reference, trimmed) })
+    else await sendMessage(trimmed, repoPath)
   }
 
   // Pointer drag event handlers specifically attached to the Robot Icon handle
@@ -691,7 +684,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={reference ? 'Ask Yggi a follow-up or press Enter to send...' : t('gitAgent.barPlaceholder')}
+            placeholder={reference ? t('gitAgent.quoteFollowUpPlaceholder') : t('gitAgent.barPlaceholder')}
             className="min-w-0 flex-1 bg-transparent px-1 text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none"
             tabIndex={contentVisible ? 0 : -1}
           />

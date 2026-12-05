@@ -122,4 +122,78 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       host.remove()
     }
   })
+
+  it('renders selectable branchCandidates inside AgentSuggestionCard and forwards checked branch IDs', async () => {
+    const triggerSuggestionAction = jest.fn().mockResolvedValue(undefined)
+    const dismissSuggestionCard = jest.fn()
+    const card: AgentPersistedSuggestionCard = {
+      id: 'sug_branches_1',
+      title: '建议清理 2 个可删除分支',
+      reason: '以下分支已合入 origin/master，可勾选需要删除的分支。',
+      branchCandidates: [
+        { id: 'refs/heads/hotfix/one', name: 'hotfix/one', kind: 'local', date: '2026-12-01', ageDays: 4, mergedIntoTarget: true },
+        { id: 'refs/heads/hotfix/two', name: 'hotfix/two', kind: 'local', date: '2026-12-02', ageDays: 3, mergedIntoTarget: true },
+      ],
+      actions: [
+        {
+          id: 'act_clean',
+          label: '删除所选分支',
+          tone: 'danger',
+          kind: 'invoke_tool',
+          toolName: 'yggit_cleanup_branches',
+          toolArgs: { kind: 'local', onlyMerged: true, names: ['hotfix/one', 'hotfix/two'] },
+        },
+      ],
+      status: 'active',
+      createdAt: 1,
+    }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root: Root = createRoot(host)
+
+    try {
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction, dismissSuggestionCard } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_branches" suggestionCard={card} />
+          </AgentContext.Provider>
+        )
+      })
+
+      expect(host.textContent).toContain('待删除分支（已选 2/2）')
+      expect(host.textContent).toContain('hotfix/one')
+      expect(host.textContent).toContain('hotfix/two')
+
+      const checkboxes = Array.from(host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+      expect(checkboxes).toHaveLength(3)
+
+      // Uncheck the first branch so only refs/heads/hotfix/two remains selected
+      await act(async () => {
+        checkboxes[1].click()
+      })
+      expect(host.textContent).toContain('待删除分支（已选 1/2）')
+
+      const cleanBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('删除所选分支')) as HTMLButtonElement | undefined
+      expect(cleanBtn?.disabled).toBe(false)
+
+      await act(async () => {
+        cleanBtn?.click()
+      })
+      expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_branches', 'act_clean', undefined, {
+        selectedIds: ['refs/heads/hotfix/two'],
+      })
+
+      // Unchecking all branches disables the delete button
+      await act(async () => {
+        checkboxes[2].click()
+      })
+      expect(cleanBtn?.disabled).toBe(true)
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      host.remove()
+    }
+  })
 })

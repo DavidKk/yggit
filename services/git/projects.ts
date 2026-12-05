@@ -145,6 +145,7 @@ function toView(project: StoredProject): GitProjectView {
     group: project.group,
     host: project.host,
     localPath: project.localPath,
+    canonicalLocalPath: project.localPath ? canonicalRepoPathKey(project.localPath) : undefined,
     httpsUrl: project.httpsUrl,
     local: Boolean(project.localPath),
     remote: Boolean(project.httpsUrl) || Boolean(project.remotes && project.remotes.length > 0),

@@ -4,7 +4,8 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { AgentSpotlightNavigator } from '@/components/git/agent/spotlight/AgentSpotlightNavigator'
-import { SpotlightContext, type SpotlightContextValue } from '@/lib/agent/spotlight-context'
+import { applyToolExecutionSideEffects } from '@/lib/agent/agent-context-types'
+import { SpotlightContext, type SpotlightContextValue, SpotlightProvider, useSpotlight } from '@/lib/agent/spotlight-context'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 // @ts-expect-error global flag for react act
@@ -150,5 +151,87 @@ describe('AgentSpotlightNavigator', () => {
       hashBadge.click()
     })
     expect(mockFocusTarget).toHaveBeenCalledWith('1111111')
+  })
+
+  it('automatically closes sidebar spotlight inspection when highlighted branches or stashes are deleted', () => {
+    let ctxRef: SpotlightContextValue | null = null
+    function Capture() {
+      ctxRef = useSpotlight()
+      return <AgentSpotlightNavigator />
+    }
+
+    act(() => {
+      root.render(
+        <SpotlightProvider>
+          <Capture />
+        </SpotlightProvider>
+      )
+    })
+
+    act(() => {
+      ctxRef?.setSidebarBranches?.(
+        [
+          { name: 'main', upstream: '', current: true, tip: '111' },
+          { name: 'merge/a', upstream: '', current: false, tip: '222' },
+          { name: 'merge/b', upstream: '', current: false, tip: '333' },
+        ],
+        []
+      )
+      ctxRef?.setSidebarSpotlightTargets?.([
+        { section: 'local', id: 'merge/a', label: 'merge/a', role: 'primary', evidenceGrade: 'Fact', reason: 'merged' },
+        { section: 'local', id: 'merge/b', label: 'merge/b', role: 'related', evidenceGrade: 'Fact', reason: 'merged' },
+      ])
+    })
+    expect(host.querySelector('[role="region"]')).not.toBeNull()
+    expect(host.textContent).toContain('1/2')
+
+    // Partial deletion keeps only surviving branch
+    act(() => {
+      ctxRef?.setSidebarBranches?.(
+        [
+          { name: 'main', upstream: '', current: true, tip: '111' },
+          { name: 'merge/b', upstream: '', current: false, tip: '333' },
+        ],
+        []
+      )
+    })
+    expect(host.querySelector('[role="region"]')).not.toBeNull()
+    expect(host.textContent).toContain('1/1')
+    expect(host.textContent).toContain('merge/b')
+
+    // Full deletion removes last highlighted branch -> pill closes automatically
+    act(() => {
+      ctxRef?.setSidebarBranches?.([{ name: 'main', upstream: '', current: true, tip: '111' }], [])
+    })
+    expect(host.querySelector('[role="region"]')).toBeNull()
+
+    // Tool result returning nested sidebarSpotlightTargets: [] clears inspection immediately
+    act(() => {
+      ctxRef?.setSidebarSpotlightTargets?.([{ section: 'local', id: 'main', label: 'main', role: 'primary', evidenceGrade: 'Fact', reason: 'test' }])
+    })
+    expect(host.querySelector('[role="region"]')).not.toBeNull()
+    act(() => {
+      applyToolExecutionSideEffects({
+        toolExec: { ok: true, result: { deletedCount: 1, sidebarSpotlightTargets: [] } },
+        mode: 'local',
+        router: null,
+        spotlightCtx: ctxRef,
+      })
+    })
+    expect(host.querySelector('[role="region"]')).toBeNull()
+
+    // Dropping stashes clears stale stash inspection targets automatically
+    act(() => {
+      ctxRef?.setSidebarStashes?.([
+        { name: 'stash@{0}', hash: 'aaa', base: '111', date: '2026-12-01', subject: 'wip 0' },
+        { name: 'stash@{1}', hash: 'bbb', base: '111', date: '2026-12-01', subject: 'wip 1' },
+      ])
+      ctxRef?.setSidebarSpotlightTargets?.([{ section: 'stash', id: 'stash@{1}', label: 'wip 1', role: 'primary', evidenceGrade: 'Fact', reason: 'stale' }])
+    })
+    expect(host.querySelector('[role="region"]')).not.toBeNull()
+    act(() => {
+      ctxRef?.setSidebarStashes?.([{ name: 'stash@{0}', hash: 'aaa', base: '111', date: '2026-12-01', subject: 'wip 0' }])
+    })
+    expect(host.querySelector('[role="region"]')).toBeNull()
   })
 })

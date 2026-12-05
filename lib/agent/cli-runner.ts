@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCliAdapter, type AgentProviderType } from '@/lib/agent/types'
 
+import { formatReferencedUserMessage } from './message-reference'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, resolveEffectiveCliPreset } from './permissions'
 
 const execFileAsync = promisify(execFile)
@@ -137,8 +138,7 @@ function formatMessagesPrompt(messages: AgentChatMessage[]): string {
     if (msg.role === 'system') {
       if (content) parts.push(`[System Instructions]\n${content}`)
     } else if (msg.role === 'user') {
-      const quoted = msg.quotedMessage?.content?.trim()
-      const combined = quoted && !content.includes(quoted.slice(0, 120)) ? `[Quoted ${msg.quotedMessage?.role || 'message'}]\n${quoted.slice(0, 600)}\n\n${content}` : content
+      const combined = formatReferencedUserMessage(content, msg.quotedMessage)
       if (combined) parts.push(`[User]\n${combined}`)
     } else if (msg.role === 'assistant') {
       const callSummary =

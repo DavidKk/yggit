@@ -206,6 +206,7 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
       const droppedIds: string[] = []
       const droppedNames: string[] = []
       const failed: Array<{ id: string; error: string }> = []
+      const failedItems: typeof matched = []
       const driver = getGitDriver()
 
       try {
@@ -216,6 +217,7 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
             droppedNames.push(formatConciseStashLabel(item.audited.subject, item.audited.sourceBranch, item.stash.name))
           } else {
             failed.push({ id: item.stash.name, error: result.message })
+            failedItems.push(item)
           }
         }
         return {
@@ -226,6 +228,7 @@ export function buildGitStashTools(source: ReturnType<typeof sidebarToolSource>,
           droppedCount: droppedIds.length,
           droppedIds,
           droppedNames,
+          sidebarSpotlightTargets: failedItems.length > 0 ? buildStashSidebarAnnotations(failedItems.map((m) => m.audited)) : [],
           ...(failed.length > 0 ? { failed } : {}),
         }
       } finally {

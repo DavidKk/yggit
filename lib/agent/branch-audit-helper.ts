@@ -21,6 +21,23 @@ export interface AuditedBranchEntry {
   hidden?: boolean
 }
 
+export function branchCleanupKind(input: Record<string, unknown>): 'local' | 'remote' | 'all' {
+  if (input.kind === 'local' || input.kind === 'remote' || input.kind === 'all') return input.kind
+  return Array.isArray(input.names) ? 'all' : 'local'
+}
+
+export const BRANCH_CLEANUP_SELECTION = Symbol('branchCleanupSelection')
+
+type BranchCleanupTarget = Pick<AuditedBranchEntry, 'id' | 'latestCommitHash'>
+
+export type BranchCleanupArgs = Record<string, unknown> & {
+  [BRANCH_CLEANUP_SELECTION]?: 'preview' | BranchCleanupTarget[]
+}
+
+export function branchCleanupCandidateId(branch: Pick<AuditedBranchEntry, 'kind' | 'name'>): string {
+  return `${branch.kind === 'local' ? 'refs/heads' : 'refs/remotes'}/${branch.name}`
+}
+
 export const BRANCH_FILTER_INPUT_PROPERTIES = {
   kind: { type: 'string', enum: ['local', 'remote', 'all'] },
   minAgeDays: { type: 'integer', minimum: 0, maximum: 3650 },
@@ -55,15 +72,17 @@ const DAY_MS = 86_400_000
 const PROTECTED_FILTER_BRANCHES = new Set(['main', 'master'])
 
 /** Parse filter criteria for local and remote branch auditing and batch cleanup. */
-export function parseBranchFilterCriteria(input: Record<string, unknown>): BranchFilterCriteria {
+export function parseBranchFilterCriteria(input: Record<string, unknown>, options?: { preservePrefix?: boolean }): BranchFilterCriteria {
   const kind = input.kind === 'local' || input.kind === 'remote' ? input.kind : 'all'
   const minAgeDays = typeof input.minAgeDays === 'number' && Number.isSafeInteger(input.minAgeDays) && input.minAgeDays > 0 ? input.minAgeDays : 0
   const maxAgeDays = typeof input.maxAgeDays === 'number' && Number.isSafeInteger(input.maxAgeDays) && input.maxAgeDays >= 0 ? input.maxAgeDays : null
-  const prefix = typeof input.prefix === 'string' ? input.prefix.trim().replace(/^\/+|\/+$/g, '') || null : null
+  const rawPrefix = typeof input.prefix === 'string' ? input.prefix.trim() : ''
+  const prefix = (options?.preservePrefix ? rawPrefix : rawPrefix.replace(/^\/+|\/+$/g, '')) || null
   const author = typeof input.author === 'string' ? input.author.trim() || null : null
   const query = typeof input.query === 'string' ? input.query.trim() || null : null
-  const onlyMerged = input.onlyMerged === true
-  const mergedInto = typeof input.mergedInto === 'string' ? input.mergedInto.trim() || 'master' : 'master'
+  const mergedIntoInput = typeof input.mergedInto === 'string' ? input.mergedInto.trim() : ''
+  const onlyMerged = input.onlyMerged === true || (input.onlyMerged !== false && mergedIntoInput.length > 0)
+  const mergedInto = mergedIntoInput || 'master'
   const notMergedInto = typeof input.notMergedInto === 'string' ? input.notMergedInto.trim() || null : null
   const excludeCurrent = input.excludeCurrent !== false
   const validNames = Array.isArray(input.names) ? input.names.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean) : []
@@ -80,6 +99,24 @@ export function parseBranchFilterCriteria(input: Record<string, unknown>): Branc
     kind === 'local' ||
     kind === 'remote'
   return { kind, minAgeDays, maxAgeDays, prefix, author, query, onlyMerged, mergedInto, notMergedInto, excludeCurrent, names, hasFilter }
+}
+
+export function parseBranchAuditCriteria(input: Record<string, unknown>) {
+  return parseBranchFilterCriteria({ excludeCurrent: false, ...input, ...(input.mergedInto ? { onlyMerged: true } : {}) }, { preservePrefix: true })
+}
+
+export function branchAuditFilters(criteria: BranchFilterCriteria) {
+  return {
+    ...(criteria.prefix ? { prefix: criteria.prefix } : {}),
+    ...(criteria.author ? { author: criteria.author } : {}),
+    ...(criteria.query ? { query: criteria.query } : {}),
+    ...(criteria.minAgeDays ? { minAgeDays: criteria.minAgeDays } : {}),
+    ...(criteria.maxAgeDays !== null ? { maxAgeDays: criteria.maxAgeDays } : {}),
+    ...(criteria.onlyMerged ? { mergedInto: criteria.mergedInto } : {}),
+    ...(criteria.notMergedInto ? { notMergedInto: criteria.notMergedInto } : {}),
+    ...(criteria.excludeCurrent ? { excludeCurrent: true } : {}),
+    ...(criteria.names ? { names: [...criteria.names] } : {}),
+  }
 }
 
 /** Concisely summarize parsed branch filter criteria for UI previews and confirmations. */

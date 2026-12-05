@@ -134,6 +134,7 @@ export type GitAgentMessages = {
   deepDiscussion: string
   clearHistory: string
   inputPlaceholder: string
+  quoteFollowUpPlaceholder: string
   welcomeTitle: string
   welcomeDesc: string
   capabilitiesButton: string
@@ -837,6 +838,18 @@ export type GitAgentMessages = {
   stashAuditCompleteHeader: string
   stashAuditSummaryHeader: string
   branchAudit: {
+    quote: {
+      localFolder: string
+      remoteFolder: string
+      analyzeFolder: string
+    }
+    cleanupPreviewUnavailable: string
+    cleanupNoCandidates: string
+    cleanupRepository: string
+    cleanupSuggestionTitle?: string
+    cleanupSuggestionReason?: string
+    cleanupSuggestionMergedReason?: string
+    cleanupSuggestionAction?: string
     prefix: string
     author: string
     mergedInto: string
@@ -846,6 +859,16 @@ export type GitAgentMessages = {
     merged: string
     partial: string
     failed: string
+    cardTitle: string
+    chooseProject: string
+    selectProject: string
+    openProject: string
+    pending: string
+    projectUnavailable: string
+    permissionBlocked: string
+    navigationFailed: string
+    resultProject: string
+    resultSaved: string
   }
   sessionMenuTooltip: string
   newSession: string

@@ -14,6 +14,8 @@ import { listSkills } from '@/lib/skills/storage'
 import { applyToolExecutionSideEffects, buildAgentSystemMessages, resolveFallbackUiRoute, type useOptionalRouter } from './agent-context-types'
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME, readBranchAuditReport } from './branch-audit-report'
+import { createBranchAuditTurn } from './branch-audit-turn'
+import { type BranchToolRecord, finalizeClientBranchCleanupTurn, hydrateBranchCleanupSuggestionCard, recordBranchToolResult } from './branch-cleanup-card'
 import {
   type BranchQueryReport,
   extractBranchQueryReportFromToolResult,
@@ -126,6 +128,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   const mode = getDriverMode()
   const isCli = Boolean(AGENT_PRESETS[config.provider]?.isCli)
   const session = projectTurnTools(mode, repo, isCli)
+  const branchAudit = createBranchAuditTurn(mode, session, isCli)
   const engine = redactionOptions.enabled ? new RedactionEngine(redactionOptions, redactionSession) : undefined
 
   const traceLog = createScopedLogger('agent')
@@ -283,6 +286,39 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       })
     }
 
+    let history = updatedHistory
+    let navigated = false
+    const executeChildTool = async (
+      toolName: string,
+      input: Record<string, unknown>,
+      resolveStashPreview?: ReturnType<typeof buildApprovalPreviewResolvers>['resolveStashPreview']
+    ) => {
+      if (toolName === QUERY_SESSION_LOGS_TOOL_NAME) return executeClientSessionLogQuery(input, sessionId)
+      const { parsedArgs, pageResult } = await branchAudit.prepare(toolName, input, history, allowedToolNames, navigated)
+      if (pageResult) return pageResult
+      if (!branchAudit.validate(toolName, parsedArgs)) return { ok: false, result: { status: 'invalid_arguments' } }
+      const { resolveBranchPreview } = buildApprovalPreviewResolvers({
+        allowedToolNames,
+        traceId: traceLog.traceId,
+        permissionConfig,
+        executeTool: session.execute,
+      })
+      const [result] = await executeTurnBatchWithApproval({
+        calls: [{ toolName, parsedArgs }],
+        navigated,
+        permissionConfig,
+        resolveStashPreview,
+        resolveBranchPreview,
+        executeCall: (call, _idx, options) => session.execute(call.toolName, call.parsedArgs, traceLog.traceId, allowedToolNames, options),
+        requestApproval: (item) =>
+          new Promise<AgentApprovalDecision>((resolve) => {
+            clientApprovalResolverRef.current = resolve
+            setClientPendingApproval(item)
+          }),
+      })
+      return result ?? { ok: false, result: 'Tool execution skipped.' }
+    }
+
     const executePlannedStagesIfMultiTask = async (): Promise<Awaited<ReturnType<typeof sendAgentCompletion>> | null> => {
       if (!strategy.isSplit || !strategy.executionPlan || strategy.executionPlan.tasks.length <= 1) return null
       setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
@@ -314,23 +350,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
             taskId: activeTaskId,
             signal: subSignal,
           }),
-        executeTool: async (childName, childArgs) => {
-          if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
-            return executeClientSessionLogQuery(childArgs, sessionId)
-          }
-          const resArr = await executeTurnBatchWithApproval({
-            calls: [{ toolName: childName, parsedArgs: childArgs }],
-            navigated: false,
-            permissionConfig,
-            executeCall: async (c, _idx, execOpts) => session.execute(c.toolName, c.parsedArgs, traceLog.traceId, strategy.allowedToolNames, execOpts),
-            requestApproval: (approvalItem) =>
-              new Promise<AgentApprovalDecision>((resolve) => {
-                clientApprovalResolverRef.current = resolve
-                setClientPendingApproval(approvalItem)
-              }),
-          })
-          return resArr[0] ?? { ok: false, result: 'Tool execution skipped.' }
-        },
+        executeTool: executeChildTool,
         runSynthesis: (synthMsgs) => runStreamedCompletion(assistantMsgId, synthMsgs, []),
       })
     }
@@ -386,15 +406,20 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     }
 
     rawTurnOneContent = res.content || ''
-    let history = updatedHistory
     let usage = res.usage
-    let navigated = false
     let hitLoopGuard = false
     let latestAuditedStashes: AuditedStashEntry[] = []
     let latestBranchReport: BranchQueryReport | null = null
     let auditReply: string | undefined
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     let deferredApproval: DeferredApprovalPayload | null = null
+    const branchToolRecords: BranchToolRecord[] = []
+    const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
+      allowedToolNames,
+      traceId: traceLog.traceId,
+      permissionConfig,
+      executeTool: session.execute,
+    })
     const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
     let deferredProse = ''
     const stuckDetector = createStuckLoopDetector()
@@ -425,18 +450,18 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         )
       )
 
-      const preparedCalls = toolCalls.map((tc) => prepareTurnToolCall(tc, activeToolDefsByName.get(tc.function.name), history))
+      const preparedCalls = []
+      for (const tc of toolCalls) {
+        const call = prepareTurnToolCall(tc, activeToolDefsByName.get(tc.function.name))
+        preparedCalls.push({ ...call, ...(await branchAudit.prepare(call.toolName, call.parsedArgs, history, allowedToolNames, navigated)) })
+      }
 
       const toolMessages: AgentChatMessage[] = []
       const stepStartTimes = new Map<number, number>()
-      const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
-        allowedToolNames,
-        traceId: traceLog.traceId,
-        permissionConfig,
-        executeTool: session.execute,
-      })
 
-      const regularCalls = preparedCalls.filter((c) => c.toolName !== SUBTASK_TOOL_NAME && c.toolName !== QUERY_SESSION_LOGS_TOOL_NAME && c.toolName !== SUGGESTION_CARD_TOOL_NAME)
+      const regularCalls = preparedCalls.filter(
+        (c) => !c.pageResult && c.toolName !== SUBTASK_TOOL_NAME && c.toolName !== QUERY_SESSION_LOGS_TOOL_NAME && c.toolName !== SUGGESTION_CARD_TOOL_NAME
+      )
       const regularResults =
         regularCalls.length > 0
           ? await executeTurnBatchWithApproval({
@@ -453,6 +478,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
                 if (deadline.signal.aborted) {
                   throw new DOMException('The operation was aborted.', 'AbortError')
                 }
+                if (!branchAudit.validate(toolName, parsedArgs)) return { ok: false, result: { status: 'invalid_arguments' } }
                 const branchArg = typeof parsedArgs.branch === 'string' && parsedArgs.branch.trim() ? parsedArgs.branch.trim() : undefined
                 setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: toolName, branch: branchArg } } : m)))
                 stepStartTimes.set(index, Date.now())
@@ -463,14 +489,19 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
       let regularCursor = 0
       const batchResults: ToolExecutionResponse[] = await Promise.all(
-        preparedCalls.map(async ({ toolName, parsedArgs }): Promise<ToolExecutionResponse> => {
+        preparedCalls.map(async ({ toolName, parsedArgs, pageResult }): Promise<ToolExecutionResponse> => {
+          if (pageResult) return pageResult
           if (toolName === QUERY_SESSION_LOGS_TOOL_NAME) {
             return executeClientSessionLogQuery(parsedArgs, sessionId)
           }
           if (toolName === SUGGESTION_CARD_TOOL_NAME) {
             const cardOut = executeSuggestionCardTool(parsedArgs, allowedToolNames)
             if (cardOut.ok && cardOut.suggestionCard && !dismissedTitles.has(cardOut.suggestionCard.title)) {
-              latestSuggestionCard = cardOut.suggestionCard
+              latestSuggestionCard = await hydrateBranchCleanupSuggestionCard({
+                card: cardOut.suggestionCard,
+                branchToolRecords,
+                resolveBranchPreview,
+              })
             }
             return { ok: cardOut.ok, result: cardOut.result }
           }
@@ -504,24 +535,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
                 taskId: activeTaskId,
                 signal: subSignal,
               }),
-            executeTool: async (childName, childArgs) => {
-              if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
-                return executeClientSessionLogQuery(childArgs, sessionId)
-              }
-              const resArr = await executeTurnBatchWithApproval({
-                calls: [{ toolName: childName, parsedArgs: childArgs }],
-                navigated,
-                permissionConfig,
-                executeCall: async (c, _idx, execOpts) => session.execute(c.toolName, c.parsedArgs, traceLog.traceId, allowedToolNames, execOpts),
-                resolveStashPreview,
-                requestApproval: (approvalItem) =>
-                  new Promise<AgentApprovalDecision>((resolve) => {
-                    clientApprovalResolverRef.current = resolve
-                    setClientPendingApproval(approvalItem)
-                  }),
-              })
-              return resArr[0] ?? { ok: false, result: 'Tool execution skipped.' }
-            },
+            executeTool: (name, args) => executeChildTool(name, args, resolveStashPreview),
           })
         })
       )
@@ -571,9 +585,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         }
         const branchReport = toolExec.ok ? extractBranchQueryReportFromToolResult(tc.function.name, toolExec.result) : null
         if (branchReport) latestBranchReport = branchReport
+        recordBranchToolResult(branchToolRecords, tc.function.name, preparedCalls[i].parsedArgs, toolExec.ok, toolExec.result)
         const isAudit = tc.function.name === BRANCH_AUDIT_TOOL_NAME
-        const auditReport = isAudit && toolExec.ok ? readBranchAuditReport(toolExec.result, tNow) : null
-        if (isAudit) auditReply = auditReport?.content ?? tNow('gitAgent.branchAudit.failed')
+        const auditReport = isAudit && toolExec.ok ? readBranchAuditReport(toolExec.result, tNow, preparedCalls[i].parsedArgs) : null
+        if (isAudit && (auditReport || !preparedCalls[i].pageResult)) auditReply = auditReport?.content ?? tNow('gitAgent.branchAudit.failed')
 
         const nestedSpotlight =
           !toolExec.sidebarSpotlightTargets && toolExec.result && typeof toolExec.result === 'object'
@@ -591,7 +606,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           tool_call_id: tc.id,
           content: shapedForModel,
           createdAt: Date.now(),
-          branchAuditFilters: auditReport?.filters,
+          ...(auditReport ? { branchAuditFilters: auditReport.filters, branchAuditRepo: branchAudit.repoKey } : {}),
         })
       }
 
@@ -639,11 +654,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         },
       ])
       if (isCli && (navigated || !session.isActive())) throw new Error('The active Git project changed.')
+      if (branchAudit.getCard() && preparedCalls.every((call) => call.pageResult)) break
 
       const forceCompactSynth = shouldForceCompactSynthesis({
         isSplit: strategy.isSplit,
         isCompactTier: budgetTier === 'compact',
         plannedTaskCount: strategy.executionPlan?.tasks.length,
+        intent: strategy.executionPlan?.intent,
         currentSig,
         seenSignatures: seenRoundSignatures,
         roundCalls: preparedCalls.map((c, idx) => ({ toolName: c.toolName, ok: Boolean(batchResults[idx]?.ok) })),
@@ -679,9 +696,26 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       if (!allowToolsNext) break
     }
 
-    const resolvedDeferred = deferredApproval as DeferredApprovalPayload | null
+    const pageCard = branchAudit.getCard()
+    const { deferredApproval: resolvedDeferred, suggestionCard: resolvedSuggestionCard } = await finalizeClientBranchCleanupTurn({
+      prompt: trimmed,
+      history: updatedHistory,
+      branchToolRecords,
+      allowedToolNames,
+      hasPageCard: Boolean(pageCard),
+      deferredApproval,
+      latestSuggestionCard,
+      resolveBranchPreview,
+      permissionConfig,
+      executeCall: async ({ toolName, parsedArgs }, _idx, execOpts) => {
+        const toolExec = await session.execute(toolName, parsedArgs, traceLog.traceId, allowedToolNames, execOpts)
+        applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
+        return toolExec
+      },
+      t: tNow,
+    })
     const { cleanedContent, isFallbackReply } = resolveFinalAgentReplyText({
-      rawContent: res.content,
+      rawContent: pageCard ? tNow('gitAgent.branchAudit.pending') : res.content,
       hasDeferredApproval: Boolean(resolvedDeferred),
       deferredProse,
       latestAuditedStashes,
@@ -707,7 +741,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           ? {
               ...m,
               content: cleanedContent,
-              ...(deferredCard ? { approvalCard: deferredCard } : latestSuggestionCard ? { suggestionCard: latestSuggestionCard } : {}),
+              ...(deferredCard ? { approvalCard: deferredCard } : {}),
+              ...(pageCard || (!deferredCard && resolvedSuggestionCard) ? { suggestionCard: pageCard ?? resolvedSuggestionCard! } : {}),
               sessionId,
               runId,
               traceId: traceLog.traceId,
@@ -733,7 +768,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       visibleContent: cleanedContent,
       tokenUsage: usage,
     })
-    if (toolExecutions.length === 0 && session.isActive()) {
+    if (!pageCard && toolExecutions.length === 0 && session.isActive()) {
       const fallbackRoute = resolveFallbackUiRoute(trimmed, res.content || '')
       if (fallbackRoute && typeof window !== 'undefined') {
         const route = withDriverModePath(fallbackRoute, mode)

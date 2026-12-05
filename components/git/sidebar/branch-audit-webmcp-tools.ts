@@ -1,12 +1,18 @@
+import { BRANCH_AUDIT_CAPABILITY } from '@/lib/agent/branch-audit-capability'
 import {
+  BRANCH_CLEANUP_SELECTION,
   BRANCH_FILTER_INPUT_PROPERTIES,
+  branchAuditFilters,
+  type BranchCleanupArgs,
+  branchCleanupCandidateId,
+  branchCleanupKind,
   type BranchFilterCriteria,
   buildBranchSidebarAnnotations,
   describeBranchFilterCriteria,
   evaluateAndFilterBranches,
+  parseBranchAuditCriteria,
   parseBranchFilterCriteria,
 } from '@/lib/agent/branch-audit-helper'
-import { BRANCH_AUDIT_MODEL_GUIDANCE, BRANCH_AUDIT_TOOL_NAME } from '@/lib/agent/branch-audit-report'
 import { executeAgentTool } from '@/lib/agent/tools'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitLogView } from '@/lib/git/types'
@@ -19,12 +25,19 @@ import type { SidebarToolSource } from './webmcp-tools'
 
 export interface BranchAuditToolContext {
   view: GitLogView
-  confirmCleanupBranches: (params: { repo: string; kind: 'local' | 'remote' | 'all'; count: number; filterDesc: string; previewNames: string[] }) => Promise<boolean>
+  confirmCleanupBranches: (params: {
+    repo: string
+    kind: 'local' | 'remote' | 'all'
+    count: number
+    filterDesc: string
+    previewNames: string[]
+    approved: boolean
+  }) => Promise<boolean>
   refreshAfterBranchAction: (isActive: () => boolean) => Promise<void>
 }
 
-async function readMergeFilteredRefs(source: SidebarToolSource, view: GitLogView, criteria: BranchFilterCriteria) {
-  if (!criteria.onlyMerged && !criteria.notMergedInto) return { view }
+async function readMergeFilteredRefs(source: SidebarToolSource, view: GitLogView, criteria: BranchFilterCriteria, refreshLocalRefs = false) {
+  if (!refreshLocalRefs && !criteria.onlyMerged && !criteria.notMergedInto) return { view }
   if (source !== 'local') return null
   const res = await executeAgentTool(
     'yggit_read_branch_audit_refs',
@@ -43,20 +56,10 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
   if (source === 'github-remote') return []
 
   const auditBranches: WebMcpToolDefinition = {
-    name: BRANCH_AUDIT_TOOL_NAME,
-    description: `Audit local and remote branch refs by kind, author, prefix, age, merge status, or names. Supports pagination and sidebar highlights. ${BRANCH_AUDIT_MODEL_GUIDANCE}`,
+    name: BRANCH_AUDIT_CAPABILITY.name,
+    description: BRANCH_AUDIT_CAPABILITY.description,
     annotations: { readOnlyHint: true, untrustedContentHint: true, consequentialHint: false },
-    inputSchema: {
-      type: 'object',
-      properties: {
-        ...BRANCH_FILTER_INPUT_PROPERTIES,
-        reusePreviousFilters: { type: 'boolean', description: 'Reapply the last successful audit filters with the requested kind. Only use for scope-only follow-ups.' },
-        offset: { type: 'integer', minimum: 0 },
-        limit: { type: 'integer', minimum: 1, maximum: 100 },
-      },
-      required: [],
-      additionalProperties: false,
-    },
+    inputSchema: BRANCH_AUDIT_CAPABILITY.inputSchema,
     async execute(input: Record<string, unknown>) {
       if (input.reusePreviousFilters === true) {
         return webMcpError('previous_audit_unavailable', 'Provide a valid scope and repeat the full audit filters when no previous audit can be reused.')
@@ -72,7 +75,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
           return webMcpError('invalid_input', 'Merge targets must be non-empty ref names.')
         }
       }
-      const criteria = parseBranchFilterCriteria({ excludeCurrent: false, ...input, ...(input.mergedInto ? { onlyMerged: true } : {}) })
+      const criteria = parseBranchAuditCriteria(input)
       const offset = typeof input?.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0
       const limit = typeof input?.limit === 'number' && Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100 ? input.limit : 100
       const hiddenBranches = readGitUiPref(repoPrefKey(context.view.repo, 'hiddenBranches'), Array.isArray) ?? []
@@ -94,17 +97,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
       return {
         ok: true,
         kind: criteria.kind,
-        filters: {
-          ...(criteria.prefix ? { prefix: criteria.prefix } : {}),
-          ...(criteria.author ? { author: criteria.author } : {}),
-          ...(criteria.query ? { query: criteria.query } : {}),
-          ...(criteria.minAgeDays ? { minAgeDays: criteria.minAgeDays } : {}),
-          ...(criteria.maxAgeDays !== null ? { maxAgeDays: criteria.maxAgeDays } : {}),
-          ...(criteria.onlyMerged ? { mergedInto: criteria.mergedInto } : {}),
-          ...(criteria.notMergedInto ? { notMergedInto: criteria.notMergedInto } : {}),
-          ...(criteria.excludeCurrent ? { excludeCurrent: true } : {}),
-          ...(criteria.names ? { names: [...criteria.names] } : {}),
-        },
+        filters: branchAuditFilters(criteria),
         totalLocal: context.view.branches.length,
         totalRemote: context.view.remotes.length,
         matching: filtered.length,
@@ -132,27 +125,52 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
       required: [],
       additionalProperties: false,
     },
-    async execute(input: Record<string, unknown>) {
+    async execute(input: BranchCleanupArgs) {
       const context = getContext()
       if (!context) return webMcpError('context_stale', 'The active Git repository has changed.')
-      // Default cleanup kind to 'local' unless explicit 'remote'/'all' or explicit names are passed
-      const rawInput = input?.kind === undefined && !Array.isArray(input?.names) ? { ...input, kind: 'local' } : input || {}
-      const criteria = parseBranchFilterCriteria(rawInput)
-      if (!criteria.hasFilter && criteria.kind === 'local') {
-        return webMcpError('invalid_input', 'Provide at least one filter (onlyMerged=true, notMergedInto, minAgeDays, maxAgeDays, prefix, author, query, or explicit names=[...]).')
+      if (input.invalidArguments) return webMcpError('invalid_input', 'Provide a valid branch cleanup argument object.')
+      if (input.kind !== undefined && input.kind !== 'local' && input.kind !== 'remote' && input.kind !== 'all') {
+        return webMcpError('invalid_input', 'Branch scope must be local, remote, or all.')
+      }
+      if (input.names !== undefined && (!Array.isArray(input.names) || !input.names.length || input.names.some((name) => typeof name !== 'string' || !name.trim()))) {
+        return webMcpError('invalid_input', 'Provide a non-empty list of branch names.')
+      }
+      for (const key of ['mergedInto', 'notMergedInto'] as const) {
+        const value = input[key]
+        if (value !== undefined && (typeof value !== 'string' || !value.trim() || value.length > 256)) {
+          return webMcpError('invalid_input', 'Merge targets must be non-empty ref names.')
+        }
       }
 
+      const criteria = parseBranchFilterCriteria({ ...input, kind: branchCleanupKind(input), ...(input.mergedInto ? { onlyMerged: true } : {}) })
+      if (!criteria.hasFilter && criteria.kind === 'local') {
+        return webMcpError('invalid_input', 'Provide at least one branch filter or a list of branch names.')
+      }
+      if (source !== 'local' && criteria.kind === 'remote') return webMcpError('unsupported_scope', 'Remote branch deletion requires Local mode.')
+      const selection = input[BRANCH_CLEANUP_SELECTION]
       const { repo, displayPath } = context.view
-      const refs = await readMergeFilteredRefs(source, context.view, criteria)
+      const refs = await readMergeFilteredRefs(source, context.view, criteria, source === 'local' && selection !== undefined)
       if (!refs) return webMcpError('merge_lookup_failed', 'Could not verify the requested merge targets.')
+      if (getContext()?.view.repo !== repo) return webMcpError('context_stale', 'The active Git repository has changed.')
       const currentBranch = context.view.branches.find((b) => b.current)?.name || context.view.head || context.view.branch || ''
       const skippedCurrentBranch = Boolean(criteria.names && currentBranch && criteria.names.has(currentBranch)) ? currentBranch : null
 
-      const matched = evaluateAndFilterBranches({
+      const candidates = evaluateAndFilterBranches({
         view: refs.view,
         criteria: { ...criteria, onlyMerged: false, excludeCurrent: true },
         forDestructiveCleanup: true,
-      })
+      }).filter((branch) => source === 'local' || branch.kind === 'local')
+      if (selection === 'preview') {
+        return { ok: true, items: candidates.map((branch) => ({ ...branch, id: branchCleanupCandidateId(branch) })) }
+      }
+      const approvedById = selection ? new Map(selection.map((target) => [target.id, target.latestCommitHash])) : null
+      const matched = approvedById
+        ? candidates.filter((branch) => {
+            const id = branchCleanupCandidateId(branch)
+            return approvedById.has(id) && branch.latestCommitHash === approvedById.get(id)
+          })
+        : candidates
+      if (approvedById && matched.length !== approvedById.size) return webMcpError('branch_preview_stale', 'The selected branches changed. Request a new deletion preview.')
 
       if (matched.length === 0) {
         return {
@@ -173,6 +191,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
         count: matched.length,
         filterDesc,
         previewNames: matched.slice(0, 6).map((m) => m.name),
+        approved: approvedById !== null,
       })
 
       const active = getContext()
@@ -190,10 +209,11 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
         }
       }
 
-      const force = rawInput.force === true
+      const force = input.force === true
       const driver = getGitDriver()
       const deletedNames: string[] = []
       const failed: Array<{ name: string; kind: 'local' | 'remote'; error: string }> = []
+      const failedItems: typeof matched = []
 
       try {
         for (const item of matched) {
@@ -206,11 +226,13 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
             )
             if (res.ok === false) {
               failed.push({ name: item.name, kind: item.kind, error: res.message || 'Delete branch failed' })
+              failedItems.push(item)
             } else {
               deletedNames.push(item.name)
             }
           } catch (err) {
             failed.push({ name: item.name, kind: item.kind, error: err instanceof Error ? err.message : String(err) })
+            failedItems.push(item)
           }
         }
 
@@ -221,6 +243,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
           matchedCount: matched.length,
           deletedCount: deletedNames.length,
           deletedNames,
+          sidebarSpotlightTargets: failedItems.length > 0 ? buildBranchSidebarAnnotations(failedItems) : [],
           ...(skippedCurrentBranch ? { skippedCurrentBranch } : {}),
           ...(failed.length > 0 ? { failed } : {}),
         }

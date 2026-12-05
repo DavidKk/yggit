@@ -3,11 +3,12 @@
  */
 
 import { LOCAL_BROWSER_MODELS } from './local-models'
-import type { ClientServerPendingApproval } from './local-server-sync'
+import type { ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate } from './local-server-sync'
 
 export interface AgentApprovalCardCall {
   toolName: string
   parsedArgs: Record<string, unknown>
+  branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
 }
 
 export interface AgentPersistedApprovalCard {
@@ -20,8 +21,23 @@ export interface AgentPersistedApprovalCard {
   resolvedAt?: number
 }
 
-export type SuggestionActionKind = 'invoke_tool' | 'send_prompt'
+export type SuggestionActionKind = 'invoke_tool' | 'send_prompt' | 'open_page_capability'
 export type SuggestionActionTone = 'primary' | 'danger' | 'neutral'
+
+export interface AgentCapabilityProject {
+  id: string
+  name: string
+  mode: 'edge' | 'local'
+  checkout: string
+}
+
+export interface AgentPageCapabilityAction {
+  page: 'git'
+  capability: 'yggit_audit_branches'
+  args: Record<string, unknown>
+  projects: AgentCapabilityProject[]
+  requiresSelection: boolean
+}
 
 export interface SuggestionActionItem {
   id: string
@@ -31,12 +47,14 @@ export interface SuggestionActionItem {
   toolName?: string
   toolArgs?: Record<string, unknown>
   prompt?: string
+  pageCapability?: AgentPageCapabilityAction
 }
 
 export interface AgentPersistedSuggestionCard {
   id: string
   title: string
   reason?: string
+  branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
   actions: SuggestionActionItem[]
   status: 'active' | 'dismissed' | 'triggered'
   triggeredActionId?: string
@@ -442,8 +460,9 @@ export interface AgentChatMessage {
     totalTokens?: number
   }
   quotedMessage?: {
-    id: string
-    role: 'user' | 'assistant'
+    id?: string
+    role: 'user' | 'assistant' | 'reference'
+    title?: string
     content: string
   }
   isStreaming?: boolean
@@ -454,6 +473,7 @@ export interface AgentChatMessage {
   traceId?: string
   statusTool?: { name: string; branch?: string }
   branchAuditFilters?: Record<string, unknown>
+  branchAuditRepo?: string
   approvalCard?: AgentPersistedApprovalCard
   suggestionCard?: AgentPersistedSuggestionCard
 }

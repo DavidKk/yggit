@@ -1,29 +1,29 @@
-import { type AuditedBranchEntry, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
-import { BRANCH_AUDIT_TOOL_NAME, resolveBranchAuditArguments } from './branch-audit-report'
+import { tNow } from '@/lib/i18n/current'
+
+import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
+import { BRANCH_CLEANUP_SELECTION, type BranchCleanupArgs, branchCleanupCandidateId, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
 import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate, ClientServerPendingApprovalStashCandidate } from './local-server-sync'
-import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, runWithAgentBatchPreapproval } from './permissions'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, evaluateBranchCleanupDecision, runWithAgentBatchPreapproval } from './permissions'
 import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { normalizeToolArgsForExecution } from './tool-pruning'
 import type { ToolExecutionResponse } from './tools'
-import type { AgentChatMessage, AgentToolCall, AgentToolDefinition } from './types'
+import type { AgentApprovalCardCall, AgentToolCall, AgentToolDefinition } from './types'
 
-export function prepareTurnToolCall(tc: AgentToolCall, definition: AgentToolDefinition | undefined, history: AgentChatMessage[]) {
+export function prepareTurnToolCall(tc: AgentToolCall, definition: AgentToolDefinition | undefined) {
   let parsedArgs: Record<string, unknown> = {}
   try {
     const parsed: unknown = JSON.parse(tc.function.arguments)
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) parsedArgs = parsed as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected a tool argument object.')
+    parsedArgs = parsed as Record<string, unknown>
   } catch {
-    parsedArgs = {}
+    if (tc.function.name === BRANCH_AUDIT_TOOL_NAME || tc.function.name === 'yggit_cleanup_branches') parsedArgs = { invalidArguments: true }
   }
   const normalizedArgs = normalizeToolArgsForExecution(parsedArgs, definition)
   const toolName = tc.function.name
-  return { tc, parsedArgs: toolName === BRANCH_AUDIT_TOOL_NAME ? resolveBranchAuditArguments(normalizedArgs, history) : normalizedArgs, toolName }
+  return { tc, parsedArgs: normalizedArgs, toolName }
 }
 
-export interface TurnBatchCallInput {
-  toolName: string
-  parsedArgs: Record<string, unknown>
-}
+export type TurnBatchCallInput = AgentApprovalCardCall
 
 export type TurnToolExecOptions = {
   permissionMode: AgentPermissionMode
@@ -32,27 +32,23 @@ export type TurnToolExecOptions = {
 }
 
 function applySelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string[]): { adjustedCalls: TurnBatchCallInput[]; skippedIndices: Set<number> } {
-  if (!selectedIds) {
-    return { adjustedCalls: calls, skippedIndices: new Set() }
-  }
   const selectedSet = new Set(selectedIds)
   const skippedIndices = new Set<number>()
   const adjustedCalls = calls.map((call, idx) => {
-    if (call.toolName === 'yggit_cleanup_stale_stashes') {
-      return {
-        ...call,
-        parsedArgs: {
-          ...call.parsedArgs,
-          ids: selectedIds,
-        },
-      }
-    }
     if (call.toolName === 'yggit_cleanup_branches') {
+      const approvedBranchTargets = call.branchCandidates?.filter((candidate) => selectedSet.has(candidate.id)) ?? []
+      if (approvedBranchTargets.length === 0) skippedIndices.add(idx)
+      const parsedArgs: BranchCleanupArgs = { ...call.parsedArgs, [BRANCH_CLEANUP_SELECTION]: approvedBranchTargets }
+      return { ...call, parsedArgs }
+    }
+    if (!selectedIds) return call
+    if (call.toolName === 'yggit_cleanup_stale_stashes') {
+      const ids = selectedIds.filter((id) => /^stash@\{\d+\}$/.test(id))
       return {
         ...call,
         parsedArgs: {
           ...call.parsedArgs,
-          names: selectedIds,
+          ids,
         },
       }
     }
@@ -82,7 +78,7 @@ export async function executeTurnBatchWithApproval(params: {
   navigated: boolean
   permissionConfig: AgentRuntimePermissionConfig
   resolveStashPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
-  resolveBranchPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
+  resolveBranchPreview?: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
   onDeferApproval?: (payload: DeferredApprovalPayload) => void
   requestApproval?: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
@@ -108,14 +104,30 @@ export async function executeTurnBatchWithApproval(params: {
 
   // Always gate Agent write/destructive operations through the inline approval card (`onDeferApproval` or `requestApproval`),
   // then mark steps pre-approved (`runWithAgentBatchPreapproval`) so underlying WebMCP handlers never pop up blocking modals.
-  const needsBatchGate = batch.requiresApproval
+  const hasBranchCleanup = calls.some((call) => call.toolName === 'yggit_cleanup_branches')
+  const needsBatchGate = batch.requiresApproval || hasBranchCleanup
+  const preparedCalls: TurnBatchCallInput[] = []
+  const branchesById = new Map<string, ClientServerPendingApprovalBranchCandidate>()
+  for (const call of calls) {
+    if (call.toolName !== 'yggit_cleanup_branches') {
+      preparedCalls.push(call)
+      continue
+    }
+    const candidates = await resolveBranchPreview?.(call)
+    if (!candidates) return calls.map(() => ({ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') }))
+    preparedCalls.push({ ...call, branchCandidates: candidates })
+    for (const candidate of candidates) branchesById.set(candidate.id, candidate)
+  }
+  if (hasBranchCleanup && branchesById.size === 0) {
+    return calls.map(() => ({ ok: true, result: tNow('gitAgent.branchAudit.cleanupNoCandidates') }))
+  }
 
   let batchApproved = !batch.requiresApproval
   let selectedIds: string[] | undefined
   if (needsBatchGate) {
     const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
     const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
-    const branchCandidates = resolveBranchPreview ? await resolveBranchPreview(calls) : undefined
+    const branchCandidates = [...branchesById.values()]
     const approval: ClientServerPendingApproval = {
       id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tool: primaryAsk?.tool ?? calls[0].toolName,
@@ -135,12 +147,12 @@ export async function executeTurnBatchWithApproval(params: {
         summary: item.summary,
       })),
       ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
-      ...(branchCandidates && branchCandidates.length > 0 ? { branchCandidates } : {}),
+      ...(branchCandidates.length > 0 ? { branchCandidates } : {}),
       createdAt: Date.now(),
     }
 
     if (onDeferApproval) {
-      onDeferApproval({ approval, calls })
+      onDeferApproval({ approval, calls: preparedCalls })
       return calls.map(() => ({ ok: true, result: JSON.stringify({ ok: true, status: 'awaiting_confirmation' }) }))
     }
 
@@ -160,7 +172,7 @@ export async function executeTurnBatchWithApproval(params: {
     approved: batchApproved,
   }
 
-  return executeDeferredApprovalCalls({ calls, selectedIds, execOptions, preapprove: needsBatchGate && batchApproved, executeCall })
+  return executeDeferredApprovalCalls({ calls: preparedCalls, selectedIds, execOptions, preapprove: needsBatchGate && batchApproved, executeCall })
 }
 
 /** Execute a previously deferred approval card's tool calls cleanly under batch pre-approval. */
@@ -178,16 +190,16 @@ export async function executeDeferredApprovalCalls(params: {
     const results: ToolExecutionResponse[] = []
     for (let i = 0; i < adjustedCalls.length; i += 1) {
       const stepCall = adjustedCalls[i]
-      if (skippedIndices.has(i)) {
-        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'skipped_by_user', id: stepCall.parsedArgs.id ?? stepCall.parsedArgs.branch }) })
-        continue
-      }
-      if (stepCall.toolName === 'yggit_cleanup_stale_stashes' && selectedIds && selectedIds.length === 0) {
+      if (stepCall.toolName === 'yggit_cleanup_stale_stashes' && selectedIds && Array.isArray(stepCall.parsedArgs.ids) && stepCall.parsedArgs.ids.length === 0) {
         results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'cancelled', droppedCount: 0, droppedIds: [] }) })
         continue
       }
-      if (stepCall.toolName === 'yggit_cleanup_branches' && selectedIds && selectedIds.length === 0) {
-        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'cancelled', deletedCount: 0, deletedNames: [] }) })
+      if (stepCall.toolName === 'yggit_cleanup_branches' && evaluateBranchCleanupDecision(execOptions.permissionConfig, stepCall.parsedArgs) === 'deny') {
+        results.push({ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') })
+        continue
+      }
+      if (skippedIndices.has(i)) {
+        results.push({ ok: true, result: JSON.stringify({ ok: true, status: 'skipped_by_user', id: stepCall.parsedArgs.id ?? stepCall.parsedArgs.branch }) })
         continue
       }
       results.push(await executeCall(stepCall, i, execOptions))
@@ -230,7 +242,7 @@ export function buildApprovalPreviewResolvers(params: {
   executeTool: (name: string, args: Record<string, unknown>, traceId: string, allowedToolNames: Set<string>, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): {
   resolveStashPreview: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
-  resolveBranchPreview: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
+  resolveBranchPreview: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
 } {
   const { allowedToolNames, traceId, permissionConfig, executeTool } = params
   const allowedMutable = new Set(allowedToolNames)
@@ -259,27 +271,14 @@ export function buildApprovalPreviewResolvers(params: {
     return collected.size > 0 ? Array.from(collected.values()) : undefined
   }
 
-  const resolveBranchPreview = async (batchCalls: TurnBatchCallInput[]) => {
-    if (!allowedMutable.has('yggit_audit_branches')) return undefined
-    const collected = new Map<string, AuditedBranchEntry>()
-    const deleteNames: string[] = []
-    for (const call of batchCalls) {
-      if (call.toolName === 'yggit_cleanup_branches') {
-        const auditRes = await executeTool('yggit_audit_branches', { ...call.parsedArgs, limit: 100 }, traceId, allowedMutable, preApprovedOpts)
-        for (const entry of extractAuditedBranchesFromToolResult(auditRes.result)) {
-          if (!entry.current) collected.set(entry.name, entry)
-        }
-      } else if (call.toolName === 'yggit_delete_branch' && typeof call.parsedArgs.branch === 'string' && call.parsedArgs.branch.trim()) {
-        deleteNames.push(call.parsedArgs.branch.trim())
-      }
-    }
-    if (deleteNames.length > 0) {
-      const auditDeletes = await executeTool('yggit_audit_branches', { names: deleteNames, kind: 'local', limit: 100 }, traceId, allowedMutable, preApprovedOpts)
-      for (const entry of extractAuditedBranchesFromToolResult(auditDeletes.result)) {
-        if (!entry.current) collected.set(entry.name, entry)
-      }
-    }
-    return collected.size > 0 ? Array.from(collected.values()) : undefined
+  const resolveBranchPreview = async (call: TurnBatchCallInput) => {
+    if (!allowedMutable.has(call.toolName)) return undefined
+    const previewArgs: BranchCleanupArgs = { ...call.parsedArgs, [BRANCH_CLEANUP_SELECTION]: 'preview' }
+    const preview = await executeTool(call.toolName, previewArgs, traceId, allowedMutable, preApprovedOpts)
+    if (!preview.ok || !preview.result || typeof preview.result !== 'object' || !('items' in preview.result) || !Array.isArray(preview.result.items)) return undefined
+    const items = extractAuditedBranchesFromToolResult(preview.result)
+    if (items.length !== preview.result.items.length || items.some((item) => item.current || item.id !== branchCleanupCandidateId(item))) return undefined
+    return items
   }
 
   return { resolveStashPreview, resolveBranchPreview }

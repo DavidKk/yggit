@@ -139,6 +139,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     deepDiscussion: '停靠侧栏深入讨论',
     clearHistory: '清空会话记录',
     inputPlaceholder: '深入追问 Git 历史、分支或排查线索...',
+    quoteFollowUpPlaceholder: '输入追问，或按 Enter 发送引用…',
     welcomeTitle: '欢迎使用 Yggi 智能诊断',
     welcomeDesc: '您可以向 Yggi 询问分支统计、合入与污染检测、Merge 清单排查或按条件定位提交。',
     capabilitiesButton: '能力',
