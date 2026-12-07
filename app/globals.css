@@ -368,21 +368,23 @@
   text-underline-offset: 3px !important;
 }
 
+[data-sidebar-spotlit='true'] {
+  --focus-flash-color: var(--accent);
+}
+
+[data-current='true']:not([data-sidebar-spotlit='true']) {
+  --focus-flash-color: var(--ok);
+}
+
 @keyframes git-focus-flash {
-  0%,
-  100% {
-    background-color: transparent;
-  }
   30%,
   66% {
-    background-color: color-mix(in oklab, var(--focus-contrast) 68%, var(--panel));
-    color: var(--ink);
+    background-color: color-mix(in oklab, var(--focus-flash-color, var(--focus-contrast)) 45%, var(--panel));
   }
 }
 
 .git-focus-flash,
 .git-sidebar-focus-flash {
-  background-color: transparent;
   animation: git-focus-flash 0.24s ease-in-out 2;
 }
 
@@ -390,8 +392,7 @@
   .git-focus-flash,
   .git-sidebar-focus-flash {
     animation: none;
-    background-color: color-mix(in oklab, var(--focus-contrast) 42%, var(--panel));
-    color: var(--ink);
+    background-color: color-mix(in oklab, var(--focus-flash-color, var(--focus-contrast)) 32%, var(--panel));
   }
 }
 

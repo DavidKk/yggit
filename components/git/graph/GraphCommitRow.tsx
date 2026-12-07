@@ -106,7 +106,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
     isSpotlightHit && spotlightTarget?.role === 'primary'
       ? 'bg-[color-mix(in_oklab,var(--accent)_22%,transparent)] ring-1 ring-inset ring-accent/60'
       : isSpotlightHit
-        ? 'bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] ring-1 ring-inset ring-blue-500/40'
+        ? 'bg-[color-mix(in_oklab,var(--accent)_12%,transparent)] ring-1 ring-inset ring-accent/35'
         : isLineageHit
           ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] ring-1 ring-inset ring-accent/35'
           : ''

@@ -98,6 +98,46 @@ function ReviewAnnotationCard({ note }: { note: CodePaneReviewAnnotation }) {
   )
 }
 
+function AgentCodeLineBadge({
+  title,
+  message,
+  clearTitle,
+  onClear,
+  selfStart = false,
+}: {
+  title?: string
+  message: string
+  clearTitle: string
+  onClear: () => void
+  selfStart?: boolean
+}) {
+  return (
+    <span
+      className={cn(
+        'ml-auto mr-2 inline-flex shrink-0 items-center gap-1.5 rounded bg-accent px-2 py-0.5 text-[11px] font-sans font-medium text-accent-ink shadow-xs z-10',
+        selfStart && 'self-start'
+      )}
+    >
+      <LuBot className="size-3 shrink-0" />
+      <span className="max-w-[280px] truncate" title={message}>
+        {title ? `${title}: ` : ''}
+        {message}
+      </span>
+      <button
+        type="button"
+        title={clearTitle}
+        onClick={(e) => {
+          e.stopPropagation()
+          onClear()
+        }}
+        className="cursor-pointer opacity-80 hover:opacity-100"
+      >
+        <LuX className="size-3" />
+      </button>
+    </span>
+  )
+}
+
 function rowToneClass(row: CodePaneRow, active: boolean, isHovered: boolean, isTarget: boolean, isAgentLine: boolean, wrapped: boolean): string {
   return cn(
     wrapped
@@ -110,7 +150,7 @@ function rowToneClass(row: CodePaneRow, active: boolean, isHovered: boolean, isT
     row.rowAccent === 'critical' && row.kind === 'del' && 'border-l-2 border-l-fail bg-fail/20',
     active && 'bg-accent/20 ring-1 ring-inset ring-accent',
     isTarget && 'bg-warn/15 ring-1 ring-inset ring-warn',
-    isAgentLine && 'bg-violet-500/20 ring-1 ring-inset ring-violet-500 border-l-2 border-violet-500 text-violet-100',
+    isAgentLine && 'bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] ring-1 ring-inset ring-accent/50 border-l-2 border-accent text-ink',
     isHovered && !active && !isAgentLine && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
   )
 }
@@ -304,14 +344,14 @@ export function GitCodePane({
         />
       )}
       {isMatchingFile && codeAnnotation && (
-        <div className="flex shrink-0 items-center justify-between border-b border-violet-500/30 bg-violet-950/70 px-3 py-1.5 text-xs text-violet-100 backdrop-blur z-20">
+        <div className="flex shrink-0 items-center justify-between border-b border-accent/35 bg-[color-mix(in_oklab,var(--accent)_10%,var(--panel))] px-3 py-1.5 text-xs text-ink backdrop-blur z-20">
           <div className="flex items-center gap-2 min-w-0">
-            <LuBot className="size-4 shrink-0 text-violet-300" />
+            <LuBot className="size-4 shrink-0 text-accent" />
             <span className="truncate">
-              <strong className="font-semibold text-violet-200">{codeAnnotation.title || 'Yggi 研发提示'}</strong>
-              <span className="ml-1 text-violet-300">
-                (第 {codeAnnotation.startLine}
-                {codeAnnotation.endLine && codeAnnotation.endLine !== codeAnnotation.startLine ? ` - ${codeAnnotation.endLine}` : ''} 行)
+              <strong className="font-semibold text-accent">{codeAnnotation.title || t('gitAgent.dockTitle') || 'Yggi'}</strong>
+              <span className="ml-1 text-ink-soft">
+                L{codeAnnotation.startLine}
+                {codeAnnotation.endLine && codeAnnotation.endLine !== codeAnnotation.startLine ? `–${codeAnnotation.endLine}` : ''}
               </span>
               : {codeAnnotation.message}
             </span>
@@ -320,16 +360,21 @@ export function GitCodePane({
             <Button
               variant="ghost"
               size="xs"
-              className="h-6 px-2 text-xs text-violet-200 hover:bg-violet-800/50 hover:text-white"
+              className="h-6 px-2 text-xs text-accent hover:bg-accent/15"
               onClick={() => {
                 const targetIdx = rows.findIndex((r) => r.number === codeAnnotation.startLine)
                 if (targetIdx >= 0) jump(targetIdx)
                 else jump(Math.max(0, codeAnnotation.startLine - 1))
               }}
             >
-              跳转定位
+              {t('git.history.jumpToLocated') || 'Jump'}
             </Button>
-            <button type="button" title="关闭标记" onClick={() => spotlight?.clearCodeAnnotation()} className="cursor-pointer rounded p-0.5 text-violet-400 hover:text-white">
+            <button
+              type="button"
+              title={t('gitAgent.spotlightClear') || 'Clear'}
+              onClick={() => spotlight?.clearCodeAnnotation()}
+              className="cursor-pointer rounded p-0.5 text-ink-soft hover:text-ink"
+            >
               <LuX className="size-3.5" />
             </button>
           </div>
@@ -391,24 +436,13 @@ export function GitCodePane({
                       diffRanges={row.diffRanges}
                     />
                     {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
-                      <span className="ml-auto mr-2 inline-flex shrink-0 items-center gap-1.5 rounded bg-violet-600/90 px-2 py-0.5 text-[11px] font-sans font-medium text-white shadow-xs z-10 self-start">
-                        <LuBot className="size-3 shrink-0" />
-                        <span className="max-w-[280px] truncate" title={codeAnnotation.message}>
-                          {codeAnnotation.title ? `${codeAnnotation.title}: ` : ''}
-                          {codeAnnotation.message}
-                        </span>
-                        <button
-                          type="button"
-                          title="清除标记"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            spotlight?.clearCodeAnnotation()
-                          }}
-                          className="cursor-pointer hover:text-violet-200"
-                        >
-                          <LuX className="size-3" />
-                        </button>
-                      </span>
+                      <AgentCodeLineBadge
+                        title={codeAnnotation.title}
+                        message={codeAnnotation.message}
+                        clearTitle={t('gitAgent.spotlightClear') || 'Clear'}
+                        onClear={() => spotlight?.clearCodeAnnotation()}
+                        selfStart
+                      />
                     )}
                     {blame && !isAgentLine && (
                       <span
@@ -469,24 +503,12 @@ export function GitCodePane({
                       diffRanges={row.diffRanges}
                     />
                     {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
-                      <span className="ml-auto mr-2 inline-flex shrink-0 items-center gap-1.5 rounded bg-violet-600/90 px-2 py-0.5 text-[11px] font-sans font-medium text-white shadow-xs z-10">
-                        <LuBot className="size-3 shrink-0" />
-                        <span className="max-w-[280px] truncate" title={codeAnnotation.message}>
-                          {codeAnnotation.title ? `${codeAnnotation.title}: ` : ''}
-                          {codeAnnotation.message}
-                        </span>
-                        <button
-                          type="button"
-                          title="清除标记"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            spotlight?.clearCodeAnnotation()
-                          }}
-                          className="cursor-pointer hover:text-violet-200"
-                        >
-                          <LuX className="size-3" />
-                        </button>
-                      </span>
+                      <AgentCodeLineBadge
+                        title={codeAnnotation.title}
+                        message={codeAnnotation.message}
+                        clearTitle={t('gitAgent.spotlightClear') || 'Clear'}
+                        onClear={() => spotlight?.clearCodeAnnotation()}
+                      />
                     )}
                     {blame && !isAgentLine && (
                       <span

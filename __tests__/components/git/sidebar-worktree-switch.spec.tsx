@@ -285,7 +285,22 @@ describe('GitSidebar worktree switching', () => {
     expect(selectedOnly).toContain('--focus-contrast')
     expect(selectedOnly).not.toContain('var(--ok)')
     expect(currentAndSelected).toContain('var(--ok)')
-    expect(currentAndSelected).toContain('--focus-contrast')
+    expect(currentAndSelected).toContain('text-ok')
+    expect(currentAndSelected).not.toContain('--focus-contrast')
+
+    const spotlitSelected = sidebarRowStateClass({ current: false, active: true, spotlit: 'primary' })
+    const spotlitIdle = sidebarRowStateClass({ current: false, active: false, spotlit: 'secondary' })
+    const spotlitCurrentSelected = sidebarRowStateClass({ current: true, active: true, spotlit: 'primary' })
+
+    // Spotlit rows keep text, border, and background within the --accent family (never blue text on green bg)
+    expect(spotlitSelected).toContain('text-accent')
+    expect(spotlitSelected).toContain('--accent')
+    expect(spotlitSelected).not.toContain('text-focus-contrast')
+    expect(spotlitIdle).toContain('text-accent')
+    expect(spotlitIdle).not.toContain('text-focus-contrast')
+    expect(spotlitCurrentSelected).toContain('var(--ok)')
+    expect(spotlitCurrentSelected).toContain('text-accent')
+    expect(spotlitCurrentSelected).not.toContain('text-focus-contrast')
   })
 
   it('shows header prune button only when missing worktrees exist in Local mode and supports re-link, single removal, and batch prune modals', async () => {

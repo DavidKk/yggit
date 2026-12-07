@@ -136,9 +136,15 @@ export function BranchTree({
               aria-current={branchActive ? 'true' : undefined}
               data-current={isCurrentBranch ? 'true' : undefined}
               className={cn(
-                'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
-                sidebarRowStateClass({ current: isCurrentBranch, active: branchActive, adjacentPrevActive: adjacentPrevActive && branchActive, muted: true }),
-                folderSpotlight && (folderSpotlight.role === 'primary' ? 'bg-accent/15 ring-1 ring-inset ring-accent/45' : 'bg-accent/8 ring-1 ring-inset ring-accent/25')
+                'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset',
+                folderSpotlight ? 'focus-visible:ring-accent' : isCurrentBranch ? 'focus-visible:ring-ok' : 'focus-visible:ring-focus-contrast',
+                sidebarRowStateClass({
+                  current: isCurrentBranch,
+                  active: branchActive,
+                  adjacentPrevActive: adjacentPrevActive && branchActive,
+                  muted: true,
+                  spotlit: folderSpotlight ? (folderSpotlight.role === 'primary' ? 'primary' : 'secondary') : null,
+                })
               )}
               style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
               onMouseDown={(event) => {
@@ -205,7 +211,7 @@ export function BranchTree({
               >
                 {expanded ? <LuChevronDown className="size-3" aria-hidden /> : <LuChevronRight className="size-3" aria-hidden />}
               </span>
-              <LuFolder className="size-3 shrink-0 select-none text-ink-soft" aria-hidden />
+              <LuFolder className={cn('size-3 shrink-0 select-none', branchActive || folderSpotlight ? 'text-current' : 'text-ink-soft')} aria-hidden />
               <span data-git-sidebar-label className="min-w-0 flex-1 truncate whitespace-nowrap text-left text-xs select-text">
                 {node.label}
               </span>

@@ -143,9 +143,14 @@ export function SidebarRow({
       aria-current={active ? 'true' : undefined}
       data-current={current ? 'true' : undefined}
       className={cn(
-        'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-contrast',
-        sidebarRowStateClass({ current, active, adjacentPrevActive }),
-        spotlightTarget && (spotlightTarget.role === 'primary' ? 'bg-accent/15 ring-1 ring-inset ring-accent/45' : 'bg-accent/8 ring-1 ring-inset ring-accent/25'),
+        'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset',
+        spotlightTarget ? 'focus-visible:ring-accent' : current ? 'focus-visible:ring-ok' : 'focus-visible:ring-focus-contrast',
+        sidebarRowStateClass({
+          current,
+          active,
+          adjacentPrevActive,
+          spotlit: spotlightTarget ? (spotlightTarget.role === 'primary' ? 'primary' : 'secondary') : null,
+        }),
         className
       )}
       style={depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined}
@@ -185,7 +190,9 @@ export function SidebarRow({
       }}
     >
       <span data-git-sidebar-label className="min-w-0 flex-1 truncate whitespace-nowrap text-left select-text flex items-center">
-        {(kind === 'local' || kind === 'remote') && <LuGitBranch className="size-3.5 shrink-0 text-ink-soft select-none mr-1.5" aria-hidden />}
+        {(kind === 'local' || kind === 'remote') && (
+          <LuGitBranch className={cn('size-3.5 shrink-0 select-none mr-1.5', active || spotlightTarget ? 'text-current' : 'text-ink-soft')} aria-hidden />
+        )}
         <span className="truncate">{label}</span>
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">

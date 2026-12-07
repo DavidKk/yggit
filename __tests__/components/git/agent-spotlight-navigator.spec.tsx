@@ -74,11 +74,21 @@ describe('AgentSpotlightNavigator', () => {
     })
   }
 
-  it('renders with fixed consistent width class w-[580px]', () => {
+  it('renders inside workspace bounds with consistent width class w-[580px] and disables chevrons for single item', () => {
     renderNavigator()
     const region = host.querySelector('[role="region"]')
     expect(region).not.toBeNull()
     expect(region?.className).toContain('w-[580px]')
+    expect(region?.className).toContain('absolute')
+    expect(region?.className).not.toContain('fixed')
+
+    renderNavigator({
+      targets: [{ hash: '1111111', shortHash: '1111111', role: 'primary', evidenceGrade: 'Fact', reason: 'Commit 1', subject: 'feat: commit 1' }],
+      currentTarget: { hash: '1111111', shortHash: '1111111', role: 'primary', evidenceGrade: 'Fact', reason: 'Commit 1', subject: 'feat: commit 1' },
+    })
+    const buttons = host.querySelectorAll('button')
+    expect(buttons[0].disabled).toBe(true)
+    expect(buttons[1].disabled).toBe(true)
   })
 
   it('renders compact stepper with cursor: pointer', () => {

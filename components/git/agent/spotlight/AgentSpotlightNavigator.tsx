@@ -31,6 +31,8 @@ export function AgentSpotlightNavigator() {
   const hasCommitSpotlight = active && targets.length > 0
   const hasSidebarSpotlight = !hasCommitSpotlight && sidebarTargets.length > 0
   const anyActive = hasCommitSpotlight || hasSidebarSpotlight
+  const totalCount = hasCommitSpotlight ? targets.length : sidebarTargets.length
+  const hasMultipleTargets = totalCount > 1
 
   const [isClosing, setIsClosing] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -142,7 +144,7 @@ export function AgentSpotlightNavigator() {
             : undefined
         }
         className={cn(
-          'fixed top-14 left-1/2 -translate-x-1/2 z-40 flex w-[580px] max-w-[94vw] items-center gap-2 rounded-full border border-line/80 bg-panel/95 px-3 py-1.5 shadow-xl backdrop-blur-md select-none overflow-hidden',
+          'absolute top-14 left-1/2 -translate-x-1/2 z-40 flex w-[580px] max-w-[calc(100%-2rem)] items-center gap-2 rounded-full border border-line/80 bg-panel/95 px-3 py-1.5 shadow-xl backdrop-blur-md select-none overflow-hidden',
           isClosing ? 'pointer-events-none' : 'animate-in fade-in slide-in-from-top-2 duration-200'
         )}
       >
@@ -173,9 +175,10 @@ export function AgentSpotlightNavigator() {
             >
               <button
                 type="button"
+                disabled={!hasMultipleTargets}
                 onClick={hasCommitSpotlight ? prevTarget : prevSidebarTarget}
-                style={{ cursor: 'pointer' }}
-                className="flex size-4 items-center justify-center rounded-full text-ink-soft hover:bg-panel hover:text-ink active:scale-90 cursor-pointer transition-all"
+                style={{ cursor: hasMultipleTargets ? 'pointer' : 'default' }}
+                className="flex size-4 items-center justify-center rounded-full text-ink-soft hover:enabled:bg-panel hover:enabled:text-ink active:enabled:scale-90 cursor-pointer disabled:opacity-35 transition-all"
                 aria-label={hasCommitSpotlight ? 'Previous Spotlight Commit' : 'Previous Marked Sidebar Item'}
               >
                 <LuChevronLeft className="size-3 pointer-events-none" />
@@ -202,9 +205,10 @@ export function AgentSpotlightNavigator() {
             >
               <button
                 type="button"
+                disabled={!hasMultipleTargets}
                 onClick={hasCommitSpotlight ? nextTarget : nextSidebarTarget}
-                style={{ cursor: 'pointer' }}
-                className="flex size-4 items-center justify-center rounded-full text-ink-soft hover:bg-panel hover:text-ink active:scale-90 cursor-pointer transition-all"
+                style={{ cursor: hasMultipleTargets ? 'pointer' : 'default' }}
+                className="flex size-4 items-center justify-center rounded-full text-ink-soft hover:enabled:bg-panel hover:enabled:text-ink active:enabled:scale-90 cursor-pointer disabled:opacity-35 transition-all"
                 aria-label={hasCommitSpotlight ? 'Next Spotlight Commit' : 'Next Marked Sidebar Item'}
               >
                 <LuChevronRight className="size-3 pointer-events-none" />
@@ -221,7 +225,7 @@ export function AgentSpotlightNavigator() {
                     type="button"
                     onClick={() => handleJumpToCommit(currentTarget.hash)}
                     style={{ cursor: 'pointer' }}
-                    className="h-5 shrink-0 inline-flex items-center rounded bg-panel-2 border border-line/60 px-1.5 font-mono text-[10px] text-ink-soft hover:bg-panel hover:text-accent hover:border-accent/40 active:scale-95 transition-all cursor-pointer"
+                    className="h-5 shrink-0 inline-flex items-center rounded border border-accent/35 bg-accent/10 px-1.5 font-mono text-[10px] text-accent hover:bg-accent/18 active:scale-95 transition-all cursor-pointer"
                     aria-label={`Jump to commit ${currentTarget.shortHash || currentTarget.hash.slice(0, 7)}`}
                   >
                     {currentTarget.shortHash || currentTarget.hash.slice(0, 7)}
@@ -243,7 +247,7 @@ export function AgentSpotlightNavigator() {
                     type="button"
                     onClick={() => locateSidebarItem?.(currentSidebarTarget.section, currentSidebarTarget.id)}
                     style={{ cursor: 'pointer' }}
-                    className="h-5 shrink-0 inline-flex items-center rounded bg-panel-2 border border-line/60 px-1.5 font-mono text-[10px] text-ink-soft hover:bg-panel hover:text-accent hover:border-accent/40 active:scale-95 transition-all cursor-pointer"
+                    className="h-5 shrink-0 inline-flex items-center rounded border border-accent/35 bg-accent/10 px-1.5 font-mono text-[10px] text-accent hover:bg-accent/18 active:scale-95 transition-all cursor-pointer"
                     aria-label={`Locate ${currentSidebarTarget.id}`}
                   >
                     {currentSidebarTarget.id}

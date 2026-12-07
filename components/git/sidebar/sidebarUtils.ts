@@ -150,23 +150,34 @@ export const SECTION_EMPTY_KEY: Record<SectionId, `git.sidebar.empty.${SectionId
 
 /**
  * Resolve visually distinct sidebar row classes for idle/hover, current (checked-out/active worktree),
- * selected, and combined states using semantic palette tokens without altering typography or spacing.
+ * selected, agent-spotlit, and combined states so text, border, and background colors never clash.
  */
 export function sidebarRowStateClass({
   current,
   active,
   muted,
   adjacentPrevActive = false,
+  spotlit = null,
 }: {
   current?: boolean
   active: boolean
   muted?: boolean
   adjacentPrevActive?: boolean
+  spotlit?: 'primary' | 'secondary' | null
 }): string {
+  if (spotlit) {
+    const bgAlpha = active ? 18 : spotlit === 'primary' ? 12 : 7
+    const hoverAlpha = active ? 24 : spotlit === 'primary' ? 18 : 12
+    const borderAlpha = active ? 55 : spotlit === 'primary' ? 38 : 25
+    const leftEdge = current ? 'inset_3px_0_0_0_var(--ok),' : ''
+    const ringShadow = `${leftEdge}inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_${borderAlpha}%,transparent)`
+    const textTone = !active && spotlit === 'secondary' ? 'text-accent/90' : 'text-accent'
+    return `bg-[color-mix(in_oklab,var(--accent)_${bgAlpha}%,transparent)] ${textTone} shadow-[${ringShadow}] hover:bg-[color-mix(in_oklab,var(--accent)_${hoverAlpha}%,transparent)]`
+  }
   if (current && active) {
     return adjacentPrevActive
-      ? 'bg-[var(--focus-contrast-bg)] text-focus-contrast shadow-[inset_3px_0_0_0_var(--ok),inset_-1px_0_0_0_color-mix(in_oklab,var(--focus-contrast)_45%,transparent),inset_0_-1px_0_0_color-mix(in_oklab,var(--focus-contrast)_45%,transparent)] hover:bg-[color-mix(in_oklab,var(--focus-contrast)_22%,transparent)]'
-      : 'bg-[var(--focus-contrast-bg)] text-focus-contrast shadow-[inset_3px_0_0_0_var(--ok),inset_0_0_0_1px_color-mix(in_oklab,var(--focus-contrast)_45%,transparent)] hover:bg-[color-mix(in_oklab,var(--focus-contrast)_22%,transparent)]'
+      ? 'bg-[color-mix(in_oklab,var(--ok)_16%,transparent)] text-ok shadow-[inset_3px_0_0_0_var(--ok),inset_-1px_0_0_0_color-mix(in_oklab,var(--ok)_48%,transparent),inset_0_-1px_0_0_color-mix(in_oklab,var(--ok)_48%,transparent)] hover:bg-[color-mix(in_oklab,var(--ok)_22%,transparent)]'
+      : 'bg-[color-mix(in_oklab,var(--ok)_16%,transparent)] text-ok shadow-[inset_3px_0_0_0_var(--ok),inset_0_0_0_1px_color-mix(in_oklab,var(--ok)_48%,transparent)] hover:bg-[color-mix(in_oklab,var(--ok)_22%,transparent)]'
   }
   if (current) {
     return 'bg-[color-mix(in_oklab,var(--ok)_7%,transparent)] text-ink shadow-[inset_3px_0_0_0_var(--ok)] hover:bg-[color-mix(in_oklab,var(--ok)_12%,transparent)]'
