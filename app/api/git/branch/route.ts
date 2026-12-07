@@ -1,5 +1,5 @@
 import { defineApiRoute } from '@/initializer/controller'
-import { apiBadRequest } from '@/initializer/response'
+import { apiBadRequest, apiErrorFromThrown } from '@/initializer/response'
 import { gitCheckout, gitCherryPick, gitCreateBranch, gitDeleteBranch, gitMergeBranch, gitRebaseBranch, gitRenameBranch } from '@/services/git/operations'
 
 export const runtime = 'nodejs'
@@ -20,6 +20,7 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
     remote?: unknown
     abort?: unknown
     continue?: unknown
+    ephemeralCredentialId?: unknown
   } | null
 
   const repo = String(body?.repo || '').trim()
@@ -50,6 +51,7 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
       return await gitDeleteBranch(repo, branch, Boolean(body?.force), {
         isRemote: Boolean(body?.isRemote),
         remote: typeof body?.remote === 'string' ? body.remote : undefined,
+        ephemeralCredentialId: typeof body?.ephemeralCredentialId === 'string' ? body.ephemeralCredentialId : undefined,
       })
     }
 
@@ -85,6 +87,6 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
 
     return apiBadRequest(`未知的分支操作: ${action}`)
   } catch (error) {
-    return apiBadRequest(error instanceof Error ? error.message : '分支操作失败')
+    return apiErrorFromThrown(error, '分支操作失败')
   }
 })

@@ -23,6 +23,8 @@ import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib
 import { enrichRepoHygieneMetadata } from '@/services/git/branch-hygiene-probe'
 
 import { isEphemeralRepoPath } from './ephemeral'
+import { buildLocalGitEnv } from './local-auth'
+import { throwIfLocalPermissionError } from './local-permission'
 import { readBranchMarks } from './marks'
 import { getProjectRemotes, listGitProjects, originUrl, rememberLocalProject, writeLastOpenedRepo } from './projects'
 import { parseGitHubRepo, readRemoteGitLog } from './remote-provider'
@@ -41,12 +43,18 @@ function gitFailure(error: unknown): string {
 }
 
 export async function git(repo: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', ['-C', repo, ...args], {
-    maxBuffer: 8 * 1024 * 1024,
-    timeout: 15000,
-    encoding: 'utf8',
-  })
-  return stdout
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', repo, ...args], {
+      env: buildLocalGitEnv(),
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 15000,
+      encoding: 'utf8',
+    })
+    return stdout
+  } catch (error) {
+    throwIfLocalPermissionError(error, { targetPath: repo, defaultScope: 'files_and_folders' })
+    throw error
+  }
 }
 
 export async function gitOptional(repo: string, args: string[]): Promise<string> {
@@ -71,14 +79,16 @@ export async function resolveGitRepo(input?: string): Promise<string> {
   if (raw) {
     try {
       return (await git(raw, ['rev-parse', '--show-toplevel'])).trim()
-    } catch {
+    } catch (firstErr) {
+      throwIfLocalPermissionError(firstErr, { targetPath: raw, defaultScope: 'files_and_folders' })
       // Check registered projects if input was a project name or ID
       const projects = listGitProjects()
       const match = projects.find((p) => p.name.toLowerCase() === raw.toLowerCase() || p.id.toLowerCase() === raw.toLowerCase())
       if (match?.localPath && fs.existsSync(match.localPath)) {
         try {
           return (await git(match.localPath, ['rev-parse', '--show-toplevel'])).trim()
-        } catch {
+        } catch (matchErr) {
+          throwIfLocalPermissionError(matchErr, { targetPath: match.localPath, defaultScope: 'files_and_folders' })
           // Fall through
         }
       }
@@ -94,7 +104,8 @@ export async function resolveGitRepo(input?: string): Promise<string> {
         if (resolved.repoPathOrUrl && fs.existsSync(resolved.repoPathOrUrl)) {
           return (await git(resolved.repoPathOrUrl, ['rev-parse', '--show-toplevel'])).trim()
         }
-      } catch {
+      } catch (slugErr) {
+        throwIfLocalPermissionError(slugErr, { targetPath: raw, defaultScope: 'files_and_folders' })
         // Fall through
       }
 

@@ -6,7 +6,7 @@
  *   otherwise spawn `next dev` with YGGIT_SERVICE=app.
  * - Packaged: when `app.isPackaged`, start Next standalone from Resources/app-root.
  */
-const { app, BrowserWindow, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -126,6 +126,57 @@ function startNext() {
 }
 
 const ROOT_ORIGIN = new URL(ROOT_URL).origin
+
+const PRIVACY_SETTINGS_URIS = {
+  darwin: {
+    files_and_folders: 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders',
+    automation: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation',
+    filesystem: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+  },
+  win32: {
+    files_and_folders: 'ms-settings:privacy-broadfilesystemaccess',
+    automation: 'ms-settings:privacy',
+    filesystem: 'ms-settings:privacy-broadfilesystemaccess',
+  },
+}
+
+function isTrustedIpcSender(event) {
+  const frameUrl = event?.senderFrame?.url || ''
+  try {
+    return new URL(frameUrl).origin === ROOT_ORIGIN
+  } catch {
+    return false
+  }
+}
+
+ipcMain.handle('yggit:pick-directory', async (event, options) => {
+  if (!isTrustedIpcSender(event) || !mainWindow || mainWindow.isDestroyed()) {
+    return { ok: false, error: 'Untrusted sender frame' }
+  }
+  const properties = ['openDirectory']
+  if (options?.multiple) properties.push('multiSelections')
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: typeof options?.prompt === 'string' && options.prompt.trim() ? options.prompt.trim() : 'Select Repository Folder',
+    properties,
+  })
+  if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+    return { ok: false, cancelled: true }
+  }
+  return { ok: true, paths: result.filePaths }
+})
+
+ipcMain.handle('yggit:open-privacy-settings', async (event, scope) => {
+  if (!isTrustedIpcSender(event)) {
+    return { ok: false, error: 'Untrusted sender frame' }
+  }
+  const platformMap = PRIVACY_SETTINGS_URIS[process.platform]
+  if (!platformMap) {
+    return { ok: false, error: 'Opening system privacy settings is unsupported on this OS' }
+  }
+  const safeScope = typeof scope === 'string' && Object.prototype.hasOwnProperty.call(platformMap, scope) ? scope : 'files_and_folders'
+  await shell.openExternal(platformMap[safeScope])
+  return { ok: true }
+})
 
 function isSafeExternalHttpUrl(rawUrl) {
   try {

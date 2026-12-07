@@ -1,5 +1,5 @@
 import { defineApiRoute } from '@/initializer/controller'
-import { apiBadRequest } from '@/initializer/response'
+import { apiErrorFromThrown } from '@/initializer/response'
 import { readGitHistory, readGitLog, searchGitCommits } from '@/services/git/read'
 import { parseGitHubRepo, readRemoteGitLog } from '@/services/git/remote-provider'
 
@@ -33,6 +33,6 @@ export const GET = defineApiRoute('get:/api/git/log', async ({ request }) => {
       ref,
     })
   } catch (error) {
-    return apiBadRequest(error instanceof Error ? error.message : 'git 失败')
+    return apiErrorFromThrown(error, 'git 失败')
   }
 })

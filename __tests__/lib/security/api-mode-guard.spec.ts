@@ -27,6 +27,8 @@ describe('Unified Edge vs Local API mode access guard', () => {
     expect(resolveApiAccessScope('get:/api/git/log')).toBe('local-only')
     expect(resolveApiAccessScope('post:/api/git/branch')).toBe('local-only')
     expect(resolveApiAccessScope('get:/api/git/watch')).toBe('local-only')
+    expect(resolveApiAccessScope('post:/api/git/local-credentials')).toBe('local-only')
+    expect(resolveApiAccessScope('post:/api/host/privacy-settings')).toBe('local-only')
     expect(resolveApiAccessScope('post:/api/git/agent/models')).toBe('local-only')
     expect(resolveApiAccessScope('get:/api/git/agent/profiles')).toBe('local-only')
     expect(resolveApiAccessScope('get:/api/brand-new-endpoint')).toBe('local-only')
@@ -39,6 +41,8 @@ describe('Unified Edge vs Local API mode access guard', () => {
     'get:/api/git/watch',
     'post:/api/pick',
     'post:/api/reveal',
+    'post:/api/git/local-credentials',
+    'post:/api/host/privacy-settings',
     'get:/api/git/agent/profiles',
     'post:/api/git/agent/models',
     'get:/api/unlisted',

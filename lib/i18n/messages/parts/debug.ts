@@ -26,6 +26,16 @@ export type DebugMessages = {
   caniuseObserverUnsupported: string
   caniuseBrowserUnsupported: string
   caniuseInsecureHttp: string
+  gitRecoveryTitle: string
+  gitMockLocalHttpsAuth: string
+  gitMockLocalSshAuth: string
+  gitMockLocalPerm: string
+  gitMockEdgeHandle: string
+  gitInjectLocalAuth: string
+  gitInjectLocalPerm: string
+  gitEnvMode: string
+  gitEnvBridge: string
+  gitEnvPicker: string
 }
 export const debugZh: DebugMessages = {
   title: '调试菜单',
@@ -55,6 +65,16 @@ export const debugZh: DebugMessages = {
   caniuseObserverUnsupported: '模拟不支持实时监听',
   caniuseBrowserUnsupported: '模拟旧版/非 Chromium 浏览器',
   caniuseInsecureHttp: '模拟非 HTTPS 上下文',
+  gitRecoveryTitle: 'Git 鉴权与权限调试',
+  gitMockLocalHttpsAuth: '预览 Local 凭证弹窗',
+  gitMockLocalSshAuth: '预览 Local SSH 回退弹窗',
+  gitMockLocalPerm: '预览 Local 系统权限弹窗',
+  gitMockEdgeHandle: '预览 Edge 句柄失效弹窗',
+  gitInjectLocalAuth: '下次操作注入鉴权失败',
+  gitInjectLocalPerm: '下次操作注入系统权限拒绝',
+  gitEnvMode: '驱动模式',
+  gitEnvBridge: '桌面桥接',
+  gitEnvPicker: '目录选择器',
 }
 export const debugEn: DebugMessages = {
   title: 'Debug menu',
@@ -84,6 +104,16 @@ export const debugEn: DebugMessages = {
   caniuseObserverUnsupported: 'Mock Watcher Unsupported',
   caniuseBrowserUnsupported: 'Mock Legacy Browser',
   caniuseInsecureHttp: 'Mock Insecure HTTP',
+  gitRecoveryTitle: 'Git Auth & Permission Debug',
+  gitMockLocalHttpsAuth: 'Preview Local Keychain Auth',
+  gitMockLocalSshAuth: 'Preview Local SSH Fallback',
+  gitMockLocalPerm: 'Preview Local OS Permission',
+  gitMockEdgeHandle: 'Preview Edge Handle Reauth',
+  gitInjectLocalAuth: 'Fail Next Op with Auth Error',
+  gitInjectLocalPerm: 'Fail Next Op with OS EPERM',
+  gitEnvMode: 'Driver',
+  gitEnvBridge: 'Bridge',
+  gitEnvPicker: 'Picker',
 }
 export const debugJa: DebugMessages = {
   title: 'デバッグメニュー',
@@ -113,6 +143,16 @@ export const debugJa: DebugMessages = {
   caniuseObserverUnsupported: '監視 API 非対応を模擬',
   caniuseBrowserUnsupported: '非対応ブラウザを模擬',
   caniuseInsecureHttp: '非 HTTPS 環境を模擬',
+  gitRecoveryTitle: 'Git 認証・権限デバッグ',
+  gitMockLocalHttpsAuth: 'Local 認証ダイアログ表示',
+  gitMockLocalSshAuth: 'Local SSH フォールバック表示',
+  gitMockLocalPerm: 'Local OS 権限ダイアログ表示',
+  gitMockEdgeHandle: 'Edge ハンドル再認可表示',
+  gitInjectLocalAuth: '次回操作を認証エラーにする',
+  gitInjectLocalPerm: '次回操作を OS 権限エラーにする',
+  gitEnvMode: 'ドライバー',
+  gitEnvBridge: 'ブリッジ',
+  gitEnvPicker: 'ピッカー',
 }
 export const debugKo: DebugMessages = {
   title: '디버그 메뉴',
@@ -142,6 +182,16 @@ export const debugKo: DebugMessages = {
   caniuseObserverUnsupported: '실시간 감시 미지원 모의',
   caniuseBrowserUnsupported: '구형 브라우저 모의',
   caniuseInsecureHttp: '비 HTTPS 환경 모의',
+  gitRecoveryTitle: 'Git 인증/권한 디버그',
+  gitMockLocalHttpsAuth: 'Local 인증 모달 미리보기',
+  gitMockLocalSshAuth: 'Local SSH 폴백 모달 미리보기',
+  gitMockLocalPerm: 'Local OS 권한 모달 미리보기',
+  gitMockEdgeHandle: 'Edge 핸들 재인증 모달',
+  gitInjectLocalAuth: '다음 작업 인증 오류 주입',
+  gitInjectLocalPerm: '다음 작업 OS 권한 오류 주입',
+  gitEnvMode: '드라이버',
+  gitEnvBridge: '브리지',
+  gitEnvPicker: '선택기',
 }
 export const debugCht: DebugMessages = {
   title: '除錯選單',
@@ -171,6 +221,16 @@ export const debugCht: DebugMessages = {
   caniuseObserverUnsupported: '模擬不支援即時監聽',
   caniuseBrowserUnsupported: '模擬舊版瀏覽器',
   caniuseInsecureHttp: '模擬非 HTTPS 環境',
+  gitRecoveryTitle: 'Git 驗證與權限除錯',
+  gitMockLocalHttpsAuth: '預覽 Local 憑證彈窗',
+  gitMockLocalSshAuth: '預覽 Local SSH 回退彈窗',
+  gitMockLocalPerm: '預覽 Local 系統權限彈窗',
+  gitMockEdgeHandle: '預覽 Edge 控制代碼失效彈窗',
+  gitInjectLocalAuth: '下次操作注入驗證失敗',
+  gitInjectLocalPerm: '下次操作注入系統權限拒絕',
+  gitEnvMode: '驅動模式',
+  gitEnvBridge: '桌面橋接',
+  gitEnvPicker: '目錄選擇器',
 }
 export const debugDe: DebugMessages = {
   title: 'Debug-Menü',
@@ -200,6 +260,16 @@ export const debugDe: DebugMessages = {
   caniuseObserverUnsupported: 'Watcher nicht unterstützt',
   caniuseBrowserUnsupported: 'Veralteten Browser simulieren',
   caniuseInsecureHttp: 'Unsicheres HTTP simulieren',
+  gitRecoveryTitle: 'Git-Auth- & Berechtigungs-Debug',
+  gitMockLocalHttpsAuth: 'Vorschau: Local-HTTPS-Auth',
+  gitMockLocalSshAuth: 'Vorschau: Local-SSH-Fallback',
+  gitMockLocalPerm: 'Vorschau: OS-Berechtigung',
+  gitMockEdgeHandle: 'Vorschau: Edge-Handle-Reauth',
+  gitInjectLocalAuth: 'Nächste Aktion: Auth-Fehler',
+  gitInjectLocalPerm: 'Nächste Aktion: OS-EPERM',
+  gitEnvMode: 'Treiber',
+  gitEnvBridge: 'Bridge',
+  gitEnvPicker: 'Auswahl',
 }
 export const debugEs: DebugMessages = {
   title: 'Menú de depuración',
@@ -229,6 +299,16 @@ export const debugEs: DebugMessages = {
   caniuseObserverUnsupported: 'Simular observador no compatible',
   caniuseBrowserUnsupported: 'Simular navegador antiguo',
   caniuseInsecureHttp: 'Simular HTTP no seguro',
+  gitRecoveryTitle: 'Depuración Git Auth y Permisos',
+  gitMockLocalHttpsAuth: 'Vista previa Auth Local',
+  gitMockLocalSshAuth: 'Vista previa Fallback SSH',
+  gitMockLocalPerm: 'Vista previa Permiso OS',
+  gitMockEdgeHandle: 'Vista previa Reauth Edge',
+  gitInjectLocalAuth: 'Fallar siguiente op (Auth)',
+  gitInjectLocalPerm: 'Fallar siguiente op (OS EPERM)',
+  gitEnvMode: 'Controlador',
+  gitEnvBridge: 'Puente',
+  gitEnvPicker: 'Selector',
 }
 export const debugFr: DebugMessages = {
   title: 'Menu de débogage',
@@ -258,6 +338,16 @@ export const debugFr: DebugMessages = {
   caniuseObserverUnsupported: 'Simuler observateur non supporté',
   caniuseBrowserUnsupported: 'Simuler ancien navigateur',
   caniuseInsecureHttp: 'Simuler HTTP non sécurisé',
+  gitRecoveryTitle: 'Débogage Auth & Permissions Git',
+  gitMockLocalHttpsAuth: 'Aperçu Auth Local',
+  gitMockLocalSshAuth: 'Aperçu Fallback SSH',
+  gitMockLocalPerm: 'Aperçu Permission OS',
+  gitMockEdgeHandle: 'Aperçu Réauth Edge',
+  gitInjectLocalAuth: 'Simuler échec Auth suivant',
+  gitInjectLocalPerm: 'Simuler échec OS EPERM suivant',
+  gitEnvMode: 'Pilote',
+  gitEnvBridge: 'Pont',
+  gitEnvPicker: 'Sélecteur',
 }
 export const debugRu: DebugMessages = {
   title: 'Меню отладки',
@@ -287,6 +377,16 @@ export const debugRu: DebugMessages = {
   caniuseObserverUnsupported: 'Имитация без FileSystemObserver',
   caniuseBrowserUnsupported: 'Имитация старого браузера',
   caniuseInsecureHttp: 'Имитация небезопасного HTTP',
+  gitRecoveryTitle: 'Отладка Git Auth и прав',
+  gitMockLocalHttpsAuth: 'Предпросмотр Local Auth',
+  gitMockLocalSshAuth: 'Предпросмотр SSH Fallback',
+  gitMockLocalPerm: 'Предпросмотр прав ОС',
+  gitMockEdgeHandle: 'Предпросмотр Edge Handle',
+  gitInjectLocalAuth: 'Сбой Auth на след. операции',
+  gitInjectLocalPerm: 'Сбой прав ОС на след. операции',
+  gitEnvMode: 'Драйвер',
+  gitEnvBridge: 'Мост',
+  gitEnvPicker: 'Выбор',
 }
 export const debugPtBR: DebugMessages = {
   title: 'Menu de depuração',
@@ -316,4 +416,14 @@ export const debugPtBR: DebugMessages = {
   caniuseObserverUnsupported: 'Simular observador sem suporte',
   caniuseBrowserUnsupported: 'Simular navegador legado',
   caniuseInsecureHttp: 'Simular HTTP inseguro',
+  gitRecoveryTitle: 'Depuração Git Auth e Permissões',
+  gitMockLocalHttpsAuth: 'Prévia Auth Local',
+  gitMockLocalSshAuth: 'Prévia Fallback SSH',
+  gitMockLocalPerm: 'Prévia Permissão SO',
+  gitMockEdgeHandle: 'Prévia Reauth Edge',
+  gitInjectLocalAuth: 'Simular falha Auth na próxima',
+  gitInjectLocalPerm: 'Simular falha EPERM na próxima',
+  gitEnvMode: 'Driver',
+  gitEnvBridge: 'Ponte',
+  gitEnvPicker: 'Seletor',
 }

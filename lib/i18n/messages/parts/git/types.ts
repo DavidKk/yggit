@@ -886,6 +886,28 @@ export type GitMessages = {
     edgeAuthRemember: string
     edgeAuthCancel: string
     edgeAuthSubmit: string
+    localAuthRememberKeychain: string
+    localAuthSshTitle: string
+    localAuthSshDesc: string
+    localAuthSshRetry: string
+    localAuthSshSwitchHttps: string
+    localPermTitle: string
+    localPermAutomationDesc: string
+    localPermFilesDesc: string
+    localPermOpenSettings: string
+    localPermRetry: string
+    localPermManualLabel: string
+    localPermManualPlaceholder: string
+    localPermManualSubmit: string
+    localPermRevealFinder: string
+    localPermSwitchProject: string
+    localPermClose: string
+    edgeHandleTitle: string
+    edgeHandleDesc: string
+    edgeHandleReauthBtn: string
+    edgeHandleSwitchBtn: string
+    edgeHandleCancelBtn: string
+    edgeHandlePermHint: string
   }
   caniuse: {
     title: string

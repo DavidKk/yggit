@@ -1,5 +1,5 @@
 import { defineApiRoute } from '@/initializer/controller'
-import { apiBadRequest, apiOk } from '@/initializer/response'
+import { apiBadRequest, apiErrorFromThrown, apiOk } from '@/initializer/response'
 import {
   gitCommit,
   gitCreateFile,
@@ -66,6 +66,7 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
     target?: unknown
     remote?: unknown
     mode?: unknown
+    ephemeralCredentialId?: unknown
   } | null
 
   const repo = String(body?.repo || '').trim()
@@ -84,6 +85,7 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
         amend: Boolean(body?.amend),
         noVerify: Boolean(body?.noVerify),
         pushAfter: Boolean(body?.pushAfter),
+        ephemeralCredentialId: typeof body?.ephemeralCredentialId === 'string' ? body.ephemeralCredentialId : undefined,
       })
     }
 
@@ -197,6 +199,6 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
 
     return apiBadRequest(`未知的提交操作: ${action}`)
   } catch (error) {
-    return apiBadRequest(error instanceof Error ? error.message : '操作失败')
+    return apiErrorFromThrown(error, '操作失败')
   }
 })

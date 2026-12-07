@@ -34,7 +34,6 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
       ),
     [entries]
   )
-  const customs = useMemo(() => entries.filter((entry) => entry.custom), [entries])
   const hasActive = actions.some((action) => action.active)
 
   useEffect(() => {
@@ -147,35 +146,40 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
               </div>
               {/* Plain overflow — ScrollArea observers remasure every mutation and keep the popup “unstable” for clicks. */}
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
-                <div className="flex flex-col gap-px">
-                  {actions.map((action) => (
-                    <button
-                      key={action.key}
-                      type="button"
-                      disabled={action.disabled}
-                      aria-pressed={action.active || undefined}
-                      className={cn(
-                        'flex w-full items-center gap-2 rounded-[0.2rem] px-1.5 py-1 text-left text-[11px] text-ink outline-none',
-                        'hover:bg-[var(--overlay-08)] focus-visible:bg-[var(--overlay-08)]',
-                        action.active && 'text-accent',
-                        action.disabled && 'cursor-not-allowed opacity-45'
-                      )}
-                      onMouseDown={(event) => {
-                        // Keep focus in the popup so outside-press dismiss does not eat the click.
-                        if (event.button === 0) event.preventDefault()
-                      }}
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        if (!action.disabled) action.run()
-                      }}
-                    >
-                      <LuCheck className={cn('size-3.5 shrink-0', action.active ? 'opacity-100' : 'opacity-0')} aria-hidden />
-                      <span className="min-w-0 flex-1 truncate">{action.label}</span>
-                    </button>
-                  ))}
-                  {customs.map((entry) => (
-                    <div key={entry.id}>{entry.custom}</div>
+                <div className="flex flex-col gap-1.5">
+                  {entries.map((entry, entryIdx) => (
+                    <div key={entry.id} className={cn('flex flex-col gap-px', entryIdx > 0 && 'border-t border-line/70 pt-1.5')}>
+                      {entry.title ? <div className="px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-ink-soft/75 uppercase">{entry.title}</div> : null}
+                      {entry.actions.map((action) => (
+                        <button
+                          key={`${entry.id}:${action.id}`}
+                          type="button"
+                          disabled={action.disabled}
+                          aria-pressed={action.active || undefined}
+                          className={cn(
+                            'flex w-full items-center gap-2 rounded-[0.2rem] px-1.5 py-1 text-left text-[11px] text-ink outline-none',
+                            'hover:bg-[var(--overlay-08)] focus-visible:bg-[var(--overlay-08)]',
+                            action.active && 'text-accent',
+                            action.disabled && 'cursor-not-allowed opacity-45'
+                          )}
+                          onMouseDown={(event) => {
+                            // Keep focus in the popup so outside-press dismiss does not eat the click.
+                            if (event.button === 0) event.preventDefault()
+                          }}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            if (action.disabled) return
+                            if (action.closeOnRun) setOpen(false)
+                            action.run()
+                          }}
+                        >
+                          <LuCheck className={cn('size-3.5 shrink-0', action.active ? 'opacity-100' : 'opacity-0')} aria-hidden />
+                          <span className="min-w-0 flex-1 truncate">{action.label}</span>
+                        </button>
+                      ))}
+                      {entry.custom ? <div>{entry.custom}</div> : null}
+                    </div>
                   ))}
                   {children}
                 </div>

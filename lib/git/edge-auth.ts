@@ -2,6 +2,7 @@ import type { AuthCallback, AuthFailureCallback, AuthSuccessCallback, GitAuth } 
 
 import { resolveGitCorsProxyPrefix } from '@/lib/git/cors-proxy-shared'
 import { getEdgeRemoteProjects } from '@/lib/git/indexeddb-handles'
+import { defaultGitAuthUsername, type ParsedGitRemoteLocation, parseGitRemoteLocation } from '@/lib/git/remote-location'
 import { deleteEdgeSecret, isWebCryptoVaultSupported, openEdgeSecret, sealEdgeSecret } from '@/lib/security/edge-vault'
 
 export interface StoredGitPatCredential {
@@ -9,15 +10,19 @@ export interface StoredGitPatCredential {
   password: string
 }
 
-export type EdgeGitOperation = 'push' | 'pull' | 'fetch'
+export type EdgeGitOperation = 'push' | 'pull' | 'fetch' | 'clone' | 'delete_remote_branch' | 'sync_branch'
 
 export interface EdgeGitAuthRequest {
   id: string
+  mode?: 'edge' | 'local'
+  protocol?: 'https' | 'http' | 'ssh'
+  localSshFallback?: boolean
   operation: EdgeGitOperation
   remoteName: string
   remoteUrl: string
   origin: string
   host: string
+  path?: string
   defaultUsername: string
   suggestedHttpsUrl?: string
   isRetry: boolean
@@ -28,6 +33,7 @@ export type EdgeGitAuthResponse =
   | { cancelled: true }
   | {
       cancelled: false
+      sshRetryOnly?: boolean
       username: string
       password: string
       remember: boolean
@@ -39,8 +45,7 @@ export type EdgeGitAuthPromptHandler = (request: EdgeGitAuthRequest) => Promise<
 export type ParsedEdgeRemoteLocation =
   | { kind: 'http'; url: string; origin: string; host: string }
   | { kind: 'ssh'; url: string; suggestedHttpsUrl: string; origin: string; host: string }
-  | { kind: 'local'; url: string }
-  | { kind: 'invalid'; url: string }
+  | Extract<ParsedGitRemoteLocation, { kind: 'local' | 'invalid' }>
 
 const SESSION_CREDENTIALS = new Map<string, StoredGitPatCredential>()
 const SKIP_REMOTE_PROJECT_TOKEN_ORIGINS = new Set<string>()
@@ -51,82 +56,29 @@ function vaultKeyForOrigin(origin: string): string {
   return `git-pat:${origin}`
 }
 
-function isWindowsDrivePath(value: string): boolean {
-  return /^[A-Za-z]:[/\\]/.test(value)
-}
+export { defaultGitAuthUsername }
 
-/** Determine a sensible HTTPS Git username default for PAT auth when user omits username. */
-export function defaultGitAuthUsername(urlOrHost: string): string {
-  const lower = urlOrHost.toLowerCase()
-  if (lower.includes('gitlab')) return 'oauth2'
-  if (lower.includes('github')) return 'x-access-token'
-  if (lower.includes('bitbucket')) return 'x-token-auth'
-  return 'git'
-}
-
-/** Parse and categorize an Edge repository remote URL (HTTPS/HTTP, SSH, or local disk path). */
+/** Parse a remote URL while preserving the backwards-compatible Edge shape. */
 export function parseEdgeRemoteLocation(remoteUrl: string): ParsedEdgeRemoteLocation {
-  const trimmed = remoteUrl.trim()
-  if (!trimmed) return { kind: 'invalid', url: trimmed }
-
-  if (trimmed.startsWith('file://') || trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../') || isWindowsDrivePath(trimmed)) {
-    return { kind: 'local', url: trimmed }
-  }
-
-  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
-    try {
-      const parsed = new URL(trimmed)
-      parsed.username = ''
-      parsed.password = ''
-      const cleanUrl = parsed.toString()
-      return {
-        kind: 'http',
-        url: cleanUrl,
-        origin: parsed.origin,
-        host: parsed.host.toLowerCase(),
-      }
-    } catch {
-      return { kind: 'invalid', url: trimmed }
+  const parsed = parseGitRemoteLocation(remoteUrl)
+  if (parsed.kind === 'http') {
+    return {
+      kind: 'http',
+      url: parsed.url,
+      origin: parsed.origin,
+      host: parsed.host,
     }
   }
-
-  if (trimmed.startsWith('ssh://')) {
-    try {
-      const parsed = new URL(trimmed)
-      const host = parsed.hostname.toLowerCase()
-      const cleanPath = parsed.pathname.replace(/^\/+/, '')
-      if (!host || !cleanPath) return { kind: 'invalid', url: trimmed }
-      const suggestedHttpsUrl = `https://${host}/${cleanPath}`
-      return {
-        kind: 'ssh',
-        url: trimmed,
-        suggestedHttpsUrl,
-        origin: `https://${host}`,
-        host,
-      }
-    } catch {
-      return { kind: 'invalid', url: trimmed }
+  if (parsed.kind === 'ssh') {
+    return {
+      kind: 'ssh',
+      url: parsed.url,
+      suggestedHttpsUrl: parsed.suggestedHttpsUrl,
+      origin: parsed.origin,
+      host: parsed.host,
     }
   }
-
-  // SCP-style SSH syntax: git@github.com:owner/repo.git
-  const scpMatch = trimmed.match(/^(?:[^@\s]+@)?([^:/\s]+):([^\s]+)$/)
-  if (scpMatch) {
-    const host = scpMatch[1].toLowerCase()
-    const cleanPath = scpMatch[2].replace(/^\/+/, '')
-    if (host && cleanPath) {
-      const suggestedHttpsUrl = `https://${host}/${cleanPath}`
-      return {
-        kind: 'ssh',
-        url: trimmed,
-        suggestedHttpsUrl,
-        origin: `https://${host}`,
-        host,
-      }
-    }
-  }
-
-  return { kind: 'invalid', url: trimmed }
+  return parsed
 }
 
 /** Register the active UI modal handler for Edge Git HTTPS authentication prompts. */

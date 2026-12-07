@@ -4,9 +4,11 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { readApiErrorMessage } from '@/lib/api-error'
+import { getYggitDesktopBridge } from '@/lib/desktop-bridge'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { isFileSystemAccessSupported } from '@/lib/git/indexeddb-handles'
+import { executeWithLocalRecovery, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
 import {
   applyOptimisticClearFolder,
   applyOptimisticCreateFolder,
@@ -16,6 +18,7 @@ import {
   applyOptimisticRenameFolder,
   applyOptimisticSetProjectLabel,
 } from '@/lib/git/optimistic-updates'
+import { buildLocalDriverError, LocalActionRecoveryError } from '@/lib/git/recovery-types'
 import type { GitCommit, GitLogView, GitProjectCatalog, GitProjectView, GitSelection } from '@/lib/git/types'
 import { logError, logInfo } from '@/lib/logger'
 
@@ -67,37 +70,72 @@ export function useGitProjectActions({
     if (message) notification.error(message)
   }
 
-  async function pickFolders(prompt: string, multiple = false) {
+  async function pickFolders(prompt: string, multiple = false): Promise<string[]> {
     if (getDriverMode() === 'edge') {
       reportError(t('git.errors.unsupportedFileSystemAccess'))
-      return [] as string[]
+      return []
     }
-    setPicking(true)
-    try {
-      const response = await fetch('/api/pick', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'folder', prompt, multiple }),
-      })
-      const body = (await response.json()) as { ok?: boolean; path?: string; paths?: string[]; cancelled?: boolean }
-      if (body.cancelled) return [] as string[]
-      const paths = Array.isArray(body.paths)
-        ? body.paths.map((item) => String(item || '').trim()).filter(Boolean)
-        : String(body.path || '').trim()
-          ? [String(body.path).trim()]
-          : []
-      if (!response.ok || body.ok === false || paths.length === 0) {
-        reportError(
-          getDriverMode() === 'edge' && (!response.ok || body.ok === false) ? t('git.errors.unsupportedFileSystemAccess') : readApiErrorMessage(body, t('git.errors.openFolder'))
-        )
-        return [] as string[]
+    const desktop = getYggitDesktopBridge()
+    if (desktop?.pickDirectory) {
+      setPicking(true)
+      try {
+        const res = await desktop.pickDirectory({ prompt, multiple })
+        if (res.cancelled) return []
+        const paths = Array.isArray(res.paths) ? res.paths.map((item) => String(item || '').trim()).filter(Boolean) : []
+        if (res.ok && paths.length > 0) return paths
+        if (res.error) reportError(res.error)
+        return []
+      } catch {
+        reportError(t('git.errors.openFolder'))
+        return []
+      } finally {
+        setPicking(false)
       }
-      return paths
-    } catch {
-      reportError(getDriverMode() === 'edge' ? t('git.errors.unsupportedFileSystemAccess') : t('git.errors.openFolder'))
-      return [] as string[]
-    } finally {
-      setPicking(false)
+    }
+
+    const requestServerPick = async (): Promise<string[]> => {
+      setPicking(true)
+      try {
+        const response = await fetch('/api/pick', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: 'folder', prompt, multiple }),
+        })
+        const body = (await response.json()) as { ok?: boolean; path?: string; paths?: string[]; cancelled?: boolean; error?: unknown }
+        if (body.cancelled) return []
+        const paths = Array.isArray(body.paths)
+          ? body.paths.map((item) => String(item || '').trim()).filter(Boolean)
+          : String(body.path || '').trim()
+            ? [String(body.path).trim()]
+            : []
+        if (!response.ok || body.ok === false || paths.length === 0) {
+          throw buildLocalDriverError(body, t('git.errors.openFolder'))
+        }
+        return paths
+      } finally {
+        setPicking(false)
+      }
+    }
+
+    try {
+      return await requestServerPick()
+    } catch (err) {
+      if (err instanceof LocalActionRecoveryError && err.code === 'LOCAL_PERMISSION_REQUIRED' && err.details.kind === 'local_permission') {
+        const res = await requestLocalPermissionResolution(err.details, err.message)
+        if (res.action === 'retry') {
+          try {
+            return await requestServerPick()
+          } catch (retryErr) {
+            reportError(retryErr instanceof Error ? retryErr.message : t('git.errors.openFolder'))
+            return []
+          }
+        }
+        if (res.action === 'manual_path') return [res.manualPath]
+        if (res.action === 'switch_project') openWorkspaceProjectMenu()
+        return []
+      }
+      reportError(err instanceof Error ? err.message : t('git.errors.openFolder'))
+      return []
     }
   }
 
@@ -367,20 +405,25 @@ export function useGitProjectActions({
     if (!parent) return ''
     setBusy(true)
     try {
-      const response = await fetch('/api/git/clone', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: project.id, parent }),
-      })
-      const body = (await response.json()) as { ok?: boolean; path?: string; projects?: GitProjectView[]; folders?: string[] }
-      if (!response.ok || body.ok === false || !body.path) return readApiErrorMessage(body, t('git.errors.cloneFailed'))
+      const body = await executeWithLocalRecovery(async (ephemeralCredentialId) => {
+        const response = await fetch('/api/git/clone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: project.id, parent, ...(ephemeralCredentialId ? { ephemeralCredentialId } : {}) }),
+        })
+        const parsed = (await response.json()) as { ok?: boolean; path?: string; projects?: GitProjectView[]; folders?: string[]; error?: unknown }
+        if (!response.ok || parsed.ok === false || !parsed.path) {
+          throw buildLocalDriverError(parsed, t('git.errors.cloneFailed'))
+        }
+        return parsed
+      }, {})
       applyCatalog(body)
       closeMenu()
       logInfo('git', `Cloned repository ${project.name} to ${body.path}`)
-      await load(body.path)
+      await load(body.path!)
       return ''
-    } catch {
-      return t('git.errors.cloneFailed')
+    } catch (err) {
+      return err instanceof Error ? err.message : t('git.errors.cloneFailed')
     } finally {
       setBusy(false)
     }

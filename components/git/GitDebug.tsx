@@ -23,6 +23,7 @@ export function GitDebug() {
   const registration = useMemo<DebugRegistration>(
     () => ({
       id: 'git:ui',
+      order: 10,
       title: t('debug.gitTitle'),
       actions: [
         {

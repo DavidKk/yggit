@@ -1,5 +1,5 @@
 import { defineApiRoute } from '@/initializer/controller'
-import { apiBadRequest } from '@/initializer/response'
+import { apiBadRequest, apiErrorFromThrown } from '@/initializer/response'
 import { gitFetch, gitPull, gitPush } from '@/services/git/operations'
 
 export const runtime = 'nodejs'
@@ -16,12 +16,14 @@ export const POST = defineApiRoute('post:/api/git/sync', async ({ request }) => 
     rebase?: unknown
     ffOnly?: unknown
     prune?: unknown
+    ephemeralCredentialId?: unknown
   } | null
 
   const repo = String(body?.repo || '').trim()
   if (!repo) return apiBadRequest('缺少仓库路径')
 
   const action = String(body?.action || 'push').trim()
+  const ephemeralCredentialId = typeof body?.ephemeralCredentialId === 'string' && body.ephemeralCredentialId.trim() ? body.ephemeralCredentialId.trim() : undefined
 
   try {
     if (action === 'push') {
@@ -30,6 +32,7 @@ export const POST = defineApiRoute('post:/api/git/sync', async ({ request }) => 
         branch: typeof body?.branch === 'string' ? body.branch : undefined,
         setUpstream: Boolean(body?.setUpstream),
         force: Boolean(body?.force),
+        ephemeralCredentialId,
       })
     }
 
@@ -39,6 +42,7 @@ export const POST = defineApiRoute('post:/api/git/sync', async ({ request }) => 
         branch: typeof body?.branch === 'string' ? body.branch : undefined,
         rebase: Boolean(body?.rebase),
         ffOnly: Boolean(body?.ffOnly),
+        ephemeralCredentialId,
       })
     }
 
@@ -48,11 +52,12 @@ export const POST = defineApiRoute('post:/api/git/sync', async ({ request }) => 
         remote,
         all: remote ? Boolean(body?.all) : body?.all !== false,
         prune: body?.prune !== false,
+        ephemeralCredentialId,
       })
     }
 
     return apiBadRequest(`未知的同步操作: ${action}`)
   } catch (error) {
-    return apiBadRequest(error instanceof Error ? error.message : '同步操作失败')
+    return apiErrorFromThrown(error, '同步操作失败')
   }
 })

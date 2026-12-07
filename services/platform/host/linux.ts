@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import type { LocalPermissionScope } from '@/lib/git/recovery-types'
+
 import { assertPathExists, spawnDetached } from './shared'
 import type { HostShellCapability, LaunchShellOptions } from './types'
 
@@ -16,6 +18,10 @@ export class LinuxHostShell implements HostShellCapability {
   open(targetPath: string): Promise<void> {
     assertPathExists(targetPath)
     return spawnDetached('xdg-open', [path.resolve(targetPath)])
+  }
+
+  openPrivacySettings(_scope: LocalPermissionScope): Promise<void> {
+    return Promise.reject(new Error('Opening system privacy settings is not supported automatically on Linux'))
   }
 
   launchShell(shellApp: string, contentRoot: string, _options?: LaunchShellOptions): Promise<void> {

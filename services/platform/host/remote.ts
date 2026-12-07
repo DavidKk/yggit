@@ -1,3 +1,5 @@
+import type { LocalPermissionScope } from '@/lib/git/recovery-types'
+
 import type { HostShellCapability } from './types'
 
 /** remote 无本机文件管理器 / 壳启动 */
@@ -10,6 +12,10 @@ export class RemoteHostShell implements HostShellCapability {
 
   open(_targetPath: string): Promise<void> {
     return Promise.reject(new Error('Opening local path is not supported in current service mode'))
+  }
+
+  openPrivacySettings(_scope: LocalPermissionScope): Promise<void> {
+    return Promise.reject(new Error('System privacy settings are not supported in current service mode'))
   }
 
   launchShell(_shellApp: string, _contentRoot: string): Promise<void> {

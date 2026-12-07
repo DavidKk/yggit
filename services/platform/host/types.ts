@@ -1,3 +1,5 @@
+import type { LocalPermissionScope } from '@/lib/git/recovery-types'
+
 export type LaunchShellOptions = {
   silent?: boolean
   extraArgs?: string[]
@@ -8,5 +10,6 @@ export interface HostShellCapability {
   readonly id: 'hostShell'
   reveal(targetPath: string): Promise<void>
   open(targetPath: string): Promise<void>
+  openPrivacySettings(scope: LocalPermissionScope): Promise<void>
   launchShell(shellApp: string, contentRoot: string, options?: LaunchShellOptions): Promise<void>
 }

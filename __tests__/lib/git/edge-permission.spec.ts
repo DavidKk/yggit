@@ -242,4 +242,23 @@ describe('Edge write permission & SecurityError handling', () => {
     })
     expect(notify.error).toHaveBeenCalledWith("EPERM: GIT_POLICY_BLOCKED: Browser security policy blocks write file on '.git/config'")
   })
+
+  it('recognizes RESOURCE_UNRESOLVED and enforces .git check even when stored handle is missing', async () => {
+    expect(isEdgePermissionError(new Error('RESOURCE_UNRESOLVED: Directory handle for "repo_missing" not found.'))).toBe(true)
+
+    jest.mocked(getDirectoryHandle).mockResolvedValue(null)
+    const nonGitPicked = {
+      kind: 'directory' as const,
+      name: 'parent-folder',
+      queryPermission: jest.fn(async () => 'granted' as PermissionState),
+      requestPermission: jest.fn(async () => 'granted' as PermissionState),
+      getDirectoryHandle: jest.fn(async () => {
+        throw new Error('NotFoundError')
+      }),
+    } as unknown as FileSystemDirectoryHandle
+    window.showDirectoryPicker = jest.fn(async () => nonGitPicked)
+
+    await expect(reauthorizeEdgeDirectoryHandle('repo_missing', 'readwrite')).resolves.toBe(false)
+    expect(saveDirectoryHandle).not.toHaveBeenCalled()
+  })
 })

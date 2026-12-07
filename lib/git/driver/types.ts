@@ -75,6 +75,7 @@ export interface GitCommitOptions {
   amend?: boolean
   noVerify?: boolean
   pushAfter?: boolean
+  ephemeralCredentialId?: string
 }
 
 export interface GitPushOptions {
@@ -82,6 +83,7 @@ export interface GitPushOptions {
   branch?: string
   setUpstream?: boolean
   force?: boolean
+  ephemeralCredentialId?: string
 }
 
 export interface GitPullOptions {
@@ -89,12 +91,14 @@ export interface GitPullOptions {
   branch?: string
   rebase?: boolean
   ffOnly?: boolean
+  ephemeralCredentialId?: string
 }
 
 export interface GitFetchOptions {
   remote?: string
   all?: boolean
   prune?: boolean
+  ephemeralCredentialId?: string
 }
 
 export interface GitStashOptions {

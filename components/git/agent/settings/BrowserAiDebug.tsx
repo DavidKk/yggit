@@ -14,6 +14,7 @@ export function BrowserAiDebug() {
   const registration = useMemo<DebugRegistration>(
     () => ({
       id: 'agent:browser-ai',
+      order: 90,
       title: t('gitAgent.debugBrowserAiTitle') || 'Browser AI',
       actions: [
         {

@@ -206,6 +206,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     if (!result.ok && result.error?.code !== 'context_stale') notification.error(t('git.page.noCommitsInRef'))
   }
   useEffect(() => {
+    function onOpenProjectMenu() {
+      setMenuOpen(true)
+    }
+    window.addEventListener('yggit:open_project_menu', onOpenProjectMenu)
+    return () => window.removeEventListener('yggit:open_project_menu', onOpenProjectMenu)
+  }, [])
+  useEffect(() => {
     const host = projectFindRef.current
     if (!host) return
     function onFind() {
@@ -405,7 +412,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   scopeRef.current = scope
 
-  const { load, loadRef } = useGitLogRepoLoader({
+  const { load, loadRef, reauthorizeFailedRepo } = useGitLogRepoLoader({
     view,
     projects,
     initialCommitHash,
@@ -594,7 +601,16 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
         />
 
         {!view ? (
-          <GitLogNoRepoState error={error} onChooseFolder={() => void chooseFolder()} onOpenMenu={() => setMenuOpen(true)} t={t} />
+          <GitLogNoRepoState
+            error={error}
+            onChooseFolder={() => {
+              void reauthorizeFailedRepo().then((handled) => {
+                if (!handled) void chooseFolder()
+              })
+            }}
+            onOpenMenu={() => setMenuOpen(true)}
+            t={t}
+          />
         ) : (
           <div ref={frameRef} className="relative flex min-h-0 flex-1 overflow-hidden" style={frameStyle}>
             {filePanel || (selected && (selectedFile || (conflictViewActive && conflicts[selected.hash]))) ? (

@@ -91,9 +91,9 @@ export function GitAssociateRepoGuide({ identity }: Props) {
     setPicking(true)
     setError('')
     try {
-      // 1. In Edge mode or when showDirectoryPicker is supported, use Web FS
-      if (getDriverMode() === 'edge' || isFileSystemAccessSupported()) {
-        if (window.showDirectoryPicker) {
+      // 1. Edge mode strictly uses browser File System Access API; LOCAL mode stays on native server/Electron picker
+      if (getDriverMode() === 'edge') {
+        if (isFileSystemAccessSupported() && window.showDirectoryPicker) {
           try {
             const handle = await window.showDirectoryPicker({ mode: 'readwrite' })
             if (handle) {
@@ -110,11 +110,9 @@ export function GitAssociateRepoGuide({ identity }: Props) {
             }
           }
         }
-        if (getDriverMode() === 'edge') {
-          setError(t('git.errors.unsupportedFileSystemAccess'))
-          setPicking(false)
-          return
-        }
+        setError(t('git.errors.unsupportedFileSystemAccess'))
+        setPicking(false)
+        return
       }
 
       // 2. Fallback to local server picker ONLY in Local mode

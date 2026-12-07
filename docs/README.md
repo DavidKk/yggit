@@ -48,6 +48,8 @@ Welcome to the Yggit documentation repository. Yggit is a high-performance, orga
 - [Edge Performance, Algorithmic Pruning & Worker Isolation PRD](prd/edge-performance-and-worker-optimization.md) - Staged requirements for conflict tree pruning, cache preservation, log walker sharing, and dedicated Edge Worker isolation.
 - [Edge Performance & Worker Isolation Architecture](technical/edge-performance-and-worker-optimization.md) - Technical design detailing Phase 1–3 optimizations, `isomorphic-git@1.44.13` boundaries, scenario routing matrix, and Worker ownership.
 - [Auth, RBAC, External Auth Adapters & Proxy Isolation](technical/auth-rbac-and-proxy-isolation.md) - Toggleable login protection, built-in SQLite RBAC user/role management, external header/webhook adapters, and public/local SSRF proxy hardening.
+- [LOCAL Keychain Auth, Desktop Picker & Edge Handle Reauth PRD](prd/local-keychain-auth-and-desktop-picker.md) - Product requirements for GitKraken-style HTTPS credential prompting, OS Keychain persistence (`erase` + `store`) with auto-retry in LOCAL mode, native Electron folder picking / TCC permission modal remedies, and Edge handle expiration two-tier reauthorization modal.
+- [LOCAL Keychain Auth, Desktop Picker & Edge Handle Reauth Architecture](technical/local-keychain-auth-and-desktop-picker.md) - Technical design for structured `AUTH_REQUIRED`/`LOCAL_PERMISSION_REQUIRED` error envelopes, `GIT_TERMINAL_PROMPT=0` + `osxkeychain` `reject`/`approve` via `stdin`, Electron `dialog.showOpenDialog` IPC, and `EdgeHandleReauthModal` two-tier recovery.
 
 ## Standards
 

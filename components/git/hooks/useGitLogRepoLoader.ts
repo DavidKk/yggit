@@ -5,8 +5,12 @@ import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef 
 import { repoName } from '@/components/git/log-page/gitLogUtils'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { getDriverMode } from '@/lib/git/driver'
+import { isEdgePermissionError, reauthorizeEdgeDirectoryHandle } from '@/lib/git/edge-permission'
+import { openEdgeHandleReauthModal } from '@/lib/git/edge-permission-ui'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
+import { hasLocalPermissionHandler, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
+import { LocalActionRecoveryError } from '@/lib/git/recovery-types'
 import { reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
 import { type GitShareViewMode, makeShareUrl, parseRepoSlug, secondaryWorktreeParam } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
@@ -65,6 +69,7 @@ export function useGitLogRepoLoader({
 }) {
   const loadGenRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const lastFailedRepoRef = useRef('')
   const viewRef = useRef(view)
   viewRef.current = view
 
@@ -79,6 +84,7 @@ export function useGitLogRepoLoader({
 
   async function load(repo: string, loadOptions?: { locate?: string; worktreeSwitch?: boolean }) {
     const mode = getDriverMode()
+    lastFailedRepoRef.current = ''
     const currentView = viewRef.current
     const targetWt = loadOptions?.worktreeSwitch && currentView ? currentView.worktrees.find((w) => w.path === repo) : undefined
     if (targetWt && currentView) {
@@ -236,8 +242,35 @@ export function useGitLogRepoLoader({
       setSelectedHash('')
       setSelectedFile('')
       const msg = loadError instanceof Error ? loadError.message : t('git.errors.readGit')
+      lastFailedRepoRef.current = repo
       setError(msg)
-      onError?.(msg)
+      if (mode === 'edge' && isEdgePermissionError(loadError)) {
+        const handled = openEdgeHandleReauthModal({
+          repoId: repo,
+          repoName: repoName(repo),
+          mode: 'readwrite',
+          reason: msg,
+          onRetry: () => void loadRef.current(repo, loadOptions),
+        })
+        if (!handled) onError?.(msg)
+      } else if (
+        mode === 'local' &&
+        loadError instanceof LocalActionRecoveryError &&
+        loadError.code === 'LOCAL_PERMISSION_REQUIRED' &&
+        loadError.details.kind === 'local_permission'
+      ) {
+        if (hasLocalPermissionHandler()) {
+          void requestLocalPermissionResolution(loadError.details, msg).then((res) => {
+            if (res.action === 'retry') void loadRef.current(repo, loadOptions)
+            else if (res.action === 'manual_path') void loadRef.current(res.manualPath)
+            else if (res.action === 'switch_project') openWorkspaceProjectMenu()
+          })
+        } else {
+          onError?.(msg)
+        }
+      } else {
+        onError?.(msg)
+      }
     } finally {
       if (abortRef.current === controller) abortRef.current = null
       if (gen === loadGenRef.current) {
@@ -355,5 +388,15 @@ export function useGitLogRepoLoader({
     return () => window.removeEventListener('yggit:ui_navigate', onUiNavigate)
   }, [setConflictViewActive, setLineageHashes, setSelectedFile, setSelectedHash, setSelectedStatus])
 
-  return { load, loadRef }
+  async function reauthorizeFailedRepo(): Promise<boolean> {
+    const failedRepo = lastFailedRepoRef.current
+    if (getDriverMode() !== 'edge' || !failedRepo) return false
+    const granted = await reauthorizeEdgeDirectoryHandle(failedRepo, 'readwrite')
+    if (granted) {
+      await loadRef.current(failedRepo)
+    }
+    return granted
+  }
+
+  return { load, loadRef, reauthorizeFailedRepo }
 }

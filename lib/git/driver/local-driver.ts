@@ -1,9 +1,11 @@
 import { readApiErrorMessage } from '@/lib/api-error'
 import { DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment } from '@/lib/git/content-segments'
+import { executeWithLocalRecovery } from '@/lib/git/local-action-recovery'
+import { buildLocalDriverError } from '@/lib/git/recovery-types'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitLogView, type GitProjectCatalog, type GitProjectView, type GitRemoteSource } from '@/lib/git/types'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
-import { postLocalCatalogAction, postLocalCommitAction, postLocalWorktreeAction } from './local-driver-http'
+import { postLocalCatalogAction, postLocalCommitAction, postLocalSyncAction, postLocalWorktreeAction } from './local-driver-http'
 import type {
   AddProjectPayload,
   AddRemoteProjectOptions,
@@ -61,7 +63,7 @@ export class LocalGitDriver implements IGitDriver {
     const res = options.signal ? await fetch(url, { signal: options.signal }) : await fetch(url)
     if (!res.ok) {
       const body: unknown = await res.json().catch(() => null)
-      throw new Error(readApiErrorMessage(body, `Failed to read git log (${res.status})`))
+      throw buildLocalDriverError(body, `Failed to read git log (${res.status})`)
     }
     return (await res.json()) as GitLogView
   }
@@ -231,16 +233,31 @@ export class LocalGitDriver implements IGitDriver {
   }
 
   async deleteBranch(repo: string, branch: string, force = false, options?: { isRemote?: boolean; remote?: string }): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/branch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'delete', repo, branch, force, ...(options?.isRemote ? { isRemote: true, remote: options.remote } : {}) }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to delete branch'))
-    }
-    return { ok: true, message: data.message || `Deleted branch ${branch}` }
+    return executeWithLocalRecovery(
+      async (ephemeralCredentialId) => {
+        const res = await fetch('/api/git/branch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'delete',
+            repo,
+            branch,
+            force,
+            ...(options?.isRemote ? { isRemote: true, remote: options.remote } : {}),
+            ...(ephemeralCredentialId ? { ephemeralCredentialId } : {}),
+          }),
+        })
+        const data = (await res.json()) as { ok?: boolean; message?: string; error?: unknown }
+        if (!res.ok || data.ok === false) {
+          throw buildLocalDriverError(data, 'Failed to delete branch')
+        }
+        return { ok: true, message: data.message || `Deleted branch ${branch}` }
+      },
+      {
+        repo,
+        onUpdateRemoteUrl: (r, name, nextUrl) => this.setRemoteUrl(r, name, nextUrl),
+      }
+    )
   }
 
   async renameBranch(repo: string, oldName: string, newName: string): Promise<{ ok: boolean; message: string }> {
@@ -306,24 +323,34 @@ export class LocalGitDriver implements IGitDriver {
 
   async commit(repo: string, message: string, options?: boolean | GitCommitOptions): Promise<{ ok: boolean; message: string; hash?: string }> {
     const opts: GitCommitOptions = typeof options === 'boolean' ? { stageAll: options } : options || {}
-    const res = await fetch('/api/git/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'commit',
+    return executeWithLocalRecovery(
+      async (ephemeralCredentialId) => {
+        const res = await fetch('/api/git/commit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'commit',
+            repo,
+            message,
+            stageAll: opts.stageAll,
+            amend: opts.amend,
+            noVerify: opts.noVerify,
+            pushAfter: opts.pushAfter,
+            ...(ephemeralCredentialId ? { ephemeralCredentialId } : {}),
+          }),
+        })
+        const data = (await res.json()) as { ok?: boolean; message?: string; error?: unknown; hash?: string }
+        if (!res.ok || data.ok === false) {
+          throw buildLocalDriverError(data, 'Failed to commit')
+        }
+        return { ok: true, message: data.message || 'Committed successfully', hash: data.hash }
+      },
+      {
         repo,
-        message,
-        stageAll: opts.stageAll,
-        amend: opts.amend,
-        noVerify: opts.noVerify,
-        pushAfter: opts.pushAfter,
-      }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; hash?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to commit'))
-    }
-    return { ok: true, message: data.message || 'Committed successfully', hash: data.hash }
+        onUpdateRemoteUrl: (r, name, nextUrl) => this.setRemoteUrl(r, name, nextUrl),
+        onCommittedPushOnlyRetry: (ephemeralCredentialId) => this.push(repo, { ephemeralCredentialId }),
+      }
+    )
   }
 
   async undo(repo: string, soft = true): Promise<{ ok: boolean; message: string; undoneHash?: string }> {
@@ -458,43 +485,23 @@ export class LocalGitDriver implements IGitDriver {
     return { ok: true, message: data.message || 'Changes discarded' }
   }
 
+  private runSyncWithRecovery(repo: string, action: 'push' | 'pull' | 'fetch', options: Record<string, unknown> | undefined, fallbackErr: string, fallbackOk: string) {
+    return executeWithLocalRecovery(
+      (ephemeralCredentialId) => postLocalSyncAction({ action, repo, ...options, ...(ephemeralCredentialId ? { ephemeralCredentialId } : {}) }, fallbackErr, fallbackOk),
+      { repo, onUpdateRemoteUrl: (r, name, nextUrl) => this.setRemoteUrl(r, name, nextUrl) }
+    )
+  }
+
   async push(repo: string, options?: GitPushOptions): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'push', repo, ...options }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to push'))
-    }
-    return { ok: true, message: data.message || 'Pushed successfully' }
+    return this.runSyncWithRecovery(repo, 'push', options as Record<string, unknown>, 'Failed to push', 'Pushed successfully')
   }
 
   async pull(repo: string, options?: GitPullOptions): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'pull', repo, ...options }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to pull'))
-    }
-    return { ok: true, message: data.message || 'Pulled successfully' }
+    return this.runSyncWithRecovery(repo, 'pull', options as Record<string, unknown>, 'Failed to pull', 'Pulled successfully')
   }
 
   async fetch(repo: string, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }> {
-    const res = await fetch('/api/git/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'fetch', repo, ...options }),
-    })
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
-    if (!res.ok || data.ok === false) {
-      throw new Error(readApiErrorMessage(data, 'Failed to fetch'))
-    }
-    return { ok: true, message: data.message || 'Fetch completed' }
+    return this.runSyncWithRecovery(repo, 'fetch', options as Record<string, unknown>, 'Failed to fetch', 'Fetch completed')
   }
 
   async getRemotes(repo: string): Promise<GitRemoteSource[]> {

@@ -14,6 +14,8 @@ import { assertSafeGitRemoteUrl, assertSafeOutboundUrl } from '@/lib/security/ss
 import { cleanupRemovedProjectsData } from './cleanup'
 import { canonicalRepoPathKey, consolidateWorktreeProjects, discoverGitRepos, resolveMainWorktreePath } from './discover'
 import { isEphemeralRepoPath } from './ephemeral'
+import { classifyRemoteAuthFailure, consumeEphemeralAskpassEnv } from './local-auth'
+import { throwIfLocalPermissionError } from './local-permission'
 
 const execFileAsync = promisify(execFile)
 const DIR = path.join(ROOT_PATH, 'data', 'git-projects')
@@ -637,7 +639,7 @@ export async function addRemoteProject(input: AddRemoteProjectOptions): Promise<
   return { ...listGitCatalog(), projectId: projectId(remote.key) }
 }
 
-export async function cloneGitProject(id: string, parent: string): Promise<string> {
+export async function cloneGitProject(id: string, parent: string, options?: { ephemeralCredentialId?: string }): Promise<string> {
   const projects = readCatalog()
   const project = projects.find((item) => item.id === id)
   if (!project?.httpsUrl) throw new Error('这个项目没有远程地址')
@@ -655,14 +657,25 @@ export async function cloneGitProject(id: string, parent: string): Promise<strin
     throw new Error('克隆路径超出目标目录范围')
   }
   if (fs.existsSync(dest)) throw new Error('目标文件夹已存在')
-  const token = credential?.token || ''
+  const { env, cleanup, secretToScrub } = consumeEphemeralAskpassEnv(options?.ephemeralCredentialId)
+  const token = options?.ephemeralCredentialId ? '' : credential?.token || ''
   const args = token ? ['-c', `http.extraheader=Authorization: Bearer ${token}`, 'clone', '--', safeRemoteUrl, dest] : ['clone', '--', safeRemoteUrl, dest]
   try {
-    await execFileAsync('git', args, { timeout: 120000, encoding: 'utf8' })
+    await execFileAsync('git', args, { env, timeout: 120000, encoding: 'utf8' })
   } catch (error) {
+    const authErr = await classifyRemoteAuthFailure({
+      error,
+      operation: 'clone',
+      remoteUrlOverride: safeRemoteUrl,
+    })
+    if (authErr) throw authErr
+    throwIfLocalPermissionError(error, { targetPath: resolvedParent, defaultScope: 'files_and_folders' })
     const stderr = error && typeof error === 'object' && 'stderr' in error ? String((error as { stderr?: string }).stderr || '') : ''
-    const hint = token ? scrub(stderr || '克隆失败', token) : `${stderr || '克隆失败'}。私有库请先在「添加远程」里填写 Access Token。`
+    let hint = token ? scrub(stderr || '克隆失败', token) : `${stderr || '克隆失败'}。私有库请先在「添加远程」里填写 Access Token。`
+    if (secretToScrub) hint = scrub(hint, secretToScrub)
     throw new Error(hint.trim() || '克隆失败')
+  } finally {
+    cleanup()
   }
   project.localPath = dest
   writeCatalog(projects)

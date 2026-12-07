@@ -625,7 +625,7 @@ export function GitHistory({
         focusRequest={focusRequest}
         revealHash={showFind ? selectedHash : undefined}
         footer={
-          hasMore ? (
+          hasMore || holdExplore ? (
             <div ref={sentinelRef} className="flex min-h-[56px] w-full items-center justify-center border-t border-[color-mix(in_oklab,var(--ink)_8%,transparent)]">
               {showFooterLoading ? (
                 <GitExploreStrip className="w-full py-1" />
@@ -672,6 +672,11 @@ export function GitHistory({
         soloRemote={soloRemote}
         hiddenRemotes={hiddenRemotes}
       />
+      {holdExplore ? (
+        <div className="shrink-0 border-t border-[color-mix(in_oklab,var(--ink)_8%,transparent)] bg-panel/95">
+          <GitExploreStrip className="w-full py-1" />
+        </div>
+      ) : null}
       <GitLocateBanner status={locateStatus ?? null} onJump={(hash) => onJumpToLocated?.(hash)} onCancel={() => onCancelLocate?.()} onDismiss={() => onDismissLocate?.()} />
     </div>
   )

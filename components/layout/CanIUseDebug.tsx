@@ -14,6 +14,7 @@ export function CanIUseDebug() {
   const registration = useMemo<DebugRegistration>(
     () => ({
       id: 'caniuse:capabilities',
+      order: 80,
       title: t('debug.caniuseTitle') || 'CanIUse',
       actions: [
         {

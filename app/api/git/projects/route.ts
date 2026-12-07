@@ -1,5 +1,5 @@
 import { defineApiRoute } from '@/initializer/controller'
-import { apiBadRequest } from '@/initializer/response'
+import { apiErrorFromThrown } from '@/initializer/response'
 import {
   addRemoteProject,
   clearGitFolder,
@@ -93,6 +93,6 @@ export const POST = defineApiRoute('post:/api/git/projects', async ({ request })
     const catalog = listGitCatalog()
     return { project, projects: catalog.projects, folders: catalog.folders, openPath: project.localPath, count: 1 }
   } catch (error) {
-    return apiBadRequest(error instanceof Error ? error.message : '无法添加仓库')
+    return apiErrorFromThrown(error, '无法添加仓库')
   }
 })

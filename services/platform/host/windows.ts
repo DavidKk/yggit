@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import type { LocalPermissionScope } from '@/lib/git/recovery-types'
+
 import { assertPathExists, spawnDetached } from './shared'
 import type { HostShellCapability, LaunchShellOptions } from './types'
 
@@ -18,6 +20,10 @@ export class WindowsHostShell implements HostShellCapability {
       return spawnDetached(p, [], { cwd: path.dirname(p) })
     }
     return spawnDetached('explorer.exe', [p])
+  }
+
+  openPrivacySettings(_scope: LocalPermissionScope): Promise<void> {
+    return spawnDetached('explorer.exe', ['ms-settings:privacy-broadfilesystemaccess'])
   }
 
   launchShell(shellApp: string, contentRoot: string, _options?: LaunchShellOptions): Promise<void> {

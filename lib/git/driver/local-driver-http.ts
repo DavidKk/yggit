@@ -1,4 +1,4 @@
-import { readApiErrorMessage } from '@/lib/api-error'
+import { buildLocalDriverError } from '@/lib/git/recovery-types'
 import type { GitProjectCatalog, GitProjectView } from '@/lib/git/types'
 
 export async function postLocalCommitAction(payload: Record<string, unknown>, fallbackError: string, fallbackSuccess: string): Promise<{ ok: boolean; message: string }> {
@@ -7,9 +7,22 @@ export async function postLocalCommitAction(payload: Record<string, unknown>, fa
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string }
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: unknown }
   if (!res.ok || data.ok === false) {
-    throw new Error(data.message || fallbackError)
+    throw buildLocalDriverError(data, data.message || fallbackError)
+  }
+  return { ok: true, message: data.message || fallbackSuccess }
+}
+
+export async function postLocalSyncAction(payload: Record<string, unknown>, fallbackError: string, fallbackSuccess: string): Promise<{ ok: boolean; message: string }> {
+  const res = await fetch('/api/git/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: unknown }
+  if (!res.ok || data.ok === false) {
+    throw buildLocalDriverError(data, fallbackError)
   }
   return { ok: true, message: data.message || fallbackSuccess }
 }
@@ -22,7 +35,7 @@ export async function postLocalCatalogAction(payload: Record<string, unknown>, f
   })
   const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; projects?: GitProjectView[]; folders?: string[] }
   if (!res.ok || data.ok === false) {
-    throw new Error(readApiErrorMessage(data, fallbackError))
+    throw buildLocalDriverError(data, fallbackError)
   }
   return {
     projects: data.projects || [],
@@ -42,7 +55,7 @@ export async function postLocalWorktreeAction<T extends Record<string, unknown> 
   })
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string } & Partial<T>
   if (!res.ok || data.ok === false) {
-    throw new Error(readApiErrorMessage(data, data.message || fallbackError))
+    throw buildLocalDriverError(data, data.message || fallbackError)
   }
   return {
     ...data,

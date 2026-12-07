@@ -33,6 +33,7 @@ export function isBrowserGitPolicyBlockedError(error: unknown): boolean {
 }
 
 const PERMISSION_ERROR_PATTERNS = [
+  'resource_unresolved',
   'permission_required',
   'notallowederror',
   'securityerror',
@@ -122,14 +123,12 @@ export async function reauthorizeEdgeDirectoryHandle(repoId: string, mode: 'read
     return false
   }
 
-  if (existingHandle) {
-    const sameEntry = typeof picked.isSameEntry === 'function' ? await picked.isSameEntry(existingHandle).catch(() => false) : false
-    if (!sameEntry) {
-      try {
-        await picked.getDirectoryHandle('.git')
-      } catch {
-        return false
-      }
+  const sameEntry = existingHandle && typeof picked.isSameEntry === 'function' ? await picked.isSameEntry(existingHandle).catch(() => false) : false
+  if (!sameEntry) {
+    try {
+      await picked.getDirectoryHandle('.git')
+    } catch {
+      return false
     }
   }
 

@@ -14,6 +14,33 @@ export interface GitErrorNotifier {
 
 export type GitTranslateFn = (key: MessageKey, params?: MessageParams) => string
 
+export interface EdgeHandleReauthRequest {
+  repoId: string
+  repoName?: string
+  mode: 'read' | 'readwrite'
+  reason?: string
+  onRetry?: () => Promise<void> | void
+}
+
+export type EdgeHandleReauthHandler = (request: EdgeHandleReauthRequest) => void
+
+let handleReauthHandler: EdgeHandleReauthHandler | null = null
+
+export function registerEdgeHandleReauthHandler(handler: EdgeHandleReauthHandler): () => void {
+  handleReauthHandler = handler
+  return () => {
+    if (handleReauthHandler === handler) {
+      handleReauthHandler = null
+    }
+  }
+}
+
+export function openEdgeHandleReauthModal(request: EdgeHandleReauthRequest): boolean {
+  if (!handleReauthHandler) return false
+  handleReauthHandler(request)
+  return true
+}
+
 export interface NotifyGitWriteErrorOptions {
   err: unknown
   fallbackMessage: string
@@ -26,12 +53,23 @@ export interface NotifyGitWriteErrorOptions {
 }
 
 /**
- * Show a git write error toast and attach a one-click re-authorization action
- * when running in Edge mode and Chrome blocked the operation due to permissions or security policy.
+ * Show a git write error modal (or fallback toast action) when running in Edge mode
+ * and browser permissions/handles expired or could not be found.
  */
 export function notifyGitWriteError({ err, fallbackMessage, repoId, notify, t, reauthorizeLabel, reauthorizeFailedMessage, onRetry }: NotifyGitWriteErrorOptions): void {
   const message = err instanceof Error ? err.message : fallbackMessage
   if (getDriverMode() === 'edge' && repoId && isEdgePermissionError(err)) {
+    if (
+      openEdgeHandleReauthModal({
+        repoId,
+        mode: 'readwrite',
+        reason: message,
+        onRetry,
+      })
+    ) {
+      return
+    }
+
     const label = reauthorizeLabel || t?.('git.project.reauthorizeWrite') || 'Re-authorize write'
     const failedMsg = reauthorizeFailedMessage || t?.('git.project.reauthorizeWriteFailed') || 'Write authorization was not granted. Please select the repository folder again.'
     notify.error(message, 0, {

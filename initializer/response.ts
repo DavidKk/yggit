@@ -9,7 +9,7 @@ export { readApiErrorMessage } from '@/lib/api-error'
  * `initializer/controller` 用 `packApiRouteResult` / `packApiRouteThrown` 打包。
  */
 
-export type ApiErrorDetail = { code: string; message: string }
+export type ApiErrorDetail = { code: string; message: string; details?: Record<string, unknown> }
 
 export type ApiErrorResponse = {
   ok: false
@@ -28,6 +28,7 @@ export type ApiResponse = ApiErrorResponse | ApiSuccessResponse
 export type ApiJsonInit = {
   status?: number
   headers?: HeadersInit
+  details?: Record<string, unknown>
 }
 
 export const API_NO_STORE_HEADERS = {
@@ -39,8 +40,8 @@ export function apiOkBody(fields?: Record<string, unknown>): ApiSuccessResponse 
   return { ...(fields ?? {}), ok: true }
 }
 
-export function apiErrorBody(code: string, message: string): ApiErrorResponse {
-  return { ok: false, error: { code, message } }
+export function apiErrorBody(code: string, message: string, details?: Record<string, unknown>): ApiErrorResponse {
+  return { ok: false, error: details ? { code, message, details } : { code, message } }
 }
 
 export function isApiErrorDetail(error: unknown): error is ApiErrorDetail {
@@ -80,7 +81,7 @@ export function apiOk(fields?: Record<string, unknown>, init: ApiJsonInit = {}):
 }
 
 export function apiError(status: number, code: string, message: string, init: ApiJsonInit = {}): NextResponse {
-  return json(apiErrorBody(code, message), { status, headers: init.headers })
+  return json(apiErrorBody(code, message, init.details), { status, headers: init.headers })
 }
 
 export function apiBadRequest(message: string, code = 'BAD_REQUEST'): NextResponse {
@@ -125,8 +126,8 @@ export function packApiRouteThrown(error: unknown): Response {
     typeof (error as { status: unknown }).status === 'number' &&
     typeof (error as { code: unknown }).code === 'string'
   ) {
-    const httpErr = error as { status: number; code: string; message?: string }
-    return apiError(httpErr.status, httpErr.code, httpErr.message || 'Request failed')
+    const httpErr = error as { status: number; code: string; message?: string; details?: Record<string, unknown> }
+    return apiError(httpErr.status, httpErr.code, httpErr.message || 'Request failed', { details: httpErr.details })
   }
   if (isApiErrorResponse(error)) {
     return json(error, { status: 400 })
@@ -135,4 +136,20 @@ export function packApiRouteThrown(error: unknown): Response {
     return apiError(500, 'INTERNAL_ERROR', error.message)
   }
   return apiError(500, 'INTERNAL_ERROR', String(error))
+}
+
+/** Map structured recovery/HTTP errors while falling back to 400 bad request for plain handler errors. */
+export function apiErrorFromThrown(error: unknown, fallbackMessage: string): NextResponse {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'status' in error &&
+    'code' in error &&
+    typeof (error as { status: unknown }).status === 'number' &&
+    typeof (error as { code: unknown }).code === 'string'
+  ) {
+    const httpErr = error as { status: number; code: string; message?: string; details?: Record<string, unknown> }
+    return apiError(httpErr.status, httpErr.code, httpErr.message || fallbackMessage, { details: httpErr.details })
+  }
+  return apiBadRequest(error instanceof Error ? error.message : fallbackMessage)
 }

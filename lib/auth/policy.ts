@@ -46,11 +46,13 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'post:/api/git/worktree': 'repo:write',
   'post:/api/git/conflicts': 'repo:write',
   'post:/api/git/credentials': 'repo:write',
+  'post:/api/git/local-credentials': 'repo:write',
   'post:/api/git/projects': 'repo:write',
   'put:/api/git/marks': 'repo:write',
   'post:/api/storage': 'repo:write',
   'post:/api/pick': 'repo:write',
   'post:/api/reveal': 'repo:write',
+  'post:/api/host/privacy-settings': 'repo:write',
 
   'post:/api/git/agent/gateway': 'agent:use',
   'post:/api/git/agent/tools': 'agent:use',
