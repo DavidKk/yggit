@@ -21,7 +21,7 @@ export interface AgentPersistedApprovalCard {
   resolvedAt?: number
 }
 
-export type SuggestionActionKind = 'invoke_tool' | 'send_prompt' | 'open_page_capability'
+export type SuggestionActionKind = 'invoke_tool' | 'send_prompt' | 'open_page_capability' | 'refine_branch_filter'
 export type SuggestionActionTone = 'primary' | 'danger' | 'neutral'
 
 export interface AgentCapabilityProject {
@@ -29,6 +29,8 @@ export interface AgentCapabilityProject {
   name: string
   mode: 'edge' | 'local'
   checkout: string
+  route?: string
+  remoteUrl?: string
 }
 
 export interface AgentPageCapabilityAction {
@@ -37,6 +39,17 @@ export interface AgentPageCapabilityAction {
   args: Record<string, unknown>
   projects: AgentCapabilityProject[]
   requiresSelection: boolean
+  allowModeSwitch?: boolean
+}
+
+export interface AgentBranchFilterPrompt {
+  kind: 'local' | 'remote' | 'all'
+  patterns?: string[]
+  query?: string
+  mergedInto?: string
+  notMergedInto?: string
+  onlyMerged?: boolean
+  suggestedPrefixes?: Array<{ prefix: string; count: number }>
 }
 
 export interface SuggestionActionItem {
@@ -55,6 +68,7 @@ export interface AgentPersistedSuggestionCard {
   title: string
   reason?: string
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
+  branchFilterPrompt?: AgentBranchFilterPrompt
   actions: SuggestionActionItem[]
   status: 'active' | 'dismissed' | 'triggered'
   triggeredActionId?: string

@@ -189,7 +189,7 @@ export async function planTurnWithIntentSubagent(params: {
       '- "chat": simple greeting or conceptual question needing no repository or UI tools (tasks=[]).',
       'Rules:',
       '1. NEVER select tools marked [MUTATING] when intent is "read_only". For example, "找出已经合并到 master 的分支" MUST be "read_only" with ["get_merged_branches", "yggit_audit_branches"] — NEVER include yggit_cleanup_branches.',
-      '2. Break genuinely multi-part requests into 1..4 sequential atomic tasks, selecting only 1..4 exact tool names per task from the catalog below. Keep simple single-question queries as 1 task.',
+      '2. Break genuinely multi-part requests into 1..4 sequential atomic tasks (1..4 exact tool names per task). Keep a branch query with combined filters (e.g. mergedInto + notMergedInto + prefix/patterns) as ONE task using yggit_audit_branches — NEVER split mergedInto and notMergedInto of the same branch query into separate tasks. Only split into 2 tasks when Phase 1 must discover unknown branch names/prefixes (`get_branches` or `yggit_audit_branches`) before a distinct follow-up action (`yggit_cleanup_branches` when intent allows). Keep simple queries as 1 task.',
       '3. Each "goal" MUST be a concrete natural-language instruction containing target branch names or filters from the request (NEVER output just a bare tool name as "goal").',
       '',
       'Tool Catalog:',

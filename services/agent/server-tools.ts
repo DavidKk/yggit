@@ -76,7 +76,15 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
       }
 
       case 'get_branches': {
-        const data = await getGitBranches({ repo })
+        const kind = args.kind === 'local' || args.kind === 'remote' || args.kind === 'all' ? args.kind : undefined
+        const patterns = Array.isArray(args.patterns)
+          ? args.patterns.filter((item): item is string => typeof item === 'string')
+          : typeof args.patterns === 'string'
+            ? args.patterns
+            : undefined
+        const query = typeof args.query === 'string' ? args.query : undefined
+        const limit = typeof args.limit === 'number' ? args.limit : undefined
+        const data = await getGitBranches({ repo, kind, patterns, query, limit })
         return { ok: true, data: data as unknown as Record<string, unknown> }
       }
 

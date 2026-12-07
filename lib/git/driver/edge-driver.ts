@@ -1,5 +1,6 @@
 import git from 'isomorphic-git'
 
+import { type BranchFilterCriteria } from '@/lib/agent/branch-audit-helper'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DEFAULT_CONTENT_SEGMENT_BYTES, DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment, sliceContentSegment } from '@/lib/git/content-segments'
 import { EDGE_HANDLE_UPDATED_EVENT } from '@/lib/git/edge-permission'
@@ -28,6 +29,8 @@ import { logWarn } from '@/lib/logger'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 import { parseGitHubRepo, readRemoteBlobData, readRemoteCommitChanges, readRemoteGitLog } from '@/services/git/remote-provider'
 
+import { computeEdgeBlame } from './edge-blame'
+import { type EdgeBranchAuditRefsResult, readEdgeBranchAuditRefs } from './edge-branch-audit'
 import { buildEdgeRemergeDiff, detectEdgeMergeConflict } from './edge-conflicts'
 import { readClientLogFallback } from './edge-fallback-log'
 import {
@@ -70,6 +73,7 @@ import type {
 export class EdgeGitDriver implements IGitDriver {
   readonly mode = 'edge' as const
   private readonly repositories = new Map<string, Promise<EdgeRepositoryReader>>()
+  private readonly blameCache = new Map<string, Promise<Record<number, GitBlameLine>>>()
 
   constructor() {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -86,6 +90,9 @@ export class EdgeGitDriver implements IGitDriver {
   clearCache(repo?: string): void {
     if (repo) {
       this.repoPathCache.delete(repo)
+      for (const key of this.blameCache.keys()) {
+        if (key.startsWith(`${repo}\0`)) this.blameCache.delete(key)
+      }
       const pending = this.repositories.get(repo)
       if (pending) {
         this.repositories.delete(repo)
@@ -97,6 +104,7 @@ export class EdgeGitDriver implements IGitDriver {
       }
       this.repositories.clear()
       this.repoPathCache.clear()
+      this.blameCache.clear()
     }
   }
 
@@ -347,8 +355,53 @@ export class EdgeGitDriver implements IGitDriver {
     })
   }
 
-  async readBlame(_options: { repo: string; path: string; hash?: string }): Promise<Record<number, GitBlameLine>> {
-    return {}
+  async readBlame(options: { repo: string; path: string; hash?: string }): Promise<Record<number, GitBlameLine>> {
+    const resolvedRepo = await this.resolveRepo(options.repo)
+    if (parseGitHubRepo(resolvedRepo) && !resolvedRepo.startsWith('edge_')) {
+      return {}
+    }
+    const cacheable = Boolean(options.hash && /^[0-9a-f]{40}$/i.test(options.hash.trim()))
+    const cacheKey = cacheable ? `${resolvedRepo}\0${options.hash!.trim()}\0${options.path.trim()}` : null
+    if (cacheKey) {
+      const cached = this.blameCache.get(cacheKey)
+      if (cached) return cached
+    }
+
+    const compute = runWithForegroundPriority(async () => {
+      try {
+        const reader = await this.repository(resolvedRepo)
+        const map = await computeEdgeBlame(reader, { path: options.path, hash: options.hash })
+        if (cacheKey && Object.keys(map).length === 0) {
+          this.blameCache.delete(cacheKey)
+        }
+        return map
+      } catch {
+        if (cacheKey) this.blameCache.delete(cacheKey)
+        return {}
+      }
+    })
+
+    if (cacheKey) {
+      this.blameCache.set(cacheKey, compute)
+      if (this.blameCache.size > 32) {
+        const oldest = this.blameCache.keys().next().value
+        if (oldest !== undefined) this.blameCache.delete(oldest)
+      }
+    }
+    return compute
+  }
+
+  async readBranchAuditRefs(options: { repo: string; view: GitLogView; criteria: BranchFilterCriteria }): Promise<EdgeBranchAuditRefsResult | null> {
+    const resolvedRepo = await this.resolveRepo(options.repo)
+    if (parseGitHubRepo(resolvedRepo) && !resolvedRepo.startsWith('edge_')) {
+      return null
+    }
+    try {
+      const reader = await this.repository(resolvedRepo)
+      return await readEdgeBranchAuditRefs(reader, options.view, options.criteria)
+    } catch {
+      return null
+    }
   }
 
   async readFileHistory(options: { repo: string; path: string; ref?: string; limit?: number }): Promise<{ commits: GitCommit[] }> {

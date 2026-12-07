@@ -37,6 +37,12 @@ export type DiffLine = { kind: 'add' | 'del' | 'context' | 'meta'; text: string;
 export type AlignedRow = { kind: 'add' | 'del' | 'context'; text: string; oldNo?: number; newNo?: number }
 export type Hunk = { header: string; lines: DiffLine[] }
 export type ChangeCounts = { add: number; edit: number; del: number }
+export type FileChangeKind = 'add' | 'modify'
+export interface FileChangeMarkers {
+  lineKinds: ReadonlyMap<number, FileChangeKind>
+  deletedBefore: ReadonlyMap<number, number>
+  blocks: Array<{ lineIndex: number; count: number }>
+}
 
 export function parseHunks(patch: string): Hunk[] {
   const hunks: Hunk[] = []
@@ -45,9 +51,11 @@ export function parseHunks(patch: string): Hunk[] {
   let newNo = 0
   for (const raw of patch.split('\n')) {
     if (raw.startsWith('@@')) {
-      const match = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
+      const match = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(raw)
       oldNo = match ? Number(match[1]) : 0
-      newNo = match ? Number(match[2]) : 0
+      const parsedNewNo = match ? Number(match[2]) : 0
+      const newCount = match?.[3] !== undefined ? Number(match[3]) : 1
+      newNo = newCount === 0 && parsedNewNo > 0 ? parsedNewNo + 1 : parsedNewNo
       current = { header: raw, lines: [] }
       hunks.push(current)
       continue
@@ -148,6 +156,56 @@ export function alignFile(content: string | undefined, missing: boolean, hunks: 
     }
   }
   return rows
+}
+
+export function buildFileChangeMarkers(hunks: Hunk[]): FileChangeMarkers {
+  const lineKinds = new Map<number, FileChangeKind>()
+  const deletedBefore = new Map<number, number>()
+  const blocks: Array<{ lineIndex: number; count: number }> = []
+
+  const flushRun = (delCount: number, delBeforeLine: number | undefined, adds: number[]) => {
+    if (adds.length > 0) {
+      const kind: FileChangeKind = delCount > 0 ? 'modify' : 'add'
+      for (const lineNo of adds) {
+        lineKinds.set(lineNo, kind)
+      }
+      blocks.push({ lineIndex: Math.max(0, adds[0] - 1), count: adds.length })
+      return
+    }
+    if (delCount > 0) {
+      const targetLine = delBeforeLine && delBeforeLine > 0 ? delBeforeLine : 1
+      deletedBefore.set(targetLine, (deletedBefore.get(targetLine) ?? 0) + delCount)
+      blocks.push({ lineIndex: Math.max(0, targetLine - 1), count: 1 })
+    }
+  }
+
+  for (const hunk of hunks) {
+    let delCount = 0
+    let delBeforeLine: number | undefined
+    let adds: number[] = []
+    for (const line of hunk.lines) {
+      if (line.kind === 'del') {
+        if (adds.length > 0) {
+          flushRun(delCount, delBeforeLine, adds)
+          delCount = 0
+          delBeforeLine = undefined
+          adds = []
+        }
+        if (delCount === 0) delBeforeLine = line.beforeNew
+        delCount += 1
+      } else if (line.kind === 'add') {
+        if (line.newNo && line.newNo > 0) adds.push(line.newNo)
+      } else if (line.kind === 'context') {
+        flushRun(delCount, delBeforeLine, adds)
+        delCount = 0
+        delBeforeLine = undefined
+        adds = []
+      }
+    }
+    flushRun(delCount, delBeforeLine, adds)
+  }
+
+  return { lineKinds, deletedBefore, blocks }
 }
 
 export function countChanges(hunks: Hunk[]): ChangeCounts {

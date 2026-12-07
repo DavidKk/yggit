@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 
 import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
+import { recordCompletedRoundSignature, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { formatReferencedUserMessage } from '@/lib/agent/message-reference'
@@ -366,6 +367,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     let hitLoopGuard = false
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     const branchToolRecords: BranchToolRecord[] = []
+    const seenRoundSignatures = new Set<string>()
+    let forceToolsEmpty = false
     const dismissedTitles = new Set(seedThread.messages.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
 
     const runStepStreamed = async (msgs: AgentChatMessage[], stepTools: typeof tools): Promise<{ res: Awaited<ReturnType<typeof runLlm>>; streamed: string }> => {
@@ -461,7 +464,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         stepResult = multiStageRes
       } else {
         try {
-          stepResult = await runStepStreamed(systemMessages, tools)
+          stepResult = await runStepStreamed(systemMessages, forceToolsEmpty ? [] : tools)
         } catch (stepErr) {
           const recovered =
             step === 0
@@ -513,6 +516,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         }
       }
 
+      const currentSig = toolCalls?.length ? buildToolCallSignature(toolCalls) : ''
+      if (toolCalls?.length && shouldShortCircuitDuplicateToolRound({ seenSignatures: seenRoundSignatures, currentSig, cleanedContent: rawContent })) {
+        toolCalls = undefined
+      }
       if (!toolCalls?.length) {
         latestSuggestionCard = await finalizeBranchCleanupSuggestionCard({
           latestSuggestionCard,
@@ -539,6 +546,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
                 ? {
                     ...m,
                     content: resolvedContent,
+                    tool_calls: undefined,
                     ...(latestSuggestionCard ? { suggestionCard: latestSuggestionCard } : {}),
                     sessionId,
                     runId: resolvedRunId,
@@ -556,8 +564,6 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         return
       }
 
-      const currentSig = buildToolCallSignature(toolCalls)
-
       commitThread(
         (prev) => ({
           ...prev,
@@ -565,7 +571,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             m.id === activeAssistantId
               ? {
                   ...m,
-                  content: rawContent,
+                  content: '',
                   tool_calls: toolCalls,
                   statusTool: { name: toolCalls[0]?.function.name || '' },
                 }
@@ -577,6 +583,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
 
       const toolMessages: AgentChatMessage[] = []
       const newEffects: LocalAgentUiEffect[] = []
+      const roundExecutedCalls: Array<{ toolName: string; args?: Record<string, unknown>; ok: boolean }> = []
 
       const preparedCalls = toolCalls.map((tc) => {
         let parsedArgs: Record<string, unknown> = {}
@@ -750,6 +757,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             recordBranchToolResult(branchToolRecords, tc.function.name, normalizedToolArgs, execRes.ok, rawResultObj)
             const shapedText = compactToolResultForModel(rawResultObj, budgetSpec.maxToolResultChars)
             toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: compactTracePreview(shapedText) })
+            roundExecutedCalls.push({ toolName: tc.function.name, args: parsedArgs, ok: execRes.ok })
             appendServerSessionLog(
               {
                 sessionId: resolvedSessionKey,
@@ -778,10 +786,16 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         break
       }
 
+      const repeatedBeforeRound = seenRoundSignatures.has(currentSig)
+      const mutatedState = recordCompletedRoundSignature({ seenSignatures: seenRoundSignatures, currentSig, executedCalls: roundExecutedCalls })
+      if (!mutatedState && repeatedBeforeRound) {
+        forceToolsEmpty = true
+      }
+
       const assistantCompleted: AgentChatMessage = {
         id: activeAssistantId,
         role: 'assistant',
-        content: rawContent,
+        content: '',
         tool_calls: toolCalls,
         sessionId,
         runId: resolvedRunId,

@@ -340,4 +340,66 @@ describe('Agent chat local persistence and cross-tab sync', () => {
     expect(normalized.isRemoteRunning).toBe(false)
     expect(normalized.messages[1]?.isStreaming).toBe(false)
   })
+
+  it('recovers active Edge session messages from session archive when chat snapshot was wiped empty and supports re-selecting it', () => {
+    const remoteRepo = 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git'
+    const key = resolveAgentChatProjectKey(remoteRepo, null, 'edge')
+    expect(key).toBe('edge:remote:git.inshopline.com/shopline/center-1/website/backend/admin')
+
+    const sessA = 'sess_edge_recover_a'
+    const sessB = 'sess_edge_recover_b'
+    localStorage.setItem(`yggit.agent.session.v1:${key}`, sessA)
+    localStorage.setItem(
+      `yggit.agent.sessions.v1:${key}`,
+      JSON.stringify([
+        {
+          sessionId: sessA,
+          title: 'HOTFIX branches',
+          updatedAt: 2000,
+          messages: [
+            { id: 'u1', role: 'user', content: '当前有多少 HOTFIX 分支', sessionId: sessA, createdAt: 1990 },
+            { id: 'a1', role: 'assistant', content: '共找到 3 条分支', sessionId: sessA, createdAt: 2000 },
+          ],
+          activeResultSummary: '共找到 3 条分支',
+        },
+        {
+          sessionId: sessB,
+          title: 'Other chat',
+          updatedAt: 1000,
+          messages: [{ id: 'u2', role: 'user', content: '检查 test 分支', sessionId: sessB, createdAt: 1000 }],
+          activeResultSummary: null,
+        },
+      ])
+    )
+    localStorage.setItem(
+      `yggit.agent.chat.v1:${key}`,
+      JSON.stringify({
+        version: 1,
+        projectKey: key,
+        updatedAt: 2500,
+        seq: 1796611244793,
+        ownerTabId: 'old_tab',
+        running: null,
+        messages: [],
+        activeResultSummary: null,
+      })
+    )
+
+    const harness = mountAgent(remoteRepo)
+    expect(harness.current!.sessionId).toBe(sessA)
+    expect(harness.current!.messages.map((m) => m.content)).toEqual(['当前有多少 HOTFIX 分支', '共找到 3 条分支'])
+
+    // Switching to another session and back preserves both sessions without wiping messages
+    act(() => {
+      harness.current!.switchSession?.(sessB)
+    })
+    expect(harness.current!.sessionId).toBe(sessB)
+    expect(harness.current!.messages.map((m) => m.content)).toEqual(['检查 test 分支'])
+
+    act(() => {
+      harness.current!.switchSession?.(sessA)
+    })
+    expect(harness.current!.sessionId).toBe(sessA)
+    expect(harness.current!.messages.map((m) => m.content)).toEqual(['当前有多少 HOTFIX 分支', '共找到 3 条分支'])
+  })
 })

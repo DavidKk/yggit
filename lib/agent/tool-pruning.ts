@@ -1,4 +1,5 @@
 import { BRANCH_AUDIT_MODEL_GUIDANCE, BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
+import { coerceBranchFilterKeywordTypos } from './branch-pattern-matcher'
 import type { ModelBudgetTier } from './context-compaction'
 import prebuiltSearchIndexJson from './generated/tool-search-index.json'
 import { rankToolsWithBm25 } from './tool-bm25'
@@ -220,7 +221,11 @@ export function normalizeToolArgsForExecution(args: Record<string, unknown>, too
 
   // Strip zero/empty schema placeholder defaults injected by small structured-output models on branch filter tools.
   const toolName = toolDef?.function.name
-  if (toolName === 'yggit_cleanup_branches' || toolName === 'yggit_audit_branches') {
+  if (toolName === 'yggit_cleanup_branches' || toolName === 'yggit_audit_branches' || toolName === 'get_branches') {
+    const coerced = coerceBranchFilterKeywordTypos(normalized)
+    Object.assign(normalized, coerced)
+    if (coerced.patterns === undefined) delete normalized.patterns
+
     const hadEmptySchemaDefaults =
       normalized.author === '' || normalized.mergedInto === '' || normalized.notMergedInto === '' || (Array.isArray(normalized.names) && normalized.names.length === 0)
     for (const strKey of ['prefix', 'author', 'query', 'mergedInto', 'notMergedInto'] as const) {

@@ -187,12 +187,12 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
   const handleSwitchSession = useCallback(
     (targetSessionId: string) => {
-      if (targetSessionId === sessionId) return
+      if (targetSessionId === sessionId && messagesRef.current.length > 0) return
       switchSession(targetSessionId)
       redactionSessionRef.current = createRedactionSession()
       spotlightCtx?.clearSpotlight()
     },
-    [sessionId, switchSession, spotlightCtx]
+    [sessionId, messagesRef, switchSession, spotlightCtx]
   )
 
   const handleArchiveSession = useCallback(
@@ -682,7 +682,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const triggerSuggestionAction = useCallback(
-    async (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[] }) => {
+    async (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown> }) => {
       const card = messagesRef.current.find((message) => message.id === messageId)?.suggestionCard
       if (card?.actions.some((action) => action.id === actionId && action.kind === 'open_page_capability')) {
         if (!router) return
@@ -717,6 +717,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         messageId,
         actionId,
         selectedIds: options?.selectedIds,
+        branchFilter: options?.branchFilter,
         messages: messagesRef.current,
         activeRepo,
         sessionId,

@@ -69,6 +69,7 @@ export function readBranchAuditReport(raw: unknown, t: TranslateFn, args: Record
   const sections: string[] = []
   const labels = [
     ['prefix', applied.prefix],
+    ['prefix', Array.isArray(applied.patterns) ? (applied.patterns as string[]).join(', ') : undefined],
     ['author', applied.author],
     ['mergedInto', mergedIntoRef],
     ['notMergedInto', notMergedIntoRef],

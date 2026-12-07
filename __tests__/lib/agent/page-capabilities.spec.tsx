@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { AgentProvider, useAgent } from '@/lib/agent/agent-context'
 import type { AgentContextValue } from '@/lib/agent/agent-context-types'
 import { BRANCH_AUDIT_CAPABILITY, BRANCH_AUDIT_TOOL_NAME } from '@/lib/agent/branch-audit-capability'
+import { createBranchAuditTurn } from '@/lib/agent/branch-audit-turn'
 import { sendAgentCompletion } from '@/lib/agent/openapi-client'
 import { planBranchAudit } from '@/lib/agent/page-capabilities'
 import { runPageCapabilityAction } from '@/lib/agent/page-capability-executor'
@@ -62,7 +63,7 @@ function setPermission(action: 'allow' | 'ask' | 'deny') {
 }
 
 function mountAudit(repo = admin.canonicalLocalPath!) {
-  const execute = jest.fn(async (_args: Record<string, unknown>) => ({
+  const execute = jest.fn(async (_args: Record<string, unknown>): Promise<Record<string, unknown>> => ({
     ok: true,
     kind: 'local',
     filters: { prefix: 'merge/', mergedInto: 'master' },
@@ -158,6 +159,137 @@ describe('Git branch audit across pages', () => {
     expect(available).toMatchObject({ card: { actions: [{ pageCapability: { projects: [{ id: edge.id, mode: 'edge' }] } }] } })
     expect(getGitDriver).toHaveBeenCalledTimes(1)
     expect(getGitDriver).toHaveBeenCalledWith('edge')
+
+    // When a mounted Edge project exposes yggit_audit_branches directly, merge ancestry runs live without forcing a workspace switch.
+    const mountedSession = {
+      cwd: undefined,
+      definitions: [],
+      execute: jest.fn(),
+      hasBranchAudit: true,
+      isActive: () => true,
+      repo: edge.localPath,
+    } as unknown as ReturnType<typeof projectTurnTools>
+    const mountedTurn = createBranchAuditTurn('edge', mountedSession, false)
+    const livePrep = await mountedTurn.prepare(
+      'yggit_audit_branches',
+      { kind: 'all', prefix: 'hotfix', mergedInto: 'test', notMergedInto: 'master' },
+      [],
+      new Set([BRANCH_AUDIT_TOOL_NAME]),
+      false
+    )
+    expect(livePrep.pageResult).toBeUndefined()
+    expect(livePrep.parsedArgs).toEqual({ kind: 'all', prefix: 'hotfix', mergedInto: 'test', notMergedInto: 'master' })
+  })
+
+  it('offers an Edge-to-Local handoff card for merge ancestry when a matching Local checkout exists and executes it on click', async () => {
+    window.history.replaceState(null, '', '/git/edge_admin')
+    const edge = { ...admin, id: 'edge_admin', localPath: 'edge_admin', authorized: true }
+    setCatalog([admin], [edge])
+    setPermission('allow')
+
+    const planned = await planBranchAudit({
+      args: { kind: 'local', onlyMerged: 'hotfix', mergedInto: 'test', notMergedInto: 'master' },
+      mode: 'edge',
+      repo: edge.localPath,
+      history: [],
+    })
+    expect('card' in planned && planned.card).toBeTruthy()
+    const card = ('card' in planned ? planned.card : undefined)!
+    expect(card.actions[0].pageCapability).toMatchObject({
+      allowModeSwitch: true,
+      projects: [{ id: admin.id, mode: 'local', checkout: admin.canonicalLocalPath }],
+      args: { kind: 'local', onlyMerged: true, patterns: ['*hotfix*'], mergedInto: 'test', notMergedInto: 'master' },
+    })
+
+    const options = clickOptions(card)
+    let mounted: ReturnType<typeof mountAudit> | undefined
+    const navigate = jest.fn((path: string) => {
+      window.history.pushState(null, '', path)
+      mounted = mountAudit()
+      mounted.execute.mockResolvedValueOnce({
+        ok: true,
+        kind: 'local',
+        filters: { patterns: ['*hotfix*'], mergedInto: 'test', notMergedInto: 'master' },
+        mergedIntoRef: 'refs/heads/test',
+        notMergedIntoRef: 'refs/heads/master',
+        matchingLocal: 1,
+        matchingRemote: 0,
+        returned: 1,
+        items: [{ kind: 'local', name: 'hotfix/ready' }],
+      })
+    })
+    try {
+      await runPageCapabilityAction({ ...options, navigate })
+      expect(navigate).toHaveBeenCalledWith('/local/git/l_admin-id')
+      expect(mounted?.execute).toHaveBeenCalledWith({
+        kind: 'local',
+        onlyMerged: true,
+        patterns: ['*hotfix*'],
+        mergedInto: 'test',
+        notMergedInto: 'master',
+      })
+      expect(options.message().suggestionCard?.status).toBe('triggered')
+      expect(options.message().content).toContain('hotfix/ready')
+    } finally {
+      mounted?.unpublish()
+    }
+  })
+
+  it('defers Local catalog lookup until after navigating when Edge runtime blocks /api/git/projects with 403', async () => {
+    window.history.replaceState(null, '', '/git/git.example.com/team/admin?remote=https%3A%2F%2Fgit.example.com%2Fteam%2Fadmin.git')
+    const edge = { ...admin, id: 'edge_admin', localPath: 'edge_admin', authorized: true }
+    const actual = jest.requireActual<typeof import('@/lib/git/driver')>('@/lib/git/driver')
+    jest.mocked(getGitDriver).mockImplementation((mode) =>
+      Object.assign(Object.create(actual.getGitDriver(mode)) as ReturnType<typeof getGitDriver>, {
+        getProjects: async () => {
+          if (mode === 'local' && !window.location.pathname.startsWith('/local/')) {
+            throw new Error('403 Edge mode access is forbidden')
+          }
+          return { projects: mode === 'local' ? [admin] : [edge], folders: [] }
+        },
+      })
+    )
+    setPermission('allow')
+
+    const planned = await planBranchAudit({
+      args: { kind: 'all', patterns: ['*hotfix*'], mergedInto: 'test', notMergedInto: 'master' },
+      mode: 'edge',
+      repo: 'https://git.example.com/team/admin.git',
+      history: [],
+    })
+    expect('card' in planned && planned.card).toBeTruthy()
+    const card = ('card' in planned ? planned.card : undefined)!
+    expect(card.actions[0].pageCapability?.projects[0]).toMatchObject({
+      mode: 'local',
+      checkout: '',
+      route: '/local/git/git.example.com/team/admin?remote=https%3A%2F%2Fgit.example.com%2Fteam%2Fadmin.git',
+    })
+
+    const options = clickOptions(card)
+    let mounted: ReturnType<typeof mountAudit> | undefined
+    const navigate = jest.fn((path: string) => {
+      window.history.pushState(null, '', path)
+      mounted = mountAudit()
+      mounted.execute.mockResolvedValueOnce({
+        ok: true,
+        kind: 'all',
+        filters: { patterns: ['*hotfix*'], mergedInto: 'test', notMergedInto: 'master' },
+        mergedIntoRef: 'refs/heads/test',
+        notMergedIntoRef: 'refs/heads/master',
+        matchingLocal: 1,
+        matchingRemote: 0,
+        returned: 1,
+        items: [{ kind: 'local', name: 'hotfix/v1' }],
+      })
+    })
+    try {
+      await runPageCapabilityAction({ ...options, navigate })
+      expect(navigate).toHaveBeenCalledWith('/local/git/git.example.com/team/admin?remote=https%3A%2F%2Fgit.example.com%2Fteam%2Fadmin.git')
+      expect(options.message().suggestionCard?.status).toBe('triggered')
+      expect(options.message().content).toContain('hotfix/v1')
+    } finally {
+      mounted?.unpublish()
+    }
   })
 
   it('waits for the exact checkout on the canonical route and executes once across duplicate clicks', async () => {

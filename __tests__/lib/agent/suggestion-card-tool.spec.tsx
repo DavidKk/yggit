@@ -196,4 +196,83 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       host.remove()
     }
   })
+
+  it('renders interactive prefix suggestions and filter controls for zero-match branch cards', async () => {
+    const triggerSuggestionAction = jest.fn(async () => {})
+    const dismissSuggestionCard = jest.fn()
+    const card: AgentPersistedSuggestionCard = {
+      id: 'sug_refine_1',
+      title: '未找到匹配的分支',
+      reason: '可点击仓库常见前缀或手动输入关键字重新查询。',
+      branchFilterPrompt: {
+        kind: 'all',
+        patterns: ['feat/*'],
+        mergedInto: 'test',
+        notMergedInto: 'master',
+        onlyMerged: true,
+        suggestedPrefixes: [
+          { prefix: 'feature/', count: 12 },
+          { prefix: 'hotfix/', count: 4 },
+        ],
+      },
+      actions: [
+        {
+          id: 'act_refine_branch_filter',
+          label: '按当前条件重新查询',
+          tone: 'primary',
+          kind: 'refine_branch_filter',
+          toolName: 'yggit_audit_branches',
+        },
+      ],
+      status: 'active',
+      createdAt: Date.now(),
+    }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root: Root = createRoot(host)
+
+    try {
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction, dismissSuggestionCard } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_refine" suggestionCard={card} />
+          </AgentContext.Provider>
+        )
+      })
+
+      expect(host.textContent).toContain('feature/')
+      expect(host.textContent).toContain('hotfix/')
+
+      const featureBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('feature/'))
+      const localScopeBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '本地' || b.textContent === 'Local')
+      expect(featureBtn).toBeDefined()
+      expect(localScopeBtn).toBeDefined()
+
+      await act(async () => {
+        featureBtn?.click()
+        localScopeBtn?.click()
+      })
+
+      const requeryBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('按当前条件重新查询'))
+      await act(async () => {
+        requeryBtn?.click()
+      })
+
+      expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_refine', 'act_refine_branch_filter', undefined, {
+        branchFilter: {
+          kind: 'local',
+          patterns: ['feat/*', 'feature/*'],
+          mergedInto: 'test',
+          notMergedInto: 'master',
+          onlyMerged: true,
+        },
+      })
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      host.remove()
+    }
+  })
 })

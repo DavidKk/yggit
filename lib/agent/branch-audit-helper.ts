@@ -1,8 +1,11 @@
 import type { GitLogView } from '@/lib/git/types'
 import { tNow } from '@/lib/i18n/current'
 
+import { matchesBranchPattern, normalizeBranchPatternList, stripRemoteBranchPrefix, type SuggestedBranchPrefix, summarizeAvailableBranchPrefixes } from './branch-pattern-matcher'
 import type { AgentSidebarAnnotation } from './spotlight-context'
 import { MAX_SIDEBAR_SPOTLIGHT_ITEMS } from './stash-audit-helper'
+
+export { matchesBranchPattern, normalizeBranchPatternList, type SuggestedBranchPrefix, summarizeAvailableBranchPrefixes }
 
 export interface AuditedBranchEntry {
   id: string
@@ -42,7 +45,13 @@ export const BRANCH_FILTER_INPUT_PROPERTIES = {
   kind: { type: 'string', enum: ['local', 'remote', 'all'] },
   minAgeDays: { type: 'integer', minimum: 0, maximum: 3650 },
   maxAgeDays: { type: 'integer', minimum: 0, maximum: 3650 },
-  prefix: { type: 'string', minLength: 1, maxLength: 256 },
+  prefix: { type: 'string', minLength: 1, maxLength: 256, description: 'Branch prefix or wildcard pattern (e.g. "merge/", "feat/*", or "feat/*,feature/*").' },
+  patterns: {
+    type: 'array',
+    maxItems: 50,
+    items: { type: 'string', minLength: 1, maxLength: 256 },
+    description: 'Multiple branch prefixes or glob patterns matching ANY (OR, case-insensitive, supports * and ?, e.g. ["feat/*", "feature/*"] or ["*hotfix*", "*fix*"]).',
+  },
   author: { type: 'string', minLength: 1, maxLength: 256, description: 'Filter by tip commit author name (case-insensitive substring).' },
   query: { type: 'string', minLength: 1, maxLength: 256, description: 'Case-insensitive keyword matching branch name, upstream, remote, or commit author.' },
   onlyMerged: { type: 'boolean' },
@@ -58,6 +67,7 @@ export interface BranchFilterCriteria {
   minAgeDays: number
   maxAgeDays: number | null
   prefix: string | null
+  patterns: string[] | null
   author: string | null
   query: string | null
   onlyMerged: boolean
@@ -78,6 +88,8 @@ export function parseBranchFilterCriteria(input: Record<string, unknown>, option
   const maxAgeDays = typeof input.maxAgeDays === 'number' && Number.isSafeInteger(input.maxAgeDays) && input.maxAgeDays >= 0 ? input.maxAgeDays : null
   const rawPrefix = typeof input.prefix === 'string' ? input.prefix.trim() : ''
   const prefix = (options?.preservePrefix ? rawPrefix : rawPrefix.replace(/^\/+|\/+$/g, '')) || null
+  const normalizedPatterns = normalizeBranchPatternList(input.patterns)
+  const patterns = normalizedPatterns.length > 0 ? normalizedPatterns : null
   const author = typeof input.author === 'string' ? input.author.trim() || null : null
   const query = typeof input.query === 'string' ? input.query.trim() || null : null
   const mergedIntoInput = typeof input.mergedInto === 'string' ? input.mergedInto.trim() : ''
@@ -91,6 +103,7 @@ export function parseBranchFilterCriteria(input: Record<string, unknown>, option
     minAgeDays > 0 ||
     maxAgeDays !== null ||
     prefix !== null ||
+    patterns !== null ||
     author !== null ||
     query !== null ||
     onlyMerged ||
@@ -98,7 +111,7 @@ export function parseBranchFilterCriteria(input: Record<string, unknown>, option
     names !== null ||
     kind === 'local' ||
     kind === 'remote'
-  return { kind, minAgeDays, maxAgeDays, prefix, author, query, onlyMerged, mergedInto, notMergedInto, excludeCurrent, names, hasFilter }
+  return { kind, minAgeDays, maxAgeDays, prefix, patterns, author, query, onlyMerged, mergedInto, notMergedInto, excludeCurrent, names, hasFilter }
 }
 
 export function parseBranchAuditCriteria(input: Record<string, unknown>) {
@@ -108,6 +121,7 @@ export function parseBranchAuditCriteria(input: Record<string, unknown>) {
 export function branchAuditFilters(criteria: BranchFilterCriteria) {
   return {
     ...(criteria.prefix ? { prefix: criteria.prefix } : {}),
+    ...(criteria.patterns ? { patterns: criteria.patterns } : {}),
     ...(criteria.author ? { author: criteria.author } : {}),
     ...(criteria.query ? { query: criteria.query } : {}),
     ...(criteria.minAgeDays ? { minAgeDays: criteria.minAgeDays } : {}),
@@ -126,6 +140,7 @@ export function describeBranchFilterCriteria(criteria: BranchFilterCriteria): st
   if (criteria.onlyMerged) parts.push(`merged->${criteria.mergedInto}`)
   if (criteria.notMergedInto) parts.push(`!merged->${criteria.notMergedInto}`)
   if (criteria.prefix) parts.push(`prefix=${criteria.prefix}`)
+  if (criteria.patterns) parts.push(`patterns=[${criteria.patterns.join(',')}]`)
   if (criteria.author) parts.push(`author="${criteria.author}"`)
   if (criteria.query) parts.push(`query="${criteria.query}"`)
   if (criteria.minAgeDays > 0) parts.push(`>=${criteria.minAgeDays}d`)
@@ -224,7 +239,9 @@ export function evaluateAndFilterBranches(params: {
     }
   }
 
-  const prefixLower = criteria.prefix?.toLowerCase() ?? null
+  const prefixTokens = criteria.prefix ? (/[*?,|]/.test(criteria.prefix) ? normalizeBranchPatternList(criteria.prefix) : null) : null
+  const prefixLower = criteria.prefix && !prefixTokens ? criteria.prefix.toLowerCase() : null
+  const patterns = criteria.patterns
   const authorLower = criteria.author?.toLowerCase() ?? null
   const queryLower = criteria.query?.toLowerCase() ?? null
 
@@ -232,15 +249,18 @@ export function evaluateAndFilterBranches(params: {
     if (criteria.excludeCurrent && entry.current) return false
     if (criteria.names && !criteria.names.has(entry.name)) return false
     if (forDestructiveCleanup && !criteria.names) {
-      const baseShort = entry.kind === 'remote' && entry.remote ? entry.name.replace(`${entry.remote}/`, '') : entry.name
+      const baseShort = stripRemoteBranchPrefix(entry.name, entry.kind, entry.remote)
       if (PROTECTED_FILTER_BRANCHES.has(entry.name) || PROTECTED_FILTER_BRANCHES.has(baseShort)) return false
     }
     if (criteria.onlyMerged && entry.mergedIntoTarget !== true) return false
     if (excludedMergedSet && excludedMergedSet.has(entry.name)) return false
-    if (prefixLower) {
-      const stripped = entry.kind === 'remote' && entry.remote && entry.name.startsWith(`${entry.remote}/`) ? entry.name.slice(entry.remote.length + 1) : entry.name
+    if (prefixTokens) {
+      if (!prefixTokens.some((token) => matchesBranchPattern(entry, token))) return false
+    } else if (prefixLower) {
+      const stripped = stripRemoteBranchPrefix(entry.name, entry.kind, entry.remote)
       if (!entry.name.toLowerCase().startsWith(prefixLower) && !stripped.toLowerCase().startsWith(prefixLower)) return false
     }
+    if (patterns && !patterns.some((pattern) => matchesBranchPattern(entry, pattern))) return false
     if (authorLower && !(entry.author || '').toLowerCase().includes(authorLower)) return false
     if (queryLower) {
       const haystack = `${entry.name} ${entry.upstream || ''} ${entry.remote || ''} ${entry.author || ''}`.toLowerCase()

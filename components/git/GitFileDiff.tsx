@@ -25,6 +25,7 @@ import {
 import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
 import {
   alignFile,
+  buildFileChangeMarkers,
   countChanges,
   CountMarks,
   fileStatus,
@@ -253,6 +254,7 @@ export function GitFileDiff({
   const showFilePane = currentView === 'file' && (resolvedKind === 'svg' || resolvedKind === 'markdown')
 
   const counts = useMemo(() => countChanges(hunks), [hunks])
+  const fileChangeMarkers = useMemo(() => buildFileChangeMarkers(hunks), [hunks])
   const aligned = useMemo(() => alignFile(changes?.content, changes?.contentMissing === true, hunks), [changes, hunks])
 
   const sectionRef = useRef<HTMLElement>(null)
@@ -343,9 +345,10 @@ export function GitFileDiff({
   }, [hunks, hunkOffsets])
 
   const activeChangeBlocks = useMemo(() => {
+    if (mode === 'file') return fileChangeMarkers.blocks
     if (viewport === 'full' || viewport === 'split') return fullChangeBlocks
     return groupChangeBlocks
-  }, [viewport, fullChangeBlocks, groupChangeBlocks])
+  }, [mode, fileChangeMarkers.blocks, viewport, fullChangeBlocks, groupChangeBlocks])
 
   const [changeNavigation, setChangeNavigation] = useState({ index: 0, sequence: 1 })
   const activeChangeLineIndex = changeNavigation.sequence > 0 ? activeChangeBlocks[changeNavigation.index]?.lineIndex : undefined
@@ -707,6 +710,7 @@ export function GitFileDiff({
             pane={pane}
             searchNeedle={needle}
             activeLineIndex={activeLineIndex}
+            changeMarkers={fileChangeMarkers}
           />
         </div>
       ) : resolvedKind === 'image' ? (

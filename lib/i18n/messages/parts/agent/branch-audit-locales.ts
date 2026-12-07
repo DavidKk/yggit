@@ -32,6 +32,20 @@ export const branchAuditEn: GitAgentMessages['branchAudit'] = {
   navigationFailed: 'The Git repository did not become ready for the query. You can retry from the original chat.',
   resultProject: 'Repository {project}',
   resultSaved: 'Branch query results saved in the original chat.',
+  switchToLocalCardTitle: 'Switch to Local workspace to inspect merge status',
+  switchToLocalCardReason:
+    'Checking whether branches are merged into another ref requires a registered Local checkout. Open this repository in Local mode to run the query automatically.',
+  switchToLocalProject: 'Switch to Local ({project}) and query',
+  chooseLocalProject: 'Choose Local checkout and query',
+  noMatchCardTitle: 'No matching branches found',
+  noMatchCardReason: 'No branches matched the current filter. Click a repository prefix below or enter keywords / wildcards (e.g. feat/*, *hotfix*) to re-query.',
+  refineQueryAction: 'Re-query branches',
+  refineInputLabel: 'Branch pattern or keyword',
+  refineInputPlaceholder: 'e.g. feat/*, feature/*, *hotfix*',
+  suggestedPrefixesLabel: 'Available prefixes',
+  scopeAll: 'All',
+  scopeLocal: 'Local',
+  scopeRemote: 'Remote',
 }
 
 export const branchAuditZh: GitAgentMessages['branchAudit'] = {
@@ -66,6 +80,19 @@ export const branchAuditZh: GitAgentMessages['branchAudit'] = {
   navigationFailed: '目标 Git 仓库尚未就绪。你可以返回原会话重试。',
   resultProject: '仓库 {project}',
   resultSaved: '分支查询结果已保存到原会话。',
+  switchToLocalCardTitle: '切换到 Local 工作区以核实分支合并状态',
+  switchToLocalCardReason: '按合并目标分支（mergedInto / notMergedInto）筛选需要读取本地 Git 仓库历史。点击下方卡片将自动切到对应的 Local 仓库并继续执行当前查询。',
+  switchToLocalProject: '切到 Local（{project}）并查询',
+  chooseLocalProject: '选择 Local 仓库并查询',
+  noMatchCardTitle: '未找到匹配的分支',
+  noMatchCardReason: '当前筛选条件未命中任何分支。你可以直接点击下方仓库常见前缀，或手动输入关键字 / 通配符（如 feat/*, feature/*, *hotfix*）重新查询。',
+  refineQueryAction: '按当前条件重新查询',
+  refineInputLabel: '分支匹配关键字或通配符',
+  refineInputPlaceholder: '例如：feat/*, feature/*, *hotfix*',
+  suggestedPrefixesLabel: '仓库已有前缀',
+  scopeAll: '全部',
+  scopeLocal: '本地',
+  scopeRemote: '远程',
 }
 
 export const branchAuditCht: GitAgentMessages['branchAudit'] = {
@@ -100,6 +127,19 @@ export const branchAuditCht: GitAgentMessages['branchAudit'] = {
   navigationFailed: '目標 Git 儲存庫尚未就緒。你可以返回原對話重試。',
   resultProject: '儲存庫 {project}',
   resultSaved: '分支查詢結果已儲存至原對話。',
+  switchToLocalCardTitle: '切換至 Local 工作區以核實分支合併狀態',
+  switchToLocalCardReason: '依合併目標分支（mergedInto / notMergedInto）篩選需要讀取本機 Git 儲存庫歷史。點擊下方卡片將自動切換至對應 Local 儲存庫並繼續查詢。',
+  switchToLocalProject: '切換至 Local（{project}）並查詢',
+  chooseLocalProject: '選擇 Local 儲存庫並查詢',
+  noMatchCardTitle: '找不到符合的分支',
+  noMatchCardReason: '目前的篩選條件未命中任何分支。你可以點擊下方常見前綴，或輸入關鍵字 / 萬用字元（如 feat/*, feature/*, *hotfix*）重新查詢。',
+  refineQueryAction: '依目前條件重新查詢',
+  refineInputLabel: '分支比對關鍵字或萬用字元',
+  refineInputPlaceholder: '例如：feat/*, feature/*, *hotfix*',
+  suggestedPrefixesLabel: '儲存庫現有前綴',
+  scopeAll: '全部',
+  scopeLocal: '本機',
+  scopeRemote: '遠端',
 }
 
 export const branchAuditJa: GitAgentMessages['branchAudit'] = {
@@ -134,4 +174,18 @@ export const branchAuditJa: GitAgentMessages['branchAudit'] = {
   navigationFailed: '検索先の Git リポジトリの準備ができませんでした。元のチャットから再試行できます。',
   resultProject: 'リポジトリ {project}',
   resultSaved: 'ブランチ検索の結果を元のチャットに保存しました。',
+  switchToLocalCardTitle: 'Local ワークスペースへ切り替えてマージ状況を確認',
+  switchToLocalCardReason:
+    'マージ先ブランチの判定（mergedInto / notMergedInto）には登録済みの Local チェックアウトが必要です。下のボタンで Local モードへ切り替えて検索を続行できます。',
+  switchToLocalProject: 'Local（{project}）へ切り替えて検索',
+  chooseLocalProject: 'Local リポジトリを選択して検索',
+  noMatchCardTitle: '一致するブランチが見つかりませんでした',
+  noMatchCardReason: '現在の条件に一致するブランチはありません。下の接頭辞を選ぶか、キーワード / ワイルドカード（例: feat/*, *hotfix*）を入力して再検索してください。',
+  refineQueryAction: 'この条件で再検索',
+  refineInputLabel: 'ブランチ名キーワード・ワイルドカード',
+  refineInputPlaceholder: '例: feat/*, feature/*, *hotfix*',
+  suggestedPrefixesLabel: 'リポジトリ内の主な接頭辞',
+  scopeAll: 'すべて',
+  scopeLocal: 'ローカル',
+  scopeRemote: 'リモート',
 }

@@ -2,7 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { ensureCompleteBranchQueryReply, extractBranchQueryReportFromToolResult, shouldForceCompactSynthesis } from '@/lib/agent/branch-reply-helper'
+import {
+  ensureCompleteBranchQueryReply,
+  extractBranchQueryReportFromToolResult,
+  recordCompletedRoundSignature,
+  shouldForceCompactSynthesis,
+  shouldShortCircuitDuplicateToolRound,
+} from '@/lib/agent/branch-reply-helper'
 import { planTurnWithIntentSubagent, sanitizeExecutionPlan } from '@/lib/agent/intent-planner'
 import {
   clearRecordedContextWindows,
@@ -268,5 +274,58 @@ describe('Context-window discovery, 200K passthrough default, AI intent planner,
 
     const alreadyDetailed = ensureCompleteBranchQueryReply('已合并分支包括 `hotfix/a` 等。', report!)
     expect(alreadyDetailed).toBe('已合并分支包括 `hotfix/a` 等。')
+  })
+
+  it('forces synthesis and short-circuits duplicate tool rounds when standard-tier models repeat seen signatures', () => {
+    const seen = new Set(['yggit_audit_branches:{"kind":"local"}'])
+
+    expect(
+      shouldForceCompactSynthesis({
+        isSplit: false,
+        isCompactTier: false,
+        currentSig: 'yggit_audit_branches:{"kind":"local"}',
+        seenSignatures: seen,
+        roundCalls: [{ toolName: 'yggit_audit_branches', ok: false }],
+      })
+    ).toBe(true)
+
+    expect(
+      shouldShortCircuitDuplicateToolRound({
+        seenSignatures: seen,
+        currentSig: 'yggit_audit_branches:{"kind":"local"}',
+        cleanedContent: '目前有 1 个 hotfix 分支已合并到 test 但未合并到 master。',
+      })
+    ).toBe(true)
+
+    expect(
+      shouldShortCircuitDuplicateToolRound({
+        seenSignatures: seen,
+        currentSig: 'yggit_audit_branches:{"kind":"local"}',
+        cleanedContent: '   ',
+      })
+    ).toBe(false)
+
+    expect(
+      shouldShortCircuitDuplicateToolRound({
+        seenSignatures: seen,
+        currentSig: 'yggit_audit_branches:{"kind":"remote"}',
+        cleanedContent: '已有内容但不是重复签名',
+      })
+    ).toBe(false)
+
+    // A successful state-mutating tool resets prior read-only signatures so post-mutation re-checks work normally
+    const mutated = recordCompletedRoundSignature({
+      seenSignatures: seen,
+      currentSig: 'yggit_merge_branch:{"source":"hotfix/a","target":"test"}',
+      executedCalls: [{ toolName: 'yggit_merge_branch', args: { source: 'hotfix/a', target: 'test' }, ok: true }],
+    })
+    expect(mutated).toBe(true)
+    expect(
+      shouldShortCircuitDuplicateToolRound({
+        seenSignatures: seen,
+        currentSig: 'yggit_audit_branches:{"kind":"local"}',
+        cleanedContent: '已完成合并，正在复核剩余未合并分支：',
+      })
+    ).toBe(false)
   })
 })

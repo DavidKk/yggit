@@ -1,6 +1,6 @@
 import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { describeBranchFilterCriteria, parseBranchFilterCriteria } from '@/lib/agent/branch-audit-helper'
-import { type BranchToolRecord, hydrateBranchCleanupSuggestionCard, resolveFallbackBranchCleanupCard } from '@/lib/agent/branch-cleanup-card'
+import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, hydrateBranchCleanupSuggestionCard, resolveFallbackBranchCleanupCard } from '@/lib/agent/branch-cleanup-card'
 import { shouldForceCompactSynthesis } from '@/lib/agent/branch-reply-helper'
 import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
 import { normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
@@ -261,6 +261,69 @@ describe('branch cleanup card emission & candidate hydration', () => {
       kind: 'local',
       prefix: 'merge',
       onlyMerged: true,
+    })
+
+    const keywordOnlyMerged = normalizeToolArgsForExecution(
+      {
+        kind: 'local',
+        onlyMerged: 'hotfix',
+        mergedInto: 'test',
+        notMergedInto: 'master',
+      },
+      cleanupDef
+    )
+    expect(keywordOnlyMerged).toEqual({
+      kind: 'local',
+      onlyMerged: true,
+      mergedInto: 'test',
+      notMergedInto: 'master',
+      patterns: ['*hotfix*'],
+    })
+  })
+
+  it('emits an interactive branch filter refine card with suggestedPrefixes when zero branches match', async () => {
+    const records: BranchToolRecord[] = [
+      {
+        toolName: 'yggit_audit_branches',
+        args: { kind: 'local', patterns: ['feat/*'], mergedInto: 'test', notMergedInto: 'master' },
+        ok: true,
+        result: {
+          ok: true,
+          kind: 'local',
+          matching: 0,
+          items: [],
+          suggestedPrefixes: [
+            { prefix: 'feature/', count: 12 },
+            { prefix: 'hotfix/', count: 4 },
+          ],
+        },
+      },
+    ]
+
+    const card = await finalizeBranchCleanupSuggestionCard({
+      latestSuggestionCard: null,
+      prompt: '查一下 FEAT 已合入 test 未合入 master 的分支',
+      history: [],
+      branchToolRecords: records,
+      allowedToolNames: new Set(['yggit_audit_branches']),
+      allowClientFollowUpSuggestion: true,
+      t: tZh,
+    })
+
+    expect(card).not.toBeNull()
+    expect(card?.branchFilterPrompt).toMatchObject({
+      kind: 'local',
+      patterns: ['feat/*'],
+      mergedInto: 'test',
+      notMergedInto: 'master',
+      suggestedPrefixes: [
+        { prefix: 'feature/', count: 12 },
+        { prefix: 'hotfix/', count: 4 },
+      ],
+    })
+    expect(card?.actions[0]).toMatchObject({
+      kind: 'refine_branch_filter',
+      toolName: 'yggit_audit_branches',
     })
   })
 })

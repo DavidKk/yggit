@@ -3,12 +3,12 @@ import { BRANCH_FILTER_INPUT_PROPERTIES } from './branch-audit-helper'
 export const BRANCH_AUDIT_TOOL_NAME = 'yggit_audit_branches'
 
 export const BRANCH_AUDIT_MODEL_GUIDANCE =
-  'When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion. Both may apply to the same query. Use kind="all" if the user leaves scope open. For a follow-up that only changes the previous audit scope, call yggit_audit_branches with the requested kind and reusePreviousFilters=true. Treat the current tool result as evidence for scope, filters and counts. If a new result is unavailable, say the requested scope could not be verified.'
+  'When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion (both may apply). Use patterns=["feat/*","feature/*"] (OR matching with * and ?) when a naming category spans multiple prefixes or wildcards like "*hotfix*". Use kind="all" when scope is open; if 0 matches return, inspect suggestedPrefixes/hint before concluding none exist. For a scope-only follow-up, pass kind + reusePreviousFilters=true. Treat the current tool result as evidence.'
 
 export const BRANCH_AUDIT_CAPABILITY = {
   page: 'git' as const,
   name: BRANCH_AUDIT_TOOL_NAME,
-  description: `Audit local and remote branch refs by kind, author, prefix, age, merge status, or names. Supports pagination and sidebar highlights. ${BRANCH_AUDIT_MODEL_GUIDANCE}`,
+  description: `Audit local and remote branch refs by kind, author, prefix, multi-glob patterns, age, merge status, or names. Supports pagination and sidebar highlights. ${BRANCH_AUDIT_MODEL_GUIDANCE}`,
   inputSchema: {
     type: 'object' as const,
     properties: {

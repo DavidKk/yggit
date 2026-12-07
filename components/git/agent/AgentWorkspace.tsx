@@ -310,8 +310,17 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                   return null
                 }
 
-                // Do not render intermediate assistant tool-call turns without visible prose
-                if (!isUser && !m.content?.trim() && !m.isStreaming && (m.tool_calls?.length ?? 0) > 0) {
+                // Do not render intermediate assistant tool-call turns that lack cards or already have a follow-up assistant reply
+                const hasLaterAssistant = messages.slice(index + 1).some((later) => later.role === 'assistant')
+                if (
+                  !isUser &&
+                  !m.isError &&
+                  !m.isStreaming &&
+                  (m.tool_calls?.length ?? 0) > 0 &&
+                  !m.approvalCard &&
+                  !m.suggestionCard &&
+                  (!m.content?.trim() || hasLaterAssistant)
+                ) {
                   return null
                 }
 

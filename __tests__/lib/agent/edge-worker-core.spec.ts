@@ -140,5 +140,12 @@ describe('EDGE SharedWorker host core', () => {
     tabB.send({ type: 'clear_thread', projectKey })
     await new Promise((r) => setTimeout(r, 10))
     expect(idbStore.has(projectKey)).toBe(false)
+
+    // Subsequent tab subscribe on an idle cleared project must NOT emit an empty thread that overwrites client history
+    const tabD = createFakePort()
+    host.connectPort(tabD.port)
+    tabD.send({ type: 'subscribe', projectKey })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(tabD.received.filter((m) => m.type === 'thread')).toEqual([])
   })
 })

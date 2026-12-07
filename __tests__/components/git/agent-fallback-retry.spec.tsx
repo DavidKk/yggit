@@ -389,4 +389,47 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     expect(stopMock).not.toHaveBeenCalled()
     expect(textarea?.value).toBe('')
   })
+
+  it('hides finished intermediate tool_calls assistant prose when a later assistant reply exists', async () => {
+    const messages: AgentChatMessage[] = [
+      { id: 'u-1', role: 'user', content: '当前有多少 HOTFIX 已经合并到 test 但未合并到 master?' },
+      {
+        id: 'a-interim',
+        role: 'assistant',
+        content: '中间轮回复：已有 1 个 hotfix 分支。',
+        tool_calls: [
+          {
+            id: 'call_dup',
+            type: 'function',
+            function: { name: 'yggit_audit_branches', arguments: '{"kind":"local"}' },
+          },
+        ],
+      },
+      {
+        id: 't-dup',
+        role: 'tool',
+        tool_call_id: 'call_dup',
+        name: 'yggit_audit_branches',
+        content: JSON.stringify({ status: 'invalid_arguments' }),
+      },
+      {
+        id: 'a-final',
+        role: 'assistant',
+        content: '最终总结：仅有 hotfix/v26.12.04/ECBUG-64707 已合并到 test 但未合并到 master。',
+      },
+    ]
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={buildAgentCtx(messages)}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).not.toContain('中间轮回复：已有 1 个 hotfix 分支。')
+    expect(host.textContent).toContain('最终总结：仅有 hotfix/v26.12.04/ECBUG-64707 已合并到 test 但未合并到 master。')
+  })
 })

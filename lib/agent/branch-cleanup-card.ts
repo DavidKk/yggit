@@ -1,5 +1,5 @@
 import type { TranslateFn } from './agent-reply-fallback'
-import { type AuditedBranchEntry, branchCleanupCandidateId, type branchCleanupKind } from './branch-audit-helper'
+import { type AuditedBranchEntry, branchCleanupCandidateId, type branchCleanupKind, normalizeBranchPatternList, type SuggestedBranchPrefix } from './branch-audit-helper'
 import type { ClientServerPendingApprovalBranchCandidate } from './local-server-sync'
 import type { AgentRuntimePermissionConfig } from './permissions'
 import { executeSuggestionCardTool } from './suggestion-card-tool'
@@ -292,6 +292,95 @@ export async function resolveFallbackBranchCleanupCard(params: {
   }
 }
 
+function parseSuggestedPrefixes(raw: unknown): SuggestedBranchPrefix[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item): item is SuggestedBranchPrefix => Boolean(item && typeof item === 'object' && typeof (item as SuggestedBranchPrefix).prefix === 'string'))
+    .map((item) => ({
+      prefix: item.prefix,
+      count: typeof item.count === 'number' && Number.isFinite(item.count) ? item.count : 0,
+    }))
+    .slice(0, 10)
+}
+
+/** Build an interactive filter refinement card when the latest branch audit/query matched 0 branches. */
+export function findZeroMatchFilterPrompt(params: { branchToolRecords: ReadonlyArray<BranchToolRecord>; t: TranslateFn }): AgentPersistedSuggestionCard | null {
+  const { branchToolRecords, t } = params
+  for (let i = branchToolRecords.length - 1; i >= 0; i -= 1) {
+    const rec = branchToolRecords[i]
+    if (!rec.ok || !rec.result || typeof rec.result !== 'object') continue
+    const obj = rec.result as Record<string, unknown>
+
+    if (rec.toolName === 'yggit_audit_branches' && Array.isArray(obj.items)) {
+      if (obj.items.length > 0) return null
+      const args = rec.args
+      const kind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+      const patterns = normalizeBranchPatternList(args.patterns ?? args.prefix)
+      const query = typeof args.query === 'string' ? args.query.trim() : undefined
+      const mergedInto = typeof args.mergedInto === 'string' ? args.mergedInto.trim() : undefined
+      const notMergedInto = typeof args.notMergedInto === 'string' ? args.notMergedInto.trim() : undefined
+      const suggestedPrefixes = parseSuggestedPrefixes(obj.suggestedPrefixes)
+      return {
+        id: `sug_branch_refine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: t('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found',
+        reason: t('gitAgent.branchAudit.noMatchCardReason') || 'No branches matched the current filter. Pick a prefix below or enter keywords / wildcards to re-query.',
+        branchFilterPrompt: {
+          kind,
+          ...(patterns.length > 0 ? { patterns } : {}),
+          ...(query ? { query } : {}),
+          ...(mergedInto ? { mergedInto } : {}),
+          ...(notMergedInto ? { notMergedInto } : {}),
+          ...(args.onlyMerged === true ? { onlyMerged: true } : {}),
+          ...(suggestedPrefixes.length > 0 ? { suggestedPrefixes } : {}),
+        },
+        actions: [
+          {
+            id: 'act_refine_branch_filter',
+            label: t('gitAgent.branchAudit.refineQueryAction') || 'Re-query branches',
+            tone: 'primary',
+            kind: 'refine_branch_filter',
+            toolName: 'yggit_audit_branches',
+          },
+        ],
+        status: 'active',
+        createdAt: Date.now(),
+      }
+    }
+
+    if (rec.toolName === 'get_branches' && typeof obj.filteredCount === 'number') {
+      if (obj.filteredCount > 0) return null
+      const args = rec.args
+      const kind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+      const patterns = normalizeBranchPatternList(args.patterns)
+      const query = typeof args.query === 'string' ? args.query.trim() : undefined
+      const suggestedPrefixes = parseSuggestedPrefixes(obj.suggestedPrefixes)
+      return {
+        id: `sug_branch_refine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: t('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found',
+        reason: t('gitAgent.branchAudit.noMatchCardReason') || 'No branches matched the current filter. Pick a prefix below or enter keywords / wildcards to re-query.',
+        branchFilterPrompt: {
+          kind,
+          ...(patterns.length > 0 ? { patterns } : {}),
+          ...(query ? { query } : {}),
+          ...(suggestedPrefixes.length > 0 ? { suggestedPrefixes } : {}),
+        },
+        actions: [
+          {
+            id: 'act_refine_branch_filter',
+            label: t('gitAgent.branchAudit.refineQueryAction') || 'Re-query branches',
+            tone: 'primary',
+            kind: 'refine_branch_filter',
+            toolName: 'yggit_audit_branches',
+          },
+        ],
+        status: 'active',
+        createdAt: Date.now(),
+      }
+    }
+  }
+  return null
+}
+
 /** Hydrate or synthesize a branch cleanup suggestion card for server/headless turns. */
 export async function finalizeBranchCleanupSuggestionCard(params: {
   latestSuggestionCard: AgentPersistedSuggestionCard | null
@@ -315,7 +404,7 @@ export async function finalizeBranchCleanupSuggestionCard(params: {
     allowClientFollowUpSuggestion,
     t,
   })
-  return fallback.suggestionCard ?? null
+  return fallback.suggestionCard ?? findZeroMatchFilterPrompt({ branchToolRecords, t })
 }
 
 /** Run propose_follow_up_actions on server turns while permitting client branch cleanup recommendations. */
@@ -336,7 +425,7 @@ export function runServerSuggestionCardTool(params: {
 
 /** Record branch audit/merge query outputs for cleanup candidate hydration and fallback cards. */
 export function recordBranchToolResult(records: BranchToolRecord[], toolName: string, args: Record<string, unknown>, ok: boolean, result: unknown): void {
-  if (toolName === 'get_merged_branches' || toolName === 'yggit_audit_branches') {
+  if (toolName === 'get_merged_branches' || toolName === 'yggit_audit_branches' || toolName === 'get_branches') {
     records.push({ toolName, args, ok, result })
   }
 }
@@ -383,6 +472,8 @@ export async function finalizeClientBranchCleanupTurn(params: {
       resolvedDeferred = fallbackCleanup.deferredPayload
     } else if (fallbackCleanup.suggestionCard) {
       resolvedSuggestionCard = fallbackCleanup.suggestionCard
+    } else {
+      resolvedSuggestionCard = findZeroMatchFilterPrompt({ branchToolRecords: params.branchToolRecords, t: params.t })
     }
   }
   return { deferredApproval: resolvedDeferred, suggestionCard: resolvedSuggestionCard }

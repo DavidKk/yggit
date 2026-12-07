@@ -66,7 +66,6 @@ export interface UseAgentSessionActionsOptions {
   recordRevision: (projectKey: string, seq: number, updatedAt: number) => void
   clearRemoteIfIdle: (key: string, sessionId?: string) => void
   refreshServerThread: (targetSessionId?: string) => Promise<void>
-  refreshEdgeWorkerThread: () => Promise<void>
 }
 
 /** Encapsulates per-project session lifecycle operations without cancelling active runs in background sessions. */
@@ -93,7 +92,6 @@ export function useAgentSessionActions({
   recordRevision,
   clearRemoteIfIdle,
   refreshServerThread,
-  refreshEdgeWorkerThread,
 }: UseAgentSessionActionsOptions) {
   const clearSessionRunState = useCallback(
     (currentKey: string, targetSessionId: string) => {
@@ -171,8 +169,9 @@ export function useAgentSessionActions({
     (targetSessionId: string) => {
       const currentKey = currentProjectKeyRef.current
       const prevId = sessionIdRef.current
-      if (!targetSessionId || targetSessionId === prevId) return
-      if (prevId) {
+      if (!targetSessionId) return
+      if (targetSessionId === prevId && messagesRef.current.length > 0) return
+      if (prevId && prevId !== targetSessionId) {
         const prevMessages = messagesRef.current.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m))
         const prevMsgSessionId = extractMessagesSessionId(prevMessages)
         if (prevMessages.length > 0 && (!prevMsgSessionId || prevMsgSessionId === prevId)) {
@@ -216,8 +215,6 @@ export function useAgentSessionActions({
       if (!liveLocalRun) {
         if (currentModeRef.current === 'local') {
           void refreshServerThread(targetSessionId)
-        } else {
-          void refreshEdgeWorkerThread()
         }
       }
     },
@@ -229,7 +226,6 @@ export function useAgentSessionActions({
       lastRevisionRef,
       messagesRef,
       recordRevision,
-      refreshEdgeWorkerThread,
       refreshServerThread,
       sessionIdRef,
       setActiveResultSummaryState,

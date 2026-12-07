@@ -7,6 +7,7 @@ import type { McpServerConfig } from '@/lib/mcp/types'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
+import { GET_BRANCHES_TOOL_PROPERTIES } from './branch-pattern-matcher'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from './permissions'
 import { classifyProjects } from './project-categorizer'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation } from './spotlight-context'
@@ -127,10 +128,11 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'get_branches',
-      description: 'Get all Git branches in the repository, including branch count, local branches, remote branches, and the currently checked out branch.',
+      description:
+        'List Git branches in the repository, optionally filtered by scope (kind), wildcard/prefix patterns (OR matching, e.g. ["feat/*", "feature/*"]), or keyword query, with suggestedPrefixes when filtered to 0 results.',
       parameters: {
         type: 'object',
-        properties: {},
+        properties: GET_BRANCHES_TOOL_PROPERTIES,
       },
     },
   },

@@ -5,9 +5,11 @@ import path from 'node:path'
 
 import git from 'isomorphic-git'
 
+import { parseBranchAuditCriteria } from '@/lib/agent/branch-audit-helper'
 import { EdgeGitDriver } from '@/lib/git/driver/edge-driver'
 import { EdgeRepositoryReader } from '@/lib/git/driver/edge-repository-reader'
 import { getDirectoryHandle } from '@/lib/git/indexeddb-handles'
+import { GIT_WORKTREE_HASH } from '@/lib/git/types'
 
 jest.mock('@/lib/git/indexeddb-handles', () => ({
   getDirectoryHandle: jest.fn(),
@@ -343,6 +345,127 @@ describe('Edge repository reads against a packed Git repository', () => {
       expect(res.patch).toContain('+main line')
     } finally {
       await fs.rm(mergeDir, { recursive: true, force: true })
+    }
+  })
+
+  it('computes per-line blame across commits, merges, and working tree edits via EdgeGitDriver', async () => {
+    const blameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yggit-edge-blame-'))
+    const run = (env: Record<string, string>, ...args: string[]) =>
+      execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', blameDir, ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, ...env },
+      }).trim()
+    try {
+      run({}, 'init', '-q')
+      run({}, 'config', 'user.name', 'Alice')
+      run({}, 'config', 'user.email', 'alice@example.invalid')
+      await fs.writeFile(path.join(blameDir, 'app.go'), 'package editor\n\nfunc Init() {}\n')
+      run({}, 'add', '.')
+      run({ GIT_AUTHOR_DATE: '2026-11-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-01T10:00:00Z' }, 'commit', '-qm', 'init editor')
+      const baseHash = run({}, 'rev-parse', 'HEAD')
+      const mainBranch = run({}, 'rev-parse', '--abbrev-ref', 'HEAD')
+
+      run({}, 'checkout', '-b', 'feat-bob', '-q')
+      await fs.writeFile(path.join(blameDir, 'app.go'), 'package editor\n// bob helper\nfunc Init() {}\n')
+      run({}, 'add', '.')
+      run(
+        { GIT_AUTHOR_NAME: 'Bob', GIT_AUTHOR_EMAIL: 'bob@example.invalid', GIT_AUTHOR_DATE: '2026-11-02T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-02T10:00:00Z' },
+        'commit',
+        '-qm',
+        'add bob comment'
+      )
+      const bobHash = run({}, 'rev-parse', 'HEAD')
+
+      run({}, 'checkout', mainBranch, '-q')
+      await fs.writeFile(path.join(blameDir, 'other.txt'), 'unrelated\n')
+      run({}, 'add', '.')
+      run({ GIT_AUTHOR_DATE: '2026-11-03T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-03T10:00:00Z' }, 'commit', '-qm', 'unrelated main commit')
+
+      run({ GIT_AUTHOR_DATE: '2026-11-04T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-04T10:00:00Z' }, 'merge', '--no-ff', 'feat-bob', '-m', 'merge feat-bob')
+      await fs.writeFile(path.join(blameDir, 'app.go'), 'package editor\n// bob helper\nfunc Init() {\n\treturn\n}\n')
+      run({}, 'add', '.')
+      run(
+        { GIT_AUTHOR_NAME: 'Carol', GIT_AUTHOR_EMAIL: 'carol@example.invalid', GIT_AUTHOR_DATE: '2026-11-05T10:00:00Z', GIT_COMMITTER_DATE: '2026-11-05T10:00:00Z' },
+        'commit',
+        '-qm',
+        'carol body'
+      )
+      const carolHash = run({}, 'rev-parse', 'HEAD')
+      run({}, 'gc', '--quiet')
+
+      jest.mocked(getDirectoryHandle).mockResolvedValue(handle(blameDir))
+      const edge = new EdgeGitDriver()
+      const commitBlame = await edge.readBlame({ repo: 'edge_blame_test', path: 'app.go', hash: carolHash })
+
+      expect(commitBlame[1]).toMatchObject({ line: 1, hash: baseHash, author: 'Alice', summary: 'init editor' })
+      expect(commitBlame[2]).toMatchObject({ line: 2, hash: bobHash, author: 'Bob', summary: 'add bob comment' })
+      expect(commitBlame[3]).toMatchObject({ line: 3, hash: carolHash, author: 'Carol', summary: 'carol body' })
+      expect(commitBlame[4]).toMatchObject({ line: 4, hash: carolHash, author: 'Carol', summary: 'carol body' })
+      expect(commitBlame[5]).toMatchObject({ line: 5, hash: carolHash, author: 'Carol', summary: 'carol body' })
+
+      await fs.writeFile(path.join(blameDir, 'app.go'), 'package editor\n// bob helper\nfunc Init() {\n\treturn\n}\n// local draft\n')
+      const wtBlame = await edge.readBlame({ repo: 'edge_blame_test', path: 'app.go', hash: GIT_WORKTREE_HASH })
+      expect(wtBlame[2]).toMatchObject({ hash: bobHash, author: 'Bob' })
+      expect(wtBlame[6]).toMatchObject({ hash: GIT_WORKTREE_HASH, author: 'Uncommitted' })
+    } finally {
+      await fs.rm(blameDir, { recursive: true, force: true })
+    }
+  })
+
+  it('audits mergedInto and notMergedInto branch ancestry directly in Edge mode', async () => {
+    const auditDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yggit-edge-audit-'))
+    const run = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', auditDir, ...args], { encoding: 'utf8' }).trim()
+    try {
+      run('init', '-q', '-b', 'master')
+      run('config', 'user.name', 'Tester')
+      run('config', 'user.email', 'tester@example.invalid')
+      await fs.writeFile(path.join(auditDir, 'base.txt'), 'base\n')
+      run('add', '.')
+      run('commit', '-qm', 'base on master')
+
+      // hotfix/already-master -> merged into both master and test
+      run('checkout', '-b', 'hotfix/already-master', '-q')
+      await fs.writeFile(path.join(auditDir, 'm.txt'), 'm\n')
+      run('add', '.')
+      run('commit', '-qm', 'hotfix for master')
+      run('checkout', 'master', '-q')
+      run('merge', '--no-ff', 'hotfix/already-master', '-qm', 'merge into master')
+
+      // Create test branch from master
+      run('checkout', '-b', 'test', '-q')
+
+      // hotfix/in-test-only -> merged into test, NOT master
+      run('checkout', '-b', 'hotfix/in-test-only', '-q')
+      await fs.writeFile(path.join(auditDir, 't.txt'), 't\n')
+      run('add', '.')
+      run('commit', '-qm', 'hotfix for test')
+      run('checkout', 'test', '-q')
+      run('merge', '--no-ff', 'hotfix/in-test-only', '-qm', 'merge into test')
+
+      // hotfix/unmerged -> neither test nor master
+      run('checkout', 'master', '-q')
+      run('checkout', '-b', 'hotfix/unmerged', '-q')
+      await fs.writeFile(path.join(auditDir, 'u.txt'), 'u\n')
+      run('add', '.')
+      run('commit', '-qm', 'hotfix unmerged')
+      run('checkout', 'test', '-q')
+
+      jest.mocked(getDirectoryHandle).mockResolvedValue(handle(auditDir))
+      const edge = new EdgeGitDriver()
+      const logView = await edge.readLog({ repo: 'edge_audit_test' })
+      const criteria = parseBranchAuditCriteria({
+        kind: 'all',
+        patterns: ['*hotfix*'],
+        mergedInto: 'test',
+        notMergedInto: 'master',
+      })
+      const filtered = await edge.readBranchAuditRefs({ repo: 'edge_audit_test', view: logView, criteria })
+
+      expect(filtered?.mergedIntoRef).toBe('refs/heads/test')
+      expect(filtered?.notMergedIntoRef).toBe('refs/heads/master')
+      expect(filtered?.branches.map((b) => b.name)).toEqual(['hotfix/in-test-only'])
+    } finally {
+      await fs.rm(auditDir, { recursive: true, force: true })
     }
   })
 })

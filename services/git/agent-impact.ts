@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
+import { matchesBranchPattern, normalizeBranchPatternList, type SuggestedBranchPrefix, summarizeAvailableBranchPrefixes } from '@/lib/agent/branch-pattern-matcher'
+
 import { cleanBranchName, resolveTargetBranch, type SpotlightTarget } from './agent-merge-queries'
 import { resolveGitRepo } from './read'
 
@@ -234,6 +236,9 @@ export interface GitBranchesResult {
   totalCount: number
   localCount: number
   remoteCount: number
+  filteredCount?: number
+  returnedCount?: number
+  suggestedPrefixes?: SuggestedBranchPrefix[]
   branches: Array<{
     name: string
     isCurrent: boolean
@@ -244,10 +249,16 @@ export interface GitBranchesResult {
 }
 
 /**
- * Retrieves all Git branches with classification, current HEAD branch, and counts.
+ * Retrieves Git branches with classification, current HEAD branch, counts, and optional keyword/pattern filtering.
  */
-export async function getGitBranches(params: { repo?: string }): Promise<GitBranchesResult> {
-  const { repo = '' } = params
+export async function getGitBranches(params: {
+  repo?: string
+  kind?: 'local' | 'remote' | 'all'
+  patterns?: string[] | string
+  query?: string
+  limit?: number
+}): Promise<GitBranchesResult> {
+  const { repo = '', kind = 'all', patterns, query, limit } = params
   try {
     const raw = await gitExec(repo, ['for-each-ref', 'refs/heads', 'refs/remotes', '--format=%(refname)%00%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)'])
     const lines = raw
@@ -273,13 +284,33 @@ export async function getGitBranches(params: { repo?: string }): Promise<GitBran
     const current = branches.find((b) => b.isCurrent)?.name || ''
     const localBranches = branches.filter((b) => !b.isRemote)
     const remoteBranches = branches.filter((b) => b.isRemote)
+    const patternList = normalizeBranchPatternList(patterns)
+    const queryLower = typeof query === 'string' ? query.trim().toLowerCase() : ''
+    const hasFilter = kind !== 'all' || patternList.length > 0 || queryLower.length > 0
+
+    let filtered = branches
+    if (kind === 'local') filtered = filtered.filter((b) => !b.isRemote)
+    else if (kind === 'remote') filtered = filtered.filter((b) => b.isRemote)
+
+    if (patternList.length > 0) {
+      filtered = filtered.filter((b) => patternList.some((p) => matchesBranchPattern({ name: b.name, kind: b.isRemote ? 'remote' : 'local' }, p)))
+    }
+    if (queryLower) {
+      filtered = filtered.filter((b) => b.name.toLowerCase().includes(queryLower) || (b.upstream || '').toLowerCase().includes(queryLower))
+    }
+
+    const effectiveLimit = typeof limit === 'number' && Number.isFinite(limit) && limit >= 1 ? Math.min(500, Math.trunc(limit)) : hasFilter ? 150 : filtered.length
+    const returned = filtered.slice(0, effectiveLimit)
+    const suggestedPrefixes = hasFilter && filtered.length === 0 ? summarizeAvailableBranchPrefixes(branches, 10) : undefined
 
     return {
       currentBranch: current,
       totalCount: branches.length,
       localCount: localBranches.length,
       remoteCount: remoteBranches.length,
-      branches,
+      ...(hasFilter ? { filteredCount: filtered.length, returnedCount: returned.length } : {}),
+      ...(suggestedPrefixes ? { suggestedPrefixes } : {}),
+      branches: returned,
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T14:24:14.153Z",
-  "toolsHash": "sha256:ef4c5e1ac9d900ea6e2251f4a4647a94eeb5d106629bb64db68a0600dff30c34",
+  "generatedAt": "2026-12-07T05:32:15.726Z",
+  "toolsHash": "sha256:2eb694ce609bf8f49167d7dcd8f3aa4e784ab518934ca47db6ef8a6112d84d16",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -40,10 +40,10 @@
     },
     {
       "name": "get_branches",
-      "description": "Get all Git branches in the repository, including branch count, local branches, remote branches, and the currently checked out branch.",
-      "parametersText": "",
+      "description": "List Git branches in the repository, optionally filtered by scope (kind), wildcard/prefix patterns (OR matching, e.g. [\"feat/*\", \"feature/*\"]), or keyword query, with suggestedPrefixes when filtered to 0 results.",
+      "parametersText": "kind: Scope filter: \"local\", \"remote\", or \"all\" (default \"all\").: (local, remote, all)\npatterns: Multiple branch prefixes or * / ? glob patterns matching ANY (OR, case-insensitive, e.g. [\"feat/*\", \"feature/*\"] or [\"*hotfix*\"]).\nquery: Case-insensitive keyword substring matching branch name or upstream.\nlimit: Maximum branches returned in the branches array (default 150 when filtered).",
       "aliases": ["列出分支", "所有分支", "本地分支", "远程分支", "list branches"],
-      "contentHash": "sha256:651b45d6d47d675b84d2c774ab2bff2cc6557b376c709161d0880aa051accfb1"
+      "contentHash": "sha256:8f4bde8e36cc4d251d0aad6f285f563d86f10b7d9d50f12132623d3cad14ce48"
     },
     {
       "name": "get_commit_details",
@@ -180,10 +180,10 @@
     },
     {
       "name": "yggit_audit_branches",
-      "description": "Audit local and remote branch refs by kind, author, prefix, age, merge status, or names. Supports pagination and sidebar highlights. When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion. Both may apply to the same query. Use kind=\"all\" if the user leaves scope open. For a follow-up that only changes the previous audit scope, call yggit_audit_branches with the requested kind and reusePreviousFilters=true. Treat the current tool result as evidence for scope, filters and counts. If a new result is unavailable, say the requested scope could not be verified.",
-      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\nexcludeCurrent\nforce\nnames\nreusePreviousFilters: Reapply the last successful audit filters with the requested kind. Only use for scope-only follow-ups.\noffset\nlimit",
+      "description": "Audit local and remote branch refs by kind, author, prefix, multi-glob patterns, age, merge status, or names. Supports pagination and sidebar highlights. When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion (both may apply). Use patterns=[\"feat/*\",\"feature/*\"] (OR matching with * and ?) when a naming category spans multiple prefixes or wildcards like \"*hotfix*\". Use kind=\"all\" when scope is open; if 0 matches return, inspect suggestedPrefixes/hint before concluding none exist. For a scope-only follow-up, pass kind + reusePreviousFilters=true. Treat the current tool result as evidence.",
+      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix: Branch prefix or wildcard pattern (e.g. \"merge/\", \"feat/*\", or \"feat/*,feature/*\").\npatterns: Multiple branch prefixes or glob patterns matching ANY (OR, case-insensitive, supports * and ?, e.g. [\"feat/*\", \"feature/*\"] or [\"*hotfix*\", \"*fix*\"]).\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\nexcludeCurrent\nforce\nnames\nreusePreviousFilters: Reapply the last successful audit filters with the requested kind. Only use for scope-only follow-ups.\noffset\nlimit",
       "aliases": ["审计分支", "分支详情", "陈旧分支", "过期分支", "可清理分支", "audit branches"],
-      "contentHash": "sha256:2452731faf44cc3cc32a7ca138bad413386323658deae4c5f99aaed457228272"
+      "contentHash": "sha256:4c36af0ce598153752331bd36980bdb043743231cb7e3bf952b52f1addc40404"
     },
     {
       "name": "yggit_audit_stashes",
@@ -201,10 +201,10 @@
     },
     {
       "name": "yggit_cleanup_branches",
-      "description": "DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, query, or explicit names=[...]. Always skips the currently checked-out branch.",
-      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\nexcludeCurrent\nforce\nnames",
+      "description": "DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, patterns (multi-glob OR like [\"feat/*\",\"feature/*\"]), query, or explicit names=[...]. Always skips the currently checked-out branch.",
+      "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix: Branch prefix or wildcard pattern (e.g. \"merge/\", \"feat/*\", or \"feat/*,feature/*\").\npatterns: Multiple branch prefixes or glob patterns matching ANY (OR, case-insensitive, supports * and ?, e.g. [\"feat/*\", \"feature/*\"] or [\"*hotfix*\", \"*fix*\"]).\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\nexcludeCurrent\nforce\nnames",
       "aliases": ["清理分支", "批量删除已合并分支", "cleanup merged branches"],
-      "contentHash": "sha256:592d0ba002eda1f9618a05686023b3e55b541ced90f855957d00d6fc0e54138c"
+      "contentHash": "sha256:82322bc07c79bd8d0ddf8e1805af4b5f94ef56cc048232881f2001e49ffcaa1c"
     },
     {
       "name": "yggit_cleanup_stale_stashes",

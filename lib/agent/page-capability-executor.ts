@@ -13,8 +13,23 @@ import { executeTurnToolWithApproval } from './turn-tool-executor'
 import type { AgentCapabilityProject, AgentChatMessage, AgentPersistedSuggestionCard } from './types'
 
 function gitProjectPath(target: AgentCapabilityProject) {
+  if (target.route) return target.route
   const slug = target.mode === 'local' ? `l_${target.id}` : target.id
   return withDriverModePath(`/git/${encodeURIComponent(slug)}`, target.mode)
+}
+
+function normalizeRemoteKey(url: string | undefined): string {
+  if (!url) return ''
+  return url
+    .trim()
+    .replace(/^remote:/i, '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/^ssh:\/\//i, '')
+    .replace(/^git@/i, '')
+    .replace(':', '/')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase()
 }
 
 export async function waitForBranchAuditTool(target: AgentCapabilityProject, remoteUrl: string, navigate: (path: string) => void, timeoutMs = 20_000) {
@@ -23,42 +38,52 @@ export async function waitForBranchAuditTool(target: AgentCapabilityProject, rem
   const destination = gitProjectPath(target)
   const deadline = Date.now() + timeoutMs
   let arrived = false
-  const destinationSlug = extractRepoSlugFromPathname(destination)
-  const expectedSlug = (url?: string) => extractRepoSlugFromPathname(makeShareUrl(target.checkout, { mode: target.mode, remoteUrl: url }).split('?')[0])
-  const canonicalSlug = expectedSlug(remoteUrl || undefined)
+  const destinationSlug = extractRepoSlugFromPathname(destination.split('?')[0])
+  const expectedSlug = (url?: string) => extractRepoSlugFromPathname(makeShareUrl(target.checkout || url || target.name, { mode: target.mode, remoteUrl: url }).split('?')[0])
+  const canonicalSlug = expectedSlug(remoteUrl || target.remoteUrl || undefined)
   let observedDestinationSlug = ''
+  const targetRemoteKey = normalizeRemoteKey(remoteUrl || target.remoteUrl)
   navigate(destination)
   while (Date.now() < deadline) {
     const active = getActiveAgentProject()
     const path = window.location.pathname
-    const matchesProject = active?.repo === target.checkout && active.mode === target.mode
+    const matchesProject = Boolean(
+      active &&
+      active.mode === target.mode &&
+      (target.checkout
+        ? active.repo === target.checkout
+        : Boolean(active.repo) && (!targetRemoteKey || !active.remoteUrl || normalizeRemoteKey(active.remoteUrl) === targetRemoteKey))
+    )
     const slug = extractRepoSlugFromPathname(path)
     const atDestination =
       driverModeFromPathname(path) === target.mode &&
-      (slug === destinationSlug ||
+      (!destinationSlug ||
+        slug === destinationSlug ||
         slug === canonicalSlug ||
         Boolean(observedDestinationSlug && slug === observedDestinationSlug) ||
-        (matchesProject && slug === expectedSlug(active.remoteUrl)))
+        (matchesProject && slug === expectedSlug(active?.remoteUrl)))
     if (atDestination) {
       arrived = true
       if (active && !matchesProject && (active.repo !== sourceProject?.repo || active.mode !== sourceProject?.mode)) return null
-      if (matchesProject) {
+      if (matchesProject && active) {
         observedDestinationSlug = slug
+        const resolvedCheckout = active.repo
         const tool = active.tools.find((candidate) => candidate.name === BRANCH_AUDIT_TOOL_NAME && candidate.annotations?.readOnlyHint === true)
         if (tool && active.isActive()) {
           return {
             tool,
+            repo: resolvedCheckout,
             isCurrent: () => {
               const current = getActiveAgentProject()
               const currentPath = window.location.pathname
               const currentSlug = extractRepoSlugFromPathname(currentPath)
               return (
                 active.isActive() &&
-                current?.repo === target.checkout &&
+                current?.repo === resolvedCheckout &&
                 current.mode === target.mode &&
                 current.tools.includes(tool) &&
                 driverModeFromPathname(currentPath) === target.mode &&
-                [destinationSlug, canonicalSlug, observedDestinationSlug, expectedSlug(current.remoteUrl)].includes(currentSlug)
+                (!destinationSlug || [destinationSlug, canonicalSlug, observedDestinationSlug, expectedSlug(current.remoteUrl)].includes(currentSlug))
               )
             },
           }
@@ -113,9 +138,11 @@ export async function runPageCapabilityAction(params: {
   }
   running.add(card.id)
   try {
+    const canSwitchEdgeToLocal =
+      action.allowModeSwitch === true && target.mode === 'local' && driverModeFromPathname(window.location.pathname) === 'edge' && requiresLocalBranchAudit(args)
     if (
       (target.mode !== 'local' && target.mode !== 'edge') ||
-      driverModeFromPathname(window.location.pathname) !== target.mode ||
+      (!canSwitchEdgeToLocal && driverModeFromPathname(window.location.pathname) !== target.mode) ||
       !validBranchAuditInput(args) ||
       args.reusePreviousFilters === true ||
       (requiresLocalBranchAudit(args) && target.mode !== 'local') ||
@@ -125,17 +152,32 @@ export async function runPageCapabilityAction(params: {
       return
     }
     const source = window.location.href
-    const catalog = await getGitDriver(target.mode).getProjects()
-    const project = catalog.projects.find((item) => item.id === target.id && registeredBranchAuditCheckout(target.mode, item) === target.checkout)
-    if (!project) {
+    let project = !canSwitchEdgeToLocal
+      ? (await getGitDriver(target.mode).getProjects()).projects.find((item) => item.id === target.id && registeredBranchAuditCheckout(target.mode, item) === target.checkout)
+      : undefined
+    if (!canSwitchEdgeToLocal && !project) {
       fail(tNow('gitAgent.branchAudit.projectUnavailable'))
       return
     }
-    const destination = window.location.href === source ? await waitForBranchAuditTool(target, project.httpsUrl, navigate) : null
+    const destination = window.location.href === source ? await waitForBranchAuditTool(target, project?.httpsUrl || target.remoteUrl || '', navigate) : null
     if (!destination) {
       fail(tNow('gitAgent.branchAudit.navigationFailed'))
       return
     }
+    if (canSwitchEdgeToLocal) {
+      const catalog = await getGitDriver(target.mode).getProjects()
+      project = catalog.projects.find((item) => {
+        const checkout = registeredBranchAuditCheckout(target.mode, item)
+        if (!checkout) return false
+        return target.checkout ? item.id === target.id && checkout === target.checkout : checkout === destination.repo
+      })
+      if (!project) {
+        fail(tNow('gitAgent.branchAudit.projectUnavailable'))
+        return
+      }
+    }
+    const resolvedProject = project!
+    const resolvedCheckout = registeredBranchAuditCheckout(target.mode, resolvedProject) || target.checkout || destination.repo
     const permissionConfig = await readTargetPermissions(target.mode)
     if (!destination.isCurrent() || !permissionConfig) {
       fail(tNow(destination.isCurrent() ? 'gitAgent.branchAudit.permissionBlocked' : 'gitAgent.branchAudit.navigationFailed'))
@@ -171,9 +213,9 @@ export async function runPageCapabilityAction(params: {
     }
     updateMessage((original) => ({
       ...original,
-      content: `${tNow('gitAgent.branchAudit.resultProject', { project: project.name })}\n\n${report.content}`,
+      content: `${tNow('gitAgent.branchAudit.resultProject', { project: resolvedProject.name })}\n\n${report.content}`,
       branchAuditFilters: report.filters,
-      branchAuditRepo: branchAuditRepoKey(target.mode, target.checkout),
+      branchAuditRepo: branchAuditRepoKey(target.mode, resolvedCheckout),
       suggestionCard: { ...card, status: 'triggered', triggeredActionId: actionId, reason: undefined },
     }))
     notify.success(tNow('gitAgent.branchAudit.resultSaved'))

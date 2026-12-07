@@ -12,6 +12,7 @@ import {
   evaluateAndFilterBranches,
   parseBranchAuditCriteria,
   parseBranchFilterCriteria,
+  summarizeAvailableBranchPrefixes,
 } from '@/lib/agent/branch-audit-helper'
 import { executeAgentTool } from '@/lib/agent/tools'
 import { getGitDriver } from '@/lib/git/driver'
@@ -38,6 +39,20 @@ export interface BranchAuditToolContext {
 
 async function readMergeFilteredRefs(source: SidebarToolSource, view: GitLogView, criteria: BranchFilterCriteria, refreshLocalRefs = false) {
   if (!refreshLocalRefs && !criteria.onlyMerged && !criteria.notMergedInto) return { view }
+  if (source === 'edge-mounted') {
+    const edgeDriver = getGitDriver('edge') as {
+      readBranchAuditRefs?: (opts: { repo: string; view: GitLogView; criteria: BranchFilterCriteria }) => Promise<{
+        branches: GitLogView['branches']
+        remotes: GitLogView['remotes']
+        mergedIntoRef?: string
+        notMergedIntoRef?: string
+      } | null>
+    }
+    if (typeof edgeDriver.readBranchAuditRefs !== 'function') return null
+    const refs = await edgeDriver.readBranchAuditRefs({ repo: view.repo, view, criteria }).catch(() => null)
+    if (!refs || !Array.isArray(refs.branches) || !Array.isArray(refs.remotes)) return null
+    return { view: { ...view, branches: refs.branches, remotes: refs.remotes }, mergedIntoRef: refs.mergedIntoRef, notMergedIntoRef: refs.notMergedIntoRef }
+  }
   if (source !== 'local') return null
   const res = await executeAgentTool(
     'yggit_read_branch_audit_refs',
@@ -94,6 +109,37 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
       const nextOffset = offset + limit < filtered.length ? offset + limit : null
       const sidebarSpotlightTargets = buildBranchSidebarAnnotations(filtered)
 
+      let zeroMatchDiagnostic:
+        | {
+            suggestedPrefixes: ReturnType<typeof summarizeAvailableBranchPrefixes>
+            hint: string
+          }
+        | undefined
+      if (filtered.length === 0) {
+        const prefixPool = [
+          ...context.view.branches.map((b) => ({ name: b.name, kind: 'local' as const })),
+          ...context.view.remotes.map((r) => ({ name: r.name, kind: 'remote' as const, remote: r.remote })),
+        ]
+        const suggestedPrefixes = summarizeAvailableBranchPrefixes(prefixPool, 10)
+        let hint = 'No branches matched the filters. Try broadening patterns (e.g. ["feat/*", "feature/*"] or ["*hotfix*"]), query, or pick from suggestedPrefixes.'
+        if (criteria.kind !== 'all') {
+          const otherCount =
+            !criteria.onlyMerged && !criteria.notMergedInto
+              ? evaluateAndFilterBranches({
+                  view: refs.view,
+                  criteria: { ...criteria, kind: 'all', onlyMerged: false },
+                  hiddenBranches,
+                }).length
+              : 0
+          if (otherCount > 0) {
+            hint = `No matching branches in kind="${criteria.kind}", but found ${otherCount} match(es) across all scopes. Retry with kind="all".`
+          } else if (criteria.kind === 'local' && context.view.remotes.length > 0) {
+            hint = 'No matching local branches found. Consider retrying with kind="all" or broadening patterns / checking suggestedPrefixes.'
+          }
+        }
+        zeroMatchDiagnostic = { suggestedPrefixes, hint }
+      }
+
       return {
         ok: true,
         kind: criteria.kind,
@@ -110,6 +156,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
         nextOffset,
         items: pageItems,
         sidebarSpotlightTargets,
+        ...(zeroMatchDiagnostic ?? {}),
       }
     },
   }
@@ -117,7 +164,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
   const cleanupBranches: WebMcpToolDefinition = {
     name: 'yggit_cleanup_branches',
     description:
-      'DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, query, or explicit names=[...]. Always skips the currently checked-out branch.',
+      'DESTRUCTIVE: Delete multiple matching local or remote branches. Invoke ONLY when the user explicitly requests deleting or cleaning up branches (NEVER use for read-only queries or merely asking whether to clean up). Filter by kind (local/remote/all), onlyMerged+mergedInto, minAgeDays/maxAgeDays, prefix, patterns (multi-glob OR like ["feat/*","feature/*"]), query, or explicit names=[...]. Always skips the currently checked-out branch.',
     annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: true },
     inputSchema: {
       type: 'object',

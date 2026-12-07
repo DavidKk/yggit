@@ -869,6 +869,19 @@ export type GitAgentMessages = {
     navigationFailed: string
     resultProject: string
     resultSaved: string
+    switchToLocalCardTitle?: string
+    switchToLocalCardReason?: string
+    switchToLocalProject?: string
+    chooseLocalProject?: string
+    noMatchCardTitle?: string
+    noMatchCardReason?: string
+    refineQueryAction?: string
+    refineInputLabel?: string
+    refineInputPlaceholder?: string
+    suggestedPrefixesLabel?: string
+    scopeAll?: string
+    scopeLocal?: string
+    scopeRemote?: string
   }
   sessionMenuTooltip: string
   newSession: string

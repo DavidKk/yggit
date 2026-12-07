@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { LuCheck, LuPlay, LuSparkles, LuTrash2, LuX } from 'react-icons/lu'
+import { LuCheck, LuPlay, LuSearch, LuSparkles, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner } from '@/components/sk'
@@ -11,6 +11,7 @@ import type { AgentPersistedSuggestionCard } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
 
 import { BranchCandidateChecklist } from './BranchCandidateChecklist'
+import { BranchFilterRefineForm, buildRefinedBranchAuditArgs } from './BranchFilterRefineForm'
 
 interface Props {
   messageId: string
@@ -28,10 +29,19 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   const allCandidateIds = useMemo(() => branchCandidates.map((item) => item.id), [branchCandidates])
   const candidateSignature = useMemo(() => allCandidateIds.join('\n'), [allCandidateIds])
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>(() => allCandidateIds)
+  const filterPrompt = suggestionCard.branchFilterPrompt
+  const initialFilterText = useMemo(() => filterPrompt?.patterns?.join(', ') || filterPrompt?.query || '', [filterPrompt])
+  const [refineFilterText, setRefineFilterText] = useState(initialFilterText)
+  const [refineFilterKind, setRefineFilterKind] = useState<'local' | 'remote' | 'all'>(() => filterPrompt?.kind ?? 'all')
 
   useEffect(() => {
     setSelectedCandidateIds(allCandidateIds)
   }, [suggestionCard.id, candidateSignature, allCandidateIds])
+
+  useEffect(() => {
+    setRefineFilterText(initialFilterText)
+    setRefineFilterKind(filterPrompt?.kind ?? 'all')
+  }, [suggestionCard.id, initialFilterText, filterPrompt?.kind])
 
   const selectedSet = useMemo(() => new Set(selectedCandidateIds), [selectedCandidateIds])
   const hasBranchChecklist = branchCandidates.length > 0
@@ -63,10 +73,16 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
     setSelectedCandidateIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
   }
 
-  const handleActionClick = async (actionId: string, toolName?: string) => {
+  const handleActionClick = async (actionId: string, actionKind: string, toolName?: string) => {
     if (runningActionId || isTriggered || !agent?.triggerSuggestionAction) return
     setRunningActionId(actionId)
     try {
+      if (actionKind === 'refine_branch_filter' && filterPrompt) {
+        await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, {
+          branchFilter: buildRefinedBranchAuditArgs(filterPrompt, refineFilterText, refineFilterKind),
+        })
+        return
+      }
       const options = hasBranchChecklist && toolName === 'yggit_cleanup_branches' ? { selectedIds: selectedCandidateIds } : undefined
       if (options) {
         await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, options)
@@ -120,6 +136,17 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         />
       )}
 
+      {!isTriggered && filterPrompt && (
+        <BranchFilterRefineForm
+          prompt={filterPrompt}
+          filterText={refineFilterText}
+          filterKind={refineFilterKind}
+          disabled={Boolean(runningActionId)}
+          onFilterTextChange={setRefineFilterText}
+          onFilterKindChange={setRefineFilterKind}
+        />
+      )}
+
       {!isTriggered && selection && (
         <select
           aria-label={t('gitAgent.branchAudit.selectProject')}
@@ -142,7 +169,7 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
           const isRunning = runningActionId === action.id
           const wasChosen = isTriggered && suggestionCard.triggeredActionId === action.id
           const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
-          const Icon = wasChosen ? LuCheck : action.tone === 'danger' ? LuTrash2 : LuPlay
+          const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
           const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
 
           return (
@@ -152,7 +179,7 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
               size="sm"
               variant={wasChosen ? 'default' : variant}
               disabled={Boolean(runningActionId) || isTriggered || Boolean(action.pageCapability?.requiresSelection && !selectedProject) || noBranchesSelected}
-              onClick={() => void handleActionClick(action.id, action.toolName)}
+              onClick={() => void handleActionClick(action.id, action.kind, action.toolName)}
               className="h-7 gap-1 px-2.5 text-[11px]"
             >
               {isRunning ? <Spinner className="size-3 shrink-0" /> : <Icon className="size-3 shrink-0" aria-hidden="true" />}

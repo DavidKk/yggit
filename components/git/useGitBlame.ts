@@ -31,7 +31,9 @@ export function useGitBlame(repo?: string, path?: string, hash?: string): Record
       .readBlame({ repo, path, hash })
       .then((map) => {
         if (!active) return
-        blameCache.set(cacheKey, map)
+        if (Object.keys(map).length > 0) {
+          blameCache.set(cacheKey, map)
+        }
         setBlameMap(map)
       })
       .catch(() => {

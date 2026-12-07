@@ -19,8 +19,10 @@ import { type BranchToolRecord, finalizeClientBranchCleanupTurn, hydrateBranchCl
 import {
   type BranchQueryReport,
   extractBranchQueryReportFromToolResult,
+  recordCompletedRoundSignature,
   resolveFinalAgentReplyText,
   shouldForceCompactSynthesis,
+  shouldShortCircuitDuplicateToolRound,
   withForcedSynthesisPrompt,
 } from './branch-reply-helper'
 import { createAgentRunId } from './chat-storage'
@@ -432,10 +434,14 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       if (!toolCalls.length) break
 
       const currentSig = buildToolCallSignature(toolCalls)
+      const effectiveContent = fallback?.cleanedContent ?? stripToolCodeBlocks(res.content || '')
+      if (shouldShortCircuitDuplicateToolRound({ seenSignatures: seenRoundSignatures, currentSig, cleanedContent: effectiveContent })) {
+        res = { ...res, content: effectiveContent, toolCalls: undefined }
+        break
+      }
 
       for (const call of native) nativeToolCalls.push({ name: call.function.name, arguments: call.function.arguments })
       for (const call of fallback?.toolCalls ?? []) fallbackToolCalls.push({ name: call.function.name, arguments: call.function.arguments })
-      const effectiveContent = fallback?.cleanedContent ?? stripToolCodeBlocks(res.content || '')
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
@@ -628,7 +634,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         {
           id: assistantMsgId,
           role: 'assistant' as const,
-          content: effectiveContent,
+          content: '',
           tool_calls: toolCalls,
           sessionId,
           runId,
@@ -656,6 +662,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       if (isCli && (navigated || !session.isActive())) throw new Error('The active Git project changed.')
       if (branchAudit.getCard() && preparedCalls.every((call) => call.pageResult)) break
 
+      const executedCalls = preparedCalls.map((c, idx) => ({ toolName: c.toolName, args: c.parsedArgs, ok: Boolean(batchResults[idx]?.ok) }))
       const forceCompactSynth = shouldForceCompactSynthesis({
         isSplit: strategy.isSplit,
         isCompactTier: budgetTier === 'compact',
@@ -663,9 +670,9 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         intent: strategy.executionPlan?.intent,
         currentSig,
         seenSignatures: seenRoundSignatures,
-        roundCalls: preparedCalls.map((c, idx) => ({ toolName: c.toolName, ok: Boolean(batchResults[idx]?.ok) })),
+        roundCalls: executedCalls,
       })
-      seenRoundSignatures.add(currentSig)
+      recordCompletedRoundSignature({ seenSignatures: seenRoundSignatures, currentSig, executedCalls })
 
       const allowToolsNext = !navigated && session.isActive() && !forceCompactSynth
       const nextTools = allowToolsNext ? activeTools : []
@@ -741,6 +748,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           ? {
               ...m,
               content: cleanedContent,
+              tool_calls: undefined,
               ...(deferredCard ? { approvalCard: deferredCard } : {}),
               ...(pageCard || (!deferredCard && resolvedSuggestionCard) ? { suggestionCard: pageCard ?? resolvedSuggestionCard! } : {}),
               sessionId,

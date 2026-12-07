@@ -4,7 +4,7 @@ import { marked } from 'marked'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuFileCode, LuFileX2, LuImageOff } from 'react-icons/lu'
 
-import { LoadMoreSegmentBar } from '@/components/git/diff/DiffViewHelpers'
+import { type FileChangeMarkers, LoadMoreSegmentBar } from '@/components/git/diff/DiffViewHelpers'
 import { gitBlobUrl, type GitFileKind } from '@/components/git/fileKind'
 import { renderMarkdownWithHighlight } from '@/components/git/gitHighlight'
 import { GitHighlightedCode } from '@/components/git/GitHighlightedCode'
@@ -33,6 +33,7 @@ type Props = {
   pane?: GitFilePane
   searchNeedle?: string
   activeLineIndex?: number
+  changeMarkers?: FileChangeMarkers
 }
 
 function ImagePreview({ repo, hash, path }: { repo: string; hash: string; path: string }) {
@@ -159,7 +160,22 @@ function MarkdownPreview({ content, repo, hash, path }: { content: string; repo:
   )
 }
 
-export function GitFilePreview({ kind, repo, hash, path, content, missing, binary, truncated, loadingMore, onLoadMore, pane = 'preview', searchNeedle, activeLineIndex }: Props) {
+export function GitFilePreview({
+  kind,
+  repo,
+  hash,
+  path,
+  content,
+  missing,
+  binary,
+  truncated,
+  loadingMore,
+  onLoadMore,
+  pane = 'preview',
+  searchNeedle,
+  activeLineIndex,
+  changeMarkers,
+}: Props) {
   const t = useT()
   const blameMap = useGitBlame(repo, path, hash)
   if (missing) {
@@ -201,7 +217,7 @@ export function GitFilePreview({ kind, repo, hash, path, content, missing, binar
             <MarkdownPreview content={source} repo={repo} hash={hash} path={path} />
           )
         ) : (
-          <GitHighlightedCode content={source} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} />
+          <GitHighlightedCode content={source} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} changeMarkers={changeMarkers} />
         )}
         {truncated && pane === 'code' ? (
           onLoadMore ? (
@@ -228,7 +244,7 @@ export function GitFilePreview({ kind, repo, hash, path, content, missing, binar
 
   return (
     <ScrollArea className="min-h-0 flex-1" indicator="both" reserveGutter={false}>
-      <GitHighlightedCode content={content || ''} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} />
+      <GitHighlightedCode content={content || ''} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} changeMarkers={changeMarkers} />
       {truncated ? (
         onLoadMore ? (
           <LoadMoreSegmentBar content={content} loadingMore={loadingMore} onLoadMore={onLoadMore} />

@@ -223,22 +223,38 @@ export function useAgentChatSync(
     }
     const snap = loadAgentChatSnapshot(key, tabId)
     const snapSessionId = extractMessagesSessionId(snap.messages)
-    if (snapSessionId && activeSessId && snapSessionId !== activeSessId) {
+    const sessionMismatch = Boolean(snapSessionId && activeSessId && snapSessionId !== activeSessId)
+    const needsArchiveRecovery = !snap.running && Boolean(activeSessId) && (snap.messages.length === 0 || sessionMismatch)
+    if (needsArchiveRecovery && activeSessId) {
       const storedTarget = listStoredAgentSessions(key, { includeArchived: true }).find((s) => s.sessionId === activeSessId)
       const fallbackMsgs = storedTarget?.messages ?? []
       const fallbackSummary = storedTarget?.activeResultSummary ?? null
-      messagesRef.current = fallbackMsgs
-      activeResultSummaryRef.current = fallbackSummary
-      setMessagesState(fallbackMsgs)
-      setActiveResultSummaryState(fallbackSummary)
-      setRemoteRunning(null)
-      return
+      if (fallbackMsgs.length > 0 || sessionMismatch) {
+        messagesRef.current = fallbackMsgs
+        activeResultSummaryRef.current = fallbackSummary
+        setMessagesState(fallbackMsgs)
+        setActiveResultSummaryState(fallbackSummary)
+        setRemoteRunning(null)
+        if (snap.messages.length === 0 && fallbackMsgs.length > 0) {
+          const prevSeq = lastRevisionRef.current.get(key)?.seq ?? snap.seq
+          const healed = publishAgentChatThread({
+            projectKey: key,
+            tabId,
+            messages: fallbackMsgs,
+            activeResultSummary: fallbackSummary,
+            running: null,
+            minSeq: prevSeq + 1,
+          })
+          recordRevision(key, healed.seq, healed.updatedAt)
+        }
+        return
+      }
     }
     lastRevisionRef.current.set(key, { seq: snap.seq, updatedAt: snap.updatedAt })
     setMessagesState(snap.messages)
     setActiveResultSummaryState(snap.activeResultSummary)
     setRemoteRunning(snap.isRemoteRunning ? snap.running : null)
-  }, [tabId])
+  }, [tabId, recordRevision])
 
   const applyExternalThread = useCallback(
     (
@@ -432,11 +448,14 @@ export function useAgentChatSync(
   useEffect(() => {
     if (chatMode !== 'edge') return
     return subscribeEdgeWorkerThreads((edgeThread) => {
-      if (edgeThread.projectKey === currentProjectKeyRef.current) {
-        applyEdgeWorkerThread(edgeThread)
-      }
+      if (edgeThread.projectKey !== currentProjectKeyRef.current) return
+      if (edgeThread.messages.length === 0 && !edgeThread.activeRun) return
+      const edgeSessId = extractMessagesSessionId(edgeThread.messages)
+      const sameOrUnscopedSession = !edgeSessId || !sessionIdRef.current || edgeSessId === sessionIdRef.current
+      if (sameOrUnscopedSession && !canAcceptFetchedThread(edgeThread.projectKey, edgeThread)) return
+      applyEdgeWorkerThread(edgeThread)
     })
-  }, [chatMode, applyEdgeWorkerThread])
+  }, [chatMode, applyEdgeWorkerThread, canAcceptFetchedThread])
 
   // Subscribe to SSE streams for ALL active LOCAL server background runs (across switched sessions)
   const serverStreamsRef = useRef<Map<string, () => void>>(new Map())
@@ -793,7 +812,6 @@ export function useAgentChatSync(
     recordRevision,
     clearRemoteIfIdle,
     refreshServerThread,
-    refreshEdgeWorkerThread,
   })
 
   const currentScopeKey = makeSessionScopeKey(chatProjectKey, sessionId)

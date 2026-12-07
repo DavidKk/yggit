@@ -331,7 +331,9 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
   async function handlePortMessage(port: WorkerPortLike, msg: EdgeWorkerClientMessage): Promise<void> {
     if (msg.type === 'subscribe') {
       const thread = await ensureThread(msg.projectKey)
-      port.postMessage({ type: 'thread', thread } satisfies EdgeWorkerServerMessage)
+      if (thread.messages.length > 0 || thread.activeRun) {
+        port.postMessage({ type: 'thread', thread } satisfies EdgeWorkerServerMessage)
+      }
       return
     }
 
@@ -347,7 +349,7 @@ export function createEdgeSharedWorkerHost(deps: EdgeSharedWorkerHostDeps = {}) 
       const fresh = emptyEdgeThread(msg.projectKey)
       fresh.seq = Date.now()
       fresh.updatedAt = Date.now()
-      memoryThreads.set(msg.projectKey, fresh)
+      memoryThreads.delete(msg.projectKey)
       await deleteThread(msg.projectKey)
       broadcastToPorts({ type: 'thread', thread: fresh })
       return

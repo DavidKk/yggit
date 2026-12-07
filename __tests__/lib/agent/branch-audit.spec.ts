@@ -1,5 +1,5 @@
 import { buildGitBranchAuditTools } from '@/components/git/sidebar/branch-audit-webmcp-tools'
-import { evaluateAndFilterBranches, parseBranchFilterCriteria } from '@/lib/agent/branch-audit-helper'
+import { evaluateAndFilterBranches, parseBranchFilterCriteria, summarizeAvailableBranchPrefixes } from '@/lib/agent/branch-audit-helper'
 import { buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from '@/lib/agent/branch-reply-helper'
 import { normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { executeAgentTool } from '@/lib/agent/tools'
@@ -335,6 +335,77 @@ describe('branch parsing & audit filtering', () => {
       onlyMerged: false,
       notMergedInto: null,
       query: 'kind:remote, author:zhongjiahao, mergedInto:test, notMergedInto:master',
+    })
+  })
+
+  it('matches multi-prefix and wildcard patterns with OR logic and emits suggestedPrefixes on zero matches', async () => {
+    const view = createMockView()
+    const multiCriteria = parseBranchFilterCriteria({
+      kind: 'all',
+      patterns: ['feature/*', '*local*'],
+    })
+    const multiMatches = evaluateAndFilterBranches({ view, criteria: multiCriteria })
+    expect(multiMatches.map((m) => m.name).sort()).toEqual(['hotfix/local-zj', 'origin/feature/e-zj-feature'])
+
+    const commaPrefixCriteria = parseBranchFilterCriteria({
+      kind: 'all',
+      prefix: 'feat/*, feature/*',
+    })
+    const commaMatches = evaluateAndFilterBranches({ view, criteria: commaPrefixCriteria })
+    expect(commaMatches.map((m) => m.name)).toEqual(['origin/feature/e-zj-feature'])
+
+    const prefixes = summarizeAvailableBranchPrefixes([
+      ...view.branches.map((b) => ({ name: b.name, kind: 'local' as const })),
+      ...view.remotes.map((r) => ({ name: r.name, kind: 'remote' as const, remote: r.remote })),
+    ])
+    expect(prefixes).toEqual([
+      { prefix: 'hotfix/', count: 5 },
+      { prefix: 'feature/', count: 1 },
+    ])
+
+    const [auditTool] = buildGitBranchAuditTools('local', () => ({
+      view,
+      confirmCleanupBranches: jest.fn(async () => false),
+      refreshAfterBranchAction: jest.fn(async () => {}),
+    }))
+    const emptyRes = (await auditTool.execute({ kind: 'all', patterns: ['nonexistent/*'] })) as {
+      ok: boolean
+      matching: number
+      suggestedPrefixes?: Array<{ prefix: string; count: number }>
+      hint?: string
+    }
+    expect(emptyRes.ok).toBe(true)
+    expect(emptyRes.matching).toBe(0)
+    expect(emptyRes.suggestedPrefixes).toEqual([
+      { prefix: 'hotfix/', count: 5 },
+      { prefix: 'feature/', count: 1 },
+    ])
+    expect(emptyRes.hint).toBeTruthy()
+
+    const edgeAuditRefs = jest.fn(async () => ({
+      branches: view.branches.filter((b) => b.name === 'hotfix/local-zj'),
+      remotes: [],
+      mergedIntoRef: 'refs/heads/test',
+      notMergedIntoRef: 'refs/heads/master',
+    }))
+    jest.mocked(getGitDriver).mockReturnValueOnce({ readBranchAuditRefs: edgeAuditRefs } as never)
+    const [edgeMountedAudit] = buildGitBranchAuditTools('edge-mounted', () => ({
+      view: { ...view, repo: 'edge_test_id' },
+      confirmCleanupBranches: jest.fn(async () => false),
+      refreshAfterBranchAction: jest.fn(async () => {}),
+    }))
+    const edgeMergedRes = (await edgeMountedAudit.execute({
+      kind: 'all',
+      prefix: 'hotfix',
+      mergedInto: 'test',
+      notMergedInto: 'master',
+    })) as { ok: boolean; matchingLocal: number; mergedIntoRef?: string; notMergedIntoRef?: string }
+    expect(edgeAuditRefs).toHaveBeenCalledTimes(1)
+    expect(edgeMergedRes).toMatchObject({
+      ok: true,
+      matchingLocal: 1,
+      mergedIntoRef: 'refs/heads/test',
+      notMergedIntoRef: 'refs/heads/master',
     })
   })
 })

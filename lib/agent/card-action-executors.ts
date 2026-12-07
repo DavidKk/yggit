@@ -6,6 +6,10 @@ import { getDriverMode } from '@/lib/git/driver'
 import { tNow } from '@/lib/i18n/current'
 
 import { applyToolExecutionSideEffects, type useOptionalRouter } from './agent-context-types'
+import { BRANCH_AUDIT_TOOL_NAME, requiresLocalBranchAudit } from './branch-audit-capability'
+import { readBranchAuditReport } from './branch-audit-report'
+import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, findZeroMatchFilterPrompt } from './branch-cleanup-card'
+import { planBranchAudit } from './page-capabilities'
 import type { AgentRuntimePermissionConfig } from './permissions'
 import { projectTurnTools } from './project-turn-tools'
 import type { useOptionalSpotlight } from './spotlight-context'
@@ -116,6 +120,7 @@ export async function runTriggerSuggestionAction(params: {
   messageId: string
   actionId: string
   selectedIds?: string[]
+  branchFilter?: Record<string, unknown>
   messages: AgentChatMessage[]
   activeRepo: string
   sessionId: string
@@ -125,7 +130,7 @@ export async function runTriggerSuggestionAction(params: {
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
   sendMessage: (prompt: string, repo?: string) => Promise<void>
 }): Promise<void> {
-  const { messageId, actionId, selectedIds, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } = params
+  const { messageId, actionId, selectedIds, branchFilter, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } = params
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.suggestionCard
   const action = card?.actions.find((a) => a.id === actionId)
@@ -143,6 +148,98 @@ export async function runTriggerSuggestionAction(params: {
 
   if (action.kind === 'send_prompt' && action.prompt) {
     await sendMessage(action.prompt, activeRepo)
+    return
+  }
+
+  if (action.kind === 'refine_branch_filter') {
+    const mode = getDriverMode()
+    const toolSession = projectTurnTools(mode, activeRepo, false)
+    const allowedNames = new Set(toolSession.definitions.map((d) => d.function.name))
+    const filterArgs = { ...(branchFilter ?? {}) }
+    const followUpId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+
+    if (mode === 'edge' && !toolSession.hasBranchAudit && requiresLocalBranchAudit(filterArgs)) {
+      const planned = await planBranchAudit({ args: filterArgs, history: messages, mode, repo: activeRepo, hasLiveTool: toolSession.hasBranchAudit })
+      if ('card' in planned && planned.card) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: followUpId,
+            role: 'assistant',
+            content: tNow('gitAgent.branchAudit.pending') || planned.card!.reason || planned.card!.title,
+            suggestionCard: planned.card,
+            sessionId: targetMsg?.sessionId || sessionId,
+            isStreaming: false,
+            createdAt: Date.now(),
+          },
+        ])
+        return
+      }
+    }
+
+    const useAuditTool = toolSession.hasBranchAudit && allowedNames.has(BRANCH_AUDIT_TOOL_NAME)
+    const toolToRun = useAuditTool ? BRANCH_AUDIT_TOOL_NAME : allowedNames.has('get_branches') ? 'get_branches' : null
+    if (!toolToRun) return
+
+    const execArgs = useAuditTool
+      ? filterArgs
+      : {
+          kind: filterArgs.kind,
+          ...(Array.isArray(filterArgs.patterns) ? { patterns: filterArgs.patterns } : {}),
+          ...(typeof filterArgs.query === 'string' ? { query: filterArgs.query } : {}),
+        }
+
+    const results = await executeTurnBatchWithApproval({
+      calls: [{ toolName: toolToRun, parsedArgs: execArgs }],
+      navigated: false,
+      permissionConfig,
+      executeCall: async (call, _idx, execOpts) => {
+        const toolExec = await toolSession.execute(call.toolName, call.parsedArgs, card.id, allowedNames, execOpts)
+        applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
+        return toolExec
+      },
+    })
+
+    const first = results[0]
+    const records: BranchToolRecord[] = [{ toolName: toolToRun, args: execArgs, ok: Boolean(first?.ok), result: first?.result }]
+    const auditReport = useAuditTool && first?.ok ? readBranchAuditReport(first.result, tNow, execArgs) : null
+
+    let replyContent = auditReport?.content ?? ''
+    if (!replyContent && first?.ok && first.result && typeof first.result === 'object') {
+      const obj = first.result as { branches?: Array<{ name: string; isRemote?: boolean }> }
+      const list = Array.isArray(obj.branches) ? obj.branches : []
+      replyContent = list.length > 0 ? list.map((b) => `- \`${b.name}\``).join('\n') : tNow('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found.'
+    }
+    if (!replyContent) {
+      replyContent = tNow('gitAgent.branchAudit.failed') || 'Could not verify branches.'
+    }
+
+    const nextCard = first?.ok
+      ? ((await finalizeBranchCleanupSuggestionCard({
+          latestSuggestionCard: null,
+          prompt: '',
+          history: messages,
+          branchToolRecords: records,
+          allowedToolNames: allowedNames,
+          allowClientFollowUpSuggestion: true,
+          t: tNow,
+        })) ?? findZeroMatchFilterPrompt({ branchToolRecords: records, t: tNow }))
+      : null
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: followUpId,
+        role: 'assistant',
+        content: replyContent,
+        ...(auditReport ? { branchAuditFilters: auditReport.filters, branchAuditRepo: `${mode}:${activeRepo}` } : {}),
+        ...(nextCard ? { suggestionCard: nextCard } : {}),
+        sessionId: targetMsg?.sessionId || sessionId,
+        isStreaming: false,
+        isError: !first?.ok || undefined,
+        createdAt: Date.now(),
+      },
+    ])
     return
   }
 

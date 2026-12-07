@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import type { ThemedToken } from 'shiki'
 
+import type { FileChangeKind, FileChangeMarkers } from '@/components/git/diff/DiffViewHelpers'
 import { getCachedGitCodeTokens, highlightGitCode, highlightGitLines } from '@/components/git/gitHighlight'
 import { useLocaleCode } from '@/components/i18n/LocaleProvider'
 import { useThemeMode } from '@/components/theme/ThemeProvider'
@@ -17,6 +18,7 @@ type Props = {
   searchNeedle?: string
   activeIndex?: number
   blameMap?: Record<number, GitBlameLine>
+  changeMarkers?: FileChangeMarkers
 }
 
 function highlightMatch(text: string, needle?: string, isActive = false): ReactNode {
@@ -226,17 +228,97 @@ export function useGitLineTokens(lines: string[], path: string, focusLine = 0): 
   return tokens
 }
 
+function HighlightedCodeRow({
+  index,
+  lineNum,
+  isActive,
+  isHovered,
+  isMatch,
+  changeKind,
+  deletedBeforeCount,
+  blame,
+  locale,
+  onMouseEnter,
+  children,
+}: {
+  index: number
+  lineNum: number
+  isActive: boolean
+  isHovered: boolean
+  isMatch: boolean
+  changeKind?: FileChangeKind
+  deletedBeforeCount?: number
+  blame?: GitBlameLine
+  locale: ReturnType<typeof useLocaleCode>
+  onMouseEnter: () => void
+  children: ReactNode
+}) {
+  return (
+    <div
+      data-diff-line-idx={index}
+      data-change-kind={changeKind}
+      data-deleted-before={deletedBeforeCount || undefined}
+      onMouseEnter={onMouseEnter}
+      className={cn(
+        'group/coderow relative flex min-w-full w-max items-center transition-colors',
+        deletedBeforeCount && 'border-t-2 border-rose-500/75',
+        changeKind === 'add' && 'border-l-2 border-emerald-500/80 bg-[#ecfdf5]/85 dark:bg-[#064e3b]/22',
+        changeKind === 'modify' && 'border-l-2 border-amber-500/85 bg-[#fffbeb]/85 dark:bg-amber-500/15',
+        isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
+        !isActive && isMatch && 'bg-accent/5',
+        isHovered && !isActive && (changeKind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
+      )}
+    >
+      <span className="inline-flex w-14 shrink-0 items-center justify-end gap-1 pr-2 text-right font-mono text-ink-soft select-none">
+        {deletedBeforeCount ? <span className="rounded bg-rose-500/15 px-1 text-[10px] leading-tight text-rose-600 dark:text-rose-400">-{deletedBeforeCount}</span> : null}
+        {changeKind ? (
+          <span className={cn('text-[10px] font-semibold', changeKind === 'add' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
+            {changeKind === 'add' ? '+' : '~'}
+          </span>
+        ) : null}
+        <span>{lineNum}</span>
+      </span>
+      {children}
+      {blame && (
+        <span
+          className={cn(
+            'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
+            isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
+          )}
+          title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
+        >
+          {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function TrailingDeletionMarker({ deletedAfterCount }: { deletedAfterCount?: number }) {
+  if (!deletedAfterCount) return null
+  return (
+    <div
+      data-deleted-before={deletedAfterCount}
+      className="flex min-w-full w-max items-center border-t-2 border-rose-500/75 bg-rose-500/5 py-0.5 font-mono text-[11px] text-rose-600 dark:text-rose-400"
+    >
+      <span className="w-14 shrink-0 pr-2 text-right">-{deletedAfterCount}</span>
+    </div>
+  )
+}
+
 function PlainLines({
   content,
   searchNeedle,
   activeIndex,
   blameMap,
+  changeMarkers,
   locale,
 }: {
   content: string
   searchNeedle?: string
   activeIndex?: number
   blameMap?: Record<number, GitBlameLine>
+  changeMarkers?: FileChangeMarkers
   locale: ReturnType<typeof useLocaleCode>
 }) {
   const lines = content.replace(/\n$/, '').split('\n')
@@ -250,38 +332,29 @@ function PlainLines({
         const isHovered = hoveredIndex === index
         const isMatch = Boolean(searchNeedle && line.toLowerCase().includes(searchNeedle.toLowerCase()))
         return (
-          <div
+          <HighlightedCodeRow
             key={index}
-            data-diff-line-idx={index}
+            index={index}
+            lineNum={lineNum}
+            isActive={isActive}
+            isHovered={isHovered}
+            isMatch={isMatch}
+            changeKind={changeMarkers?.lineKinds.get(lineNum)}
+            deletedBeforeCount={changeMarkers?.deletedBefore.get(lineNum)}
+            blame={blame}
+            locale={locale}
             onMouseEnter={() => setHoveredIndex(index)}
-            className={cn(
-              'group/coderow relative flex min-w-full w-max items-center transition-colors',
-              isActive && 'bg-accent/25 ring-1 ring-accent',
-              !isActive && isMatch && 'bg-accent/5',
-              isHovered && !isActive && 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]'
-            )}
           >
-            <span className="w-12 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{lineNum}</span>
             <span className="shrink-0 whitespace-pre text-ink">{highlightMatch(line || ' ', searchNeedle, isActive)}</span>
-            {blame && (
-              <span
-                className={cn(
-                  'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
-                  isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
-                )}
-                title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-              >
-                {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-              </span>
-            )}
-          </div>
+          </HighlightedCodeRow>
         )
       })}
+      <TrailingDeletionMarker deletedAfterCount={changeMarkers?.deletedBefore.get(lines.length + 1)} />
     </div>
   )
 }
 
-export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, blameMap }: Props) {
+export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, blameMap, changeMarkers }: Props) {
   const theme = useThemeMode()
   const locale = useLocaleCode()
   const [tokens, setTokens] = useState<ThemedToken[][] | null>(() => getCachedGitCodeTokens?.(content, path) ?? null)
@@ -307,7 +380,7 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
     }
   }, [content, path, theme])
 
-  if (!tokens) return <PlainLines content={content} searchNeedle={searchNeedle} activeIndex={activeIndex} blameMap={blameMap} locale={locale} />
+  if (!tokens) return <PlainLines content={content} searchNeedle={searchNeedle} activeIndex={activeIndex} blameMap={blameMap} changeMarkers={changeMarkers} locale={locale} />
 
   return (
     <div className="font-mono text-xs leading-5 pb-[calc(100vh-140px)]" onMouseLeave={() => setHoveredIndex(null)}>
@@ -318,35 +391,26 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
         const isHovered = hoveredIndex === index
         const isMatch = Boolean(searchNeedle && line.some((t) => t.content.toLowerCase().includes(searchNeedle.toLowerCase())))
         return (
-          <div
+          <HighlightedCodeRow
             key={index}
-            data-diff-line-idx={index}
+            index={index}
+            lineNum={lineNum}
+            isActive={isActive}
+            isHovered={isHovered}
+            isMatch={isMatch}
+            changeKind={changeMarkers?.lineKinds.get(lineNum)}
+            deletedBeforeCount={changeMarkers?.deletedBefore.get(lineNum)}
+            blame={blame}
+            locale={locale}
             onMouseEnter={() => setHoveredIndex(index)}
-            className={cn(
-              'group/coderow relative flex min-w-full w-max items-center transition-colors',
-              isActive && 'bg-accent/25 ring-1 ring-accent',
-              !isActive && isMatch && 'bg-accent/5',
-              isHovered && !isActive && 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]'
-            )}
           >
-            <span className="w-12 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{lineNum}</span>
             <span className="shrink-0 whitespace-pre text-ink">
               <GitTokenSpans tokens={line} text="" searchNeedle={searchNeedle} isActiveLine={isActive} />
             </span>
-            {blame && (
-              <span
-                className={cn(
-                  'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
-                  isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
-                )}
-                title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-              >
-                {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-              </span>
-            )}
-          </div>
+          </HighlightedCodeRow>
         )
       })}
+      <TrailingDeletionMarker deletedAfterCount={changeMarkers?.deletedBefore.get(tokens.length + 1)} />
     </div>
   )
 }

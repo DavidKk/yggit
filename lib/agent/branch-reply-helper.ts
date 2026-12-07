@@ -1,6 +1,7 @@
 import { resolveFallbackAssistantContent, type TranslateFn } from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-report'
 import { stripToolCodeBlocks } from './fallback-tool-parser'
+import { assessAgentToolCall } from './permissions'
 import { type AuditedStashEntry, buildDirectStashAuditReply, ensureCompleteStashAuditReply } from './stash-audit-helper'
 import type { AgentTraceToolExecution } from './trace-logger'
 import type { AgentChatMessage } from './types'
@@ -150,9 +151,29 @@ export function ensureCompleteBranchQueryReply(reply: string, report: BranchQuer
   return appendix ? `${reply.trimEnd()}\n\n${appendix}` : reply
 }
 
+/** Return true when a model re-emits an already-executed call signature while already providing a visible answer. */
+export function shouldShortCircuitDuplicateToolRound(params: { seenSignatures: Set<string>; currentSig: string; cleanedContent: string }): boolean {
+  return params.seenSignatures.has(params.currentSig) && params.cleanedContent.trim().length > 0
+}
+
 /**
- * Determine whether follow-up round on a compact/split turn should switch directly to tool-free synthesis
- * because all needed single-shot read-only tools already completed or a compact loop signature repeated.
+ * Record the current round's signature and clear prior read-only signatures when any executed tool
+ * successfully mutated workspace/repository state so post-mutation verification checks are never suppressed.
+ */
+export function recordCompletedRoundSignature(params: {
+  seenSignatures: Set<string>
+  currentSig: string
+  executedCalls: Array<{ toolName: string; args?: Record<string, unknown>; ok: boolean }>
+}): boolean {
+  const mutated = params.executedCalls.some((c) => c.ok && assessAgentToolCall(c.toolName, c.args).risk !== 'readonly')
+  if (mutated) params.seenSignatures.clear()
+  params.seenSignatures.add(params.currentSig)
+  return mutated
+}
+
+/**
+ * Determine whether follow-up round on a model turn should switch directly to tool-free synthesis
+ * because a tool loop signature repeated or all needed compact/split read-only tools completed.
  */
 export function shouldForceCompactSynthesis(params: {
   isSplit: boolean
@@ -163,8 +184,8 @@ export function shouldForceCompactSynthesis(params: {
   seenSignatures: Set<string>
   roundCalls: Array<{ toolName: string; ok: boolean }>
 }): boolean {
-  if (!params.isCompactTier && !params.isSplit) return false
   if (params.seenSignatures.has(params.currentSig)) return true
+  if (!params.isCompactTier && !params.isSplit) return false
   if (params.intent === 'cleanup_or_delete' || params.intent === 'mutate') return false
   if (
     params.isSplit &&
