@@ -12,14 +12,17 @@ import { cn } from '@/lib/utils'
 
 import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentMessageQuote } from './AgentMessageQuote'
+import { AgentMessageSpotlightButton } from './AgentMessageSpotlightButton'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { FormattedMessage } from './AgentWorkspace'
+import { AnimatedStatusText } from './AnimatedStatusText'
 
 export interface GitAgentQuickCardProps {
   isOpen: boolean
   isCollapsing: boolean
   isProcessing: boolean
+  activeRepo?: string
   lastAssistantMessage?: AgentChatMessage
   lastUserMessage?: AgentChatMessage
   onCollapseCard: (action: 'pill' | 'close') => void
@@ -29,7 +32,7 @@ export interface GitAgentQuickCardProps {
 }
 
 export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardProps>(function GitAgentQuickCard(
-  { isOpen, isCollapsing, isProcessing, lastAssistantMessage, lastUserMessage, onCollapseCard, onDockRight, onRetry, className },
+  { isOpen, isCollapsing, isProcessing, activeRepo, lastAssistantMessage, lastUserMessage, onCollapseCard, onDockRight, onRetry, className },
   ref
 ) {
   const t = useT()
@@ -63,8 +66,9 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
           {isProcessing && <Spinner className="size-3 ml-1" />}
         </div>
 
-        {/* Header Controls: Dock right, Minimize to pill, Close */}
+        {/* Header Controls: Replay spotlight, Dock right, Minimize to pill, Close */}
         <div className="flex items-center gap-1">
+          {!isProcessing && <AgentMessageSpotlightButton message={lastAssistantMessage} activeRepo={activeRepo} variant="header" />}
           <Tooltip content={t('gitAgent.deepDiscussion')} placement="top">
             <button
               type="button"
@@ -142,15 +146,17 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
         ) : isProcessing ? (
           <div className="flex items-center gap-1.5 text-ink-soft py-1">
             <Spinner className="size-3 text-accent shrink-0" />
-            <span>
-              {lastAssistantMessage?.statusTool
-                ? getToolExecutionStatus(
-                    lastAssistantMessage.statusTool.name,
-                    lastAssistantMessage.statusTool.branch ? { branch: lastAssistantMessage.statusTool.branch } : undefined,
-                    t
-                  )
-                : getAgentProcessingStatus(lastUserMessage?.content, t)}
-            </span>
+            <AnimatedStatusText
+              text={
+                lastAssistantMessage?.statusTool
+                  ? getToolExecutionStatus(
+                      lastAssistantMessage.statusTool.name,
+                      lastAssistantMessage.statusTool.branch ? { branch: lastAssistantMessage.statusTool.branch } : undefined,
+                      t
+                    )
+                  : getAgentProcessingStatus(lastUserMessage?.content, t)
+              }
+            />
           </div>
         ) : null}
         {lastAssistantMessage?.approvalCard && (

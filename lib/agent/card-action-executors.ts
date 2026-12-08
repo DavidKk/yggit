@@ -6,9 +6,11 @@ import { getDriverMode } from '@/lib/git/driver'
 import { tNow } from '@/lib/i18n/current'
 
 import { applyToolExecutionSideEffects, type useOptionalRouter } from './agent-context-types'
+import { createSpotlightSnapshotCollector } from './agent-message-spotlight'
 import { BRANCH_AUDIT_TOOL_NAME, requiresLocalBranchAudit } from './branch-audit-capability'
 import { readBranchAuditReport } from './branch-audit-report'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, findZeroMatchFilterPrompt } from './branch-cleanup-card'
+import { buildDirectBranchContainmentReply, buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from './branch-reply-helper'
 import { planBranchAudit } from './page-capabilities'
 import type { AgentRuntimePermissionConfig } from './permissions'
 import { projectTurnTools } from './project-turn-tools'
@@ -121,6 +123,7 @@ export async function runTriggerSuggestionAction(params: {
   actionId: string
   selectedIds?: string[]
   branchFilter?: Record<string, unknown>
+  selectedBranch?: string
   messages: AgentChatMessage[]
   activeRepo: string
   sessionId: string
@@ -130,7 +133,8 @@ export async function runTriggerSuggestionAction(params: {
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
   sendMessage: (prompt: string, repo?: string) => Promise<void>
 }): Promise<void> {
-  const { messageId, actionId, selectedIds, branchFilter, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } = params
+  const { messageId, actionId, selectedIds, branchFilter, selectedBranch, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } =
+    params
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.suggestionCard
   const action = card?.actions.find((a) => a.id === actionId)
@@ -143,7 +147,26 @@ export async function runTriggerSuggestionAction(params: {
   }
 
   setMessages((prev) =>
-    prev.map((m) => (m.id === messageId && m.suggestionCard ? { ...m, suggestionCard: { ...m.suggestionCard, status: 'triggered', triggeredActionId: actionId } } : m))
+    prev.map((m) =>
+      m.id === messageId && m.suggestionCard
+        ? {
+            ...m,
+            suggestionCard: {
+              ...m.suggestionCard,
+              status: 'triggered',
+              triggeredActionId: actionId,
+              ...(action.kind === 'select_branch_target' && selectedBranch?.trim() && m.suggestionCard.branchTargetPicker
+                ? {
+                    branchTargetPicker: {
+                      ...m.suggestionCard.branchTargetPicker,
+                      selectedBranch: selectedBranch.trim(),
+                    },
+                  }
+                : {}),
+            },
+          }
+        : m
+    )
   )
 
   if (action.kind === 'send_prompt' && action.prompt) {
@@ -189,12 +212,14 @@ export async function runTriggerSuggestionAction(params: {
           ...(typeof filterArgs.query === 'string' ? { query: filterArgs.query } : {}),
         }
 
+    const spotlightCollector = createSpotlightSnapshotCollector(() => activeRepo || undefined)
     const results = await executeTurnBatchWithApproval({
       calls: [{ toolName: toolToRun, parsedArgs: execArgs }],
       navigated: false,
       permissionConfig,
       executeCall: async (call, _idx, execOpts) => {
         const toolExec = await toolSession.execute(call.toolName, call.parsedArgs, card.id, allowedNames, execOpts)
+        spotlightCollector.capture(toolExec)
         applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
         return toolExec
       },
@@ -233,6 +258,7 @@ export async function runTriggerSuggestionAction(params: {
         role: 'assistant',
         content: replyContent,
         ...(auditReport ? { branchAuditFilters: auditReport.filters, branchAuditRepo: `${mode}:${activeRepo}` } : {}),
+        ...spotlightCollector.toMessageFields(),
         ...(nextCard ? { suggestionCard: nextCard } : {}),
         sessionId: targetMsg?.sessionId || sessionId,
         isStreaming: false,
@@ -243,11 +269,16 @@ export async function runTriggerSuggestionAction(params: {
     return
   }
 
-  if (action.kind === 'invoke_tool' && action.toolName) {
+  if ((action.kind === 'invoke_tool' || action.kind === 'select_branch_target') && (action.toolName || card.branchTargetPicker?.toolName)) {
+    const picker = action.kind === 'select_branch_target' ? card.branchTargetPicker : undefined
+    const resolvedToolName = picker?.toolName || action.toolName
+    if (!resolvedToolName) return
+    if (action.kind === 'select_branch_target' && (!picker || !selectedBranch?.trim())) return
+
     const mode = getDriverMode()
     const toolSession = projectTurnTools(mode, activeRepo, false)
     const allowedNames = new Set(toolSession.definitions.map((d) => d.function.name))
-    if (!allowedNames.has(action.toolName)) return
+    if (!allowedNames.has(resolvedToolName)) return
 
     const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
       allowedToolNames: allowedNames,
@@ -256,8 +287,8 @@ export async function runTriggerSuggestionAction(params: {
       executeTool: toolSession.execute,
     })
 
-    let effectiveToolArgs = action.toolArgs ?? {}
-    if (action.toolName === 'yggit_cleanup_branches' && selectedCandidates) {
+    let effectiveToolArgs = picker ? { ...picker.baseArgs, [picker.targetArgKey]: selectedBranch!.trim() } : (action.toolArgs ?? {})
+    if (resolvedToolName === 'yggit_cleanup_branches' && selectedCandidates) {
       const kinds = new Set(selectedCandidates.map((c) => c.kind))
       const narrowedKind = kinds.size === 1 ? (kinds.has('local') ? 'local' : 'remote') : 'all'
       effectiveToolArgs = {
@@ -276,8 +307,9 @@ export async function runTriggerSuggestionAction(params: {
     }
 
     let deferredPayload: DeferredApprovalPayload | null = null
+    const spotlightCollector = createSpotlightSnapshotCollector(() => activeRepo || undefined)
     const results = await executeTurnBatchWithApproval({
-      calls: [{ toolName: action.toolName, parsedArgs: effectiveToolArgs }],
+      calls: [{ toolName: resolvedToolName, parsedArgs: effectiveToolArgs }],
       navigated: false,
       permissionConfig,
       resolveStashPreview,
@@ -287,6 +319,7 @@ export async function runTriggerSuggestionAction(params: {
       },
       executeCall: async (call, _idx, execOpts) => {
         const toolExec = await toolSession.execute(call.toolName, call.parsedArgs, card.id, allowedNames, execOpts)
+        spotlightCollector.capture(toolExec)
         applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
         return toolExec
       },
@@ -316,17 +349,50 @@ export async function runTriggerSuggestionAction(params: {
     } else {
       const first = results[0]
       const resObj = first?.result && typeof first.result === 'object' ? (first.result as Record<string, unknown>) : null
+      const auditReport = first?.ok && resolvedToolName === BRANCH_AUDIT_TOOL_NAME ? readBranchAuditReport(first.result, tNow, effectiveToolArgs) : null
+      const directReport = first?.ok ? extractBranchQueryReportFromToolResult(resolvedToolName, first.result) : null
+      const containmentReply = first?.ok && resolvedToolName === 'check_branch_containment' ? buildDirectBranchContainmentReply(first.result, effectiveToolArgs, tNow) : null
+      let directListReply = ''
+      if (!auditReport && !directReport && !containmentReply && first?.ok && resObj) {
+        if (resolvedToolName === 'get_branches' && Array.isArray(resObj.branches)) {
+          const branchItems = (resObj.branches as Array<{ name?: unknown }>).map((b) => (typeof b?.name === 'string' ? b.name.trim() : '')).filter(Boolean)
+          directListReply =
+            branchItems.length > 0 ? branchItems.map((b) => `- \`${b}\``).join('\n') : tNow('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found.'
+        } else if (resolvedToolName === 'get_today_merges' && Array.isArray(resObj.merges)) {
+          const mergeItems = (resObj.merges as Array<{ shortHash?: unknown; subject?: unknown; author?: unknown; date?: unknown }>)
+            .filter((m) => m && (m.shortHash || m.subject))
+            .slice(0, 15)
+            .map((m) => `- \`${String(m.shortHash || '')}\` ${String(m.subject || '')}${m.author ? ` (${String(m.author)})` : ''}`)
+          directListReply = mergeItems.join('\n')
+        }
+      }
       const summary =
+        auditReport?.content ||
+        (directReport ? buildDirectBranchQueryReply(directReport, tNow) : '') ||
+        containmentReply ||
+        directListReply ||
         (resObj && typeof resObj.message === 'string' && resObj.message) ||
         (resObj && typeof resObj.summary === 'string' && resObj.summary) ||
+        (resObj && typeof resObj.error === 'string' && resObj.error) ||
         (typeof first?.result === 'string' && first.result) ||
         action.label
+      const nextRecords: BranchToolRecord[] = [{ toolName: resolvedToolName, args: effectiveToolArgs, ok: Boolean(first?.ok), result: first?.result }]
+      const nextCard = picker
+        ? !first?.ok
+          ? findZeroMatchFilterPrompt({ branchToolRecords: nextRecords, t: tNow })
+          : resolvedToolName === BRANCH_AUDIT_TOOL_NAME && Array.isArray(resObj?.items) && resObj.items.length === 0
+            ? findZeroMatchFilterPrompt({ branchToolRecords: nextRecords, t: tNow })
+            : null
+        : null
       setMessages((prev) => [
         ...prev,
         {
           id: followUpId,
           role: 'assistant',
           content: summary,
+          ...(auditReport ? { branchAuditFilters: auditReport.filters, branchAuditRepo: `${mode}:${activeRepo}` } : {}),
+          ...spotlightCollector.toMessageFields(),
+          ...(nextCard ? { suggestionCard: nextCard } : {}),
           sessionId: targetMsg?.sessionId || sessionId,
           isStreaming: false,
           isError: !first?.ok || undefined,

@@ -5,6 +5,9 @@ import type React from 'react'
 
 import { type GitDriverMode } from '@/lib/git/driver'
 import { withDriverModePath } from '@/lib/git/route-mode'
+import { listMcpServers } from '@/lib/mcp/storage'
+import { extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
@@ -16,8 +19,8 @@ import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types
 import type { AgentSessionSnapshot } from './session-history'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation, SpotlightContextValue } from './spotlight-context'
 import { type SystemPromptConfigHint, withSystemPrompt } from './system-prompt'
-import type { ToolExecutionResponse } from './tools'
-import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode, type EphemeralAgentConfig } from './types'
+import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
+import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode, type AgentToolDefinition, type EphemeralAgentConfig } from './types'
 import { getWorkdeskContext } from './workdesk-context'
 
 export function resolveDispatchTransport(params: { config: EphemeralAgentConfig; modelFilter: ModelFilterOptions; chatMode: GitDriverMode; edgeWorkerSupported: boolean }): {
@@ -97,6 +100,16 @@ export function resolveFallbackUiRoute(userPrompt: string, responseContent: stri
     return '/settings/menus'
   }
   return null
+}
+
+/** Dispatch fallback UI route navigation when a direct answer mentions a known settings/workspace target without a tool call. */
+export function dispatchFallbackUiNavigation(userPrompt: string, assistantContent: string, mode: GitDriverMode, router: ReturnType<typeof useOptionalRouter>): void {
+  const fallbackRoute = resolveFallbackUiRoute(userPrompt, assistantContent)
+  if (fallbackRoute && typeof window !== 'undefined') {
+    const route = withDriverModePath(fallbackRoute, mode)
+    window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: { route } }))
+    router?.push(route)
+  }
 }
 
 /** Apply UI navigation, spotlight, and preference side effects returned by a tool call; returns true if navigation occurred. */
@@ -241,7 +254,7 @@ export interface AgentContextValue {
     messageId: string,
     actionId: string,
     projectValue?: string,
-    options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown> }
+    options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown>; selectedBranch?: string }
   ) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
@@ -267,4 +280,123 @@ export interface AgentContextValue {
   setActiveBranch?: (branch: string) => void
   modelFilter: ModelFilterOptions
   setModelFilter: React.Dispatch<React.SetStateAction<ModelFilterOptions>>
+}
+
+export async function loadClientTurnSkillsAndMcp(params: { prompt: string; history: AgentChatMessage[]; baseTools: AgentToolDefinition[] }): Promise<{
+  matchedSkills: Awaited<ReturnType<typeof listSkills>>
+  matchedSkillNames: string[]
+  combinedTools: AgentToolDefinition[]
+}> {
+  let matchedSkillNames: string[] = []
+  let matchedSkills: Awaited<ReturnType<typeof listSkills>> = []
+  try {
+    const skills = await listSkills()
+    matchedSkills = matchSkillsForPrompt(params.prompt, skills, extractSkillMatchContext(params.history))
+    matchedSkillNames = matchedSkills.map((s) => s.name)
+  } catch {
+    // Fallback cleanly if local skill store is unavailable.
+  }
+
+  let combinedTools = params.baseTools
+  try {
+    const mcpServers = await listMcpServers()
+    const mcpTools = buildMcpToolDefinitions(mcpServers)
+    if (mcpTools.length > 0) {
+      combinedTools = [...combinedTools, ...mcpTools]
+    }
+  } catch {
+    // Fallback cleanly if MCP storage is unavailable.
+  }
+
+  return { matchedSkills, matchedSkillNames, combinedTools }
+}
+
+export function applyClientTurnSuccessMessage(
+  messages: AgentChatMessage[],
+  params: {
+    assistantMsgId: string
+    cleanedContent: string
+    deferredCard?: AgentChatMessage['approvalCard']
+    suggestionCard?: AgentChatMessage['suggestionCard']
+    branchAuditFilters?: AgentChatMessage['branchAuditFilters']
+    branchAuditRepo?: AgentChatMessage['branchAuditRepo']
+    spotlightFields: Partial<AgentChatMessage>
+    sessionId: string
+    runId: string
+    traceId: string
+    isFallbackReply: boolean
+    durationMs: number
+    tokenUsage?: AgentChatMessage['tokenUsage']
+  }
+): AgentChatMessage[] {
+  return messages.map((m) =>
+    m.id === params.assistantMsgId
+      ? {
+          ...m,
+          content: params.cleanedContent,
+          tool_calls: undefined,
+          ...(params.deferredCard ? { approvalCard: params.deferredCard } : {}),
+          ...(params.suggestionCard ? { suggestionCard: params.suggestionCard } : {}),
+          ...(params.branchAuditFilters ? { branchAuditFilters: params.branchAuditFilters, branchAuditRepo: params.branchAuditRepo } : {}),
+          ...params.spotlightFields,
+          sessionId: params.sessionId,
+          runId: params.runId,
+          traceId: params.traceId,
+          isStreaming: false,
+          isFallback: params.isFallbackReply || undefined,
+          statusTool: undefined,
+          durationMs: params.durationMs,
+          tokenUsage: params.tokenUsage,
+        }
+      : m
+  )
+}
+
+export function applyClientTurnFailureMessage(
+  messages: AgentChatMessage[],
+  params: {
+    assistantMsgId: string
+    fallbackMsg: string
+    abortedWithPartialOrTools: boolean
+    sessionId: string
+    runId: string
+    traceId: string
+    durationMs: number
+  }
+): { next: AgentChatMessage[]; finalVisibleContent: string } {
+  let finalVisibleContent = params.fallbackMsg
+  const next = messages.map((m) => {
+    if (m.id !== params.assistantMsgId) return m
+    const existingContent = m.content?.trim() ? m.content : ''
+    const resolvedContent = params.abortedWithPartialOrTools && existingContent ? existingContent : params.fallbackMsg
+    finalVisibleContent = resolvedContent
+    return {
+      ...m,
+      content: resolvedContent,
+      sessionId: params.sessionId,
+      runId: params.runId,
+      traceId: params.traceId,
+      isStreaming: false,
+      statusTool: undefined,
+      isError: !params.abortedWithPartialOrTools,
+      isFallback: params.abortedWithPartialOrTools && !existingContent ? true : undefined,
+      durationMs: params.durationMs,
+    }
+  })
+  return { next, finalVisibleContent }
+}
+
+export function applyBlockedModelMessage(messages: AgentChatMessage[], params: { assistantMsgId: string; model: string; sessionId: string; runId: string }): AgentChatMessage[] {
+  return messages.map((m) =>
+    m.id === params.assistantMsgId
+      ? {
+          ...m,
+          content: `模型受限：当前模型 "${params.model}" 命中黑名单规则，已被禁止提交。请在设置中切换为合规模型。`,
+          sessionId: params.sessionId,
+          runId: params.runId,
+          isStreaming: false,
+          isError: true,
+        }
+      : m
+  )
 }

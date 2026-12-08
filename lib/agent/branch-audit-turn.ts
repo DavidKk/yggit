@@ -1,6 +1,6 @@
 import type { GitDriverMode } from '@/lib/git/driver'
 
-import { BRANCH_AUDIT_TOOL_NAME, validBranchAuditInput } from './branch-audit-capability'
+import { BRANCH_AUDIT_TOOL_NAME, sanitizeBranchAuditInput, validBranchAuditInput } from './branch-audit-capability'
 import { resolveBranchAuditArguments } from './branch-audit-report'
 import { branchAuditRepoKey, planBranchAudit } from './page-capabilities'
 import type { projectTurnTools } from './project-turn-tools'
@@ -19,7 +19,8 @@ export function createBranchAuditTurn(mode: GitDriverMode, session: ReturnType<t
     navigated: boolean
   ): Promise<{ parsedArgs: Record<string, unknown>; pageResult?: ToolExecutionResponse }> {
     if (toolName !== BRANCH_AUDIT_TOOL_NAME) return { parsedArgs: input }
-    const args = session.hasBranchAudit && input.projectId === undefined ? resolveBranchAuditArguments(input, history, repoKey) : input
+    const sanitizedInput = sanitizeBranchAuditInput(input)
+    const args = session.hasBranchAudit && sanitizedInput.projectId === undefined ? resolveBranchAuditArguments(sanitizedInput, history, repoKey) : sanitizedInput
     const needsPage = !isCli && !navigated && (!session.hasBranchAudit || args.projectId !== undefined)
     if (!needsPage) return { parsedArgs: args }
     if (!allowed.has(toolName)) return { parsedArgs: args, pageResult: { ok: false, result: 'This capability is unavailable in the current session.' } }

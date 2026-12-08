@@ -36,7 +36,7 @@ export function getPillDistance(pos: { x: number; y: number }): number {
 
 export function GitAgentBar({ repoPath, className }: Props) {
   const t = useT()
-  const { sendMessage, stopRun, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter } = useAgent()
+  const { activeRepo, sendMessage, stopRun, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter } = useAgent()
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -520,6 +520,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
         isOpen={quickCardOpen}
         isCollapsing={isCollapsingCard}
         isProcessing={isProcessing}
+        activeRepo={activeRepo}
         lastAssistantMessage={lastAssistantMessage}
         lastUserMessage={lastUserMessage}
         onCollapseCard={handleCollapseCard}

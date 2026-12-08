@@ -171,9 +171,28 @@ export function resolveFallbackAssistantContent(input: FallbackReplyInput, t: Tr
   return t('gitAgent.agentFallbackEmptyResponse')
 }
 
+const STALL_RETRY_EXCLUDED_RE = /(?:再试|重试|retry|try again|不存在|does not exist|not found)/i
+const STALL_WAIT_PHRASE_RE = /(?:请稍候|请稍等|请稍后|稍候|稍等|正在处理|正在查询|让我检查|please wait|just a moment|hang on|one moment|let me check)/i
+
+export const STALL_NUDGE_SYSTEM_PROMPT =
+  'Do NOT output a placeholder wait message (such as "Please wait..."). Either invoke the required tool right now or provide the concrete result / ask the user to try again later without ellipsis.'
+
+/**
+ * Detect a short dead-end filler reply (e.g. "抱歉，我遇到了问题。请稍候...")
+ * emitted without tool calls or actionable answers.
+ */
+export function isStallPlaceholderReply(content?: string): boolean {
+  const trimmed = (content || '').trim()
+  if (!trimmed || trimmed.length > 180) return false
+  if (TOOL_BLOCK_PATTERN.test(trimmed) || trimmed.includes('```') || /^\s*[-*]\s+/m.test(trimmed)) return false
+  if (STALL_RETRY_EXCLUDED_RE.test(trimmed)) return false
+  return STALL_WAIT_PHRASE_RE.test(trimmed)
+}
+
 const FALLBACK_PREFIX_KEYS = [
   'agentFallbackCancelled',
   'agentFallbackEmptyResponse',
+  'agentFallbackStalled',
   'agentFallbackUnparsedToolOutput',
   'agentFallbackToolLimitWithTools',
   'agentFallbackToolLimitNoText',

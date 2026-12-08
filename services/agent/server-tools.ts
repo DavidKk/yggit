@@ -1,8 +1,10 @@
+import { BRANCH_AUDIT_SERVER_TOOL } from '@/lib/agent/branch-audit-capability'
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
   checkBranchContainment,
+  CommitNotFoundError,
   findGitCommits,
   focusGitBranch,
   getGitBranches,
@@ -11,12 +13,14 @@ import {
   getGitRepoSummary,
   getGitUnmergedBranches,
   getTodayMerges,
+  TargetBranchNotFoundError,
 } from '@/services/git/agent-impact'
 import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
 import { listGitCatalog } from '@/services/git/projects'
 
 import type { LocalAgentUiEffect } from './run-store'
+import { executeServerBranchAudit } from './server-branch-audit'
 
 export interface ServerToolDispatchResult {
   ok: boolean
@@ -29,7 +33,7 @@ const SERVER_ONLY_UI_EFFECT_TOOLS = new Set(['spotlight_commits', 'yggit_mark_si
 
 /** Return tool definitions safe for autonomous server execution in LOCAL mode. */
 export function getServerExecutableTools(): AgentToolDefinition[] {
-  return AGENT_GIT_TOOLS
+  return [...AGENT_GIT_TOOLS, BRANCH_AUDIT_SERVER_TOOL]
 }
 
 /** Execute core server-side Git tools shared by `/api/git/agent/tools` and background runs. */
@@ -40,11 +44,16 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
 
   try {
     switch (tool) {
+      case 'yggit_audit_branches': {
+        return await executeServerBranchAudit(repo, args)
+      }
+
       case 'yggit_read_branch_audit_refs': {
         const kind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
         const mergedInto = typeof args.mergedInto === 'string' ? args.mergedInto : undefined
         const notMergedInto = typeof args.notMergedInto === 'string' ? args.notMergedInto : undefined
-        const data = await readBranchAuditRefs({ repo, kind, mergedInto, notMergedInto })
+        const containsBranch = typeof args.containsBranch === 'string' ? args.containsBranch : undefined
+        const data = await readBranchAuditRefs({ repo, kind, mergedInto, notMergedInto, containsBranch })
         return { ok: true, data }
       }
 
@@ -128,7 +137,8 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
       }
 
       case 'sync_branch': {
-        const branch = typeof args.branch === 'string' ? args.branch : undefined
+        const branch = typeof args.branch === 'string' ? args.branch.trim() : ''
+        if (!branch) return { ok: false, error: 'branch is required for sync_branch' }
         const remote = typeof args.remote === 'string' ? args.remote : undefined
         const data = await gitSyncBranch(repo || '', { branch, remote })
         return { ok: true, data: data as unknown as Record<string, unknown> }
@@ -150,6 +160,31 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         return { ok: false, error: `Unsupported agent tool: ${tool}` }
     }
   } catch (err) {
+    if (err instanceof TargetBranchNotFoundError) {
+      return {
+        ok: false,
+        error: err.message,
+        data: {
+          code: err.code,
+          requestedTarget: err.requestedTarget,
+          matchingBranches: err.matchingBranches,
+          availableBranches: err.availableBranches,
+          suggestedPrefixes: err.suggestedPrefixes,
+        },
+      }
+    }
+    if (err instanceof CommitNotFoundError) {
+      return {
+        ok: false,
+        error: err.message,
+        data: {
+          code: err.code,
+          requestedCommit: err.requestedCommit,
+          candidateCommits: err.candidateCommits,
+          matchingBranches: err.matchingBranches,
+        },
+      }
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Tool execution failed',

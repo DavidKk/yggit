@@ -184,7 +184,7 @@ function findCleanupProposalSpec(params: {
       const args = rec.args
       const mergedInto = typeof args.mergedInto === 'string' ? args.mergedInto : undefined
       const onlyMerged = args.onlyMerged === true
-      const isSafeMergedAudit = onlyMerged || (Boolean(mergedInto) && isTrunkBranchName(mergedInto) && !args.notMergedInto)
+      const isSafeMergedAudit = !args.containsBranch && (onlyMerged || (Boolean(mergedInto) && isTrunkBranchName(mergedInto) && !args.notMergedInto))
       const isStaleAudit = typeof args.minAgeDays === 'number'
       if (!explicitCleanup && !isSafeMergedAudit && !isStaleAudit) continue
 
@@ -268,7 +268,7 @@ export async function resolveFallbackBranchCleanupCard(params: {
     ? t('gitAgent.branchAudit.cleanupSuggestionMergedReason', { target: spec.mergedTargetLabel }) ||
       `These branches are already merged into ${spec.mergedTargetLabel}. Select any you want to clean up.`
     : t('gitAgent.branchAudit.cleanupSuggestionReason') || 'Select the branches you want to delete, then confirm cleanup.'
-  const actionLabel = t('gitAgent.branchAudit.cleanupSuggestionAction') || 'Delete selected branches'
+  const actionLabel = t('gitAgent.branchAudit.cleanupSuggestionAction') || 'Delete'
 
   return {
     suggestionCard: {
@@ -303,79 +303,172 @@ function parseSuggestedPrefixes(raw: unknown): SuggestedBranchPrefix[] {
     .slice(0, 10)
 }
 
-/** Build an interactive filter refinement card when the latest branch audit/query matched 0 branches. */
+function buildBranchRefineCard(prompt: AgentPersistedSuggestionCard['branchFilterPrompt'], t: TranslateFn): AgentPersistedSuggestionCard {
+  return {
+    id: `sug_branch_refine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: t('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found',
+    reason: t('gitAgent.branchAudit.noMatchCardReason') || 'No branches matched the current filter. Pick a prefix below or enter keywords / wildcards to re-query.',
+    branchFilterPrompt: prompt,
+    actions: [
+      {
+        id: 'act_refine_branch_filter',
+        label: t('gitAgent.branchAudit.refineQueryAction') || 'Re-query',
+        tone: 'primary',
+        kind: 'refine_branch_filter',
+        toolName: 'yggit_audit_branches',
+      },
+    ],
+    status: 'active',
+    createdAt: Date.now(),
+  }
+}
+
+function parseBranchNameList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
+}
+
+/** Build an interactive filter refinement or single-select target picker card on 0-match / missing-ref lookup. */
 export function findZeroMatchFilterPrompt(params: { branchToolRecords: ReadonlyArray<BranchToolRecord>; t: TranslateFn }): AgentPersistedSuggestionCard | null {
   const { branchToolRecords, t } = params
+  let discoveredFromGetBranches: string[] = []
   for (let i = branchToolRecords.length - 1; i >= 0; i -= 1) {
     const rec = branchToolRecords[i]
-    if (!rec.ok || !rec.result || typeof rec.result !== 'object') continue
+    if (!rec.result || typeof rec.result !== 'object') continue
     const obj = rec.result as Record<string, unknown>
+
+    if (!rec.ok) {
+      const code = typeof obj.code === 'string' ? obj.code : ''
+      if (code !== 'target_branch_not_found' && code !== 'source_branch_not_found') continue
+      const suggestedPrefixes = parseSuggestedPrefixes(obj.suggestedPrefixes)
+      const requested = typeof obj.requestedTarget === 'string' ? obj.requestedTarget.trim() : ''
+      const matchingBranches = parseBranchNameList(obj.matchingBranches)
+      const availableBranches = parseBranchNameList(obj.availableBranches)
+      const mergedCandidates = matchingBranches.length > 0 ? matchingBranches : availableBranches.length > 0 ? availableBranches : discoveredFromGetBranches
+
+      if (mergedCandidates.length > 0) {
+        const isSource = code === 'source_branch_not_found'
+        let targetArgKey: 'targetBranch' | 'branch' | 'sourceBranch' | 'mergedInto' | 'notMergedInto' | 'containsBranch' = isSource
+          ? 'sourceBranch'
+          : rec.toolName === 'sync_branch'
+            ? 'branch'
+            : 'targetBranch'
+        if (rec.toolName === 'yggit_audit_branches') {
+          if (isSource) {
+            targetArgKey = 'containsBranch'
+          } else if (typeof rec.args.notMergedInto === 'string' && rec.args.notMergedInto.trim() === requested) {
+            targetArgKey = 'notMergedInto'
+          } else {
+            targetArgKey = 'mergedInto'
+          }
+        }
+        const allPool = Array.from(new Set([...mergedCandidates, ...availableBranches, ...discoveredFromGetBranches]))
+        return {
+          id: `sug_branch_pick_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: t('gitAgent.branchAudit.targetPickerCardTitle') || 'Confirm target branch',
+          reason: isSource
+            ? t('gitAgent.branchAudit.targetPickerSourceReason') || 'Could not resolve an exact source branch. Search and select one branch below to continue.'
+            : t('gitAgent.branchAudit.targetPickerCardReason') || 'Could not resolve an exact target branch. Search and select one branch below to continue.',
+          branchTargetPicker: {
+            targetArgKey,
+            toolName: rec.toolName,
+            baseArgs: rec.args,
+            candidates: mergedCandidates,
+            ...(allPool.length > mergedCandidates.length ? { allBranches: allPool } : {}),
+            ...(requested ? { requestedTarget: requested } : {}),
+          },
+          actions: [
+            {
+              id: 'act_confirm_target_branch',
+              label: t('gitAgent.branchAudit.confirmTargetBranchAction') || 'Confirm',
+              tone: 'primary',
+              kind: 'select_branch_target',
+              toolName: rec.toolName,
+            },
+          ],
+          status: 'active',
+          createdAt: Date.now(),
+        }
+      }
+
+      const sourceBranch = typeof rec.args.sourceBranch === 'string' ? rec.args.sourceBranch.trim() : ''
+      const containsBranch = typeof rec.args.containsBranch === 'string' ? rec.args.containsBranch.trim() : code === 'target_branch_not_found' && sourceBranch ? sourceBranch : ''
+      const patterns = requested ? [`*${requested}*`] : []
+      return buildBranchRefineCard(
+        {
+          kind: 'all',
+          ...(patterns.length > 0 ? { patterns } : {}),
+          ...(containsBranch ? { containsBranch } : {}),
+          ...(suggestedPrefixes.length > 0 ? { suggestedPrefixes } : {}),
+        },
+        t
+      )
+    }
 
     if (rec.toolName === 'yggit_audit_branches' && Array.isArray(obj.items)) {
       if (obj.items.length > 0) return null
       const args = rec.args
-      const kind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+      const hint = typeof obj.hint === 'string' ? obj.hint : ''
+      const rawKind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+      const kind = rawKind === 'local' && /kind=["'](?:all|remote)["']/i.test(hint) ? 'all' : rawKind
       const patterns = normalizeBranchPatternList(args.patterns ?? args.prefix)
       const query = typeof args.query === 'string' ? args.query.trim() : undefined
       const mergedInto = typeof args.mergedInto === 'string' ? args.mergedInto.trim() : undefined
       const notMergedInto = typeof args.notMergedInto === 'string' ? args.notMergedInto.trim() : undefined
+      const containsBranch = typeof args.containsBranch === 'string' ? args.containsBranch.trim() : undefined
       const suggestedPrefixes = parseSuggestedPrefixes(obj.suggestedPrefixes)
-      return {
-        id: `sug_branch_refine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        title: t('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found',
-        reason: t('gitAgent.branchAudit.noMatchCardReason') || 'No branches matched the current filter. Pick a prefix below or enter keywords / wildcards to re-query.',
-        branchFilterPrompt: {
+      return buildBranchRefineCard(
+        {
           kind,
           ...(patterns.length > 0 ? { patterns } : {}),
           ...(query ? { query } : {}),
           ...(mergedInto ? { mergedInto } : {}),
           ...(notMergedInto ? { notMergedInto } : {}),
+          ...(containsBranch ? { containsBranch } : {}),
           ...(args.onlyMerged === true ? { onlyMerged: true } : {}),
           ...(suggestedPrefixes.length > 0 ? { suggestedPrefixes } : {}),
         },
-        actions: [
-          {
-            id: 'act_refine_branch_filter',
-            label: t('gitAgent.branchAudit.refineQueryAction') || 'Re-query branches',
-            tone: 'primary',
-            kind: 'refine_branch_filter',
-            toolName: 'yggit_audit_branches',
-          },
-        ],
-        status: 'active',
-        createdAt: Date.now(),
-      }
+        t
+      )
     }
 
     if (rec.toolName === 'get_branches' && typeof obj.filteredCount === 'number') {
-      if (obj.filteredCount > 0) return null
+      const branches = Array.isArray(obj.branches)
+        ? obj.branches.map((b) => (b && typeof b === 'object' && typeof (b as { name?: unknown }).name === 'string' ? (b as { name: string }).name.trim() : '')).filter(Boolean)
+        : []
+      if (obj.filteredCount > 0) {
+        if (discoveredFromGetBranches.length === 0) {
+          discoveredFromGetBranches = branches.slice(0, 50)
+        }
+        continue
+      }
       const args = rec.args
-      const kind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+      const rawKind = args.kind === 'local' || args.kind === 'remote' ? args.kind : 'all'
+      const suggestedPrefixes = parseSuggestedPrefixes(obj.suggestedPrefixes)
+      const remoteCount = typeof obj.remoteCount === 'number' ? obj.remoteCount : 0
+      const kind = rawKind === 'local' && remoteCount > 0 ? 'all' : rawKind
       const patterns = normalizeBranchPatternList(args.patterns)
       const query = typeof args.query === 'string' ? args.query.trim() : undefined
-      const suggestedPrefixes = parseSuggestedPrefixes(obj.suggestedPrefixes)
-      return {
-        id: `sug_branch_refine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        title: t('gitAgent.branchAudit.noMatchCardTitle') || 'No matching branches found',
-        reason: t('gitAgent.branchAudit.noMatchCardReason') || 'No branches matched the current filter. Pick a prefix below or enter keywords / wildcards to re-query.',
-        branchFilterPrompt: {
+      return buildBranchRefineCard(
+        {
           kind,
           ...(patterns.length > 0 ? { patterns } : {}),
           ...(query ? { query } : {}),
           ...(suggestedPrefixes.length > 0 ? { suggestedPrefixes } : {}),
         },
-        actions: [
-          {
-            id: 'act_refine_branch_filter',
-            label: t('gitAgent.branchAudit.refineQueryAction') || 'Re-query branches',
-            tone: 'primary',
-            kind: 'refine_branch_filter',
-            toolName: 'yggit_audit_branches',
-          },
-        ],
-        status: 'active',
-        createdAt: Date.now(),
-      }
+        t
+      )
+    }
+
+    if (
+      (rec.toolName === 'get_merged_branches' ||
+        rec.toolName === 'get_unmerged_branches' ||
+        rec.toolName === 'check_branch_containment' ||
+        rec.toolName === 'get_today_merges' ||
+        rec.toolName === 'sync_branch') &&
+      rec.ok
+    ) {
+      return null
     }
   }
   return null
@@ -425,7 +518,15 @@ export function runServerSuggestionCardTool(params: {
 
 /** Record branch audit/merge query outputs for cleanup candidate hydration and fallback cards. */
 export function recordBranchToolResult(records: BranchToolRecord[], toolName: string, args: Record<string, unknown>, ok: boolean, result: unknown): void {
-  if (toolName === 'get_merged_branches' || toolName === 'yggit_audit_branches' || toolName === 'get_branches') {
+  if (
+    toolName === 'get_merged_branches' ||
+    toolName === 'get_unmerged_branches' ||
+    toolName === 'check_branch_containment' ||
+    toolName === 'get_today_merges' ||
+    toolName === 'sync_branch' ||
+    toolName === 'yggit_audit_branches' ||
+    toolName === 'get_branches'
+  ) {
     records.push({ toolName, args, ok, result })
   }
 }

@@ -6,8 +6,8 @@
   "pooling": "cls",
   "normalize": true,
   "dimensions": 384,
-  "toolsHash": "sha256:2eb694ce609bf8f49167d7dcd8f3aa4e784ab518934ca47db6ef8a6112d84d16",
-  "generatedAt": "2026-12-07T02:25:22.355Z",
+  "toolsHash": "sha256:2458b490ece61f5ee356bc86c053094d2b007e2df1e50a37f2fcc6c3d79b2aab",
+  "generatedAt": "2026-12-08T07:18:02.602Z",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -47,7 +47,7 @@
     {
       "name": "get_merged_branches",
       "offset": 7,
-      "contentHash": "sha256:b5dfd10a73f457f2c48b571aefee6cbcdaa3ddd5d4ea0d5f5e15e176e882395c"
+      "contentHash": "sha256:22c40dbddd23c1e58ba526e9f0f5f7fcb969ac5c13087d5d24100cfe927f6663"
     },
     {
       "name": "get_repo_summary",
@@ -62,7 +62,7 @@
     {
       "name": "get_unmerged_branches",
       "offset": 10,
-      "contentHash": "sha256:2633f3058d9b22c698a420052a78552a5d3b7a2eddc0718c4d1b8db15f99bf46"
+      "contentHash": "sha256:5168509ea30b0c04502eb9abfc423cbbea1a15efb3f20c67646c6ff7aaa2abaf"
     },
     {
       "name": "inspect_code_issue",
@@ -117,7 +117,7 @@
     {
       "name": "sync_branch",
       "offset": 21,
-      "contentHash": "sha256:7b305e22afd912ae91bc12145cdb0a414583ac2adfd2eac55632be0bc28ddb71"
+      "contentHash": "sha256:d6a4ffa13a731c0ee14f96fe102bf3dc7b5b2fafdf972f1c10190c39d443a02a"
     },
     {
       "name": "yggit_add_local_project",
@@ -137,7 +137,7 @@
     {
       "name": "yggit_audit_branches",
       "offset": 25,
-      "contentHash": "sha256:4c36af0ce598153752331bd36980bdb043743231cb7e3bf952b52f1addc40404"
+      "contentHash": "sha256:7b173af43d5550ed23ab1bc5577a38f91780c7766c02896e9084c45919f1a33c"
     },
     {
       "name": "yggit_audit_stashes",
@@ -152,7 +152,7 @@
     {
       "name": "yggit_cleanup_branches",
       "offset": 28,
-      "contentHash": "sha256:82322bc07c79bd8d0ddf8e1805af4b5f94ef56cc048232881f2001e49ffcaa1c"
+      "contentHash": "sha256:925885b5d419bdeb1f4812bb69cfff19a6371025669f8e1aa074fa3760d03382"
     },
     {
       "name": "yggit_cleanup_stale_stashes",

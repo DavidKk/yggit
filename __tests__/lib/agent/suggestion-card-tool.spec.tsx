@@ -218,7 +218,7 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       actions: [
         {
           id: 'act_refine_branch_filter',
-          label: '按当前条件重新查询',
+          label: '重新查询',
           tone: 'primary',
           kind: 'refine_branch_filter',
           toolName: 'yggit_audit_branches',
@@ -254,7 +254,7 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
         localScopeBtn?.click()
       })
 
-      const requeryBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('按当前条件重新查询'))
+      const requeryBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('重新查询'))
       await act(async () => {
         requeryBtn?.click()
       })

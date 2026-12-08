@@ -196,7 +196,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
   const anyBusy = pulling || pushing || stashing || undoing || redoing || refreshing || disabled
 
   return (
-    <div className="flex max-w-full items-center gap-0.5 text-xs 2xl:gap-1">
+    <div className="flex max-w-full items-center gap-0.5 text-xs @min-[1240px]/header:gap-1">
       {/* Undo & Redo (Available in both local and edge modes) */}
       <Tooltip content={t('git.operations.undo') || 'Undo'}>
         <Button
@@ -209,7 +209,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
           className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
         >
           <LuUndo2 className="size-3.5" />
-          <span className="hidden 2xl:inline">{t('git.operations.undo') || 'Undo'}</span>
+          <span className="hidden @min-[1240px]/header:inline">{t('git.operations.undo') || 'Undo'}</span>
         </Button>
       </Tooltip>
 
@@ -224,7 +224,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
           className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40"
         >
           <LuRedo2 className="size-3.5" />
-          <span className="hidden 2xl:inline">{t('git.operations.redo') || 'Redo'}</span>
+          <span className="hidden @min-[1240px]/header:inline">{t('git.operations.redo') || 'Redo'}</span>
         </Button>
       </Tooltip>
 
@@ -236,11 +236,12 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
           <button
             type="button"
             disabled={anyBusy}
+            aria-label={t('git.operations.pull') || 'Pull'}
             onClick={() => void handleExecutePull()}
-            className="flex h-7 items-center gap-1 rounded-l px-1.5 text-xs font-normal text-ink-soft transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:text-ink disabled:opacity-50 2xl:px-2"
+            className="flex h-7 items-center gap-1 rounded-l px-1.5 text-xs font-normal text-ink-soft transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:text-ink disabled:opacity-50 @min-[1240px]/header:px-2"
           >
             {pulling ? <Spinner className="size-3.5 text-accent" /> : <LuArrowDownToLine className="size-3.5" />}
-            <span className="hidden sm:inline">{t('git.operations.pull') || 'Pull'}</span>
+            <span className="hidden @min-[960px]/header:inline">{t('git.operations.pull') || 'Pull'}</span>
           </button>
         </Tooltip>
         <button
@@ -315,12 +316,13 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
         <Button
           variant="plain"
           size="xs"
-          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
+          aria-label={t('git.operations.push') || 'Push'}
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink @min-[1240px]/header:px-2"
           disabled={anyBusy}
           onClick={() => void handlePush()}
         >
           {pushing ? <Spinner className="size-3.5 text-accent" /> : <LuArrowUpFromLine className="size-3.5" />}
-          <span className="hidden sm:inline">{t('git.operations.push') || 'Push'}</span>
+          <span className="hidden @min-[960px]/header:inline">{t('git.operations.push') || 'Push'}</span>
         </Button>
       </Tooltip>
 
@@ -329,13 +331,14 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
         <Button
           variant="plain"
           size="xs"
+          aria-label={t('git.operations.branch') || 'Branch'}
           aria-keyshortcuts={branchShortcuts.createBranch}
-          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink @min-[1240px]/header:px-2"
           disabled={anyBusy}
           onClick={() => setBranchModalOpen(true)}
         >
           <LuGitBranchPlus className="size-3.5 text-accent" />
-          <span className="hidden sm:inline">{t('git.operations.branch') || 'Branch'}</span>
+          <span className="hidden @min-[960px]/header:inline">{t('git.operations.branch') || 'Branch'}</span>
         </Button>
       </Tooltip>
 
@@ -344,12 +347,13 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
         <Button
           variant="plain"
           size="xs"
-          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
+          aria-label={t('git.operations.stash') || 'Stash'}
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink @min-[1240px]/header:px-2"
           disabled={anyBusy}
           onClick={() => void handleStashSave()}
         >
           {stashing ? <Spinner className="size-3.5 text-accent" /> : <LuArchive className="size-3.5 text-ink-soft" />}
-          <span className="hidden sm:inline">{t('git.operations.stash') || 'Stash'}</span>
+          <span className="hidden @min-[960px]/header:inline">{t('git.operations.stash') || 'Stash'}</span>
         </Button>
       </Tooltip>
 
@@ -358,12 +362,13 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
         <Button
           variant="plain"
           size="xs"
-          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40 2xl:px-2"
+          aria-label={t('git.operations.pop') || 'Pop'}
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink disabled:opacity-40 @min-[1240px]/header:px-2"
           disabled={anyBusy}
           onClick={() => void handleStashPop()}
         >
           <LuArchiveRestore className="size-3.5 text-ink-soft" />
-          <span className="hidden sm:inline">{t('git.operations.pop') || 'Pop'}</span>
+          <span className="hidden @min-[960px]/header:inline">{t('git.operations.pop') || 'Pop'}</span>
         </Button>
       </Tooltip>
 
@@ -372,12 +377,13 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
         <Button
           variant="plain"
           size="xs"
-          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink 2xl:px-2"
+          aria-label={t('git.operations.refresh') || 'Refresh'}
+          className="h-7 shrink-0 gap-1 px-1.5 text-xs font-normal text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink @min-[1240px]/header:px-2"
           disabled={anyBusy}
           onClick={() => void handleManualRefresh()}
         >
           <LuRefreshCw className={cn('size-3.5 text-ink-soft', refreshing && 'animate-spin text-accent')} />
-          <span className="hidden sm:inline">{t('git.operations.refresh') || 'Refresh'}</span>
+          <span className="hidden @min-[960px]/header:inline">{t('git.operations.refresh') || 'Refresh'}</span>
         </Button>
       </Tooltip>
 

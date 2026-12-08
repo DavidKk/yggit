@@ -20,7 +20,7 @@ import {
   shouldSplitTurnExecution,
 } from '@/lib/agent/model-context-window'
 import { buildModelCatalogProbePlan, extractModelsFromResponse, probeModelCatalogWith } from '@/lib/agent/models-catalog'
-import { resolveTurnExecutionStrategy } from '@/lib/agent/turn-context-strategy'
+import { expandActiveToolsOnLookupMiss, resolveTurnExecutionStrategy } from '@/lib/agent/turn-context-strategy'
 import { type AgentToolDefinition, DEFAULT_AGENT_CONFIG } from '@/lib/agent/types'
 import { getServerAgentThread, startServerAgentRun } from '@/services/agent/run-manager'
 
@@ -327,5 +327,34 @@ describe('Context-window discovery, 200K passthrough default, AI intent planner,
         cleanedContent: '已完成合并，正在复核剩余未合并分支：',
       })
     ).toBe(false)
+  })
+
+  it('expands activeTools mid-turn with branch/commit recovery tools on target_branch_not_found or commit_not_found', () => {
+    const mkTool = (name: string): AgentToolDefinition => ({
+      type: 'function',
+      function: { name, description: name, parameters: { type: 'object', properties: {} } },
+    })
+    const availableTools = ['check_branch_containment', 'yggit_audit_branches', 'get_branches', 'find_commits', 'propose_follow_up_actions'].map(mkTool)
+    const activeTools = [availableTools[0]]
+    const allowed = new Set(availableTools.map((t) => t.function.name))
+
+    // Healthy calls keep activeTools slim without unnecessary bloat.
+    expect(
+      expandActiveToolsOnLookupMiss({
+        activeTools,
+        availableTools,
+        allowedToolNames: allowed,
+        toolResults: [{ ok: true, result: { contained: false } }],
+      })
+    ).toBeNull()
+
+    // Missing branch/commit lookup unlocks audit, discovery, and follow-up prompt tools for the retry round.
+    const expanded = expandActiveToolsOnLookupMiss({
+      activeTools,
+      availableTools,
+      allowedToolNames: allowed,
+      toolResults: [{ ok: false, result: { code: 'target_branch_not_found', requestedTarget: 'RELEASE' } }],
+    })
+    expect(expanded?.map((t) => t.function.name)).toEqual(['check_branch_containment', 'yggit_audit_branches', 'get_branches', 'find_commits', 'propose_follow_up_actions'])
   })
 })

@@ -219,7 +219,7 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     skillsBadgeLocal: 'ローカル',
     skillsToggleDisable: 'スキルを無効化',
     skillsToggleEnable: 'スキルを有効化',
-    skillResetPresetBtn: '既定に戻す',
+    skillResetPresetBtn: 'リセット',
     skillResetPresetConfirmTitle: 'プリセットを既定に戻す',
     skillResetPresetConfirmDesc: '変更内容を破棄して、このプリセット Skill を既定の内容に戻しますか？',
     skillResetPresetSuccess: '既定のプリセットに戻しました',

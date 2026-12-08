@@ -40,7 +40,7 @@ export const POST = defineApiRoute('post:/api/git/agent/tools', async ({ request
 
     const result = await executeLocalServerGitTool(tool, args, repo)
     if (!result.ok) {
-      return apiBadRequest(result.error || 'Tool execution failed')
+      return apiError(400, 'BAD_REQUEST', result.error || 'Tool execution failed', result.data ? { details: result.data } : {})
     }
     return apiOk(result.data || {})
   } catch (err) {

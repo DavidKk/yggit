@@ -3,33 +3,10 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 
 import type { GitBranch, GitRemoteBranch, GitStash } from '@/lib/git/types'
-import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-export type SidebarSpotlightSection = 'local' | 'remote' | 'stash' | 'tag' | 'worktree' | 'submodule'
+import type { AgentCodeAnnotation, AgentSidebarAnnotation, SidebarSpotlightSection, SpotlightTarget } from './spotlight-types'
 
-export interface AgentSidebarAnnotation {
-  section: SidebarSpotlightSection
-  /** Internal canonical identifier for UI lookup (e.g. branch name, stash name, tag name, worktree path, submodule path). */
-  id: string
-  /** Optional external WebMCP id when distinct from internal DOM key (e.g. worktree-1). */
-  itemId?: string
-  label?: string
-  role: 'primary' | 'related' | 'candidate'
-  evidenceGrade: 'Fact' | 'Derived' | 'Hypothesis'
-  reason: string
-}
-
-export interface AgentCodeAnnotation {
-  file: string
-  startLine: number
-  endLine?: number
-  side?: 'old' | 'new' | 'both'
-  commitHash?: string
-  title?: string
-  message: string
-  severity?: 'info' | 'warn' | 'error' | 'agent'
-  author?: string
-}
+export type { AgentCodeAnnotation, AgentSidebarAnnotation, SidebarSpotlightSection, SpotlightTarget }
 
 export interface SpotlightContextValue {
   active: boolean
@@ -201,6 +178,8 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const notifyNavigate = useCallback((hash: string) => {
     if (navigateCallbackRef.current) {
       navigateCallbackRef.current(hash)
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:locate_commit', { detail: { hash } }))
     }
   }, [])
 

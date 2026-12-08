@@ -150,7 +150,7 @@ export function SidebarGroupedCleanupModal<TMeta>({
             ) : null}
             <Button variant="fail" size="md" disabled={selectedItems.length === 0 || busy} loading={busy} onClick={() => void onConfirm(selectedItems, uncheckedItems)}>
               <LuEraser className="size-3.5 shrink-0" aria-hidden />
-              {confirmLabel || t('git.operations.pruneWorktreesConfirmBtn') || 'Confirm Clean'}
+              {confirmLabel || t('git.operations.pruneWorktreesConfirmBtn') || 'Clean'}
             </Button>
           </div>
         </div>

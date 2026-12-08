@@ -87,7 +87,7 @@ export function useWorktreeContextMenu({
               description: onlyPrunable
                 ? t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'
                 : t('git.operations.deleteSelectedWorktrees', { count: removableSelected.length }) || `Delete ${removableSelected.length} selected worktree(s)?`,
-              confirmLabel: t('git.operations.pruneWorktreesConfirmBtn') || 'Confirm Clean',
+              confirmLabel: t('git.operations.pruneWorktreesConfirmBtn') || 'Clean',
               confirmVariant: 'fail',
               ...(uniqueBranches.length > 0
                 ? {

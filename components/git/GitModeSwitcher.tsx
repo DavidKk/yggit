@@ -12,12 +12,14 @@ import { cn } from '@/lib/utils'
 
 export function GitModeSwitcher({
   className,
+  compact = false,
   currentRepo,
   currentName,
   currentRemoteUrl,
   onSwitchRepo,
 }: {
   className?: string
+  compact?: boolean
   currentRepo?: string
   currentName?: string
   currentRemoteUrl?: string
@@ -149,7 +151,7 @@ export function GitModeSwitcher({
         )}
       >
         {isEdge ? <LuGlobe className="size-3.5 shrink-0" aria-hidden /> : <LuTerminal className="size-3.5 shrink-0" aria-hidden />}
-        <span>{label}</span>
+        <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1100px]/header:inline')}>{label}</span>
       </button>
     </Tooltip>
   )

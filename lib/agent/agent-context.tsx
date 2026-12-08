@@ -682,7 +682,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const triggerSuggestionAction = useCallback(
-    async (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown> }) => {
+    async (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown>; selectedBranch?: string }) => {
       const card = messagesRef.current.find((message) => message.id === messageId)?.suggestionCard
       if (card?.actions.some((action) => action.id === actionId && action.kind === 'open_page_capability')) {
         if (!router) return
@@ -718,6 +718,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         actionId,
         selectedIds: options?.selectedIds,
         branchFilter: options?.branchFilter,
+        selectedBranch: options?.selectedBranch,
         messages: messagesRef.current,
         activeRepo,
         sessionId,

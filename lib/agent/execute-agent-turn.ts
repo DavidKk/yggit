@@ -3,20 +3,28 @@
 import type React from 'react'
 
 import { getDriverMode } from '@/lib/git/driver'
-import { withDriverModePath } from '@/lib/git/route-mode'
 import { tNow } from '@/lib/i18n/current'
 import { createScopedLogger } from '@/lib/logger'
-import { listMcpServers } from '@/lib/mcp/storage'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
-import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
-import { listSkills } from '@/lib/skills/storage'
+import { buildSkillsSystemPrompt } from '@/lib/skills/matcher'
 
-import { applyToolExecutionSideEffects, buildAgentSystemMessages, resolveFallbackUiRoute, type useOptionalRouter } from './agent-context-types'
-import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
+import {
+  applyBlockedModelMessage,
+  applyClientTurnFailureMessage,
+  applyClientTurnSuccessMessage,
+  applyToolExecutionSideEffects,
+  buildAgentSystemMessages,
+  dispatchFallbackUiNavigation,
+  loadClientTurnSkillsAndMcp,
+  type useOptionalRouter,
+} from './agent-context-types'
+import { createSpotlightSnapshotCollector } from './agent-message-spotlight'
+import { buildToolCallSignature, isStallPlaceholderReply, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME, readBranchAuditReport } from './branch-audit-report'
 import { createBranchAuditTurn } from './branch-audit-turn'
 import { type BranchToolRecord, finalizeClientBranchCleanupTurn, hydrateBranchCleanupSuggestionCard, recordBranchToolResult } from './branch-cleanup-card'
 import {
+  appendStallNudgeMessages,
   type BranchQueryReport,
   extractBranchQueryReportFromToolResult,
   recordCompletedRoundSignature,
@@ -47,9 +55,15 @@ import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, S
 import { shouldAllowAutoCompactPromptDowngrade } from './system-prompt'
 import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
 import { applyCompactPromptIfNeeded } from './tool-pruning'
-import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
+import { type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
-import { executePlannedStagesAndSynthesize, learnOverflowContextLimit, recoverOverflowSplitStrategy, resolveTurnExecutionStrategy } from './turn-context-strategy'
+import {
+  executePlannedStagesAndSynthesize,
+  expandActiveToolsOnLookupMiss,
+  learnOverflowContextLimit,
+  recoverOverflowSplitStrategy,
+  resolveTurnExecutionStrategy,
+} from './turn-context-strategy'
 import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeTurnBatchWithApproval, prepareTurnToolCall } from './turn-tool-executor'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentPersistedSuggestionCard, type EphemeralAgentConfig } from './types'
 
@@ -110,20 +124,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
   if (!isModelAllowed(config.model, modelFilter)) {
     setIsProcessing(false)
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === assistantMsgId
-          ? {
-              ...m,
-              content: `模型受限：当前模型 "${config.model}" 命中黑名单规则，已被禁止提交。请在设置中切换为合规模型。`,
-              sessionId,
-              runId,
-              isStreaming: false,
-              isError: true,
-            }
-          : m
-      )
-    )
+    setMessages((prev) => applyBlockedModelMessage(prev, { assistantMsgId, model: config.model, sessionId, runId }))
     return
   }
 
@@ -160,37 +161,22 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     }
   }
 
-  let matchedSkillNames: string[] = []
-  let matchedSkills: Awaited<ReturnType<typeof listSkills>> = []
   const runStartedAt = Date.now()
-  try {
-    const skills = await listSkills()
-    const skillContext = extractSkillMatchContext(updatedHistory)
-    matchedSkills = matchSkillsForPrompt(trimmed, skills, skillContext)
-    if (matchedSkills.length > 0) {
-      matchedSkillNames = matchedSkills.map((s) => s.name)
-      if (activeTaskId) {
-        await addStepToTask(activeTaskId, {
-          type: 'skill_match',
-          title: `Matched Skills: ${matchedSkills.map((s) => s.name).join(', ')}`,
-          detail: matchedSkills.map((s) => s.description).join('; '),
-        })
-      }
-      traceLog.info(`Matched ${matchedSkills.length} skills for prompt: ${matchedSkills.map((s) => s.name).join(', ')}`, undefined, 'skill')
+  const baseTools = [...session.definitions, SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
+  const { matchedSkills, matchedSkillNames, combinedTools } = await loadClientTurnSkillsAndMcp({
+    prompt: trimmed,
+    history: updatedHistory,
+    baseTools,
+  })
+  if (matchedSkills.length > 0) {
+    if (activeTaskId) {
+      await addStepToTask(activeTaskId, {
+        type: 'skill_match',
+        title: `Matched Skills: ${matchedSkillNames.join(', ')}`,
+        detail: matchedSkills.map((s) => s.description).join('; '),
+      })
     }
-  } catch {
-    // Fallback
-  }
-
-  let combinedTools = [...session.definitions, SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
-  try {
-    const mcpServers = await listMcpServers()
-    const mcpTools = buildMcpToolDefinitions(mcpServers)
-    if (mcpTools.length > 0) {
-      combinedTools = [...combinedTools, ...mcpTools]
-    }
-  } catch {
-    // Fallback
+    traceLog.info(`Matched ${matchedSkills.length} skills for prompt: ${matchedSkillNames.join(', ')}`, undefined, 'skill')
   }
 
   const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, params.abortSignal)
@@ -413,7 +399,9 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let latestAuditedStashes: AuditedStashEntry[] = []
     let latestBranchReport: BranchQueryReport | null = null
     let auditReply: string | undefined
+    let latestBranchAuditRecord: { filters: Record<string, unknown>; repoKey: string } | undefined
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
+    const spotlightCollector = createSpotlightSnapshotCollector(() => session.repo || repo || undefined)
     let deferredApproval: DeferredApprovalPayload | null = null
     const branchToolRecords: BranchToolRecord[] = []
     const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
@@ -424,6 +412,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     })
     const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
     let deferredProse = ''
+    let stallRetries = 0
     const stuckDetector = createStuckLoopDetector()
     const seenRoundSignatures = new Set<string>()
 
@@ -431,7 +420,16 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       const native = res.toolCalls ?? []
       const fallback = native.length ? undefined : parseFallbackToolCalls(res.content || '', allowedToolNames, toolParamNames)
       const toolCalls = native.length ? native : (fallback?.toolCalls ?? [])
-      if (!toolCalls.length) break
+      if (!toolCalls.length) {
+        if (stallRetries < 1 && activeTools.length > 0 && isStallPlaceholderReply(res.content)) {
+          stallRetries += 1
+          history = appendStallNudgeMessages(history, res.content)
+          setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', isStreaming: true } : m)))
+          res = await runStreamedCompletion(assistantMsgId, buildSystemHistory(history), activeTools)
+          continue
+        }
+        break
+      }
 
       const currentSig = buildToolCallSignature(toolCalls)
       const effectiveContent = fallback?.cleanedContent ?? stripToolCodeBlocks(res.content || '')
@@ -594,13 +592,19 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         recordBranchToolResult(branchToolRecords, tc.function.name, preparedCalls[i].parsedArgs, toolExec.ok, toolExec.result)
         const isAudit = tc.function.name === BRANCH_AUDIT_TOOL_NAME
         const auditReport = isAudit && toolExec.ok ? readBranchAuditReport(toolExec.result, tNow, preparedCalls[i].parsedArgs) : null
-        if (isAudit && (auditReport || !preparedCalls[i].pageResult)) auditReply = auditReport?.content ?? tNow('gitAgent.branchAudit.failed')
+        if (isAudit && auditReport) {
+          auditReply = auditReport.content
+          latestBranchAuditRecord = { filters: auditReport.filters, repoKey: branchAudit.repoKey }
+        } else if (isAudit && !preparedCalls[i].pageResult && !latestBranchAuditRecord) {
+          auditReply = tNow('gitAgent.branchAudit.failed')
+        }
 
         const nestedSpotlight =
           !toolExec.sidebarSpotlightTargets && toolExec.result && typeof toolExec.result === 'object'
             ? (toolExec.result as { sidebarSpotlightTargets?: AgentSidebarAnnotation[] }).sidebarSpotlightTargets
             : undefined
         const execWithEffects = nestedSpotlight ? { ...toolExec, sidebarSpotlightTargets: nestedSpotlight } : toolExec
+        spotlightCollector.capture(execWithEffects)
         if (applyToolExecutionSideEffects({ toolExec: execWithEffects, mode, router, spotlightCtx })) {
           navigated = true
         }
@@ -663,6 +667,16 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       if (branchAudit.getCard() && preparedCalls.every((call) => call.pageResult)) break
 
       const executedCalls = preparedCalls.map((c, idx) => ({ toolName: c.toolName, args: c.parsedArgs, ok: Boolean(batchResults[idx]?.ok) }))
+      const expandedTools = expandActiveToolsOnLookupMiss({
+        activeTools,
+        availableTools: combinedTools,
+        allowedToolNames,
+        toolResults: preparedCalls.map((_, idx) => ({ ok: Boolean(batchResults[idx]?.ok), result: batchResults[idx]?.result })),
+      })
+      if (expandedTools) {
+        activeTools = expandedTools
+        activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
+      }
       const forceCompactSynth = shouldForceCompactSynthesis({
         isSplit: strategy.isSplit,
         isCompactTier: budgetTier === 'compact',
@@ -716,6 +730,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       permissionConfig,
       executeCall: async ({ toolName, parsedArgs }, _idx, execOpts) => {
         const toolExec = await session.execute(toolName, parsedArgs, traceLog.traceId, allowedToolNames, execOpts)
+        spotlightCollector.capture(toolExec)
         applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
         return toolExec
       },
@@ -743,25 +758,21 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     const totalDurationMs = Date.now() - runStartedAt
     if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
     setMessages((prev) =>
-      prev.map((m) =>
-        m.id === assistantMsgId
-          ? {
-              ...m,
-              content: cleanedContent,
-              tool_calls: undefined,
-              ...(deferredCard ? { approvalCard: deferredCard } : {}),
-              ...(pageCard || (!deferredCard && resolvedSuggestionCard) ? { suggestionCard: pageCard ?? resolvedSuggestionCard! } : {}),
-              sessionId,
-              runId,
-              traceId: traceLog.traceId,
-              isStreaming: false,
-              isFallback: isFallbackReply || undefined,
-              statusTool: undefined,
-              durationMs: totalDurationMs,
-              tokenUsage: usage,
-            }
-          : m
-      )
+      applyClientTurnSuccessMessage(prev, {
+        assistantMsgId,
+        cleanedContent,
+        deferredCard,
+        suggestionCard: pageCard || (!deferredCard && resolvedSuggestionCard) ? (pageCard ?? resolvedSuggestionCard!) : undefined,
+        branchAuditFilters: latestBranchAuditRecord?.filters,
+        branchAuditRepo: latestBranchAuditRecord?.repoKey,
+        spotlightFields: spotlightCollector.toMessageFields(),
+        sessionId,
+        runId,
+        traceId: traceLog.traceId,
+        isFallbackReply,
+        durationMs: totalDurationMs,
+        tokenUsage: usage,
+      })
     )
     setActiveResultSummary(cleanedContent.slice(0, 120))
     recordAgentTrace({
@@ -777,12 +788,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       tokenUsage: usage,
     })
     if (!pageCard && toolExecutions.length === 0 && session.isActive()) {
-      const fallbackRoute = resolveFallbackUiRoute(trimmed, res.content || '')
-      if (fallbackRoute && typeof window !== 'undefined') {
-        const route = withDriverModePath(fallbackRoute, mode)
-        window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: { route } }))
-        router?.push(route)
-      }
+      dispatchFallbackUiNavigation(trimmed, res.content || '', mode, router)
     }
   } catch (err) {
     const rawErr = err instanceof Error ? err.message : 'Agent invocation failed'
@@ -803,26 +809,19 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       traceLog.error(`Agent task failed [session=${sessionId}] [run=${runId}]: ${rawErr}`)
     }
     let finalVisibleContent = fallbackMsg
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== assistantMsgId) return m
-        const existingContent = m.content?.trim() ? m.content : ''
-        const resolvedContent = abortedWithPartialOrTools && existingContent ? existingContent : fallbackMsg
-        finalVisibleContent = resolvedContent
-        return {
-          ...m,
-          content: resolvedContent,
-          sessionId,
-          runId,
-          traceId: traceLog.traceId,
-          isStreaming: false,
-          statusTool: undefined,
-          isError: !abortedWithPartialOrTools,
-          isFallback: abortedWithPartialOrTools && !existingContent ? true : undefined,
-          durationMs: Date.now() - runStartedAt,
-        }
+    setMessages((prev) => {
+      const applied = applyClientTurnFailureMessage(prev, {
+        assistantMsgId,
+        fallbackMsg,
+        abortedWithPartialOrTools,
+        sessionId,
+        runId,
+        traceId: traceLog.traceId,
+        durationMs: Date.now() - runStartedAt,
       })
-    )
+      finalVisibleContent = applied.finalVisibleContent
+      return applied.next
+    })
     if (cancelledByUser) {
       setActiveResultSummary(finalVisibleContent.slice(0, 120))
     }

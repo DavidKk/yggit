@@ -13,6 +13,7 @@ import { useProjectMenuShortcutLabels } from '@/components/git/project-menu/proj
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
+import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
@@ -94,14 +95,14 @@ export function GitLogHeader({
   const switcherTip = `${maskUserHomePath(view?.displayPath || view?.repo || '') || t('git.project.switcher')} (${shortcuts.toggleMenu})`
   const activeProjectPath = (!isEdge && view?.worktrees?.find((entry) => !entry.bare)?.path) || view?.repo || ''
   const projectSwitcher = (
-    <div ref={projectFindRef} data-git-find="project-switcher" className="relative min-w-0">
+    <div ref={projectFindRef} data-git-find="project-switcher" className="relative min-w-0 shrink">
       <Tooltip content={switcherTip} placement="bottom" suppressed={menuOpen}>
         <Button
           ref={anchorRef}
           variant="plain"
           aria-keyshortcuts={shortcuts.toggleMenu}
           className={cn(
-            'h-8 max-w-[16rem] justify-start gap-1.5 rounded-lg border-transparent bg-transparent px-2 font-normal text-ink',
+            'h-8 max-w-[10rem] @min-[960px]/header:max-w-[16rem] justify-start gap-1.5 rounded-lg border-transparent bg-transparent px-2 font-normal text-ink',
             'hover:enabled:border-transparent hover:enabled:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] hover:enabled:text-ink',
             menuOpen && 'bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:enabled:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]'
           )}
@@ -178,12 +179,12 @@ export function GitLogHeader({
   }
 
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-line bg-panel-2/60 px-3 py-1.5">
+    <header className={WORKSPACE_HEADER_BAR_CLASS}>
       <BrandLogo
         href={modeHref('/git')}
         className="shrink-0"
         markClassName="size-7"
-        wordmarkClassName="text-[0.95rem]"
+        wordmarkClassName="hidden @min-[520px]/header:inline text-[0.95rem]"
         onClick={(e) => {
           e.preventDefault()
           void load('')
@@ -193,12 +194,13 @@ export function GitLogHeader({
           }
         }}
       />
-      <span className="h-4 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_16%,transparent)]" aria-hidden />
+      <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden />
       {projectSwitcher}
       {toolbar}
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1 @min-[960px]/header:gap-1.5">
         {process.env.NODE_ENV === 'development' && (
           <GitModeSwitcher
+            compact
             currentRepo={view?.repo}
             currentName={view?.displayPath || (view?.repo ? repoName(view.repo, view.displayPath) : '')}
             currentRemoteUrl={view?.remoteUrl}
@@ -227,7 +229,7 @@ export function GitLogHeader({
             aria-label={t('gitAgent.settingsTitle')}
           >
             <LuSettings className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="sr-only sm:not-sr-only">{t('gitAgent.settingsTitle')}</span>
+            <span className="sr-only @min-[1240px]/header:not-sr-only">{t('gitAgent.settingsTitle')}</span>
           </Link>
         </Tooltip>
       </div>

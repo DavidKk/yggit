@@ -10,6 +10,7 @@ export interface EdgeBranchAuditRefsResult {
   remotes: GitLogView['remotes']
   mergedIntoRef?: string
   notMergedIntoRef?: string
+  containsBranchRef?: string
 }
 
 async function resolveAuditTarget(reader: EdgeRepositoryReader, view: Pick<GitLogView, 'branches' | 'remotes'>, rawTarget: string): Promise<{ ref: string; hash: string }> {
@@ -70,15 +71,16 @@ async function resolveBranchTip(reader: EdgeRepositoryReader, fullRef: string, f
  * directly in Edge mode using the mounted `EdgeRepositoryReader` commit DAG.
  */
 export async function readEdgeBranchAuditRefs(reader: EdgeRepositoryReader, view: GitLogView, criteria: BranchFilterCriteria): Promise<EdgeBranchAuditRefsResult> {
-  const [included, excluded] = await Promise.all([
+  const [included, excluded, contained] = await Promise.all([
     criteria.onlyMerged ? resolveMergedTargets(reader, view, criteria.mergedInto) : undefined,
     criteria.notMergedInto ? resolveAuditTarget(reader, view, criteria.notMergedInto) : undefined,
+    criteria.containsBranch ? resolveAuditTarget(reader, view, criteria.containsBranch) : undefined,
   ])
 
   // Pre-filter by non-merge criteria so ancestry checks only traverse branches of interest.
   const preFiltered = evaluateAndFilterBranches({
     view,
-    criteria: { ...criteria, onlyMerged: false, notMergedInto: null, excludeCurrent: false },
+    criteria: { ...criteria, onlyMerged: false, notMergedInto: null, containsBranch: null, excludeCurrent: false },
     hiddenBranches: [],
   })
   const candidateLocalNames = new Set(preFiltered.filter((item) => item.kind === 'local').map((item) => item.name))
@@ -101,6 +103,9 @@ export async function readEdgeBranchAuditRefs(reader: EdgeRepositoryReader, view
       if (!mergedIntoAny) return false
     }
     if (excluded && (await isCommitAncestor(reader, tip, excluded.hash))) {
+      return false
+    }
+    if (contained && !(await isCommitAncestor(reader, contained.hash, tip))) {
       return false
     }
     return true
@@ -131,5 +136,6 @@ export async function readEdgeBranchAuditRefs(reader: EdgeRepositoryReader, view
     remotes: matchedRemote,
     mergedIntoRef: included?.[0]?.ref,
     notMergedIntoRef: excluded?.ref,
+    containsBranchRef: contained?.ref,
   }
 }

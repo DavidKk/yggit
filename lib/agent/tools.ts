@@ -46,13 +46,14 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
         properties: {
           branch: {
             type: 'string',
-            description: 'Local branch name to sync (e.g. "master", "main"). Defaults to "master" or the current branch if omitted.',
+            description: 'Exact local branch name to sync (e.g. "master", "main"). Required.',
           },
           remote: {
             type: 'string',
             description: 'Remote name (e.g. "origin"). Optional.',
           },
         },
+        required: ['branch'],
       },
     },
   },
@@ -67,13 +68,14 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
         properties: {
           targetBranch: {
             type: 'string',
-            description: 'The target base branch to check against, e.g. "master", "MASTER", or "main". If omitted, defaults to "master" or the repository default branch.',
+            description: 'Exact target base branch to check against (e.g. "master", "main", "test"). Required.',
           },
           includeRemote: {
             type: 'boolean',
             description: 'Whether to include remote-tracking branches in the unmerged branch check. Set to false when the user asks only about local branches. Defaults to true.',
           },
         },
+        required: ['targetBranch'],
       },
     },
   },
@@ -88,7 +90,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
         properties: {
           targetBranch: {
             type: 'string',
-            description: 'The target base branch to check against, e.g. "master", "test", or "main". If omitted, defaults to "master" or the repository default branch.',
+            description: 'Exact target base branch to check against (e.g. "master", "test", "main"). Required.',
           },
           includeRemote: {
             type: 'boolean',
@@ -121,6 +123,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
             description: 'When true, populates graph spotlightTargets with recent merge nodes on targetBranch.',
           },
         },
+        required: ['targetBranch'],
       },
     },
   },
@@ -807,9 +810,11 @@ export async function executeAgentTool(
 
     if (!res.ok) {
       const err = await res.json().catch(() => null)
+      const message = err?.error?.message || `Tool call failed (${res.status})`
+      const details = err?.error?.details && typeof err.error.details === 'object' ? (err.error.details as Record<string, unknown>) : null
       return {
         ok: false,
-        result: err?.error?.message || `Tool call failed (${res.status})`,
+        result: details ? { error: message, ...details } : message,
       }
     }
 

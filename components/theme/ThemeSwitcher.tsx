@@ -17,7 +17,7 @@ type Props = {
 }
 
 /** Render the request theme immediately, including before client hydration. */
-export function ThemeSwitcher({ className }: Props) {
+export function ThemeSwitcher({ className, compact }: Props) {
   const t = useT()
   const { theme, preference, setTheme } = useTheme()
   const anchorRef = useRef<HTMLSpanElement>(null)
@@ -46,9 +46,9 @@ export function ThemeSwitcher({ className }: Props) {
   return (
     <span ref={anchorRef} className={cn('inline-flex', className)}>
       <Menu.Root>
-        <Menu.Trigger aria-label={t('theme.switch')} className={dropdownTriggerClass}>
+        <Menu.Trigger aria-label={t('theme.switch')} title={triggerLabel} className={dropdownTriggerClass}>
           <TriggerIcon size={14} aria-hidden className="shrink-0" />
-          <span className="whitespace-nowrap">{triggerLabel}</span>
+          <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1240px]/header:inline')}>{triggerLabel}</span>
         </Menu.Trigger>
         <Menu.Portal container={container}>
           <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-[70]">

@@ -1370,7 +1370,7 @@ export const fr: MessageTree = {
     agentTestDesc: 'Verify the connection and refresh the available model list.',
     agentTesting: 'Connecting',
     agentConnected: 'Test successful',
-    agentSave: 'Save settings',
+    agentSave: 'Save',
     agentSaved: 'Agent settings saved.',
     agentDelete: 'Delete',
     agentNoModels: 'No models available',

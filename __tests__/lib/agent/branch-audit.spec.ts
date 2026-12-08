@@ -1,4 +1,5 @@
 import { buildGitBranchAuditTools } from '@/components/git/sidebar/branch-audit-webmcp-tools'
+import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { evaluateAndFilterBranches, parseBranchFilterCriteria, summarizeAvailableBranchPrefixes } from '@/lib/agent/branch-audit-helper'
 import { buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from '@/lib/agent/branch-reply-helper'
 import { normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
@@ -319,6 +320,16 @@ describe('branch parsing & audit filtering', () => {
     expect(formatted).toContain('hotfix/v26.12.04/ECBUG-64707')
     expect(formatted).toContain('hotfix/b-newer')
     expect(formatted).not.toContain('feature/JZY-3104/subscription-grpc')
+
+    const reportWithoutSummary = { ...report!, summary: undefined }
+    const formattedEn = buildDirectBranchQueryReply(reportWithoutSummary, translateForLocale('en'))
+    expect(formattedEn).toContain('Recent merges:')
+    expect(formattedEn).toContain('Local branches')
+    expect(formattedEn).not.toContain('最近合并节点：')
+
+    const formattedZh = buildDirectBranchQueryReply(reportWithoutSummary, translateForLocale('zh'))
+    expect(formattedZh).toContain('最近合并节点：')
+    expect(formattedZh).toContain('本地分支（19 个）：')
   })
 
   it('treats the query field as a literal keyword and preserves explicit age limits', () => {
@@ -406,6 +417,77 @@ describe('branch parsing & audit filtering', () => {
       matchingLocal: 1,
       mergedIntoRef: 'refs/heads/test',
       notMergedIntoRef: 'refs/heads/master',
+    })
+  })
+
+  it('forwards containsBranch to local and edge branch audit readers and validates containsBranchRef', async () => {
+    const view = createMockView()
+    mockExecuteAgentTool.mockResolvedValueOnce({
+      ok: true,
+      result: {
+        branches: [],
+        remotes: [view.remotes[4]],
+        containsBranchRef: 'refs/heads/feature/x',
+      },
+    })
+
+    const [localAuditTool] = buildGitBranchAuditTools('local', () => ({
+      view,
+      confirmCleanupBranches: jest.fn(async () => false),
+      refreshAfterBranchAction: jest.fn(async () => {}),
+    }))
+
+    const localResult = (await localAuditTool.execute({
+      kind: 'remote',
+      patterns: ['*release*', '*feature*'],
+      containsBranch: 'feature/x',
+    })) as { ok: boolean; matching: number; containsBranchRef?: string; items: Array<{ name: string }> }
+
+    expect(mockExecuteAgentTool).toHaveBeenLastCalledWith(
+      'yggit_read_branch_audit_refs',
+      {
+        kind: 'remote',
+        mergedInto: undefined,
+        notMergedInto: null,
+        containsBranch: 'feature/x',
+      },
+      view.repo
+    )
+    expect(localResult).toMatchObject({
+      ok: true,
+      matching: 1,
+      containsBranchRef: 'refs/heads/feature/x',
+    })
+    expect(localResult.items.map((item) => item.name)).toEqual(['origin/feature/e-zj-feature'])
+
+    // Verify edge-mounted driver also receives containsBranch and returns containsBranchRef.
+    const edgeAuditRefs = jest.fn(async () => ({
+      branches: view.branches.filter((b) => b.name === 'hotfix/local-zj'),
+      remotes: [],
+      containsBranchRef: 'refs/heads/feature/x',
+    }))
+    jest.mocked(getGitDriver).mockReturnValueOnce({ readBranchAuditRefs: edgeAuditRefs } as never)
+    const [edgeAuditTool] = buildGitBranchAuditTools('edge-mounted', () => ({
+      view: { ...view, repo: 'edge_test_id' },
+      confirmCleanupBranches: jest.fn(async () => false),
+      refreshAfterBranchAction: jest.fn(async () => {}),
+    }))
+
+    const edgeResult = (await edgeAuditTool.execute({
+      kind: 'all',
+      containsBranch: 'feature/x',
+    })) as { ok: boolean; matching: number; containsBranchRef?: string }
+
+    expect(edgeAuditRefs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'edge_test_id',
+        criteria: expect.objectContaining({ containsBranch: 'feature/x', kind: 'all' }),
+      })
+    )
+    expect(edgeResult).toMatchObject({
+      ok: true,
+      matching: 1,
+      containsBranchRef: 'refs/heads/feature/x',
     })
   })
 })

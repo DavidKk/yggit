@@ -221,7 +221,7 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     skillsBadgeLocal: '로컬',
     skillsToggleDisable: '스킬 비활성화',
     skillsToggleEnable: '스킬 활성화',
-    skillResetPresetBtn: '기본값으로 복원',
+    skillResetPresetBtn: '초기화',
     skillResetPresetConfirmTitle: '사전 설정 스킬 복원',
     skillResetPresetConfirmDesc: '사용자 수정 사항을 버리고 기본 사전 설정 내용으로 복원하시겠습니까?',
     skillResetPresetSuccess: '기본 사전 설정으로 복원되었습니다',

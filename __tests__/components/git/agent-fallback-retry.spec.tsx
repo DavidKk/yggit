@@ -432,4 +432,164 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
     expect(host.textContent).not.toContain('中间轮回复：已有 1 个 hotfix 分支。')
     expect(host.textContent).toContain('最终总结：仅有 hotfix/v26.12.04/ECBUG-64707 已合并到 test 但未合并到 master。')
   })
+
+  it('hides bottom action icons until hovering the outer message block and animates streaming status dots', async () => {
+    jest.useFakeTimers()
+    try {
+      const messages: AgentChatMessage[] = [
+        {
+          id: 'a-done',
+          role: 'assistant',
+          content: '测试回答',
+          createdAt: 1000,
+          durationMs: 420,
+        },
+        {
+          id: 'u-stream',
+          role: 'user',
+          content: '帮我分析分支',
+          createdAt: 2000,
+        },
+        {
+          id: 'a-stream',
+          role: 'assistant',
+          content: '',
+          isStreaming: true,
+          statusTool: { name: 'check_branch_containment' },
+        },
+      ]
+
+      await act(async () => {
+        root.render(
+          <LocaleProvider initialLocale="zh">
+            <AgentContext.Provider value={buildAgentCtx(messages)}>
+              <AgentWorkspace />
+            </AgentContext.Provider>
+          </LocaleProvider>
+        )
+      })
+
+      const block = host.querySelector('#agent-msg-a-done')
+      expect(block?.className).toContain('group')
+      const copyBtn = block?.querySelector('button[aria-label="复制回答"]')
+      const actionBar = copyBtn?.closest('div')
+      expect(actionBar?.className).toContain('opacity-0')
+      expect(actionBar?.className).toContain('group-hover:opacity-100')
+      expect(actionBar?.className).toContain('focus-within:opacity-100')
+
+      const streamBlock = host.querySelector('#agent-msg-a-stream')
+      expect(streamBlock?.textContent).toMatch(/\.{1}$/)
+      await act(async () => {
+        jest.advanceTimersByTime(400)
+      })
+      expect(streamBlock?.textContent).toMatch(/\.{2}$/)
+      await act(async () => {
+        jest.advanceTimersByTime(400)
+      })
+      expect(streamBlock?.textContent).toMatch(/\.{3}$/)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('requires entering or picking a branch via InputSuggestion before confirming target branch', async () => {
+    const triggerSuggestionAction = jest.fn(async () => {})
+    const messages: AgentChatMessage[] = [
+      {
+        id: 'a-pick',
+        role: 'assistant',
+        content: '未精确匹配到目标分支，请输入或选择具体分支。',
+        suggestionCard: {
+          id: 'sug_pick_1',
+          title: '确认目标分支',
+          branchTargetPicker: {
+            targetArgKey: 'targetBranch',
+            toolName: 'check_branch_containment',
+            baseArgs: { sourceBranch: 'feature/JZY-3479/batch-bind', targetBranch: 'RELEASE' },
+            candidates: ['origin/release/v26.12.08', 'origin/release/v26.12.09'],
+            allBranches: ['origin/release/v26.12.08', 'origin/release/v26.12.09', 'master'],
+          },
+          actions: [
+            {
+              id: 'act_confirm_target_branch',
+              label: '确认',
+              tone: 'primary',
+              kind: 'select_branch_target',
+              toolName: 'check_branch_containment',
+            },
+          ],
+          status: 'active',
+          createdAt: 1000,
+        },
+      },
+    ]
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={{ ...buildAgentCtx(messages), triggerSuggestionAction }}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const confirmBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('确认')) as HTMLButtonElement
+    expect(confirmBtn).toBeTruthy()
+    expect(confirmBtn.disabled).toBe(true)
+
+    const combobox = host.querySelector('input[role="combobox"]') as HTMLInputElement
+    await act(async () => {
+      combobox.focus()
+    })
+    // Typing partial search filter keeps Confirm disabled until an option from suggestions is chosen.
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(combobox, 'release')
+      combobox.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(confirmBtn.disabled).toBe(true)
+
+    const option = Array.from(document.body.querySelectorAll('[role="option"]')).find((el) => el.textContent?.includes('origin/release/v26.12.09')) as HTMLElement
+    expect(option).toBeTruthy()
+
+    await act(async () => {
+      option.click()
+    })
+    expect(combobox.value).toBe('origin/release/v26.12.09')
+    expect(confirmBtn.disabled).toBe(false)
+
+    await act(async () => {
+      confirmBtn.click()
+    })
+    expect(triggerSuggestionAction).toHaveBeenCalledWith('a-pick', 'act_confirm_target_branch', undefined, {
+      selectedBranch: 'origin/release/v26.12.09',
+    })
+
+    // Once triggered, card continues displaying the confirmed target branch name instead of hiding it.
+    const triggeredMessages: AgentChatMessage[] = [
+      {
+        ...messages[0],
+        suggestionCard: {
+          ...messages[0].suggestionCard!,
+          branchTargetPicker: {
+            ...messages[0].suggestionCard!.branchTargetPicker!,
+            selectedBranch: 'origin/release/v26.12.09',
+          },
+          status: 'triggered',
+          triggeredActionId: 'act_confirm_target_branch',
+        },
+      },
+    ]
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentContext.Provider value={{ ...buildAgentCtx(triggeredMessages), triggerSuggestionAction }}>
+            <AgentWorkspace />
+          </AgentContext.Provider>
+        </LocaleProvider>
+      )
+    })
+    const confirmedBadge = host.querySelector('[data-testid="confirmed-target-branch"]')
+    expect(confirmedBadge?.textContent).toContain('origin/release/v26.12.09')
+  })
 })

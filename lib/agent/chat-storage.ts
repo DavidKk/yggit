@@ -5,6 +5,7 @@ import { type GitDriverMode } from '@/lib/git/driver'
 import { remoteIdentity } from '@/lib/git/project-access'
 import { driverModeFromPathname } from '@/lib/git/route-mode'
 
+import { sanitizeSidebarSpotlightTargets, sanitizeSpotlightTargets } from './agent-message-spotlight'
 import { MAX_AGENT_REFERENCE_CHARS } from './message-reference'
 import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from './types'
 
@@ -310,7 +311,7 @@ function truncateText(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n... [truncated for local storage]`
 }
 
-function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMessage[] {
+export function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMessage[] {
   const sliced = messages.length > AGENT_CHAT_MAX_MESSAGES ? messages.slice(-AGENT_CHAT_MAX_MESSAGES) : messages.slice()
   while (sliced.length > 0 && sliced[0]?.role === 'tool') {
     sliced.shift()
@@ -346,6 +347,13 @@ function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentChatMess
     if (msg.branchAuditFilters && msg.branchAuditRepo) {
       clean.branchAuditFilters = msg.branchAuditFilters
       clean.branchAuditRepo = msg.branchAuditRepo
+    }
+    const spotlightTargets = sanitizeSpotlightTargets(msg.spotlightTargets)
+    if (spotlightTargets) clean.spotlightTargets = spotlightTargets
+    const sidebarSpotlightTargets = sanitizeSidebarSpotlightTargets(msg.sidebarSpotlightTargets)
+    if (sidebarSpotlightTargets) clean.sidebarSpotlightTargets = sidebarSpotlightTargets
+    if ((spotlightTargets || sidebarSpotlightTargets) && msg.spotlightRepo) {
+      clean.spotlightRepo = msg.spotlightRepo
     }
     if (msg.quotedMessage) {
       clean.quotedMessage = {

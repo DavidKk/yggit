@@ -117,7 +117,7 @@ export function CanIUseBadge({ compact, className }: { compact?: boolean; classN
         <Tooltip content={titleLabel} placement="bottom" suppressed={open}>
           <Popover.Trigger aria-label={`${titleLabel}: ${levelLabel}`} data-testid="caniuse-trigger" className={cn(dropdownTriggerClass, levelCfg.triggerClass)}>
             <LevelIcon level={level} />
-            <span className={cn('whitespace-nowrap', compact && 'hidden 2xl:inline')}>{levelLabel}</span>
+            <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1240px]/header:inline')}>{levelLabel}</span>
             {hasIssues && report.unsupportedCount > 0 ? (
               <span
                 className={cn('inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[0.625rem] leading-none font-semibold tabular-nums', levelCfg.badgeClass)}

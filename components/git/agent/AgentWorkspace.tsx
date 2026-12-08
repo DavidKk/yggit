@@ -36,11 +36,13 @@ import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentFormattedMessage as FormattedMessage } from './AgentFormattedMessage'
 import { AgentMessageQuote } from './AgentMessageQuote'
+import { AgentMessageSpotlightButton } from './AgentMessageSpotlightButton'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
+import { AnimatedStatusText } from './AnimatedStatusText'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -393,17 +395,19 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                       ) : m.isStreaming ? (
                         <div className="flex items-center gap-1.5 text-ink-soft py-0.5">
                           <Spinner className="size-3 text-accent shrink-0" />
-                          <span>
-                            {m.statusTool
-                              ? getToolExecutionStatus(m.statusTool.name, m.statusTool.branch ? { branch: m.statusTool.branch } : undefined, t)
-                              : getAgentProcessingStatus(
-                                  messages
-                                    .slice(0, index)
-                                    .reverse()
-                                    .find((item) => item.role === 'user')?.content,
-                                  t
-                                )}
-                          </span>
+                          <AnimatedStatusText
+                            text={
+                              m.statusTool
+                                ? getToolExecutionStatus(m.statusTool.name, m.statusTool.branch ? { branch: m.statusTool.branch } : undefined, t)
+                                : getAgentProcessingStatus(
+                                    messages
+                                      .slice(0, index)
+                                      .reverse()
+                                      .find((item) => item.role === 'user')?.content,
+                                    t
+                                  )
+                            }
+                          />
                         </div>
                       ) : null}
                     </div>
@@ -414,8 +418,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     {m.content && !m.isStreaming && (
                       <div
                         className={cn(
-                          'flex items-center gap-1 px-1 text-ink-soft transition-opacity group-hover:opacity-100 focus-within:opacity-100',
-                          isUser ? 'justify-end opacity-0' : 'justify-start opacity-70'
+                          'flex items-center gap-1 px-1 text-ink-soft transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto',
+                          isUser ? 'justify-end' : 'justify-start'
                         )}
                       >
                         <Tooltip content={copiedId === m.id ? t('gitAgent.copied') || 'Copied' : t('gitAgent.copyAnswer') || 'Copy'} placement="top">
@@ -450,6 +454,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             </button>
                           </Tooltip>
                         )}
+                        {!isUser && <AgentMessageSpotlightButton message={m} activeRepo={activeRepo} variant="action" />}
                         {totalTokens !== undefined && (
                           <Tooltip content={(t('gitAgent.tokenUsageLabel') || 'Tokens: {count}').replace('{count}', String(totalTokens))} placement="top">
                             <span

@@ -1,8 +1,9 @@
 'use client'
 
-import React from 'react'
+import React, { useMemo } from 'react'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { TagInput } from '@/components/sk'
 import { normalizeBranchPatternList } from '@/lib/agent/branch-pattern-matcher'
 import type { AgentBranchFilterPrompt } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
@@ -13,6 +14,7 @@ interface Props {
   filterKind: 'local' | 'remote' | 'all'
   disabled?: boolean
   onFilterTextChange: (value: string) => void
+  onDraftChange?: (draft: string) => void
   onFilterKindChange: (value: 'local' | 'remote' | 'all') => void
 }
 
@@ -31,10 +33,9 @@ export function toggleBranchPrefixPattern(currentInput: string, prefix: string):
   return tokens.join(', ')
 }
 
-/** Build structured `yggit_audit_branches` args from the user's refined filter input. */
-export function buildRefinedBranchAuditArgs(basePrompt: AgentBranchFilterPrompt, filterText: string, filterKind: 'local' | 'remote' | 'all'): Record<string, unknown> {
-  const trimmed = filterText.trim()
-  const tokens = normalizeBranchPatternList(trimmed)
+/** Build structured `yggit_audit_branches` args from the user's refined filter tags or text. */
+export function buildRefinedBranchAuditArgs(basePrompt: AgentBranchFilterPrompt, filterInput: string | string[], filterKind: 'local' | 'remote' | 'all'): Record<string, unknown> {
+  const tokens = normalizeBranchPatternList(filterInput)
   let patterns: string[] | undefined
   if (tokens.length > 1) {
     patterns = tokens
@@ -48,13 +49,15 @@ export function buildRefinedBranchAuditArgs(basePrompt: AgentBranchFilterPrompt,
     ...(patterns ? { patterns } : {}),
     ...(basePrompt.mergedInto ? { mergedInto: basePrompt.mergedInto } : {}),
     ...(basePrompt.notMergedInto ? { notMergedInto: basePrompt.notMergedInto } : {}),
+    ...(basePrompt.containsBranch ? { containsBranch: basePrompt.containsBranch } : {}),
     ...(basePrompt.onlyMerged ? { onlyMerged: true } : {}),
   }
 }
 
-export function BranchFilterRefineForm({ prompt, filterText, filterKind, disabled = false, onFilterTextChange, onFilterKindChange }: Props) {
+export function BranchFilterRefineForm({ prompt, filterText, filterKind, disabled = false, onFilterTextChange, onDraftChange, onFilterKindChange }: Props) {
   const t = useT()
-  const activeTokens = new Set(normalizeBranchPatternList(filterText).map((item) => item.toLowerCase()))
+  const tags = useMemo(() => normalizeBranchPatternList(filterText), [filterText])
+  const activeTokens = new Set(tags.map((item) => item.toLowerCase()))
   const scopes: Array<{ value: 'all' | 'local' | 'remote'; label: string }> = [
     { value: 'all', label: t('gitAgent.branchAudit.scopeAll') || 'All' },
     { value: 'local', label: t('gitAgent.branchAudit.scopeLocal') || 'Local' },
@@ -92,13 +95,17 @@ export function BranchFilterRefineForm({ prompt, filterText, filterKind, disable
 
       <div className="flex min-w-0 flex-col gap-1">
         <label className="text-[10px] font-medium text-ink-soft">{t('gitAgent.branchAudit.refineInputLabel') || 'Branch pattern or keyword'}</label>
-        <input
-          type="text"
+        <TagInput
+          value={tags}
+          onChange={(nextTags) => onFilterTextChange(nextTags.join(', '))}
+          onDraftChange={onDraftChange}
+          commitOnSpace
+          compact
           disabled={disabled}
-          value={filterText}
-          onChange={(e) => onFilterTextChange(e.target.value)}
           placeholder={t('gitAgent.branchAudit.refineInputPlaceholder') || 'e.g. feat/*, feature/*, *hotfix*'}
-          className="w-full min-w-0 rounded border border-line bg-paper px-2 py-1 text-[11px] font-mono text-ink placeholder:text-ink-soft/60 focus:border-accent focus:outline-none disabled:opacity-50"
+          addPlaceholder={t('gitAgent.branchAudit.refineAddPlaceholder') || '+ Press Enter or Space...'}
+          aria-label={t('gitAgent.branchAudit.refineInputLabel') || 'Branch pattern or keyword'}
+          className="w-full min-w-0 bg-paper"
         />
       </div>
 

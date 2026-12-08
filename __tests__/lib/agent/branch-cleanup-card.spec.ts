@@ -1,7 +1,7 @@
 import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { describeBranchFilterCriteria, parseBranchFilterCriteria } from '@/lib/agent/branch-audit-helper'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, hydrateBranchCleanupSuggestionCard, resolveFallbackBranchCleanupCard } from '@/lib/agent/branch-cleanup-card'
-import { shouldForceCompactSynthesis } from '@/lib/agent/branch-reply-helper'
+import { buildDirectBranchContainmentReply, shouldForceCompactSynthesis } from '@/lib/agent/branch-reply-helper'
 import { parseFallbackToolCalls } from '@/lib/agent/fallback-tool-parser'
 import { normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
@@ -325,5 +325,180 @@ describe('branch cleanup card emission & candidate hydration', () => {
       kind: 'refine_branch_filter',
       toolName: 'yggit_audit_branches',
     })
+  })
+
+  it('emits single-select target picker card when candidates exist, falls back to pattern match when none exist, and suppresses after recovery', async () => {
+    const failedWithCandidates: BranchToolRecord[] = [
+      {
+        toolName: 'check_branch_containment',
+        args: { sourceBranch: 'feature/JZY-3479/batch-bind', targetBranch: 'RELEASE' },
+        ok: false,
+        result: {
+          code: 'target_branch_not_found',
+          requestedTarget: 'RELEASE',
+          matchingBranches: ['origin/release/v26.12.08', 'origin/release/v26.12.09'],
+          availableBranches: ['master', 'test', 'origin/release/v26.12.08', 'origin/release/v26.12.09'],
+          suggestedPrefixes: [{ prefix: 'release/', count: 2 }],
+        },
+      },
+    ]
+
+    const pickerCard = await finalizeBranchCleanupSuggestionCard({
+      latestSuggestionCard: null,
+      prompt: '是否合并到 RELEASE',
+      history: [],
+      branchToolRecords: failedWithCandidates,
+      allowedToolNames: new Set(['check_branch_containment', 'yggit_audit_branches']),
+      allowClientFollowUpSuggestion: true,
+      t: tZh,
+    })
+
+    expect(pickerCard?.branchTargetPicker).toMatchObject({
+      targetArgKey: 'targetBranch',
+      toolName: 'check_branch_containment',
+      baseArgs: { sourceBranch: 'feature/JZY-3479/batch-bind', targetBranch: 'RELEASE' },
+      candidates: ['origin/release/v26.12.08', 'origin/release/v26.12.09'],
+      allBranches: ['origin/release/v26.12.08', 'origin/release/v26.12.09', 'master', 'test'],
+    })
+    expect(pickerCard?.actions[0]).toMatchObject({
+      kind: 'select_branch_target',
+      label: '确认',
+      toolName: 'check_branch_containment',
+    })
+
+    // Intermediate get_branches listing candidates after target miss still preserves the single-select picker card.
+    const withGetBranchesFollowUp: BranchToolRecord[] = [
+      ...failedWithCandidates,
+      {
+        toolName: 'get_branches',
+        args: { patterns: ['*release*'] },
+        ok: true,
+        result: {
+          filteredCount: 2,
+          branches: [{ name: 'origin/release/v26.12.08' }, { name: 'origin/release/v26.12.09' }],
+        },
+      },
+    ]
+    const preservedPicker = await finalizeBranchCleanupSuggestionCard({
+      latestSuggestionCard: null,
+      prompt: '是否合并到 RELEASE',
+      history: [],
+      branchToolRecords: withGetBranchesFollowUp,
+      allowedToolNames: new Set(['check_branch_containment', 'get_branches']),
+      allowClientFollowUpSuggestion: true,
+      t: tZh,
+    })
+    expect(preservedPicker?.branchTargetPicker?.candidates).toEqual(['origin/release/v26.12.08', 'origin/release/v26.12.09'])
+
+    // When no concrete branch candidates exist at all, fall back to the pattern-matching card.
+    const failedEmpty: BranchToolRecord[] = [
+      {
+        toolName: 'check_branch_containment',
+        args: { sourceBranch: 'feature/JZY-3479/batch-bind', targetBranch: 'nonexistent' },
+        ok: false,
+        result: {
+          code: 'target_branch_not_found',
+          requestedTarget: 'nonexistent',
+          matchingBranches: [],
+          availableBranches: [],
+          suggestedPrefixes: [{ prefix: 'release/', count: 2 }],
+        },
+      },
+    ]
+    const fallbackPatternCard = await finalizeBranchCleanupSuggestionCard({
+      latestSuggestionCard: null,
+      prompt: '是否合并到 nonexistent',
+      history: [],
+      branchToolRecords: failedEmpty,
+      allowedToolNames: new Set(['check_branch_containment', 'yggit_audit_branches']),
+      allowClientFollowUpSuggestion: true,
+      t: tZh,
+    })
+    expect(fallbackPatternCard?.branchTargetPicker).toBeUndefined()
+    expect(fallbackPatternCard?.branchFilterPrompt).toMatchObject({
+      kind: 'all',
+      patterns: ['*nonexistent*'],
+      containsBranch: 'feature/JZY-3479/batch-bind',
+    })
+
+    const recovered: BranchToolRecord[] = [
+      ...failedWithCandidates,
+      {
+        toolName: 'yggit_audit_branches',
+        args: { kind: 'all', patterns: ['*release*'], containsBranch: 'feature/JZY-3479/batch-bind' },
+        ok: true,
+        result: {
+          ok: true,
+          kind: 'all',
+          matching: 1,
+          items: [{ name: 'origin/release/v26.12.08', kind: 'remote' }],
+        },
+      },
+    ]
+    const cleared = await finalizeBranchCleanupSuggestionCard({
+      latestSuggestionCard: null,
+      prompt: '是否合并到 RELEASE',
+      history: [],
+      branchToolRecords: recovered,
+      allowedToolNames: new Set(['check_branch_containment', 'yggit_audit_branches']),
+      allowClientFollowUpSuggestion: true,
+      t: tZh,
+    })
+    expect(cleared).toBeNull()
+
+    const localMissedRemote: BranchToolRecord[] = [
+      {
+        toolName: 'yggit_audit_branches',
+        args: { kind: 'local', patterns: ['*release*'] },
+        ok: true,
+        result: {
+          ok: true,
+          kind: 'local',
+          matching: 0,
+          items: [],
+          hint: 'No matching local branches found, but 12 remote branch(es) match by name. Retry with kind="all" or kind="remote".',
+        },
+      },
+    ]
+    const widenedRefineCard = await finalizeBranchCleanupSuggestionCard({
+      latestSuggestionCard: null,
+      prompt: '检查 release 分支',
+      history: [],
+      branchToolRecords: localMissedRemote,
+      allowedToolNames: new Set(['yggit_audit_branches']),
+      allowClientFollowUpSuggestion: true,
+      t: tZh,
+    })
+    expect(widenedRefineCard?.branchFilterPrompt).toMatchObject({
+      kind: 'all',
+      patterns: ['*release*'],
+    })
+
+    // Localized containment summary replaces raw English fallback on confirmation replies.
+    const containedReply = buildDirectBranchContainmentReply(
+      {
+        contained: true,
+        commonAncestor: '1234567abcdef',
+        unmergedCommitsCount: 0,
+        unmergedCommits: [],
+      },
+      { sourceBranch: 'feature/JZY-3479/batch-bind', targetBranch: 'origin/release/v26.12.09' },
+      tZh
+    )
+    expect(containedReply).toContain('分支 `origin/release/v26.12.09` 已完整包含 `feature/JZY-3479/batch-bind` 的全部提交')
+    expect(containedReply).toContain('共同祖先：`1234567`')
+
+    const unmergedReply = buildDirectBranchContainmentReply(
+      {
+        contained: false,
+        commonAncestor: '1234567abcdef',
+        unmergedCommitsCount: 2,
+        unmergedCommits: [{ hash: 'deadbeef123', subject: 'feat: batch bind', author: 'dev' }],
+      },
+      { sourceBranch: 'feature/JZY-3479/batch-bind', targetBranch: 'origin/release/v26.12.08' },
+      tZh
+    )
+    expect(unmergedReply).toContain('分支 `origin/release/v26.12.08` 尚未包含 `feature/JZY-3479/batch-bind` 的 2 个提交')
+    expect(unmergedReply).toContain('`deadbee` feat: batch bind (dev)')
   })
 })

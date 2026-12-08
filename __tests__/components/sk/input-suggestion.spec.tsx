@@ -135,3 +135,32 @@ it('has autocomplete and credential ignore attributes to prevent username autofi
   expect(input.getAttribute('data-lpignore')).toBe('true')
   expect(input.getAttribute('role')).toBe('combobox')
 })
+
+it('hides chevron button when showChevron is false while still opening suggestions on focus and matching globs', async () => {
+  await act(async () => {
+    root.render(
+      <InputSuggestion
+        id="test-no-chevron"
+        value="release/*"
+        showChevron={false}
+        onChange={jest.fn()}
+        options={[
+          { value: 'origin/release/v26.12.08', label: 'origin/release/v26.12.08' },
+          { value: 'origin/release/v26.12.09', label: 'origin/release/v26.12.09' },
+          { value: 'master', label: 'master' },
+        ]}
+      />
+    )
+  })
+
+  expect(host.querySelector('button[aria-label="Toggle suggestions"]')).toBeNull()
+  const input = host.querySelector('input') as HTMLInputElement
+  await act(async () => {
+    input.focus()
+  })
+
+  const options = Array.from(document.body.querySelectorAll('[role="option"]')).map((el) => el.textContent?.trim())
+  expect(options).toContain('origin/release/v26.12.08')
+  expect(options).toContain('origin/release/v26.12.09')
+  expect(options).not.toContain('master')
+})

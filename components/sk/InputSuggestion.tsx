@@ -46,6 +46,7 @@ export interface InputSuggestionProps {
   disabled?: boolean
   readOnly?: boolean
   hideDropdown?: boolean
+  showChevron?: boolean
   invalid?: boolean
   error?: React.ReactNode
   warn?: React.ReactNode
@@ -54,13 +55,27 @@ export interface InputSuggestionProps {
   autoComplete?: string
   panelWidth?: FloatingPanelWidthMode
   fullWidth?: boolean
+  allowCustom?: boolean
+  customLabelPrefix?: string
+  emptyMessage?: string
   action?: InputSuggestionAction
   progress?: InputSuggestionProgress
 }
 
 function optionMatches(option: InputSuggestionOption, needle: string) {
   if (!needle) return true
-  return `${option.label}\n${option.value}`.toLowerCase().includes(needle)
+  const hay = `${option.label}\n${option.value}`.toLowerCase()
+  if (hay.includes(needle)) return true
+  if (needle.includes('*') || needle.includes('?')) {
+    const pattern = needle
+      .split('')
+      .map((ch) => (ch === '*' ? '.*' : ch === '?' ? '.' : ch.replace(/[\\^$.|+()[\]{}]/g, '\\$&')))
+      .join('')
+    const regex = new RegExp(pattern, 'i')
+    return regex.test(option.label) || regex.test(option.value)
+  }
+  const tokens = needle.split(/\s+/).filter(Boolean)
+  return tokens.length > 1 && tokens.every((token) => hay.includes(token))
 }
 
 /**
@@ -78,6 +93,7 @@ export function InputSuggestion({
   disabled = false,
   readOnly = false,
   hideDropdown = false,
+  showChevron = true,
   invalid = false,
   error,
   warn,
@@ -86,6 +102,9 @@ export function InputSuggestion({
   autoComplete = 'off',
   panelWidth = 'anchor',
   fullWidth = true,
+  allowCustom = true,
+  customLabelPrefix = '使用自定义模型:',
+  emptyMessage = '暂无可选模型建议',
   action,
   progress,
 }: InputSuggestionProps) {
@@ -127,6 +146,7 @@ export function InputSuggestion({
   }, [])
 
   const canOpenDropdown = !disabled && !hideDropdown
+  const showChevronButton = !hideDropdown && showChevron
 
   const openPanel = useCallback(() => {
     if (!canOpenDropdown) return
@@ -260,77 +280,80 @@ export function InputSuggestion({
           aria-controls={open ? listboxId : undefined}
           spellCheck={false}
           className={cn(
-            'w-full min-w-0 bg-transparent pr-2 text-xs text-ink placeholder:text-ink-soft/70 outline-none',
+            'w-full min-w-0 bg-transparent text-xs text-ink placeholder:text-ink-soft/70 outline-none',
+            showChevronButton || action ? 'pr-2' : 'pr-1.5',
             readOnly && (hideDropdown ? 'cursor-default' : 'cursor-pointer'),
             disabled && controlDisabled
           )}
         />
-        <div className="flex items-center shrink-0 gap-1 ml-1">
-          {!hideDropdown && (
-            <button
-              type="button"
-              tabIndex={-1}
-              disabled={disabled}
-              aria-expanded={open}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (open) close()
-                else {
-                  openPanel()
-                  inputRef.current?.focus()
-                }
-              }}
-              className="p-1 text-ink-soft hover:text-ink hover:bg-[var(--overlay-06)] rounded-sm cursor-pointer disabled:cursor-not-allowed transition-colors"
-              aria-label="Toggle suggestions"
-            >
-              <IoChevronDown className={cn('size-3.5 transition-transform duration-150', open && 'rotate-180')} />
-            </button>
-          )}
-          {action ? (
-            <>
-              {!hideDropdown && <div className="h-4 w-px bg-line/80 my-auto shrink-0" aria-hidden="true" />}
-              {action.statusOnly ? (
-                <span
-                  title={action.title}
-                  className={cn(
-                    'inline-flex items-center justify-center gap-1.5 px-2 py-1 text-xs font-medium leading-none shrink-0 select-none',
-                    action.tone === 'ok' && 'text-ok',
-                    action.tone === 'warn' && 'text-warn',
-                    action.tone === 'accent' && 'text-accent',
-                    (!action.tone || action.tone === 'default') && 'text-ink-soft'
-                  )}
-                >
-                  {action.icon}
-                  {action.label ? <span>{action.label}</span> : null}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  tabIndex={0}
-                  disabled={disabled || action.disabled || action.loading}
-                  title={action.title}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    close()
-                    void action.onClick?.()
-                  }}
-                  className={cn(
-                    'inline-flex items-center justify-center font-medium leading-none rounded cursor-pointer transition-colors shrink-0 select-none',
-                    action.label ? 'gap-1.5 px-2 py-1 text-xs' : 'size-6 p-1',
-                    action.tone === 'accent' && 'text-accent hover:bg-accent/10 active:bg-accent/15',
-                    action.tone === 'warn' && 'text-warn hover:bg-warn/10',
-                    action.tone === 'ok' && 'text-ok hover:bg-ok/10',
-                    (!action.tone || action.tone === 'default') && 'text-ink-soft hover:text-ink hover:bg-[var(--overlay-08)] active:bg-[var(--overlay-12)]',
-                    (disabled || action.disabled || action.loading) && 'cursor-not-allowed opacity-50'
-                  )}
-                >
-                  {action.icon}
-                  {action.label ? <span>{action.label}</span> : null}
-                </button>
-              )}
-            </>
-          ) : null}
-        </div>
+        {(showChevronButton || action) && (
+          <div className="flex items-center shrink-0 gap-1 ml-1">
+            {showChevronButton && (
+              <button
+                type="button"
+                tabIndex={-1}
+                disabled={disabled}
+                aria-expanded={open}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (open) close()
+                  else {
+                    openPanel()
+                    inputRef.current?.focus()
+                  }
+                }}
+                className="p-1 text-ink-soft hover:text-ink hover:bg-[var(--overlay-06)] rounded-sm cursor-pointer disabled:cursor-not-allowed transition-colors"
+                aria-label="Toggle suggestions"
+              >
+                <IoChevronDown className={cn('size-3.5 transition-transform duration-150', open && 'rotate-180')} />
+              </button>
+            )}
+            {action ? (
+              <>
+                {showChevronButton && <div className="h-4 w-px bg-line/80 my-auto shrink-0" aria-hidden="true" />}
+                {action.statusOnly ? (
+                  <span
+                    title={action.title}
+                    className={cn(
+                      'inline-flex items-center justify-center gap-1.5 px-2 py-1 text-xs font-medium leading-none shrink-0 select-none',
+                      action.tone === 'ok' && 'text-ok',
+                      action.tone === 'warn' && 'text-warn',
+                      action.tone === 'accent' && 'text-accent',
+                      (!action.tone || action.tone === 'default') && 'text-ink-soft'
+                    )}
+                  >
+                    {action.icon}
+                    {action.label ? <span>{action.label}</span> : null}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    disabled={disabled || action.disabled || action.loading}
+                    title={action.title}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      close()
+                      void action.onClick?.()
+                    }}
+                    className={cn(
+                      'inline-flex items-center justify-center font-medium leading-none rounded cursor-pointer transition-colors shrink-0 select-none',
+                      action.label ? 'gap-1.5 px-2 py-1 text-xs' : 'size-6 p-1',
+                      action.tone === 'accent' && 'text-accent hover:bg-accent/10 active:bg-accent/15',
+                      action.tone === 'warn' && 'text-warn hover:bg-warn/10',
+                      action.tone === 'ok' && 'text-ok hover:bg-ok/10',
+                      (!action.tone || action.tone === 'default') && 'text-ink-soft hover:text-ink hover:bg-[var(--overlay-08)] active:bg-[var(--overlay-12)]',
+                      (disabled || action.disabled || action.loading) && 'cursor-not-allowed opacity-50'
+                    )}
+                  >
+                    {action.icon}
+                    {action.label ? <span>{action.label}</span> : null}
+                  </button>
+                )}
+              </>
+            ) : null}
+          </div>
+        )}
         {progress?.active ? (
           <div
             role="progressbar"
@@ -388,7 +411,7 @@ export function InputSuggestion({
                 : null}
 
               {/* Free typing / custom fallback indicator */}
-              {!hasExactMatch && needle ? (
+              {allowCustom && !hasExactMatch && needle ? (
                 <div
                   role="option"
                   aria-selected={false}
@@ -396,12 +419,12 @@ export function InputSuggestion({
                   className="flex cursor-pointer items-center justify-between border-t border-line/60 px-3 py-1.5 text-xs text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink select-none"
                 >
                   <span className="truncate font-mono text-[11px]">
-                    使用自定义模型: <span className="font-semibold text-accent">{value}</span>
+                    {customLabelPrefix} <span className="font-semibold text-accent">{value}</span>
                   </span>
                 </div>
               ) : null}
 
-              {filteredOptions.length === 0 && !needle ? <div className="px-3 py-2 text-center text-xs text-ink-soft/70">暂无可选模型建议</div> : null}
+              {filteredOptions.length === 0 && (!needle || !allowCustom) ? <div className="px-3 py-2 text-center text-xs text-ink-soft/70">{emptyMessage}</div> : null}
             </ScrollArea>
           </div>,
           document.body

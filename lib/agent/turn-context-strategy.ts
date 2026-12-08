@@ -128,6 +128,36 @@ export async function resolveTurnExecutionStrategy(params: {
   }
 }
 
+export const LOOKUP_MISS_RECOVERY_CODES = new Set(['target_branch_not_found', 'source_branch_not_found', 'commit_not_found'])
+const LOOKUP_MISS_RECOVERY_TOOLS = ['yggit_audit_branches', 'get_branches', 'find_commits', 'propose_follow_up_actions'] as const
+
+/**
+ * When a scoped/split turn encounters a missing branch or commit lookup error, widen `activeTools`
+ * with read-only discovery and interactive follow-up tools so the Agent can recover mid-turn.
+ */
+export function expandActiveToolsOnLookupMiss(params: {
+  activeTools: AgentToolDefinition[]
+  availableTools: AgentToolDefinition[]
+  allowedToolNames: ReadonlySet<string>
+  toolResults: ReadonlyArray<{ ok: boolean; result: unknown }>
+}): AgentToolDefinition[] | null {
+  const missedLookup = params.toolResults.some((item) => {
+    if (item.ok || !item.result || typeof item.result !== 'object') return false
+    const code = (item.result as { code?: unknown }).code
+    return typeof code === 'string' && LOOKUP_MISS_RECOVERY_CODES.has(code)
+  })
+  if (!missedLookup) return null
+
+  const existing = new Set(params.activeTools.map((tool) => tool.function.name))
+  const additions: AgentToolDefinition[] = []
+  for (const name of LOOKUP_MISS_RECOVERY_TOOLS) {
+    if (existing.has(name) || !params.allowedToolNames.has(name)) continue
+    const found = params.availableTools.find((tool) => tool.function.name === name)
+    if (found) additions.push(found)
+  }
+  return additions.length > 0 ? [...params.activeTools, ...additions] : null
+}
+
 /**
  * Learn real context window limit when an upstream API throws a context overflow error,
  * persisting it so subsequent turns (and immediate retry) automatically split safely.

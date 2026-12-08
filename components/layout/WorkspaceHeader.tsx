@@ -67,7 +67,7 @@ export function WorkspaceHeader() {
         href={homeHref}
         className="shrink-0"
         markClassName="size-7"
-        wordmarkClassName="text-[0.95rem]"
+        wordmarkClassName="hidden @min-[520px]/header:inline text-[0.95rem]"
         onClick={(e) => {
           if (logicalPath.startsWith('/workdesk')) {
             const closeBtn = document.querySelector<HTMLButtonElement>('[data-testid="workdesk-detail-close-btn"]')
@@ -82,16 +82,16 @@ export function WorkspaceHeader() {
       <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
 
       {/* Page contextual slot (e.g. Git Project Switcher / Settings Title) */}
-      <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-2" />
+      <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-1.5 @min-[960px]/header:gap-2" />
 
       {/* Header Actions & Toolbars */}
-      <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1.5">
-        <div ref={ctx?.setActionsNode} className="flex items-center gap-1.5" />
+      <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1 @min-[960px]/header:gap-1.5">
+        <div ref={ctx?.setActionsNode} className="flex items-center gap-1 @min-[960px]/header:gap-1.5" />
 
         {/* Git Mode Switcher (Edge / Local) retained across development workspace view (hidden in /dev and /admin) */}
         {!isDev && !isAdmin && process.env.NODE_ENV === 'development' && (
           <>
-            <GitModeSwitcher />
+            <GitModeSwitcher compact />
             <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden="true" />
           </>
         )}
@@ -114,7 +114,7 @@ export function WorkspaceHeader() {
               aria-label={t('gitAgent.settingsTitle')}
             >
               <LuSettings className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="sr-only sm:not-sr-only">{t('gitAgent.settingsTitle')}</span>
+              <span className="sr-only @min-[1240px]/header:not-sr-only">{t('gitAgent.settingsTitle')}</span>
             </Link>
           </Tooltip>
         ) : null}

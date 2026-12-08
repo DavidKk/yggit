@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
-import { LuCheck, LuPlay, LuSearch, LuSparkles, LuTrash2, LuX } from 'react-icons/lu'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { LuCheck, LuGitBranch, LuPlay, LuSearch, LuSparkles, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner } from '@/components/sk'
@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { BranchCandidateChecklist } from './BranchCandidateChecklist'
 import { BranchFilterRefineForm, buildRefinedBranchAuditArgs } from './BranchFilterRefineForm'
+import { BranchTargetPickerList } from './BranchTargetPickerList'
 
 interface Props {
   messageId: string
@@ -30,16 +31,28 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   const candidateSignature = useMemo(() => allCandidateIds.join('\n'), [allCandidateIds])
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>(() => allCandidateIds)
   const filterPrompt = suggestionCard.branchFilterPrompt
+  const targetPicker = suggestionCard.branchTargetPicker
+  const targetPickerOptionSet = useMemo(() => {
+    if (!targetPicker) return null
+    return new Set([...targetPicker.candidates, ...(targetPicker.allBranches ?? [])].map((b) => b.trim()).filter(Boolean))
+  }, [targetPicker])
   const initialFilterText = useMemo(() => filterPrompt?.patterns?.join(', ') || filterPrompt?.query || '', [filterPrompt])
   const [refineFilterText, setRefineFilterText] = useState(initialFilterText)
+  const refineDraftRef = useRef('')
   const [refineFilterKind, setRefineFilterKind] = useState<'local' | 'remote' | 'all'>(() => filterPrompt?.kind ?? 'all')
+  const [selectedTargetBranch, setSelectedTargetBranch] = useState('')
 
   useEffect(() => {
     setSelectedCandidateIds(allCandidateIds)
   }, [suggestionCard.id, candidateSignature, allCandidateIds])
 
   useEffect(() => {
+    setSelectedTargetBranch('')
+  }, [suggestionCard.id])
+
+  useEffect(() => {
     setRefineFilterText(initialFilterText)
+    refineDraftRef.current = ''
     setRefineFilterKind(filterPrompt?.kind ?? 'all')
   }, [suggestionCard.id, initialFilterText, filterPrompt?.kind])
 
@@ -77,9 +90,18 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
     if (runningActionId || isTriggered || !agent?.triggerSuggestionAction) return
     setRunningActionId(actionId)
     try {
-      if (actionKind === 'refine_branch_filter' && filterPrompt) {
+      if (actionKind === 'select_branch_target' && targetPicker) {
+        const picked = selectedTargetBranch.trim()
+        if (!picked) return
         await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, {
-          branchFilter: buildRefinedBranchAuditArgs(filterPrompt, refineFilterText, refineFilterKind),
+          selectedBranch: picked,
+        })
+        return
+      }
+      if (actionKind === 'refine_branch_filter' && filterPrompt) {
+        const combinedInput = [refineFilterText, refineDraftRef.current].filter((v) => v.trim()).join(', ')
+        await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, {
+          branchFilter: buildRefinedBranchAuditArgs(filterPrompt, combinedInput, refineFilterKind),
         })
         return
       }
@@ -136,6 +158,19 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         />
       )}
 
+      {!isTriggered && targetPicker && (
+        <BranchTargetPickerList picker={targetPicker} selectedBranch={selectedTargetBranch} disabled={Boolean(runningActionId)} onSelect={setSelectedTargetBranch} />
+      )}
+      {isTriggered && (targetPicker?.selectedBranch?.trim() || selectedTargetBranch.trim()) && (
+        <div
+          data-testid="confirmed-target-branch"
+          className="inline-flex max-w-full items-center gap-1.5 self-start rounded border border-accent/30 bg-paper/80 px-2 py-1 text-[11px] font-mono text-ink"
+        >
+          <LuGitBranch className="size-3 shrink-0 text-accent" aria-hidden="true" />
+          <span className="truncate">{targetPicker?.selectedBranch?.trim() || selectedTargetBranch.trim()}</span>
+        </div>
+      )}
+
       {!isTriggered && filterPrompt && (
         <BranchFilterRefineForm
           prompt={filterPrompt}
@@ -143,6 +178,9 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
           filterKind={refineFilterKind}
           disabled={Boolean(runningActionId)}
           onFilterTextChange={setRefineFilterText}
+          onDraftChange={(draft) => {
+            refineDraftRef.current = draft
+          }}
           onFilterKindChange={setRefineFilterKind}
         />
       )}
@@ -171,6 +209,9 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
           const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
           const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
           const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
+          const trimmedTarget = selectedTargetBranch.trim()
+          const noTargetBranchSelected =
+            action.kind === 'select_branch_target' && (!trimmedTarget || (Boolean(targetPickerOptionSet?.size) && !targetPickerOptionSet!.has(trimmedTarget)))
 
           return (
             <Button
@@ -178,7 +219,9 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
               type="button"
               size="sm"
               variant={wasChosen ? 'default' : variant}
-              disabled={Boolean(runningActionId) || isTriggered || Boolean(action.pageCapability?.requiresSelection && !selectedProject) || noBranchesSelected}
+              disabled={
+                Boolean(runningActionId) || isTriggered || Boolean(action.pageCapability?.requiresSelection && !selectedProject) || noBranchesSelected || noTargetBranchSelected
+              }
               onClick={() => void handleActionClick(action.id, action.kind, action.toolName)}
               className="h-7 gap-1 px-2.5 text-[11px]"
             >

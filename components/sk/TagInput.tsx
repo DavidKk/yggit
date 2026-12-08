@@ -10,7 +10,11 @@ import { cn } from '@/lib/utils'
 export interface TagInputProps {
   value: string[]
   onChange: (tags: string[]) => void
+  onDraftChange?: (draft: string) => void
   placeholder?: string
+  addPlaceholder?: string
+  commitOnSpace?: boolean
+  compact?: boolean
   disabled?: boolean
   invalid?: boolean
   error?: ReactNode
@@ -37,7 +41,11 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
   {
     value = [],
     onChange,
+    onDraftChange,
     placeholder = '输入内容后按 Enter 添加...',
+    addPlaceholder = '+ 添加...',
+    commitOnSpace = false,
+    compact = false,
     disabled = false,
     invalid = false,
     error,
@@ -63,18 +71,27 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
   const isMultiline = multiline || (typeof rows === 'number' && rows > 1)
   const multilineHeightClass = rows ? (rows >= 5 ? 'min-h-36' : rows === 4 ? 'min-h-32' : rows === 3 ? 'min-h-24' : 'min-h-16') : isMultiline ? 'min-h-24' : 'min-h-8'
 
+  const updateDraft = useCallback(
+    (next: string) => {
+      setInputValue(next)
+      onDraftChange?.(next)
+    },
+    [onDraftChange]
+  )
+
   const commitValue = useCallback(
     (raw: string) => {
       const trimmed = raw.trim().replace(/^[,;，；\s]+|[,;，；\s]+$/g, '')
       if (!trimmed) {
-        setInputValue('')
+        updateDraft('')
         return
       }
       if (maxTags && value.length >= maxTags) return
 
-      // Split by commas, semicolons or newlines to allow batch paste or typing
+      // Split by commas, semicolons, newlines (and whitespace when commitOnSpace is enabled)
+      const splitter = commitOnSpace ? /[\s,;，；]+/ : /[,;，；\n]+/
       const tokens = trimmed
-        .split(/[,;，；\n]+/)
+        .split(splitter)
         .map((t) => t.trim())
         .filter(Boolean)
 
@@ -82,15 +99,15 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
       if (toAdd.length > 0) {
         onChange([...value, ...toAdd])
       }
-      setInputValue('')
+      updateDraft('')
     },
-    [value, onChange, maxTags]
+    [value, onChange, maxTags, commitOnSpace, updateDraft]
   )
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (disabled) return
+    if (disabled || e.nativeEvent.isComposing) return
 
-    if (e.key === 'Enter' || e.key === ',' || e.key === ';' || e.key === '，' || e.key === '；' || (e.key === 'Tab' && inputValue.trim())) {
+    if (e.key === 'Enter' || e.key === ',' || e.key === ';' || e.key === '，' || e.key === '；' || (commitOnSpace && e.key === ' ') || (e.key === 'Tab' && inputValue.trim())) {
       if (e.key === 'Tab') {
         commitValue(inputValue)
       } else {
@@ -108,10 +125,12 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
     const text = e.clipboardData.getData('text')
     if (!text) return
 
-    if (text.includes(',') || text.includes('，') || text.includes(';') || text.includes('；') || text.includes('\n')) {
+    const hasDelimiter = text.includes(',') || text.includes('，') || text.includes(';') || text.includes('；') || text.includes('\n') || (commitOnSpace && /\s/.test(text))
+    if (hasDelimiter) {
       e.preventDefault()
+      const splitter = commitOnSpace ? /[\s,;，；]+/ : /[\n,;，；]+/
       const newTags = text
-        .split(/[\n,;，；]+/)
+        .split(splitter)
         .map((t) => t.trim())
         .filter(Boolean)
 
@@ -124,7 +143,7 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
         }
       }
       onChange(merged)
-      setInputValue('')
+      updateDraft('')
     }
   }
 
@@ -145,8 +164,9 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
       onClick={() => inputRef.current?.focus()}
       className={cn(
         formControlChrome,
-        'h-auto flex flex-wrap gap-x-2 gap-y-1.5 px-2.5 py-1.5 cursor-text transition-colors',
-        isMultiline ? cn(multilineHeightClass, 'items-start content-start max-h-56 overflow-y-auto') : 'min-h-9 items-center',
+        'h-auto flex flex-wrap cursor-text transition-colors',
+        compact ? 'gap-1 px-1.5 py-1' : 'gap-x-2 gap-y-1.5 px-2.5 py-1.5',
+        isMultiline ? cn(multilineHeightClass, 'items-start content-start max-h-56 overflow-y-auto') : compact ? 'min-h-8 items-center' : 'min-h-9 items-center',
         resolvedInvalid && 'border-fail',
         resolvedWarn && 'border-warn',
         disabled && controlDisabledShell,
@@ -156,7 +176,10 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
       {value.map((tag, idx) => (
         <span
           key={`${tag}-${idx}`}
-          className="inline-flex h-6 items-center gap-1.5 rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)] border border-line/70 px-2 py-0 text-xs text-ink font-mono select-none"
+          className={cn(
+            'inline-flex items-center rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)] border border-line/70 py-0 text-ink font-mono select-none',
+            compact ? 'h-5 gap-1 px-1.5 text-[11px]' : 'h-6 gap-1.5 px-2 text-xs'
+          )}
         >
           <span className="max-w-[200px] truncate leading-none">{tag}</span>
           {!disabled && (
@@ -181,14 +204,15 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
         type="text"
         disabled={disabled}
         value={inputValue}
-        onChange={(e) => setInputValue(e.target.value)}
+        onChange={(e) => updateDraft(e.target.value)}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
         onBlur={handleBlur}
-        placeholder={value.length === 0 ? placeholder : '+ 添加...'}
+        placeholder={value.length === 0 ? placeholder : addPlaceholder}
         aria-label={ariaLabel || placeholder}
         className={cn(
-          'h-6 min-w-[5.5rem] flex-1 appearance-none border-none bg-transparent px-1 text-xs leading-normal text-ink placeholder:text-ink-soft/70 outline-none',
+          'min-w-[5.5rem] flex-1 appearance-none border-none bg-transparent px-1 leading-normal text-ink placeholder:text-ink-soft/70 outline-none',
+          compact ? 'h-5 font-mono text-[11px]' : 'h-6 text-xs',
           controlDisabled
         )}
       />

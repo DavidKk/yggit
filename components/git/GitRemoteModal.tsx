@@ -288,7 +288,7 @@ export function SetUpstreamModal({ open, branch, availableRemotes = [], busy = f
             {t('common.cancel') || 'Cancel'}
           </Button>
           <Button variant="accent" type="submit" disabled={busy || !upstream.trim()}>
-            {busy ? t('git.operations.settingUpstream') || 'Setting…' : t('git.operations.setUpstreamBtn') || 'Confirm Upstream'}
+            {busy ? t('git.operations.settingUpstream') || 'Setting…' : t('git.operations.setUpstreamBtn') || 'Save'}
           </Button>
         </div>
       </form>

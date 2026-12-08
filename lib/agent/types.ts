@@ -4,6 +4,7 @@
 
 import { LOCAL_BROWSER_MODELS } from './local-models'
 import type { ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate } from './local-server-sync'
+import type { AgentSidebarAnnotation, SpotlightTarget } from './spotlight-types'
 
 export interface AgentApprovalCardCall {
   toolName: string
@@ -21,7 +22,7 @@ export interface AgentPersistedApprovalCard {
   resolvedAt?: number
 }
 
-export type SuggestionActionKind = 'invoke_tool' | 'send_prompt' | 'open_page_capability' | 'refine_branch_filter'
+export type SuggestionActionKind = 'invoke_tool' | 'send_prompt' | 'open_page_capability' | 'refine_branch_filter' | 'select_branch_target'
 export type SuggestionActionTone = 'primary' | 'danger' | 'neutral'
 
 export interface AgentCapabilityProject {
@@ -48,8 +49,19 @@ export interface AgentBranchFilterPrompt {
   query?: string
   mergedInto?: string
   notMergedInto?: string
+  containsBranch?: string
   onlyMerged?: boolean
   suggestedPrefixes?: Array<{ prefix: string; count: number }>
+}
+
+export interface AgentBranchTargetPicker {
+  targetArgKey: string
+  toolName: string
+  baseArgs: Record<string, unknown>
+  candidates: string[]
+  allBranches?: string[]
+  requestedTarget?: string
+  selectedBranch?: string
 }
 
 export interface SuggestionActionItem {
@@ -69,6 +81,7 @@ export interface AgentPersistedSuggestionCard {
   reason?: string
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
   branchFilterPrompt?: AgentBranchFilterPrompt
+  branchTargetPicker?: AgentBranchTargetPicker
   actions: SuggestionActionItem[]
   status: 'active' | 'dismissed' | 'triggered'
   triggeredActionId?: string
@@ -488,6 +501,9 @@ export interface AgentChatMessage {
   statusTool?: { name: string; branch?: string }
   branchAuditFilters?: Record<string, unknown>
   branchAuditRepo?: string
+  spotlightTargets?: SpotlightTarget[]
+  sidebarSpotlightTargets?: AgentSidebarAnnotation[]
+  spotlightRepo?: string
   approvalCard?: AgentPersistedApprovalCard
   suggestionCard?: AgentPersistedSuggestionCard
 }

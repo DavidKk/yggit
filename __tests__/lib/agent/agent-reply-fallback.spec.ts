@@ -1,4 +1,5 @@
-import { isFallbackAssistantMessage, localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { isFallbackAssistantMessage, isStallPlaceholderReply, localizeAgentError, resolveFallbackAssistantContent, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { resolveFinalAgentReplyText } from '@/lib/agent/branch-reply-helper'
 
 describe('agent-reply-fallback: error localization and non-empty fallback content', () => {
   it('localizes auth, timeout, network, CLI, rate-limit, and server errors across locales idempotently', () => {
@@ -90,5 +91,30 @@ describe('agent-reply-fallback: error localization and non-empty fallback conten
     )
     expect(clippedFallback).toContain('total=41, matching=40, returned=40')
     expect(clippedFallback).not.toContain('"ok":true')
+  })
+
+  it('detects dead-end wait placeholders and converts them to actionable retry-later copy without ellipsis', () => {
+    const tZh = translateForLocale('zh')
+
+    expect(isStallPlaceholderReply('抱歉，我遇到了问题。请稍候...')).toBe(true)
+    expect(isStallPlaceholderReply('Hang on, please wait...')).toBe(true)
+    expect(isStallPlaceholderReply('抱歉，我遇到了问题，暂时未能继续处理，请稍后再试。')).toBe(false)
+    expect(isStallPlaceholderReply('RELEASE 分支不存在，请确认具体分支名称。')).toBe(false)
+
+    const finalized = resolveFinalAgentReplyText({
+      rawContent: '抱歉，我遇到了问题。请稍候...',
+      hasDeferredApproval: false,
+      deferredProse: '',
+      latestAuditedStashes: [],
+      latestBranchReport: null,
+      toolExecutions: [],
+      hitLoopGuard: false,
+      t: tZh,
+    })
+
+    expect(finalized.isFallbackReply).toBe(true)
+    expect(finalized.cleanedContent).toContain('请稍后再试')
+    expect(finalized.cleanedContent).not.toContain('...')
+    expect(isFallbackAssistantMessage(finalized.cleanedContent)).toBe(true)
   })
 })

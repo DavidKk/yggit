@@ -1,4 +1,4 @@
-import { resolveFallbackAssistantContent, type TranslateFn } from './agent-reply-fallback'
+import { isStallPlaceholderReply, resolveFallbackAssistantContent, STALL_NUDGE_SYSTEM_PROMPT, type TranslateFn } from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-report'
 import { stripToolCodeBlocks } from './fallback-tool-parser'
 import { assessAgentToolCall } from './permissions'
@@ -96,7 +96,7 @@ export function extractBranchQueryReportFromToolResult(toolName: string, result:
   }
 }
 
-export function buildDirectBranchQueryReply(report: BranchQueryReport): string {
+export function buildDirectBranchQueryReply(report: BranchQueryReport, t?: TranslateFn): string {
   if (report.totalCount === 0 && report.localBranchNames.length === 0 && report.remoteSampleNames.length === 0 && !report.recentMerges?.length) {
     return report.summary || ''
   }
@@ -105,33 +105,42 @@ export function buildDirectBranchQueryReply(report: BranchQueryReport): string {
   if (report.summary) {
     lines.push(report.summary)
   } else {
-    const verb = report.toolName === 'get_merged_branches' ? '已合并到' : '尚未合并到'
-    lines.push(`共查询到 ${report.totalCount} 个${verb} \`${report.targetBranch}\` 的分支（本地 ${report.localCount} 个，远程 ${report.remoteCount} 个）：`)
+    const summaryKey = report.toolName === 'get_merged_branches' ? 'gitAgent.branchAudit.mergedQuerySummary' : 'gitAgent.branchAudit.unmergedQuerySummary'
+    const fallbackVerb = report.toolName === 'get_merged_branches' ? 'merged into' : 'not merged into'
+    lines.push(
+      t?.(summaryKey, { total: report.totalCount, target: `\`${report.targetBranch}\``, local: report.localCount, remote: report.remoteCount }) ||
+        `Found ${report.totalCount} branch(es) ${fallbackVerb} \`${report.targetBranch}\` (${report.localCount} local, ${report.remoteCount} remote):`
+    )
   }
 
   if (report.recentMerges && report.recentMerges.length > 0) {
     lines.push('')
-    lines.push('**最近合并节点：**')
+    lines.push(`**${t?.('gitAgent.branchAudit.recentMergesHeader') || 'Recent merges:'}**`)
     for (const node of report.recentMerges) {
-      const meta = [node.mergedBranch ? `分支 \`${node.mergedBranch}\`` : '', node.targetRef ? `合入 \`${node.targetRef}\`` : '', node.author || '', node.date || '']
+      const meta = [node.mergedBranch ? `\`${node.mergedBranch}\`` : '', node.targetRef ? `-> \`${node.targetRef}\`` : '', node.author || '', node.date || '']
         .filter(Boolean)
         .join(' · ')
-      lines.push(`- \`${node.shortHash}\` ${node.subject}${meta ? `（${meta}）` : ''}`)
+      lines.push(`- \`${node.shortHash}\` ${node.subject}${meta ? ` (${meta})` : ''}`)
     }
   }
 
   if (report.localBranchNames.length > 0) {
+    const count = report.localCount || report.localBranchNames.length
     lines.push('')
-    lines.push(`**本地分支（${report.localCount || report.localBranchNames.length} 个）：**`)
+    lines.push(`**${t?.('gitAgent.branchAudit.localBranchesHeader', { count }) || `Local branches (${count}):`}**`)
     for (const name of report.localBranchNames) {
       lines.push(`- \`${name}\``)
     }
   }
 
   if (report.remoteSampleNames.length > 0) {
+    const count = report.remoteCount || report.remoteSampleNames.length
+    const sample =
+      report.remoteCount > report.remoteSampleNames.length
+        ? t?.('gitAgent.branchAudit.remoteSampleNote', { shown: report.remoteSampleNames.length }) || `, showing ${report.remoteSampleNames.length}`
+        : ''
     lines.push('')
-    const sampleNote = report.remoteCount > report.remoteSampleNames.length ? `（展示前 ${report.remoteSampleNames.length} 个）` : ''
-    lines.push(`**远程分支（${report.remoteCount || report.remoteSampleNames.length} 个）${sampleNote}：**`)
+    lines.push(`**${t?.('gitAgent.branchAudit.remoteBranchesHeader', { count, sample }) || `Remote branches (${count}${sample}):`}**`)
     for (const name of report.remoteSampleNames) {
       lines.push(`- \`${name}\``)
     }
@@ -140,14 +149,73 @@ export function buildDirectBranchQueryReply(report: BranchQueryReport): string {
   return lines.join('\n')
 }
 
+/** Build a localized, structured Markdown reply for a `check_branch_containment` tool result. */
+export function buildDirectBranchContainmentReply(result: unknown, args: Record<string, unknown>, t: TranslateFn): string | null {
+  if (!result || typeof result !== 'object') return null
+  const rec = result as Record<string, unknown>
+  if (typeof rec.contained !== 'boolean') return null
+
+  const source = (typeof rec.sourceBranch === 'string' && rec.sourceBranch.trim()) || (typeof args.sourceBranch === 'string' && args.sourceBranch.trim()) || ''
+  const target = (typeof rec.targetBranch === 'string' && rec.targetBranch.trim()) || (typeof args.targetBranch === 'string' && args.targetBranch.trim()) || ''
+  const sourceSpan = source ? `\`${source}\`` : '`source`'
+  const targetSpan = target ? `\`${target}\`` : '`target`'
+
+  const rawCommits = Array.isArray(rec.unmergedCommits) ? rec.unmergedCommits : []
+  const commits = rawCommits
+    .filter((item): item is { hash?: unknown; subject?: unknown; author?: unknown } => Boolean(item && typeof item === 'object'))
+    .map((item) => ({
+      shortHash: typeof item.hash === 'string' ? item.hash.slice(0, 7) : '',
+      subject: typeof item.subject === 'string' ? item.subject.trim() : '',
+      author: typeof item.author === 'string' ? item.author.trim() : '',
+    }))
+    .filter((item) => item.shortHash || item.subject)
+
+  const unmergedCount = typeof rec.unmergedCommitsCount === 'number' && Number.isFinite(rec.unmergedCommitsCount) ? rec.unmergedCommitsCount : commits.length
+  const commonAncestor = typeof rec.commonAncestor === 'string' && rec.commonAncestor.trim() ? rec.commonAncestor.trim().slice(0, 7) : ''
+
+  const lines: string[] = []
+  if (rec.contained) {
+    lines.push(t('gitAgent.branchAudit.containmentContained', { target: targetSpan, source: sourceSpan }) || `Branch ${targetSpan} fully contains all commits from ${sourceSpan}.`)
+  } else if (unmergedCount > 0) {
+    lines.push(
+      t('gitAgent.branchAudit.containmentNotContained', { target: targetSpan, source: sourceSpan, count: unmergedCount }) ||
+        `Branch ${targetSpan} does NOT contain ${unmergedCount} commit(s) from ${sourceSpan}:`
+    )
+  } else {
+    lines.push(
+      t('gitAgent.branchAudit.containmentInSync', { target: targetSpan, source: sourceSpan }) || `Branch ${targetSpan} and ${sourceSpan} have no unmerged commit differences.`
+    )
+  }
+
+  if (commonAncestor) {
+    lines.push('')
+    lines.push(t('gitAgent.branchAudit.containmentCommonAncestor', { hash: `\`${commonAncestor}\`` }) || `Common ancestor: \`${commonAncestor}\``)
+  }
+
+  const shown = commits.slice(0, 10)
+  if (!rec.contained && shown.length > 0) {
+    lines.push('')
+    for (const commit of shown) {
+      const meta = commit.author ? ` (${commit.author})` : ''
+      lines.push(`- ${commit.shortHash ? `\`${commit.shortHash}\` ` : ''}${commit.subject}${meta}`)
+    }
+    if (unmergedCount > shown.length) {
+      lines.push('')
+      lines.push(t('gitAgent.branchAudit.containmentMoreCommits', { count: unmergedCount, shown: shown.length }) || `Showing ${shown.length} of ${unmergedCount} unmerged commits.`)
+    }
+  }
+
+  return lines.join('\n')
+}
+
 /** Ensure compact models cannot silently drop queried branch names behind a one-line acknowledgment. */
-export function ensureCompleteBranchQueryReply(reply: string, report: BranchQueryReport): string {
-  if (!reply.trim()) return buildDirectBranchQueryReply(report)
+export function ensureCompleteBranchQueryReply(reply: string, report: BranchQueryReport, t?: TranslateFn): string {
+  if (!reply.trim()) return buildDirectBranchQueryReply(report, t)
   const expectedNames = [...report.localBranchNames, ...report.remoteSampleNames]
   const mentionsAnyBranch = expectedNames.some((name) => reply.includes(name))
   const mentionsAnyMerge = Boolean(report.recentMerges?.some((m) => (m.shortHash && reply.includes(m.shortHash)) || (m.mergedBranch && reply.includes(m.mergedBranch))))
   if ((expectedNames.length === 0 && !report.recentMerges?.length) || mentionsAnyBranch || mentionsAnyMerge) return reply
-  const appendix = buildDirectBranchQueryReply(report)
+  const appendix = buildDirectBranchQueryReply(report, t)
   return appendix ? `${reply.trimEnd()}\n\n${appendix}` : reply
 }
 
@@ -211,12 +279,13 @@ export function resolveFinalAgentReplyText(params: {
 }): { cleanedContent: string; isFallbackReply: boolean } {
   if (!params.hasDeferredApproval && params.auditReply) {
     const dataTools = params.toolExecutions.filter(({ name }) => name !== 'propose_follow_up_actions')
-    if (dataTools.length === 1 && dataTools[0].name === BRANCH_AUDIT_TOOL_NAME) {
+    if (dataTools.length > 0 && dataTools.every((tool) => tool.name === BRANCH_AUDIT_TOOL_NAME)) {
       return { cleanedContent: params.auditReply, isFallbackReply: false }
     }
   }
   const strippedContent = stripToolCodeBlocks(params.rawContent || '')
-  const isEmptyModelReply = !strippedContent.trim()
+  const isStalledReply = isStallPlaceholderReply(strippedContent)
+  const isEmptyModelReply = !strippedContent.trim() || isStalledReply
   const resolvedFromStashAudit = !params.hasDeferredApproval && isEmptyModelReply && params.latestAuditedStashes.length > 0
   const resolvedFromBranchQuery = !params.hasDeferredApproval && isEmptyModelReply && !resolvedFromStashAudit && Boolean(params.latestBranchReport)
   const isFallbackReply = !params.hasDeferredApproval && isEmptyModelReply && !resolvedFromStashAudit && !resolvedFromBranchQuery
@@ -226,18 +295,30 @@ export function resolveFinalAgentReplyText(params: {
     : resolvedFromStashAudit
       ? buildDirectStashAuditReply(params.latestAuditedStashes, params.t)
       : resolvedFromBranchQuery && params.latestBranchReport
-        ? buildDirectBranchQueryReply(params.latestBranchReport)
+        ? buildDirectBranchQueryReply(params.latestBranchReport, params.t)
         : !isEmptyModelReply
           ? params.latestAuditedStashes.length > 0
             ? ensureCompleteStashAuditReply(strippedContent, params.latestAuditedStashes, params.t)
             : strippedContent
-          : resolveFallbackAssistantContent({ rawContent: params.rawContent, toolExecutions: params.toolExecutions, hitToolLimit: params.hitLoopGuard }, params.t)
+          : isStalledReply
+            ? `${params.t('gitAgent.agentFallbackStalled') || 'Sorry, the request hit an issue and could not proceed. Please try again later.'}${params.toolExecutions.length > 0 ? `\n\n(${params.toolExecutions.map((e) => e.name).join(', ')})` : ''}`
+            : resolveFallbackAssistantContent({ rawContent: params.rawContent, toolExecutions: params.toolExecutions, hitToolLimit: params.hitLoopGuard }, params.t)
 
   if (!params.hasDeferredApproval && !isEmptyModelReply && params.latestBranchReport) {
-    cleanedContent = ensureCompleteBranchQueryReply(cleanedContent, params.latestBranchReport)
+    cleanedContent = ensureCompleteBranchQueryReply(cleanedContent, params.latestBranchReport, params.t)
   }
 
   return { cleanedContent, isFallbackReply }
+}
+
+export function appendStallNudgeMessages(history: AgentChatMessage[], stalledContent: string | undefined): AgentChatMessage[] {
+  const cleaned = stripToolCodeBlocks(stalledContent || '').trim()
+  const now = Date.now()
+  return [
+    ...history,
+    ...(cleaned ? [{ id: `stall_asst_${now}`, role: 'assistant' as const, content: cleaned, createdAt: now }] : []),
+    { id: `stall_nudge_${now}`, role: 'system' as const, content: STALL_NUDGE_SYSTEM_PROMPT, createdAt: now + 1 },
+  ]
 }
 
 export function withForcedSynthesisPrompt(messages: AgentChatMessage[], forceSynth: boolean): AgentChatMessage[] {
@@ -247,7 +328,7 @@ export function withForcedSynthesisPrompt(messages: AgentChatMessage[], forceSyn
       id: 'force_synth_sys',
       role: 'system',
       content:
-        'Do NOT output any tool_code or JSON tool call. Present the complete queried branch counts and concrete branch names concisely in the user language based on the tool result above.',
+        'Do NOT output any tool_code or JSON tool call. Present the complete queried branch counts and concrete branch names concisely in the user query language (or the active supported UI language if unclear/unsupported) based on the tool result above.',
       createdAt: 0,
     },
     ...messages,

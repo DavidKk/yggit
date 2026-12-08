@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
+import { matchesBranchPattern, type SuggestedBranchPrefix, summarizeAvailableBranchPrefixes } from '@/lib/agent/branch-pattern-matcher'
+
 import { resolveGitRepo } from './read'
 
 const execFileAsync = promisify(execFile)
@@ -160,12 +162,80 @@ export function parseMergedBranchFromSubject(subject: string): string | undefine
   return undefined
 }
 
+export class TargetBranchNotFoundError extends Error {
+  readonly code: 'target_branch_not_found' | 'source_branch_not_found'
+  readonly requestedTarget: string
+  readonly matchingBranches: string[]
+  readonly availableBranches: string[]
+  readonly suggestedPrefixes: SuggestedBranchPrefix[]
+
+  constructor(params: {
+    code?: 'target_branch_not_found' | 'source_branch_not_found'
+    requestedTarget: string
+    matchingBranches: string[]
+    availableBranches?: string[]
+    suggestedPrefixes: SuggestedBranchPrefix[]
+    message: string
+  }) {
+    super(params.message)
+    this.name = 'TargetBranchNotFoundError'
+    this.code = params.code ?? 'target_branch_not_found'
+    this.requestedTarget = params.requestedTarget
+    this.matchingBranches = params.matchingBranches
+    this.availableBranches = params.availableBranches ?? params.matchingBranches
+    this.suggestedPrefixes = params.suggestedPrefixes
+  }
+}
+
+async function collectBranchDiscovery(
+  repo: string,
+  needle: string
+): Promise<{ matchingBranches: string[]; availableBranches: string[]; suggestedPrefixes: SuggestedBranchPrefix[] }> {
+  const refsRaw = await gitExec(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)%09%(refname:short)', 'refs/heads', 'refs/remotes']).catch(() => '')
+  const entries: Array<{ name: string; kind: 'local' | 'remote'; remote?: string }> = []
+  for (const line of refsRaw.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const [fullRef = '', shortName = ''] = trimmed.split('\t')
+    if (!shortName || shortName.endsWith('/HEAD')) continue
+    if (fullRef.startsWith('refs/remotes/')) {
+      const slash = shortName.indexOf('/')
+      entries.push({ name: shortName, kind: 'remote', remote: slash >= 0 ? shortName.slice(0, slash) : undefined })
+    } else {
+      entries.push({ name: shortName, kind: 'local' })
+    }
+  }
+  const allNames = entries.map((e) => e.name)
+  const lowerNeedle = needle.toLowerCase()
+  let matchingBranches: string[]
+  if (!lowerNeedle) {
+    matchingBranches = allNames.slice(0, 30)
+  } else {
+    const directMatches = entries.filter((entry) => entry.name.toLowerCase().includes(lowerNeedle) || matchesBranchPattern(entry, needle)).map((entry) => entry.name)
+    if (directMatches.length > 0) {
+      matchingBranches = directMatches.slice(0, 30)
+    } else {
+      const tokens = needle
+        .split(/[/*?,|\s_-]+/)
+        .map((part) => part.trim().toLowerCase())
+        .filter((part) => part.length >= 2)
+      matchingBranches = tokens.length > 0 ? allNames.filter((name) => tokens.some((token) => name.toLowerCase().includes(token))).slice(0, 30) : []
+    }
+  }
+  const availableBranches = Array.from(new Set([...matchingBranches, ...allNames])).slice(0, 1000)
+  const suggestedPrefixes = summarizeAvailableBranchPrefixes(entries)
+  return { matchingBranches, availableBranches, suggestedPrefixes }
+}
+
 /**
- * Resolves the target branch candidate against available references.
- * Gracefully maps 'master' <-> 'main' if one is requested but the other exists.
+ * Resolves an explicit branch reference against available local and remote refs.
+ * Requires an explicit non-empty candidate (no silent fallback to main/master); on a miss,
+ * throws `TargetBranchNotFoundError` with matching refs and prefixes for recovery or user confirmation.
  */
-export async function resolveTargetBranch(repo: string, candidate?: string): Promise<string> {
+export async function resolveTargetBranch(repo: string, candidate?: string, role: 'target' | 'source' = 'target'): Promise<string> {
   const cleaned = cleanBranchName(candidate)
+  const errorCode = role === 'source' ? 'source_branch_not_found' : 'target_branch_not_found'
+  const label = role === 'source' ? 'Source branch' : 'Target branch'
   if (cleaned) {
     try {
       await gitExec(repo, ['rev-parse', '--verify', cleaned])
@@ -195,25 +265,44 @@ export async function resolveTargetBranch(repo: string, candidate?: string): Pro
       }
     }
 
-    try {
-      await gitExec(repo, ['rev-parse', '--verify', `origin/${cleaned}`])
-      return `origin/${cleaned}`
-    } catch {}
+    for (const remoteAlt of [`origin/${cleaned}`, `origin/${cleaned.toLowerCase()}`, `origin/${cleaned.toUpperCase()}`]) {
+      try {
+        await gitExec(repo, ['rev-parse', '--verify', remoteAlt])
+        return remoteAlt
+      } catch {}
+    }
+
+    const { matchingBranches, availableBranches, suggestedPrefixes } = await collectBranchDiscovery(repo, cleaned)
+    if (matchingBranches.length > 0) {
+      throw new TargetBranchNotFoundError({
+        code: errorCode,
+        requestedTarget: cleaned,
+        matchingBranches,
+        availableBranches,
+        suggestedPrefixes,
+        message: `${label} "${cleaned}" does not exist. Matching branches: ${matchingBranches.slice(0, 12).join(', ')}. Use an exact ref name or yggit_audit_branches(kind="all", patterns=["*${cleaned}*"], containsBranch=...) to inspect multiple matching branches.`,
+      })
+    }
+    const prefixHint = suggestedPrefixes.length > 0 ? ` Available prefixes: ${suggestedPrefixes.map((p) => p.prefix).join(', ')}.` : ''
+    throw new TargetBranchNotFoundError({
+      code: errorCode,
+      requestedTarget: cleaned,
+      matchingBranches: [],
+      availableBranches,
+      suggestedPrefixes,
+      message: `${label} "${cleaned}" does not exist in this repository.${prefixHint}`,
+    })
   }
 
-  for (const fallback of ['main', 'master']) {
-    try {
-      await gitExec(repo, ['rev-parse', '--verify', fallback])
-      return fallback
-    } catch {}
-  }
-
-  try {
-    const headBranch = await gitExec(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
-    if (headBranch && headBranch !== 'HEAD') return headBranch
-  } catch {}
-
-  return 'HEAD'
+  const { matchingBranches, availableBranches, suggestedPrefixes } = await collectBranchDiscovery(repo, '')
+  throw new TargetBranchNotFoundError({
+    code: errorCode,
+    requestedTarget: '',
+    matchingBranches,
+    availableBranches,
+    suggestedPrefixes,
+    message: `${label} is required. Confirm an exact branch name before querying.${matchingBranches.length > 0 ? ` Available branches: ${matchingBranches.slice(0, 8).join(', ')}.` : ''}`,
+  })
 }
 
 async function resolveTargetRemoteStatus(repo: string, resolvedTarget: string): Promise<{ targetIsRemote: boolean; remoteTargetRef?: string; originAheadBy?: number }> {
@@ -491,13 +580,14 @@ export async function getTodayMerges(params: {
       spotlightTargets: buildMergeSpotlightTargets(merges),
     }
   } catch (err) {
+    if (err instanceof TargetBranchNotFoundError) throw err
     const msg = err instanceof Error ? err.message : String(err)
     throw new Error(`Failed to get merges: ${msg}`)
   }
 }
 
 export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams): Promise<UnmergedBranchesResult> {
-  const { repo = '', targetBranch = 'master', includeRemote = true } = params
+  const { repo = '', targetBranch, includeRemote = true } = params
   const resolvedTarget = await resolveTargetBranch(repo, targetBranch)
 
   try {
@@ -545,7 +635,7 @@ export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams):
     }
 
     return {
-      targetBranch,
+      targetBranch: targetBranch || resolvedTarget,
       resolvedTargetBranch: resolvedTarget,
       totalUnmergedCount,
       localUnmergedCount,
@@ -561,7 +651,7 @@ export async function getGitUnmergedBranches(params: GetUnmergedBranchesParams):
 }
 
 export async function getGitMergedBranches(params: GetMergedBranchesParams): Promise<MergedBranchesResult> {
-  const { repo = '', targetBranch = 'master', includeRemote = true, limit, query, prefix, author, sortBy, includeMergeCommits } = params
+  const { repo = '', targetBranch, includeRemote = true, limit, query, prefix, author, sortBy, includeMergeCommits } = params
   const resolvedTarget = await resolveTargetBranch(repo, targetBranch)
 
   try {
@@ -730,7 +820,7 @@ export async function getGitMergedBranches(params: GetMergedBranchesParams): Pro
     }
 
     return {
-      targetBranch,
+      targetBranch: targetBranch || resolvedTarget,
       resolvedTargetBranch: resolvedTarget,
       targetIsRemote: remoteStatus.targetIsRemote,
       ...(remoteStatus.remoteTargetRef ? { remoteTargetRef: remoteStatus.remoteTargetRef } : {}),

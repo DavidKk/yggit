@@ -17,6 +17,7 @@ export function useGitAgentSpotlightSync({
   setSelectedFile,
   setFocusRequest,
   setConflictViewActive,
+  onLocateCommit,
 }: {
   view: GitLogView | null
   selectedHash: string
@@ -25,6 +26,7 @@ export function useGitAgentSpotlightSync({
   setSelectedFile: (file: string) => void
   setFocusRequest: (req: { hash: string } | null) => void
   setConflictViewActive: (active: boolean) => void
+  onLocateCommit?: (hash: string) => void
 }) {
   const spotlight = useOptionalSpotlight()
   const agent = useOptionalAgent()
@@ -51,13 +53,26 @@ export function useGitAgentSpotlightSync({
   }, [view?.repo, view?.remoteKey, view?.remoteUrl, view?.head, view?.branch, activeRepo, activeBranch, setActiveRepo, setActiveBranch])
 
   useEffect(() => {
-    if (registerNavigateHandler) {
-      return registerNavigateHandler((hash) => {
-        setSelectedHash(hash)
-        setFocusRequest({ hash })
-      })
+    const locate = (hash: string) => {
+      if (!hash) return
+      if (onLocateCommit) {
+        onLocateCommit(hash)
+        return
+      }
+      setSelectedHash(hash)
+      setFocusRequest({ hash })
     }
-  }, [registerNavigateHandler, setFocusRequest, setSelectedHash])
+    const onLocateEvent = (e: Event) => {
+      const hash = (e as CustomEvent<{ hash?: string }>).detail?.hash
+      if (typeof hash === 'string' && hash.trim()) locate(hash.trim())
+    }
+    window.addEventListener('yggit:locate_commit', onLocateEvent)
+    const unregister = registerNavigateHandler ? registerNavigateHandler(locate) : undefined
+    return () => {
+      window.removeEventListener('yggit:locate_commit', onLocateEvent)
+      unregister?.()
+    }
+  }, [onLocateCommit, registerNavigateHandler, setFocusRequest, setSelectedHash])
 
   useEffect(() => {
     if (spotlight?.codeAnnotation) {

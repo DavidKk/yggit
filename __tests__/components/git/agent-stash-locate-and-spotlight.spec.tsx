@@ -605,4 +605,56 @@ describe('Stash audit completeness, Sidebar Stash Spotlight, and clickable stash
       spyDriver.mockRestore()
     }
   })
+
+  it('renders bracketed, inline-code, and bare commit hashes as clickable jump controls in AgentFormattedMessage', () => {
+    const onNavigateCommit = jest.fn()
+
+    function CommitJumpHarness() {
+      const { registerNavigateHandler } = useSpotlight()
+      React.useEffect(() => registerNavigateHandler(onNavigateCommit), [registerNavigateHandler])
+      return (
+        <AgentFormattedMessage
+          content={['最近合并节点（共 1 条，当前返回 1 条）：[72021925]', '- 提交 `deadbeef` 尚未合入，共同祖先 abc1234', '- 日期 `20261208` 与单号 JZY-3479 不会被误判。'].join(
+            '\n'
+          )}
+        />
+      )
+    }
+
+    act(() => {
+      root.render(
+        <SpotlightProvider>
+          <CommitJumpHarness />
+        </SpotlightProvider>
+      )
+    })
+
+    const buttons = [...host.querySelectorAll('button')]
+    const bracketHashBtn = buttons.find((b) => b.textContent === '72021925')
+    const inlineHashBtn = buttons.find((b) => b.textContent === 'deadbeef')
+    const bareHashBtn = buttons.find((b) => b.textContent === 'abc1234')
+    const dateBtn = buttons.find((b) => b.textContent === '20261208')
+    const jiraBtn = buttons.find((b) => b.textContent === 'JZY-3479')
+
+    expect(bracketHashBtn).toBeDefined()
+    expect(inlineHashBtn).toBeDefined()
+    expect(bareHashBtn).toBeDefined()
+    expect(dateBtn).toBeUndefined()
+    expect(jiraBtn).toBeUndefined()
+
+    act(() => {
+      bracketHashBtn!.click()
+    })
+    expect(onNavigateCommit).toHaveBeenLastCalledWith('72021925')
+
+    act(() => {
+      inlineHashBtn!.click()
+    })
+    expect(onNavigateCommit).toHaveBeenLastCalledWith('deadbeef')
+
+    act(() => {
+      bareHashBtn!.click()
+    })
+    expect(onNavigateCommit).toHaveBeenLastCalledWith('abc1234')
+  })
 })

@@ -144,6 +144,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     [conflicts, openConflictView, selectedHash]
   )
 
+  const locateCommitRef = useRef<(hash: string) => void>(() => undefined)
+
   useGitAgentSpotlightSync({
     view,
     selectedHash,
@@ -152,6 +154,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedFile,
     setFocusRequest,
     setConflictViewActive,
+    onLocateCommit: (hash) => locateCommitRef.current(hash),
   })
 
   // 3-second hover timer for branch spotlight
@@ -382,6 +385,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelection,
     setView,
   })
+  locateCommitRef.current = handleLocateCommit
 
   const { frameStyle, resizeSidebar, resizeTree, commitSidebar, commitTree, fitSidebar, fitTree } = useGitLogPanelLayout({
     frameRef,

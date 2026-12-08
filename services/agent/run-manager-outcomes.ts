@@ -1,4 +1,5 @@
-import type { AgentChatMessage } from '@/lib/agent/types'
+import { extractSpotlightSnapshotFromUiEffects } from '@/lib/agent/agent-message-spotlight'
+import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall } from '@/lib/agent/types'
 
 import type { LocalServerAgentThread } from './run-store'
 
@@ -46,5 +47,76 @@ export function applyRunFailureThread(
           error: params.errMsg,
         }
       : null,
+  }
+}
+
+export function applyRunCompletedThread(
+  prev: LocalServerAgentThread,
+  params: {
+    activeAssistantId: string
+    resolvedContent: string
+    latestSuggestionCard: AgentPersistedSuggestionCard | null
+    repo?: string
+    sessionId?: string
+    runId: string
+    assistantMsgId: string
+    finalSummary: string
+    isFallbackReply: boolean
+  }
+): LocalServerAgentThread {
+  const spotlightSnapshot = extractSpotlightSnapshotFromUiEffects(prev.activeRun?.uiEffects)
+  return {
+    ...prev,
+    messages: prev.messages.map((m) =>
+      m.id === params.activeAssistantId
+        ? {
+            ...m,
+            content: params.resolvedContent,
+            tool_calls: undefined,
+            ...(params.latestSuggestionCard ? { suggestionCard: params.latestSuggestionCard } : {}),
+            ...(spotlightSnapshot.spotlightTargets ? { spotlightTargets: spotlightSnapshot.spotlightTargets } : {}),
+            ...(spotlightSnapshot.sidebarSpotlightTargets ? { sidebarSpotlightTargets: spotlightSnapshot.sidebarSpotlightTargets } : {}),
+            ...((spotlightSnapshot.spotlightTargets || spotlightSnapshot.sidebarSpotlightTargets) && params.repo ? { spotlightRepo: params.repo } : {}),
+            sessionId: params.sessionId,
+            runId: params.runId,
+            isFallback: params.isFallbackReply || undefined,
+            isStreaming: false,
+          }
+        : m
+    ),
+    activeResultSummary: params.finalSummary,
+    lastCompletedRunId: params.assistantMsgId,
+    activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
+  }
+}
+
+export function buildStepAdvanceMessages(params: { activeAssistantId: string; toolCalls: AgentToolCall[]; sessionId?: string; runId: string; step: number }): {
+  assistantCompleted: AgentChatMessage
+  nextAssistantId: string
+  nextAssistantPlaceholder: AgentChatMessage
+} {
+  const { activeAssistantId, toolCalls, sessionId, runId, step } = params
+  const nextAssistantId = `msg_${Date.now()}_${step + 1}`
+  return {
+    assistantCompleted: {
+      id: activeAssistantId,
+      role: 'assistant',
+      content: '',
+      tool_calls: toolCalls,
+      sessionId,
+      runId,
+      isStreaming: false,
+      createdAt: Date.now(),
+    },
+    nextAssistantId,
+    nextAssistantPlaceholder: {
+      id: nextAssistantId,
+      role: 'assistant',
+      content: '',
+      sessionId,
+      runId,
+      isStreaming: true,
+      createdAt: Date.now() + 1,
+    },
   }
 }

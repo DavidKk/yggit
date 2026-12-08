@@ -215,7 +215,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     confirm({
       title: t('gitAgent.skillResetPresetConfirmTitle') || 'Reset Preset Skill',
       description: t('gitAgent.skillResetPresetConfirmDesc') || 'Discard custom edits and restore this preset Skill to its default specification?',
-      confirmLabel: t('gitAgent.skillResetPresetBtn') || 'Reset to Default',
+      confirmLabel: t('gitAgent.skillResetPresetBtn') || 'Reset',
       onConfirm: async () => {
         const restored = await resetPresetSkill(skill.id)
         if (restored) {
@@ -500,7 +500,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
               {isPreset && skill?.isCustomized && (
                 <Button variant="default" onClick={handleResetPreset}>
                   <LuRotateCcw className="size-3.5 mr-1" />
-                  <span>{t('gitAgent.skillResetPresetBtn') || 'Reset to Default'}</span>
+                  <span>{t('gitAgent.skillResetPresetBtn') || 'Reset'}</span>
                 </Button>
               )}
               <Button variant="outline-fail" onClick={handleDelete}>

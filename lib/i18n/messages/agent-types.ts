@@ -298,6 +298,9 @@ export type GitAgentMessages = {
   copy?: string
   copied?: string
   quoteReply?: string
+  replaySpotlight?: string
+  clearMessageSpotlight?: string
+  spotlightWrongRepo?: string
   tokenUsageLabel?: string
   jumpToOriginalMessage?: string
   viewDiagnosticsLog?: string
@@ -816,6 +819,7 @@ export type GitAgentMessages = {
   agentErrWithReason: string
   agentFallbackCancelled: string
   agentFallbackEmptyResponse: string
+  agentFallbackStalled: string
   agentFallbackUnparsedToolOutput: string
   agentFallbackToolLimitWithTools: string
   agentFallbackToolLimitNoText: string
@@ -835,6 +839,7 @@ export type GitAgentMessages = {
   sidebarSpotlightJump: string
   locateStashTooltip: string
   locateBranchTooltip: string
+  locateCommitTooltip?: string
   stashAuditCompleteHeader: string
   stashAuditSummaryHeader: string
   branchAudit: {
@@ -854,6 +859,7 @@ export type GitAgentMessages = {
     author: string
     mergedInto: string
     notMergedInto: string
+    containsBranch?: string
     local: string
     remote: string
     merged: string
@@ -876,12 +882,29 @@ export type GitAgentMessages = {
     noMatchCardTitle?: string
     noMatchCardReason?: string
     refineQueryAction?: string
+    targetPickerCardTitle?: string
+    targetPickerCardReason?: string
+    targetPickerSourceReason?: string
+    confirmTargetBranchAction?: string
+    searchBranchPlaceholder?: string
     refineInputLabel?: string
     refineInputPlaceholder?: string
+    refineAddPlaceholder?: string
     suggestedPrefixesLabel?: string
     scopeAll?: string
     scopeLocal?: string
     scopeRemote?: string
+    containmentContained?: string
+    containmentNotContained?: string
+    containmentInSync?: string
+    containmentCommonAncestor?: string
+    containmentMoreCommits?: string
+    mergedQuerySummary?: string
+    unmergedQuerySummary?: string
+    recentMergesHeader?: string
+    localBranchesHeader?: string
+    remoteBranchesHeader?: string
+    remoteSampleNote?: string
   }
   sessionMenuTooltip: string
   newSession: string

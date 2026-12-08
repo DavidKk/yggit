@@ -4,6 +4,7 @@ import { makeShareUrl } from '@/lib/git/resolver'
 import { driverModeFromPathname, extractRepoSlugFromPathname, withDriverModePath } from '@/lib/git/route-mode'
 import { tNow } from '@/lib/i18n/current'
 
+import { extractSpotlightSnapshotFromToolResult } from './agent-message-spotlight'
 import { BRANCH_AUDIT_CAPABILITY, BRANCH_AUDIT_TOOL_NAME, requiresLocalBranchAudit, validBranchAuditInput } from './branch-audit-capability'
 import { readBranchAuditReport } from './branch-audit-report'
 import type { AgentApprovalDecision, ClientServerPendingApproval } from './local-server-sync'
@@ -211,11 +212,15 @@ export async function runPageCapabilityAction(params: {
       fail(failure)
       return
     }
+    const snapshot = result.ok ? extractSpotlightSnapshotFromToolResult({ result: result.result }) : {}
     updateMessage((original) => ({
       ...original,
       content: `${tNow('gitAgent.branchAudit.resultProject', { project: resolvedProject.name })}\n\n${report.content}`,
       branchAuditFilters: report.filters,
       branchAuditRepo: branchAuditRepoKey(target.mode, resolvedCheckout),
+      ...(snapshot.spotlightTargets ? { spotlightTargets: snapshot.spotlightTargets } : {}),
+      ...(snapshot.sidebarSpotlightTargets ? { sidebarSpotlightTargets: snapshot.sidebarSpotlightTargets } : {}),
+      ...((snapshot.spotlightTargets || snapshot.sidebarSpotlightTargets) && resolvedCheckout ? { spotlightRepo: resolvedCheckout } : {}),
       suggestionCard: { ...card, status: 'triggered', triggeredActionId: actionId, reason: undefined },
     }))
     notify.success(tNow('gitAgent.branchAudit.resultSaved'))

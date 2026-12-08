@@ -8,6 +8,8 @@ import { Tooltip } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
+const COMMIT_HASH_EXACT_RE = /^[0-9a-f]{7,40}$/i
+const COMMIT_HASH_WITH_ALPHA_RE = /^(?=.*[a-f])[0-9a-f]{7,40}$/i
 const INLINE_TOKEN_RE = /(`[^`]+`|\*\*[^*]+\*\*|\bstash@\{\d+\})/g
 const STASH_TEXT_RE = /(\bstash@\{\d+\})/g
 const BRANCH_DELIM_RE = /([\s,，。；;：:（）()[\]【】「」"'<>、]+)/
@@ -27,6 +29,14 @@ function triggerSidebarLocate(spotlight: ReturnType<typeof useOptionalSpotlight>
     spotlight.locateSidebarItem(section, id)
   } else if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('yggit:locate_sidebar_item', { detail: { section, id } }))
+  }
+}
+
+function triggerCommitLocate(spotlight: ReturnType<typeof useOptionalSpotlight>, hash: string) {
+  if (spotlight?.focusTarget) {
+    spotlight.focusTarget(hash)
+  } else if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('yggit:locate_commit', { detail: { hash } }))
   }
 }
 
@@ -107,21 +117,40 @@ function BranchLocateChip({ branchName, section, bold = false, inlineCode = fals
   )
 }
 
+function CommitLocateChip({ hash, bold = false, inlineCode = false }: { hash: string; bold?: boolean; inlineCode?: boolean }) {
+  const t = useT()
+  const spotlight = useOptionalSpotlight()
+  const shortLabel = hash.length > 10 ? hash.slice(0, 7) : hash
+  const ariaLabel = t('gitAgent.locateCommitTooltip', { commit: shortLabel }) || `Jump to commit ${shortLabel}`
+
+  const handleClick = (e: React.MouseEvent) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
+    if (sel) return
+    e.stopPropagation()
+    triggerCommitLocate(spotlight, hash)
+  }
+
+  return (
+    <Tooltip content={ariaLabel} placement="top">
+      <button type="button" onClick={handleClick} className={`${locateChipClassName(inlineCode, bold)} font-mono`} aria-label={ariaLabel}>
+        <span>{hash}</span>
+      </button>
+    </Tooltip>
+  )
+}
+
+function isCommitHashToken(token: string, prevDelim?: string, nextDelim?: string): boolean {
+  if (!COMMIT_HASH_EXACT_RE.test(token)) return false
+  if (prevDelim?.endsWith('[') && nextDelim?.startsWith(']')) return true
+  return COMMIT_HASH_WITH_ALPHA_RE.test(token)
+}
+
 function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: boolean }) {
   const spotlight = useOptionalSpotlight()
   const branchLookup = spotlight?.sidebarBranchLookup
   const chunks = useMemo(() => text.split(STASH_TEXT_RE).filter(Boolean), [text])
 
   const renderPlain = (keyPrefix: string, segment: string) => {
-    if (!branchLookup || branchLookup.size === 0) {
-      return bold ? (
-        <strong key={keyPrefix} className="font-semibold text-ink">
-          {segment}
-        </strong>
-      ) : (
-        <span key={keyPrefix}>{segment}</span>
-      )
-    }
     const parts = segment.split(BRANCH_DELIM_RE).filter(Boolean)
     return parts.map((part, pIdx) => {
       const resolved = resolveBranchToken(part, branchLookup)
@@ -132,6 +161,9 @@ function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: 
             {resolved.suffix}
           </React.Fragment>
         )
+      }
+      if (isCommitHashToken(part, parts[pIdx - 1], parts[pIdx + 1])) {
+        return <CommitLocateChip key={`${keyPrefix}-${pIdx}`} hash={part} bold={bold} />
       }
       return bold ? (
         <strong key={`${keyPrefix}-${pIdx}`} className="font-semibold text-ink">
@@ -146,7 +178,7 @@ function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: 
   return <>{chunks.map((chunk, idx) => (STASH_REF_EXACT_RE.test(chunk) ? <StashLocateChip key={idx} stashId={chunk} bold={bold} /> : renderPlain(`seg-${idx}`, chunk)))}</>
 }
 
-/** Formats inline bold, inline code, and clickable stash / branch panel locate chips. */
+/** Formats inline bold, inline code, and clickable stash / branch / commit locate chips. */
 function InlineFormatted({ text }: { text: string }) {
   const spotlight = useOptionalSpotlight()
   const branchLookup = spotlight?.sidebarBranchLookup
@@ -164,6 +196,9 @@ function InlineFormatted({ text }: { text: string }) {
           const branchHit = branchLookup?.get(trimmedInner)
           if (branchHit) {
             return <BranchLocateChip key={idx} branchName={branchHit.name} section={branchHit.section} inlineCode />
+          }
+          if (COMMIT_HASH_EXACT_RE.test(trimmedInner) && !/^20\d{6}$/.test(trimmedInner)) {
+            return <CommitLocateChip key={idx} hash={trimmedInner} inlineCode />
           }
           return (
             <code key={idx} className="rounded bg-[var(--overlay-10)] px-1 py-0.5 font-mono text-[11px] text-accent font-medium mx-0.5">

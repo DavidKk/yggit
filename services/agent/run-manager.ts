@@ -1,8 +1,15 @@
 import crypto from 'node:crypto'
 
-import { buildToolCallSignature, localizeAgentError, resolveFallbackAssistantContent, type ToolExecutionSummary, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import {
+  buildToolCallSignature,
+  isStallPlaceholderReply,
+  localizeAgentError,
+  resolveFallbackAssistantContent,
+  type ToolExecutionSummary,
+  translateForLocale,
+} from '@/lib/agent/agent-reply-fallback'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
-import { recordCompletedRoundSignature, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
+import { appendStallNudgeMessages, recordCompletedRoundSignature, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { formatReferencedUserMessage } from '@/lib/agent/message-reference'
@@ -17,6 +24,7 @@ import { shouldAllowAutoCompactPromptDowngrade, withSystemPrompt } from '@/lib/a
 import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
 import {
   executePlannedStagesAndSynthesize,
+  expandActiveToolsOnLookupMiss,
   learnOverflowContextLimit,
   recoverOverflowSplitStrategy,
   resolvePassthroughStrategySync,
@@ -25,7 +33,7 @@ import {
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
 import { readServerAgentPermissions } from './permission-store'
-import { applyRunFailureThread, applyRunLimitFallbackThread, finalizeStreamingMessages } from './run-manager-outcomes'
+import { applyRunCompletedThread, applyRunFailureThread, applyRunLimitFallbackThread, buildStepAdvanceMessages, finalizeStreamingMessages } from './run-manager-outcomes'
 import {
   deleteServerAgentThread,
   type LocalAgentPendingApproval,
@@ -404,7 +412,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         return { ok: false, result: 'Tool requires interactive main-thread approval.' }
       }
       const res = await executeBackgroundRunTool(childName, childArgs, repo)
-      return { ok: res.ok, result: res.ok ? (res.data ?? { ok: true }) : res.error || 'Tool error' }
+      return { ok: res.ok, result: res.ok ? (res.data ?? { ok: true }) : res.data ? { error: res.error || 'Tool error', ...res.data } : res.error || 'Tool error' }
     }
 
     const runMultiTaskIfPlanned = async (): Promise<{ res: Awaited<ReturnType<typeof runLlm>>; streamed: string } | null> => {
@@ -454,6 +462,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       const maybeCompact = shouldAllowAutoCompactPromptDowngrade(config) ? applyCompactPromptIfNeeded(built, tier) : built
       return compactHistoryForModel(maybeCompact, tier)
     }
+
+    let stallRetries = 0
 
     for (let step = 0; !deadline.signal.aborted; step += 1) {
       let systemMessages = prepareSystemMessages(loopHistory, budgetTier)
@@ -521,6 +531,13 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         toolCalls = undefined
       }
       if (!toolCalls?.length) {
+        const cleaned = stripToolCodeBlocks(rawContent)
+        const stalled = isStallPlaceholderReply(cleaned)
+        if (stalled && stallRetries < 1 && tools.length > 0) {
+          stallRetries += 1
+          loopHistory = appendStallNudgeMessages(loopHistory, rawContent)
+          continue
+        }
         latestSuggestionCard = await finalizeBranchCleanupSuggestionCard({
           latestSuggestionCard,
           prompt: latestPrompt,
@@ -530,35 +547,26 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
           allowClientFollowUpSuggestion: Boolean(repo),
           t,
         })
-        const cleaned = stripToolCodeBlocks(rawContent)
-        const isFallbackReply = !cleaned.trim()
-        const resolvedContent = !isFallbackReply ? cleaned : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
+        const isFallbackReply = !cleaned.trim() || stalled
+        const resolvedContent = !isFallbackReply ? cleaned : stalled ? t('gitAgent.agentFallbackStalled') : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
         const finalSummary =
           resolvedContent
             .split('\n')
             .find((line) => line.trim())
             ?.slice(0, 120) || t('gitAgent.agentFallbackEmptyResponse')
         commitThread(
-          (prev) => ({
-            ...prev,
-            messages: prev.messages.map((m) =>
-              m.id === activeAssistantId
-                ? {
-                    ...m,
-                    content: resolvedContent,
-                    tool_calls: undefined,
-                    ...(latestSuggestionCard ? { suggestionCard: latestSuggestionCard } : {}),
-                    sessionId,
-                    runId: resolvedRunId,
-                    isFallback: isFallbackReply || undefined,
-                    isStreaming: false,
-                  }
-                : m
-            ),
-            activeResultSummary: finalSummary,
-            lastCompletedRunId: assistantMsgId,
-            activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,
-          }),
+          (prev) =>
+            applyRunCompletedThread(prev, {
+              activeAssistantId,
+              resolvedContent,
+              latestSuggestionCard,
+              repo,
+              sessionId,
+              runId: resolvedRunId,
+              assistantMsgId,
+              finalSummary,
+              isFallbackReply,
+            }),
           { forceDisk: true }
         )
         return
@@ -585,6 +593,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       const newEffects: LocalAgentUiEffect[] = []
       const roundExecutedCalls: Array<{ toolName: string; args?: Record<string, unknown>; ok: boolean }> = []
 
+      const roundToolOutcomes: Array<{ ok: boolean; result: unknown }> = []
       const preparedCalls = toolCalls.map((tc) => {
         let parsedArgs: Record<string, unknown> = {}
         try {
@@ -753,8 +762,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
               })
             }
 
-            const rawResultObj = 'result' in execRes ? execRes.result : execRes.ok ? (execRes.data ?? { ok: true }) : { ok: false, error: execRes.error || 'Tool error' }
+            const rawResultObj =
+              'result' in execRes ? execRes.result : execRes.ok ? (execRes.data ?? { ok: true }) : { ok: false, error: execRes.error || 'Tool error', ...(execRes.data ?? {}) }
             recordBranchToolResult(branchToolRecords, tc.function.name, normalizedToolArgs, execRes.ok, rawResultObj)
+            roundToolOutcomes.push({ ok: execRes.ok, result: rawResultObj })
             const shapedText = compactToolResultForModel(rawResultObj, budgetSpec.maxToolResultChars)
             toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: compactTracePreview(shapedText) })
             roundExecutedCalls.push({ toolName: tc.function.name, args: parsedArgs, ok: execRes.ok })
@@ -786,32 +797,30 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         break
       }
 
+      const expandedTools = expandActiveToolsOnLookupMiss({
+        activeTools: tools,
+        availableTools: allTools,
+        allowedToolNames,
+        toolResults: roundToolOutcomes,
+      })
+      if (expandedTools) {
+        tools = expandedTools
+        toolDefByName = new Map(tools.map((tDef) => [tDef.function.name, tDef]))
+      }
+
       const repeatedBeforeRound = seenRoundSignatures.has(currentSig)
       const mutatedState = recordCompletedRoundSignature({ seenSignatures: seenRoundSignatures, currentSig, executedCalls: roundExecutedCalls })
       if (!mutatedState && repeatedBeforeRound) {
         forceToolsEmpty = true
       }
 
-      const assistantCompleted: AgentChatMessage = {
-        id: activeAssistantId,
-        role: 'assistant',
-        content: '',
-        tool_calls: toolCalls,
+      const { assistantCompleted, nextAssistantId, nextAssistantPlaceholder } = buildStepAdvanceMessages({
+        activeAssistantId,
+        toolCalls,
         sessionId,
         runId: resolvedRunId,
-        isStreaming: false,
-        createdAt: Date.now(),
-      }
-      const nextAssistantId = `msg_${Date.now()}_${step + 1}`
-      const nextAssistantPlaceholder: AgentChatMessage = {
-        id: nextAssistantId,
-        role: 'assistant',
-        content: '',
-        sessionId,
-        runId: resolvedRunId,
-        isStreaming: true,
-        createdAt: Date.now() + 1,
-      }
+        step,
+      })
 
       loopHistory = [...loopHistory, assistantCompleted, ...toolMessages]
       activeAssistantId = nextAssistantId

@@ -57,6 +57,13 @@ export const BRANCH_FILTER_INPUT_PROPERTIES = {
   onlyMerged: { type: 'boolean' },
   mergedInto: { type: 'string', minLength: 1, maxLength: 256 },
   notMergedInto: { type: 'string', minLength: 1, maxLength: 256, description: 'Exclude branches already merged into this ref (e.g. "master" or "main").' },
+  containsBranch: {
+    type: 'string',
+    minLength: 1,
+    maxLength: 256,
+    description:
+      'Filter branches containing this ref (git --contains, e.g. "feature/xyz"). Combine with patterns=["*release*","master"] to check which target branches include a feature/hotfix branch.',
+  },
   excludeCurrent: { type: 'boolean' },
   force: { type: 'boolean' },
   names: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1, maxLength: 256 } },
@@ -73,6 +80,7 @@ export interface BranchFilterCriteria {
   onlyMerged: boolean
   mergedInto: string
   notMergedInto: string | null
+  containsBranch: string | null
   excludeCurrent: boolean
   names: Set<string> | null
   hasFilter: boolean
@@ -96,6 +104,7 @@ export function parseBranchFilterCriteria(input: Record<string, unknown>, option
   const onlyMerged = input.onlyMerged === true || (input.onlyMerged !== false && mergedIntoInput.length > 0)
   const mergedInto = mergedIntoInput || 'master'
   const notMergedInto = typeof input.notMergedInto === 'string' ? input.notMergedInto.trim() || null : null
+  const containsBranch = typeof input.containsBranch === 'string' ? input.containsBranch.trim() || null : null
   const excludeCurrent = input.excludeCurrent !== false
   const validNames = Array.isArray(input.names) ? input.names.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean) : []
   const names = validNames.length > 0 ? new Set(validNames) : null
@@ -108,10 +117,11 @@ export function parseBranchFilterCriteria(input: Record<string, unknown>, option
     query !== null ||
     onlyMerged ||
     notMergedInto !== null ||
+    containsBranch !== null ||
     names !== null ||
     kind === 'local' ||
     kind === 'remote'
-  return { kind, minAgeDays, maxAgeDays, prefix, patterns, author, query, onlyMerged, mergedInto, notMergedInto, excludeCurrent, names, hasFilter }
+  return { kind, minAgeDays, maxAgeDays, prefix, patterns, author, query, onlyMerged, mergedInto, notMergedInto, containsBranch, excludeCurrent, names, hasFilter }
 }
 
 export function parseBranchAuditCriteria(input: Record<string, unknown>) {
@@ -128,6 +138,7 @@ export function branchAuditFilters(criteria: BranchFilterCriteria) {
     ...(criteria.maxAgeDays !== null ? { maxAgeDays: criteria.maxAgeDays } : {}),
     ...(criteria.onlyMerged ? { mergedInto: criteria.mergedInto } : {}),
     ...(criteria.notMergedInto ? { notMergedInto: criteria.notMergedInto } : {}),
+    ...(criteria.containsBranch ? { containsBranch: criteria.containsBranch } : {}),
     ...(criteria.excludeCurrent ? { excludeCurrent: true } : {}),
     ...(criteria.names ? { names: [...criteria.names] } : {}),
   }
@@ -139,6 +150,7 @@ export function describeBranchFilterCriteria(criteria: BranchFilterCriteria): st
   if (criteria.kind !== 'all') parts.push(`kind=${criteria.kind}`)
   if (criteria.onlyMerged) parts.push(`merged->${criteria.mergedInto}`)
   if (criteria.notMergedInto) parts.push(`!merged->${criteria.notMergedInto}`)
+  if (criteria.containsBranch) parts.push(`contains=${criteria.containsBranch}`)
   if (criteria.prefix) parts.push(`prefix=${criteria.prefix}`)
   if (criteria.patterns) parts.push(`patterns=[${criteria.patterns.join(',')}]`)
   if (criteria.author) parts.push(`author="${criteria.author}"`)

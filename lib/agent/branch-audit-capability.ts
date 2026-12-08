@@ -1,9 +1,10 @@
 import { BRANCH_FILTER_INPUT_PROPERTIES } from './branch-audit-helper'
+import type { AgentToolDefinition } from './types'
 
 export const BRANCH_AUDIT_TOOL_NAME = 'yggit_audit_branches'
 
 export const BRANCH_AUDIT_MODEL_GUIDANCE =
-  'When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for inclusion, notMergedInto for exclusion (both may apply). Use patterns=["feat/*","feature/*"] (OR matching with * and ?) when a naming category spans multiple prefixes or wildcards like "*hotfix*". Use kind="all" when scope is open; if 0 matches return, inspect suggestedPrefixes/hint before concluding none exist. For a scope-only follow-up, pass kind + reusePreviousFilters=true. Treat the current tool result as evidence.'
+  'When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for branches merged INTO a target, notMergedInto for exclusion, and containsBranch for target branches (e.g. patterns=["*release*","master"]) containing a specific source branch (git --contains). Use patterns=["feat/*","feature/*"] (OR matching with * and ?) when a naming category spans multiple prefixes or wildcards like "*hotfix*". Default to kind="all" (both local and remote) unless the user explicitly specifies local-only or remote-only; if 0 matches return, inspect suggestedPrefixes/hint before concluding none exist. For a scope-only follow-up, pass kind + reusePreviousFilters=true. Treat the current tool result as evidence.'
 
 export const BRANCH_AUDIT_CAPABILITY = {
   page: 'git' as const,
@@ -48,6 +49,28 @@ function matchesProperty(value: unknown, schema: AuditProperty): boolean {
   return schema.type === 'boolean' && typeof value === 'boolean'
 }
 
+/** Drop nullish or blank optional fields produced by compact models before schema validation. */
+export function sanitizeBranchAuditInput(input: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {}
+  for (const [key, raw] of Object.entries(input)) {
+    if (raw === undefined || raw === null) continue
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim()
+      if (!trimmed) continue
+      clean[key] = trimmed
+      continue
+    }
+    if (Array.isArray(raw)) {
+      const items = raw.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== '' && v !== null && v !== undefined)
+      if (items.length === 0) continue
+      clean[key] = items
+      continue
+    }
+    clean[key] = raw
+  }
+  return clean
+}
+
 export function validBranchAuditInput(input: unknown, schema: unknown = BRANCH_AUDIT_CAPABILITY.inputSchema): input is Record<string, unknown> {
   if (!input || typeof input !== 'object' || Array.isArray(input) || !schema || typeof schema !== 'object' || !('properties' in schema)) return false
   const properties = schema.properties as Record<string, AuditProperty>
@@ -58,6 +81,15 @@ export function validBranchAuditInput(input: unknown, schema: unknown = BRANCH_A
   )
 }
 
+export const BRANCH_AUDIT_SERVER_TOOL: AgentToolDefinition = {
+  type: 'function',
+  function: {
+    name: BRANCH_AUDIT_CAPABILITY.name,
+    description: BRANCH_AUDIT_CAPABILITY.description,
+    parameters: BRANCH_AUDIT_CAPABILITY.inputSchema as unknown as AgentToolDefinition['function']['parameters'],
+  },
+}
+
 export function requiresLocalBranchAudit(args: Record<string, unknown>): boolean {
-  return Boolean(args.mergedInto || args.notMergedInto || args.onlyMerged === true)
+  return Boolean(args.mergedInto || args.notMergedInto || args.containsBranch || args.onlyMerged === true)
 }

@@ -147,6 +147,7 @@ export const generalMenusFr: GeneralMenusSubset = {
   agentErrWithReason: 'Échec de la requête : {reason}',
   agentFallbackCancelled: 'La requête a été interrompue ou a expiré avant de produire une réponse complète.',
   agentFallbackEmptyResponse: 'Le modèle n’a renvoyé aucun contenu (expiration, arrêt prématuré ou réponse illisible). Veuillez réessayer.',
+  agentFallbackStalled: 'Désolé, un problème est survenu et la requête n’a pas pu aboutir. Veuillez réessayer plus tard.',
   agentFallbackUnparsedToolOutput: 'Le modèle a renvoyé une syntaxe d’outil non analysable sans texte final. Extrait brut :',
   agentFallbackToolLimitWithTools: '{count} appel(s) d’outil exécuté(s), mais le dernier tour a encore émis un appel d’outil sans résumé. Résumé des outils :',
   agentFallbackToolLimitNoText: 'Nombre maximal de tours d’outils atteint ({count}) sans résumé textuel final. Résumé des outils :',
@@ -291,6 +292,7 @@ export const generalMenusDe: GeneralMenusSubset = {
   agentErrWithReason: 'Anfrage fehlgeschlagen: {reason}',
   agentFallbackCancelled: 'Die Anfrage wurde abgebrochen oder ist vor einer vollständigen Antwort abgelaufen.',
   agentFallbackEmptyResponse: 'Das Modell hat keinen Text zurückgegeben (Timeout, Abbruch oder nicht lesbare Antwort). Bitte erneut versuchen.',
+  agentFallbackStalled: 'Entschuldigung, die Anfrage konnte wegen eines Problems nicht fortgesetzt werden. Bitte versuchen Sie es später erneut.',
   agentFallbackUnparsedToolOutput: 'Das Modell hat nicht ausführbare Tool-Syntax ohne Textantwort geliefert. Roher Auszug:',
   agentFallbackToolLimitWithTools:
     '{count} Tool-Aufruf(e) ausgeführt, aber im letzten Schritt wurde erneut eine Tool-Anweisung statt einer Zusammenfassung ausgegeben. Ergebnisübersicht:',
@@ -435,6 +437,7 @@ export const generalMenusEs: GeneralMenusSubset = {
   agentErrWithReason: 'Error en la solicitud: {reason}',
   agentFallbackCancelled: 'La solicitud se interrumpió o agotó el tiempo antes de generar una respuesta completa.',
   agentFallbackEmptyResponse: 'El modelo no devolvió contenido (posible timeout, salida anticipada o respuesta no válida). Reintenta o cambia de modelo.',
+  agentFallbackStalled: 'Lo siento, ocurrió un problema y no pude continuar. Inténtalo de nuevo más tarde.',
   agentFallbackUnparsedToolOutput: 'El modelo devolvió sintaxis de herramientas no ejecutable sin respuesta de texto. Extracto original:',
   agentFallbackToolLimitWithTools:
     'Se ejecutaron {count} llamada(s) a herramientas, pero el último turno volvió a emitir una instrucción de herramienta sin resumen. Resumen de herramientas:',
@@ -521,6 +524,7 @@ export const generalMenusPtBr: GeneralMenusSubset = {
   agentErrWithReason: 'Falha na solicitação: {reason}',
   agentFallbackCancelled: 'A solicitação foi interrompida ou expirou antes de gerar uma resposta completa.',
   agentFallbackEmptyResponse: 'O modelo não retornou conteúdo (tempo esgotado, saída antecipada ou resposta inválida). Tente novamente.',
+  agentFallbackStalled: 'Desculpe, ocorreu um problema e não foi possível continuar. Tente novamente mais tarde.',
   agentFallbackUnparsedToolOutput: 'O modelo retornou sintaxe de ferramenta não executável sem texto final. Trecho bruto:',
   agentFallbackToolLimitWithTools:
     '{count} chamada(s) de ferramenta executada(s), mas o último turno emitiu apenas uma instrução de ferramenta sem resumo. Resumo das ferramentas:',
@@ -619,6 +623,7 @@ export const generalMenusRu: GeneralMenusSubset = {
   agentErrWithReason: 'Ошибка запроса: {reason}',
   agentFallbackCancelled: 'Запрос был прерван или истёк по таймауту до получения полного ответа.',
   agentFallbackEmptyResponse: 'Модель не вернула текст (возможно, из-за таймаута, раннего завершения или ошибки разбора). Повторите попытку.',
+  agentFallbackStalled: 'Извините, возникла проблема и продолжить обработку не удалось. Повторите попытку позже.',
   agentFallbackUnparsedToolOutput: 'Модель вернула нераспознанный синтаксис вызова инструментов без текстового ответа. Фрагмент вывода:',
   agentFallbackToolLimitWithTools: 'Выполнено вызовов инструментов: {count}, но на последнем шаге модель снова выдала невыполненную инструкцию инструмента. Сводка результатов:',
   agentFallbackToolLimitNoText: 'Достигнут предел шагов инструментов ({count}), но модель не сформировала итоговый текст. Сводка результатов:',

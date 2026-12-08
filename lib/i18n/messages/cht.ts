@@ -1355,7 +1355,7 @@ export const cht: MessageTree = {
     agentTestDesc: '验证服务連線并重新整理可用模型列表。',
     agentTesting: '正在連線',
     agentConnected: '测试成功',
-    agentSave: '儲存設定',
+    agentSave: '儲存',
     agentSaved: 'Agent 設定已儲存。',
     agentDelete: '刪除',
     agentNoModels: '暂无可用模型',

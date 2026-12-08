@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 
 import { matchesBranchPattern, normalizeBranchPatternList, type SuggestedBranchPrefix, summarizeAvailableBranchPrefixes } from '@/lib/agent/branch-pattern-matcher'
 
-import { cleanBranchName, resolveTargetBranch, type SpotlightTarget } from './agent-merge-queries'
+import { cleanBranchName, resolveTargetBranch, type SpotlightTarget, TargetBranchNotFoundError } from './agent-merge-queries'
 import { resolveGitRepo } from './read'
 
 export type {
@@ -34,6 +34,8 @@ async function gitExec(repo: string, args: string[]): Promise<string> {
 }
 
 export interface BranchContainmentResult {
+  sourceBranch?: string
+  targetBranch?: string
   contained: boolean
   commonAncestor: string
   unmergedCommitsCount: number
@@ -56,21 +58,50 @@ export interface FindCommitsResult {
   spotlightTargets: SpotlightTarget[]
 }
 
+export { TargetBranchNotFoundError }
+
+export interface CandidateCommitSummary {
+  hash: string
+  shortHash: string
+  author: string
+  date: string
+  subject: string
+}
+
+export class CommitNotFoundError extends Error {
+  readonly code = 'commit_not_found'
+  readonly requestedCommit: string
+  readonly candidateCommits: CandidateCommitSummary[]
+  readonly matchingBranches: string[]
+
+  constructor(params: { requestedCommit: string; candidateCommits: CandidateCommitSummary[]; matchingBranches: string[]; message: string }) {
+    super(params.message)
+    this.name = 'CommitNotFoundError'
+    this.requestedCommit = params.requestedCommit
+    this.candidateCommits = params.candidateCommits
+    this.matchingBranches = params.matchingBranches
+  }
+}
+
 /**
  * Checks branch containment and detects whether targetBranch was contaminated
  * with commits from sourceBranch (or vice versa).
  */
 export async function checkBranchContainment(params: { repo?: string; sourceBranch: string; targetBranch: string }): Promise<BranchContainmentResult> {
   const { repo = '', sourceBranch, targetBranch } = params
-  const cleanSource = cleanBranchName(sourceBranch)
-  const resolvedTarget = await resolveTargetBranch(repo, targetBranch)
+  const cleanSource = await resolveTargetBranch(repo, sourceBranch, 'source')
+  const resolvedTarget = await resolveTargetBranch(repo, targetBranch, 'target')
 
   try {
     // 1. Find common ancestor
     const commonAncestor = await gitExec(repo, ['merge-base', cleanSource, resolvedTarget]).catch(() => '')
 
     // 2. Commits in sourceBranch but NOT in targetBranch
-    const sourceOnlyRaw = await gitExec(repo, ['log', `${resolvedTarget}..${cleanSource}`, '--pretty=format:%H%x1f%s%x1f%an', '-n', '50']).catch(() => '')
+    const [sourceOnlyRaw, sourceOnlyCountRaw] = await Promise.all([
+      gitExec(repo, ['log', `${resolvedTarget}..${cleanSource}`, '--pretty=format:%H%x1f%s%x1f%an', '-n', '50']).catch(() => ''),
+      gitExec(repo, ['rev-list', '--count', `${resolvedTarget}..${cleanSource}`]).catch(() => ''),
+    ])
+    const parsedCount = parseInt(sourceOnlyCountRaw, 10)
 
     const unmergedCommits = sourceOnlyRaw
       ? sourceOnlyRaw
@@ -93,7 +124,13 @@ export async function checkBranchContainment(params: { repo?: string; sourceBran
 
     // 4. Commits in targetBranch that might have originated from sourceBranch
     // (Checking if any unmergedCommits were cherry-picked or already merged)
-    const contaminatingRaw = await gitExec(repo, ['log', `${commonAncestor}..${resolvedTarget}`, '--pretty=format:%H%x1f%s%x1f%an', '-n', '50']).catch(() => '')
+    const contaminatingRaw = await gitExec(repo, [
+      'log',
+      commonAncestor ? `${commonAncestor}..${resolvedTarget}` : resolvedTarget,
+      '--pretty=format:%H%x1f%s%x1f%an',
+      '-n',
+      '50',
+    ]).catch(() => '')
 
     const targetBranchCommits = contaminatingRaw
       ? contaminatingRaw
@@ -119,16 +156,19 @@ export async function checkBranchContainment(params: { repo?: string; sourceBran
       })
     })
 
+    const totalUnmergedCount = Number.isFinite(parsedCount) && parsedCount >= unmergedCommits.length ? parsedCount : unmergedCommits.length
     const summary = isAncestor
-      ? `Branch '${targetBranch}' fully contains all commits from '${sourceBranch}'.`
-      : unmergedCommits.length > 0
-        ? `Branch '${targetBranch}' does NOT contain ${unmergedCommits.length} commits from '${sourceBranch}'. Common ancestor is ${commonAncestor.slice(0, 7)}.`
-        : `Branches '${sourceBranch}' and '${targetBranch}' are in sync or diverge from ${commonAncestor.slice(0, 7)}.`
+      ? `Branch '${resolvedTarget}' fully contains all commits from '${cleanSource}'.`
+      : totalUnmergedCount > 0
+        ? `Branch '${resolvedTarget}' does NOT contain ${totalUnmergedCount} commits from '${cleanSource}'. Common ancestor is ${commonAncestor.slice(0, 7)}.`
+        : `Branches '${cleanSource}' and '${resolvedTarget}' are in sync or diverge from ${commonAncestor.slice(0, 7)}.`
 
     return {
+      sourceBranch: cleanSource,
+      targetBranch: resolvedTarget,
       contained: isAncestor,
       commonAncestor,
-      unmergedCommitsCount: unmergedCommits.length,
+      unmergedCommitsCount: totalUnmergedCount,
       unmergedCommits,
       pollutingCommitsCount: 0,
       pollutingCommits: targetBranchCommits.slice(0, 10),
@@ -149,12 +189,17 @@ export async function findGitCommits(params: { repo?: string; query?: string; au
 
   const args = ['log', '--pretty=format:%H%x1f%h%x1f%an%x1f%ad%x1f%s', '--date=iso', `-n`, String(maxCount)]
 
-  if (query) args.push(`--grep=${query}`)
-  if (author) args.push(`--author=${author}`)
+  if (query) args.push('-i', `--grep=${query}`)
+  if (author) args.push('-i', `--author=${author}`)
   if (since) args.push(`--since=${since}`)
 
   try {
-    const raw = await gitExec(repo, args)
+    let raw = await gitExec(repo, args)
+    // When explicit filters find nothing on HEAD, scan all local and remote refs before giving up.
+    if (!raw && (query || author)) {
+      const allArgs = ['log', '--all', ...args.slice(1)]
+      raw = await gitExec(repo, allArgs)
+    }
     const commits = raw
       ? raw
           .split('\n')
@@ -196,6 +241,51 @@ export async function findGitCommits(params: { repo?: string; query?: string; au
 /**
  * Retrieves detailed commit info including stat summary and changed files.
  */
+async function discoverMissingCommitCandidates(
+  repo: string,
+  needle: string
+): Promise<{
+  candidateCommits: CandidateCommitSummary[]
+  matchingBranches: string[]
+}> {
+  const seenHashes = new Set<string>()
+  const candidateCommits: CandidateCommitSummary[] = []
+  if (needle) {
+    if (/^[0-9a-f]{3,40}$/i.test(needle)) {
+      const recentAll = await gitExec(repo, ['log', '--all', '--pretty=format:%H%x1f%h%x1f%an%x1f%ad%x1f%s', '--date=iso', '-n', '200']).catch(() => '')
+      const lowerNeedle = needle.toLowerCase()
+      for (const line of recentAll.split('\n')) {
+        if (!line.trim()) continue
+        const [hash = '', shortHash = '', commitAuthor = '', date = '', subject = ''] = line.split('\x1f')
+        if (hash.toLowerCase().startsWith(lowerNeedle) && !seenHashes.has(hash)) {
+          seenHashes.add(hash)
+          candidateCommits.push({ hash, shortHash, author: commitAuthor, date, subject })
+          if (candidateCommits.length >= 6) break
+        }
+      }
+    }
+    if (candidateCommits.length === 0) {
+      const grepHit = await findGitCommits({ repo, query: needle, maxCount: 6 }).catch(() => null)
+      for (const commit of grepHit?.commits ?? []) {
+        if (!seenHashes.has(commit.hash)) {
+          seenHashes.add(commit.hash)
+          candidateCommits.push(commit)
+        }
+      }
+    }
+  }
+  const refsRaw = needle ? await gitExec(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags']).catch(() => '') : ''
+  const lowerNeedle = needle.toLowerCase()
+  const matchingBranches = needle
+    ? refsRaw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((name) => Boolean(name) && !name.endsWith('/HEAD') && name.toLowerCase().includes(lowerNeedle))
+        .slice(0, 8)
+    : []
+  return { candidateCommits, matchingBranches }
+}
+
 export async function getGitCommitDetails(params: { repo?: string; commitHash: string }): Promise<{
   hash: string
   author: string
@@ -206,18 +296,19 @@ export async function getGitCommitDetails(params: { repo?: string; commitHash: s
   files: string[]
 }> {
   const { repo = '', commitHash } = params
+  const needle = commitHash.trim()
 
   try {
-    const rawMeta = await gitExec(repo, ['show', '-s', '--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1f%b', '--date=iso', commitHash])
+    const rawMeta = await gitExec(repo, ['show', '-s', '--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1f%b', '--date=iso', needle])
 
     const [hash, author, date, subject, body] = rawMeta.split('\x1f')
 
-    const stat = await gitExec(repo, ['show', '--stat', '--oneline', commitHash]).catch(() => '')
-    const filesRaw = await gitExec(repo, ['diff-tree', '--no-commit-id', '--name-only', '-r', commitHash]).catch(() => '')
+    const stat = await gitExec(repo, ['show', '--stat', '--oneline', needle]).catch(() => '')
+    const filesRaw = await gitExec(repo, ['diff-tree', '--no-commit-id', '--name-only', '-r', needle]).catch(() => '')
     const files = filesRaw.split('\n').filter(Boolean)
 
     return {
-      hash: hash || commitHash,
+      hash: hash || needle,
       author: author || '',
       date: date || '',
       subject: subject || '',
@@ -226,8 +317,28 @@ export async function getGitCommitDetails(params: { repo?: string; commitHash: s
       files,
     }
   } catch (err) {
+    const { candidateCommits, matchingBranches } = await discoverMissingCommitCandidates(repo, needle)
+    if (candidateCommits.length > 0 || matchingBranches.length > 0) {
+      const candidateText = candidateCommits.map((c) => `${c.shortHash} (${c.subject})`).join(', ')
+      const branchText = matchingBranches.join(', ')
+      throw new CommitNotFoundError({
+        requestedCommit: needle,
+        candidateCommits,
+        matchingBranches,
+        message:
+          `Commit "${needle}" was not found directly.` +
+          (candidateText ? ` Matching candidate commits: ${candidateText}.` : '') +
+          (branchText ? ` Matching refs: ${branchText}.` : '') +
+          ' Inspect a candidate hash with get_commit_details or ask the user to confirm/enter another commit.',
+      })
+    }
     const msg = err instanceof Error ? err.message : String(err)
-    throw new Error(`Failed to get commit details: ${msg}`)
+    throw new CommitNotFoundError({
+      requestedCommit: needle,
+      candidateCommits: [],
+      matchingBranches: [],
+      message: `Commit "${needle}" was not found (${msg}). Use find_commits to search by keyword/author or ask the user to provide a valid commit SHA or keyword.`,
+    })
   }
 }
 

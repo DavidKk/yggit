@@ -6,12 +6,31 @@ import type { AgentChatMessage } from './types'
 export { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 
 export function resolveBranchAuditArguments(args: Record<string, unknown>, history: AgentChatMessage[], repoKey: string): Record<string, unknown> {
-  if (args.reusePreviousFilters !== true || (args.kind !== 'local' && args.kind !== 'remote' && args.kind !== 'all')) return args
+  if (args.reusePreviousFilters !== true) {
+    if ('reusePreviousFilters' in args) {
+      const { reusePreviousFilters: _reuse, ...cleanArgs } = args
+      return cleanArgs
+    }
+    return args
+  }
+  if (args.kind !== undefined && args.kind !== 'local' && args.kind !== 'remote' && args.kind !== 'all') {
+    return args
+  }
   for (let index = history.length - 1; index >= 0; index -= 1) {
     const message = history[index]
     if (message.branchAuditRepo === repoKey && message.branchAuditFilters && (message.role === 'assistant' || message.name === BRANCH_AUDIT_TOOL_NAME)) {
       const { reusePreviousFilters: _reuse, ...requested } = args
-      return { ...message.branchAuditFilters, ...requested }
+      const merged: Record<string, unknown> = { ...message.branchAuditFilters, ...requested }
+      // Avoid stacking mutually overriding pattern/prefix filters when the follow-up picks a different style.
+      if ('patterns' in requested && !('prefix' in requested)) {
+        delete merged.prefix
+      } else if ('prefix' in requested && !('patterns' in requested)) {
+        delete merged.patterns
+      }
+      if (!merged.kind) {
+        merged.kind = 'all'
+      }
+      return merged
     }
   }
   return args
@@ -27,7 +46,7 @@ function codeSpan(value: string) {
 export function readBranchAuditReport(raw: unknown, t: TranslateFn, args: Record<string, unknown>) {
   if (!raw || typeof raw !== 'object') return null
   const result = raw as Record<string, unknown>
-  const { kind, matchingLocal, matchingRemote, returned, filters, mergedIntoRef, notMergedIntoRef } = result
+  const { kind, matchingLocal, matchingRemote, returned, filters, mergedIntoRef, notMergedIntoRef, containsBranchRef } = result
   const items = extractAuditedBranchesFromToolResult(result)
   if (
     result.ok !== true ||
@@ -63,6 +82,7 @@ export function readBranchAuditReport(raw: unknown, t: TranslateFn, args: Record
   const mergeFilters = [
     ['mergedInto', mergedIntoRef],
     ['notMergedInto', notMergedIntoRef],
+    ['containsBranch', containsBranchRef],
   ] as const
   if (mergeFilters.some(([name, ref]) => Boolean(applied[name]) !== (typeof ref === 'string' && ref.startsWith('refs/')))) return null
 
@@ -73,6 +93,7 @@ export function readBranchAuditReport(raw: unknown, t: TranslateFn, args: Record
     ['author', applied.author],
     ['mergedInto', mergedIntoRef],
     ['notMergedInto', notMergedIntoRef],
+    ['containsBranch', containsBranchRef],
   ] as const
   const appliedLabels = labels.flatMap(([name, value]) => (typeof value === 'string' ? [t(`gitAgent.branchAudit.${name}`, { value: codeSpan(value) })] : []))
   if (appliedLabels.length) sections.push(appliedLabels.join(' · '))

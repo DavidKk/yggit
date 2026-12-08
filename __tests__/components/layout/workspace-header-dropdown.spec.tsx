@@ -314,4 +314,17 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     expect(host.querySelector('header button[aria-label="gitAgent.wakeYggi"]')).toBeNull()
     expect(host.querySelector('[data-agent-sidebar]')).toBeNull()
   })
+
+  it('uses container queries on header so sidebar drag resizing hides text labels cleanly', async () => {
+    mockPathname = '/git'
+    window.history.replaceState(null, '', '/git')
+    await act(async () => {
+      root.render(<Harness />)
+    })
+
+    const header = host.querySelector('header')
+    expect(header?.className).toContain('@container/header')
+    const settingsSpan = header?.querySelector('a[aria-label="gitAgent.settingsTitle"] span')
+    expect(settingsSpan?.className).toContain('@min-[1240px]/header:not-sr-only')
+  })
 })

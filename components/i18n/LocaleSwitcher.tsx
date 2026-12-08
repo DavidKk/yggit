@@ -40,7 +40,7 @@ export function LocaleSwitcher({ className, compact, triggerClassName }: Props) 
       <Menu.Root>
         <Menu.Trigger aria-label={t('locale.switch')} className={triggerClassName || dropdownTriggerClass}>
           <IoGlobeOutline size={15} aria-hidden className="shrink-0" />
-          <span className={cn('whitespace-nowrap', compact && 'hidden sm:inline')}>{LOCALE_NATIVE_LABEL[locale]}</span>
+          <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1240px]/header:inline')}>{LOCALE_NATIVE_LABEL[locale]}</span>
         </Menu.Trigger>
         <Menu.Portal container={container}>
           <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-[70]">

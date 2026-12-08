@@ -38,7 +38,7 @@ export interface BranchAuditToolContext {
 }
 
 async function readMergeFilteredRefs(source: SidebarToolSource, view: GitLogView, criteria: BranchFilterCriteria, refreshLocalRefs = false) {
-  if (!refreshLocalRefs && !criteria.onlyMerged && !criteria.notMergedInto) return { view }
+  if (!refreshLocalRefs && !criteria.onlyMerged && !criteria.notMergedInto && !criteria.containsBranch) return { view }
   if (source === 'edge-mounted') {
     const edgeDriver = getGitDriver('edge') as {
       readBranchAuditRefs?: (opts: { repo: string; view: GitLogView; criteria: BranchFilterCriteria }) => Promise<{
@@ -46,22 +46,43 @@ async function readMergeFilteredRefs(source: SidebarToolSource, view: GitLogView
         remotes: GitLogView['remotes']
         mergedIntoRef?: string
         notMergedIntoRef?: string
+        containsBranchRef?: string
       } | null>
     }
     if (typeof edgeDriver.readBranchAuditRefs !== 'function') return null
     const refs = await edgeDriver.readBranchAuditRefs({ repo: view.repo, view, criteria }).catch(() => null)
     if (!refs || !Array.isArray(refs.branches) || !Array.isArray(refs.remotes)) return null
-    return { view: { ...view, branches: refs.branches, remotes: refs.remotes }, mergedIntoRef: refs.mergedIntoRef, notMergedIntoRef: refs.notMergedIntoRef }
+    return {
+      view: { ...view, branches: refs.branches, remotes: refs.remotes },
+      mergedIntoRef: refs.mergedIntoRef,
+      notMergedIntoRef: refs.notMergedIntoRef,
+      containsBranchRef: refs.containsBranchRef,
+    }
   }
   if (source !== 'local') return null
   const res = await executeAgentTool(
     'yggit_read_branch_audit_refs',
-    { kind: criteria.kind, mergedInto: criteria.onlyMerged ? criteria.mergedInto : undefined, notMergedInto: criteria.notMergedInto },
+    {
+      kind: criteria.kind,
+      mergedInto: criteria.onlyMerged ? criteria.mergedInto : undefined,
+      notMergedInto: criteria.notMergedInto,
+      ...(criteria.containsBranch ? { containsBranch: criteria.containsBranch } : {}),
+    },
     view.repo
   )
-  const refs = res.result as Awaited<ReturnType<typeof readBranchAuditRefs>> | null
-  if (!res.ok || !Array.isArray(refs?.branches) || !Array.isArray(refs.remotes)) return null
-  return { view: { ...view, branches: refs.branches, remotes: refs.remotes }, mergedIntoRef: refs.mergedIntoRef, notMergedIntoRef: refs.notMergedIntoRef }
+  const refs = res.result as (Awaited<ReturnType<typeof readBranchAuditRefs>> & { code?: string; error?: string }) | null
+  if (!res.ok || !Array.isArray(refs?.branches) || !Array.isArray(refs.remotes)) {
+    if (refs && typeof refs === 'object' && (refs.code === 'target_branch_not_found' || refs.code === 'source_branch_not_found')) {
+      return { errorResult: refs as Record<string, unknown> }
+    }
+    return null
+  }
+  return {
+    view: { ...view, branches: refs.branches, remotes: refs.remotes },
+    mergedIntoRef: refs.mergedIntoRef,
+    notMergedIntoRef: refs.notMergedIntoRef,
+    containsBranchRef: refs.containsBranchRef,
+  }
 }
 
 /**
@@ -84,11 +105,14 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
       if (input.kind != null && input.kind !== 'local' && input.kind !== 'remote' && input.kind !== 'all') {
         return webMcpError('invalid_input', 'Branch scope must be local, remote, or all.')
       }
-      for (const key of ['mergedInto', 'notMergedInto'] as const) {
+      for (const key of ['mergedInto', 'notMergedInto', 'containsBranch'] as const) {
         const value = input[key]
         if (value != null && (typeof value !== 'string' || !value.trim() || value.length > 256)) {
           return webMcpError('invalid_input', 'Merge targets must be non-empty ref names.')
         }
+      }
+      if (input.onlyMerged === true && (typeof input.mergedInto !== 'string' || !input.mergedInto.trim())) {
+        return webMcpError('invalid_input', 'Specify mergedInto when onlyMerged=true instead of relying on an implicit target branch.')
       }
       const criteria = parseBranchAuditCriteria(input)
       const offset = typeof input?.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0
@@ -97,6 +121,10 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
 
       const refs = await readMergeFilteredRefs(source, context.view, criteria)
       if (!refs) return webMcpError('merge_lookup_failed', 'Could not verify the requested merge targets.')
+      if ('errorResult' in refs && refs.errorResult) {
+        return { ok: false, ...refs.errorResult }
+      }
+      if (!('view' in refs) || !refs.view) return webMcpError('merge_lookup_failed', 'Could not verify the requested merge targets.')
       if (getContext()?.view.repo !== context.view.repo) return webMcpError('context_stale', 'The active Git repository has changed.')
 
       const filtered = evaluateAndFilterBranches({
@@ -124,15 +152,25 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
         let hint = 'No branches matched the filters. Try broadening patterns (e.g. ["feat/*", "feature/*"] or ["*hotfix*"]), query, or pick from suggestedPrefixes.'
         if (criteria.kind !== 'all') {
           const otherCount =
-            !criteria.onlyMerged && !criteria.notMergedInto
+            !criteria.onlyMerged && !criteria.notMergedInto && !criteria.containsBranch
               ? evaluateAndFilterBranches({
                   view: refs.view,
                   criteria: { ...criteria, kind: 'all', onlyMerged: false },
                   hiddenBranches,
                 }).length
               : 0
+          const remoteNameMatchCount =
+            otherCount === 0 && criteria.kind === 'local'
+              ? evaluateAndFilterBranches({
+                  view: context.view,
+                  criteria: { ...criteria, kind: 'remote', onlyMerged: false, notMergedInto: null, containsBranch: null },
+                  hiddenBranches,
+                }).length
+              : 0
           if (otherCount > 0) {
             hint = `No matching branches in kind="${criteria.kind}", but found ${otherCount} match(es) across all scopes. Retry with kind="all".`
+          } else if (remoteNameMatchCount > 0) {
+            hint = `No matching local branches found, but ${remoteNameMatchCount} remote branch(es) match by name. Retry with kind="all" or kind="remote".`
           } else if (criteria.kind === 'local' && context.view.remotes.length > 0) {
             hint = 'No matching local branches found. Consider retrying with kind="all" or broadening patterns / checking suggestedPrefixes.'
           }
@@ -151,6 +189,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
         matchingRemote: filtered.filter((item) => item.kind === 'remote').length,
         mergedIntoRef: refs.mergedIntoRef,
         notMergedIntoRef: refs.notMergedIntoRef,
+        containsBranchRef: refs.containsBranchRef,
         offset,
         returned: pageItems.length,
         nextOffset,
@@ -182,7 +221,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
       if (input.names !== undefined && (!Array.isArray(input.names) || !input.names.length || input.names.some((name) => typeof name !== 'string' || !name.trim()))) {
         return webMcpError('invalid_input', 'Provide a non-empty list of branch names.')
       }
-      for (const key of ['mergedInto', 'notMergedInto'] as const) {
+      for (const key of ['mergedInto', 'notMergedInto', 'containsBranch'] as const) {
         const value = input[key]
         if (value !== undefined && (typeof value !== 'string' || !value.trim() || value.length > 256)) {
           return webMcpError('invalid_input', 'Merge targets must be non-empty ref names.')
@@ -197,7 +236,7 @@ export function buildGitBranchAuditTools(source: SidebarToolSource, getContext: 
       const selection = input[BRANCH_CLEANUP_SELECTION]
       const { repo, displayPath } = context.view
       const refs = await readMergeFilteredRefs(source, context.view, criteria, source === 'local' && selection !== undefined)
-      if (!refs) return webMcpError('merge_lookup_failed', 'Could not verify the requested merge targets.')
+      if (!refs || !('view' in refs) || !refs.view) return webMcpError('merge_lookup_failed', 'Could not verify the requested merge targets.')
       if (getContext()?.view.repo !== repo) return webMcpError('context_stale', 'The active Git repository has changed.')
       const currentBranch = context.view.branches.find((b) => b.current)?.name || context.view.head || context.view.branch || ''
       const skippedCurrentBranch = Boolean(criteria.names && currentBranch && criteria.names.has(currentBranch)) ? currentBranch : null

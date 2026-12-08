@@ -196,11 +196,22 @@ function summarizeCompactedToolMessage(msg: AgentChatMessage): string {
  * Remove broken/partial error turns and ensure every `assistant.tool_calls` is backed
  * by complete `tool` responses (and vice-versa), recovering missing `tool.name` when possible.
  */
+function stripUiOnlyMessageMetadata(msg: AgentChatMessage): AgentChatMessage {
+  if (!msg.spotlightTargets && !msg.sidebarSpotlightTargets && !msg.spotlightRepo) return msg
+  const { spotlightTargets: _st, sidebarSpotlightTargets: _sst, spotlightRepo: _sr, ...rest } = msg
+  return rest
+}
+
 function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMessage[] {
   const sanitized: AgentChatMessage[] = []
   let i = 0
   while (i < messages.length) {
-    const msg = messages[i]
+    const rawMsg = messages[i]
+    if (!rawMsg) {
+      i += 1
+      continue
+    }
+    const msg = stripUiOnlyMessageMetadata(rawMsg)
     if (msg.isError) {
       i += 1
       continue
@@ -217,8 +228,9 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
       while (j < messages.length && messages[j]?.role === 'tool') {
         const tm = messages[j]
         if (tm.tool_call_id && expectedIds.has(tm.tool_call_id)) {
-          const recoveredName = tm.name || expectedIds.get(tm.tool_call_id) || undefined
-          matchingTools.push(recoveredName && recoveredName !== tm.name ? { ...tm, name: recoveredName } : tm)
+          const cleanToolMsg = stripUiOnlyMessageMetadata(tm)
+          const recoveredName = cleanToolMsg.name || expectedIds.get(cleanToolMsg.tool_call_id!) || undefined
+          matchingTools.push(recoveredName && recoveredName !== cleanToolMsg.name ? { ...cleanToolMsg, name: recoveredName } : cleanToolMsg)
         }
         j += 1
       }
