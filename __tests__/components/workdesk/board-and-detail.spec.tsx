@@ -431,7 +431,8 @@ describe('Workdesk Components', () => {
     expect(host.textContent).toContain('workdesk.action.undoDismiss')
 
     // Click undo
-    const undoBtn = host.querySelector('button') as HTMLButtonElement | null
+    const undoBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('workdesk.action.undoDismiss')) || null
+    expect(undoBtn).not.toBeNull()
     act(() => {
       undoBtn?.click()
     })

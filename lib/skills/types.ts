@@ -17,6 +17,25 @@ export interface SkillTriggerSpec {
   afterTools?: string[]
 }
 
+export type AwarenessEventKind = 'revisit' | 'rewrite' | 'sync'
+
+export interface SkillAwarenessConfig {
+  scope?: {
+    repos?: string[]
+    branches?: string[]
+    events?: AwarenessEventKind[]
+  }
+  priority?: number
+  alwaysInclude?: boolean
+}
+
+export interface SkillAwarenessStats {
+  invocationCount: number
+  hitCount: number
+  lastInvokedAt?: number
+  feedback?: 'effective' | 'ineffective' | null
+}
+
 export interface SkillDescriptor {
   id: string
   name: string
@@ -31,10 +50,23 @@ export interface SkillDescriptor {
   isCustomized?: boolean
   triggers?: SkillTriggerSpec
   compactHint?: string
+  awareness?: SkillAwarenessConfig
+  /** Explicit opt-in flag controlling whether this Skill can appear in Workdesk Watch Rules */
+  awarenessEnabled?: boolean
+  stats?: SkillAwarenessStats
   enabled: boolean
   trusted: boolean
   createdAt: number
   updatedAt: number
+}
+
+/**
+ * Resolves whether a Skill is opted in for Workdesk proactive awareness.
+ * Falls back to `Boolean(skill.awareness)` for built-in or legacy awareness Skills.
+ */
+export function isSkillAwarenessOptedIn(skill: Pick<SkillDescriptor, 'awarenessEnabled' | 'awareness'>): boolean {
+  if (typeof skill.awarenessEnabled === 'boolean') return skill.awarenessEnabled
+  return Boolean(skill.awareness)
 }
 
 export interface ParsedSkillMd {

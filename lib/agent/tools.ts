@@ -1,17 +1,13 @@
-import { getDriverMode, getGitDriver } from '@/lib/git/driver'
-import { projectOpenTarget } from '@/lib/git/project-access'
-import type { GitProjectView } from '@/lib/git/types'
-import { callMcpTool } from '@/lib/mcp/client'
-import { listMcpServers } from '@/lib/mcp/storage'
-import type { McpServerConfig } from '@/lib/mcp/types'
-import { workdeskEngine } from '@/lib/workdesk/engine'
+import { buildMcpToolDefinitions, executeClientOrMcpTool, type ToolExecutionResponse } from '@/lib/agent/client-tool-handlers'
+import { DELTA_SNAPSHOT_TOOL_DEFINITION } from '@/lib/agent/delta-snapshot-tool'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
+import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
+import type { AgentToolDefinition } from '@/lib/agent/types'
+import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
+import { getDriverMode } from '@/lib/git/driver'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { GET_BRANCHES_TOOL_PROPERTIES } from './branch-pattern-matcher'
-import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from './permissions'
-import { classifyProjects } from './project-categorizer'
-import type { AgentCodeAnnotation, AgentSidebarAnnotation } from './spotlight-context'
-import type { AgentToolDefinition } from './types'
 
 /**
  * Tool definitions exposed to the agent LLM.
@@ -474,68 +470,11 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
       },
     },
   },
+  DELTA_SNAPSHOT_TOOL_DEFINITION,
+  ...WORKDESK_AGENT_TOOLS,
 ]
 
-export interface ToolExecutionResponse {
-  ok: boolean
-  result: unknown
-  spotlightTargets?: SpotlightTarget[]
-  sidebarSpotlightTargets?: AgentSidebarAnnotation[]
-  codeAnnotation?: AgentCodeAnnotation
-  uiNavigation?: {
-    target: string
-    reason?: string
-  }
-  projectNavigation?: {
-    project: GitProjectView
-    target: string
-    url: string
-  }
-  uiPreference?: {
-    type: 'theme'
-    value: string
-  }
-}
-
-async function getCatalogProjects(): Promise<GitProjectView[]> {
-  try {
-    if (typeof window === 'undefined') {
-      const { listGitCatalog } = await import('@/services/git/projects')
-      const catalog = listGitCatalog()
-      return catalog.projects || []
-    }
-    const driver = getGitDriver()
-    const catalog = await driver.getProjects()
-    return catalog.projects || []
-  } catch {
-    return []
-  }
-}
-
-/**
- * Converts enabled tools from connected MCP servers into AgentToolDefinition format.
- */
-export function buildMcpToolDefinitions(servers: McpServerConfig[]): AgentToolDefinition[] {
-  const definitions: AgentToolDefinition[] = []
-  for (const s of servers) {
-    if (!s.enabled || !s.tools) continue
-    for (const t of s.tools) {
-      if (!t.enabled) continue
-      definitions.push({
-        type: 'function',
-        function: {
-          name: `mcp__${s.id}__${t.name}`,
-          description: `[MCP: ${s.name}] ${t.description || t.name}`,
-          parameters: (t.inputSchema as { type: 'object'; properties: Record<string, unknown>; required?: string[] }) || {
-            type: 'object',
-            properties: {},
-          },
-        },
-      })
-    }
-  }
-  return definitions
-}
+export { buildMcpToolDefinitions, type ToolExecutionResponse }
 
 /**
  * Executes a tool called by the LLM.
@@ -547,245 +486,9 @@ export async function executeAgentTool(
   traceId?: string,
   options?: { permissionMode?: AgentPermissionMode; permissionConfig?: AgentRuntimePermissionConfig; approved?: boolean }
 ): Promise<ToolExecutionResponse> {
-  // If the tool is an external MCP tool:
-  if (toolName.startsWith('mcp__')) {
-    const parts = toolName.split('__')
-    const serverId = parts[1]
-    const actualToolName = parts.slice(2).join('__')
-    try {
-      const servers = await listMcpServers()
-      const server = servers.find((s) => s.id === serverId)
-      if (!server) {
-        return { ok: false, result: `MCP server "${serverId}" not found or disabled.` }
-      }
-      const res = await callMcpTool(server, actualToolName, args, traceId)
-      return { ok: res.ok, result: res.ok ? res.result : res.error }
-    } catch (err) {
-      return { ok: false, result: err instanceof Error ? err.message : String(err) }
-    }
-  }
-  // If the tool is client-side UI navigation:
-  if (toolName === 'navigate_ui') {
-    const target = String(args.target || 'settings_models')
-    const reason = args.reason ? String(args.reason) : '打开对应页面'
-    return {
-      ok: true,
-      result: {
-        message: `已为您打开界面: ${target}`,
-        target,
-        reason,
-      },
-      uiNavigation: {
-        target,
-        reason,
-      },
-    }
-  }
-
-  // Open or switch to a project:
-  if (toolName === 'open_project') {
-    const needle = String(args.nameOrPath || '')
-      .trim()
-      .toLowerCase()
-    if (!needle) {
-      return {
-        ok: false,
-        result: { error: '请提供要打开的项目名称或路径' },
-      }
-    }
-    try {
-      const projects = await getCatalogProjects()
-
-      // 1. Exact match by name / id / localPath
-      let matched = projects.find((p) => p.name.toLowerCase() === needle || p.id.toLowerCase() === needle || (p.localPath && p.localPath.toLowerCase() === needle))
-      // 2. Substring match
-      if (!matched) {
-        matched = projects.find((p) => p.name.toLowerCase().includes(needle) || (p.localPath && p.localPath.toLowerCase().includes(needle)))
-      }
-
-      if (!matched) {
-        return {
-          ok: false,
-          result: {
-            error: `未找到匹配 "${args.nameOrPath}" 的项目。当前已注册的项目有: ${projects.map((p) => p.name).join(', ') || '暂无'}`,
-            availableProjects: projects.map((p) => ({ id: p.id, name: p.name, localPath: p.localPath })),
-          },
-        }
-      }
-
-      const target = projectOpenTarget(matched) || matched.localPath || matched.httpsUrl || ''
-      const url = `/git/l_${matched.id}`
-
-      return {
-        ok: true,
-        result: {
-          message: `已为您打开项目 "${matched.name}"`,
-          project: {
-            id: matched.id,
-            name: matched.name,
-            group: matched.group,
-            localPath: matched.localPath,
-            target,
-            url,
-          },
-        },
-        projectNavigation: {
-          project: matched,
-          target,
-          url,
-        },
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        result: { error: err instanceof Error ? err.message : '打开项目失败' },
-      }
-    }
-  }
-
-  // List all registered projects:
-  if (toolName === 'list_projects') {
-    try {
-      const projectsList = await getCatalogProjects()
-      const projects = projectsList.map((p) => ({
-        id: p.id,
-        name: p.name,
-        group: p.group || '未分组',
-        localPath: p.localPath || '',
-        httpsUrl: p.httpsUrl || '',
-        isLocal: Boolean(p.localPath),
-      }))
-      return {
-        ok: true,
-        result: {
-          total: projects.length,
-          projects,
-        },
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        result: { error: err instanceof Error ? err.message : '获取项目列表失败' },
-      }
-    }
-  }
-
-  // Switch UI theme:
-  if (toolName === 'set_ui_theme') {
-    const theme = String(args.theme || 'auto') as 'auto' | 'light' | 'dark'
-    return {
-      ok: true,
-      result: {
-        message: `已将应用外观切换为: ${theme === 'auto' ? '自动（跟随系统）' : theme === 'light' ? '浅色模式' : '深色模式'}`,
-        theme,
-      },
-      uiPreference: {
-        type: 'theme',
-        value: theme,
-      },
-    }
-  }
-  // If the tool is client-side code issue annotation:
-  if (toolName === 'inspect_code_issue') {
-    const annotation: AgentCodeAnnotation = {
-      file: String(args.file || ''),
-      startLine: Number(args.startLine) || 1,
-      endLine: args.endLine ? Number(args.endLine) : undefined,
-      commitHash: args.commitHash ? String(args.commitHash) : undefined,
-      title: args.title ? String(args.title) : undefined,
-      message: String(args.message || ''),
-      severity: 'agent',
-      author: 'Git Agent',
-    }
-    return {
-      ok: true,
-      result: {
-        message: `Agent marked line ${annotation.startLine} in ${annotation.file}: ${annotation.message}`,
-        annotation,
-      },
-      codeAnnotation: annotation,
-    }
-  }
-
-  // If the tool is client-side graph highlighting:
-  if (toolName === 'spotlight_commits') {
-    const targets = (args.targets as SpotlightTarget[]) || []
-    return {
-      ok: true,
-      result: { message: `Spotlighted ${targets.length} commits in graph`, count: targets.length },
-      spotlightTargets: targets,
-    }
-  }
-
-  // Analyze project catalog and generate grouping plan
-  if (toolName === 'analyze_project_groups') {
-    try {
-      const projects = await getCatalogProjects()
-      const sourceGroup = args.sourceGroup ? String(args.sourceGroup) : undefined
-      const plan = classifyProjects(projects, sourceGroup)
-
-      const groupedSummary: Record<string, string[]> = {}
-      for (const action of plan.actions) {
-        if (!groupedSummary[action.targetGroup]) groupedSummary[action.targetGroup] = []
-        groupedSummary[action.targetGroup].push(action.projectName)
-      }
-
-      return {
-        ok: true,
-        result: {
-          message: `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`,
-          plan,
-          groupedSummary,
-        },
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        result: { error: err instanceof Error ? err.message : '分析项目分组失败' },
-      }
-    }
-  }
-
-  // Apply project grouping moves
-  if (toolName === 'apply_project_grouping') {
-    try {
-      const driver = getGitDriver()
-      const groupsToCreate = Array.isArray(args.groupsToCreate) ? (args.groupsToCreate as string[]) : []
-      const moves = Array.isArray(args.moves) ? (args.moves as Array<{ projectId: string; targetGroup: string }>) : []
-
-      // 1. Create folders
-      for (const groupName of groupsToCreate) {
-        if (groupName && groupName.trim()) {
-          await driver.createFolder(groupName.trim()).catch(() => {})
-        }
-      }
-
-      // 2. Move projects
-      let successCount = 0
-      for (const move of moves) {
-        if (move.projectId && move.targetGroup) {
-          await driver.moveProject(move.projectId, move.targetGroup).catch(() => {})
-          successCount++
-        }
-      }
-
-      // 3. Recompute organization hygiene findings without rescanning repositories
-      void workdeskEngine.recomputeOrganizationHygiene().catch(() => {})
-
-      return {
-        ok: true,
-        result: {
-          message: `成功创建 ${groupsToCreate.length} 个分组，并已将 ${successCount} 个项目迁移至新分组。`,
-          createdGroups: groupsToCreate,
-          movedCount: successCount,
-        },
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        result: { error: err instanceof Error ? err.message : '应用项目分组失败' },
-      }
-    }
+  const clientHandled = await executeClientOrMcpTool(toolName, args, traceId)
+  if (clientHandled) {
+    return clientHandled
   }
 
   if (getDriverMode() !== 'local') return { ok: false, result: 'This Git tool requires the local runtime.' }

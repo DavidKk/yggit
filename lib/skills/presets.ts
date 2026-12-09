@@ -222,6 +222,112 @@ When assisting users with project catalog cleanup, folder restructuring, or orga
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
   },
+  {
+    id: 'builtin_delta_rewrite_awareness',
+    presetId: 'builtin_delta_rewrite_awareness',
+    presetVersion: 1,
+    name: 'History Rewrite & Drift Briefing',
+    description: 'Awareness rule for surfacing non-fast-forward resets, vanished branches, and behind-to-ahead baseline flips in 1–2 paragraph briefings.',
+    compactHint: 'Highlight non-fast-forward history rewrites, vanished branches, and behind-to-ahead flips first with prevShortOid -> currShortOid; state observable facts only.',
+    awareness: {
+      priority: 9,
+      alwaysInclude: true,
+      scope: {
+        events: ['rewrite', 'sync'],
+      },
+    },
+    source: {
+      type: 'builtin',
+      uri: 'builtin://skills/delta-rewrite-awareness',
+    },
+    content: `---
+name: History Rewrite & Drift Briefing
+description: Awareness rule for surfacing non-fast-forward resets, vanished branches, and behind-to-ahead baseline flips in 1–2 paragraph briefings.
+compactHint: Highlight non-fast-forward history rewrites, vanished branches, and behind-to-ahead flips first with prevShortOid -> currShortOid; state observable facts only.
+---
+
+# History Rewrite & Drift Briefing (Awareness)
+
+When summarizing repository deltas with baseline snapshot anomalies:
+1. Prioritize \`non_ff_rewrite\`, \`old_tip_unreachable\`, \`behind_to_ahead_flip\`, and \`ref_vanished\` events in paragraph 1.
+2. Cite the branch name and old/new short hashes (\`prevShortOid\` / \`currShortOid\`) directly inline.
+3. Never speculate about remote actors who force-pushed; report only locally observable history shifts and suggest verifying commit completeness before pulling or merging.
+`,
+    enabled: true,
+    trusted: true,
+    createdAt: 1700000000000,
+    updatedAt: 1700000000000,
+  },
+  {
+    id: 'builtin_sensitive_path_awareness',
+    presetId: 'builtin_sensitive_path_awareness',
+    presetVersion: 1,
+    name: 'Sensitive Directory Delta Briefing',
+    description: 'Awareness rule for prioritizing multi-contributor overlap and high-churn edits in auth, payment, migration, and workflow paths.',
+    compactHint:
+      'Call out branches flagged with sensitive_path or multi_contributor, drill down with yggit_inspect_delta_snapshot only to verify touched files/authors before advising integration order.',
+    awareness: {
+      priority: 8,
+      scope: {
+        events: ['revisit', 'rewrite'],
+      },
+    },
+    source: {
+      type: 'builtin',
+      uri: 'builtin://skills/sensitive-path-awareness',
+    },
+    content: `---
+name: Sensitive Directory Delta Briefing
+description: Awareness rule for prioritizing multi-contributor overlap and high-churn edits in auth, payment, migration, and workflow paths.
+compactHint: Call out branches flagged with sensitive_path or multi_contributor, drill down with yggit_inspect_delta_snapshot only to verify touched files/authors before advising integration order.
+---
+
+# Sensitive Directory Delta Briefing (Awareness)
+
+When the L0 delta skeleton flags \`sensitive_path\` or \`multi_contributor\`:
+1. Call \`yggit_inspect_delta_snapshot\` (\`view="files"\` or \`"authors"\`) to confirm exact overlapping critical files (payments, auth, migrations, workflows).
+2. Summarize the coordination risk concisely in plain narrative and suggest reconciling that directory before merging lower-risk feature branches.
+`,
+    enabled: true,
+    trusted: true,
+    createdAt: 1700000000000,
+    updatedAt: 1700000000000,
+  },
+  {
+    id: 'builtin_release_branch_awareness',
+    presetId: 'builtin_release_branch_awareness',
+    presetVersion: 1,
+    name: 'Release & Blockers Delta Briefing',
+    description: 'Awareness rule tracking blocking Workdesk findings, merge readiness, and sync lag on main, master, and release/* branches.',
+    compactHint: 'Lead with blocking or warning Workdesk items on main/master/release/* and embed their /workdesk/tasks/:cardId/items/:itemId deep links inline.',
+    awareness: {
+      priority: 8,
+      scope: {
+        branches: ['main', 'master', 'release/*'],
+        events: ['revisit', 'rewrite', 'sync'],
+      },
+    },
+    source: {
+      type: 'builtin',
+      uri: 'builtin://skills/release-branch-awareness',
+    },
+    content: `---
+name: Release & Blockers Delta Briefing
+description: Awareness rule tracking blocking Workdesk findings, merge readiness, and sync lag on main, master, and release/* branches.
+compactHint: Lead with blocking or warning Workdesk items on main/master/release/* and embed their /workdesk/tasks/:cardId/items/:itemId deep links inline.
+---
+
+# Release & Blockers Delta Briefing (Awareness)
+
+When release or default trunk branches have pending deltas or Workdesk findings:
+1. Put blocking merge or sync issues first in paragraph 1–2 and embed their direct Workdesk item link inline.
+2. Separate safe routine updates from items needing immediate resolution before deploying or releasing.
+`,
+    enabled: true,
+    trusted: true,
+    createdAt: 1700000000000,
+    updatedAt: 1700000000000,
+  },
 ]
 
 export const PRESET_SKILL_BY_ID = new Map<string, SkillDescriptor>(PRESET_SKILLS.map((s) => [s.presetId || s.id, s]))

@@ -391,6 +391,11 @@ const READONLY_TOOL_NAMES = new Set([
   'run_subtask',
   'propose_follow_up_actions',
   'yggit_update_prompt_draft',
+  'list_workdesk_tasks',
+  'list_task_presets',
+  'get_workdesk_task',
+  'get_task_results',
+  'list_skills',
 ])
 
 const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {
@@ -426,6 +431,12 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_pull_branch: { risk: 'write', category: 'remote_fetch_pull' },
   sync_branch: { risk: 'write', category: 'remote_fetch_pull' },
   apply_project_grouping: { risk: 'write', category: 'branch_create_rename' },
+  create_skill: { risk: 'write', category: 'branch_create_rename' },
+  create_agent_task: { risk: 'write', category: 'branch_create_rename' },
+  update_workdesk_task: { risk: 'write', category: 'branch_create_rename' },
+  toggle_workdesk_task: { risk: 'write', category: 'branch_create_rename' },
+  delete_agent_task: { risk: 'write', category: 'branch_create_rename' },
+  run_workdesk_task: { risk: 'write', category: 'branch_create_rename' },
 }
 
 export interface AssessedAgentToolCall {

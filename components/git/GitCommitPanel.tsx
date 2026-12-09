@@ -7,11 +7,13 @@ import { type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { EmptyState, VirtualList } from '@/components/sk'
+import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import type { ConflictSeverity, ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { getGitDriver } from '@/lib/git/driver'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 import { isBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 
+import { CaseSensitivityBanner } from './commit-panel/CaseSensitivityBanner'
 import { CommitPanelHeader } from './commit-panel/CommitPanelHeader'
 import { CommitPanelOverlays } from './commit-panel/CommitPanelOverlays'
 import {
@@ -434,12 +436,19 @@ function GitCommitPanelInner({
     }
   }, [isWorktree, reloadDiff, repo])
 
+  const serverCaseIssues = changes?.caseIssues
+  const activeCaseIssues = useMemo(
+    () => (serverCaseIssues && serverCaseIssues.length > 0 ? serverCaseIssues : detectCaseIssuesInFileChanges(changedFiles)),
+    [changedFiles, serverCaseIssues]
+  )
+
   const {
     handleStage,
     handleUnstage,
     handleDiscard,
     handleStageAll,
     handleUnstageAll,
+    handleFixCaseIssues,
     handleCommitSubmit,
     handleStashSubmit,
     handleCreatePatch,
@@ -449,6 +458,7 @@ function GitCommitPanelInner({
   } = useCommitPanelActions({
     repo,
     files: changes?.files || [],
+    caseIssues: activeCaseIssues,
     stagedFiles,
     unstagedFiles,
     onOptimisticFilesChange: handleOptimisticFilesChange,
@@ -694,6 +704,9 @@ function GitCommitPanelInner({
           }}
         />
       )}
+
+      {/* Case-sensitivity warning bar on macOS / case-colliding index */}
+      {isWorktree && <CaseSensitivityBanner issues={activeCaseIssues} onFix={handleFixCaseIssues} />}
 
       {/* Panel 3: Commit & Stash Panel (Image 3 & 4) */}
       {isWorktree && (

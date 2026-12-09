@@ -8,6 +8,7 @@ import {
   gitDeleteFile,
   gitDeleteTag,
   gitDiscard,
+  gitFixCaseIssues,
   gitGetLastCommitMessage,
   gitIgnorePattern,
   gitRedoCommit,
@@ -53,6 +54,7 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
     amend?: unknown
     noVerify?: unknown
     pushAfter?: unknown
+    fixCaseIssues?: unknown
     files?: unknown
     all?: unknown
     stashAction?: unknown
@@ -85,6 +87,7 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
         amend: Boolean(body?.amend),
         noVerify: Boolean(body?.noVerify),
         pushAfter: Boolean(body?.pushAfter),
+        fixCaseIssues: Boolean(body?.fixCaseIssues),
         ephemeralCredentialId: typeof body?.ephemeralCredentialId === 'string' ? body.ephemeralCredentialId : undefined,
       })
     }
@@ -163,6 +166,10 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
 
     if (action === 'stage') {
       return await gitStage(repo, files, all)
+    }
+
+    if (action === 'fix-case') {
+      return await gitFixCaseIssues(repo, files)
     }
 
     if (action === 'unstage') {

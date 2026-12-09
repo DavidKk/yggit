@@ -75,6 +75,7 @@ export interface GitCommitOptions {
   amend?: boolean
   noVerify?: boolean
   pushAfter?: boolean
+  fixCaseIssues?: boolean
   ephemeralCredentialId?: string
 }
 
@@ -244,6 +245,11 @@ export interface IGitDriver {
    * Stage files
    */
   stage(repo: string, files?: string[], all?: boolean): Promise<{ ok: boolean; message: string }>
+
+  /**
+   * Normalize / stage case-only filename renames and clear case collisions in the index
+   */
+  fixCaseIssues?(repo: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount?: number }>
 
   /**
    * Unstage files

@@ -1,6 +1,9 @@
 import { BRANCH_AUDIT_SERVER_TOOL } from '@/lib/agent/branch-audit-capability'
+import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
+import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
+import { executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
   checkBranchContainment,
@@ -18,6 +21,7 @@ import {
 import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
 import { listGitCatalog } from '@/services/git/projects'
+import { inspectLocalDeltaSnapshot } from '@/services/git/workdesk-delta-store'
 
 import type { LocalAgentUiEffect } from './run-store'
 import { executeServerBranchAudit } from './server-branch-audit'
@@ -43,6 +47,10 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
   }
 
   try {
+    if (WORKDESK_AGENT_TOOL_NAMES.has(tool)) {
+      return executeLocalServerWorkdeskTool(tool, args)
+    }
+
     switch (tool) {
       case 'yggit_audit_branches': {
         return await executeServerBranchAudit(repo, args)
@@ -142,6 +150,19 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         const remote = typeof args.remote === 'string' ? args.remote : undefined
         const data = await gitSyncBranch(repo || '', { branch, remote })
         return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
+      case DELTA_SNAPSHOT_TOOL_NAME: {
+        const parsed = parseInspectDeltaArgs(args)
+        if (!parsed) {
+          return { ok: false, error: 'snapshotId and view are required for yggit_inspect_delta_snapshot' }
+        }
+        const result = inspectLocalDeltaSnapshot(parsed)
+        return {
+          ok: result.ok,
+          data: result as unknown as Record<string, unknown>,
+          ...(!result.ok && result.availableSummary ? { error: result.availableSummary } : {}),
+        }
       }
 
       case 'run_git_command': {

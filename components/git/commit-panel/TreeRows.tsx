@@ -11,7 +11,7 @@ import { Button, Tooltip } from '@/components/sk'
 import type { ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { cn } from '@/lib/utils'
 
-import { type ChangeCounts, type ConflictCounts, ConflictMark, CountMarks, fileStateMark, tally, type TreeNode } from './commitTreeUtils'
+import { CaseIssueMark, type ChangeCounts, type ConflictCounts, ConflictMark, CountMarks, fileStateMark, tally, type TreeNode } from './commitTreeUtils'
 
 const MAX_TREE_CHILDREN = 500
 
@@ -193,6 +193,7 @@ export function TreeRows({
                       : t('git.operations.unstagedBadge') || 'Unstaged'}
                 </span>
               )}
+              <CaseIssueMark file={file} />
               <ConflictMark count={conflictCounts[node.path]} summary={conflictFileResolutions?.[node.path]} />
             </button>
 

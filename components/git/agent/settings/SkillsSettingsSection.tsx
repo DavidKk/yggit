@@ -2,18 +2,28 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import React, { useEffect, useState } from 'react'
-import { LuBookOpen, LuPlus, LuSparkles } from 'react-icons/lu'
+import React, { useEffect, useMemo, useState } from 'react'
+import { LuBookOpen, LuPlus, LuRadar, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
+import { useWorkdeskAgentTasks } from '@/components/workdesk/useWorkdeskAgentTasks'
 import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
 import { listSkills, subscribeSkills, toggleSkill } from '@/lib/skills/storage'
-import type { SkillDescriptor } from '@/lib/skills/types'
+import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
 import { cn } from '@/lib/utils'
+import { findWorkdeskTaskForSkill, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
+import { useSkillsWebMcp } from './useSkillsWebMcp'
+
+function isSkillWorkdeskEnabled(skill: SkillDescriptor, agentTasks: WorkdeskAgentTask[]): boolean {
+  const linked = findWorkdeskTaskForSkill(skill, agentTasks)
+  if (linked) return linked.enabled || isSkillAwarenessOptedIn(skill)
+  return isSkillAwarenessOptedIn(skill)
+}
 
 export function SkillsSettingsSection() {
   const t = useT()
@@ -22,6 +32,8 @@ export function SkillsSettingsSection() {
   const notify = useNotification()
   const [skills, setSkills] = useState<SkillDescriptor[]>([])
   const [loading, setLoading] = useState(true)
+  const [kindFilter, setKindFilter] = useState<'all' | 'awareness' | 'standard'>('all')
+  const { agentTasks } = useWorkdeskAgentTasks()
 
   const reload = async () => {
     setLoading(true)
@@ -41,6 +53,21 @@ export function SkillsSettingsSection() {
     await toggleSkill(id, !current)
     notify.success(current ? t('gitAgent.skillDisabled') || 'Skill disabled' : t('gitAgent.skillEnabled') || 'Skill enabled')
   }
+
+  const awarenessCount = useMemo(() => skills.filter((s) => isSkillWorkdeskEnabled(s, agentTasks)).length, [agentTasks, skills])
+  const standardCount = skills.length - awarenessCount
+  const visibleSkills = useMemo(() => {
+    if (kindFilter === 'awareness') return skills.filter((s) => isSkillWorkdeskEnabled(s, agentTasks))
+    if (kindFilter === 'standard') return skills.filter((s) => !isSkillWorkdeskEnabled(s, agentTasks))
+    return skills
+  }, [agentTasks, skills, kindFilter])
+
+  useSkillsWebMcp({
+    skills,
+    kindFilter,
+    setKindFilter,
+    onReload: reload,
+  })
 
   return (
     <div className="flex flex-col gap-3">
@@ -63,7 +90,33 @@ export function SkillsSettingsSection() {
         }
       >
         <div className="flex flex-col gap-2.5">
-          {skills.length === 0 && !loading && (
+          {skills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Skill type filter">
+              {(
+                [
+                  { id: 'all', label: t('workdesk.awareness.filterAll' as MessageKey, { count: skills.length }) || `All (${skills.length})` },
+                  { id: 'awareness', label: t('workdesk.awareness.filterAwareness' as MessageKey, { count: awarenessCount }) || `Awareness (${awarenessCount})` },
+                  { id: 'standard', label: t('workdesk.awareness.filterStandard' as MessageKey, { count: standardCount }) || `Standard Skills (${standardCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={kindFilter === tab.id}
+                  onClick={() => setKindFilter(tab.id)}
+                  className={cn(
+                    'rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                    kindFilter === tab.id ? 'border-accent/50 bg-accent/15 text-accent' : 'border-line bg-panel text-ink-soft hover:text-ink'
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {visibleSkills.length === 0 && !loading && (
             <div className="flex flex-col items-center justify-center p-8 text-center border border-dashed border-line rounded-lg bg-paper-2">
               <LuBookOpen className="size-8 text-ink-soft/40 mb-2" />
               <div className="text-xs font-semibold text-ink">{t('gitAgent.skillsEmptyTitle') || 'No custom skills installed'}</div>
@@ -71,8 +124,11 @@ export function SkillsSettingsSection() {
             </div>
           )}
 
-          {skills.map((s) => {
+          {visibleSkills.map((s) => {
             const isPreset = Boolean(s.presetId || s.source.type === 'builtin')
+            const linkedTask = findWorkdeskTaskForSkill(s, agentTasks)
+            const isAwareness = isSkillWorkdeskEnabled(s, agentTasks)
+            const isAlwaysBrief = linkedTask ? Boolean(linkedTask.alwaysInclude) : Boolean(s.awareness?.alwaysInclude)
             return (
               <div
                 key={s.id}
@@ -84,10 +140,25 @@ export function SkillsSettingsSection() {
                 <div className="flex items-center justify-between gap-3">
                   <Link
                     href={modeHref(`/settings/skills/${encodeURIComponent(s.id)}`)}
-                    className="min-w-0 flex-1 flex items-center gap-2 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                    className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                     aria-label={s.name}
                   >
                     <span className="text-xs font-bold text-ink group-hover:text-accent transition-colors truncate">{s.name}</span>
+                    {isAwareness ? (
+                      <Badge tone="accent" size="mini">
+                        <LuRadar className="size-2.5 mr-0.5 inline-block" aria-hidden="true" />
+                        <span>{t('workdesk.awareness.badgeAwareness' as MessageKey) || 'Awareness'}</span>
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral" size="mini">
+                        <span>{t('workdesk.awareness.badgeStandardSkill' as MessageKey) || 'Chat Skill'}</span>
+                      </Badge>
+                    )}
+                    {isAwareness && isAlwaysBrief && (
+                      <Badge tone="info" size="mini">
+                        {t('workdesk.awareness.badgeAlwaysInclude' as MessageKey) || 'Always Brief'}
+                      </Badge>
+                    )}
                     <Badge tone={isPreset ? 'info' : s.source.type === 'github' ? 'accent' : 'neutral'} size="mini">
                       {isPreset
                         ? t('gitAgent.skillsBadgePreset') || t('gitAgent.skillsBadgeBuiltin') || 'Preset'

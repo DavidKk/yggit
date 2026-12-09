@@ -2,13 +2,14 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useState } from 'react'
-import { LuCheck, LuKeyRound, LuPlug, LuPlus, LuRefreshCw, LuServer, LuTrash2, LuWrench } from 'react-icons/lu'
+import { LuArrowLeft, LuCheck, LuKeyRound, LuPlug, LuPlus, LuRefreshCw, LuServer, LuTrash2, LuWrench } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle, TextInput } from '@/components/sk'
 import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
 import { testAndDiscoverMcpServer } from '@/lib/mcp/client'
 import { startMcpOAuthFlow } from '@/lib/mcp/oauth'
 import { deleteMcpServer, listMcpServers, saveMcpServer, toggleMcpServer, toggleMcpTool } from '@/lib/mcp/storage'
@@ -256,8 +257,9 @@ export function McpServerEditor({ serverId }: McpServerEditorProps) {
         <LuServer className="size-8 text-ink-soft/40 mb-2" />
         <div className="text-xs font-semibold text-ink">MCP Server not found</div>
         <p className="text-[11px] text-ink-soft max-w-sm mt-1">This server may have been removed or the ID does not exist.</p>
-        <Button variant="default" onClick={handleBack} className="mt-3">
-          Back
+        <Button variant="default" onClick={handleBack} className="mt-3" data-testid="mcp-detail-back-to-list-btn">
+          <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+          <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
         </Button>
       </div>
     )
@@ -278,11 +280,6 @@ export function McpServerEditor({ serverId }: McpServerEditorProps) {
             </div>
           }
           description="Follows the Model Context Protocol specification, supporting Streamable HTTP, custom headers, and generic MCP OAuth 2.0."
-          titleAction={
-            <Button variant="plain" size="sm" onClick={handleBack}>
-              Back
-            </Button>
-          }
         >
           <form
             className="flex flex-col"
@@ -451,9 +448,10 @@ export function McpServerEditor({ serverId }: McpServerEditorProps) {
               )}
             </fieldset>
 
-            <div className="mt-3 flex items-center justify-end gap-2 border-t border-line/60 pt-3">
-              <Button type="button" variant="plain" disabled={testing || authorizing} onClick={handleBack}>
-                Cancel
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/60 pt-3">
+              <Button type="button" variant="default" disabled={testing || authorizing} onClick={handleBack} data-testid="mcp-detail-back-to-list-btn">
+                <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+                <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
               </Button>
               <Button type="submit" variant="accent" loading={testing} disabled={authorizing}>
                 <LuCheck className="size-3.5 mr-1" />
@@ -498,18 +496,13 @@ export function McpServerEditor({ serverId }: McpServerEditorProps) {
         }
         description={`URL: ${server?.url}`}
         titleAction={
-          <div className="flex items-center gap-2">
-            <SwitchToggle
-              checked={server?.enabled ?? true}
-              onCheckedChange={() => void handleToggleServer()}
-              size="sm"
-              tooltip={server?.enabled ? 'Disable server' : 'Enable server'}
-              aria-label={`Toggle ${server?.name}`}
-            />
-            <Button variant="plain" size="sm" onClick={handleBack}>
-              Back
-            </Button>
-          </div>
+          <SwitchToggle
+            checked={server?.enabled ?? true}
+            onCheckedChange={() => void handleToggleServer()}
+            size="sm"
+            tooltip={server?.enabled ? 'Disable server' : 'Enable server'}
+            aria-label={`Toggle ${server?.name}`}
+          />
         }
       >
         <div className="flex flex-col gap-2 rounded-lg border border-line bg-paper-2/40 p-3 text-xs">
@@ -611,6 +604,13 @@ export function McpServerEditor({ serverId }: McpServerEditorProps) {
           </Button>
         </div>
       </SettingsSectionCard>
+
+      <div className="flex items-center justify-start pt-1">
+        <Button type="button" variant="default" data-testid="mcp-detail-back-to-list-btn" onClick={handleBack}>
+          <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+          <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
+        </Button>
+      </div>
     </div>
   )
 }

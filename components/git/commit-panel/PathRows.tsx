@@ -10,7 +10,7 @@ import { Tooltip } from '@/components/sk'
 import type { ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { cn } from '@/lib/utils'
 
-import { type ConflictCounts, ConflictMark, CountMarks, fileName, fileStateMark, type PathGroup, tally } from './commitTreeUtils'
+import { CaseIssueMark, type ConflictCounts, ConflictMark, CountMarks, fileName, fileStateMark, type PathGroup, tally } from './commitTreeUtils'
 
 const MAX_PATH_FILES = 500
 
@@ -137,6 +137,7 @@ export function PathRows({
                         : t('git.operations.unstagedBadge') || 'Unstaged'}
                   </span>
                 )}
+                <CaseIssueMark file={file} />
                 <ConflictMark count={conflictCounts[file.path]} summary={conflictFileResolutions?.[file.path]} />
               </button>
 

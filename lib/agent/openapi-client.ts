@@ -66,6 +66,11 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   if (names.has('yggit_cleanup_branches')) {
     hints.push('For deleting multiple matching or named local/remote branches, call yggit_cleanup_branches(...) instead of calling yggit_delete_branch repeatedly.')
   }
+  if (names.has('yggit_inspect_delta_snapshot')) {
+    hints.push(
+      'Use yggit_inspect_delta_snapshot(snapshotId, view="commits"|"files"|"authors"|"evidence") ONLY when the L0 delta skeleton flags an anomaly or hotspot requiring exact authors or file paths.'
+    )
+  }
   if (names.has('propose_follow_up_actions')) {
     hints.push(
       'Use propose_follow_up_actions(title, reason, actions) to attach an optional interactive follow-up card when active Skills advise next steps based on verified tool results.'

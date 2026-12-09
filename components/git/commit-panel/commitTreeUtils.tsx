@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuCircleAlert, LuInfo, LuOctagonAlert, LuPencil, LuTriangleAlert } from 'react-icons/lu'
+import { LuCaseSensitive, LuCircleAlert, LuInfo, LuOctagonAlert, LuPencil, LuTriangleAlert } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -294,6 +294,29 @@ export function ConflictMark({ count, summary }: { count: number | null | undefi
       <span className={cn('inline-flex h-4 shrink-0 items-center gap-0.5 text-xs leading-none tabular-nums', severity ? style.textClass : 'text-warn')} aria-label={label}>
         <Icon className="size-3 shrink-0" aria-hidden />
         <span className="leading-none">{count ?? '?'}</span>
+      </span>
+    </Tooltip>
+  )
+}
+
+export function CaseIssueMark({ file }: { file?: GitFileChange }) {
+  const t = useT()
+  if (!file?.caseIssue) return null
+  const isCollision = file.caseIssue === 'collision'
+  const label = isCollision ? t('git.operations.caseCollisionBadge') || 'Collision' : t('git.operations.caseRenameBadge') || 'Case'
+  const tip = isCollision ? t('git.operations.caseCollisionNotice', { count: 1 }) || 'Case-collision path in Git index' : file.oldPath ? `${file.oldPath} → ${file.path}` : label
+
+  return (
+    <Tooltip content={tip}>
+      <span
+        className={cn(
+          'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] leading-none font-medium border',
+          isCollision ? 'border-fail/40 bg-fail/12 text-fail' : 'border-warn/40 bg-warn/12 text-warn'
+        )}
+        aria-label={tip}
+      >
+        <LuCaseSensitive className="size-3 shrink-0" aria-hidden />
+        <span>{label}</span>
       </span>
     </Tooltip>
   )

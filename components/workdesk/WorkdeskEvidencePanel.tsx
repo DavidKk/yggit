@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import React, { useState } from 'react'
-import { LuBot, LuEraser, LuFolderGit2, LuFolderTree, LuGitBranch } from 'react-icons/lu'
+import { LuBot, LuEraser, LuFolderGit2, LuFolderTree, LuGitBranch, LuPlay, LuSlidersHorizontal } from 'react-icons/lu'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -13,6 +13,7 @@ import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import type { MessageKey, MessageParams } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
@@ -20,7 +21,12 @@ import { getCrAnalysis, getItemProblemTitle, localizeWorkdeskSummary } from './w
 
 interface WorkdeskEvidencePanelProps {
   card: WorkCard
+  cardTitle?: string
   activeItem?: WorkItem
+  watchTask?: WorkdeskAgentTask
+  runningWatch?: boolean
+  onRunWatchTask?: () => void
+  watchSettingsHref?: string
   isGathering: boolean
   isDealing?: boolean
   locale: string
@@ -28,7 +34,20 @@ interface WorkdeskEvidencePanelProps {
   handleSendToAgent: (item?: WorkItem) => void
 }
 
-export function WorkdeskEvidencePanel({ card, activeItem, isGathering, isDealing, locale, t, handleSendToAgent }: WorkdeskEvidencePanelProps) {
+export function WorkdeskEvidencePanel({
+  card,
+  cardTitle,
+  activeItem,
+  watchTask,
+  runningWatch,
+  onRunWatchTask,
+  watchSettingsHref,
+  isGathering,
+  isDealing,
+  locale,
+  t,
+  handleSendToAgent,
+}: WorkdeskEvidencePanelProps) {
   const confirmModal = useOptionalConfirm()
   const notify = useNotification()
   const [cleaningItemId, setCleaningItemId] = useState<string | null>(null)
@@ -265,6 +284,62 @@ export function WorkdeskEvidencePanel({ card, activeItem, isGathering, isDealing
                   {t('workdesk.organization.bannerAction')}
                 </Button>
               </div>
+            )}
+          </div>
+        </div>
+      ) : watchTask ? (
+        <div className="w-full max-w-4xl rounded-xl border border-line bg-panel p-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <LuBot className="size-4 shrink-0 text-accent" aria-hidden="true" />
+              <h3 className="truncate text-sm font-bold text-ink">{cardTitle || card.title}</h3>
+            </div>
+            <Badge tone="neutral" size="mini">
+              {t('workdesk.customTasks.noMatches' as MessageKey) || 'No matches'}
+            </Badge>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-ink-soft">{watchTask.instruction}</p>
+          <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+            {watchTask.repoFilter?.length ? (
+              watchTask.repoFilter.map((r) => (
+                <Badge key={`r-${r}`} tone="neutral" size="mini">
+                  {r}
+                </Badge>
+              ))
+            ) : (
+              <Badge tone="neutral" size="mini">
+                {t('workdesk.customTasks.allReposBadge' as MessageKey) || 'All Repositories'}
+              </Badge>
+            )}
+            {watchTask.branchFilter?.map((b) => (
+              <Badge key={`b-${b}`} tone="neutral" size="mini">
+                {b}
+              </Badge>
+            ))}
+            {watchTask.pathFilter?.map((p) => (
+              <Badge key={`p-${p}`} tone="neutral" size="mini">
+                {p}
+              </Badge>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {onRunWatchTask && (
+              <Button size="sm" variant="accent" loading={runningWatch} onClick={onRunWatchTask}>
+                <LuPlay className="mr-1.5 size-3.5" aria-hidden="true" />
+                <span>{t('workdesk.customTasks.runBtn' as MessageKey) || 'Run Now'}</span>
+              </Button>
+            )}
+            <Button size="sm" variant="default" onClick={() => handleSendToAgent()}>
+              <LuBot className="mr-1.5 size-3.5" aria-hidden="true" />
+              <span>{t('workdesk.action.sendToAgent')}</span>
+            </Button>
+            {watchSettingsHref && (
+              <Link href={watchSettingsHref}>
+                <Button size="sm" variant="ghost">
+                  <LuSlidersHorizontal className="mr-1.5 size-3.5" aria-hidden="true" />
+                  <span>{t('workdesk.customTasks.editBtn' as MessageKey) || 'Edit'}</span>
+                </Button>
+              </Link>
             )}
           </div>
         </div>

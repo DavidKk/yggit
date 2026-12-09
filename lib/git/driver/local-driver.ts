@@ -336,6 +336,7 @@ export class LocalGitDriver implements IGitDriver {
             amend: opts.amend,
             noVerify: opts.noVerify,
             pushAfter: opts.pushAfter,
+            ...(opts.fixCaseIssues ? { fixCaseIssues: true } : {}),
             ...(ephemeralCredentialId ? { ephemeralCredentialId } : {}),
           }),
         })
@@ -457,6 +458,19 @@ export class LocalGitDriver implements IGitDriver {
       throw new Error(readApiErrorMessage(data, 'Failed to stage changes'))
     }
     return { ok: true, message: data.message || 'Changes staged' }
+  }
+
+  async fixCaseIssues(repo: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount?: number }> {
+    const res = await fetch('/api/git/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'fix-case', repo, files }),
+    })
+    const data = (await res.json()) as { ok?: boolean; message?: string; fixedCount?: number; error?: string }
+    if (!res.ok || data.ok === false) {
+      throw new Error(readApiErrorMessage(data, 'Failed to normalize case-sensitive paths'))
+    }
+    return { ok: true, message: data.message || 'Normalized case-sensitive paths', fixedCount: data.fixedCount }
   }
 
   async unstage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {

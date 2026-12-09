@@ -536,6 +536,16 @@ export type GitMessages = {
     stagedBadge: string
     unstagedBadge: string
     conflictBadge: string
+    caseRenameBadge?: string
+    caseCollisionBadge?: string
+    caseRenameNotice?: string
+    caseCollisionNotice?: string
+    fixCaseBtn?: string
+    fixCaseSuccess?: string
+    caseCommitCollisionConfirmTitle?: string
+    caseCommitCollisionConfirmDesc?: string
+    caseCommitUnstagedRenameConfirmTitle?: string
+    caseCommitUnstagedRenameConfirmDesc?: string
     stageFolder: string
     discardFolder: string
     ignoreFolder: string

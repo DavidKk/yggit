@@ -3,6 +3,7 @@
 import React from 'react'
 import { LuArrowUpRight, LuQuote, LuSparkles, LuX } from 'react-icons/lu'
 
+import { AgentFormattedMessage } from '@/components/git/agent/AgentFormattedMessage'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useWorkdeskProactiveReminder } from '@/lib/agent/useWorkdeskProactiveReminder'
 import type { GitProjectView } from '@/lib/git/types'
@@ -71,8 +72,10 @@ export function GitAgentAssistiveReminder({ variant = 'floating', className, pro
           </button>
         </div>
 
-        {/* Message Body: Crisp compact typography */}
-        <p className="mt-2 mb-3 text-[13px] leading-normal text-ink font-normal select-text">{reminder.message}</p>
+        {/* Message Body: Supports concise formatted paragraphs with inline clickable refs and links */}
+        <div className="mt-2 mb-3 text-[13px] leading-normal text-ink font-normal select-text">
+          <AgentFormattedMessage content={reminder.message} />
+        </div>
 
         {/* Action Button Controls: Clean whitespace row without top border */}
         <div className="flex items-center justify-between gap-3">
@@ -135,7 +138,9 @@ export function GitAgentAssistiveReminder({ variant = 'floating', className, pro
         </button>
       </div>
 
-      <p className="text-[11px] leading-relaxed text-ink-soft">{reminder.message}</p>
+      <div className="text-[11px] leading-relaxed text-ink-soft select-text">
+        <AgentFormattedMessage content={reminder.message} />
+      </div>
 
       <div className="flex items-center gap-2 pt-0.5 border-t border-line/30">
         <button

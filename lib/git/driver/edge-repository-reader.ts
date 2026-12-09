@@ -1,6 +1,7 @@
 import { createTwoFilesPatch, diffLines } from 'diff'
 import git from 'isomorphic-git'
 
+import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange, type GitLogView, type GitWorktree, type GitWorktreeEntry } from '@/lib/git/types'
 
 import type { EdgeRefsSnapshot } from './edge-git-refs'
@@ -515,7 +516,8 @@ export class EdgeRepositoryReader {
         },
       })) as GitFileChange[]
 
-      const files = raw.sort((a, b) => a.path.localeCompare(b.path))
+      const normalized = normalizeEdgeCaseRenames(raw)
+      const files = normalized.sort((a, b) => a.path.localeCompare(b.path))
       this.lastIndexMtimeMs = indexMtimeMs
       this.worktreeSnapshot = files
       this.ensureObserver()
@@ -648,7 +650,11 @@ export class EdgeRepositoryReader {
     const { fs, cache } = this
     const worktree = hash === GIT_WORKTREE_HASH
     // Reuse the history refresh's file list; selected file bytes always come from disk.
-    if (worktree && !file) return { hash, files: this.worktreeSnapshot || (await this.worktreeFiles()), patch: '', truncated: false }
+    if (worktree && !file) {
+      const files = this.worktreeSnapshot || (await this.worktreeFiles())
+      const caseIssues = detectCaseIssuesInFileChanges(files)
+      return { hash, files, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
+    }
     const commitParents = worktree ? [] : (await git.readCommit({ fs, dir: '/', oid: hash, cache })).commit.parent
     const parent = worktree ? await this.head() : commitParents[0]
     if (file) {
@@ -720,4 +726,40 @@ export class EdgeRepositoryReader {
     files.sort((a, b) => a.path.localeCompare(b.path))
     return { hash, files, patch: '', truncated: false }
   }
+}
+
+function normalizeEdgeCaseRenames(raw: GitFileChange[]): GitFileChange[] {
+  const issues = detectCaseIssuesInFileChanges(raw)
+  if (issues.length === 0) return raw
+
+  const next = raw.map((item) => ({ ...item }))
+  for (const issue of issues) {
+    if (issue.kind === 'rename') {
+      const delIdx = next.findIndex((f) => f.path === issue.oldPath && f.status === 'D')
+      const addIdx = next.findIndex((f) => f.path === issue.newPath)
+      if (delIdx >= 0 && addIdx >= 0) {
+        const delEntry = next[delIdx]
+        const addEntry = next[addIdx]
+        next[addIdx] = {
+          ...addEntry,
+          status: 'R',
+          oldPath: delEntry.path,
+          staged: Boolean(delEntry.staged && addEntry.staged),
+          unstaged: Boolean(delEntry.unstaged || addEntry.unstaged),
+          caseIssue: 'rename',
+        }
+        next.splice(delIdx, 1)
+      } else if (addIdx >= 0) {
+        next[addIdx] = { ...next[addIdx], oldPath: next[addIdx].oldPath || issue.oldPath, caseIssue: 'rename' }
+      }
+    } else if (issue.kind === 'collision') {
+      for (const p of issue.paths) {
+        const idx = next.findIndex((f) => f.path === p)
+        if (idx >= 0) {
+          next[idx] = { ...next[idx], caseIssue: 'collision' }
+        }
+      }
+    }
+  }
+  return next
 }

@@ -3,18 +3,22 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowLeft, LuBot, LuFolderArchive, LuX } from 'react-icons/lu'
+import { LuArrowLeft, LuBot, LuFolderArchive, LuPlay, LuSlidersHorizontal, LuX } from 'react-icons/lu'
 
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
+import { useNotification } from '@/components/notification/useNotification'
 import { Button, ScrollArea, Tooltip } from '@/components/sk'
 import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import { setWorkdeskContext } from '@/lib/agent/workdesk-context'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
+import { withReturnTo } from '@/lib/navigation/detail-return'
 import { cn } from '@/lib/utils'
+import { WORKDESK_PRESET_I18N_KEYS } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
+import { projectAgentTaskItems, projectAgentTaskToCard, useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
 import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
 import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
 import { CARD_I18N_MAP } from './WorkdeskCard'
@@ -34,9 +38,12 @@ interface WorkdeskTaskDetailViewProps {
 
 export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, initialItems = [], enableWebMcp = true, onCollapse, cardWidth }: WorkdeskTaskDetailViewProps) {
   const t = useT()
+  const notify = useNotification()
   const { locale } = useLocale()
   const router = useRouter()
   const modeHref = useModeHref()
+  const { agentTasks, loading: agentLoading, runTask } = useWorkdeskAgentTasks()
+  const [runningWatch, setRunningWatch] = useState(false)
 
   const [card, setCard] = useState<WorkCard | undefined>(initialCard)
   const [isLoading, setIsLoading] = useState<boolean>(!initialCard)
@@ -47,6 +54,21 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
     }
     return map
   })
+
+  const matchedAgentTask = useMemo(() => agentTasks.find((item) => item.id === taskId), [agentTasks, taskId])
+  const effectiveCard = useMemo(() => {
+    if (matchedAgentTask) return projectAgentTaskToCard(matchedAgentTask)
+    return card
+  }, [card, matchedAgentTask])
+  const effectiveItemsMap = useMemo(() => {
+    if (!matchedAgentTask) return itemsMap
+    const next = { ...itemsMap }
+    for (const item of projectAgentTaskItems(matchedAgentTask)) {
+      next[item.id] = item
+    }
+    return next
+  }, [itemsMap, matchedAgentTask])
+
   const [activeItemId, setActiveItemId] = useState<string>(() => {
     if (initialItemId) return initialItemId
     if (initialCard?.itemIds && initialCard.itemIds.length > 0) return initialCard.itemIds[0]
@@ -54,8 +76,12 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
     return ''
   })
 
-  // Listen to engine updates
+  // Listen to engine updates when this task is not exclusively an agent watch task
   useEffect(() => {
+    if (matchedAgentTask || initialCard?.categorySource === 'agent') {
+      setIsLoading(false)
+      return
+    }
     let mounted = true
     const unsubscribe = workdeskEngine.subscribe((result) => {
       if (!mounted) return
@@ -109,15 +135,15 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
       mounted = false
       unsubscribe()
     }
-  }, [taskId, card, initialCard])
+  }, [taskId, card, initialCard, matchedAgentTask])
 
   // Get list of work items for this card
   const taskItems = useMemo(() => {
-    if (!card) return []
-    return card.itemIds.map((id) => itemsMap[id]).filter(Boolean)
-  }, [card, itemsMap])
+    if (!effectiveCard) return []
+    return effectiveCard.itemIds.map((id) => effectiveItemsMap[id]).filter(Boolean)
+  }, [effectiveCard, effectiveItemsMap])
 
-  const isMultiple = Boolean((card && card.itemIds && card.itemIds.length > 1) || taskItems.length > 1)
+  const isMultiple = Boolean((effectiveCard && effectiveCard.itemIds && effectiveCard.itemIds.length > 1) || taskItems.length > 1)
 
   // Sync explicit initial item changes when controlled by WorkdeskBoard / deep links
   useEffect(() => {
@@ -127,22 +153,22 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
   // Ensure an active item is selected
   useEffect(() => {
     if (taskItems.length > 0) {
-      if (!activeItemId || !itemsMap[activeItemId]) {
+      if (!activeItemId || !effectiveItemsMap[activeItemId]) {
         const first = taskItems[0]
         setActiveItemId(first.id)
       }
     }
-  }, [taskItems, activeItemId, itemsMap])
+  }, [taskItems, activeItemId, effectiveItemsMap])
 
-  const activeItem = itemsMap[activeItemId] || taskItems[0]
+  const activeItem = effectiveItemsMap[activeItemId] || taskItems[0]
 
   // Inject context into Git Agent
   useEffect(() => {
-    if (card && activeItem) {
+    if (effectiveCard && activeItem) {
       setWorkdeskContext({
         source: 'workdesk',
-        taskId: card.id,
-        taskTitle: card.title,
+        taskId: effectiveCard.id,
+        taskTitle: effectiveCard.title,
         activeItemId: activeItem.id,
         repoIdentity: activeItem.repoId,
         repoAlias: activeItem.repoAlias,
@@ -156,7 +182,7 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
     return () => {
       setWorkdeskContext(null)
     }
-  }, [card, activeItem])
+  }, [effectiveCard, activeItem])
 
   // Cascade card dealing animation on initial open
   const isInitialMultiple = Boolean((initialCard && initialCard.itemIds && initialCard.itemIds.length > 1) || (initialItems && initialItems.length > 1))
@@ -184,7 +210,7 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
   // Reset limit when card changes
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE)
-  }, [card?.id])
+  }, [effectiveCard?.id])
 
   const renderedItems = useMemo(() => {
     return taskItems.slice(0, visibleLimit)
@@ -266,17 +292,45 @@ export function WorkdeskTaskDetailView({ taskId, initialItemId, initialCard, ini
   }, [])
 
   const cardTitle = useMemo(() => {
-    if (!card) return ''
-    const i18nKey = CARD_I18N_MAP[card.id]
+    if (!effectiveCard) return ''
+    const i18nKey = CARD_I18N_MAP[effectiveCard.id]
     const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
-    return rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : card.title
-  }, [card, t])
+    if (rawTitle && !rawTitle.startsWith('workdesk.cards.')) return rawTitle
+    const presetKeyEntry = effectiveCard.groupKey.startsWith('agent:preset_') ? WORKDESK_PRESET_I18N_KEYS[effectiveCard.groupKey.slice('agent:'.length)] : undefined
+    const presetRawTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
+    if (presetRawTitle && !presetRawTitle.startsWith('workdesk.customTasks.')) return presetRawTitle
+    return effectiveCard.title
+  }, [effectiveCard, t])
+
+  const handleRunWatchTask = useCallback(async () => {
+    if (!matchedAgentTask || runningWatch) return
+    setRunningWatch(true)
+    try {
+      const res = await runTask(matchedAgentTask.id)
+      const count = res.matches?.length ?? 0
+      notify.success(t('workdesk.customTasks.runDoneToast' as MessageKey, { count }) || `Check completed (${count} matches)`)
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : t('workdesk.customTasks.actionFailedToast' as MessageKey) || 'Action failed')
+    } finally {
+      setRunningWatch(false)
+    }
+  }, [matchedAgentTask, notify, runTask, runningWatch, t])
 
   const handleSendToAgent = useCallback(
     (item?: WorkItem) => {
       const target = item || activeItem
-      if (!target || !card) return
-      const cr = getCrAnalysis(card.id, target, locale)
+      if (!effectiveCard) return
+      if (!target && matchedAgentTask) {
+        quoteWorkdeskTaskToAgent({
+          title: cardTitle,
+          taskId: effectiveCard.id,
+          scope: effectiveCard.scope,
+          prompt: `请协助检查并评估工作台关注任务【${cardTitle}】：\n- 关注规则：${matchedAgentTask.instruction}\n- 适用范围：${effectiveCard.scope}`,
+        })
+        return
+      }
+      if (!target) return
+      const cr = getCrAnalysis(effectiveCard.id, target, locale)
       const isEn = locale.startsWith('en')
       const prompt = isEn
         ? `Please assist in resolving workdesk task [${cardTitle}]:
@@ -305,7 +359,7 @@ ${cr.solution}
       quoteWorkdeskTaskToAgent({
         title: refTitle,
         prompt,
-        taskId: card.id,
+        taskId: effectiveCard.id,
         itemId: target.id,
         repoId: target.repoId,
         repoAlias: target.repoAlias,
@@ -314,7 +368,7 @@ ${cr.solution}
         solution: cr.solution,
       })
     },
-    [activeItem, card, cardTitle, locale]
+    [activeItem, cardTitle, effectiveCard, locale, matchedAgentTask]
   )
 
   // Collect cards upwards into top-left deck before collapsing back to board
@@ -342,12 +396,12 @@ ${cr.solution}
     enabled: enableWebMcp,
     scopeKey: `detail:${taskId}`,
     locale,
-    cards: card ? [card] : [],
-    itemsMap,
-    activeTaskId: card?.id || taskId,
+    cards: effectiveCard ? [effectiveCard] : [],
+    itemsMap: effectiveItemsMap,
+    activeTaskId: effectiveCard?.id || taskId,
     activeItemId: activeItem?.id || activeItemId || null,
     openTask: (cardId, itemId) => {
-      if (cardId === (card?.id || taskId) && itemId) {
+      if (cardId === (effectiveCard?.id || taskId) && itemId) {
         handleSelectItem(itemId)
         return
       }
@@ -357,8 +411,8 @@ ${cr.solution}
     navigateGitRepo: (url) => router.push(url),
   })
 
-  if (!card) {
-    if (isLoading) {
+  if (!effectiveCard) {
+    if (isLoading || agentLoading) {
       return (
         <div className="flex min-h-0 flex-1 divide-x divide-line">
           <div
@@ -419,17 +473,33 @@ ${cr.solution}
               </span>
               <span className="rounded-full bg-line/60 px-1.5 py-0.2 text-[10px] font-semibold text-ink-muted">{taskItems.length}</span>
             </div>
-            <Tooltip content={t('workdesk.detail.closeTaskSet')} placement="bottom">
-              <button
-                type="button"
-                onClick={handleCollapse}
-                className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink active:scale-95 transition-colors cursor-pointer outline-hidden"
-                aria-label={t('workdesk.detail.closeTaskSet')}
-                data-testid="workdesk-detail-close-btn"
-              >
-                <LuX className="size-4" aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <div className="flex shrink-0 items-center gap-1">
+              {matchedAgentTask && (
+                <Tooltip content={t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules'} placement="bottom">
+                  <Link
+                    href={withReturnTo(
+                      modeHref(`/settings/workdesk/${encodeURIComponent(matchedAgentTask.skillId || matchedAgentTask.id)}`),
+                      modeHref(`/workdesk/tasks/${encodeURIComponent(effectiveCard.id)}`)
+                    )}
+                    className="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink transition-colors"
+                    aria-label={t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules'}
+                  >
+                    <LuSlidersHorizontal className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </Tooltip>
+              )}
+              <Tooltip content={t('workdesk.detail.closeTaskSet')} placement="bottom">
+                <button
+                  type="button"
+                  onClick={handleCollapse}
+                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink active:scale-95 transition-colors cursor-pointer outline-hidden"
+                  aria-label={t('workdesk.detail.closeTaskSet')}
+                  data-testid="workdesk-detail-close-btn"
+                >
+                  <LuX className="size-4" aria-hidden="true" />
+                </button>
+              </Tooltip>
+            </div>
           </div>
 
           {/* Keyframes for Dealing Downwards and Gathering Upwards */}
@@ -604,6 +674,17 @@ ${cr.solution}
               )
             })}
 
+            {/* Empty Watch Matches Helper */}
+            {renderedItems.length === 0 && matchedAgentTask && (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line/60 bg-panel/40 px-3 py-6 text-center">
+                <span className="text-[11px] text-ink-muted">{t('workdesk.customTasks.noMatches' as MessageKey) || 'No matches'}</span>
+                <Button size="xs" variant="default" loading={runningWatch} onClick={() => void handleRunWatchTask()}>
+                  <LuPlay className="mr-1 size-3" aria-hidden="true" />
+                  <span>{t('workdesk.customTasks.runBtn' as MessageKey) || 'Run Now'}</span>
+                </Button>
+              </div>
+            )}
+
             {/* Infinite Scroll Sentinel / Loading More */}
             {visibleLimit < taskItems.length && (
               <div ref={sentinelRef} className="flex h-9 shrink-0 items-center justify-center py-2 text-xs text-ink-muted select-none">
@@ -615,7 +696,27 @@ ${cr.solution}
         </div>
 
         {/* Right Column: Evidence Details (Single Unified Block) */}
-        <WorkdeskEvidencePanel card={card} activeItem={activeItem} isGathering={isGathering} isDealing={isDealing} locale={locale} t={t} handleSendToAgent={handleSendToAgent} />
+        <WorkdeskEvidencePanel
+          card={effectiveCard}
+          cardTitle={cardTitle}
+          activeItem={activeItem}
+          watchTask={matchedAgentTask}
+          runningWatch={runningWatch}
+          onRunWatchTask={handleRunWatchTask}
+          watchSettingsHref={
+            matchedAgentTask
+              ? withReturnTo(
+                  modeHref(`/settings/workdesk/${encodeURIComponent(matchedAgentTask.skillId || matchedAgentTask.id)}`),
+                  modeHref(`/workdesk/tasks/${encodeURIComponent(effectiveCard.id)}`)
+                )
+              : undefined
+          }
+          isGathering={isGathering}
+          isDealing={isDealing}
+          locale={locale}
+          t={t}
+          handleSendToAgent={handleSendToAgent}
+        />
       </div>
     </div>
   )

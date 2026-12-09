@@ -7,6 +7,7 @@ import { looksBinaryBuffer } from '@/lib/git/binary'
 import { DEFAULT_CONTENT_SEGMENT_BYTES } from '@/lib/git/content-segments'
 import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 
+import { inspectLocalCaseIssues, mergeLocalCaseIssuesIntoChanges } from './case-sensitivity'
 import { resolveGitRepo } from './read'
 
 const execFileAsync = promisify(execFile)
@@ -111,20 +112,27 @@ function parsePorcelain(text: string): GitFileChange[] {
 }
 
 async function readWorktreeChanges(repo: string, filesOnly: boolean, filePath: string, allFiles: boolean): Promise<GitCommitChanges> {
-  const porcelain = await git(repo, ['status', '--porcelain', '-uall'])
-  const changed = parsePorcelain(porcelain)
+  const [porcelain, caseAudit] = await Promise.all([git(repo, ['status', '--porcelain', '-uall']), inspectLocalCaseIssues(repo)])
+  const parsed = parsePorcelain(porcelain)
+  const { files: changed, caseIssues } = mergeLocalCaseIssuesIntoChanges(parsed, caseAudit)
   const picked = filePath ? assertFilePath(filePath) : ''
   if (picked) {
-    const entry = changed.find((file) => file.path === picked)
+    const entry = changed.find((file) => file.path === picked || file.oldPath === picked)
     const isUntracked = entry?.status === 'A' && !entry.oldPath
+    const isCaseRename = entry?.caseIssue === 'rename' && Boolean(entry.oldPath)
     const abs = path.join(repo, picked)
+    const diffTarget = isCaseRename && !entry?.staged && entry?.oldPath ? entry.oldPath : picked
     const [patchText, disk] = await Promise.all([
-      isUntracked ? Promise.resolve('') : git(repo, ['diff', 'HEAD', '--', picked]).catch(() => ''),
+      isUntracked ? Promise.resolve('') : git(repo, ['diff', 'HEAD', '--', diffTarget]).catch(() => ''),
       readFile(abs)
         .then((buffer) => ({ buffer, missing: false as const }))
         .catch(() => ({ buffer: Buffer.alloc(0), missing: true as const })),
     ])
     let patch = patchText
+    if (isCaseRename && entry?.oldPath) {
+      const renameMeta = [`diff --git a/${entry.oldPath} b/${entry.path}`, 'similarity index 100%', `rename from ${entry.oldPath}`, `rename to ${entry.path}`].join('\n')
+      patch = patch ? `${renameMeta}\n${patch}` : renameMeta
+    }
     if (!patch && !disk.missing && entry?.status === 'A') {
       const text = looksBinary(disk.buffer) || IMAGE_EXT.test(picked) ? '' : disk.buffer.toString('utf8')
       if (text) {
@@ -151,14 +159,15 @@ async function readWorktreeChanges(repo: string, filesOnly: boolean, filePath: s
       contentMissing: disk.missing,
       contentBinary: binary,
       contentTruncated: false,
+      ...(caseIssues.length > 0 ? { caseIssues } : {}),
     }
   }
   if (filesOnly) {
-    if (!allFiles) return { hash: GIT_WORKTREE_HASH, files: changed, patch: '', truncated: false }
+    if (!allFiles) return { hash: GIT_WORKTREE_HASH, files: changed, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
     // Working tree "all files" = changed set only (no full ls-files dump for dirty WIP).
-    return { hash: GIT_WORKTREE_HASH, files: changed, patch: '', truncated: false }
+    return { hash: GIT_WORKTREE_HASH, files: changed, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
   }
-  return { hash: GIT_WORKTREE_HASH, files: changed, patch: '', truncated: false }
+  return { hash: GIT_WORKTREE_HASH, files: changed, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
 }
 
 const commitChangesCache = new Map<string, GitCommitChanges>()

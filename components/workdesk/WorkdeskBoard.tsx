@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuCircleCheck, LuFlag, LuFolderGit2, LuGitBranch, LuGitFork, LuGitMerge, LuTrash2 } from 'react-icons/lu'
+import { LuCircleCheck, LuFlag, LuFolderGit2, LuGitBranch, LuGitFork, LuGitMerge, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Tooltip } from '@/components/sk'
@@ -12,13 +12,18 @@ import { useWorkdeskWebMcp } from '@/components/workdesk/useWorkdeskWebMcp'
 import { useModeHref } from '@/lib/git/driver'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
+import { withReturnTo } from '@/lib/navigation/detail-return'
 import { cn } from '@/lib/utils'
+import { type AgentTaskCategory, WORKDESK_PRESET_I18N_KEYS } from '@/lib/workdesk/agent-tasks'
+import { runAllWorkdeskAgentTasksUi } from '@/lib/workdesk/agent-tasks-client'
 import { WORKDESK_SCAN_INTERVAL_MS, workdeskEngine } from '@/lib/workdesk/engine'
 import { dismissCard, undoDismissCard } from '@/lib/workdesk/storage'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
-import { CARD_I18N_MAP, WorkdeskCard } from './WorkdeskCard'
+import { projectAgentTasksToCards, useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
+import { CARD_I18N_MAP, getAgentWatchCardClasses, WorkdeskCard } from './WorkdeskCard'
 import { WorkdeskTaskDetailView } from './WorkdeskTaskDetailView'
+import { WorkdeskTopActions } from './WorkdeskTopActions'
 
 interface WorkdeskBoardProps {
   initialCards?: WorkCard[]
@@ -65,6 +70,20 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null)
   const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null)
   const [isOverTrash, setIsOverTrash] = useState(false)
+  const { agentTasks, agentCards, agentItemsMap, createTask, updateTask, deleteTask, runTask } = useWorkdeskAgentTasks()
+  const knownRepoCount = useMemo(() => {
+    const repoSet = new Set(
+      Object.values(itemsMap)
+        .map((item) => item.repoId)
+        .filter(Boolean)
+    )
+    if (repoSet.size > 0) return repoSet.size
+    return cards.reduce((max, c) => Math.max(max, c.projectCount ?? 0), 0)
+  }, [cards, itemsMap])
+  const resolvedAgentCards = useMemo(
+    () => (agentTasks.length > 0 ? projectAgentTasksToCards(agentTasks, { totalProjectCount: knownRepoCount }) : agentCards),
+    [agentCards, agentTasks, knownRepoCount]
+  )
 
   const handleSelectCard = (cardId: string, element?: HTMLElement) => {
     if (element && containerRef.current) {
@@ -244,7 +263,11 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     e.preventDefault()
     const cardId = e.dataTransfer.getData('text/plain') || draggingCardId
     if (cardId) {
-      setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, categoryId: laneId, updatedAt: Date.now() } : c)))
+      if (agentTasks.some((tItem) => tItem.id === cardId)) {
+        void updateTask(cardId, { category: laneId as AgentTaskCategory })
+      } else {
+        setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, categoryId: laneId, updatedAt: Date.now() } : c)))
+      }
     }
     setDraggingCardId(null)
     setDragOverLaneId(null)
@@ -270,7 +293,14 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     const unsubscribe = workdeskEngine.subscribe((result) => {
       setCards(result.cards)
       setItemsMap(result.items)
+      if (process.env.NODE_ENV !== 'test') {
+        void runAllWorkdeskAgentTasksUi().catch(() => {})
+      }
     })
+
+    if (process.env.NODE_ENV !== 'test') {
+      void runAllWorkdeskAgentTasksUi().catch(() => {})
+    }
 
     workdeskEngine.startTimer()
 
@@ -281,22 +311,34 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleUndoDismiss = useCallback((cardId: string) => {
-    undoDismissCard(cardId)
-    setUndoToast(null)
-    const refreshed = workdeskEngine.recluster()
-    if (refreshed) {
-      setCards(refreshed.cards)
-      setItemsMap(refreshed.items)
-    }
-  }, [])
+  const handleUndoDismiss = useCallback(
+    (cardId: string) => {
+      if (agentTasks.some((tItem) => tItem.id === cardId)) {
+        setUndoToast(null)
+        void updateTask(cardId, { enabled: true })
+        return
+      }
+      undoDismissCard(cardId)
+      setUndoToast(null)
+      const refreshed = workdeskEngine.recluster()
+      if (refreshed) {
+        setCards(refreshed.cards)
+        setItemsMap(refreshed.items)
+      }
+    },
+    [agentTasks, updateTask]
+  )
 
   const handleDismissCard = useCallback(
     (cardId: string) => {
-      const cardToDismiss = cards.find((c) => c.id === cardId)
+      const cardToDismiss = cards.find((c) => c.id === cardId) || agentCards.find((c) => c.id === cardId)
       const cardTitle = cardToDismiss?.title || cardId
-      dismissCard(cardId)
-      setCards((prev) => prev.filter((c) => c.id !== cardId))
+      if (agentTasks.some((tItem) => tItem.id === cardId)) {
+        void updateTask(cardId, { enabled: false })
+      } else {
+        dismissCard(cardId)
+        setCards((prev) => prev.filter((c) => c.id !== cardId))
+      }
       if (undoToastCtx) {
         undoToastCtx.showUndo({
           message: t('workdesk.ui.dismissedCardToast' as MessageKey, { title: cardTitle }),
@@ -308,7 +350,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
         setUndoToast({ cardId, cardTitle })
       }
     },
-    [cards, handleUndoDismiss, t, undoToastCtx]
+    [agentCards, agentTasks, cards, handleUndoDismiss, t, undoToastCtx, updateTask]
   )
 
   useEffect(() => {
@@ -319,10 +361,29 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     return () => clearTimeout(timer)
   }, [undoToast])
 
-  // Filter out hidden/dismissed cards
+  // Filter out hidden/dismissed cards and append active custom Agent watch cards
   const visibleCards = useMemo(() => {
-    return cards.filter((c) => !c.hidden)
-  }, [cards])
+    return [...cards.filter((c) => !c.hidden), ...resolvedAgentCards]
+  }, [cards, resolvedAgentCards])
+
+  const renderDraggableCard = (card: WorkCard, noWrapperMargin = false) => {
+    const isTransitioning = transition?.cardId === card.id
+    return (
+      <div
+        key={card.id}
+        draggable={!transition}
+        onDragStart={(e) => handleCardDragStart(e, card.id)}
+        onDragEnd={handleCardDragEnd}
+        className={cn('transition-all duration-150', draggingCardId === card.id ? 'opacity-40 scale-[0.98] cursor-grabbing' : 'cursor-grab', isTransitioning && 'invisible')}
+      >
+        <WorkdeskCard card={card} noWrapperMargin={noWrapperMargin} onSelect={handleSelectCard} />
+      </div>
+    )
+  }
+
+  const allItemsMap = useMemo(() => {
+    return { ...itemsMap, ...agentItemsMap }
+  }, [agentItemsMap, itemsMap])
 
   // Track the exact rendered card width on the board to keep detail view cards 100% identical in size
   useEffect(() => {
@@ -365,13 +426,13 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     },
   ]
 
-  const activeCard = activeTaskId ? cards.find((c) => c.id === activeTaskId) : undefined
+  const activeCard = activeTaskId ? visibleCards.find((c) => c.id === activeTaskId) : undefined
 
   useWorkdeskWebMcp({
     scopeKey: 'board',
     locale,
     cards: visibleCards,
-    itemsMap,
+    itemsMap: allItemsMap,
     activeTaskId,
     activeItemId: selectedItemId ?? (activeCard?.itemIds[0] || null),
     openTask: (cardId, itemId) => {
@@ -385,9 +446,23 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     dismissCard: handleDismissCard,
     undoDismissCard: handleUndoDismiss,
     moveCardLane: (cardId, laneId) => {
+      if (agentTasks.some((tItem) => tItem.id === cardId)) {
+        void updateTask(cardId, { category: laneId as AgentTaskCategory })
+        return
+      }
       setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, categoryId: laneId, updatedAt: Date.now() } : c)))
     },
     navigateGitRepo: (url) => router.push(url),
+    agentTasks,
+    openCustomTasksSettings: (taskId) => {
+      const baseTarget = modeHref(taskId ? `/settings/workdesk/${encodeURIComponent(taskId)}` : '/settings/workdesk')
+      const currentReturn = activeTaskId ? modeHref(`/workdesk/tasks/${encodeURIComponent(activeTaskId)}`) : modeHref('/workdesk')
+      router.push(taskId ? withReturnTo(baseTarget, currentReturn) : baseTarget)
+    },
+    createAgentTask: createTask,
+    updateAgentTask: updateTask,
+    deleteAgentTask: deleteTask,
+    runAgentTask: runTask,
   })
 
   return (
@@ -395,11 +470,13 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       {/* Hero Proxy Floating Card during transition */}
       {transition &&
         (() => {
-          const c = cards.find((item) => item.id === transition.cardId)
+          const c = visibleCards.find((item) => item.id === transition.cardId)
           if (!c) return null
           const i18nKey = CARD_I18N_MAP[c.id]
           const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
-          const title = rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : c.title
+          const presetKeyEntry = c.groupKey.startsWith('agent:preset_') ? WORKDESK_PRESET_I18N_KEYS[c.groupKey.slice('agent:'.length)] : undefined
+          const presetTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
+          const title = rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : presetTitle && !presetTitle.startsWith('workdesk.customTasks.') ? presetTitle : c.title
           const isAtDetail = transition.phase === 'moving' || transition.phase === 'collapsing-start'
           const targetWidth = Math.min(boardCardWidth ?? transition.startRect.width, 300)
           const isMultiple = Boolean(c.itemIds && c.itemIds.length > 1)
@@ -455,7 +532,12 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
                 </>
               )}
 
-              <div className="relative z-10 flex h-[62px] min-h-[62px] flex-col justify-center rounded-xl border border-line bg-panel p-2.5 shadow-xs dark:border-line dark:bg-panel">
+              <div
+                className={cn(
+                  'relative z-10 flex h-[62px] min-h-[62px] flex-col justify-center rounded-xl border p-2.5 shadow-xs',
+                  c.categorySource === 'agent' ? getAgentWatchCardClasses((c.itemIds?.length ?? 0) > 0, 'main') : 'border-line bg-panel dark:border-line dark:bg-panel'
+                )}
+              >
                 <div className="flex w-full items-start justify-between gap-2">
                   <span className="line-clamp-1 text-xs font-semibold leading-tight text-ink">{title}</span>
                   <div className="size-5 shrink-0" aria-hidden="true" />
@@ -463,7 +545,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
                 <div className="mt-1 flex items-center gap-3 text-[11px] font-medium leading-tight text-ink-muted">
                   <span className="inline-flex items-center gap-1">
                     <LuFolderGit2 className="size-3 text-ink-muted" aria-hidden="true" />
-                    <span>{displayProjectCount}</span>
+                    <span>{c.allProjects && projectCount <= 0 ? t('workdesk.customTasks.allReposShort' as MessageKey) || 'All' : displayProjectCount}</span>
                   </span>
                   {extraCount !== null && (
                     <span className="inline-flex items-center gap-1">
@@ -488,8 +570,8 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           !activeTaskId && !transition && 'opacity-100 translate-y-0'
         )}
       >
-        {/* Drag Drop Trash Bin at the Top */}
-        {draggingCardId && (
+        {/* Shared top full-width row: borderless toolbar buttons when idle, replaced by drag-drop Trash zone while dragging */}
+        {draggingCardId ? (
           <div
             onDragOver={(e) => {
               e.preventDefault()
@@ -510,7 +592,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
               setDraggingCardId(null)
             }}
             className={cn(
-              'mb-3 flex h-14 w-full max-w-[1260px] shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed text-xs font-semibold transition-all duration-200 select-none animate-in fade-in slide-in-from-top-2 duration-150',
+              'mb-3 flex h-14 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed text-xs font-semibold transition-all duration-200 select-none animate-in fade-in slide-in-from-top-2 duration-150',
               isOverTrash
                 ? 'border-red-500 bg-red-500/10 text-red-600 shadow-md scale-[1.01] dark:border-red-500 dark:bg-red-950/40 dark:text-red-400'
                 : 'border-line bg-panel-2/70 text-ink-muted hover:border-red-400/80 hover:bg-red-500/5 hover:text-red-500'
@@ -520,12 +602,18 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
             <LuTrash2 className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-125 text-red-500' : 'text-ink-muted')} />
             <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
           </div>
+        ) : (
+          <div data-testid="workdesk-top-actions-row" className="mb-3 flex min-h-9 w-full shrink-0 items-center justify-end gap-2">
+            <WorkdeskTopActions />
+          </div>
         )}
 
         {/* 4 Equal-Width Horizontal Columns */}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-3.5 max-w-[1260px] w-full">
           {lanes.map((lane) => {
             const laneCards = visibleCards.filter((c) => c.categoryId === lane.id)
+            const programCards = laneCards.filter((c) => c.categorySource !== 'agent')
+            const laneAgentWatchCards = laneCards.filter((c) => c.categorySource === 'agent')
             const laneTitle = t(`workdesk.lane.${lane.titleKey}`)
             const totalTasks = laneCards.reduce((acc, c) => acc + (c.itemIds?.length ?? 1), 0)
             const displayBadge = totalTasks > 99 ? '99+' : totalTasks
@@ -556,27 +644,29 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
                   </div>
                 </div>
 
-                {/* Cards List in Lane */}
+                {/* Cards List in Lane: deterministic program checks separated visually from Skill/Agent watch tasks */}
                 <div className="flex flex-col gap-2">
                   {laneCards.length > 0 ? (
-                    laneCards.map((card) => {
-                      const isTransitioning = transition?.cardId === card.id
-                      return (
-                        <div
-                          key={card.id}
-                          draggable={!transition}
-                          onDragStart={(e) => handleCardDragStart(e, card.id)}
-                          onDragEnd={handleCardDragEnd}
-                          className={cn(
-                            'transition-all duration-150',
-                            draggingCardId === card.id ? 'opacity-40 scale-[0.98] cursor-grabbing' : 'cursor-grab',
-                            isTransitioning && 'invisible'
-                          )}
-                        >
-                          <WorkdeskCard key={card.id} card={card} onSelect={handleSelectCard} />
-                        </div>
-                      )
-                    })
+                    <>
+                      {programCards.map((card) => renderDraggableCard(card))}
+                      {laneAgentWatchCards.length > 0 && (
+                        <>
+                          <div
+                            data-testid={`workdesk-lane-agent-divider-${lane.id}`}
+                            className={cn(
+                              'flex items-center gap-1.5 px-1 text-[10px] font-medium text-accent/90 select-none',
+                              programCards.length > 0 ? 'mt-1.5 border-t border-dashed border-line/70 pt-2' : 'pt-0.5'
+                            )}
+                          >
+                            <LuSparkles className="size-3 shrink-0" aria-hidden="true" />
+                            <span>{t('workdesk.customTasks.sectionLabel' as MessageKey) || 'Skill Watch'}</span>
+                          </div>
+                          <div className="flex flex-col gap-2" data-testid={`workdesk-lane-agent-group-${lane.id}`}>
+                            {laneAgentWatchCards.map((card) => renderDraggableCard(card))}
+                          </div>
+                        </>
+                      )}
+                    </>
                   ) : (
                     <div className="flex items-center justify-center rounded-lg border border-dashed border-line/40 py-4 text-center">
                       <span className="text-[11px] text-ink-soft">{t('workdesk.ui.noPendingTasks' as MessageKey)}</span>
@@ -614,7 +704,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
             taskId={activeTaskId}
             initialItemId={selectedItemId}
             initialCard={activeCard}
-            initialItems={Object.values(itemsMap)}
+            initialItems={Object.values(allItemsMap)}
             enableWebMcp={false}
             onCollapse={handleCollapseCard}
             cardWidth={boardCardWidth ?? undefined}

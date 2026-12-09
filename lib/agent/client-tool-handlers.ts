@@ -1,0 +1,357 @@
+import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
+import { classifyProjects } from '@/lib/agent/project-categorizer'
+import type { AgentCodeAnnotation, AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
+import type { AgentToolDefinition } from '@/lib/agent/types'
+import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
+import { projectOpenTarget } from '@/lib/git/project-access'
+import type { GitProjectView } from '@/lib/git/types'
+import { callMcpTool } from '@/lib/mcp/client'
+import { listMcpServers } from '@/lib/mcp/storage'
+import type { McpServerConfig } from '@/lib/mcp/types'
+import { listSkills, saveSkill } from '@/lib/skills/storage'
+import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
+import { type AgentTaskCategory, findWorkdeskTaskForSkill, inferWorkdeskDefaultsForSkill } from '@/lib/workdesk/agent-tasks'
+import { createWorkdeskAgentTaskUi, executeEdgeWorkdeskAgentTool, fetchWorkdeskAgentTasks } from '@/lib/workdesk/agent-tasks-client'
+import { inspectClientDeltaSnapshot } from '@/lib/workdesk/delta-query'
+import { workdeskEngine } from '@/lib/workdesk/engine'
+import type { SpotlightTarget } from '@/services/git/agent-impact'
+
+export interface ToolExecutionResponse {
+  ok: boolean
+  result: unknown
+  spotlightTargets?: SpotlightTarget[]
+  sidebarSpotlightTargets?: AgentSidebarAnnotation[]
+  codeAnnotation?: AgentCodeAnnotation
+  uiNavigation?: {
+    target: string
+    reason?: string
+  }
+  projectNavigation?: {
+    project: GitProjectView
+    target: string
+    url: string
+  }
+  uiPreference?: {
+    type: 'theme'
+    value: string
+  }
+}
+
+async function getCatalogProjects(): Promise<GitProjectView[]> {
+  try {
+    if (typeof window === 'undefined') {
+      const { listGitCatalog } = await import('@/services/git/projects')
+      const catalog = listGitCatalog()
+      return catalog.projects || []
+    }
+    const driver = getGitDriver()
+    const catalog = await driver.getProjects()
+    return catalog.projects || []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Converts enabled tools from connected MCP servers into AgentToolDefinition format.
+ */
+export function buildMcpToolDefinitions(servers: McpServerConfig[]): AgentToolDefinition[] {
+  const definitions: AgentToolDefinition[] = []
+  for (const s of servers) {
+    if (!s.enabled || !s.tools) continue
+    for (const t of s.tools) {
+      if (!t.enabled) continue
+      definitions.push({
+        type: 'function',
+        function: {
+          name: `mcp__${s.id}__${t.name}`,
+          description: `[MCP: ${s.name}] ${t.description || t.name}`,
+          parameters: (t.inputSchema as { type: 'object'; properties: Record<string, unknown>; required?: string[] }) || {
+            type: 'object',
+            properties: {},
+          },
+        },
+      })
+    }
+  }
+  return definitions
+}
+
+/**
+ * Handles client-side UI navigation, project catalog governance, external MCP calls,
+ * and Edge-mode lightweight delta snapshot lookups. Returns `null` if the tool should
+ * be dispatched to the LOCAL backend `/api/git/agent/tools`.
+ */
+export async function executeClientOrMcpTool(toolName: string, args: Record<string, unknown>, traceId?: string): Promise<ToolExecutionResponse | null> {
+  if (toolName.startsWith('mcp__')) {
+    const parts = toolName.split('__')
+    const serverId = parts[1]
+    const actualToolName = parts.slice(2).join('__')
+    try {
+      const servers = await listMcpServers()
+      const server = servers.find((s) => s.id === serverId)
+      if (!server) {
+        return { ok: false, result: `MCP server "${serverId}" not found or disabled.` }
+      }
+      const res = await callMcpTool(server, actualToolName, args, traceId)
+      return { ok: res.ok, result: res.ok ? res.result : res.error }
+    } catch (err) {
+      return { ok: false, result: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  if (toolName === 'navigate_ui') {
+    const target = String(args.target || 'settings_models')
+    const reason = args.reason ? String(args.reason) : '打开对应页面'
+    return {
+      ok: true,
+      result: { message: `已为您打开界面: ${target}`, target, reason },
+      uiNavigation: { target, reason },
+    }
+  }
+
+  if (toolName === 'open_project') {
+    const needle = String(args.nameOrPath || '')
+      .trim()
+      .toLowerCase()
+    if (!needle) {
+      return { ok: false, result: { error: '请提供要打开的项目名称或路径' } }
+    }
+    try {
+      const projects = await getCatalogProjects()
+      let matched = projects.find((p) => p.name.toLowerCase() === needle || p.id.toLowerCase() === needle || (p.localPath && p.localPath.toLowerCase() === needle))
+      if (!matched) {
+        matched = projects.find((p) => p.name.toLowerCase().includes(needle) || (p.localPath && p.localPath.toLowerCase().includes(needle)))
+      }
+      if (!matched) {
+        return {
+          ok: false,
+          result: {
+            error: `未找到匹配 "${args.nameOrPath}" 的项目。当前已注册的项目有: ${projects.map((p) => p.name).join(', ') || '暂无'}`,
+            availableProjects: projects.map((p) => ({ id: p.id, name: p.name, localPath: p.localPath })),
+          },
+        }
+      }
+      const target = projectOpenTarget(matched) || matched.localPath || matched.httpsUrl || ''
+      const url = `/git/l_${matched.id}`
+      return {
+        ok: true,
+        result: {
+          message: `已为您打开项目 "${matched.name}"`,
+          project: { id: matched.id, name: matched.name, group: matched.group, localPath: matched.localPath, target, url },
+        },
+        projectNavigation: { project: matched, target, url },
+      }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : '打开项目失败' } }
+    }
+  }
+
+  if (toolName === 'list_projects') {
+    try {
+      const projectsList = await getCatalogProjects()
+      const projects = projectsList.map((p) => ({
+        id: p.id,
+        name: p.name,
+        group: p.group || '未分组',
+        localPath: p.localPath || '',
+        httpsUrl: p.httpsUrl || '',
+        isLocal: Boolean(p.localPath),
+      }))
+      return { ok: true, result: { total: projects.length, projects } }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : '获取项目列表失败' } }
+    }
+  }
+
+  if (toolName === 'set_ui_theme') {
+    const theme = String(args.theme || 'auto') as 'auto' | 'light' | 'dark'
+    return {
+      ok: true,
+      result: {
+        message: `已将应用外观切换为: ${theme === 'auto' ? '自动（跟随系统）' : theme === 'light' ? '浅色模式' : '深色模式'}`,
+        theme,
+      },
+      uiPreference: { type: 'theme', value: theme },
+    }
+  }
+
+  if (toolName === 'inspect_code_issue') {
+    const annotation: AgentCodeAnnotation = {
+      file: String(args.file || ''),
+      startLine: Number(args.startLine) || 1,
+      endLine: args.endLine ? Number(args.endLine) : undefined,
+      commitHash: args.commitHash ? String(args.commitHash) : undefined,
+      title: args.title ? String(args.title) : undefined,
+      message: String(args.message || ''),
+      severity: 'agent',
+      author: 'Git Agent',
+    }
+    return {
+      ok: true,
+      result: { message: `Agent marked line ${annotation.startLine} in ${annotation.file}: ${annotation.message}`, annotation },
+      codeAnnotation: annotation,
+    }
+  }
+
+  if (toolName === 'spotlight_commits') {
+    const targets = (args.targets as SpotlightTarget[]) || []
+    return { ok: true, result: { message: `Spotlighted ${targets.length} commits in graph`, count: targets.length }, spotlightTargets: targets }
+  }
+
+  if (toolName === 'analyze_project_groups') {
+    try {
+      const projects = await getCatalogProjects()
+      const sourceGroup = args.sourceGroup ? String(args.sourceGroup) : undefined
+      const plan = classifyProjects(projects, sourceGroup)
+      const groupedSummary: Record<string, string[]> = {}
+      for (const action of plan.actions) {
+        if (!groupedSummary[action.targetGroup]) groupedSummary[action.targetGroup] = []
+        groupedSummary[action.targetGroup].push(action.projectName)
+      }
+      return {
+        ok: true,
+        result: {
+          message: `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`,
+          plan,
+          groupedSummary,
+        },
+      }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : '分析项目分组失败' } }
+    }
+  }
+
+  if (toolName === 'apply_project_grouping') {
+    try {
+      const driver = getGitDriver()
+      const groupsToCreate = Array.isArray(args.groupsToCreate) ? (args.groupsToCreate as string[]) : []
+      const moves = Array.isArray(args.moves) ? (args.moves as Array<{ projectId: string; targetGroup: string }>) : []
+      for (const groupName of groupsToCreate) {
+        if (groupName && groupName.trim()) {
+          await driver.createFolder(groupName.trim()).catch(() => {})
+        }
+      }
+      let successCount = 0
+      for (const move of moves) {
+        if (move.projectId && move.targetGroup) {
+          await driver.moveProject(move.projectId, move.targetGroup).catch(() => {})
+          successCount++
+        }
+      }
+      void workdeskEngine.recomputeOrganizationHygiene().catch(() => {})
+      return {
+        ok: true,
+        result: {
+          message: `成功创建 ${groupsToCreate.length} 个分组，并已将 ${successCount} 个项目迁移至新分组。`,
+          createdGroups: groupsToCreate,
+          movedCount: successCount,
+        },
+      }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : '应用项目分组失败' } }
+    }
+  }
+
+  if (toolName === 'list_skills') {
+    try {
+      const [skills, tasks] = await Promise.all([listSkills(), fetchWorkdeskAgentTasks().catch(() => [])])
+      return {
+        ok: true,
+        result: {
+          total: skills.length,
+          skills: skills.map((s) => {
+            const linked = findWorkdeskTaskForSkill(s, tasks)
+            return {
+              id: s.id,
+              name: s.name,
+              description: s.description,
+              enabled: s.enabled,
+              awarenessEnabled: isSkillAwarenessOptedIn(s),
+              workdeskEnabled: Boolean(linked?.enabled),
+              workdeskTaskId: linked?.id || null,
+              workdeskCategory: linked?.category || null,
+            }
+          }),
+        },
+      }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : 'Failed to list skills' } }
+    }
+  }
+
+  if (toolName === 'create_skill') {
+    const name = typeof args.name === 'string' ? args.name.trim() : ''
+    const description = typeof args.description === 'string' ? args.description.trim() : ''
+    const instruction = typeof args.instruction === 'string' ? args.instruction.trim() : ''
+    if (!name || !instruction) {
+      return { ok: false, result: { error: 'name and instruction are required for create_skill' } }
+    }
+    try {
+      const now = Date.now()
+      const skillId = `agent_skill_${now.toString(36)}`
+      const desc = description || name
+      const awarenessEnabled = args.awarenessEnabled === true || args.enableOnWorkdesk === true
+      const skill: SkillDescriptor = {
+        id: skillId,
+        name,
+        description: desc,
+        source: { type: 'local', uri: `agent://skills/${skillId}` },
+        content: `---\nname: ${name}\ndescription: ${desc}\n---\n\n# ${name}\n\n${instruction}\n`,
+        compactHint: instruction.slice(0, 320),
+        awarenessEnabled,
+        enabled: true,
+        trusted: true,
+        createdAt: now,
+        updatedAt: now,
+      }
+      await saveSkill(skill)
+
+      let workdeskTask = null
+      if (args.enableOnWorkdesk === true) {
+        const defaults = inferWorkdeskDefaultsForSkill(skill)
+        workdeskTask = await createWorkdeskAgentTaskUi({
+          skillId: skill.id,
+          origin: 'agent',
+          title: skill.name,
+          description: skill.description,
+          instruction,
+          category: (typeof args.category === 'string' ? args.category : defaults.category) as AgentTaskCategory,
+          events: Array.isArray(args.events) ? args.events.filter((v): v is 'revisit' | 'rewrite' | 'sync' => v === 'revisit' || v === 'rewrite' || v === 'sync') : defaults.events,
+          repoFilter: Array.isArray(args.repoFilter) ? args.repoFilter.filter((v): v is string => typeof v === 'string') : defaults.repoFilter,
+          branchFilter: Array.isArray(args.branchFilter) ? args.branchFilter.filter((v): v is string => typeof v === 'string') : defaults.branchFilter,
+          pathFilter: Array.isArray(args.pathFilter) ? args.pathFilter.filter((v): v is string => typeof v === 'string') : defaults.pathFilter,
+          alwaysInclude: typeof args.alwaysInclude === 'boolean' ? args.alwaysInclude : defaults.alwaysInclude,
+          enabled: true,
+        })
+      }
+
+      return {
+        ok: true,
+        result: {
+          message: workdeskTask ? `Created Skill "${name}" and enabled it on Workdesk.` : `Created Skill "${name}" in Skills settings.`,
+          skill: { id: skill.id, name: skill.name, description: skill.description },
+          workdeskTask,
+        },
+      }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : 'Failed to create skill' } }
+    }
+  }
+
+  if (WORKDESK_AGENT_TOOL_NAMES.has(toolName) && getDriverMode() !== 'local') {
+    return executeEdgeWorkdeskAgentTool(toolName, args)
+  }
+
+  if (toolName === DELTA_SNAPSHOT_TOOL_NAME && getDriverMode() !== 'local') {
+    const parsed = parseInspectDeltaArgs(args)
+    if (!parsed) {
+      return { ok: false, result: { error: 'snapshotId and view are required.' } }
+    }
+    const inspected = inspectClientDeltaSnapshot(parsed)
+    return { ok: inspected.ok, result: inspected }
+  }
+
+  return null
+}

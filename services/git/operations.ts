@@ -6,6 +6,7 @@ import { cleanGitMessage } from '@/lib/git/clean-git-message'
 import type { GitStashOptions } from '@/lib/git/driver/types'
 import { parseGitWorktrees } from '@/lib/git/parse'
 
+import { applyLocalCaseStageFixes, inspectLocalCaseIssues, restoreDiskCaseRename, unstageLocalCasePaths } from './case-sensitivity'
 import { runLocalGit, runLocalRemoteGit } from './local-auth'
 import { LocalRecoveryHttpError } from './local-permission'
 import { resolveGitRepo } from './read'
@@ -200,10 +201,28 @@ export async function gitStage(repoInput: string, files?: string[], all = false)
   const repo = await resolveGitRepo(repoInput)
   if (all || !files || files.length === 0) {
     await runGit(repo, ['add', '-A'])
+    await applyLocalCaseStageFixes(repo)
     return { ok: true, message: '已暂存全部更改' }
   }
 
-  await runGit(repo, ['add', '--', ...files])
+  const audit = await inspectLocalCaseIssues(repo)
+  const casePathSet = new Set(audit.issues.flatMap((issue) => issue.paths.map((p) => p.toLowerCase())))
+  const caseTargets: string[] = []
+  const normalTargets: string[] = []
+  for (const file of files) {
+    if (casePathSet.has(file.toLowerCase())) {
+      caseTargets.push(file)
+    } else {
+      normalTargets.push(file)
+    }
+  }
+
+  if (normalTargets.length > 0) {
+    await runGit(repo, ['add', '--', ...normalTargets])
+  }
+  if (caseTargets.length > 0) {
+    await applyLocalCaseStageFixes(repo, caseTargets)
+  }
   return { ok: true, message: `已暂存 ${files.length} 个文件` }
 }
 
@@ -214,26 +233,52 @@ export async function gitUnstage(repoInput: string, files?: string[], all = fals
     return { ok: true, message: '已取消全部暂存' }
   }
 
-  await runGit(repo, ['reset', 'HEAD', '--', ...files])
+  const handledCase = await unstageLocalCasePaths(repo, files)
+  if (!handledCase) {
+    await runGit(repo, ['reset', 'HEAD', '--', ...files])
+  }
   return { ok: true, message: `已取消暂存 ${files.length} 个文件` }
 }
 
 export async function gitDiscard(repoInput: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveGitRepo(repoInput)
+  const audit = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
+  const renames = audit.issues.filter((i) => i.kind === 'rename')
+
   if (all || !files || files.length === 0) {
     await runGit(repo, ['restore', '.']).catch(() => runGit(repo, ['checkout', '--', '.']))
     await runGit(repo, ['clean', '-fd'])
+    for (const renameIssue of renames) {
+      await restoreDiskCaseRename(repo, renameIssue.oldPath, renameIssue.newPath)
+    }
     return { ok: true, message: '已撤销所有未提交更改' }
   }
 
+  const targetLower = new Set(files.map((f) => f.toLowerCase()))
+  const matchedRenames = renames.filter((r) => targetLower.has(r.oldPath.toLowerCase()) || targetLower.has(r.newPath.toLowerCase()))
+  const restoreTargets = [...new Set([...files, ...matchedRenames.map((r) => r.oldPath)])]
+
   // Restore tracked files, clean untracked files
   try {
-    await runGit(repo, ['restore', '--', ...files])
+    await runGit(repo, ['restore', '--', ...restoreTargets])
   } catch {
-    await runGit(repo, ['checkout', '--', ...files]).catch(() => null)
+    await runGit(repo, ['checkout', '--', ...restoreTargets]).catch(() => null)
   }
   await runGit(repo, ['clean', '-fd', '--', ...files]).catch(() => null)
+  for (const renameIssue of matchedRenames) {
+    await restoreDiskCaseRename(repo, renameIssue.oldPath, renameIssue.newPath)
+  }
   return { ok: true, message: `已撤销 ${files.length} 个文件的更改` }
+}
+
+export async function gitFixCaseIssues(repoInput: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount: number }> {
+  const repo = await resolveGitRepo(repoInput)
+  const { fixedCount } = await applyLocalCaseStageFixes(repo, files)
+  return {
+    ok: true,
+    fixedCount,
+    message: fixedCount > 0 ? `已规范处理 ${fixedCount} 项大小写路径` : '未发现需要处理的索引大小写冲突',
+  }
 }
 
 export interface GitCommitExecOptions {
@@ -241,6 +286,7 @@ export interface GitCommitExecOptions {
   amend?: boolean
   noVerify?: boolean
   pushAfter?: boolean
+  fixCaseIssues?: boolean
   ephemeralCredentialId?: string
 }
 
@@ -252,7 +298,18 @@ export async function gitCommit(repoInput: string, message: string, options?: bo
   const opts: GitCommitExecOptions = typeof options === 'boolean' ? { stageAll: options } : options || {}
 
   if (opts.stageAll) {
-    await runGit(repo, ['add', '-A'])
+    await gitStage(repoInput, [], true)
+  }
+
+  const auditAfterStage = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
+  const collisions = auditAfterStage.issues.filter((i) => i.kind === 'collision')
+  if (collisions.length > 0) {
+    if (opts.fixCaseIssues) {
+      await applyLocalCaseStageFixes(repo)
+    } else {
+      const sample = collisions.map((c) => c.paths.join(' / ')).join('; ')
+      throw new Error(`检测到 Git 索引大小写冲突文件（${sample}），在 Linux 或大小写敏感环境会导致重名。请先规范大小写后再提交。`)
+    }
   }
 
   const args = ['commit']

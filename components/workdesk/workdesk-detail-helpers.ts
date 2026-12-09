@@ -8,8 +8,25 @@ export type CrAnalysisResult = {
   solution: string
 }
 
-export function getCrAnalysis(cardId: string, _item: WorkItem, locale = 'zh'): CrAnalysisResult {
+export function getCrAnalysis(cardId: string, item: WorkItem, locale = 'zh'): CrAnalysisResult {
   const isEn = locale.startsWith('en')
+
+  if (item.meta?.isAgentWatchItem) {
+    const rule = typeof item.meta.watchInstruction === 'string' && item.meta.watchInstruction.trim() ? item.meta.watchInstruction.trim() : item.summary
+    return isEn
+      ? {
+          cause: item.summary,
+          risk: 'Matched an active Workdesk watch rule configured for this branch or directory scope.',
+          suggestion: rule,
+          solution: `1. Inspect ${item.repoAlias || item.repoId} (${item.name})\n2. Review recent diffs or ask Yggi to summarize affected changes.`,
+        }
+      : {
+          cause: item.summary,
+          risk: '命中当前工作台关注规则所监控的分支或关键目录变更信号。',
+          suggestion: rule,
+          solution: `1. 查看仓库 ${item.repoAlias || item.repoId}（${item.name}）的最近提交与差异\n2. 如有疑问可直接交给 Yggi 进一步梳理上下文与影响范围。`,
+        }
+  }
 
   if (cardId === 'merge-diverged-branches' || cardId.includes('merge') || cardId.includes('diverged')) {
     return isEn

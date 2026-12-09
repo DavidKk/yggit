@@ -19,6 +19,7 @@ import {
   updateSystemPrompt,
 } from '@/lib/agent/system-prompts'
 import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
 import { useInlinePromptAssist } from './useInlinePromptAssist'
@@ -153,9 +154,9 @@ export function SystemPromptDetailEditor({ promptId, onBack, onSelectPrompt }: S
           description={t('gitAgent.promptsDetailNotFound') || 'System prompt not found or has been removed.'}
         >
           <div className="flex justify-start">
-            <Button type="button" variant="default" onClick={navigateBack}>
+            <Button type="button" variant="default" onClick={navigateBack} data-testid="prompt-detail-back-to-list-btn">
               <LuArrowLeft aria-hidden="true" />
-              {t('gitAgent.backToModels') || 'Back'}
+              {t('workdesk.customTasks.backToListBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back to List'}
             </Button>
           </div>
         </SettingsSectionCard>
@@ -237,9 +238,9 @@ export function SystemPromptDetailEditor({ promptId, onBack, onSelectPrompt }: S
           </div>
 
           <FormActions className="justify-start">
-            <Button type="button" variant="default" onClick={navigateBack}>
+            <Button type="button" variant="default" onClick={navigateBack} data-testid="prompt-detail-back-to-list-btn">
               <LuArrowLeft aria-hidden="true" />
-              {t('gitAgent.backToModels') || 'Back'}
+              {t('workdesk.customTasks.backToListBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back to List'}
             </Button>
           </FormActions>
         </SettingsSectionCard>
@@ -313,9 +314,9 @@ export function SystemPromptDetailEditor({ promptId, onBack, onSelectPrompt }: S
 
             <FormActions>
               <div className="flex items-center gap-2">
-                <Button type="button" variant="default" onClick={navigateBack}>
+                <Button type="button" variant="default" onClick={navigateBack} data-testid="prompt-detail-back-to-list-btn">
                   <LuArrowLeft aria-hidden="true" />
-                  {t('gitAgent.backToModels') || 'Back'}
+                  {t('workdesk.customTasks.backToListBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back to List'}
                 </Button>
                 {!isNew && record && (
                   <Button type="button" variant="ghost" className="text-fail hover:text-fail" onClick={handleDelete}>

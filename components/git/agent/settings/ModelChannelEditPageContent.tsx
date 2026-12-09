@@ -11,6 +11,8 @@ import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/W
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
+import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 
 import { ModelChannelEditor } from './ModelChannelEditor'
 import { SettingsSideNav } from './SettingsSideNav'
@@ -32,7 +34,14 @@ export function ModelChannelEditPageContent({ profileId, isNew = false }: Props)
   const title = isNew ? 'Add Model Channel' : profile ? `Edit Model: ${profile.name || profile.config.model}` : 'Edit Model Channel'
   const desc = isNew ? 'Configure a new model channel and access filters.' : 'Edit channel endpoint and access filters.'
 
-  const handleBack = () => {
+  const handleTopBack = () => {
+    navigateToPreviousPage({
+      router,
+      fallbackHref: modeHref('/settings/models'),
+    })
+  }
+
+  const handleBackToList = () => {
     router.replace(modeHref('/settings/models'))
   }
 
@@ -68,12 +77,12 @@ export function ModelChannelEditPageContent({ profileId, isNew = false }: Props)
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={handleBack}
+                onClick={handleTopBack}
                 className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent active:scale-95 transition-all cursor-pointer"
-                title="Back to model list"
+                title={t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || 'Back'}
               >
                 <LuArrowLeft className="size-4" aria-hidden="true" />
-                <span className="sr-only">Back to model list</span>
+                <span className="sr-only">{t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || 'Back'}</span>
               </button>
               <div className="min-w-0 flex-1">
                 <h1 className="text-xs font-bold text-ink">{title}</h1>
@@ -88,13 +97,13 @@ export function ModelChannelEditPageContent({ profileId, isNew = false }: Props)
               {profileId && !profile && !isNew ? (
                 <div className="rounded-xl border border-line bg-panel p-6 text-center space-y-3">
                   <p className="text-xs text-ink-soft">Model configuration not found. It may have been removed or not loaded yet.</p>
-                  <button type="button" onClick={handleBack} className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline cursor-pointer">
+                  <button type="button" onClick={handleBackToList} className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline cursor-pointer">
                     <LuArrowLeft className="size-3.5" />
-                    Back to model list
+                    {t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}
                   </button>
                 </div>
               ) : (
-                <ModelChannelEditor showTools profile={profile} isNew={isNew} onBack={handleBack} />
+                <ModelChannelEditor showTools profile={profile} isNew={isNew} onBack={handleBackToList} />
               )}
             </div>
           </div>

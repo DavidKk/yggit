@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import React from 'react'
-import { LuArrowLeft, LuCpu, LuInfo, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
+import { LuArrowLeft, LuCpu, LuFlag, LuInfo, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -14,6 +14,8 @@ import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastGitUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
+import type { MessageKey } from '@/lib/i18n'
+import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 
 import { AboutSettingsSection } from './AboutSettingsSection'
 import { AgentMenuActionEditor } from './AgentMenuActionEditor'
@@ -31,6 +33,8 @@ import { SkillEditor } from './SkillEditor'
 import { SkillsSettingsSection } from './SkillsSettingsSection'
 import { SystemPromptDetailEditor } from './SystemPromptDetailEditor'
 import { SystemPromptsSettingsSection } from './SystemPromptsSettingsSection'
+import { WorkdeskRuleDetailEditor } from './WorkdeskRuleDetailEditor'
+import { WorkdeskSettingsSection } from './WorkdeskSettingsSection'
 
 /**
  * Git Agent configuration page layout adhering to ticket-janitor / Calm Ops UI/UX standards.
@@ -44,12 +48,13 @@ import { SystemPromptsSettingsSection } from './SystemPromptsSettingsSection'
 interface AgentSettingsPageContentProps {
   menuActionId?: string
   skillId?: string
+  workdeskSkillId?: string
   mcpServerId?: string
   promptId?: string
   section?: SettingsSectionKey
 }
 
-export function AgentSettingsPageContent({ section = 'models', menuActionId, skillId, mcpServerId, promptId }: AgentSettingsPageContentProps = {}) {
+export function AgentSettingsPageContent({ section = 'models', menuActionId, skillId, workdeskSkillId, mcpServerId, promptId }: AgentSettingsPageContentProps = {}) {
   const t = useT()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -67,26 +72,30 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       router.replace(mode === 'local' && canViewUsersAdmin ? '/admin' : modeHref('/settings/models'))
       return
     }
-    if (tabParam && ['models', 'prompts', 'skills', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'].includes(tabParam)) {
+    if (tabParam && ['models', 'prompts', 'skills', 'workdesk', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'].includes(tabParam)) {
       router.replace(modeHref(`/settings/${tabParam}`))
     }
   }, [tabParam, mode, modeHref, router, canViewUsersAdmin])
 
+  const detailListFallback = promptId
+    ? modeHref('/settings/prompts')
+    : skillId
+      ? modeHref('/settings/skills')
+      : workdeskSkillId
+        ? modeHref('/settings/workdesk')
+        : mcpServerId
+          ? modeHref('/settings/mcp')
+          : menuActionId
+            ? modeHref('/settings/menus')
+            : null
+
   const handleBack = () => {
-    if (promptId) {
-      router.replace(modeHref('/settings/prompts'))
-      return
-    }
-    if (skillId) {
-      router.replace(modeHref('/settings/skills'))
-      return
-    }
-    if (mcpServerId) {
-      router.replace(modeHref('/settings/mcp'))
-      return
-    }
-    if (menuActionId) {
-      router.replace(modeHref('/settings/menus'))
+    if (detailListFallback) {
+      navigateToPreviousPage({
+        router,
+        searchParams,
+        fallbackHref: detailListFallback,
+      })
       return
     }
     const returnTo = searchParams.get('returnTo') || searchParams.get('from')
@@ -121,6 +130,11 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       title: t('gitAgent.tabSkills') || 'Agent Skills',
       desc: t('gitAgent.skillsSectionDesc') || 'Import and manage external workflow specifications and guidelines (SKILL.md).',
       icon: <LuSparkles className="size-4 text-accent" aria-hidden="true" />,
+    },
+    workdesk: {
+      title: t('workdesk.customTasks.modalTitle' as MessageKey) || 'Workdesk Watch Rules',
+      desc: t('workdesk.customTasks.modalDesc' as MessageKey) || 'Track branches and key paths with presets or one-line rules.',
+      icon: <LuFlag className="size-4 text-accent" aria-hidden="true" />,
     },
     mcp: {
       title: t('gitAgent.tabMcp') || 'MCP Tools',
@@ -178,6 +192,9 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
   } else if (activeSection === 'skills' && skillId) {
     displayTitle = skillId === 'new' ? 'New Skill' : 'Skill Details & Configuration'
     displayDesc = skillId === 'new' ? 'Import a local SKILL.md or link a Skill from a GitHub repository.' : 'View and manage skill instructions, source metadata, and status.'
+  } else if (activeSection === 'workdesk' && workdeskSkillId) {
+    displayTitle = t('workdesk.customTasks.editTaskTitle' as MessageKey) || 'Configure Workdesk Task'
+    displayDesc = t('workdesk.customTasks.modalDesc' as MessageKey)
   } else if (activeSection === 'mcp' && mcpServerId) {
     displayTitle = mcpServerId === 'new' ? 'Add HTTP MCP Server' : 'MCP Server Configuration & Tools'
     displayDesc =
@@ -222,11 +239,17 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
                 type="button"
                 onClick={handleBack}
                 className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent active:scale-95 transition-all cursor-pointer"
-                title={promptId || skillId || mcpServerId || menuActionId ? t('gitAgent.backToModels') || 'Back' : t('gitAgent.backToGraph') || 'Back to Graph'}
+                title={
+                  detailListFallback
+                    ? t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back'
+                    : t('gitAgent.backToGraph') || 'Back to Graph'
+                }
               >
                 <LuArrowLeft className="size-4" aria-hidden="true" />
                 <span className="sr-only">
-                  {promptId || skillId || mcpServerId || menuActionId ? t('gitAgent.backToModels') || 'Back' : t('gitAgent.backToGraph') || 'Back to Graph'}
+                  {detailListFallback
+                    ? t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back'
+                    : t('gitAgent.backToGraph') || 'Back to Graph'}
                 </span>
               </button>
               <div className="min-w-0 flex-1">
@@ -242,6 +265,9 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
               {activeSection === 'models' && <ModelChannelSection />}
               {activeSection === 'prompts' && (promptId ? <SystemPromptDetailEditor promptId={promptId} /> : <SystemPromptsSettingsSection />)}
               {activeSection === 'skills' && <div className="max-w-4xl">{skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />}</div>}
+              {activeSection === 'workdesk' && (
+                <div className="max-w-4xl">{workdeskSkillId ? <WorkdeskRuleDetailEditor targetId={workdeskSkillId} /> : <WorkdeskSettingsSection />}</div>
+              )}
               {activeSection === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
               {activeSection === 'privacy' && <PrivacyRedactSection />}
               {activeSection === 'permissions' && (

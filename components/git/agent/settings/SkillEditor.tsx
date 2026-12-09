@@ -1,19 +1,24 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import React, { useEffect, useRef, useState } from 'react'
-import { LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, LuPlus, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { LuArrowLeft, LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, LuPlus, LuRadar, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Form, FormActions, FormField, PasswordInput, SwitchToggle, Textarea, TextInput } from '@/components/sk'
+import { useWorkdeskAgentTasks } from '@/components/workdesk/useWorkdeskAgentTasks'
 import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
+import { withReturnTo } from '@/lib/navigation/detail-return'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
 import { deleteSkill, listSkills, resetPresetSkill, saveSkill, toggleSkill } from '@/lib/skills/storage'
-import type { SkillDescriptor } from '@/lib/skills/types'
+import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
 import { cn } from '@/lib/utils'
+import { findWorkdeskTaskForSkill } from '@/lib/workdesk/agent-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
 import { SkillMarkdownEditor, SkillMarkdownPreview } from './SkillMarkdownEditor'
@@ -29,6 +34,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   const notify = useNotification()
   const confirm = useConfirm()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const { agentTasks, updateTask, deleteTask } = useWorkdeskAgentTasks()
 
   const isNew = skillId === 'new'
   const [activeTab, setActiveTab] = useState<'local' | 'github'>('local')
@@ -39,11 +45,15 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   const [isUpdating, setIsUpdating] = useState(false)
   const [editedContent, setEditedContent] = useState('')
   const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview')
+  const [awarenessOptIn, setAwarenessOptIn] = useState(false)
+
+  const linkedWorkdeskTask = useMemo(() => (skill ? findWorkdeskTaskForSkill(skill, agentTasks) : undefined), [agentTasks, skill])
 
   // New Local Skill form
   const [localName, setLocalName] = useState('')
   const [localDesc, setLocalDesc] = useState('')
   const [localContent, setLocalContent] = useState('')
+  const [localAwarenessEnabled, setLocalAwarenessEnabled] = useState(false)
 
   // New GitHub Skill form
   const [ghRepo, setGhRepo] = useState('')
@@ -64,6 +74,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         if (found) {
           setSkill(found)
           setEditedContent(found.content || '')
+          setAwarenessOptIn(isSkillAwarenessOptedIn(found))
         }
         setLoading(false)
       }
@@ -116,6 +127,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       content: localContent,
       ...(parsed.triggers ? { triggers: parsed.triggers } : {}),
       ...(parsed.compactHint ? { compactHint: parsed.compactHint } : {}),
+      awarenessEnabled: localAwarenessEnabled,
       enabled: true,
       trusted: true,
       createdAt: now,
@@ -168,6 +180,44 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     notify.success(skill.enabled ? t('gitAgent.skillDisabled') || 'Skill disabled' : t('gitAgent.skillEnabled') || 'Skill enabled')
   }
 
+  // Toggle proactive awareness opt-in (governs whether this Skill appears in Workdesk Watch Rules)
+  const applyAwarenessOptIn = async (next: boolean) => {
+    if (!skill) return
+    const updated: SkillDescriptor = {
+      ...skill,
+      awarenessEnabled: next,
+      updatedAt: Date.now(),
+    }
+    await saveSkill(updated)
+    setSkill(updated)
+    setAwarenessOptIn(next)
+    notify.success(
+      next
+        ? t('workdesk.customTasks.skillAwarenessEnabledToast' as MessageKey) || 'Proactive awareness enabled'
+        : t('workdesk.customTasks.skillAwarenessDisabledToast' as MessageKey) || 'Proactive awareness disabled'
+    )
+  }
+
+  const handleToggleAwarenessOptIn = (next: boolean) => {
+    if (!skill) return
+    if (!next && linkedWorkdeskTask?.enabled) {
+      confirm({
+        title: t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness',
+        description:
+          t('workdesk.customTasks.skillAwarenessDisableImpactConfirm' as MessageKey, {
+            title: linkedWorkdeskTask.title || skill.name,
+          }) || `This Skill has an active Workdesk watch rule "${linkedWorkdeskTask.title || skill.name}". Turning off awareness will also disable it on Workdesk. Continue?`,
+        confirmLabel: 'Confirm',
+        onConfirm: async () => {
+          await updateTask(linkedWorkdeskTask.id, { enabled: false })
+          await applyAwarenessOptIn(false)
+        },
+      })
+      return
+    }
+    void applyAwarenessOptIn(next)
+  }
+
   // Check and sync GitHub updates
   const handleCheckUpdate = async () => {
     if (!skill || skill.source.type !== 'github') return
@@ -198,9 +248,10 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       ...skill,
       name: parsed.name || skill.name,
       description: parsed.description || skill.description,
-      triggers: parsed.triggers,
-      compactHint: parsed.compactHint,
+      ...(parsed.triggers ? { triggers: parsed.triggers } : {}),
+      ...(parsed.compactHint ? { compactHint: parsed.compactHint } : {}),
       ...(isPreset ? { presetId: skill.presetId || skill.id, isCustomized: true } : {}),
+      awarenessEnabled: awarenessOptIn,
       content: editedContent,
       updatedAt: Date.now(),
     }
@@ -221,22 +272,32 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         if (restored) {
           setSkill(restored)
           setEditedContent(restored.content || '')
+          setAwarenessOptIn(isSkillAwarenessOptedIn(restored))
           notify.success(t('gitAgent.skillResetPresetSuccess') || 'Preset skill restored to default')
         }
       },
     })
   }
 
-  // Delete skill
+  // Delete skill (with explicit confirmation + cleanup when active on Workdesk)
   const handleDelete = () => {
     if (!skill) return
+    const isActiveInWorkdesk = Boolean(linkedWorkdeskTask?.enabled)
     confirm({
-      title: 'Remove Skill',
-      description: `Are you sure you want to remove skill "${skill.name}"? This action cannot be undone.`,
+      title: isActiveInWorkdesk ? t('workdesk.customTasks.deleteSkillImpactTitle' as MessageKey) || 'Skill Is Active on Workdesk' : 'Remove Skill',
+      description: isActiveInWorkdesk
+        ? t('workdesk.customTasks.deleteSkillImpactDesc' as MessageKey, {
+            name: skill.name,
+            task: linkedWorkdeskTask?.title || skill.name,
+          }) || `Skill "${skill.name}" is currently enabled on Workdesk. Deleting it will remove that Workdesk task and its triggers. Continue?`
+        : `Are you sure you want to remove skill "${skill.name}"? This action cannot be undone.`,
       confirmLabel: 'Remove',
       confirmVariant: 'fail',
       onConfirm: async () => {
         try {
+          if (linkedWorkdeskTask) {
+            await deleteTask(linkedWorkdeskTask.id).catch(() => {})
+          }
           await deleteSkill(skill.id)
           notify.success(t('gitAgent.skillRemoved') || 'Skill removed')
           router.replace(modeHref('/settings/skills'))
@@ -263,8 +324,9 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         <LuBookOpen className="size-8 text-ink-soft/40 mb-2" />
         <div className="text-xs font-semibold text-ink">Skill not found</div>
         <p className="text-[11px] text-ink-soft max-w-sm mt-1">This skill may have been removed or the ID does not exist.</p>
-        <Button variant="default" onClick={handleBack} className="mt-3">
-          Back
+        <Button variant="default" onClick={handleBack} className="mt-3" data-testid="skill-detail-back-to-list-btn">
+          <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+          <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
         </Button>
       </div>
     )
@@ -282,11 +344,6 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
             </div>
           }
           description="Follows the open Agent Skills specification (SKILL.md). Import a local file or link a Skill from a GitHub repository."
-          titleAction={
-            <Button variant="plain" size="sm" onClick={handleBack}>
-              Back
-            </Button>
-          }
         >
           {/* Source Switcher */}
           <div className="flex items-center gap-1 rounded-md border border-line bg-paper-2 p-1">
@@ -353,9 +410,32 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                 />
               </FormField>
 
-              <FormActions className="justify-end">
-                <Button variant="plain" onClick={handleBack}>
-                  Cancel
+              <FormField
+                layout="horizontal"
+                align="center"
+                controlAlign="end"
+                className="rounded-lg border border-line/60 bg-paper-2/60 px-3 py-2.5"
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <LuRadar className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                    <span>{t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}</span>
+                  </span>
+                }
+                description={t('workdesk.customTasks.skillAwarenessToggleDesc' as MessageKey)}
+              >
+                <SwitchToggle
+                  checked={localAwarenessEnabled}
+                  size="sm"
+                  onCheckedChange={setLocalAwarenessEnabled}
+                  aria-label={t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}
+                  data-testid="new-skill-awareness-optin-toggle"
+                />
+              </FormField>
+
+              <FormActions className="justify-between">
+                <Button type="button" variant="default" onClick={handleBack} data-testid="skill-detail-back-to-list-btn">
+                  <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+                  <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
                 </Button>
                 <Button variant="accent" onClick={() => void handleSaveLocalSkill()}>
                   <LuPlus className="size-3.5 mr-1" />
@@ -385,9 +465,10 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                 <PasswordInput placeholder="ghp_xxxxxxxxxxxx" value={ghToken} disabled={ghFetching} onChange={(e) => setGhToken(e.target.value)} className="font-mono" />
               </FormField>
 
-              <FormActions className="justify-end">
-                <Button variant="plain" disabled={ghFetching} onClick={handleBack}>
-                  Cancel
+              <FormActions className="justify-between">
+                <Button type="button" variant="default" disabled={ghFetching} onClick={handleBack} data-testid="skill-detail-back-to-list-btn">
+                  <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+                  <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
                 </Button>
                 <Button variant="accent" loading={ghFetching} onClick={() => void handleImportGitHubSkill()}>
                   <LuCheck className="size-3.5 mr-1" />
@@ -410,8 +491,26 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     <div className="flex flex-col gap-3">
       <SettingsSectionCard
         title={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span>{skill?.name}</span>
+            {linkedWorkdeskTask?.enabled && skill ? (
+              <Link href={withReturnTo(modeHref(`/settings/workdesk/${encodeURIComponent(skill.id)}`), modeHref(`/settings/skills/${encodeURIComponent(skill.id)}`))}>
+                <Badge tone="accent" size="mini">
+                  {t('workdesk.customTasks.workdeskActiveBadge' as MessageKey) || 'Active on Workdesk'}
+                </Badge>
+              </Link>
+            ) : awarenessOptIn && skill ? (
+              <Link href={withReturnTo(modeHref(`/settings/workdesk/${encodeURIComponent(skill.id)}`), modeHref(`/settings/skills/${encodeURIComponent(skill.id)}`))}>
+                <Badge tone="accent" size="mini">
+                  <LuRadar className="size-2.5 mr-0.5 inline-block" aria-hidden="true" />
+                  <span>{t('workdesk.awareness.badgeAwareness' as MessageKey) || 'Awareness'}</span>
+                </Badge>
+              </Link>
+            ) : (
+              <Badge tone="neutral" size="mini">
+                {t('workdesk.awareness.badgeStandardSkill' as MessageKey) || 'Chat Skill'}
+              </Badge>
+            )}
             <Badge tone={isPreset ? 'info' : isGitHub ? 'accent' : 'neutral'} size="mini">
               {isPreset ? t('gitAgent.skillsBadgePreset') || t('gitAgent.skillsBadgeBuiltin') || 'Preset' : isGitHub ? 'GitHub' : t('gitAgent.skillsBadgeLocal') || 'Local'}
             </Badge>
@@ -479,6 +578,29 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           {/* Unboxed Preview or Highlighted Code Editor */}
           {viewMode === 'preview' ? <SkillMarkdownPreview value={activeContent} /> : <SkillMarkdownEditor value={activeContent} onChange={setEditedContent} height={420} />}
 
+          {/* Opt-in switch deciding whether this Skill appears in Workdesk Watch Rules */}
+          <FormField
+            layout="horizontal"
+            align="center"
+            controlAlign="end"
+            className="rounded-lg border border-line/60 bg-paper-2/60 px-3 py-2.5"
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <LuRadar className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                <span>{t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}</span>
+              </span>
+            }
+            description={t('workdesk.customTasks.skillAwarenessToggleDesc' as MessageKey)}
+          >
+            <SwitchToggle
+              checked={awarenessOptIn}
+              size="sm"
+              onCheckedChange={handleToggleAwarenessOptIn}
+              aria-label={t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}
+              data-testid="skill-awareness-optin-toggle"
+            />
+          </FormField>
+
           {/* Clean bottom footer for Source, UpdatedAt & custom skill actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-soft">
@@ -496,21 +618,27 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
               )}
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
-              {isPreset && skill?.isCustomized && (
-                <Button variant="default" onClick={handleResetPreset}>
-                  <LuRotateCcw className="size-3.5 mr-1" />
-                  <span>{t('gitAgent.skillResetPresetBtn') || 'Reset'}</span>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 pt-1">
+              <Button type="button" variant="default" onClick={handleBack} data-testid="skill-detail-back-to-list-btn">
+                <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
+                <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
+              </Button>
+              <div className="flex items-center gap-2">
+                {isPreset && skill?.isCustomized && (
+                  <Button variant="default" onClick={handleResetPreset}>
+                    <LuRotateCcw className="size-3.5 mr-1" />
+                    <span>{t('gitAgent.skillResetPresetBtn') || 'Reset'}</span>
+                  </Button>
+                )}
+                <Button variant="outline-fail" onClick={handleDelete}>
+                  <LuTrash2 className="size-3.5 mr-1" />
+                  <span>{t('gitAgent.modelDeleteBtn') || 'Delete'}</span>
                 </Button>
-              )}
-              <Button variant="outline-fail" onClick={handleDelete}>
-                <LuTrash2 className="size-3.5 mr-1" />
-                <span>{t('gitAgent.modelDeleteBtn') || 'Delete'}</span>
-              </Button>
-              <Button variant="accent" onClick={() => void handleSaveContentEdit()}>
-                <LuCheck className="size-3.5 mr-1" />
-                <span>{t('common.save') || 'Save'}</span>
-              </Button>
+                <Button variant="accent" onClick={() => void handleSaveContentEdit()}>
+                  <LuCheck className="size-3.5 mr-1" />
+                  <span>{t('common.save') || 'Save'}</span>
+                </Button>
+              </div>
             </div>
           </div>
         </div>

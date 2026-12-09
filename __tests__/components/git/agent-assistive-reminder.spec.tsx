@@ -210,5 +210,33 @@ describe('GitAgentAssistiveReminder', () => {
       })
       expect(host.children.length).toBe(0)
     })
+
+    it('renders safe inline markdown links, clickable commit chips, and blocks unsafe schemes', () => {
+      const locateListener = jest.fn()
+      window.addEventListener('yggit:locate_commit', locateListener)
+      mockReminder = {
+        ...mockReminder!,
+        message: '提交 [a3f91c2] 存在冲突，[查看详情](/workdesk/tasks/card_merge/items/item_01)，禁止 [xss](javascript:alert(1))。',
+      }
+
+      act(() => {
+        root.render(<GitAgentAssistiveReminder variant="embedded" />)
+      })
+
+      const commitBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'a3f91c2')
+      expect(commitBtn).toBeDefined()
+      act(() => {
+        commitBtn?.click()
+      })
+      expect(locateListener).toHaveBeenCalledTimes(1)
+
+      const anchors = Array.from(host.querySelectorAll('a'))
+      expect(anchors).toHaveLength(1)
+      expect(anchors[0].getAttribute('href')).toBe('/workdesk/tasks/card_merge/items/item_01')
+      expect(anchors[0].textContent).toBe('查看详情')
+      expect(host.textContent).toContain('[xss](javascript:alert(1))')
+
+      window.removeEventListener('yggit:locate_commit', locateListener)
+    })
   })
 })

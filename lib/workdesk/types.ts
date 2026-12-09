@@ -60,9 +60,11 @@ export interface WorkCard {
   summary: string
   scope: string // e.g. "5 个项目"
   projectCount?: number // Explicit count of affected projects (1 = single flat card, >1 = stacked card deck)
+  allProjects?: boolean // True when no repository filter is configured (matches all repositories)
   iconName: string // react-icons identifier
   categoryId: 'branch' | 'merge' | 'standard' | 'review' | string
   categorySource: 'rule' | 'agent' | 'user'
+  originTag?: 'preset' | 'user' | 'agent'
   state: 'prepared' | 'waiting' | 'running' | 'completed' | 'partial' | 'archived'
   itemIds: string[]
   hidden?: boolean

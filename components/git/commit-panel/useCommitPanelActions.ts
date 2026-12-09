@@ -4,6 +4,7 @@ import { type MutableRefObject, useEffect, useRef } from 'react'
 
 import type { ConfirmRequest } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { detectCaseIssuesInFileChanges, type GitCaseIssue } from '@/lib/git/case-sensitivity'
 import { getGitDriver, type IGitDriver } from '@/lib/git/driver'
 import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import type { GitFileChange } from '@/lib/git/types'
@@ -11,6 +12,7 @@ import type { GitFileChange } from '@/lib/git/types'
 export interface UseCommitPanelActionsOptions {
   repo: string
   files: GitFileChange[]
+  caseIssues?: GitCaseIssue[]
   stagedFiles: GitFileChange[]
   unstagedFiles: GitFileChange[]
   onOptimisticFilesChange: (files: GitFileChange[]) => void
@@ -45,6 +47,7 @@ export interface UseCommitPanelActionsOptions {
 export function useCommitPanelActions({
   repo,
   files,
+  caseIssues,
   stagedFiles: _stagedFiles,
   unstagedFiles: _unstagedFiles,
   onOptimisticFilesChange,
@@ -239,12 +242,42 @@ export function useCommitPanelActions({
       if (!stageOk) return
       const currentFiles = latestFilesRef.current.length > 0 ? latestFilesRef.current : initialFiles
       const resolvedStageAll = stageAll || (!currentFiles.some((f) => f.staged) && currentFiles.some((f) => f.unstaged || f.conflict))
+      const activeIssues = caseIssues && caseIssues.length > 0 ? caseIssues : detectCaseIssuesInFileChanges(currentFiles)
+      const collisions = activeIssues.filter((issue) => issue.kind === 'collision')
+      const unstagedRenames = activeIssues.filter((issue) => issue.kind === 'rename' && !issue.staged)
+      let fixCaseIssues = false
+
+      if (collisions.length > 0) {
+        const pathsPreview = collisions.map((c) => c.paths.join(' / ')).join(', ')
+        const proceed = await confirm({
+          title: t('git.operations.caseCommitCollisionConfirmTitle') || 'Case-Collision Detected in Index',
+          description: (
+            t('git.operations.caseCommitCollisionConfirmDesc') ||
+            'Git index tracks multiple entries differing only by letter case ({paths}). Normalize case before committing to prevent Linux/CI duplicates?'
+          ).replace('{paths}', pathsPreview),
+          confirmLabel: t('git.operations.fixCaseBtn') || 'Fix & Stage',
+        })
+        if (!proceed) return
+        fixCaseIssues = true
+      } else if (!resolvedStageAll && unstagedRenames.length > 0) {
+        const pathsPreview = unstagedRenames.map((r) => `${r.oldPath} -> ${r.newPath}`).join(', ')
+        const proceed = await confirm({
+          title: t('git.operations.caseCommitUnstagedRenameConfirmTitle') || 'Unstaged Case-Only Renames Present',
+          description: (
+            t('git.operations.caseCommitUnstagedRenameConfirmDesc') ||
+            'Case-only renames ({paths}) are still unstaged and will keep their old casing in HEAD unless staged. Commit staged files anyway?'
+          ).replace('{paths}', pathsPreview),
+        })
+        if (!proceed) return
+      }
+
       const driver = getGitDriver()
       const res = await driver.commit(repo, fullMessage, {
         stageAll: resolvedStageAll,
         amend: amendCommit,
         noVerify: skipGitHooks,
         pushAfter: pushAfterCommit,
+        ...(fixCaseIssues ? { fixCaseIssues: true } : {}),
       })
       setCommitSummary('')
       setCommitDesc('')
@@ -327,12 +360,42 @@ export function useCommitPanelActions({
     }
   }
 
+  const handleFixCaseIssues = async () => {
+    try {
+      await flushPendingStageOps({ suppressReload: true })
+      const driver = getGitDriver()
+      const activeIssues = caseIssues && caseIssues.length > 0 ? caseIssues : detectCaseIssuesInFileChanges(latestFilesRef.current)
+      let fixedCount = activeIssues.length
+      if (driver.fixCaseIssues) {
+        const res = await driver.fixCaseIssues(repo)
+        fixedCount = res.fixedCount ?? fixedCount
+      } else {
+        const targets = [...new Set(activeIssues.map((i) => i.newPath).filter(Boolean))]
+        if (targets.length > 0) {
+          await driver.stage(repo, targets)
+        }
+      }
+      notify.success((t('git.operations.fixCaseSuccess') || 'Normalized {count} case-sensitive path(s)').replace('{count}', String(fixedCount)))
+      await reloadDiff()
+      await onRefresh?.()
+    } catch (err) {
+      notifyGitWriteError({
+        err,
+        fallbackMessage: 'Failed to fix case-sensitive paths',
+        repoId: repo,
+        notify,
+        t,
+      })
+    }
+  }
+
   return {
     handleStage,
     handleUnstage,
     handleDiscard,
     handleStageAll,
     handleUnstageAll,
+    handleFixCaseIssues,
     handleCommitSubmit,
     handleStashSubmit,
     handleCreatePatch,

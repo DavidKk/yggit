@@ -22,6 +22,7 @@ import { decodeHistoryTips } from '@/lib/git/scope'
 import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib/git/types'
 import { enrichRepoHygieneMetadata } from '@/services/git/branch-hygiene-probe'
 
+import { inspectLocalCaseIssues } from './case-sensitivity'
 import { isEphemeralRepoPath } from './ephemeral'
 import { buildLocalGitEnv } from './local-auth'
 import { throwIfLocalPermissionError } from './local-permission'
@@ -225,7 +226,18 @@ export async function readWorktree(repo: string): Promise<GitWorktree | null> {
       const pathPart = line.slice(3).trim().replace(/^"|"$/g, '')
       return Boolean(pathPart) && !pathPart.endsWith('/')
     })
-  if (files.length === 0) return null
+  const caseAudit = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
+  const porcelainPaths = new Set(
+    files.flatMap((line) => {
+      const rest = line.slice(3).trim()
+      if (rest.includes(' -> ')) {
+        return rest.split(' -> ').map((p) => p.replace(/^"|"$/g, '').trim())
+      }
+      return [rest.replace(/^"|"$/g, '').trim()]
+    })
+  )
+  const extraCaseIssues = caseAudit.issues.filter((i) => !i.paths.some((p) => porcelainPaths.has(p)))
+  if (files.length === 0 && extraCaseIssues.length === 0) return null
   let addedFiles = 0
   let deletedFiles = 0
   let modifiedFiles = 0
@@ -235,6 +247,7 @@ export async function readWorktree(repo: string): Promise<GitWorktree | null> {
     else if (status.includes('D')) deletedFiles++
     else modifiedFiles++
   }
+  modifiedFiles += extraCaseIssues.length
   let insertions = 0
   let deletions = 0
   try {
@@ -248,7 +261,7 @@ export async function readWorktree(repo: string): Promise<GitWorktree | null> {
   } catch {
     /* 还没有 HEAD 时只计文件数 */
   }
-  return { files: files.length, insertions, deletions, addedFiles, deletedFiles, modifiedFiles }
+  return { files: files.length + extraCaseIssues.length, insertions, deletions, addedFiles, deletedFiles, modifiedFiles }
 }
 
 export async function locateCommitOffset(repo: string, ref: string, hash: string): Promise<number> {

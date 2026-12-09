@@ -82,7 +82,7 @@ export function reconcilePresetSkills(
 
     const currentVersion = current.presetVersion ?? 0
     const nextVersion = preset.presetVersion ?? 1
-    if (currentVersion < nextVersion || !current.triggers || !current.compactHint) {
+    if (currentVersion < nextVersion || !current.triggers || !current.compactHint || (preset.awareness && !current.awareness)) {
       const updated: SkillDescriptor = {
         ...current,
         name: preset.name,
@@ -90,6 +90,7 @@ export function reconcilePresetSkills(
         content: preset.content,
         triggers: preset.triggers,
         compactHint: preset.compactHint,
+        ...(preset.awareness ? { awareness: preset.awareness } : {}),
         presetId: presetKey,
         presetVersion: nextVersion,
         isCustomized: false,

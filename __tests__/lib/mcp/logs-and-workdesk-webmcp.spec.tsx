@@ -180,6 +180,43 @@ describe('Workspace Logs & Workdesk WebMCP tools', () => {
     expect(tools.get('yggit_manage_workdesk_card')!.execute({ action: 'open_evidence_repo', itemId: 'item-1' })).toMatchObject({ ok: true })
     expect(navigateGitRepo).toHaveBeenCalledTimes(1)
 
+    // Custom tasks & presets WebMCP actions
+    const openCustomTasksSettings = jest.fn()
+    const createAgentTask = jest.fn().mockResolvedValue({
+      id: 'agent_task_webmcp_1',
+      source: 'agent',
+      origin: 'preset',
+      title: 'Sensitive Path Guard',
+      description: 'desc',
+      instruction: 'inst',
+      category: 'review',
+      presetId: 'preset_sensitive_paths',
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    const customCtx: WorkdeskToolContext = {
+      ...ctx,
+      agentTasks: [],
+      openCustomTasksSettings,
+      createAgentTask,
+    }
+    const customTools = new Map(buildWorkdeskTools(() => customCtx).map((tool) => [tool.name, tool]))
+    const listPresetsRes = customTools.get('yggit_list_workdesk_presets_and_tasks')!.execute({}) as { ok: boolean; presets: Array<{ presetId: string }> }
+    expect(listPresetsRes.ok).toBe(true)
+    expect(listPresetsRes.presets.length).toBeGreaterThanOrEqual(6)
+
+    expect(await customTools.get('yggit_manage_workdesk_custom_task')!.execute({ action: 'open_settings' })).toMatchObject({ ok: true, action: 'open_settings' })
+    expect(openCustomTasksSettings).toHaveBeenCalledWith(null)
+
+    expect(
+      await customTools.get('yggit_manage_workdesk_custom_task')!.execute({
+        action: 'add_preset',
+        presetId: 'preset_sensitive_paths',
+      })
+    ).toMatchObject({ ok: true, action: 'add_preset' })
+    expect(createAgentTask).toHaveBeenCalledWith({ presetId: 'preset_sensitive_paths' })
+
     scanSpy.mockRestore()
   })
 })

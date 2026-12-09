@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-08T07:18:02.602Z",
-  "toolsHash": "sha256:2458b490ece61f5ee356bc86c053094d2b007e2df1e50a37f2fcc6c3d79b2aab",
+  "generatedAt": "2026-12-09T02:53:06.378Z",
+  "toolsHash": "sha256:949f2c41fec1a494c4e84a6f12e65400f6f8719add8b1ad9c612b66a4d9f4e7b",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -23,6 +23,27 @@
       "parametersText": "sourceBranch: The source branch name, e.g. \"feature/xyz\" or \"TEST\"\ntargetBranch: The target branch name, e.g. \"main\" or \"master\"",
       "aliases": ["检查提交是否合入", "包含检测", "branch containment", "is commit merged"],
       "contentHash": "sha256:aab0de07cfd29a54ebcfc1f06a84d6858bb7b5ccf51d515a1b0de255b1c1946f"
+    },
+    {
+      "name": "create_agent_task",
+      "description": "Create a new custom Workdesk watch task (`source=\"agent\"`) to monitor specific repos, branch patterns, or directory prefixes. Does not modify deterministic Git system detectors.",
+      "parametersText": "title: Short task title.\ninstruction: What to watch for and highlight in briefings.\ndescription: Optional extended description.\ncategory: Workdesk lane category (default \"review\").: (branch, merge, standard, review)\npresetId: Optional presetId from list_task_presets.\nrepoFilter: Optional repository name/key wildcard patterns.\nbranchFilter: Optional branch patterns (e.g. [\"release/*\", \"main\"]).\npathFilter: Optional path prefix filters (e.g. [\"migrations/\", \"src/payment/\"]).\nenabled: Whether task is enabled initially (default true).",
+      "aliases": [],
+      "contentHash": "sha256:5c26bbda8d64325398cce3c0e0d8066e414a757175808b38354e2cf431db6b23"
+    },
+    {
+      "name": "create_skill",
+      "description": "Create a new Agent Skill directly in the Skills catalog (`/settings/skills`), and optionally enable it as a Workdesk watch task with trigger timings and scope.",
+      "parametersText": "name: Concise Skill title. Required.\ndescription: Short 1-line summary of what the Skill checks or does. Required.\ninstruction: Markdown instructions / rules for this Skill. Required.\nawarenessEnabled: Mark this Skill as supporting proactive awareness so it appears in Workdesk Watch Rules.\nenableOnWorkdesk: When true, immediately enables this Skill on Workdesk (/workdesk).\ncategory: Target Workdesk board lane when enabled.: (branch, merge, standard, review)\nevents: Workdesk trigger timings (`revisit`, `rewrite`, `sync`).\nrepoFilter: Optional repo patterns.\nbranchFilter: Optional branch patterns (e.g. [\"release/*\", \"main\"]).\npathFilter: Optional path prefixes (e.g. [\"migrations/\", \"src/payment/\"]).\nalwaysInclude: Whether to always inject into incremental delta briefings when enabled.",
+      "aliases": [],
+      "contentHash": "sha256:8a74be864bf55650d4b1aab44ad4f8fa520c8f9bf1671c039ec1a2d25782ffaa"
+    },
+    {
+      "name": "delete_agent_task",
+      "description": "Delete an Agent custom Workdesk task (`source=\"agent\"`). Rejects deterministic Git system cards.",
+      "parametersText": "taskId: ID of the Agent custom task to delete. Required.",
+      "aliases": [],
+      "contentHash": "sha256:d516521d270d256444e4df69921ad869660385f64a2e1a2a7a7258af08464071"
     },
     {
       "name": "find_commits",
@@ -67,6 +88,13 @@
       "contentHash": "sha256:e195755bbb07e1ab91eec835685cc3ad93ecdf1ceb78eba5048846a147a49e17"
     },
     {
+      "name": "get_task_results",
+      "description": "Fetch the latest findings or evaluation matches for a specific Workdesk task or card ID, including deep links.",
+      "parametersText": "taskId: Task or card ID. Required.",
+      "aliases": [],
+      "contentHash": "sha256:a17be8d1717015e44446fef777e4df8e50c3e2691ac1f2f7ae5672533f2b4fbd"
+    },
+    {
       "name": "get_today_merges",
       "description": "Get merge nodes created recently or today (hash, subject, merged source branch, author, date, spotlightTargets). Pass targetBranch (e.g. \"test\", \"master\") to inspect recent merges into that branch.",
       "parametersText": "targetBranch: Optional target branch to inspect merges into (e.g. \"test\", \"master\", \"main\"). Also checks origin/<targetBranch> when ahead.\nsince: Optional time string like \"midnight\", \"yesterday\", \"3 days ago\". Defaults to \"midnight\" when targetBranch is omitted.\nmaxCount: Maximum merges to return (defaults to 20 when targetBranch is set, else 50).\nquery: Optional keyword filter matching subject or merged branch name.\nauthor: Optional author filter.",
@@ -81,6 +109,13 @@
       "contentHash": "sha256:5168509ea30b0c04502eb9abfc423cbbea1a15efb3f20c67646c6ff7aaa2abaf"
     },
     {
+      "name": "get_workdesk_task",
+      "description": "Inspect a single Workdesk task card or Agent custom task along with its item summaries.",
+      "parametersText": "taskId: Task or card ID to inspect. Required.",
+      "aliases": [],
+      "contentHash": "sha256:dd91e754d406410d125f5f66539af09aa356a1d19e0240975be6d02834231684"
+    },
+    {
       "name": "inspect_code_issue",
       "description": "Quickly jump to a file and highlight a specific line or code range with an Agent diagnostic review note. Use this to pinpoint code issues, show that a change already exists in another commit, point out bugs or logic flaws directly to the developer in the code diff or file viewer.",
       "parametersText": "file: The relative file path to view and highlight (e.g. \"w.txt\" or \"market/internal/domain/market_config_change_event.go\")\nstartLine: The 1-based line number to mark\nendLine: Optional 1-based end line number for multi-line ranges\ncommitHash: Optional commit hash where this change or issue is located\ntitle: Short title for the finding (e.g. \"改动已存在提示\" or \"代码重复风险\")\nmessage: The developer-like diagnostic finding and explanation to show directly on the line",
@@ -93,6 +128,27 @@
       "parametersText": "",
       "aliases": ["列出项目", "所有仓库", "list repositories"],
       "contentHash": "sha256:c4ca1eaecd97ab00d93ed06aaed90e5afc3e6c2570b8d57b6864207883cdd74a"
+    },
+    {
+      "name": "list_skills",
+      "description": "List all installed and preset Agent Skills along with whether each Skill is currently enabled on Workdesk.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:122b287cc929990e92f61d0456356aededf2e1412787f5dfee90bf79b422555c"
+    },
+    {
+      "name": "list_task_presets",
+      "description": "List built-in Workdesk custom task presets supported for creating Agent watch tasks.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:3015b39abdf615198f7cf04967b6804668b965abf48bf1461332e8df24f419f3"
+    },
+    {
+      "name": "list_workdesk_tasks",
+      "description": "List Workdesk task cards (both deterministic Git/rule system cards and Agent custom tasks).",
+      "parametersText": "source: Filter by source (default \"all\").: (all, git, agent)\ncategory: Optional category lane filter.: (branch, merge, standard, review)",
+      "aliases": [],
+      "contentHash": "sha256:745e04144c23bea68f9414005352ac7dc822ccc032ea36917e5f718c9683b240"
     },
     {
       "name": "navigate_ui",
@@ -137,6 +193,13 @@
       "contentHash": "sha256:e79b9d2864606cc733cfc85840daed405c9d7af7059f797d5cf05183efb15e68"
     },
     {
+      "name": "run_workdesk_task",
+      "description": "Evaluate an Agent custom task immediately against the latest Workdesk store and optional staged delta snapshot.",
+      "parametersText": "taskId: ID of the Agent custom task to run. Required.\nsnapshotId: Optional delta snapshotId to match against.",
+      "aliases": [],
+      "contentHash": "sha256:f3e21c946e06141fc294d6c1140e8d12c7bfc05f4b629abd9a3ce7949bc518f9"
+    },
+    {
       "name": "set_ui_theme",
       "description": "Switch application appearance theme between automatic (following system), light mode, or dark mode. Call this tool when the user asks \"切换深色模式\", \"切浅色模式\", \"切换为系统主题\", \"暗黑模式\", etc.",
       "parametersText": "theme: Theme preference: \"auto\" (跟随系统), \"light\" (浅色模式), \"dark\" (深色模式): (auto, light, dark)",
@@ -156,6 +219,20 @@
       "parametersText": "branch: Exact local branch name to sync (e.g. \"master\", \"main\"). Required.\nremote: Remote name (e.g. \"origin\"). Optional.",
       "aliases": ["同步分支", "更新master", "更新main", "拉取远程分支", "fast-forward sync branch"],
       "contentHash": "sha256:d6a4ffa13a731c0ee14f96fe102bf3dc7b5b2fafdf972f1c10190c39d443a02a"
+    },
+    {
+      "name": "toggle_workdesk_task",
+      "description": "Enable or disable an Agent custom Workdesk task (`source=\"agent\"`).",
+      "parametersText": "taskId: ID of the Agent custom task. Required.\nenabled: Target enabled state. Required.",
+      "aliases": [],
+      "contentHash": "sha256:1aeb81b9bd135977fe7598ebb1285aeeb2bc94afc5ffdcaaf9babbac8943e5cb"
+    },
+    {
+      "name": "update_workdesk_task",
+      "description": "Update title, instruction, scope filters, or enabled state of an Agent custom task (`source=\"agent\"`). Rejects deterministic Git system cards.",
+      "parametersText": "taskId: ID of the Agent custom task. Required.\ntitle\ninstruction\ndescription\nbranchFilter\npathFilter\nenabled",
+      "aliases": [],
+      "contentHash": "sha256:fda83c4744968df0c638b91d1d27514ff22cdefd4aec3b4f1213ab4c4bd46d80"
     },
     {
       "name": "yggit_add_local_project",
@@ -375,6 +452,13 @@
       "contentHash": "sha256:34ecfc9d285a20dbafd48e9d2220cf420d4a42c0a9604b17792d40df55bd5c2f"
     },
     {
+      "name": "yggit_inspect_delta_snapshot",
+      "description": "Read-only drill-down service for a staged Workdesk delta snapshot (`snapshotId`). Use ONLY when the L0 skeleton shows an anomaly, history rewrite, or multi-contributor hotspot that requires confirming exact authors, touched file paths, commits, or ref evidence. Skip calling this tool if the L0 skeleton is already clear enough for a 1-2 paragraph summary.",
+      "parametersText": "snapshotId: Snapshot handle ID from the L0 delta skeleton (e.g. \"snap_abc123_def\"). Required.\nview: Detail dimension to inspect: commits, files, authors, or anomaly evidence. Required.: (commits, files, authors, evidence)\nbranch: Optional branch name filter (e.g. \"feat/checkout\").\ngroupId: Optional L0 cluster groupId filter (e.g. \"grp_1\").\npathPrefix: Optional path prefix filter (e.g. \"src/payment/\").\nrefOrFindingId: Optional anomaly ID or ref name when view=\"evidence\".\nanomalyOnly: When true and view=\"commits\", return only rewrite/vanished commits.\noffset: Pagination offset (default 0).\nlimit: Page size (clamped to max 30, default 15).",
+      "aliases": [],
+      "contentHash": "sha256:bddeb07c62894028aac7060173bb2c5794bc6ba24208a8d78a5e504f256de294"
+    },
+    {
       "name": "yggit_inspect_stashes_files",
       "description": "Inspect changed file counts and paths for stashes in small paginated batches (offset/limit, max 25). Supports all metadata filters plus optional minFiles/maxFiles filtering.",
       "parametersText": "minAgeDays\nmaxAgeDays\nmonth\ndateFrom\ndateTo\nbranch\nquery\nonlyOrphanBranch\nids\nminFiles\nmaxFiles\noffset\nlimit",
@@ -417,6 +501,13 @@
       "contentHash": "sha256:c0e2eae558adf0cc4148c11a26ab7dda6b0faff56fca9eae8fc7e569cbe1e134"
     },
     {
+      "name": "yggit_list_workdesk_presets_and_tasks",
+      "description": "List all built-in Workdesk watch presets and currently configured user/preset/agent custom watch tasks.",
+      "parametersText": "",
+      "aliases": [],
+      "contentHash": "sha256:96353009c94e8502bddd6347ee0db0cf537659b48d0b11d8a97e4ca9f26eb8f4"
+    },
+    {
       "name": "yggit_locate_commit",
       "description": "Locate and scroll to a commit hash in the center graph (including across unloaded segments), jump to the top, or load more history.",
       "parametersText": "action: (locate, jump_top, load_more)\nhash",
@@ -436,6 +527,13 @@
       "parametersText": "action: (dismiss, undo_dismiss, move_lane, open_evidence_repo)\ncardId\nitemId\nlaneId: (branch, merge, standard, review)",
       "aliases": [],
       "contentHash": "sha256:e5cb928082459e634eec4dacccb4f6eb0a4292dc09d6c2a42250b913ef0fa018"
+    },
+    {
+      "name": "yggit_manage_workdesk_custom_task",
+      "description": "Open the Workdesk Watch Rules settings page, enable a built-in preset, or create/update/toggle/run/delete custom watch tasks.",
+      "parametersText": "action: (open_settings, add_preset, create, update, toggle, run, delete)\ntaskId\npresetId\ntitle\ninstruction\ncategory: (branch, merge, standard, review)\nrepoFilter\nbranchFilter\npathFilter\nenabled",
+      "aliases": [],
+      "contentHash": "sha256:568cfd70c49eb8b04a9ff560e1fdc3b248c102fed03d61b7edac973db3489c5c"
     },
     {
       "name": "yggit_mark_sidebar_items",

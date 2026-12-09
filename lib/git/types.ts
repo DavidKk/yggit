@@ -1,3 +1,5 @@
+import type { GitCaseIssue, GitCaseIssueKind } from './case-sensitivity'
+
 export type BranchMark = {
   direction: string
   destination: string
@@ -183,6 +185,7 @@ export type GitFileChange = {
   staged?: boolean
   unstaged?: boolean
   conflict?: boolean
+  caseIssue?: GitCaseIssueKind
 }
 
 export type GitCommitChanges = {
@@ -195,6 +198,7 @@ export type GitCommitChanges = {
   contentBinary?: boolean
   contentTruncated?: boolean
   firstParentEmpty?: boolean
+  caseIssues?: GitCaseIssue[]
 }
 
 /** Custom folder name in the project switcher (filesystem-style groups). */

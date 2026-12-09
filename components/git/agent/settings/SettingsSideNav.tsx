@@ -1,13 +1,14 @@
 'use client'
 
 import React from 'react'
-import { LuCpu, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
+import { LuCpu, LuFlag, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { SecondarySideNav, type SecondarySideNavItem } from '@/components/layout/SecondarySideNav'
 import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
 
-export type SettingsSectionKey = 'models' | 'prompts' | 'skills' | 'mcp' | 'privacy' | 'permissions' | 'general' | 'menus' | 'about'
+export type SettingsSectionKey = 'models' | 'prompts' | 'skills' | 'workdesk' | 'mcp' | 'privacy' | 'permissions' | 'general' | 'menus' | 'about'
 
 interface Props {
   activeSection: SettingsSectionKey
@@ -36,6 +37,12 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
       label: t('gitAgent.tabSkills') || 'Skills',
       href: modeHref('/settings/skills'),
       icon: <LuSparkles className="h-4.5 w-4.5" aria-hidden="true" />,
+    },
+    {
+      id: 'workdesk',
+      label: t('workdesk.customTasks.navLabel' as MessageKey) || 'Watch Rules',
+      href: modeHref('/settings/workdesk'),
+      icon: <LuFlag className="h-4.5 w-4.5" aria-hidden="true" />,
     },
     {
       id: 'mcp',

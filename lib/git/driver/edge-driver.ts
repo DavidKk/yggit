@@ -46,7 +46,7 @@ import {
   renameEdgeRemote,
   setEdgeRemoteUrl,
 } from './edge-git-refs'
-import { commitEdgeChanges, fetchEdgeRepo, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
+import { commitEdgeChanges, fetchEdgeRepo, fixEdgeCaseIssues, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
 import { EdgeRepositoryReader } from './edge-repository-reader'
 import type {
   AddProjectPayload,
@@ -528,6 +528,11 @@ export class EdgeGitDriver implements IGitDriver {
   async stage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
     const reader = await this.repository(await this.resolveRepo(repo))
     return stageEdgeFiles(reader, files, all)
+  }
+
+  async fixCaseIssues(repo: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount?: number }> {
+    const reader = await this.repository(await this.resolveRepo(repo))
+    return fixEdgeCaseIssues(reader, files)
   }
 
   async unstage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {

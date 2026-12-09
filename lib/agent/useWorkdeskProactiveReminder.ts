@@ -7,7 +7,9 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useAgent } from '@/lib/agent/agent-context'
 import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import type { GitProjectView } from '@/lib/git/types'
+import { type DeltaWorkdeskHeadline } from '@/lib/workdesk/delta-types'
 import { type ScanResult, workdeskEngine } from '@/lib/workdesk/engine'
+import { type ProactiveDeltaBriefingOutput, runProactiveDeltaBriefing } from '@/lib/workdesk/proactive-briefing-runner'
 import type { WorkItem } from '@/lib/workdesk/types'
 
 const DISMISSED_SESSION_KEY = 'yggit.agent.dismissed-reminders'
@@ -171,9 +173,10 @@ function useOptionalRouter(): ReturnType<typeof useRouter> | null {
 export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
   const t = useT()
   const router = useOptionalRouter()
-  const { activeRepo, activeBranch = '', sendMessage, isProcessing, setDockMode } = useAgent()
+  const { activeRepo, activeBranch = '', sendMessage, isProcessing, setDockMode, config, activeProfileId } = useAgent()
 
   const [scanResult, setScanResult] = useState<ScanResult | null>(null)
+  const [deltaBriefing, setDeltaBriefing] = useState<ProactiveDeltaBriefingOutput | null>(null)
   const [dismissedSet, setDismissedSet] = useState<Set<string>>(() => loadDismissedIds())
   const [sessionSnoozed, setSessionSnoozed] = useState<boolean>(() => isSessionSnoozed())
   const [handledCount, setHandledCount] = useState<number>(() => loadHandledCount())
@@ -191,6 +194,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
     if (lastRepoRef.current !== activeRepo) {
       lastRepoRef.current = activeRepo
       setPinnedId(null)
+      setDeltaBriefing(null)
     }
   }, [activeRepo])
 
@@ -261,6 +265,43 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
     }
   }, [isTest, isIdle, activeRepo])
 
+  // Trigger guarded delta briefing synthesis once idle (single-tab Web Lock + cooldown + hidden pause)
+  useEffect(() => {
+    if (isTest || !isIdle || !activeRepo || isProcessing || sessionSnoozed || handledCount >= MAX_HANDLED_PER_SESSION) return
+    const controller = new AbortController()
+    const repoAlias =
+      projects?.find((p) => p.id === activeRepo || p.localPath === activeRepo || p.name === activeRepo)?.name || activeRepo.split(/[/\\]/).filter(Boolean).pop() || activeRepo
+    const workdeskHeadlines: DeltaWorkdeskHeadline[] = Object.values(scanResult?.items || {})
+      .filter((item) => matchesActiveRepo(item, activeRepo, projects) && item.state !== 'safe')
+      .slice(0, 10)
+      .map((item) => ({
+        itemId: item.id,
+        cardId: item.cardId,
+        severity: item.state === 'bad' ? 'blocking' : 'warning',
+        kind: item.cardId,
+        headline: `${item.name}: ${item.summary}`,
+      }))
+
+    void runProactiveDeltaBriefing({
+      repo: activeRepo,
+      repoAlias,
+      workdeskHeadlines,
+      config,
+      profileId: activeProfileId,
+      signal: controller.signal,
+    })
+      .then((output) => {
+        if (!controller.signal.aborted && output) {
+          setDeltaBriefing(output)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      controller.abort()
+    }
+  }, [isTest, isIdle, activeRepo, isProcessing, sessionSnoozed, handledCount, projects, scanResult, config, activeProfileId])
+
   const candidateItem: WorkItem | null = useMemo(() => {
     if (!activeRepo || !scanResult || !scanResult.items) return null
     if (sessionSnoozed || handledCount >= MAX_HANDLED_PER_SESSION) return null
@@ -313,7 +354,74 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
   }, [candidateItem, pinnedId])
 
   const reminder: ProactiveReminder | null = useMemo(() => {
-    if (!candidateItem || !activeRepo) return null
+    if (!activeRepo) return null
+
+    if (deltaBriefing && !sessionSnoozed && handledCount < MAX_HANDLED_PER_SESSION) {
+      const briefingId = `briefing:${deltaBriefing.skeleton.repoKey}:${deltaBriefing.snapshotId}`
+      if (!dismissedSet.has(briefingId)) {
+        const primaryHeadline = deltaBriefing.skeleton.workdeskHeadlines[0]
+        const targetCardId = primaryHeadline?.cardId || 'sync-default-branches'
+        const detailsUrl = primaryHeadline ? `/workdesk/tasks/${encodeURIComponent(primaryHeadline.cardId)}/items/${encodeURIComponent(primaryHeadline.itemId)}` : '/workdesk'
+        const handleBriefDismiss = () => {
+          saveDismissedId(briefingId)
+          saveSessionSnoozed()
+          setDismissedSet((prev) => new Set(prev).add(briefingId))
+          setSessionSnoozed(true)
+          setDeltaBriefing(null)
+        }
+        const followUpPrompt = `结合最新仓库增量快照 (${deltaBriefing.snapshotId})，帮我展开分析刚才简报里的重点项并给出下一步可执行方案。`
+        return {
+          id: briefingId,
+          cardId: targetCardId,
+          repoId: deltaBriefing.skeleton.repoKey,
+          repoAlias: deltaBriefing.skeleton.repoAlias,
+          branchName: deltaBriefing.skeleton.anomalies[0]?.branch || activeBranch || 'main',
+          summary: `${deltaBriefing.skeleton.totalCommits} commits`,
+          title: t('gitAgent.proactiveBadge') || '工作台增量简报',
+          message: deltaBriefing.message,
+          actionLabel: t('gitAgent.proactiveActionAssist') || '让 Agent 协助',
+          agentPrompt: followUpPrompt,
+          detailsUrl,
+          dismiss: handleBriefDismiss,
+          accept: async () => {
+            const nextHandled = handledCount + 1
+            saveDismissedId(briefingId)
+            saveHandledCount(nextHandled)
+            setDismissedSet((prev) => new Set(prev).add(briefingId))
+            setHandledCount(nextHandled)
+            setDeltaBriefing(null)
+            if (nextHandled >= MAX_HANDLED_PER_SESSION) {
+              saveSessionSnoozed()
+              setSessionSnoozed(true)
+            }
+            setDockMode('dock-right')
+            await sendMessage(followUpPrompt, activeRepo)
+          },
+          quote: () => {
+            handleBriefDismiss()
+            quoteWorkdeskTaskToAgent({
+              title: deltaBriefing.skeleton.repoAlias,
+              prompt: deltaBriefing.message,
+              repoAlias: deltaBriefing.skeleton.repoAlias,
+              repoId: deltaBriefing.skeleton.repoKey,
+              branch: deltaBriefing.skeleton.anomalies[0]?.branch || activeBranch || 'main',
+              summary: `${deltaBriefing.skeleton.totalCommits} commits`,
+              taskId: targetCardId,
+              itemId: primaryHeadline?.itemId || briefingId,
+              target: 'auto',
+            })
+          },
+          viewTask: () => {
+            handleBriefDismiss()
+            if (router?.push) {
+              router.push(detailsUrl)
+            }
+          },
+        }
+      }
+    }
+
+    if (!candidateItem) return null
 
     const targetItem = candidateItem
     const compositeId = `${targetItem.repoId}:${targetItem.cardId}:${targetItem.name}`
@@ -442,7 +550,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
       quote: handleQuote,
       viewTask: handleViewTask,
     }
-  }, [candidateItem, activeRepo, handledCount, isTest, t, setDockMode, sendMessage, router])
+  }, [candidateItem, deltaBriefing, dismissedSet, sessionSnoozed, activeRepo, activeBranch, handledCount, isTest, t, setDockMode, sendMessage, router])
 
   return {
     reminder,

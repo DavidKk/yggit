@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import React, { useMemo } from 'react'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
@@ -10,7 +11,8 @@ import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
 const COMMIT_HASH_EXACT_RE = /^[0-9a-f]{7,40}$/i
 const COMMIT_HASH_WITH_ALPHA_RE = /^(?=.*[a-f])[0-9a-f]{7,40}$/i
-const INLINE_TOKEN_RE = /(`[^`]+`|\*\*[^*]+\*\*|\bstash@\{\d+\})/g
+const MARKDOWN_LINK_EXACT_RE = /^\[([^\]]+)\]\(([^)\s]+)\)$/
+const INLINE_TOKEN_RE = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\)|\bstash@\{\d+\})/g
 const STASH_TEXT_RE = /(\bstash@\{\d+\})/g
 const BRANCH_DELIM_RE = /([\s,，。；;：:（）()[\]【】「」"'<>、]+)/
 
@@ -117,6 +119,67 @@ function BranchLocateChip({ branchName, section, bold = false, inlineCode = fals
   )
 }
 
+function useOptionalRouter(): ReturnType<typeof useRouter> | null {
+  try {
+    return useRouter()
+  } catch {
+    return null
+  }
+}
+
+function classifySafeHref(rawHref: string): { kind: 'internal' | 'external'; href: string } | null {
+  const trimmed = rawHref.trim()
+  if (!trimmed) return null
+  // Allow same-origin internal paths while blocking protocol-relative `//...`
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return { kind: 'internal', href: trimmed }
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return { kind: 'external', href: parsed.toString() }
+    }
+  } catch {
+    // Reject invalid URLs or unsafe schemes (e.g. javascript:, data:)
+  }
+  return null
+}
+
+function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
+  const router = useOptionalRouter()
+  const safe = classifySafeHref(href)
+
+  if (!safe) {
+    return <span>{`[${label}](${href})`}</span>
+  }
+
+  if (safe.kind === 'external') {
+    return (
+      <a href={safe.href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className={locateChipClassName(false, false)}>
+        <span>{label}</span>
+      </a>
+    )
+  }
+
+  const handleInternalClick = (e: React.MouseEvent) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
+    if (sel) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (router) {
+      router.push(safe.href)
+    } else if (typeof window !== 'undefined') {
+      window.location.assign(safe.href)
+    }
+  }
+
+  return (
+    <a href={safe.href} onClick={handleInternalClick} className={locateChipClassName(false, false)}>
+      <span>{label}</span>
+    </a>
+  )
+}
+
 function CommitLocateChip({ hash, bold = false, inlineCode = false }: { hash: string; bold?: boolean; inlineCode?: boolean }) {
   const t = useT()
   const spotlight = useOptionalSpotlight()
@@ -208,6 +271,10 @@ function InlineFormatted({ text }: { text: string }) {
         }
         if (token.startsWith('**') && token.endsWith('**')) {
           return <TextWithInteractiveRefs key={idx} text={token.slice(2, -2)} bold />
+        }
+        const mdLinkMatch = MARKDOWN_LINK_EXACT_RE.exec(token)
+        if (mdLinkMatch) {
+          return <MarkdownSafeLink key={idx} label={mdLinkMatch[1]} href={mdLinkMatch[2]} />
         }
         if (STASH_REF_EXACT_RE.test(token)) {
           return <StashLocateChip key={idx} stashId={token} />

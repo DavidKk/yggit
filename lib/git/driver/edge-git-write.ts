@@ -1,5 +1,6 @@
 import git from 'isomorphic-git'
 
+import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import { prepareEdgeRemoteTransport } from '@/lib/git/edge-auth'
 import { ensureEdgeWritePermission } from '@/lib/git/edge-permission'
 
@@ -7,14 +8,26 @@ import type { EdgeRepositoryReader } from './edge-repository-reader'
 import { checkoutEdgeWorktreeTarget } from './edge-worktree-checkout'
 import type { GitCommitOptions, GitFetchOptions, GitPullOptions, GitPushOptions } from './types'
 
-async function pathExistsOnDisk(reader: EdgeRepositoryReader, filepath: string): Promise<boolean> {
-  try {
-    await reader.fs.promises.stat(`/${filepath.replace(/^\/+/, '')}`)
-    return true
-  } catch {
-    return false
+async function pathExistsOnDiskExactCase(reader: EdgeRepositoryReader, filepath: string): Promise<boolean> {
+  const segments = filepath.replace(/^\/+/, '').split('/').filter(Boolean)
+  if (segments.length === 0) return false
+  let dir = '/'
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]
+    try {
+      const entries = await reader.fs.promises.readdir(dir)
+      if (!entries.includes(seg)) {
+        return false
+      }
+      dir = dir === '/' ? `/${seg}` : `${dir}/${seg}`
+    } catch {
+      return false
+    }
   }
+  return true
 }
+
+const pathExistsOnDisk = pathExistsOnDiskExactCase
 
 /**
  * Stage specific files or all dirty worktree paths using `reader.cache` and
@@ -76,6 +89,10 @@ export async function stageEdgeFiles(reader: EdgeRepositoryReader, files?: strin
     const removePaths: string[] = []
     await Promise.all(
       paths.map(async (filepath) => {
+        const snapshotEntry = (reader.peekWorktreeState().files || []).find((f) => f.path === filepath)
+        if (snapshotEntry?.caseIssue === 'rename' && snapshotEntry.oldPath) {
+          removePaths.push(snapshotEntry.oldPath)
+        }
         if (await pathExistsOnDisk(reader, filepath)) {
           addPaths.push(filepath)
         } else {
@@ -84,19 +101,61 @@ export async function stageEdgeFiles(reader: EdgeRepositoryReader, files?: strin
       })
     )
 
+    const uniqueAdd = [...new Set(addPaths)]
+    const uniqueRemove = [...new Set(removePaths)]
     await reader.runInternalIndexWrite(async () => {
-      if (addPaths.length > 0) {
-        await git.add({ fs, dir: '/', filepath: addPaths, cache, parallel: true })
+      if (uniqueRemove.length > 0) {
+        await git.remove({ fs, dir: '/', filepath: uniqueRemove, cache })
       }
-      if (removePaths.length > 0) {
-        await git.remove({ fs, dir: '/', filepath: removePaths, cache })
+      if (uniqueAdd.length > 0) {
+        await git.add({ fs, dir: '/', filepath: uniqueAdd, cache, parallel: true })
       }
-      await reader.refreshWorktreePaths(paths, { preserveObserver: true })
+      await reader.refreshWorktreePaths([...uniqueRemove, ...uniqueAdd], { preserveObserver: true })
     })
     return { ok: true, message: 'Changes staged' }
   } catch (err) {
     throw new Error(`Failed to stage: ${err instanceof Error ? err.message : String(err)}`)
   }
+}
+
+/**
+ * Normalizes case-only renames and removes colliding stale index paths in Edge mode.
+ */
+export async function fixEdgeCaseIssues(reader: EdgeRepositoryReader, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount: number }> {
+  await ensureEdgeWritePermission(reader.handle)
+  const snapshotFiles = await reader.worktreeFiles()
+  const issues = detectCaseIssuesInFileChanges(snapshotFiles)
+  const filterSet = files && files.length > 0 ? new Set(files.map((f) => f.toLowerCase())) : null
+  const matched = filterSet ? issues.filter((i) => i.paths.some((p) => filterSet.has(p.toLowerCase()))) : issues
+  if (matched.length === 0) {
+    return { ok: true, fixedCount: 0, message: 'No case issues to fix' }
+  }
+
+  const { fs, cache } = reader
+  const toRemove: string[] = []
+  const toAdd: string[] = []
+  for (const issue of matched) {
+    if (issue.kind === 'rename') {
+      toRemove.push(issue.oldPath)
+      if (await pathExistsOnDisk(reader, issue.newPath)) toAdd.push(issue.newPath)
+    } else {
+      for (const p of issue.paths) {
+        if (await pathExistsOnDisk(reader, p)) toAdd.push(p)
+        else toRemove.push(p)
+      }
+    }
+  }
+
+  await reader.runInternalIndexWrite(async () => {
+    if (toRemove.length > 0) {
+      await git.remove({ fs, dir: '/', filepath: [...new Set(toRemove)], cache })
+    }
+    if (toAdd.length > 0) {
+      await git.add({ fs, dir: '/', filepath: [...new Set(toAdd)], cache, parallel: true })
+    }
+    reader.invalidateWorktree()
+  })
+  return { ok: true, fixedCount: matched.length, message: `Normalized ${matched.length} case-sensitive path(s)` }
 }
 
 /**
@@ -176,8 +235,19 @@ export async function commitEdgeChanges(
     await ensureEdgeWritePermission(reader.handle)
     const stageAll = typeof options === 'boolean' ? options : Boolean(options?.stageAll)
     const pushAfter = typeof options === 'object' && options !== null ? Boolean(options.pushAfter) : false
+    const fixCaseIssues = typeof options === 'object' && options !== null ? Boolean(options.fixCaseIssues) : false
     if (stageAll) {
       await stageEdgeFiles(reader, undefined, true)
+    }
+    const worktreeNow = await reader.worktreeFiles().catch(() => [])
+    const collisions = detectCaseIssuesInFileChanges(worktreeNow).filter((i) => i.kind === 'collision')
+    if (collisions.length > 0) {
+      if (fixCaseIssues) {
+        await fixEdgeCaseIssues(reader)
+      } else {
+        const sample = collisions.map((c) => c.paths.join(' / ')).join('; ')
+        throw new Error(`Git index contains case-colliding files (${sample}). Normalize case before committing.`)
+      }
     }
     const author = await readEdgeAuthor(reader)
     const sha = await reader.runInternalIndexWrite(() =>
