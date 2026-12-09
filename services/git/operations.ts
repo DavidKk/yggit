@@ -200,8 +200,10 @@ export async function gitCherryPick(
 export async function gitStage(repoInput: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
   const repo = await resolveGitRepo(repoInput)
   if (all || !files || files.length === 0) {
-    await runGit(repo, ['add', '-A'])
+    // Normalize case-only renames/collisions before `git add -A` so `core.ignorecase=true`
+    // on case-sensitive filesystems (e.g. Linux CI) cannot delete the old entry and skip the new casing.
     await applyLocalCaseStageFixes(repo)
+    await runGit(repo, ['add', '-A'])
     return { ok: true, message: '已暂存全部更改' }
   }
 

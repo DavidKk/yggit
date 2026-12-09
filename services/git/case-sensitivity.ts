@@ -261,7 +261,8 @@ export function mergeLocalCaseIssuesIntoChanges(changed: GitFileChange[], audit:
  * index entry and re-adding the exact disk casing with `core.ignorecase=false`.
  */
 export async function stageLocalCaseRename(repo: string, oldPath: string, newPath: string): Promise<void> {
-  await runGitLocal(repo, ['rm', '--cached', '--ignore-unmatch', '--', oldPath])
+  // Always match index paths case-sensitively so core.ignorecase=true never deletes a surviving entry.
+  await runGitWithConfig(repo, ['-c', 'core.ignorecase=false'], ['rm', '--cached', '--ignore-unmatch', '--', oldPath])
   const absNew = path.join(repo, newPath)
   const exists = await lstat(absNew)
     .then(() => true)
@@ -291,7 +292,7 @@ export async function applyLocalCaseStageFixes(repo: string, targetPaths?: strin
     } else if (issue.kind === 'collision') {
       const stalePaths = issue.paths.filter((p) => p !== issue.newPath)
       for (const stale of stalePaths) {
-        await runGitLocal(repo, ['rm', '--cached', '--ignore-unmatch', '--', stale])
+        await runGitWithConfig(repo, ['-c', 'core.ignorecase=false'], ['rm', '--cached', '--ignore-unmatch', '--', stale])
       }
       const absNew = path.join(repo, issue.newPath)
       const exists = await lstat(absNew)
