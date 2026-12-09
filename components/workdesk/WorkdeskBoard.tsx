@@ -244,6 +244,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   const handleCardDragEnd = () => {
     setDraggingCardId(null)
     setDragOverLaneId(null)
+    setIsOverTrash(false)
   }
 
   const handleLaneDragOver = (e: React.DragEvent, laneId: string) => {
@@ -570,7 +571,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           !activeTaskId && !transition && 'opacity-100 translate-y-0'
         )}
       >
-        {/* Shared top full-width row: borderless toolbar buttons when idle, replaced by drag-drop Trash zone while dragging */}
+        {/* Shared top full-width row: borderless toolbar buttons when idle, replaced by drag-drop Trash zone at the exact same height while dragging */}
         {draggingCardId ? (
           <div
             onDragOver={(e) => {
@@ -592,18 +593,20 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
               setDraggingCardId(null)
             }}
             className={cn(
-              'mb-3 flex h-14 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-dashed text-xs font-semibold transition-all duration-200 select-none animate-in fade-in slide-in-from-top-2 duration-150',
+              'mb-3 flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all duration-150 select-none animate-in fade-in',
               isOverTrash
-                ? 'border-red-500 bg-red-500/10 text-red-600 shadow-md scale-[1.01] dark:border-red-500 dark:bg-red-950/40 dark:text-red-400'
-                : 'border-line bg-panel-2/70 text-ink-muted hover:border-red-400/80 hover:bg-red-500/5 hover:text-red-500'
+                ? 'border-solid border-red-500 bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] text-red-600 shadow-sm dark:border-red-400 dark:bg-[color-mix(in_oklab,#ef4444_24%,var(--panel))] dark:text-red-300'
+                : 'border-dashed border-red-400/80 bg-[color-mix(in_oklab,#ef4444_7%,var(--panel))] text-red-600 dark:border-red-500/65 dark:bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] dark:text-red-400'
             )}
             data-testid="workdesk-trash-dropzone"
           >
-            <LuTrash2 className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-125 text-red-500' : 'text-ink-muted')} />
+            <LuTrash2
+              className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-115 text-red-500 dark:text-red-400' : 'text-red-500/85 dark:text-red-400/90')}
+            />
             <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
           </div>
         ) : (
-          <div data-testid="workdesk-top-actions-row" className="mb-3 flex min-h-9 w-full shrink-0 items-center justify-end gap-2">
+          <div data-testid="workdesk-top-actions-row" className="mb-3 flex h-9 w-full shrink-0 items-center justify-end gap-2">
             <WorkdeskTopActions />
           </div>
         )}

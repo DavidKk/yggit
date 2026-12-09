@@ -272,6 +272,26 @@ export async function resolveTargetBranch(repo: string, candidate?: string, role
       } catch {}
     }
 
+    // Resolve mixed-case branch names case-insensitively via for-each-ref (critical on case-sensitive Linux/ext4)
+    const cleanedLower = cleaned.toLowerCase()
+    const rawRefs = await gitExec(repo, ['for-each-ref', 'refs/heads', 'refs/remotes', '--format=%(refname)%00%(refname:lstrip=2)']).catch(() => '')
+    const refEntries = rawRefs
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const [fullRef, shortName] = line.split('\0')
+        return { fullRef: fullRef || '', shortName: shortName || '' }
+      })
+      .filter((entry) => entry.fullRef && entry.shortName && !entry.fullRef.endsWith('/HEAD'))
+
+    const caseMatchedLocal = refEntries.find((entry) => entry.fullRef.startsWith('refs/heads/') && entry.shortName.toLowerCase() === cleanedLower)
+    if (caseMatchedLocal) return caseMatchedLocal.shortName
+
+    const caseMatchedRemote = refEntries.find(
+      (entry) => entry.fullRef.startsWith('refs/remotes/') && (entry.shortName.toLowerCase() === cleanedLower || entry.shortName.toLowerCase() === `origin/${cleanedLower}`)
+    )
+    if (caseMatchedRemote) return caseMatchedRemote.shortName
+
     const { matchingBranches, availableBranches, suggestedPrefixes } = await collectBranchDiscovery(repo, cleaned)
     if (matchingBranches.length > 0) {
       throw new TargetBranchNotFoundError({
