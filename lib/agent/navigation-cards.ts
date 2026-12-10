@@ -217,6 +217,7 @@ export function hasNewerTurnMessagesAfter(messages: AgentChatMessage[], activeAs
   if (idx === -1) return false
   for (let i = idx + 1; i < messages.length; i += 1) {
     const msg = messages[i]
+    if (msg.parentTaskRunId) continue
     if (msg.runId && msg.runId !== runId) return true
     if (msg.role === 'user') return true
     if (msg.role === 'assistant' && !msg.runId) return true

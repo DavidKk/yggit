@@ -29,6 +29,7 @@ import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agen
 import { getQuotedMessage } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
+import { AGENT_MAX_CONCURRENT_RUNS } from '@/lib/agent/types'
 import { copyToClipboard } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 
@@ -90,6 +91,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
     stopRun,
     retryMessage,
     isProcessing,
+    activeRuns = [],
+    maxConcurrentRuns = AGENT_MAX_CONCURRENT_RUNS,
     activeRepo,
     config,
     modelFilter,
@@ -156,6 +159,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
   const effectiveRepo = repoPath || activeRepo || ''
   const isModelBlocked = !isModelAllowed(config.model, modelFilter)
+  const isAtConcurrentCap = activeRuns.length >= maxConcurrentRuns
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -352,6 +356,50 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                       ? t('gitAgent.agentFallbackEmptyResponse')
                       : ''
                 const isRetryableFallback = !isUser && !isError && !m.isStreaming && (Boolean(m.isFallback) || isFallbackAssistantMessage(m.content))
+                const matchedActiveRun = !isUser && m.runId ? activeRuns.find((r) => r.runId === m.runId) : undefined
+                const runStopTargetId = matchedActiveRun?.runId || m.runId
+                const isBackgroundDetached = !isUser && (m.executionMode === 'background_detached' || matchedActiveRun?.executionMode === 'background_detached')
+                const inlineStatusText =
+                  matchedActiveRun?.phaseLabel ||
+                  (m.statusTool
+                    ? getToolExecutionStatus(m.statusTool.name, m.statusTool.branch ? { branch: m.statusTool.branch } : undefined, t)
+                    : getAgentProcessingStatus(
+                        messages
+                          .slice(0, index)
+                          .reverse()
+                          .find((item) => item.role === 'user')?.content,
+                        t
+                      ))
+                const inlineRunBar = m.isStreaming ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-ink-soft py-0.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Spinner className="size-3 text-accent shrink-0" />
+                      <AnimatedStatusText text={inlineStatusText} />
+                      {isBackgroundDetached && (
+                        <span className="inline-flex shrink-0 items-center rounded border border-accent/25 bg-accent/10 px-1 py-px text-[10px] font-medium text-accent">
+                          {t('gitAgent.backgroundDetachedBadge') || 'Background'}
+                        </span>
+                      )}
+                      {matchedActiveRun?.modelLabel && (
+                        <span className="hidden sm:inline-flex shrink-0 truncate max-w-[120px] rounded bg-[var(--overlay-06)] px-1 py-px text-[10px] text-ink-muted">
+                          {matchedActiveRun.modelLabel}
+                        </span>
+                      )}
+                    </div>
+                    {runStopTargetId && stopRun && (
+                      <Tooltip content={t('gitAgent.stopRun') || 'Stop this task'} placement="top">
+                        <button
+                          type="button"
+                          onClick={() => stopRun(runStopTargetId)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-panel px-1.5 py-0.5 text-[10px] font-medium text-ink-muted hover:border-fail/40 hover:text-fail transition-colors cursor-pointer"
+                          aria-label={t('gitAgent.stopRun') || 'Stop this task'}
+                        >
+                          <LuSquare className="size-2.5 fill-current" />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
+                ) : null
 
                 const timeLabel = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
                 const durationLabel = typeof m.durationMs === 'number' ? (m.durationMs >= 1000 ? `${(m.durationMs / 1000).toFixed(1)}s` : `${m.durationMs}ms`) : ''
@@ -363,7 +411,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
                 return (
                   <div key={m.id} id={`agent-msg-${m.id}`} className={cn('group flex min-w-0 max-w-full flex-col gap-1', isUser ? 'items-end' : 'items-start')}>
-                    {isUser && m.quotedMessage && <AgentMessageQuote quote={m.quotedMessage} />}
+                    {m.quotedMessage && <AgentMessageQuote quote={m.quotedMessage} />}
                     <div
                       hidden={isUser && !m.content}
                       className={cn(
@@ -388,7 +436,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             <Tooltip content={t('gitAgent.retryTooltip') || 'Resend this request with the current prompt'} placement="top">
                               <button
                                 type="button"
-                                disabled={isProcessing}
+                                disabled={isAtConcurrentCap}
                                 onClick={() => void retryMessage(m.id)}
                                 className="inline border-0 bg-transparent p-0 text-xs leading-relaxed font-medium text-fail underline decoration-from-font underline-offset-2 hover:text-fail/80 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                               >
@@ -403,63 +451,57 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                       ) : isRetryableFallback && renderedAssistantText ? (
                         <AgentRetryableFallback
                           text={renderedAssistantText}
-                          disabled={isProcessing}
+                          disabled={isAtConcurrentCap}
                           onRetry={() => void retryMessage(m.id)}
                           renderMultiline={(content) => <FormattedMessage content={content} />}
                         />
                       ) : renderedAssistantText ? (
-                        <FormattedMessage content={renderedAssistantText} />
-                      ) : m.isStreaming ? (
-                        <div className="flex items-center gap-1.5 text-ink-soft py-0.5">
-                          <Spinner className="size-3 text-accent shrink-0" />
-                          <AnimatedStatusText
-                            text={
-                              m.statusTool
-                                ? getToolExecutionStatus(m.statusTool.name, m.statusTool.branch ? { branch: m.statusTool.branch } : undefined, t)
-                                : getAgentProcessingStatus(
-                                    messages
-                                      .slice(0, index)
-                                      .reverse()
-                                      .find((item) => item.role === 'user')?.content,
-                                    t
-                                  )
-                            }
-                          />
+                        <div className="flex flex-col gap-1.5">
+                          {m.parentTaskRunId && !m.isStreaming && (
+                            <span className="text-[10px] font-medium text-accent">{t('gitAgent.taskPushbackTag') || 'Background result'}</span>
+                          )}
+                          <FormattedMessage content={renderedAssistantText} />
+                          {inlineRunBar}
                         </div>
+                      ) : m.isStreaming ? (
+                        inlineRunBar
                       ) : null}
                     </div>
 
                     {!isUser && m.approvalCard && <AgentApprovalBanner compact messageId={m.id} approvalCard={m.approvalCard} className="w-full mt-1" />}
                     {!isUser && m.suggestionCard && <AgentSuggestionCard compact messageId={m.id} suggestionCard={m.suggestionCard} className="w-full mt-1" />}
 
-                    {m.content && !m.isStreaming && (
+                    {((m.content && !m.isStreaming) || isBackgroundDetached) && (
                       <div
                         className={cn(
                           'flex items-center gap-1 px-1 text-ink-soft transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto',
                           isUser ? 'justify-end' : 'justify-start'
                         )}
                       >
-                        <Tooltip content={copiedId === m.id ? t('gitAgent.copied') || 'Copied' : t('gitAgent.copyAnswer') || 'Copy'} placement="top">
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(m.id, m.content)}
-                            className="inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer"
-                            aria-label={t('gitAgent.copyAnswer') || 'Copy'}
-                          >
-                            {copiedId === m.id ? <LuCheck className="size-3 text-emerald-500" /> : <LuCopy className="size-3" />}
-                          </button>
-                        </Tooltip>
+                        {m.content && !m.isStreaming && (
+                          <Tooltip content={copiedId === m.id ? t('gitAgent.copied') || 'Copied' : t('gitAgent.copyAnswer') || 'Copy'} placement="top">
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(m.id, m.content)}
+                              className="inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer"
+                              aria-label={t('gitAgent.copyAnswer') || 'Copy'}
+                            >
+                              {copiedId === m.id ? <LuCheck className="size-3 text-emerald-500" /> : <LuCopy className="size-3" />}
+                            </button>
+                          </Tooltip>
+                        )}
                         {!isError && !(isRetryableFallback && !renderedAssistantText.includes('\n')) && (
                           <Tooltip content={t('gitAgent.quoteReply') || 'Quote'} placement="top">
                             <button
                               type="button"
                               onClick={() => {
-                                const preview = m.content.replace(/\s+/g, ' ').trim().slice(0, 48)
+                                const preview = (m.content || matchedActiveRun?.phaseLabel || '').replace(/\s+/g, ' ').trim().slice(0, 48)
                                 setReference({
                                   kind: 'reply',
                                   title: preview || t('gitAgent.quoteReply') || 'Quote',
-                                  summary: m.content,
+                                  summary: m.content || matchedActiveRun?.phaseLabel || '',
                                   quotedMessageId: m.id,
+                                  quotedRunId: runStopTargetId,
                                   quotedRole: m.role,
                                 })
                                 setTimeout(() => inputRef.current?.focus(), 0)
@@ -557,10 +599,21 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               placeholder={reference ? t('gitAgent.quoteFollowUpPlaceholder') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.inputPlaceholder')}
               className="w-full resize-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-ink placeholder:text-ink-soft/60 outline-none disabled:opacity-60 disabled:cursor-not-allowed"
             />
-            <div className="flex items-center justify-end gap-2 px-2.5 pb-2 pt-0.5">
+            <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {activeRuns.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                    <Spinner className="size-2.5 text-accent" />
+                    <span>{(t('gitAgent.concurrentRunningCount') || '{count} running').replace('{count}', String(activeRuns.length))}</span>
+                  </span>
+                )}
+              </div>
               {(() => {
                 const hasSubmitPayload = Boolean(input.trim() || reference)
+                const quotedTargetRunId = typeof reference?.quotedRunId === 'string' ? reference.quotedRunId : undefined
+                const canSteerTarget = Boolean(quotedTargetRunId && activeRuns.some((r) => r.runId === quotedTargetRunId))
                 const canStop = isProcessing && !hasSubmitPayload
+                const sendDisabled = !canStop && (!hasSubmitPayload || isModelBlocked || (isAtConcurrentCap && !canSteerTarget))
                 return (
                   <Tooltip content={canStop ? t('gitAgent.stop') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.send')}>
                     <span className="inline-flex shrink-0">
@@ -568,7 +621,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                         type={canStop ? 'button' : 'submit'}
                         variant="accent"
                         size="icon"
-                        disabled={!canStop && (!hasSubmitPayload || isModelBlocked)}
+                        disabled={sendDisabled}
                         onClick={canStop ? () => stopRun?.() : undefined}
                         aria-label={canStop ? t('gitAgent.stop') : t('gitAgent.send')}
                       >

@@ -9,6 +9,7 @@ export function getQuotedMessage(reference: AgentReference | null, userText: str
     return {
       id: reference.quotedMessageId,
       role: reference.quotedRole === 'user' ? 'user' : 'assistant',
+      ...(typeof reference.quotedRunId === 'string' && reference.quotedRunId ? { runId: reference.quotedRunId } : {}),
       title: reference.title,
       content: reference.summary || reference.title,
     }

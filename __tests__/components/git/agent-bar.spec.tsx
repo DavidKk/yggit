@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { AgentApprovalBanner } from '@/components/git/agent/AgentApprovalBanner'
 import { AgentSuggestionCard } from '@/components/git/agent/AgentSuggestionCard'
+import { AgentWorkspace } from '@/components/git/agent/AgentWorkspace'
 import { getPillDistance, GitAgentBar, SNAP_DISTANCE } from '@/components/git/agent/GitAgentBar'
 import { AgentContext, type AgentContextValue, AgentProvider, DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context'
 import { DEFAULT_MODEL_FILTER } from '@/lib/agent/model-filter'
@@ -993,5 +994,91 @@ describe('GitAgentBar', () => {
     expect(host.textContent).toContain('Dismiss Workdesk card "card_1"')
     expect(host.textContent).toContain('yggit_manage_workdesk_card(action=dismiss, cardId=card_1)')
     expect(host.textContent).toContain('Card "card_1" is unavailable.')
+  })
+
+  it('keeps AgentWorkspace input enabled during background_detached runs and scopes inline stop to runId', async () => {
+    Element.prototype.scrollIntoView = jest.fn()
+    const sendMessage = jest.fn(async () => {})
+    const stopRun = jest.fn()
+    const mockContext: AgentContextValue = {
+      config: DEFAULT_MODEL_PROFILE.config,
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: DEFAULT_MODEL_PROFILE.id,
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
+      dockMode: 'dock-right',
+      setDockMode: jest.fn(),
+      messages: [
+        { id: 'u1', role: 'user', content: 'Scan commits', runId: 'run_bg_1', createdAt: 10 },
+        { id: 'run_bg_1', role: 'assistant', content: '', runId: 'run_bg_1', isStreaming: true, executionMode: 'background_detached', createdAt: 11 },
+      ],
+      isProcessing: true,
+      activeRuns: [
+        {
+          scopeKey: 'local:global::default',
+          projectKey: 'local:global',
+          sessionId: 'default',
+          runId: 'run_bg_1',
+          status: 'running',
+          executionMode: 'background_detached',
+          phaseLabel: 'Scanning 5 commits…',
+          modelLabel: 'gpt-4o-mini',
+          startedAt: 10,
+        },
+      ],
+      maxConcurrentRuns: 3,
+      sendMessage,
+      stopRun,
+      retryMessage: jest.fn(async () => {}),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      activeBranch: '',
+      setActiveBranch: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <AgentWorkspace />
+        </AgentContext.Provider>
+      )
+    })
+
+    const textarea = host.querySelector('textarea')!
+    expect(textarea).not.toBeNull()
+    expect(textarea.disabled).toBe(false)
+    expect(host.textContent).toContain('gitAgent.backgroundDetachedBadge')
+
+    // Click inline per-run Stop button for run_bg_1
+    const stopBtn = host.querySelector('button[aria-label="gitAgent.stopRun"]') as HTMLButtonElement | null
+    expect(stopBtn).not.toBeNull()
+    act(() => {
+      stopBtn?.click()
+    })
+    expect(stopRun).toHaveBeenCalledWith('run_bg_1')
+
+    // Type a new concurrent question and submit directly while background task runs
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(textarea, 'Which branch am I on?')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const form = host.querySelector('form')!
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    expect(sendMessage).toHaveBeenCalledWith('Which branch am I on?', '', undefined)
   })
 })

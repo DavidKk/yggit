@@ -342,6 +342,8 @@ export function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentC
     if (msg.sessionId) clean.sessionId = msg.sessionId
     if (msg.runId) clean.runId = msg.runId
     if (msg.traceId) clean.traceId = msg.traceId
+    if (msg.executionMode) clean.executionMode = msg.executionMode
+    if (msg.parentTaskRunId) clean.parentTaskRunId = msg.parentTaskRunId
     if (msg.approvalCard) clean.approvalCard = msg.approvalCard
     if (msg.suggestionCard) clean.suggestionCard = msg.suggestionCard
     if (msg.branchAuditFilters && msg.branchAuditRepo) {

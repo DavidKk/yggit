@@ -14,7 +14,10 @@ import {
   subscribeGlobalActiveRuns,
   subscribeGlobalRunFinished,
 } from '@/services/agent/active-runs-registry'
-import { startServerAgentRun } from '@/services/agent/run-manager'
+import { resolveActiveServerLlmTarget } from '@/services/agent/active-server-profile'
+import { getServerAgentThread, startServerAgentRun } from '@/services/agent/run-manager'
+import { buildTurnRoutingContextForThread, ConcurrentRunLimitError } from '@/services/agent/run-manager-concurrent'
+import { classifyIncomingChatTurn } from '@/services/agent/turn-topic-router'
 
 export const runtime = 'nodejs'
 
@@ -125,6 +128,9 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       sessionId?: string
       runId?: string
       steer?: boolean
+      mode?: 'auto' | 'new' | 'steer'
+      targetRunId?: string
+      quotedMessageRunId?: string
     }
 
     const projectKey = typeof body.projectKey === 'string' ? body.projectKey.trim() : ''
@@ -136,6 +142,22 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
     const cookieLocaleMatch = cookieHeader.match(new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE_KEY.replace('.', '\\.')}=([^;]+)`))
     const cookieLocale = cookieLocaleMatch ? decodeURIComponent(cookieLocaleMatch[1]) : undefined
     const resolvedLocale = cookieLocale && isLocale(cookieLocale) ? cookieLocale : undefined
+    const cleanSession = typeof body.sessionId === 'string' ? body.sessionId : undefined
+
+    const latestUserMsg = body.messages
+      .slice()
+      .reverse()
+      .find((m) => m.role === 'user')
+    const currentThread = getServerAgentThread(projectKey, { sessionId: cleanSession })
+    const routingCtx = buildTurnRoutingContextForThread(currentThread, {
+      prompt: latestUserMsg?.content ?? '',
+      explicitMode: body.mode ?? (body.steer ? 'steer' : 'auto'),
+      explicitTargetRunId: typeof body.targetRunId === 'string' ? body.targetRunId : undefined,
+      quotedMessageRunId: typeof body.quotedMessageRunId === 'string' ? body.quotedMessageRunId : latestUserMsg?.quotedMessage?.runId,
+    })
+    const routing = await classifyIncomingChatTurn(routingCtx, {
+      llmTarget: resolveActiveServerLlmTarget(),
+    })
 
     const { runId, thread } = startServerAgentRun({
       projectKey,
@@ -149,14 +171,23 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       extraSystemPrompt: body.extraSystemPrompt,
       permissionMode: body.permissionMode,
       permissionConfig: body.permissionConfig,
-      sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+      sessionId: cleanSession,
       runId: typeof body.runId === 'string' ? body.runId : undefined,
       steer: body.steer === true,
+      routingDecision: routing.decision,
+      targetRunId: routing.decision === 'steer_active' ? routing.targetRunId : undefined,
+      parentTaskRunId: routing.decision === 'followup_completed' ? routing.targetRunId : undefined,
       locale: resolvedLocale,
     })
 
-    return apiOk({ runId, thread })
+    return apiOk({ runId, thread, routing })
   } catch (err) {
+    if (err instanceof ConcurrentRunLimitError || (err && typeof err === 'object' && 'status' in err && err.status === 429)) {
+      return NextResponse.json(
+        { ok: false, error: { code: 'CONCURRENT_RUN_LIMIT', message: err instanceof Error ? err.message : 'Concurrent run limit reached' } },
+        { status: 429 }
+      )
+    }
     const msg = err instanceof Error ? err.message : 'Failed to start background run'
     if (msg.includes('already active')) {
       return NextResponse.json({ ok: false, error: { code: 'CONFLICT', message: msg } }, { status: 409 })

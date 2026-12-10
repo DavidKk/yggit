@@ -45,8 +45,8 @@ export const GET = defineApiRoute('get:/api/git/agent/runs/[runId]/stream', asyn
           close()
           return
         }
-        const run = thread.activeRun
-        const terminalForThisRun = !run || (run.runId === runId && run.status !== 'running' && run.status !== 'awaiting_approval')
+        const run = thread.activeRuns?.[runId] ?? (thread.activeRun?.runId === runId ? thread.activeRun : undefined)
+        const terminalForThisRun = !run || (run.status !== 'running' && run.status !== 'awaiting_approval')
         if (terminalForThisRun) {
           close()
         }

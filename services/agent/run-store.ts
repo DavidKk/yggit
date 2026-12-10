@@ -5,7 +5,7 @@ import path from 'node:path'
 import { DATA_DIR } from '@/constants/paths'
 import { MAX_AGENT_REFERENCE_CHARS } from '@/lib/agent/message-reference'
 import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
-import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from '@/lib/agent/types'
+import { AGENT_CHAT_MAX_MESSAGES, AGENT_MAX_CONCURRENT_RUNS, type AgentChatMessage } from '@/lib/agent/types'
 
 export interface LocalAgentUiEffect {
   id: string
@@ -56,7 +56,10 @@ export interface LocalAgentRunRecord {
   permissionConfig?: AgentRuntimePermissionConfig
   pendingApproval?: LocalAgentPendingApproval | null
   uiEffects: LocalAgentUiEffect[]
+  executionMode?: 'foreground' | 'background_detached'
 }
+
+export const MAX_CONCURRENT_RUNS_PER_THREAD = AGENT_MAX_CONCURRENT_RUNS
 
 export interface LocalServerAgentThread {
   version: 1
@@ -66,8 +69,52 @@ export interface LocalServerAgentThread {
   seq: number
   messages: AgentChatMessage[]
   activeResultSummary: string | null
+  activeRuns?: Record<string, LocalAgentRunRecord>
   activeRun: LocalAgentRunRecord | null
   lastCompletedRunId: string | null
+}
+
+/** Collect all non-terminal runs in a thread, newest first. */
+export function getThreadActiveNonTerminalRuns(thread: Pick<LocalServerAgentThread, 'activeRuns' | 'activeRun'>): LocalAgentRunRecord[] {
+  const byId = new Map<string, LocalAgentRunRecord>()
+  if (thread.activeRuns) {
+    for (const [id, rec] of Object.entries(thread.activeRuns)) {
+      if (rec && (rec.status === 'running' || rec.status === 'awaiting_approval')) {
+        byId.set(id, rec)
+      }
+    }
+  }
+  if (thread.activeRun && (thread.activeRun.status === 'running' || thread.activeRun.status === 'awaiting_approval')) {
+    if (!byId.has(thread.activeRun.runId)) {
+      byId.set(thread.activeRun.runId, thread.activeRun)
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => b.startedAt - a.startedAt)
+}
+
+/** Prune terminal runs from `activeRuns` while keeping all live runs and at most 2 recent terminal records. */
+export function pruneThreadActiveRunsMap(map: Record<string, LocalAgentRunRecord>): Record<string, LocalAgentRunRecord> {
+  const activeEntries: Array<[string, LocalAgentRunRecord]> = []
+  const terminalEntries: Array<[string, LocalAgentRunRecord]> = []
+  for (const [key, val] of Object.entries(map)) {
+    if (!val || typeof val.runId !== 'string') continue
+    if (val.status === 'running' || val.status === 'awaiting_approval') {
+      activeEntries.push([key, val])
+    } else {
+      terminalEntries.push([key, val])
+    }
+  }
+  terminalEntries.sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+  return Object.fromEntries([...activeEntries, ...terminalEntries.slice(0, 2)])
+}
+
+/** Derive backward-compatible `activeRun` shim from multi-run map (prioritizes newest live run). */
+export function selectPrimaryThreadActiveRun(activeRuns?: Record<string, LocalAgentRunRecord>, fallbackSingle?: LocalAgentRunRecord | null): LocalAgentRunRecord | null {
+  const entries = Object.values(activeRuns ?? {}).filter((r): r is LocalAgentRunRecord => Boolean(r && typeof r.runId === 'string'))
+  if (entries.length === 0) return fallbackSingle ?? null
+  const live = entries.filter((r) => r.status === 'running' || r.status === 'awaiting_approval').sort((a, b) => b.startedAt - a.startedAt)
+  if (live.length > 0) return live[0]
+  return entries.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? fallbackSingle ?? null
 }
 
 const MAX_CONTENT_CHARS = 24_000
@@ -109,6 +156,8 @@ function sanitizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
     if (msg.sessionId) clean.sessionId = msg.sessionId
     if (msg.runId) clean.runId = msg.runId
     if (msg.traceId) clean.traceId = msg.traceId
+    if (msg.executionMode) clean.executionMode = msg.executionMode
+    if (msg.parentTaskRunId) clean.parentTaskRunId = msg.parentTaskRunId
     if (typeof msg.durationMs === 'number') clean.durationMs = msg.durationMs
     if (msg.approvalCard) clean.approvalCard = msg.approvalCard
     if (msg.suggestionCard) clean.suggestionCard = msg.suggestionCard
@@ -175,6 +224,15 @@ export function readServerAgentThread(projectKey: string, options?: { dataDir?: 
       return emptyServerThread(projectKey, cleanSession)
     }
     const storedSession = typeof parsed.sessionId === 'string' && parsed.sessionId.trim() ? parsed.sessionId.trim() : cleanSession
+    const rawActiveRun = parsed.activeRun && typeof parsed.activeRun.runId === 'string' ? parsed.activeRun : null
+    const rawMap: Record<string, LocalAgentRunRecord> = {
+      ...(parsed.activeRuns && typeof parsed.activeRuns === 'object' ? parsed.activeRuns : {}),
+    }
+    if (rawActiveRun && !rawMap[rawActiveRun.runId]) {
+      rawMap[rawActiveRun.runId] = rawActiveRun
+    }
+    const prunedMap = pruneThreadActiveRunsMap(rawMap)
+    const primaryActive = selectPrimaryThreadActiveRun(prunedMap, rawActiveRun)
     return {
       version: 1,
       projectKey: typeof parsed.projectKey === 'string' ? parsed.projectKey : projectKey,
@@ -183,7 +241,8 @@ export function readServerAgentThread(projectKey: string, options?: { dataDir?: 
       seq: typeof parsed.seq === 'number' ? parsed.seq : 0,
       messages: parsed.messages as AgentChatMessage[],
       activeResultSummary: typeof parsed.activeResultSummary === 'string' ? parsed.activeResultSummary : null,
-      activeRun: parsed.activeRun && typeof parsed.activeRun.runId === 'string' ? parsed.activeRun : null,
+      ...(Object.keys(prunedMap).length > 0 ? { activeRuns: prunedMap } : {}),
+      activeRun: primaryActive,
       lastCompletedRunId: typeof parsed.lastCompletedRunId === 'string' ? parsed.lastCompletedRunId : null,
     }
   } catch {
@@ -197,10 +256,19 @@ export function writeServerAgentThread(thread: LocalServerAgentThread, options?:
   const effectiveSession = options?.sessionId?.trim() || thread.sessionId?.trim()
   const filePath = getServerThreadFilePath(thread.projectKey, options?.dataDir, effectiveSession)
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+  const rawMap: Record<string, LocalAgentRunRecord> = {
+    ...(thread.activeRuns ?? {}),
+  }
+  if (thread.activeRun && typeof thread.activeRun.runId === 'string') {
+    rawMap[thread.activeRun.runId] = thread.activeRun
+  }
+  const prunedMap = pruneThreadActiveRunsMap(rawMap)
   const sanitized: LocalServerAgentThread = {
     ...thread,
     ...(effectiveSession ? { sessionId: effectiveSession } : {}),
     messages: sanitizeMessages(thread.messages),
+    ...(Object.keys(prunedMap).length > 0 ? { activeRuns: prunedMap } : { activeRuns: undefined }),
+    activeRun: selectPrimaryThreadActiveRun(prunedMap, thread.activeRun),
   }
   fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf8')
   fs.renameSync(tmpPath, filePath)

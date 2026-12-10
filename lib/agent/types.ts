@@ -520,6 +520,7 @@ export interface AgentChatMessage {
   quotedMessage?: {
     id?: string
     role: 'user' | 'assistant' | 'reference'
+    runId?: string
     title?: string
     content: string
   }
@@ -529,6 +530,8 @@ export interface AgentChatMessage {
   sessionId?: string
   runId?: string
   traceId?: string
+  executionMode?: 'foreground' | 'background_detached'
+  parentTaskRunId?: string
   statusTool?: { name: string; branch?: string }
   branchAuditFilters?: Record<string, unknown>
   branchAuditRepo?: string
@@ -565,3 +568,5 @@ export interface AgentCompletionResponse {
 }
 
 export type AgentDockMode = 'collapsed' | 'quick-card' | 'dock-right' | 'dock-bottom' | 'modal'
+
+export const AGENT_MAX_CONCURRENT_RUNS = 3

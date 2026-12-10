@@ -37,8 +37,24 @@ export function getPillDistance(pos: { x: number; y: number }): number {
 
 export function GitAgentBar({ repoPath, className }: Props) {
   const t = useT()
-  const { activeRepo, sendMessage, stopRun, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter, globalActiveRuns = [], cancelGlobalRun } = useAgent()
+  const {
+    activeRepo,
+    sendMessage,
+    stopRun,
+    retryMessage,
+    isProcessing,
+    activeRuns = [],
+    maxConcurrentRuns = 3,
+    messages,
+    dockMode,
+    setDockMode,
+    config,
+    modelFilter,
+    globalActiveRuns = [],
+    cancelGlobalRun,
+  } = useAgent()
   const hasAnyModelRunning = isProcessing || globalActiveRuns.length > 0
+  const isAtConcurrentCap = activeRuns.length >= maxConcurrentRuns
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -734,8 +750,10 @@ export function GitAgentBar({ repoPath, className }: Props) {
           {/* Send / Stop Button */}
           {(() => {
             const hasSubmitPayload = Boolean(input.trim() || reference)
+            const quotedTargetRunId = typeof reference?.quotedRunId === 'string' ? reference.quotedRunId : undefined
+            const canSteerTarget = Boolean(quotedTargetRunId && activeRuns.some((r) => r.runId === quotedTargetRunId))
             const canStop = isProcessing && !hasSubmitPayload
-            const disabled = !canStop && (!hasSubmitPayload || isModelBlocked)
+            const disabled = !canStop && (!hasSubmitPayload || isModelBlocked || (isAtConcurrentCap && !canSteerTarget))
             return (
               <Tooltip content={canStop ? t('gitAgent.stop') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.send')} placement="top">
                 <span className="inline-flex">
@@ -752,7 +770,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
                     }
                     className={cn(
                       'flex size-7 shrink-0 items-center justify-center rounded-full transition-all',
-                      canStop || (hasSubmitPayload && !isModelBlocked)
+                      canStop || !disabled
                         ? 'bg-accent text-accent-ink shadow-xs hover:brightness-110 active:scale-95 cursor-pointer'
                         : 'bg-[var(--overlay-06)] text-ink-soft/40 cursor-not-allowed opacity-50'
                     )}

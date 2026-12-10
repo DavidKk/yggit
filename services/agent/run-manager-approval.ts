@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import type { assessTransactionBatch } from '@/lib/agent/permissions'
 import type { AgentChatMessage, AgentToolCall } from '@/lib/agent/types'
 
+import { patchThreadActiveRunRecord } from './run-manager-concurrent'
 import type { LocalAgentPendingApproval, LocalServerAgentThread } from './run-store'
 
 type AssessedBatch = ReturnType<typeof assessTransactionBatch>
@@ -75,10 +76,13 @@ export async function requestServerBatchApproval(params: {
   }
 
   commitThread(
-    (prev) => ({
-      ...prev,
-      activeRun: prev.activeRun ? { ...prev.activeRun, status: 'awaiting_approval', pendingApproval, updatedAt: Date.now() } : null,
-    }),
+    (prev) =>
+      patchThreadActiveRunRecord(prev, assistantMsgId, (rec) => ({
+        ...rec,
+        status: 'awaiting_approval',
+        pendingApproval,
+        updatedAt: Date.now(),
+      })),
     { forceDisk: true }
   )
 
@@ -103,10 +107,13 @@ export async function requestServerBatchApproval(params: {
 
   if (signal.aborted) throw new Error('Run cancelled by user')
   commitThread(
-    (prev) => ({
-      ...prev,
-      activeRun: prev.activeRun ? { ...prev.activeRun, status: 'running', pendingApproval: null, updatedAt: Date.now() } : null,
-    }),
+    (prev) =>
+      patchThreadActiveRunRecord(prev, assistantMsgId, (rec) => ({
+        ...rec,
+        status: 'running',
+        pendingApproval: null,
+        updatedAt: Date.now(),
+      })),
     { forceDisk: true }
   )
 

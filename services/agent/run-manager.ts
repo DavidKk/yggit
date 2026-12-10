@@ -6,20 +6,19 @@ import {
   type ToolExecutionSummary,
   translateForLocale,
 } from '@/lib/agent/agent-reply-fallback'
-import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
+import { type BranchToolRecord, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
 import { appendStallNudgeMessages, recordCompletedRoundSignature, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { formatReferencedUserMessage } from '@/lib/agent/message-reference'
-import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExecutions } from '@/lib/agent/navigation-cards'
-import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
+import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
 import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME } from '@/lib/agent/session-log-store'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
 import { PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
-import { shouldAllowAutoCompactPromptDowngrade, withSystemPrompt } from '@/lib/agent/system-prompt'
+import { shouldAllowAutoCompactPromptDowngrade } from '@/lib/agent/system-prompt'
 import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
 import {
   executePlannedStagesAndSynthesize,
@@ -31,22 +30,38 @@ import {
 } from '@/lib/agent/turn-context-strategy'
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
-import { cancelRegisteredGlobalRun, registerGlobalActiveRun, unregisterGlobalActiveRun, updateGlobalActiveRun } from './active-runs-registry'
-import { readServerAgentPermissions } from './permission-store'
+import { cancelRegisteredGlobalRun, unregisterGlobalActiveRun, updateGlobalActiveRun } from './active-runs-registry'
 import { buildBlockedBatchToolMessages, requestServerBatchApproval } from './run-manager-approval'
-import { applyRunCompletedThread, applyRunFailureThread, applyRunLimitFallbackThread, buildStepAdvanceMessages, finalizeStreamingMessages } from './run-manager-outcomes'
+import {
+  appendConcurrentTurnToThread,
+  applyRunBackgroundDetachedState,
+  buildLoopHistoryForConcurrentRun,
+  buildSystemMessagesForRun,
+  ConcurrentRunLimitError,
+  createDetachedThreadCommitter,
+  evictCanonicalThread,
+  formatRunPromptTitle,
+  mergeStepAdvanceIntoThreadMessages,
+  patchThreadActiveRunRecord,
+  readCanonicalThread,
+  recoverOrphanedThreadRuns,
+  registerConcurrentChatGlobalRun,
+  resolveRunPermissionConfig,
+  writeCanonicalThread,
+} from './run-manager-concurrent'
+import { applyRunFailureThread, applyRunLimitFallbackThread, buildStepAdvanceMessages, finalizeMessagesForRun, resolveAndBuildCompletedOutcome } from './run-manager-outcomes'
 import {
   deleteServerAgentThread,
   type LocalAgentRunRecord,
   type LocalAgentUiEffect,
   type LocalServerAgentThread,
-  readServerAgentThread,
+  MAX_CONCURRENT_RUNS_PER_THREAD,
   resolveServerThreadKey,
-  writeServerAgentThread,
 } from './run-store'
 import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
 import { executeBackgroundRunTool, getServerExecutableTools } from './server-tools'
 import { appendServerSessionLog, executeServerSessionLogQuery } from './session-logs'
+import type { TurnRoutingDecisionKind } from './turn-topic-router'
 
 export interface StartServerAgentRunInput {
   projectKey: string
@@ -63,6 +78,9 @@ export interface StartServerAgentRunInput {
   sessionId?: string
   runId?: string
   steer?: boolean
+  routingDecision?: TurnRoutingDecisionKind
+  targetRunId?: string
+  parentTaskRunId?: string
   locale?: string
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
@@ -94,8 +112,6 @@ const activeRuns = (globalState.__yggitServerAgentActiveRuns ??= new Map())
 const threadListeners = (globalState.__yggitServerAgentListeners ??= new Map())
 const pendingApprovals = (globalState.__yggitServerAgentApprovals ??= new Map())
 
-const DISK_FLUSH_INTERVAL_MS = 120
-
 function emitThread(thread: LocalServerAgentThread, threadKey?: string): void {
   const resolvedKey = threadKey || resolveServerThreadKey(thread.projectKey, thread.sessionId)
   const keys = resolvedKey !== thread.projectKey ? [resolvedKey, thread.projectKey] : [resolvedKey]
@@ -117,33 +133,22 @@ export function publishServerAgentThread(thread: LocalServerAgentThread, threadK
   emitThread(thread, threadKey)
 }
 
-function getActiveRunForThread(threadKey: string): ActiveRunHandle | undefined {
+function getActiveRunsForThread(threadKey: string): ActiveRunHandle[] {
+  const handles: ActiveRunHandle[] = []
   for (const handle of activeRuns.values()) {
-    if (handle.threadKey === threadKey) return handle
+    if (handle.threadKey === threadKey) handles.push(handle)
   }
-  return undefined
+  return handles
 }
 
 /** Read a project/session thread, reconciling any orphaned `running` or `awaiting_approval` marker from a previous server lifetime. */
 export function getServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
-  const thread = readServerAgentThread(projectKey, options)
-  if ((thread.activeRun?.status === 'running' || thread.activeRun?.status === 'awaiting_approval') && !activeRuns.has(thread.activeRun.runId)) {
-    const recovered: LocalServerAgentThread = {
-      ...thread,
-      updatedAt: Date.now(),
-      seq: thread.seq + 1,
-      messages: finalizeStreamingMessages(thread.messages),
-      activeRun: {
-        ...thread.activeRun,
-        status: 'failed',
-        pendingApproval: null,
-        updatedAt: Date.now(),
-        error: 'Server restarted while background run was active',
-      },
-    }
-    return writeServerAgentThread(recovered, options)
+  const thread = readCanonicalThread(projectKey, options)
+  const recovered = recoverOrphanedThreadRuns(thread, (runId) => activeRuns.has(runId), options)
+  if (recovered !== thread && getActiveRunsForThread(resolveServerThreadKey(projectKey, options?.sessionId)).length > 0) {
+    return writeCanonicalThread(recovered, { ...options, forceDisk: false })
   }
-  return thread
+  return recovered
 }
 
 /** Subscribe to real-time updates for a LOCAL project/session thread; emits immediately on change until unsubscribed. */
@@ -190,14 +195,19 @@ export function resolveServerAgentApproval(runId: string, approvalId: string, ap
 /** Clear stored messages for a project/session thread and cancel any active run in that thread scope. */
 export function clearServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
   const threadKey = resolveServerThreadKey(projectKey, options?.sessionId)
-  if (options?.sessionId?.trim()) {
-    const existing = getActiveRunForThread(threadKey)
-    if (existing) existing.controller.abort()
-  } else {
-    for (const handle of activeRuns.values()) {
-      if (handle.projectKey === projectKey) handle.controller.abort()
+  const matchingHandles = options?.sessionId?.trim() ? getActiveRunsForThread(threadKey) : Array.from(activeRuns.values()).filter((h) => h.projectKey === projectKey)
+  for (const handle of matchingHandles) {
+    const waiter = pendingApprovals.get(handle.runId)
+    if (waiter) {
+      pendingApprovals.delete(handle.runId)
+      waiter.resolve(false)
     }
+    activeRuns.delete(handle.runId)
+    unregisterGlobalActiveRun(handle.runId)
+    evictCanonicalThread(handle.threadKey, handle.dataDir)
+    handle.controller.abort()
   }
+  evictCanonicalThread(threadKey, options?.dataDir)
   deleteServerAgentThread(projectKey, options)
   const cleared: LocalServerAgentThread = {
     version: 1,
@@ -208,25 +218,11 @@ export function clearServerAgentThread(projectKey: string, options?: { dataDir?:
     messages: [],
     activeResultSummary: null,
     activeRun: null,
+    activeRuns: {},
     lastCompletedRunId: null,
   }
   emitThread(cleared, threadKey)
   return cleared
-}
-
-function buildSystemMessagesForRun(history: AgentChatMessage[], repo?: string, branch?: string, extraSystemPrompt?: string, config?: EphemeralAgentConfig): AgentChatMessage[] {
-  const base = withSystemPrompt(history, config)
-  const parts: string[] = []
-  if (repo || branch) {
-    parts.push(`[Active Repository Context]\n- Repository: ${repo || ''}\n- Active Branch: ${branch || ''}`)
-  }
-  if (extraSystemPrompt) {
-    parts.push(extraSystemPrompt)
-  }
-  if (parts.length > 0 && base[0]) {
-    return [{ ...base[0], content: `${base[0].content}\n\n${parts.join('\n\n')}` }, ...base.slice(1)]
-  }
-  return base
 }
 
 /**
@@ -238,32 +234,60 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
   const { projectKey, assistantMsgId, dataDir, sessionId } = input
   const cleanSession = sessionId?.trim()
   const threadKey = resolveServerThreadKey(projectKey, cleanSession)
-  const existing = getActiveRunForThread(threadKey)
-  if (existing) {
-    if (!input.steer) {
-      throw new Error('A background run is already active for this project')
+  const threadHandles = getActiveRunsForThread(threadKey)
+  const shouldSteer = input.steer === true || input.routingDecision === 'steer_active'
+  let steeredHandle: ActiveRunHandle | undefined
+
+  if (shouldSteer && threadHandles.length > 0) {
+    steeredHandle = (input.targetRunId ? threadHandles.find((h) => h.runId === input.targetRunId) : undefined) ?? threadHandles[0]
+    if (steeredHandle) {
+      const waiter = pendingApprovals.get(steeredHandle.runId)
+      if (waiter) {
+        pendingApprovals.delete(steeredHandle.runId)
+        waiter.resolve(false)
+      }
+      activeRuns.delete(steeredHandle.runId)
+      unregisterGlobalActiveRun(steeredHandle.runId)
+      steeredHandle.controller.abort()
     }
-    const waiter = pendingApprovals.get(existing.runId)
-    if (waiter) {
-      pendingApprovals.delete(existing.runId)
-      waiter.resolve(false)
-    }
-    activeRuns.delete(existing.runId)
-    unregisterGlobalActiveRun(existing.runId)
-    existing.controller.abort()
   }
 
-  const prev = getServerAgentThread(projectKey, { dataDir, sessionId: cleanSession })
+  const remainingActiveCount = threadHandles.length - (steeredHandle ? 1 : 0)
+  if (remainingActiveCount >= MAX_CONCURRENT_RUNS_PER_THREAD) {
+    throw new ConcurrentRunLimitError(MAX_CONCURRENT_RUNS_PER_THREAD)
+  }
+
+  let prev = getServerAgentThread(projectKey, { dataDir, sessionId: cleanSession })
+  if (steeredHandle) {
+    const steeredId = steeredHandle.runId
+    const patchedSteered = patchThreadActiveRunRecord(prev, steeredId, (rec) => ({
+      ...rec,
+      status: 'cancelled',
+      pendingApproval: null,
+      updatedAt: Date.now(),
+    }))
+    prev = {
+      ...patchedSteered,
+      messages: finalizeMessagesForRun(patchedSteered.messages, steeredId, steeredId),
+    }
+  }
+
   const now = Date.now()
-  const permissionConfig = input.permissionConfig
-    ? normalizeRuntimePermissionConfig(input.permissionConfig)
-    : input.permissionMode
-      ? normalizeRuntimePermissionConfig(input.permissionMode)
-      : readServerAgentPermissions(dataDir)
+  const permissionConfig = resolveRunPermissionConfig({
+    inputConfig: input.permissionConfig,
+    inputMode: input.permissionMode,
+    dataDir,
+  })
+  const latestPromptTitle = formatRunPromptTitle(input.messages, input.repo)
   const runRecord: LocalAgentRunRecord = {
     runId: assistantMsgId,
     projectKey,
+    ...(cleanSession ? { sessionId: cleanSession } : {}),
+    kind: 'chat',
+    title: latestPromptTitle,
+    modelLabel: input.config.model,
     status: 'running',
+    executionMode: 'foreground',
     startedAt: now,
     updatedAt: now,
     permissionMode: permissionConfig.mode,
@@ -272,51 +296,29 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
     uiEffects: [],
   }
 
-  const initialThread = writeServerAgentThread(
-    {
-      version: 1,
+  const initialThread = writeCanonicalThread(
+    appendConcurrentTurnToThread(prev, {
       projectKey,
-      ...(cleanSession ? { sessionId: cleanSession } : {}),
-      updatedAt: now,
-      seq: prev.seq + 1,
-      messages: input.messages,
-      activeResultSummary: null,
-      activeRun: runRecord,
-      lastCompletedRunId: prev.lastCompletedRunId,
-    },
-    { dataDir, sessionId: cleanSession }
+      sessionId: cleanSession,
+      incomingMessages: input.messages,
+      assistantMsgId,
+      runRecord,
+    }),
+    { dataDir, sessionId: cleanSession, forceDisk: true }
   )
 
   const controller = new AbortController()
   const runHandle: ActiveRunHandle = { runId: assistantMsgId, projectKey, threadKey, sessionId: cleanSession, controller, dataDir }
   activeRuns.set(assistantMsgId, runHandle)
-  const latestPromptTitle =
-    input.messages
-      .slice()
-      .reverse()
-      .find((m) => m.role === 'user')
-      ?.content?.replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 60) ||
-    input.repo ||
-    'Yggi'
-  registerGlobalActiveRun(
-    {
-      runId: assistantMsgId,
-      projectKey,
-      ...(cleanSession ? { sessionId: cleanSession } : {}),
-      kind: 'chat',
-      title: latestPromptTitle,
-      modelLabel: input.config.model,
-      status: 'running',
-      startedAt: now,
-      updatedAt: now,
-      cancellable: true,
-    },
-    () => {
-      cancelServerAgentRun(assistantMsgId)
-    }
-  )
+  registerConcurrentChatGlobalRun({
+    runId: assistantMsgId,
+    projectKey,
+    sessionId: cleanSession,
+    title: latestPromptTitle,
+    config: input.config,
+    startedAt: now,
+    onCancel: () => cancelServerAgentRun(assistantMsgId),
+  })
   emitThread(initialThread, threadKey)
 
   void executeDetachedRun(input, initialThread, runHandle)
@@ -330,22 +332,34 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
   const resolvedRunId = inputRunId || assistantMsgId
   const t = translateForLocale(locale)
   const toolExecutions: ToolExecutionSummary[] = []
-  const permissionConfig = input.permissionConfig
-    ? normalizeRuntimePermissionConfig(input.permissionConfig)
-    : seedThread.activeRun?.permissionConfig
-      ? normalizeRuntimePermissionConfig(seedThread.activeRun.permissionConfig)
-      : input.permissionMode
-        ? normalizeRuntimePermissionConfig(input.permissionMode)
-        : readServerAgentPermissions(dataDir)
+  const permissionConfig = resolveRunPermissionConfig({
+    inputConfig: input.permissionConfig,
+    inputMode: input.permissionMode,
+    seedThread,
+    runId: assistantMsgId,
+    dataDir,
+  })
   const runLlm = llmRunner ?? callServerLlmStep
   const allTools = [...getServerExecutableTools(), SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
-  const latestUserMessage = seedThread.messages
+  const ownTurnMessages = seedThread.messages.filter((m) => !m.runId || m.runId === resolvedRunId || m.id === assistantMsgId)
+  const latestUserMessage = ownTurnMessages
     .slice()
     .reverse()
     .find((message) => message.role === 'user')
   const latestPrompt = latestUserMessage ? formatReferencedUserMessage(latestUserMessage.content, latestUserMessage.quotedMessage) : ''
   const deadline = createRunDeadlineController(AGENT_RUN_TIMEOUT_MS, signal)
   const stuckDetector = createStuckLoopDetector()
+  const activeSiblingIds = new Set(
+    getActiveRunsForThread(runHandle.threadKey)
+      .filter((h) => h.runId !== assistantMsgId)
+      .map((h) => h.runId)
+  )
+  const isolatedInitialHistory = buildLoopHistoryForConcurrentRun(seedThread.messages, {
+    assistantMsgId,
+    runId: resolvedRunId,
+    activeSiblingRunIds: activeSiblingIds,
+    parentTaskRunId: input.parentTaskRunId,
+  })
 
   const redactionOpts = redactionOptions ?? DEFAULT_REDACTION_OPTIONS
   const redactionEngine = redactionOpts.enabled ? new RedactionEngine(redactionOpts, createRedactionSession()) : undefined
@@ -362,7 +376,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       permissionConfig,
     })
 
-  const estimationMessages = buildSystemMessagesForRun(seedThread.messages.slice(0, -1), repo, branch, extraSystemPrompt, config)
+  const estimationMessages = buildSystemMessagesForRun(isolatedInitialHistory, repo, branch, extraSystemPrompt, config)
   let strategy =
     resolvePassthroughStrategySync({
       config,
@@ -372,7 +386,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     (await resolveTurnExecutionStrategy({
       config,
       prompt: latestPrompt,
-      history: seedThread.messages.slice(0, -1),
+      history: isolatedInitialHistory,
       systemMessagesForEstimation: estimationMessages,
       availableTools: allTools,
       signal: deadline.signal,
@@ -385,32 +399,31 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
   let allowedToolNames = strategy.allowedToolNames
   const toolParamNames = new Map(allTools.map((tDef) => [tDef.function.name, Object.keys(tDef.function.parameters?.properties || {})]))
 
-  let currentThread = seedThread
-  let lastDiskFlush = Date.now()
+  let detachedToBackground = false
+  const commitThread = createDetachedThreadCommitter({
+    projectKey: runHandle.projectKey,
+    threadKey: runHandle.threadKey,
+    sessionId: runHandle.sessionId,
+    dataDir,
+    assistantMsgId,
+    isSuperseded,
+    emitThread,
+  })
 
-  const commitThread = (updater: (prev: LocalServerAgentThread) => LocalServerAgentThread, options?: { forceDisk?: boolean }) => {
-    if (isSuperseded()) return
-    const next = updater(currentThread)
-    currentThread = {
-      ...next,
-      updatedAt: Date.now(),
-      seq: currentThread.seq + 1,
-    }
-    const now = Date.now()
-    if (options?.forceDisk || now - lastDiskFlush >= DISK_FLUSH_INTERVAL_MS) {
-      currentThread = writeServerAgentThread(currentThread, { dataDir, sessionId: runHandle.sessionId })
-      lastDiskFlush = now
-    }
-    emitThread(currentThread, runHandle.threadKey)
-    const runStatus = currentThread.activeRun?.status
-    if (runStatus === 'awaiting_approval' || runStatus === 'running') {
-      updateGlobalActiveRun(assistantMsgId, { status: runStatus })
-    }
+  let activeAssistantId = assistantMsgId
+  const markRunBackgroundDetached = () => {
+    if (detachedToBackground || isSuperseded() || signal.aborted) return
+    detachedToBackground = true
+    commitThread((prev) => applyRunBackgroundDetachedState(prev, { runId: resolvedRunId, runRecordId: assistantMsgId, activeAssistantId }), { forceDisk: false })
   }
 
+  const detachTimer = setTimeout(() => {
+    markRunBackgroundDetached()
+  }, 2500)
+  detachTimer.unref?.()
+
   try {
-    let activeAssistantId = assistantMsgId
-    let loopHistory = currentThread.messages.slice(0, -1)
+    let loopHistory = isolatedInitialHistory
     let hitLoopGuard = false
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     const branchToolRecords: BranchToolRecord[] = []
@@ -580,47 +593,29 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
           loopHistory = appendStallNudgeMessages(loopHistory, rawContent)
           continue
         }
-        latestSuggestionCard = await finalizeBranchCleanupSuggestionCard({
+        const outcome = await resolveAndBuildCompletedOutcome({
+          cleaned,
+          stalled,
+          rawContent,
           latestSuggestionCard,
           prompt: latestPrompt,
           history: seedThread.messages,
           branchToolRecords,
+          toolExecutions,
           allowedToolNames,
-          allowClientFollowUpSuggestion: Boolean(repo),
+          repo,
+          sessionId,
+          runId: resolvedRunId,
+          assistantMsgId,
+          activeAssistantId,
           t,
         })
-        const isFallbackReply = !cleaned.trim() || stalled
-        const resolvedContent = !isFallbackReply ? cleaned : stalled ? t('gitAgent.agentFallbackStalled') : resolveFallbackAssistantContent({ rawContent, toolExecutions }, t)
-        const finalSummary =
-          resolvedContent
-            .split('\n')
-            .find((line) => line.trim())
-            ?.slice(0, 120) || t('gitAgent.agentFallbackEmptyResponse')
-        latestSuggestionCard = attachNavigationLinksToSuggestionCard({
-          existingCard: latestSuggestionCard,
-          links: deriveNavigationLinksFromToolExecutions(branchToolRecords, repo),
-          title: t('gitAgent.navCardCompletedTitle'),
-          reason: finalSummary,
-          runId: resolvedRunId,
-        })
-        commitThread(
-          (prev) =>
-            applyRunCompletedThread(prev, {
-              activeAssistantId,
-              resolvedContent,
-              latestSuggestionCard,
-              repo,
-              sessionId,
-              runId: resolvedRunId,
-              assistantMsgId,
-              finalSummary,
-              isFallbackReply,
-            }),
-          { forceDisk: true }
-        )
+        latestSuggestionCard = outcome.latestSuggestionCard
+        commitThread(outcome.apply, { forceDisk: true })
         return
       }
 
+      markRunBackgroundDetached()
       commitThread(
         (prev) => ({
           ...prev,
@@ -630,6 +625,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
                   ...m,
                   content: '',
                   tool_calls: toolCalls,
+                  executionMode: 'background_detached',
                   statusTool: { name: toolCalls[0]?.function.name || '' },
                 }
               : m
@@ -725,7 +721,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
                         onStageProgress: () => {
                           commitThread((prev) => ({
                             ...prev,
-                            messages: prev.messages.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
+                            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
                           }))
                         },
                         runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSig }) =>
@@ -812,20 +808,28 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       })
 
       loopHistory = [...loopHistory, assistantCompleted, ...toolMessages]
+      const taggedPlaceholder = detachedToBackground ? { ...nextAssistantPlaceholder, executionMode: 'background_detached' as const } : nextAssistantPlaceholder
+      const currentAssistantId = activeAssistantId
       activeAssistantId = nextAssistantId
 
       commitThread(
-        (prev) => ({
-          ...prev,
-          messages: [...loopHistory, nextAssistantPlaceholder],
-          activeRun: prev.activeRun
-            ? {
-                ...prev.activeRun,
-                updatedAt: Date.now(),
-                uiEffects: [...prev.activeRun.uiEffects, ...newEffects],
-              }
-            : null,
-        }),
+        (prev) => {
+          const patched = patchThreadActiveRunRecord(prev, assistantMsgId, (rec) => ({
+            ...rec,
+            executionMode: 'background_detached',
+            updatedAt: Date.now(),
+            uiEffects: [...rec.uiEffects, ...newEffects],
+          }))
+          return {
+            ...patched,
+            messages: mergeStepAdvanceIntoThreadMessages(patched.messages, {
+              activeAssistantId: currentAssistantId,
+              assistantCompleted,
+              toolMessages,
+              nextAssistantPlaceholder: taggedPlaceholder,
+            }),
+          }
+        },
         { forceDisk: true }
       )
     }
@@ -837,14 +841,18 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     if (!isSuperseded()) {
       const cancelled = signal.aborted || deadline.didTimeout()
       const errMsg = cancelled ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, t) : localizeAgentError(err, t)
-      commitThread((prev) => applyRunFailureThread(prev, { errMsg, aborted: signal.aborted, cancelled, sessionId, runId: resolvedRunId }), { forceDisk: true })
+      commitThread((prev) => applyRunFailureThread(prev, { errMsg, aborted: signal.aborted, cancelled, sessionId, runId: resolvedRunId, assistantMsgId }), { forceDisk: true })
     }
   } finally {
+    clearTimeout(detachTimer)
     deadline.cleanup()
     if (!isSuperseded()) {
       pendingApprovals.delete(assistantMsgId)
       activeRuns.delete(assistantMsgId)
       unregisterGlobalActiveRun(assistantMsgId)
+      if (getActiveRunsForThread(runHandle.threadKey).length === 0) {
+        evictCanonicalThread(runHandle.threadKey, dataDir)
+      }
     }
   }
 }

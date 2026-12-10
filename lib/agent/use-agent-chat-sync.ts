@@ -21,6 +21,23 @@ import {
   subscribeAgentChatAliases,
   subscribeAgentChatSync,
 } from './chat-storage'
+import {
+  canAcceptFetchedExternalThread,
+  type ClientActiveServerRunEntry,
+  collectRunningSessionIdsForProject,
+  collectUnseenUiEffectsFromPayload,
+  type ExternalThreadPayloadLike,
+  extractNonTerminalServerRunsFromPayload,
+  finalizeClientMessagesForRun,
+  finalizeClientScopeTurnPersistence,
+  mergeCrossTabServerRunEntry,
+  publishExternalThreadSnapshot,
+  reconcileScopePendingApprovals,
+  reconcileServerActiveRuns,
+  recoverArchivedSessionSnapshot,
+  updateIdleInactiveSessionMessages,
+  upsertInactiveSessionArchive,
+} from './concurrent-chat-merge'
 import type { EdgeStoredAgentThread } from './edge-idb'
 import { clearEdgeWorkerThread, fetchEdgeWorkerThread, subscribeEdgeWorkerThreads } from './edge-worker-sync'
 import {
@@ -32,7 +49,7 @@ import {
   subscribeLocalServerRunStream,
 } from './local-server-sync'
 import { type AgentSessionSnapshot, deriveAgentSessionTitle, listStoredAgentSessions, upsertStoredAgentSession } from './session-history'
-import { finalizeStreamingChatMessages, isStructuralChatUpdate, shouldAcceptExternalThreadUpdate } from './steer-history'
+import { isStructuralChatUpdate } from './steer-history'
 import type { AgentChatMessage } from './types'
 import { type ActiveLocalSessionRun, extractMessagesSessionId, makeSessionScopeKey, useAgentSessionActions } from './use-agent-session-actions'
 
@@ -60,14 +77,25 @@ export interface AgentChatSyncController {
   activeResultSummary: string | null
   setActiveResultSummary: (updater: SetStateAction<string | null>, target?: AgentSessionTarget) => void
   isProcessing: boolean
-  setIsProcessing: (updater: SetStateAction<boolean>, target?: AgentSessionTarget) => void
-  beginLocalTurn: (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string, targetSessionId?: string, targetProjectKey?: string) => void
+  isRemoteRunning?: boolean
+  setIsProcessing: (updater: SetStateAction<boolean>, target?: AgentSessionTarget, runId?: string) => void
+  beginLocalTurn: (
+    repoTarget: string | undefined,
+    initialMessages: AgentChatMessage[],
+    runId: string,
+    targetSessionId?: string,
+    targetProjectKey?: string,
+    meta?: { title?: string; modelLabel?: string }
+  ) => void
+  markClientRunDetached: (runId: string) => void
   applyServerThread: (thread: ClientServerThreadPayload) => void
   applyEdgeWorkerThread: (thread: EdgeStoredAgentThread) => void
   refreshServerThread: (targetSessionId?: string) => Promise<void>
   clearThread: () => void
   messagesRef: React.MutableRefObject<AgentChatMessage[]>
   serverActiveRun: { projectKey: string; sessionId?: string; runId: string } | null
+  activeServerRuns: ClientActiveServerRunEntry[]
+  activeClientRuns: ClientActiveServerRunEntry[]
   edgeWorkerActiveRun: { projectKey: string; sessionId?: string; runId: string } | null
   serverPendingApproval: (ClientServerPendingApproval & { runId: string; projectKey: string; sessionId?: string }) | null
 }
@@ -105,7 +133,10 @@ export function useAgentChatSync(
   const [activeResultSummary, setActiveResultSummaryState] = useState<string | null>(null)
   const [activeLocalRunKeys, setActiveLocalRunKeys] = useState<string[]>([])
   const [remoteRunning, setRemoteRunning] = useState<AgentChatRunState | null>(null)
-  const [serverActiveRuns, setServerActiveRuns] = useState<Array<{ scopeKey: string; projectKey: string; sessionId: string; runId: string }>>([])
+  const [serverActiveRuns, setServerActiveRuns] = useState<ClientActiveServerRunEntry[]>([])
+  const [clientActiveRuns, setClientActiveRuns] = useState<ClientActiveServerRunEntry[]>([])
+  const clientActiveRunsRef = useRef<ClientActiveServerRunEntry[]>([])
+  clientActiveRunsRef.current = clientActiveRuns
   const [serverPendingApprovals, setServerPendingApprovals] = useState<Array<ClientServerPendingApproval & { runId: string; projectKey: string; sessionId?: string }>>([])
   const [edgeWorkerActiveRun, setEdgeWorkerActiveRun] = useState<{ projectKey: string; sessionId?: string; runId: string } | null>(null)
   const serverActiveRunsRef = useRef(serverActiveRuns)
@@ -226,27 +257,21 @@ export function useAgentChatSync(
     const sessionMismatch = Boolean(snapSessionId && activeSessId && snapSessionId !== activeSessId)
     const needsArchiveRecovery = !snap.running && Boolean(activeSessId) && (snap.messages.length === 0 || sessionMismatch)
     if (needsArchiveRecovery && activeSessId) {
-      const storedTarget = listStoredAgentSessions(key, { includeArchived: true }).find((s) => s.sessionId === activeSessId)
-      const fallbackMsgs = storedTarget?.messages ?? []
-      const fallbackSummary = storedTarget?.activeResultSummary ?? null
-      if (fallbackMsgs.length > 0 || sessionMismatch) {
-        messagesRef.current = fallbackMsgs
-        activeResultSummaryRef.current = fallbackSummary
-        setMessagesState(fallbackMsgs)
-        setActiveResultSummaryState(fallbackSummary)
+      const recovered = recoverArchivedSessionSnapshot({
+        projectKey: key,
+        activeSessionId: activeSessId,
+        tabId,
+        snap,
+        sessionMismatch,
+        prevSeq: lastRevisionRef.current.get(key)?.seq ?? snap.seq,
+      })
+      if (recovered) {
+        messagesRef.current = recovered.messages
+        activeResultSummaryRef.current = recovered.activeResultSummary
+        setMessagesState(recovered.messages)
+        setActiveResultSummaryState(recovered.activeResultSummary)
         setRemoteRunning(null)
-        if (snap.messages.length === 0 && fallbackMsgs.length > 0) {
-          const prevSeq = lastRevisionRef.current.get(key)?.seq ?? snap.seq
-          const healed = publishAgentChatThread({
-            projectKey: key,
-            tabId,
-            messages: fallbackMsgs,
-            activeResultSummary: fallbackSummary,
-            running: null,
-            minSeq: prevSeq + 1,
-          })
-          recordRevision(key, healed.seq, healed.updatedAt)
-        }
+        if (recovered.healed) recordRevision(key, recovered.healed.seq, recovered.healed.updatedAt)
         return
       }
     }
@@ -257,23 +282,7 @@ export function useAgentChatSync(
   }, [tabId, recordRevision])
 
   const applyExternalThread = useCallback(
-    (
-      payload: {
-        projectKey: string
-        sessionId?: string
-        seq: number
-        messages: AgentChatMessage[]
-        activeResultSummary: string | null
-        activeRun: {
-          runId: string
-          status: string
-          startedAt: number
-          pendingApproval?: ClientServerPendingApproval | null
-          uiEffects?: ClientServerUiEffect[]
-        } | null
-      },
-      managedBy: 'server' | 'shared-worker'
-    ) => {
+    (payload: ExternalThreadPayloadLike, managedBy: 'server' | 'shared-worker') => {
       const targetKey = payload.projectKey
       const payloadSessionId = payload.sessionId?.trim() || extractMessagesSessionId(payload.messages) || ''
       const effectiveSessId = payloadSessionId || sessionIdRef.current || 'default'
@@ -281,28 +290,17 @@ export function useAgentChatSync(
       if (activeRunsRef.current.has(scopeKey)) {
         return
       }
-      const runningRecord = payload.activeRun?.status === 'running' || payload.activeRun?.status === 'awaiting_approval' ? payload.activeRun : null
+      const activeEntries = extractNonTerminalServerRunsFromPayload(payload, { scopeKey, sessionId: effectiveSessId })
+      const runningRecord = activeEntries[0] ?? null
 
-      if (payload.activeRun?.uiEffects?.length) {
-        const unseen = payload.activeRun.uiEffects.filter((eff) => !appliedEffectIdsRef.current.has(eff.id))
-        if (unseen.length > 0) {
-          for (const eff of unseen) appliedEffectIdsRef.current.add(eff.id)
-          onUiEffectsRef.current?.(unseen)
-        }
+      const unseenEffects = collectUnseenUiEffectsFromPayload(payload, appliedEffectIdsRef.current)
+      if (unseenEffects.length > 0) {
+        onUiEffectsRef.current?.(unseenEffects)
       }
 
       if (managedBy === 'server') {
-        setServerActiveRuns((prev) => {
-          const rest = prev.filter((item) => item.scopeKey !== scopeKey)
-          return runningRecord ? [...rest, { scopeKey, projectKey: targetKey, sessionId: effectiveSessId, runId: runningRecord.runId }] : rest
-        })
-        setServerPendingApprovals((prev) => {
-          const rest = prev.filter((item) => item.projectKey !== targetKey || (item.sessionId || 'default') !== effectiveSessId)
-          if (runningRecord?.status === 'awaiting_approval' && runningRecord.pendingApproval) {
-            return [...rest, { ...runningRecord.pendingApproval, runId: runningRecord.runId, projectKey: targetKey, sessionId: effectiveSessId }]
-          }
-          return rest
-        })
+        setServerActiveRuns((prev) => reconcileServerActiveRuns(prev, { scopeKey, activeEntries }))
+        setServerPendingApprovals((prev) => reconcileScopePendingApprovals(prev, { projectKey: targetKey, sessionId: effectiveSessId, activeEntries }))
       } else {
         setEdgeWorkerActiveRun(runningRecord ? { projectKey: targetKey, sessionId: payloadSessionId || undefined, runId: runningRecord.runId } : null)
       }
@@ -311,31 +309,19 @@ export function useAgentChatSync(
         targetKey === currentProjectKeyRef.current && Boolean(payloadSessionId && sessionIdRef.current && payloadSessionId !== sessionIdRef.current)
 
       if (isDifferentSessionForCurrentProject && payloadSessionId) {
-        const nextList = upsertStoredAgentSession(targetKey, {
-          sessionId: payloadSessionId,
-          title: deriveAgentSessionTitle(payload.messages),
-          messages: payload.messages,
-          activeResultSummary: payload.activeResultSummary,
-          preserveTimestampIfUnchanged: true,
-        })
-        setSessions(nextList)
+        setSessions(
+          upsertInactiveSessionArchive({ projectKey: targetKey, sessionId: payloadSessionId, messages: payload.messages, activeResultSummary: payload.activeResultSummary })
+        )
         return
       }
 
-      const storedThread = publishAgentChatThread({
-        projectKey: targetKey,
+      const storedThread = publishExternalThreadSnapshot({
+        targetKey,
         tabId,
         messages: payload.messages,
         activeResultSummary: payload.activeResultSummary,
-        running: runningRecord
-          ? {
-              tabId,
-              runId: runningRecord.runId,
-              startedAt: runningRecord.startedAt,
-              heartbeatAt: Date.now(),
-              managedBy,
-            }
-          : null,
+        runningRecord,
+        managedBy,
         minSeq: payload.seq,
       })
       recordRevision(targetKey, storedThread.seq, storedThread.updatedAt)
@@ -356,17 +342,13 @@ export function useAgentChatSync(
 
   const canAcceptFetchedThread = useCallback(
     (key: string, external: { updatedAt: number; sessionId?: string; messages: AgentChatMessage[]; activeRun?: { status?: string } | null }, targetSessId?: string) => {
-      const localSnap = loadAgentChatSnapshot(key, tabId)
       const effectiveSess = targetSessId || sessionIdRef.current
-      const externalSessionId = external.sessionId?.trim() || extractMessagesSessionId(external.messages)
-      return shouldAcceptExternalThreadUpdate({
+      return canAcceptFetchedExternalThread({
+        key,
+        tabId,
         hasActiveLocalRun: activeRunsRef.current.has(makeSessionScopeKey(key, effectiveSess)),
-        externalUpdatedAt: external.updatedAt,
-        externalSessionId,
-        externalRunStatus: external.activeRun?.status,
-        localUpdatedAt: localSnap.updatedAt,
-        localMessagesCount: localSnap.messages.length,
-        currentSessionId: effectiveSess,
+        effectiveSess,
+        external,
       })
     },
     [tabId]
@@ -519,14 +501,7 @@ export function useAgentChatSync(
       const snap = normalizeThreadForTab(thread, currentKey, tabId)
       const incomingSessionId = extractMessagesSessionId(snap.messages)
       if (incomingSessionId && sessionIdRef.current && incomingSessionId !== sessionIdRef.current) {
-        const nextList = upsertStoredAgentSession(currentKey, {
-          sessionId: incomingSessionId,
-          title: deriveAgentSessionTitle(snap.messages),
-          messages: snap.messages,
-          activeResultSummary: snap.activeResultSummary,
-          preserveTimestampIfUnchanged: true,
-        })
-        setSessions(nextList)
+        setSessions(upsertInactiveSessionArchive({ projectKey: currentKey, sessionId: incomingSessionId, messages: snap.messages, activeResultSummary: snap.activeResultSummary }))
         return
       }
       recordRevision(currentKey, snap.seq, snap.updatedAt)
@@ -537,9 +512,7 @@ export function useAgentChatSync(
         const effSess = incomingSessionId || sessionIdRef.current || 'default'
         const scopeKey = makeSessionScopeKey(currentKey, effSess)
         setServerActiveRuns((prev) =>
-          prev.some((item) => item.scopeKey === scopeKey && item.runId === snap.running?.runId)
-            ? prev
-            : [...prev.filter((item) => item.scopeKey !== scopeKey), { scopeKey, projectKey: currentKey, sessionId: effSess, runId: snap.running!.runId }]
+          mergeCrossTabServerRunEntry(prev, { scopeKey, projectKey: currentKey, sessionId: effSess, runId: snap.running!.runId, startedAt: snap.running!.startedAt })
         )
       }
     }
@@ -577,11 +550,28 @@ export function useAgentChatSync(
   }, [remoteRunning, applyCurrentProjectFromStorage])
 
   const finishLocalTurn = useCallback(
-    (explicitScopeKey?: string) => {
+    (explicitScopeKey?: string, explicitRunId?: string) => {
       const targetScope = explicitScopeKey || makeSessionScopeKey(currentProjectKeyRef.current, sessionIdRef.current)
-      clearScopeTimers(targetScope)
+      const nextClientRuns = explicitRunId
+        ? clientActiveRunsRef.current.filter((item) => item.runId !== explicitRunId)
+        : clientActiveRunsRef.current.filter((item) => item.scopeKey !== targetScope)
+      clientActiveRunsRef.current = nextClientRuns
+      setClientActiveRuns(nextClientRuns)
+
+      const remainingInScope = nextClientRuns.some((item) => item.scopeKey === targetScope)
       const run = activeRunsRef.current.get(targetScope)
       if (!run) return
+
+      if (remainingInScope && explicitRunId) {
+        run.messages = finalizeClientMessagesForRun(run.messages, explicitRunId)
+        if (run.projectKey === currentProjectKeyRef.current && run.sessionId === sessionIdRef.current) {
+          messagesRef.current = run.messages
+          setMessagesState(run.messages)
+        }
+        return
+      }
+
+      clearScopeTimers(targetScope)
       activeRunsRef.current.delete(targetScope)
       if (activeRunsRef.current.size === 0 && heartbeatTimerRef.current) {
         clearInterval(heartbeatTimerRef.current)
@@ -589,30 +579,21 @@ export function useAgentChatSync(
       }
       syncActiveLocalRunKeys()
 
-      const finalized = finalizeStreamingChatMessages(run.messages)
-      if (run.sessionId) {
-        setSessions(
-          upsertStoredAgentSession(run.projectKey, {
-            sessionId: run.sessionId,
-            title: deriveAgentSessionTitle(finalized),
-            messages: finalized,
-            activeResultSummary: run.activeResultSummary,
-          })
-        )
-      }
-      if (run.projectKey === currentProjectKeyRef.current && run.sessionId === sessionIdRef.current) {
-        const prevSeq = lastRevisionRef.current.get(run.projectKey)?.seq ?? 0
-        const thread = publishAgentChatThread({
-          projectKey: run.projectKey,
-          tabId,
-          messages: finalized,
-          activeResultSummary: run.activeResultSummary,
-          running: null,
-          minSeq: prevSeq + 1,
-        })
-        recordRevision(run.projectKey, thread.seq, thread.updatedAt)
-        messagesRef.current = finalized
-        setMessagesState(finalized)
+      const isCurrentScope = run.projectKey === currentProjectKeyRef.current && run.sessionId === sessionIdRef.current
+      const outcome = finalizeClientScopeTurnPersistence({
+        projectKey: run.projectKey,
+        sessionId: run.sessionId,
+        tabId,
+        messages: run.messages,
+        activeResultSummary: run.activeResultSummary,
+        isCurrentScope,
+        prevSeq: lastRevisionRef.current.get(run.projectKey)?.seq ?? 0,
+      })
+      if (outcome.sessionsList) setSessions(outcome.sessionsList)
+      if (outcome.publishedThread) {
+        recordRevision(run.projectKey, outcome.publishedThread.seq, outcome.publishedThread.updatedAt)
+        messagesRef.current = outcome.finalized
+        setMessagesState(outcome.finalized)
         setActiveResultSummaryState(run.activeResultSummary)
       }
     },
@@ -638,12 +619,33 @@ export function useAgentChatSync(
   }, [finishLocalTurn, clearAllRunTimers])
 
   const beginLocalTurn = useCallback(
-    (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string, targetSessionId?: string, targetProjectKey?: string) => {
+    (
+      repoTarget: string | undefined,
+      initialMessages: AgentChatMessage[],
+      runId: string,
+      targetSessionId?: string,
+      targetProjectKey?: string,
+      meta?: { title?: string; modelLabel?: string }
+    ) => {
       const turnKey = targetProjectKey?.trim() || resolveAgentChatProjectKey((repoTarget || rawRepoHint || '').trim(), undefined, chatMode)
       const effectiveSessId = targetSessionId?.trim() || sessionIdRef.current
       const scopeKey = makeSessionScopeKey(turnKey, effectiveSessId)
-      clearScopeTimers(scopeKey)
       const now = Date.now()
+      const nextEntry: ClientActiveServerRunEntry = {
+        scopeKey,
+        projectKey: turnKey,
+        sessionId: effectiveSessId,
+        runId,
+        title: meta?.title,
+        modelLabel: meta?.modelLabel,
+        status: 'running',
+        executionMode: 'foreground',
+        startedAt: now,
+      }
+      const nextClientList = [...clientActiveRunsRef.current.filter((item) => item.runId !== runId), nextEntry]
+      clientActiveRunsRef.current = nextClientList
+      setClientActiveRuns(nextClientList)
+      clearScopeTimers(scopeKey)
       const runState: AgentChatRunState = {
         tabId,
         runId,
@@ -731,25 +733,9 @@ export function useAgentChatSync(
         })
         recordRevision(targetProj, thread.seq, thread.updatedAt)
       } else {
-        const snapshot = loadAgentChatSnapshot(targetProj, tabId)
-        const isSnapshotSession = extractMessagesSessionId(snapshot.messages) === targetSess
-        const stored = listStoredAgentSessions(targetProj, { includeArchived: true }).find((session) => session.sessionId === targetSess)
-        const previous = isSnapshotSession ? snapshot.messages : (stored?.messages ?? [])
-        const nextMessages = typeof updater === 'function' ? updater(previous) : updater
-        if (!previous.length && !nextMessages.length) return
-        const summary = isSnapshotSession ? snapshot.activeResultSummary : (stored?.activeResultSummary ?? null)
-        const nextSessions = upsertStoredAgentSession(targetProj, {
-          sessionId: targetSess,
-          title: deriveAgentSessionTitle(nextMessages),
-          messages: nextMessages,
-          activeResultSummary: summary,
-          preserveTimestampIfUnchanged: true,
-        })
-        if (targetProj === currentProjectKeyRef.current) setSessions(nextSessions)
-        if (isSnapshotSession && !snapshot.running) {
-          const thread = publishAgentChatThread({ projectKey: targetProj, tabId, messages: nextMessages, activeResultSummary: summary, running: null })
-          recordRevision(targetProj, thread.seq, thread.updatedAt)
-        }
+        const res = updateIdleInactiveSessionMessages({ targetProj, targetSess, tabId, updater })
+        if (res.nextSessions && targetProj === currentProjectKeyRef.current) setSessions(res.nextSessions)
+        if (res.published) recordRevision(targetProj, res.published.seq, res.published.updatedAt)
       }
     },
     [scheduleRunFlush, tabId, recordRevision]
@@ -775,15 +761,21 @@ export function useAgentChatSync(
     }
   }, [])
 
+  const markClientRunDetached = useCallback((runId: string) => {
+    const nextList = clientActiveRunsRef.current.map((item) => (item.runId === runId ? { ...item, executionMode: 'background_detached' as const } : item))
+    clientActiveRunsRef.current = nextList
+    setClientActiveRuns(nextList)
+  }, [])
+
   const setIsProcessing = useCallback(
-    (updater: SetStateAction<boolean>, target?: AgentSessionTarget) => {
+    (updater: SetStateAction<boolean>, target?: AgentSessionTarget, runId?: string) => {
       const targetProj = target?.projectKey || currentProjectKeyRef.current
       const targetSess = target?.sessionId || sessionIdRef.current
       const scopeKey = makeSessionScopeKey(targetProj, targetSess)
       const currentlyProcessing = activeRunsRef.current.has(scopeKey)
       const next = typeof updater === 'function' ? updater(currentlyProcessing) : updater
-      if (!next && currentlyProcessing) {
-        finishLocalTurn(scopeKey)
+      if (!next && (currentlyProcessing || clientActiveRunsRef.current.some((item) => item.scopeKey === scopeKey))) {
+        finishLocalTurn(scopeKey, runId)
       }
     },
     [finishLocalTurn]
@@ -815,26 +807,26 @@ export function useAgentChatSync(
   })
 
   const currentScopeKey = makeSessionScopeKey(chatProjectKey, sessionId)
-  const activeServerRun = serverActiveRuns.find((item) => item.scopeKey === currentScopeKey) ?? null
+  const currentServerRuns = useMemo(() => serverActiveRuns.filter((item) => item.scopeKey === currentScopeKey), [serverActiveRuns, currentScopeKey])
+  const currentClientRuns = useMemo(() => clientActiveRuns.filter((item) => item.scopeKey === currentScopeKey), [clientActiveRuns, currentScopeKey])
+  const activeServerRun = currentServerRuns[0] ?? null
   const activeEdgeRun =
     edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === chatProjectKey && (!edgeWorkerActiveRun.sessionId || edgeWorkerActiveRun.sessionId === sessionId)
       ? edgeWorkerActiveRun
       : null
   const activePendingApproval = serverPendingApprovals.find((item) => item.projectKey === chatProjectKey && (!item.sessionId || item.sessionId === sessionId)) ?? null
-  const runningSessionIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const run of activeRunsRef.current.values()) {
-      if (run.projectKey === chatProjectKey && run.sessionId) ids.add(run.sessionId)
-    }
-    for (const entry of serverActiveRuns) {
-      if (entry.projectKey === chatProjectKey && entry.sessionId) ids.add(entry.sessionId)
-    }
-    if (edgeWorkerActiveRun?.projectKey === chatProjectKey && edgeWorkerActiveRun.sessionId) {
-      ids.add(edgeWorkerActiveRun.sessionId)
-    }
-    return Array.from(ids)
+  const runningSessionIds = useMemo(
+    () =>
+      collectRunningSessionIdsForProject({
+        chatProjectKey,
+        localRuns: activeRunsRef.current.values(),
+        serverRuns: serverActiveRuns,
+        clientRuns: clientActiveRuns,
+        edgeWorkerRun: edgeWorkerActiveRun,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLocalRunKeys, chatProjectKey, serverActiveRuns, edgeWorkerActiveRun])
+    [activeLocalRunKeys, chatProjectKey, serverActiveRuns, clientActiveRuns, edgeWorkerActiveRun]
+  )
 
   const isProcessing = activeLocalRunKeys.includes(currentScopeKey) || Boolean(activeServerRun) || Boolean(activeEdgeRun) || Boolean(remoteRunning)
 
@@ -855,14 +847,18 @@ export function useAgentChatSync(
     activeResultSummary,
     setActiveResultSummary,
     isProcessing,
+    isRemoteRunning: Boolean(remoteRunning),
     setIsProcessing,
     beginLocalTurn,
+    markClientRunDetached,
     applyServerThread,
     applyEdgeWorkerThread,
     refreshServerThread,
     clearThread,
     messagesRef,
     serverActiveRun: activeServerRun ? { projectKey: activeServerRun.projectKey, sessionId: activeServerRun.sessionId, runId: activeServerRun.runId } : null,
+    activeServerRuns: currentServerRuns,
+    activeClientRuns: currentClientRuns,
     edgeWorkerActiveRun: activeEdgeRun,
     serverPendingApproval: activePendingApproval,
   }

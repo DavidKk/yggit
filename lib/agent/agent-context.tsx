@@ -5,10 +5,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useNotification } from '@/components/notification/useNotification'
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { extractRepoSlugFromPathname } from '@/lib/git/route-mode'
-import { currentLocale } from '@/lib/i18n/current'
-import { openEdgeSecret } from '@/lib/security/edge-vault'
-import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
-import { listSkills } from '@/lib/skills/storage'
+import { tNow } from '@/lib/i18n/current'
 
 import {
   type AgentContextValue,
@@ -16,23 +13,23 @@ import {
   DEFAULT_REDACTION_OPTIONS,
   loadStoredRedactionOptions,
   REDACTION_OPTIONS_STORAGE_KEY,
-  resolveDispatchTransport,
+  resolveRetryTurnPayload,
   useOptionalPathname,
   useOptionalRouter,
 } from './agent-context-types'
 import { dispatchSuggestionAction, runResolveApprovalCard } from './card-action-executors'
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
-import { resolveModelBudgetTier } from './context-compaction'
-import { cancelEdgeWorkerRun, isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
-import { executeClientAgentTurn } from './execute-agent-turn'
 import {
-  type AgentApprovalDecision,
-  approveLocalServerRun,
-  cancelLocalServerRun,
-  type ClientServerPendingApproval,
-  type ClientServerUiEffect,
-  startLocalServerRun,
-} from './local-server-sync'
+  buildConcurrentTurnMessages,
+  buildIsolatedHistoryForClientTurn,
+  cancelRemoteActiveRuns,
+  maybeDispatchRemoteOrSteer,
+  rejectPendingClientApproval,
+  resolveClientSendPlan,
+  shouldAttemptRemoteDispatch,
+} from './concurrent-chat-merge'
+import { executeClientAgentTurn } from './execute-agent-turn'
+import { type AgentApprovalDecision, approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect } from './local-server-sync'
 import { formatReferencedUserMessage } from './message-reference'
 import type { AgentRuntimeScope } from './permissions'
 import { createRedactionSession } from './redact/engine'
@@ -40,7 +37,7 @@ import type { RedactionOptions, RedactionSession } from './redact/types'
 import { useOptionalSpotlight } from './spotlight-context'
 import { buildSteeredConversationHistory } from './steer-history'
 import { resolveSystemPromptForConfig } from './system-prompts'
-import type { AgentChatMessage, AgentDockMode, AgentProjectGroupingCardData, EphemeralAgentConfig } from './types'
+import { AGENT_MAX_CONCURRENT_RUNS, type AgentChatMessage, type AgentDockMode, type AgentProjectGroupingCardData, type EphemeralAgentConfig } from './types'
 import { type AgentSessionTarget, useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
 import { type ResolvedProfileSnapshot, useAgentProfiles } from './use-agent-profiles'
@@ -123,10 +120,11 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
   const spotlightCtx = useOptionalSpotlight()
   const redactionSessionRef = useRef<RedactionSession>(createRedactionSession())
-  const clientAbortControllersRef = useRef<Map<string, AbortController>>(new Map())
+  const clientAbortControllersRef = useRef<Map<string, { scopeKey: string; controller: AbortController }>>(new Map())
   const supersededControllersRef = useRef<WeakSet<AbortController>>(new WeakSet())
   const dispatchSeqByScopeRef = useRef<Map<string, number>>(new Map())
-  const clientTurnsInFlightRef = useRef<Set<string>>(new Set())
+  const clientTurnsInFlightRef = useRef<Map<string, string>>(new Map())
+  const turnCounterRef = useRef(0)
 
   const getScopeSeq = useCallback((scopeKey: string) => dispatchSeqByScopeRef.current.get(scopeKey) ?? 0, [])
   const bumpScopeSeq = useCallback((scopeKey: string) => {
@@ -134,12 +132,20 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     dispatchSeqByScopeRef.current.set(scopeKey, next)
     return next
   }, [])
-  const abortScopeController = useCallback((scopeKey: string) => {
-    const ctrl = clientAbortControllersRef.current.get(scopeKey)
-    if (ctrl) {
-      supersededControllersRef.current.add(ctrl)
-      ctrl.abort()
-      clientAbortControllersRef.current.delete(scopeKey)
+  const countClientTurnsInScope = useCallback((scopeKey: string) => {
+    let count = 0
+    for (const val of clientTurnsInFlightRef.current.values()) {
+      if (val === scopeKey) count += 1
+    }
+    return count
+  }, [])
+  const abortScopeController = useCallback((scopeKey: string, targetRunId?: string) => {
+    for (const [rId, entry] of clientAbortControllersRef.current.entries()) {
+      if (targetRunId ? rId !== targetRunId : entry.scopeKey !== scopeKey) continue
+      supersededControllersRef.current.add(entry.controller)
+      entry.controller.abort()
+      clientAbortControllersRef.current.delete(rId)
+      clientTurnsInFlightRef.current.delete(rId)
     }
   }, [])
 
@@ -167,17 +173,22 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     activeResultSummary,
     setActiveResultSummary,
     isProcessing,
+    isRemoteRunning,
     setIsProcessing,
     beginLocalTurn,
+    markClientRunDetached,
     applyServerThread,
     applyEdgeWorkerThread,
     refreshServerThread,
     clearThread,
     messagesRef,
     serverActiveRun,
+    activeServerRuns,
+    activeClientRuns,
     edgeWorkerActiveRun,
     serverPendingApproval,
   } = useAgentChatSync(activeRepo, currentRepo, pathname, { onUiEffects: applyServerUiEffects })
+  const combinedActiveRuns = useMemo(() => [...activeServerRuns, ...activeClientRuns], [activeServerRuns, activeClientRuns])
   const onWatchRunFinished = useCallback(() => {
     if (chatMode === 'local') void refreshServerThread()
   }, [chatMode, refreshServerThread])
@@ -229,17 +240,12 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const clearMessages = useCallback(() => {
-    if (clientApprovalResolverRef.current) {
-      const resolve = clientApprovalResolverRef.current
-      clientApprovalResolverRef.current = null
-      setClientPendingApproval(null)
-      resolve(false)
-    }
-    for (const [scopeKey, ctrl] of clientAbortControllersRef.current.entries()) {
-      supersededControllersRef.current.add(ctrl)
-      ctrl.abort()
-      clientAbortControllersRef.current.delete(scopeKey)
-      bumpScopeSeq(scopeKey)
+    rejectPendingClientApproval(clientApprovalResolverRef, setClientPendingApproval)
+    for (const [rId, entry] of clientAbortControllersRef.current.entries()) {
+      supersededControllersRef.current.add(entry.controller)
+      entry.controller.abort()
+      clientAbortControllersRef.current.delete(rId)
+      bumpScopeSeq(entry.scopeKey)
     }
     clientTurnsInFlightRef.current.clear()
     clearThread()
@@ -260,7 +266,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       const targetSess = turnTarget?.sessionId || sessionId
       const targetScopeKey = makeSessionScopeKey(targetProj, targetSess)
       const abortController = new AbortController()
-      clientAbortControllersRef.current.set(targetScopeKey, abortController)
+      const clientRunKey = explicitRunId || initialAssistantId
+      clientAbortControllersRef.current.set(clientRunKey, { scopeKey: targetScopeKey, controller: abortController })
       const isSuperseded = () => supersededControllersRef.current.has(abortController)
       const targetRef: AgentSessionTarget = { projectKey: targetProj, sessionId: targetSess }
       const effectiveConfig = resolvedSnapshot?.config ?? config
@@ -294,17 +301,20 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             if (!isSuperseded()) setActiveResultSummary(updater, targetRef)
           },
           setIsProcessing: (updater) => {
-            if (!isSuperseded()) setIsProcessing(updater, targetRef)
+            if (!isSuperseded()) setIsProcessing(updater, targetRef, clientRunKey)
+          },
+          onDetached: (id) => {
+            if (!isSuperseded()) markClientRunDetached(id)
           },
           spotlightCtx,
           router,
         })
       } finally {
-        if (clientAbortControllersRef.current.get(targetScopeKey) === abortController) {
-          clientAbortControllersRef.current.delete(targetScopeKey)
+        if (clientAbortControllersRef.current.get(clientRunKey)?.controller === abortController) {
+          clientAbortControllersRef.current.delete(clientRunKey)
         }
         if (!isSuperseded()) {
-          clientTurnsInFlightRef.current.delete(targetScopeKey)
+          clientTurnsInFlightRef.current.delete(clientRunKey)
         }
       }
     },
@@ -321,29 +331,33 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setMessages,
       setActiveResultSummary,
       setIsProcessing,
+      markClientRunDetached,
     ]
   )
 
-  const stopRun = useCallback(() => {
-    const activeScopeKey = makeSessionScopeKey(chatProjectKey, sessionId)
-    bumpScopeSeq(activeScopeKey)
-    clientTurnsInFlightRef.current.delete(activeScopeKey)
-    if (clientApprovalResolverRef.current) {
-      const resolve = clientApprovalResolverRef.current
-      clientApprovalResolverRef.current = null
-      setClientPendingApproval(null)
-      resolve(false)
-    }
-    abortScopeController(activeScopeKey)
-    if (serverActiveRun && serverActiveRun.projectKey === chatProjectKey) {
-      void cancelLocalServerRun(serverActiveRun.runId).then((cancelled) => {
-        if (cancelled) void refreshServerThread(sessionId)
+  const stopRun = useCallback(
+    (targetRunId?: string) => {
+      const activeScopeKey = makeSessionScopeKey(chatProjectKey, sessionId)
+      if (!targetRunId) {
+        bumpScopeSeq(activeScopeKey)
+      }
+      if (clientApprovalResolverRef.current && (!targetRunId || !activeServerRuns.some((r) => r.runId === targetRunId))) {
+        rejectPendingClientApproval(clientApprovalResolverRef, setClientPendingApproval)
+      }
+      abortScopeController(activeScopeKey, targetRunId)
+      setIsProcessing(false, { projectKey: chatProjectKey, sessionId }, targetRunId)
+      cancelRemoteActiveRuns({
+        targetRunId,
+        chatProjectKey,
+        sessionId,
+        activeServerRuns,
+        serverActiveRun,
+        edgeWorkerActiveRun,
+        onRefreshServerThread: refreshServerThread,
       })
-    }
-    if (edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === chatProjectKey) {
-      cancelEdgeWorkerRun(edgeWorkerActiveRun.runId)
-    }
-  }, [abortScopeController, bumpScopeSeq, chatProjectKey, edgeWorkerActiveRun, refreshServerThread, serverActiveRun, sessionId])
+    },
+    [abortScopeController, activeServerRuns, bumpScopeSeq, chatProjectKey, edgeWorkerActiveRun, refreshServerThread, serverActiveRun, sessionId, setIsProcessing]
+  )
 
   const resolveRepoTarget = useCallback(
     (repoPath?: string) => {
@@ -363,7 +377,16 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       initialAssistantMessage: AgentChatMessage,
       promptForLlm: string,
       repo: string,
-      dispatchOptions?: { steer?: boolean; dispatchSeq?: number; projectKey?: string; sessionId?: string }
+      dispatchOptions?: {
+        steer?: boolean
+        routingMode?: 'auto' | 'new' | 'steer'
+        targetRunId?: string
+        parentTaskRunId?: string
+        quotedMessageRunId?: string
+        dispatchSeq?: number
+        projectKey?: string
+        sessionId?: string
+      }
     ) => {
       const targetProj = dispatchOptions?.projectKey || chatProjectKey
       const targetSess = dispatchOptions?.sessionId || sessionId
@@ -378,124 +401,78 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
       const resolvedSnapshot = readLoadedProfileSnapshot() ?? (await ensureProfilesLoaded())
       if (expectedSeq !== getScopeSeq(targetScopeKey)) {
+        clientTurnsInFlightRef.current.delete(runId)
         return
       }
       const resolvedPrompt = resolveSystemPromptForConfig(resolvedSnapshot.config)
       const effectiveConfig: EphemeralAgentConfig = { ...resolvedSnapshot.config, systemPrompt: resolvedPrompt.content }
       const snapshotWithPrompt = { ...resolvedSnapshot, config: effectiveConfig }
       const effectiveProfileId = resolvedSnapshot.activeProfileId
-      const { shouldTryServer, shouldTryEdgeWorker } = resolveDispatchTransport({
-        config: effectiveConfig,
-        modelFilter: resolvedSnapshot.modelFilter,
-        chatMode,
-        edgeWorkerSupported: isEdgeSharedWorkerSupported(),
-      })
-
-      if (isSteer) {
-        if (!shouldTryServer && serverActiveRun && serverActiveRun.projectKey === targetProj) {
-          void cancelLocalServerRun(serverActiveRun.runId)
-        }
-        if (!shouldTryEdgeWorker && edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === targetProj) {
-          cancelEdgeWorkerRun(edgeWorkerActiveRun.runId)
-        }
-      }
-
-      if (shouldTryServer || shouldTryEdgeWorker) {
-        let extraSystemPrompt = ''
-        try {
-          const allSkills = await listSkills()
-          const matched = matchSkillsForPrompt(promptForLlm, allSkills, extractSkillMatchContext(baseHistory))
-          const tier = resolveModelBudgetTier(effectiveConfig)
-          extraSystemPrompt = buildSkillsSystemPrompt(matched, tier === 'compact' ? 'compact' : 'full')
-        } catch {
-          // Ignore skill lookup failure
-        }
-        if (expectedSeq !== getScopeSeq(targetScopeKey)) {
+      if (shouldAttemptRemoteDispatch(effectiveConfig, resolvedSnapshot.modelFilter, chatMode)) {
+        const handledRemotely = await maybeDispatchRemoteOrSteer({
+          targetProj,
+          targetSess,
+          targetScopeKey,
+          expectedSeq,
+          getScopeSeq,
+          baseHistory,
+          assistantWithIds,
+          promptForLlm,
+          repo,
+          activeBranch: activeBranch || undefined,
+          effectiveConfig,
+          effectiveProfileId: effectiveProfileId || undefined,
+          modelFilter: resolvedSnapshot.modelFilter,
+          chatMode,
+          redactionOptions,
+          permissionMode: permissionConfigRef.current.mode,
+          permissionConfig: permissionConfigRef.current,
+          runId,
+          isSteer,
+          routingMode: dispatchOptions?.routingMode,
+          targetRunId: dispatchOptions?.targetRunId,
+          quotedMessageRunId: dispatchOptions?.quotedMessageRunId,
+          serverActiveRun,
+          edgeWorkerActiveRun,
+          onCleanupClientInFlight: (id) => {
+            clientTurnsInFlightRef.current.delete(id)
+          },
+          onApplyServerThread: applyServerThread,
+          onApplyEdgeWorkerThread: applyEdgeWorkerThread,
+          onRefreshServerThread: refreshServerThread,
+          onLimitReached: () => notify.warning(tNow('gitAgent.concurrentLimitReached')),
+        })
+        if (handledRemotely) {
           return
         }
-
-        if (shouldTryServer) {
-          const serverRes = await startLocalServerRun({
-            projectKey: targetProj,
-            messages: [...baseHistory, assistantWithIds],
-            assistantMsgId: assistantWithIds.id,
-            config: effectiveConfig,
-            profileId: effectiveProfileId || undefined,
-            repo,
-            branch: activeBranch || undefined,
-            redactionOptions,
-            extraSystemPrompt: extraSystemPrompt || undefined,
-            permissionMode: permissionConfigRef.current.mode,
-            permissionConfig: permissionConfigRef.current,
-            sessionId: targetSess,
-            runId,
-            steer: isSteer,
-          })
-          if (expectedSeq !== getScopeSeq(targetScopeKey)) {
-            if (serverRes && serverRes.ok) {
-              void cancelLocalServerRun(serverRes.runId)
-            }
-            return
-          }
-          if (serverRes && serverRes.ok) {
-            clientTurnsInFlightRef.current.delete(targetScopeKey)
-            applyServerThread(serverRes.thread)
-            return
-          }
-          if (serverRes && !serverRes.ok && serverRes.conflict) {
-            clientTurnsInFlightRef.current.delete(targetScopeKey)
-            await refreshServerThread(targetSess)
-            return
-          }
-        } else if (shouldTryEdgeWorker) {
-          let edgeConfig = effectiveConfig
-          if (!effectiveConfig.apiKey && effectiveConfig.hasApiKey) {
-            const ephemeralKey = await openEdgeSecret(effectiveProfileId).catch(() => null)
-            if (ephemeralKey) {
-              edgeConfig = { ...effectiveConfig, apiKey: ephemeralKey }
-            }
-          }
-          if (expectedSeq !== getScopeSeq(targetScopeKey)) {
-            return
-          }
-          const edgeRes = await startEdgeWorkerRun({
-            projectKey: targetProj,
-            messages: [...baseHistory, assistantWithIds],
-            assistantMsgId: assistantWithIds.id,
-            config: edgeConfig,
-            repo,
-            branch: activeBranch || undefined,
-            redactionOptions,
-            extraSystemPrompt: extraSystemPrompt || undefined,
-            sessionId: targetSess,
-            runId,
-            steer: isSteer,
-            locale: currentLocale(),
-          })
-          if (expectedSeq !== getScopeSeq(targetScopeKey)) {
-            if (edgeRes && edgeRes.ok) {
-              cancelEdgeWorkerRun(edgeRes.thread.activeRun?.runId || assistantWithIds.id)
-            }
-            return
-          }
-          if (edgeRes && edgeRes.ok) {
-            clientTurnsInFlightRef.current.delete(targetScopeKey)
-            applyEdgeWorkerThread(edgeRes.thread)
-            return
-          }
-          if (edgeRes && !edgeRes.ok && edgeRes.conflict && edgeRes.thread) {
-            clientTurnsInFlightRef.current.delete(targetScopeKey)
-            applyEdgeWorkerThread(edgeRes.thread)
-            return
-          }
-        }
+      } else if (isSteer) {
+        cancelRemoteActiveRuns({
+          targetRunId: dispatchOptions?.targetRunId,
+          chatProjectKey: targetProj,
+          sessionId: targetSess,
+          activeServerRuns,
+          serverActiveRun,
+          edgeWorkerActiveRun,
+          onRefreshServerThread: refreshServerThread,
+        })
       }
 
       if (expectedSeq !== getScopeSeq(targetScopeKey)) {
+        clientTurnsInFlightRef.current.delete(runId)
         return
       }
-      beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id, targetSess, targetProj)
-      await executeAgentTurn(baseHistory, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
+      const isolatedClientHistory = buildIsolatedHistoryForClientTurn({
+        controllers: clientAbortControllersRef.current,
+        scopeKey: targetScopeKey,
+        runId,
+        baseHistory,
+        parentTaskRunId: dispatchOptions?.parentTaskRunId,
+      })
+      beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id, targetSess, targetProj, {
+        title: promptForLlm.slice(0, 60),
+        modelLabel: effectiveConfig.model,
+      })
+      await executeAgentTurn(isolatedClientHistory, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
         projectKey: targetProj,
         sessionId: targetSess,
       })
@@ -509,6 +486,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       ensureProfilesLoaded,
       activeBranch,
       redactionOptions,
+      activeServerRuns,
       serverActiveRun,
       edgeWorkerActiveRun,
       applyServerThread,
@@ -516,108 +494,109 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       refreshServerThread,
       beginLocalTurn,
       executeAgentTurn,
+      notify,
     ]
   )
 
   const sendMessage = useCallback(
-    async (userText: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage'] }) => {
+    async (
+      userText: string,
+      repoPath?: string,
+      options?: {
+        quotedMessage?: AgentChatMessage['quotedMessage']
+        routingMode?: 'auto' | 'new' | 'steer'
+        targetRunId?: string
+      }
+    ) => {
       const trimmed = userText.trim()
       if (!trimmed && !options?.quotedMessage?.content) return
 
       const turnProjectKey = chatProjectKey
       const turnSessionId = sessionId
       const turnScopeKey = makeSessionScopeKey(turnProjectKey, turnSessionId)
-      const clientInFlight = clientTurnsInFlightRef.current.has(turnScopeKey)
-      const isActiveRun = isProcessing || clientInFlight
-      const canSteerActiveRun =
-        clientInFlight ||
-        clientAbortControllersRef.current.has(turnScopeKey) ||
-        Boolean(serverActiveRun && serverActiveRun.projectKey === turnProjectKey) ||
-        Boolean(edgeWorkerActiveRun && edgeWorkerActiveRun.projectKey === turnProjectKey)
-      if (isActiveRun && !canSteerActiveRun) return
+      const clientInFlightCount = countClientTurnsInScope(turnScopeKey)
+      const serverActiveCount = activeServerRuns.length
+      if (isRemoteRunning && clientInFlightCount === 0 && serverActiveCount === 0) {
+        return
+      }
+      const plan = resolveClientSendPlan({
+        prompt: trimmed,
+        explicitMode: options?.routingMode,
+        explicitTargetRunId: options?.targetRunId,
+        quotedMessageRunId: options?.quotedMessage?.runId,
+        clientInFlightCount,
+        serverActiveCount,
+        config,
+        modelFilter,
+        chatMode,
+        activeRuns: combinedActiveRuns,
+        messages: messagesRef.current,
+      })
+      if (!plan.allowed) {
+        notify.warning(tNow('gitAgent.concurrentLimitReached'))
+        return
+      }
 
-      const dispatchSeq = bumpScopeSeq(turnScopeKey)
-      if (isActiveRun) {
-        if (clientApprovalResolverRef.current) {
-          const resolve = clientApprovalResolverRef.current
-          clientApprovalResolverRef.current = null
-          setClientPendingApproval(null)
-          resolve(false)
-        }
-        abortScopeController(turnScopeKey)
+      const isExplicitSteer = plan.resolvedRoutingMode === 'steer'
+      const dispatchSeq = plan.singleSlotClientOnly ? bumpScopeSeq(turnScopeKey) : getScopeSeq(turnScopeKey)
+      if (isExplicitSteer) {
+        rejectPendingClientApproval(clientApprovalResolverRef, setClientPendingApproval)
+        abortScopeController(turnScopeKey, plan.resolvedTargetRunId)
+        setIsProcessing(false, { projectKey: turnProjectKey, sessionId: turnSessionId }, plan.resolvedTargetRunId)
       }
 
       const repo = resolveRepoTarget(repoPath)
-      const runId = createAgentRunId()
-      const userMsgId = `msg_${Date.now()}`
-      const userMessage: AgentChatMessage = {
-        id: userMsgId,
-        role: 'user',
+      const runId = `msg_${Date.now()}_${++turnCounterRef.current}`
+      const { userMessage, assistantMessage } = buildConcurrentTurnMessages({
         content: trimmed,
         sessionId: turnSessionId,
         runId,
-        ...(options?.quotedMessage ? { quotedMessage: options.quotedMessage } : {}),
-        createdAt: Date.now(),
-      }
+        quotedMessage: options?.quotedMessage,
+      })
 
-      const assistantMsgId = `msg_${Date.now() + 1}`
-      const initialAssistantMessage: AgentChatMessage = {
-        id: assistantMsgId,
-        role: 'assistant',
-        content: '',
-        sessionId: turnSessionId,
-        runId,
-        isStreaming: true,
-        createdAt: Date.now() + 1,
-      }
-
-      const updatedHistory = isActiveRun ? buildSteeredConversationHistory(messagesRef.current, userMessage) : [...messagesRef.current, userMessage]
+      const updatedHistory = isExplicitSteer ? buildSteeredConversationHistory(messagesRef.current, userMessage) : [...messagesRef.current, userMessage]
       messagesRef.current = updatedHistory
-      clientTurnsInFlightRef.current.add(turnScopeKey)
+      clientTurnsInFlightRef.current.set(runId, turnScopeKey)
       const promptForLlm = formatReferencedUserMessage(trimmed, userMessage.quotedMessage)
-      await dispatchAgentTurn(updatedHistory, initialAssistantMessage, promptForLlm, repo, {
-        steer: isActiveRun,
+      await dispatchAgentTurn(updatedHistory, assistantMessage, promptForLlm, repo, {
+        steer: isExplicitSteer,
+        routingMode: plan.resolvedRoutingMode,
+        targetRunId: plan.resolvedTargetRunId,
+        parentTaskRunId: plan.resolvedParentTaskRunId,
+        quotedMessageRunId: options?.quotedMessage?.runId,
         dispatchSeq,
         projectKey: turnProjectKey,
         sessionId: turnSessionId,
       })
     },
-    [isProcessing, serverActiveRun, edgeWorkerActiveRun, chatProjectKey, sessionId, messagesRef, resolveRepoTarget, dispatchAgentTurn, bumpScopeSeq, abortScopeController]
+    [
+      activeServerRuns.length,
+      abortScopeController,
+      bumpScopeSeq,
+      chatMode,
+      chatProjectKey,
+      combinedActiveRuns,
+      config,
+      countClientTurnsInScope,
+      dispatchAgentTurn,
+      getScopeSeq,
+      isRemoteRunning,
+      messagesRef,
+      modelFilter,
+      notify,
+      resolveRepoTarget,
+      sessionId,
+      setIsProcessing,
+    ]
   )
 
   const retryMessage = useCallback(
     async (assistantMsgId?: string) => {
-      const currentMessages = messagesRef.current
-      if (isProcessing || currentMessages.length === 0) return
-
-      const targetIndex = assistantMsgId ? currentMessages.findIndex((m) => m.id === assistantMsgId) : currentMessages.length - 1
-      if (targetIndex < 0) return
-
-      let userIndex = -1
-      for (let i = targetIndex; i >= 0; i -= 1) {
-        if (currentMessages[i]?.role === 'user') {
-          userIndex = i
-          break
-        }
-      }
-      if (userIndex < 0) return
-
-      const userMsg = currentMessages[userIndex]
-      const baseHistory = currentMessages.slice(0, userIndex + 1)
-      const runId = createAgentRunId()
-      const nextAssistantId = `msg_${Date.now() + 1}`
-      const initialAssistantMessage: AgentChatMessage = {
-        id: nextAssistantId,
-        role: 'assistant',
-        content: '',
-        sessionId,
-        runId,
-        isStreaming: true,
-        createdAt: Date.now() + 1,
-      }
-
+      if (isProcessing) return
+      const payload = resolveRetryTurnPayload(messagesRef.current, assistantMsgId, sessionId)
+      if (!payload) return
       const targetRepo = resolveRepoTarget()
-      await dispatchAgentTurn(baseHistory, initialAssistantMessage, formatReferencedUserMessage(userMsg.content, userMsg.quotedMessage), targetRepo)
+      await dispatchAgentTurn(payload.baseHistory, payload.initialAssistantMessage, formatReferencedUserMessage(payload.userMsg.content, payload.userMsg.quotedMessage), targetRepo)
     },
     [isProcessing, sessionId, messagesRef, resolveRepoTarget, dispatchAgentTurn]
   )
@@ -767,6 +746,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       deleteSession: handleDeleteSession,
       messages,
       isProcessing,
+      activeRuns: combinedActiveRuns,
+      maxConcurrentRuns: AGENT_MAX_CONCURRENT_RUNS,
       sendMessage,
       stopRun,
       retryMessage,
@@ -815,6 +796,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       handleDeleteSession,
       messages,
       isProcessing,
+      combinedActiveRuns,
       sendMessage,
       stopRun,
       retryMessage,

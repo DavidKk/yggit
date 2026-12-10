@@ -5,6 +5,7 @@ import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback 
 import type { GitDriverMode } from '@/lib/git/driver'
 
 import { type AgentChatRunState, publishAgentChatThread, rotateAgentSessionId } from './chat-storage'
+import type { ClientActiveServerRunEntry } from './concurrent-chat-merge'
 import { clearEdgeWorkerThread } from './edge-worker-sync'
 import { clearLocalServerThread, type ClientServerPendingApproval } from './local-server-sync'
 import {
@@ -58,7 +59,7 @@ export interface UseAgentSessionActionsOptions {
   setMessagesState: Dispatch<SetStateAction<AgentChatMessage[]>>
   setActiveResultSummaryState: Dispatch<SetStateAction<string | null>>
   setRemoteRunning: Dispatch<SetStateAction<AgentChatRunState | null>>
-  setServerActiveRuns: Dispatch<SetStateAction<Array<{ scopeKey: string; projectKey: string; sessionId: string; runId: string }>>>
+  setServerActiveRuns: Dispatch<SetStateAction<ClientActiveServerRunEntry[]>>
   setServerPendingApprovals: Dispatch<SetStateAction<Array<ClientServerPendingApproval & { runId: string; projectKey: string; sessionId?: string }>>>
   setEdgeWorkerActiveRun: Dispatch<SetStateAction<{ projectKey: string; sessionId?: string; runId: string } | null>>
   clearScopeTimers: (scopeKey: string) => void

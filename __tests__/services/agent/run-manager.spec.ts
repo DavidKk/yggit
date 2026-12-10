@@ -42,19 +42,55 @@ describe('LOCAL server agent RunManager', () => {
     expect(runId).toBe('a1')
     expect(thread.activeRun?.status).toBe('running')
 
-    // Reject duplicate concurrent run for same project
+    // Allows concurrent runs in the same project/session up to the cap (MAX_CONCURRENT_RUNS_PER_THREAD = 3),
+    // and enforces the concurrency cap on the 4th active run.
+    let resolve2!: (val: { id: string; content: string; latencyMs: number }) => void
+    let resolve3!: (val: { id: string; content: string; latencyMs: number }) => void
+    startServerAgentRun({
+      projectKey,
+      messages: [
+        { id: 'u1', role: 'user', content: 'Summarize status', createdAt: 1 },
+        { id: 'a1', role: 'assistant', content: '', isStreaming: true, createdAt: 2 },
+        { id: 'u2', role: 'user', content: 'Concurrent 2', createdAt: 3 },
+        { id: 'a2', role: 'assistant', content: '', isStreaming: true, createdAt: 4 },
+      ],
+      assistantMsgId: 'a2',
+      config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+      dataDir: tempDir,
+      llmRunner: () =>
+        new Promise((r) => {
+          resolve2 = r
+        }),
+    })
+    startServerAgentRun({
+      projectKey,
+      messages: [
+        { id: 'u3', role: 'user', content: 'Concurrent 3', createdAt: 5 },
+        { id: 'a3', role: 'assistant', content: '', isStreaming: true, createdAt: 6 },
+      ],
+      assistantMsgId: 'a3',
+      config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
+      dataDir: tempDir,
+      llmRunner: () =>
+        new Promise((r) => {
+          resolve3 = r
+        }),
+    })
     expect(() =>
       startServerAgentRun({
         projectKey,
         messages: [
-          { id: 'u2', role: 'user', content: 'Concurrent', createdAt: 3 },
-          { id: 'a2', role: 'assistant', content: '', isStreaming: true, createdAt: 4 },
+          { id: 'u4', role: 'user', content: 'Concurrent 4 (exceeds cap)', createdAt: 7 },
+          { id: 'a4', role: 'assistant', content: '', isStreaming: true, createdAt: 8 },
         ],
-        assistantMsgId: 'a2',
+        assistantMsgId: 'a4',
         config: { ...DEFAULT_AGENT_CONFIG, provider: 'openai', model: 'gpt-4o-mini' },
         dataDir: tempDir,
       })
-    ).toThrow(/already active/)
+    ).toThrow(/Maximum concurrent runs/)
+    resolve2({ id: 'resp_2', content: 'Done 2', latencyMs: 5 })
+    resolve3({ id: 'resp_3', content: 'Done 3', latencyMs: 5 })
+    await new Promise((r) => setTimeout(r, 20))
 
     // Subscribe like Tab B, receive live delta, then unsubscribe (simulates closing all browser tabs mid-run)
     const seen: string[] = []
@@ -73,9 +109,13 @@ describe('LOCAL server agent RunManager', () => {
     // Reopening later reads completed thread cleanly from disk
     const persisted = getServerAgentThread(projectKey, { dataDir: tempDir })
     expect(persisted.activeRun?.status).toBe('completed')
-    expect(persisted.messages).toHaveLength(2)
-    expect(persisted.messages[1]?.content).toBe('Checking Done! Branch is clean.')
-    expect(Boolean(persisted.messages[1]?.isStreaming)).toBe(false)
+    const msgA1 = persisted.messages.find((m) => m.id === 'a1')
+    const msgA2 = persisted.messages.find((m) => m.id === 'a2')
+    const msgA3 = persisted.messages.find((m) => m.id === 'a3')
+    expect(msgA1?.content).toBe('Checking Done! Branch is clean.')
+    expect(msgA2?.content).toBe('Done 2')
+    expect(msgA3?.content).toBe('Done 3')
+    expect(Boolean(msgA1?.isStreaming)).toBe(false)
     expect(seen.some((s) => s.includes('Checking'))).toBe(true)
 
     clearServerAgentThread(projectKey, { dataDir: tempDir })

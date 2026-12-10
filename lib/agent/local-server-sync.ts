@@ -112,6 +112,7 @@ export interface ClientServerRunRecord {
   permissionConfig?: AgentRuntimePermissionConfig
   pendingApproval?: ClientServerPendingApproval | null
   uiEffects: ClientServerUiEffect[]
+  executionMode?: 'foreground' | 'background_detached'
 }
 
 export interface ClientServerThreadPayload {
@@ -123,6 +124,7 @@ export interface ClientServerThreadPayload {
   messages: AgentChatMessage[]
   activeResultSummary: string | null
   activeRun: ClientServerRunRecord | null
+  activeRuns?: Record<string, ClientServerRunRecord>
   lastCompletedRunId: string | null
 }
 
@@ -160,7 +162,10 @@ export async function startLocalServerRun(params: {
   sessionId?: string
   runId?: string
   steer?: boolean
-}): Promise<{ ok: true; runId: string; thread: ClientServerThreadPayload } | { ok: false; conflict: boolean } | null> {
+  mode?: 'auto' | 'new' | 'steer'
+  targetRunId?: string
+  quotedMessageRunId?: string
+}): Promise<{ ok: true; runId: string; thread: ClientServerThreadPayload; routing?: unknown } | { ok: false; conflict: boolean; limitReached?: boolean } | null> {
   if (typeof fetch !== 'function') return null
   try {
     // Strip plaintext apiKey when a saved profileId exists so credential lookup happens strictly server-side.
@@ -170,19 +175,24 @@ export async function startLocalServerRun(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, config: safeConfig }),
     })
+    if (res.status === 429) {
+      return { ok: false, conflict: false, limitReached: true }
+    }
     if (res.status === 409) {
       return { ok: false, conflict: true }
     }
     if (!res.ok) return null
     const json = (await res.json()) as {
-      data?: { runId?: string; thread?: ClientServerThreadPayload }
+      data?: { runId?: string; thread?: ClientServerThreadPayload; routing?: unknown }
       runId?: string
       thread?: ClientServerThreadPayload
+      routing?: unknown
     }
     const runId = json?.data?.runId ?? json?.runId
     const thread = json?.data?.thread ?? json?.thread
+    const routing = json?.data?.routing ?? json?.routing
     if (!runId || !thread) return null
-    return { ok: true, runId, thread }
+    return { ok: true, runId, thread, routing }
   } catch {
     return null
   }
@@ -215,8 +225,8 @@ export function subscribeLocalServerRunStream(params: {
       const parsed = JSON.parse(event.data) as { type?: string; thread?: ClientServerThreadPayload }
       if (parsed?.type === 'thread' && parsed.thread) {
         params.onThread(parsed.thread)
-        const run = parsed.thread.activeRun
-        if (!run || (run.runId === params.runId && run.status !== 'running' && run.status !== 'awaiting_approval')) {
+        const run = parsed.thread.activeRuns?.[params.runId] ?? (parsed.thread.activeRun?.runId === params.runId ? parsed.thread.activeRun : undefined)
+        if (!run || (run.status !== 'running' && run.status !== 'awaiting_approval')) {
           close()
         }
       }

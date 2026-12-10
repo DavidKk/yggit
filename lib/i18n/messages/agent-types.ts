@@ -1057,4 +1057,9 @@ export type GitAgentMessages = {
   bgRunCompletedToast: string
   bgRunFailedToast: string
   bgRunViewResult: string
+  concurrentLimitReached: string
+  backgroundDetachedBadge: string
+  stopRun: string
+  concurrentRunningCount: string
+  taskPushbackTag: string
 }

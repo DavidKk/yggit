@@ -33,6 +33,7 @@ import {
   withForcedSynthesisPrompt,
 } from './branch-reply-helper'
 import { createAgentRunId } from './chat-storage'
+import { buildClientStepTransition } from './concurrent-chat-merge'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from './context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
 import { getLocalModelSpec } from './local-models'
@@ -89,6 +90,7 @@ export interface ExecuteClientAgentTurnParams {
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
   setActiveResultSummary: React.Dispatch<React.SetStateAction<string | null>>
   setIsProcessing: React.Dispatch<React.SetStateAction<boolean>>
+  onDetached?: (runId: string) => void
   spotlightCtx: ReturnType<typeof useOptionalSpotlight>
   router: ReturnType<typeof useOptionalRouter>
 }
@@ -117,12 +119,26 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     setMessages,
     setActiveResultSummary,
     setIsProcessing,
+    onDetached,
     spotlightCtx,
     router,
   } = params
 
   let assistantMsgId = initialAssistantId
   const runId = explicitRunId || createAgentRunId()
+  let detachedMarked = false
+  const markDetached = () => {
+    if (detachedMarked || params.abortSignal?.aborted) return
+    detachedMarked = true
+    onDetached?.(runId)
+    setMessages((prev) => prev.map((m) => (m.id === assistantMsgId || (m.runId === runId && m.isStreaming) ? { ...m, executionMode: 'background_detached' } : m)))
+  }
+  const detachTimer = setTimeout(() => {
+    markDetached()
+  }, 2500)
+  if (typeof (detachTimer as { unref?: () => void }).unref === 'function') {
+    ;(detachTimer as { unref?: () => void }).unref?.()
+  }
 
   if (!isModelAllowed(config.model, modelFilter)) {
     setIsProcessing(false)
@@ -450,6 +466,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         break
       }
 
+      markDetached()
       for (const call of native) nativeToolCalls.push({ name: call.function.name, arguments: call.function.arguments })
       for (const call of fallback?.toolCalls ?? []) fallbackToolCalls.push({ name: call.function.name, arguments: call.function.arguments })
       setMessages((prev) =>
@@ -460,6 +477,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
                 content: effectiveContent,
                 tool_calls: toolCalls,
                 isStreaming: true,
+                executionMode: 'background_detached',
                 statusTool: { name: toolCalls[0]?.function.name || '' },
               }
             : m
@@ -652,36 +670,22 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         break
       }
 
-      history = [
-        ...history,
-        {
-          id: assistantMsgId,
-          role: 'assistant' as const,
-          content: '',
-          tool_calls: toolCalls,
-          sessionId,
-          runId,
-          traceId: traceLog.traceId,
-        },
-        ...toolMessages,
-      ]
-
+      const prevAssistantId = assistantMsgId
       assistantMsgId = `${initialAssistantId}_${round + 1}`
       const nextAssistantId = assistantMsgId
-      setMessages([
-        ...history,
-        {
-          id: nextAssistantId,
-          role: 'assistant',
-          content: '',
-          sessionId,
-          runId,
-          traceId: traceLog.traceId,
-          isStreaming: true,
-          statusTool: { name: '__synthesizing__' },
-          createdAt: Date.now(),
-        },
-      ])
+      const transition = buildClientStepTransition({
+        prevAssistantId,
+        nextAssistantId,
+        toolCalls,
+        toolMessages,
+        sessionId,
+        runId,
+        traceId: traceLog.traceId,
+        detached: detachedMarked,
+        history,
+      })
+      history = transition.nextHistory
+      setMessages(transition.applyMessages)
       if (isCli && (navigated || !session.isActive())) throw new Error('The active Git project changed.')
       if (branchAudit.getCard() && preparedCalls.every((call) => call.pageResult)) break
 
@@ -835,6 +839,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       setActiveResultSummary,
     })
   } finally {
+    clearTimeout(detachTimer)
     deadline.cleanup()
     setIsProcessing(false)
   }

@@ -11,6 +11,8 @@ import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
+import type { ClientActiveServerRunEntry } from './concurrent-chat-merge'
+import { appendTrailingPushbackIfNeeded } from './concurrent-chat-merge'
 import type { ClientGlobalActiveRun, ClientServerPendingApproval, ClientServerUiEffect } from './local-server-sync'
 import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
@@ -287,8 +289,18 @@ export interface AgentContextValue {
   deleteSession?: (sessionId: string) => void
   messages: AgentChatMessage[]
   isProcessing: boolean
-  sendMessage: (content: string, repoPath?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage'] }) => Promise<void>
-  stopRun?: () => void
+  activeRuns?: ClientActiveServerRunEntry[]
+  maxConcurrentRuns?: number
+  sendMessage: (
+    content: string,
+    repoPath?: string,
+    options?: {
+      quotedMessage?: AgentChatMessage['quotedMessage']
+      routingMode?: 'auto' | 'new' | 'steer'
+      targetRunId?: string
+    }
+  ) => Promise<void>
+  stopRun?: (targetRunId?: string) => void
   retryMessage: (assistantMsgId?: string) => Promise<void>
   clearMessages: () => void
   activeResultSummary: string | null
@@ -349,27 +361,28 @@ export function applyClientTurnSuccessMessage(
     tokenUsage?: AgentChatMessage['tokenUsage']
   }
 ): AgentChatMessage[] {
-  return messages.map((m) =>
-    m.id === params.assistantMsgId
-      ? {
-          ...m,
-          content: params.cleanedContent,
-          tool_calls: undefined,
-          ...(params.deferredCard ? { approvalCard: params.deferredCard } : {}),
-          ...(params.suggestionCard ? { suggestionCard: params.suggestionCard } : {}),
-          ...(params.branchAuditFilters ? { branchAuditFilters: params.branchAuditFilters, branchAuditRepo: params.branchAuditRepo } : {}),
-          ...params.spotlightFields,
-          sessionId: params.sessionId,
-          runId: params.runId,
-          traceId: params.traceId,
-          isStreaming: false,
-          isFallback: params.isFallbackReply || undefined,
-          statusTool: undefined,
-          durationMs: params.durationMs,
-          tokenUsage: params.tokenUsage,
-        }
-      : m
-  )
+  const completedPatch: Partial<AgentChatMessage> = {
+    content: params.cleanedContent,
+    tool_calls: undefined,
+    ...(params.deferredCard ? { approvalCard: params.deferredCard } : {}),
+    ...(params.suggestionCard ? { suggestionCard: params.suggestionCard } : {}),
+    ...(params.branchAuditFilters ? { branchAuditFilters: params.branchAuditFilters, branchAuditRepo: params.branchAuditRepo } : {}),
+    ...params.spotlightFields,
+    sessionId: params.sessionId,
+    runId: params.runId,
+    traceId: params.traceId,
+    isStreaming: false,
+    isFallback: params.isFallbackReply || undefined,
+    statusTool: undefined,
+    durationMs: params.durationMs,
+    tokenUsage: params.tokenUsage,
+  }
+  const updated = messages.map((m) => (m.id === params.assistantMsgId ? { ...m, ...completedPatch } : m))
+  return appendTrailingPushbackIfNeeded(updated, {
+    assistantMsgId: params.assistantMsgId,
+    runId: params.runId,
+    completedMessagePatch: completedPatch,
+  })
 }
 
 export function applyClientTurnFailureMessage(
@@ -419,4 +432,36 @@ export function applyBlockedModelMessage(messages: AgentChatMessage[], params: {
         }
       : m
   )
+}
+
+export function resolveRetryTurnPayload(
+  currentMessages: AgentChatMessage[],
+  assistantMsgId: string | undefined,
+  sessionId: string
+): { baseHistory: AgentChatMessage[]; userMsg: AgentChatMessage; initialAssistantMessage: AgentChatMessage } | null {
+  if (currentMessages.length === 0) return null
+  const targetIndex = assistantMsgId ? currentMessages.findIndex((m) => m.id === assistantMsgId) : currentMessages.length - 1
+  if (targetIndex < 0) return null
+  let userIndex = -1
+  for (let i = targetIndex; i >= 0; i -= 1) {
+    if (currentMessages[i]?.role === 'user') {
+      userIndex = i
+      break
+    }
+  }
+  if (userIndex < 0) return null
+  const nextAssistantId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  return {
+    baseHistory: currentMessages.slice(0, userIndex + 1),
+    userMsg: currentMessages[userIndex],
+    initialAssistantMessage: {
+      id: nextAssistantId,
+      role: 'assistant',
+      content: '',
+      sessionId,
+      runId: nextAssistantId,
+      isStreaming: true,
+      createdAt: Date.now() + 1,
+    },
+  }
 }
