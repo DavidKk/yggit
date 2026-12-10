@@ -120,5 +120,48 @@ export function detectStandardHygiene(ctx: StandardHygieneDetectorContext): Find
     }
   }
 
+  // 3. macOS case-insensitive FS vs Git index case-only renames & case collisions
+  for (let i = 0; i < (logView.caseIssues || []).length; i += 1) {
+    const issue = logView.caseIssues![i]
+    const isCollision = issue.kind === 'collision'
+    const conclusion = isCollision
+      ? `Git 索引中存在大小写重名冲突 (${issue.paths.join(' / ')})，在 Linux/CI 会导致无法合流或重名报错`
+      : `检测到仅大小写变更 (${issue.oldPath} -> ${issue.newPath})，需通过规范暂存更新索引路径`
+    const fingerprint = generateFindingFingerprint({
+      repoIdentity: repoId,
+      kind: 'custom',
+      ruleId: 'standard-case-sensitivity',
+      targetRef: `${issue.kind}:${issue.newPath || issue.oldPath}`,
+    })
+    findings.push({
+      id: `finding_standard_case_${repoId}_${i}`,
+      fingerprint,
+      repoId,
+      repoAlias,
+      kind: 'custom',
+      source: 'rule',
+      severity: isCollision ? 'blocking' : 'warning',
+      lifecycle: 'open',
+      freshness: 'fresh',
+      target: { name: issue.newPath || issue.oldPath },
+      scenarioId: 'standard-case-sensitivity',
+      evidence: {
+        paths: issue.paths,
+        ruleId: 'standard-case-sensitivity',
+        details: {
+          caseKind: issue.kind,
+          oldPath: issue.oldPath,
+          newPath: issue.newPath,
+          repoPath: project.localPath || logView.repo,
+          conclusion,
+          stateKind: isCollision ? 'bad' : 'warn',
+        },
+      },
+      observedAt: now,
+      baseCommitOid: logView.headOid || '',
+      engineVersion: ENGINE_VERSION,
+    })
+  }
+
   return findings
 }

@@ -12,10 +12,10 @@ export interface ClusterResult {
 
 /**
  * Cluster raw findings into user-facing actionable cards across the 4 lanes:
- * - branch: 分支维护
- * - merge: 合并集成
- * - standard: 研发规范
- * - review: 代码审查
+ * - branch: Branch maintenance
+ * - merge: Merge & integration
+ * - standard: Engineering standards
+ * - review: Code review
  */
 interface HygieneCardSpec {
   ruleId: string
@@ -168,6 +168,7 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
 
       const stateKind = (finding.evidence?.details?.stateKind as 'safe' | 'warn' | 'bad') || 'safe'
       const conclusion = (finding.evidence?.details?.conclusion as string) || '远程领先，可安全快进'
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
 
       items[itemId] = {
         id: itemId,
@@ -180,6 +181,12 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
         findingIds: [finding.id],
         commit: finding.evidence?.commits?.[0],
         paths: finding.evidence?.paths,
+        meta: {
+          ruleId: 'default-branch-sync',
+          ...(typeof details.upstream === 'string' && details.upstream ? { targetBranch: details.upstream } : {}),
+          ...(typeof details.ahead === 'number' ? { ahead: details.ahead } : {}),
+          ...(typeof details.behind === 'number' ? { behind: details.behind } : {}),
+        },
       }
     }
 
@@ -219,6 +226,7 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
       const stateKind = (finding.evidence?.details?.stateKind as 'safe' | 'warn' | 'bad') || 'safe'
       const conclusion = (finding.evidence?.details?.conclusion as string) || '并行开发进行中'
       const itemName = (finding.evidence?.details?.branch as string) || finding.target?.name || 'feature'
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
 
       items[itemId] = {
         id: itemId,
@@ -231,6 +239,12 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
         findingIds: [finding.id],
         commit: finding.evidence?.commits?.[0],
         paths: finding.evidence?.paths,
+        meta: {
+          ruleId: finding.evidence?.ruleId || 'worktree-parallel',
+          ...(typeof details.worktreePath === 'string' && details.worktreePath ? { worktreePath: details.worktreePath } : {}),
+          ...(typeof details.ahead === 'number' ? { ahead: details.ahead } : {}),
+          ...(typeof details.behind === 'number' ? { behind: details.behind } : {}),
+        },
       }
     }
 
@@ -270,6 +284,8 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
 
       const stateKind = (finding.evidence?.details?.stateKind as 'safe' | 'warn' | 'bad') || 'warn'
       const conclusion = (finding.evidence?.details?.conclusion as string) || '本地分支与远端分叉，需合并或变基'
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
+      const upstream = (typeof details.upstream === 'string' && details.upstream) || finding.sources?.[0]?.name || ''
 
       items[itemId] = {
         id: itemId,
@@ -282,6 +298,12 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
         findingIds: [finding.id],
         commit: finding.evidence?.commits?.[0],
         paths: finding.evidence?.paths,
+        meta: {
+          ruleId: 'merge-diverged-branch',
+          ...(upstream ? { targetBranch: upstream } : {}),
+          ...(typeof details.ahead === 'number' ? { ahead: details.ahead } : {}),
+          ...(typeof details.behind === 'number' ? { behind: details.behind } : {}),
+        },
       }
     }
 
@@ -350,6 +372,60 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
     })
   }
 
+  // --- Group 4.15: Case-Sensitivity Rename & Index Collision Detection (Lane: standard) ---
+  const caseFindings = openFindings.filter((f) => f.evidence?.ruleId === 'standard-case-sensitivity')
+  if (caseFindings.length > 0) {
+    const cardId = 'standard-case-sensitivity'
+    const itemIds: string[] = []
+    const projectSet = new Set<string>()
+
+    for (const finding of caseFindings) {
+      const itemId = `item_case_${finding.id}`
+      itemIds.push(itemId)
+      projectSet.add(finding.repoId)
+
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
+      const stateKind = (details.stateKind as 'safe' | 'warn' | 'bad') || (finding.severity === 'blocking' ? 'bad' : 'warn')
+      const conclusion = (details.conclusion as string) || '检测到 Git 路径大小写冲突或仅大小写变更'
+
+      items[itemId] = {
+        id: itemId,
+        cardId,
+        repoId: finding.repoId,
+        repoAlias: finding.repoAlias,
+        name: finding.target?.name || 'path',
+        summary: conclusion,
+        state: stateKind,
+        findingIds: [finding.id],
+        paths: finding.evidence?.paths,
+        meta: {
+          cleanupAction: 'fix_case_issues',
+          caseKind: typeof details.caseKind === 'string' ? details.caseKind : 'rename',
+          repoPath: typeof details.repoPath === 'string' ? details.repoPath : '',
+          ...(typeof details.oldPath === 'string' && details.oldPath ? { caseOldPath: details.oldPath } : {}),
+          ...(typeof details.newPath === 'string' && details.newPath ? { caseNewPath: details.newPath } : {}),
+        },
+      }
+    }
+
+    cards.push({
+      id: cardId,
+      groupKey: 'standard:case-sensitivity',
+      title: '文件名大小写与索引碰撞检测',
+      summary: '检测 macOS 下仅大小写变更及 Git 索引大小写重名，避免推向 Linux/CI 导致无法对应或提交失败',
+      scope: `${projectSet.size} 个项目`,
+      projectCount: projectSet.size,
+      iconName: 'LuCaseSensitive',
+      categoryId: 'standard',
+      categorySource: 'rule',
+      state: 'prepared',
+      itemIds,
+      hidden: inMemoryDismissedIds?.has(cardId) ?? false,
+      createdAt: Math.min(...caseFindings.map((f) => f.observedAt)),
+      updatedAt: Math.max(...caseFindings.map((f) => f.observedAt)),
+    })
+  }
+
   // --- Group 4.2: Project Organization & Architecture Hygiene (Lane: standard) ---
   const orgFindings = openFindings.filter((f) => f.evidence?.ruleId === 'project-organization-hygiene')
   if (orgFindings.length > 0) {
@@ -397,7 +473,60 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
   }
 
   // --- Group 5: Code Review & Pending Changes (Lane: review) ---
-  const reviewFindings = openFindings.filter((f) => f.kind === 'review')
+  const sensitiveFindings = openFindings.filter((f) => f.kind === 'review' && f.evidence?.ruleId === 'review-sensitive-secrets')
+  if (sensitiveFindings.length > 0) {
+    const cardId = 'review-sensitive-secrets'
+    const itemIds: string[] = []
+    const projectSet = new Set<string>()
+
+    for (const finding of sensitiveFindings) {
+      const itemId = `item_secret_${finding.id}`
+      itemIds.push(itemId)
+      projectSet.add(finding.repoId)
+
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
+      const stateKind = (details.stateKind as 'safe' | 'warn' | 'bad') || (finding.severity === 'blocking' ? 'bad' : 'warn')
+      const conclusion = (details.conclusion as string) || '检测到疑似敏感信息或凭据泄露风险，建议交给 Agent 真实复核'
+
+      items[itemId] = {
+        id: itemId,
+        cardId,
+        repoId: finding.repoId,
+        repoAlias: finding.repoAlias,
+        name: finding.target?.name || 'HEAD',
+        summary: conclusion,
+        state: stateKind,
+        findingIds: [finding.id],
+        commit: finding.evidence?.commits?.[0],
+        paths: finding.evidence?.paths,
+        meta: {
+          ruleId: 'review-sensitive-secrets',
+          ...(typeof details.scope === 'string' ? { secretScope: details.scope } : {}),
+          ...(typeof details.reason === 'string' ? { secretReason: details.reason } : {}),
+          ...(typeof details.filePath === 'string' && details.filePath ? { filePath: details.filePath } : {}),
+        },
+      }
+    }
+
+    cards.push({
+      id: cardId,
+      groupKey: 'review:sensitive-secrets',
+      title: '敏感信息与凭据防泄露检测',
+      summary: '程序扫描工作区、未推送提交代码及提交说明中的 Token / 私钥 / .env，可随时交给 Agent 真实复核',
+      scope: `${projectSet.size} 个项目`,
+      projectCount: projectSet.size,
+      iconName: 'LuShieldAlert',
+      categoryId: 'review',
+      categorySource: 'rule',
+      state: 'prepared',
+      itemIds,
+      hidden: inMemoryDismissedIds?.has(cardId) ?? false,
+      createdAt: Math.min(...sensitiveFindings.map((f) => f.observedAt)),
+      updatedAt: Math.max(...sensitiveFindings.map((f) => f.observedAt)),
+    })
+  }
+
+  const reviewFindings = openFindings.filter((f) => f.kind === 'review' && f.evidence?.ruleId !== 'review-sensitive-secrets')
   if (reviewFindings.length > 0) {
     const cardId = 'review-pending-commits'
     const itemIds: string[] = []
@@ -410,6 +539,7 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
 
       const stateKind = (finding.evidence?.details?.stateKind as 'safe' | 'warn' | 'bad') || 'safe'
       const conclusion = (finding.evidence?.details?.conclusion as string) || '待复核的提交或工作区改动'
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
 
       items[itemId] = {
         id: itemId,
@@ -422,6 +552,11 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
         findingIds: [finding.id],
         commit: finding.evidence?.commits?.[0],
         paths: finding.evidence?.paths,
+        meta: {
+          ruleId: finding.evidence?.ruleId || 'review-pending-commits',
+          ...(typeof details.ahead === 'number' ? { ahead: details.ahead } : {}),
+          ...(typeof details.files === 'number' ? { filesCount: details.files } : {}),
+        },
       }
     }
 

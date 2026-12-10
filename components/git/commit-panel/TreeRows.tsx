@@ -24,7 +24,7 @@ export interface TreeRowsProps {
   conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   onToggle: (path: string) => void
   onSetOpen: (path: string, next: boolean) => void
-  onSelect: (path: string, status: string) => void
+  onSelect: (path: string, status: string, scope?: 'unstaged' | 'staged') => void
   parentId?: string
   counts?: Map<string, ChangeCounts>
   onFileContextMenu?: (event: React.MouseEvent, path: string, name: string, status: string) => void
@@ -149,7 +149,7 @@ export function TreeRows({
               aria-pressed={active}
               aria-label={mark ? `${mark.label} ${node.name}` : node.name}
               className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden text-left bg-transparent border-0 p-0 text-xs leading-4 outline-none text-ink"
-              onClick={() => onSelect(node.path, status || 'M')}
+              onClick={() => onSelect(node.path, status || 'M', isStagedSection === true ? 'staged' : isStagedSection === false ? 'unstaged' : undefined)}
               onContextMenu={(event) => {
                 event.preventDefault()
                 onFileContextMenu?.(event, node.path, node.name, status || 'M')

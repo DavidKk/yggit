@@ -331,6 +331,65 @@ export async function runLocalGit(repo: string, args: string[], timeoutMs = 30_0
 }
 
 /**
+ * Execute a local Git command piping `stdinInput` to stdin (used by `git apply -`).
+ */
+export async function runLocalGitWithInput(repo: string, args: string[], stdinInput: string, timeoutMs = 30_000): Promise<{ stdout: string; stderr: string }> {
+  return await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+    const child = spawn('git', ['-C', repo, ...args], {
+      env: buildLocalGitEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      child.kill('SIGTERM')
+      reject(new Error('Git operation timed out'))
+    }, timeoutMs)
+
+    child.stdout?.on('data', (chunk) => {
+      stdout += String(chunk)
+    })
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk)
+    })
+    child.on('error', (err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        throwIfLocalPermissionError(err, { targetPath: repo, defaultScope: 'files_and_folders' })
+      } catch (permErr) {
+        reject(permErr)
+        return
+      }
+      reject(err)
+    })
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (code === 0) {
+        resolve({ stdout: stdout.trim(), stderr: stderr.trim() })
+        return
+      }
+      const rawErr = new Error(stderr.trim() || stdout.trim() || `git ${args[0] || ''} failed (exit ${code})`)
+      try {
+        throwIfLocalPermissionError(rawErr, { targetPath: repo, defaultScope: 'files_and_folders' })
+      } catch (permErr) {
+        reject(permErr)
+        return
+      }
+      reject(rawErr)
+    })
+    child.stdin.write(stdinInput, 'utf8')
+    child.stdin.end()
+  })
+}
+
+/**
  * Execute a remote-capable Git command in LOCAL mode with `GIT_TERMINAL_PROMPT=0`,
  * optional ephemeral `GIT_ASKPASS`, and structured recovery classification (`AUTH_REQUIRED` / `SSH_AUTH_FAILED` / `LOCAL_PERMISSION_REQUIRED`).
  */

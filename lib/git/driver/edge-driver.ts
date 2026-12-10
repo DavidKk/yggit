@@ -48,26 +48,27 @@ import {
 } from './edge-git-refs'
 import { commitEdgeChanges, fetchEdgeRepo, fixEdgeCaseIssues, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
 import { EdgeRepositoryReader } from './edge-repository-reader'
-import type {
-  AddProjectPayload,
-  AddRemoteProjectOptions,
-  GitBlameLine,
-  GitCheckoutOptions,
-  GitCommitOptions,
-  GitDeleteFolderResult,
-  GitFetchOptions,
-  GitPullOptions,
-  GitPushOptions,
-  GitRepoChangeEvent,
-  GitStashOptions,
-  GitWriteSnapshot,
-  GitWriteTarget,
-  IGitDriver,
-  ReadBlobOptions,
-  ReadBlobSegmentOptions,
-  ReadCommitDiffOptions,
-  ReadLogOptions,
-  SearchLogOptions,
+import {
+  type AddProjectPayload,
+  type AddRemoteProjectOptions,
+  dispatchWorktreeChanged,
+  type GitBlameLine,
+  type GitCheckoutOptions,
+  type GitCommitOptions,
+  type GitDeleteFolderResult,
+  type GitFetchOptions,
+  type GitPullOptions,
+  type GitPushOptions,
+  type GitRepoChangeEvent,
+  type GitStashOptions,
+  type GitWriteSnapshot,
+  type GitWriteTarget,
+  type IGitDriver,
+  type ReadBlobOptions,
+  type ReadBlobSegmentOptions,
+  type ReadCommitDiffOptions,
+  type ReadLogOptions,
+  type SearchLogOptions,
 } from './types'
 
 export class EdgeGitDriver implements IGitDriver {
@@ -527,17 +528,23 @@ export class EdgeGitDriver implements IGitDriver {
 
   async stage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
     const reader = await this.repository(await this.resolveRepo(repo))
-    return stageEdgeFiles(reader, files, all)
+    const res = await stageEdgeFiles(reader, files, all)
+    dispatchWorktreeChanged(repo, files)
+    return res
   }
 
   async fixCaseIssues(repo: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount?: number }> {
     const reader = await this.repository(await this.resolveRepo(repo))
-    return fixEdgeCaseIssues(reader, files)
+    const res = await fixEdgeCaseIssues(reader, files)
+    dispatchWorktreeChanged(repo, files)
+    return res
   }
 
   async unstage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
     const reader = await this.repository(await this.resolveRepo(repo))
-    return unstageEdgeFiles(reader, files, all)
+    const res = await unstageEdgeFiles(reader, files, all)
+    dispatchWorktreeChanged(repo, files)
+    return res
   }
 
   async discard(_repo: string, _files?: string[], _all = false): Promise<{ ok: boolean; message: string }> {

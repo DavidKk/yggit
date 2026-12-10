@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-09T02:53:06.378Z",
-  "toolsHash": "sha256:949f2c41fec1a494c4e84a6f12e65400f6f8719add8b1ad9c612b66a4d9f4e7b",
+  "generatedAt": "2026-12-10T06:45:31.330Z",
+  "toolsHash": "sha256:29182f8120beae73fa8e08a4e842f15d2afd795d50cbb745a6e806bfb6c3b1a4",
   "entries": [
     {
       "name": "analyze_project_groups",
-      "description": "Analyze all imported Git projects in the catalog, inspect their paths and remotes, and propose a structured multi-group organization plan.",
+      "description": "Analyze all imported Git projects in the catalog (no projectId required; works directly in global/Workdesk views), inspect their paths and remotes, and propose a structured multi-group organization plan.",
       "parametersText": "sourceGroup: Optional group name to analyze (e.g. \"个人项目\"). If omitted, analyzes all projects.",
       "aliases": ["分析项目分组", "整理左侧项目", "analyze project groups"],
-      "contentHash": "sha256:6bc9d475ea31ae5f9f9b473abe0d21a387b6365439c8eb7a1508043ddc22cf1e"
+      "contentHash": "sha256:48bef0e68652976c6d6d52cdbf28da37655be1e6bcc4a387720ba02471d75427"
     },
     {
       "name": "apply_project_grouping",

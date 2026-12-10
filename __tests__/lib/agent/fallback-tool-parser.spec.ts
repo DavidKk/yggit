@@ -93,5 +93,12 @@ describe('parseFallbackToolCalls', () => {
     expect(res2.toolCalls).toHaveLength(1)
     expect(JSON.parse(res2.toolCalls[0].function.arguments)).toEqual({ prefix: 'hotfix' })
     expect(res2.cleanedContent).toBe('正在审计...')
+
+    const mangledClosingTicks = '```tool_code\n\n{"name": "yggit_audit_branches", "arguments": {"kind": "all", "mergedInto": "master"}}\n\n`\n\n`\n'
+    const res3 = parseFallbackToolCalls(mangledClosingTicks, auditAllowed)
+    expect(res3.toolCalls).toHaveLength(1)
+    expect(res3.toolCalls[0].function.name).toBe('yggit_audit_branches')
+    expect(JSON.parse(res3.toolCalls[0].function.arguments)).toEqual({ kind: 'all', mergedInto: 'master' })
+    expect(res3.cleanedContent).toBe('')
   })
 })

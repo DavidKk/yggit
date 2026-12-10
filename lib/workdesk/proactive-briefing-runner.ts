@@ -1,6 +1,6 @@
 'use client'
 
-import { DELTA_SNAPSHOT_TOOL_DEFINITION, DELTA_SNAPSHOT_TOOL_NAME } from '@/lib/agent/delta-snapshot-tool'
+import { DELTA_SNAPSHOT_TOOL_DEFINITION, DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
 import { sendAgentCompletion } from '@/lib/agent/openapi-client'
 import { executeAgentTool } from '@/lib/agent/tools'
 import { AGENT_PRESETS, type AgentChatMessage, type EphemeralAgentConfig } from '@/lib/agent/types'
@@ -108,7 +108,17 @@ async function synthesizeWithModel(
       } catch {
         parsedArgs = {}
       }
-      const toolResult = await executeAgentTool(DELTA_SNAPSHOT_TOOL_NAME, parsedArgs, repo)
+      const rawSnapshotId = typeof parsedArgs.snapshotId === 'string' ? parsedArgs.snapshotId.trim() : ''
+      const rawView = typeof parsedArgs.view === 'string' ? parsedArgs.view.trim() : ''
+      const normalizedArgs: Record<string, unknown> = {
+        ...parsedArgs,
+        snapshotId: rawSnapshotId === skeleton.snapshotId ? rawSnapshotId : skeleton.snapshotId,
+        view: ['commits', 'files', 'authors', 'evidence'].includes(rawView) ? rawView : 'commits',
+      }
+      const validArgs = parseInspectDeltaArgs(normalizedArgs)
+      const toolResult = validArgs
+        ? await executeAgentTool(DELTA_SNAPSHOT_TOOL_NAME, normalizedArgs, repo)
+        : { ok: false, result: { error: 'snapshotId and view ("commits"|"files"|"authors"|"evidence") are required' } }
       messages.push({
         id: `tool_res_${call.id}`,
         role: 'tool',

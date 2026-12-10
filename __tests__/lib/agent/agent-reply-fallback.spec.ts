@@ -22,6 +22,14 @@ describe('agent-reply-fallback: error localization and non-empty fallback conten
     expect(localizeAgentError('Failed to fetch', tZh)).toContain('无法连接')
     expect(localizeAgentError('Process exited with code 1', tZh)).toContain('CLI')
     expect(localizeAgentError('HTTP 502 bad gateway', tZh)).toContain('内部错误')
+
+    const blockedZh = localizeAgentError('Access to private or reserved IP address is blocked', tZh)
+    expect(blockedZh).toContain('私有、回环或保留内网地址')
+    expect(localizeAgentError(blockedZh, tZh)).toBe(blockedZh)
+    expect(localizeAgentError('Access to private or reserved IP address is blocked', tEn)).toContain('SSRF policy')
+    expect(localizeAgentError('Access to private or reserved IP address is blocked', tKo)).toContain('사설·루프백')
+    expect(localizeAgentError('Outbound request cannot target the application server itself', tZh)).toContain('应用服务器自身端口')
+    expect(localizeAgentError('Invalid outbound URL', tZh)).toContain('URL 无效')
   })
 
   it('produces non-empty tool digest when max tool rounds end with raw tool_code output', () => {

@@ -3,6 +3,8 @@
  * SSH fallback, and OS filesystem/automation permission resolution.
  */
 
+import { SensitiveCommitError, type SensitiveMatchFinding } from '@/lib/workdesk/sensitive-commit-guard'
+
 export type LocalRecoveryErrorCode = 'AUTH_REQUIRED' | 'SSH_AUTH_FAILED' | 'LOCAL_PERMISSION_REQUIRED'
 
 export type LocalRemoteAuthOperation = 'push' | 'pull' | 'fetch' | 'clone' | 'delete_remote_branch' | 'sync_branch'
@@ -58,6 +60,9 @@ export function buildLocalDriverError(data: unknown, fallbackMessage: string): E
   if (errObj && typeof errObj === 'object') {
     const rec = errObj as { code?: unknown; message?: unknown; details?: unknown }
     const message = typeof rec.message === 'string' && rec.message.trim() ? rec.message.trim() : fallbackMessage
+    if (rec.code === 'SENSITIVE_COMMIT_DETECTED' && Array.isArray((rec as { findings?: unknown }).findings)) {
+      return new SensitiveCommitError(message, (rec as { findings: SensitiveMatchFinding[] }).findings)
+    }
     if (isLocalRecoveryCode(rec.code) && rec.details && typeof rec.details === 'object') {
       return new LocalActionRecoveryError(rec.code, message, rec.details as LocalRecoveryDetails)
     }

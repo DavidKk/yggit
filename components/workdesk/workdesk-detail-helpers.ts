@@ -28,6 +28,45 @@ export function getCrAnalysis(cardId: string, item: WorkItem, locale = 'zh'): Cr
         }
   }
 
+  if (cardId === 'standard-case-sensitivity') {
+    const fileLabel = item.paths?.join(', ') || item.name
+    const isCollision = item.meta?.caseKind === 'collision'
+    return isEn
+      ? {
+          cause: isCollision
+            ? `Git index tracks multiple entries for "${fileLabel}" differing only by letter case.`
+            : `Local case-insensitive filesystem (macOS) has a case-only rename on "${fileLabel}" that Git index may not reconcile automatically.`,
+          risk: 'On case-sensitive servers (Linux/CI), this produces duplicate files, broken imports, merge conflicts, or blocked commits.',
+          suggestion: 'Click "Fix & Stage" to normalize the Git index entries cleanly via `git mv` / `git rm --cached` alignment.',
+          solution: `1. Click "Fix & Stage" below (or run Fix & Stage inside the Commit panel) for ${fileLabel}\n2. Verify staged paths and commit cleanly.`,
+        }
+      : {
+          cause: isCollision
+            ? `Git 索引中同时记录了多个仅大小写不同的路径（${fileLabel}）。`
+            : `本地大小写不敏感文件系统（macOS）存在仅大小写变更（${fileLabel}），Git 索引尚未与磁盘真实大小写对齐。`,
+          risk: '大小写敏感的服务端（Linux / CI / 线上容器）会出现重名并存、模块引用找不到、合流或提交对不上甚至失败的问题。',
+          suggestion: '点击下方「规范暂存」即可通过底层重命名与清理旧大小写索引，让 Git 索引与磁盘路径严格对齐。',
+          solution: `1. 点击下方「规范暂存」（或在提交面板点击「Fix & Stage / 规范暂存」）处理 ${fileLabel}\n2. 核对暂存区路径仅保留新大小写后即可正常提交与推送。`,
+        }
+  }
+
+  if (cardId === 'review-sensitive-secrets') {
+    const fileLabel = item.paths?.join(', ') || item.commit?.slice(0, 7) || item.name
+    return isEn
+      ? {
+          cause: `Programmatic token/secret pre-check flagged "${fileLabel}" for potential credentials, private keys, or .env configuration.`,
+          risk: 'If genuine credentials or private keys are pushed to remote history, they can leak across CI/forks and require immediate rotation.',
+          suggestion: 'Click "Verify with Agent" below so the Agent inspects sanitized context to distinguish real leaks from test mocks, then strip or .gitignore if needed.',
+          solution: `1. Click "Verify with Agent" for semantic confirmation on ${fileLabel}\n2. For real leaks: remove the literal, move runtime config to .env + .gitignore, or amend unpushed commits before pushing.`,
+        }
+      : {
+          cause: `程序敏感规则巡检在「${fileLabel}」检测到疑似 Token、密钥、.env 文件或凭据字面量。`,
+          risk: '若真实密钥、Token 或私钥随提交推送到远端历史，将存在持续泄露与被滥用风险，后续必须轮换并重写历史。',
+          suggestion: '建议点击下方「Agent 真实复核」，由 Agent 结合上下文确认是否为真实泄露还是测试 Mock / 示例配置。',
+          solution: `1. 点击「Agent 真实复核」对 ${fileLabel} 进行语义核查确认\n2. 如确认真实泄露：立即移除/轮换凭据、将配置移入环境变量并加入 .gitignore，或通过 git commit --amend 清理未推送提交。`,
+        }
+  }
+
   if (cardId === 'merge-diverged-branches' || cardId.includes('merge') || cardId.includes('diverged')) {
     return isEn
       ? {

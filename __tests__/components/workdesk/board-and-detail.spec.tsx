@@ -43,6 +43,9 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({
 jest.mock('@/components/sk', () => ({
   Button: (props: React.ComponentProps<'button'>) => <button type="button" {...props} />,
   Badge: ({ children, dot: _d, tone: _t, size: _s, loading: _l, ...rest }: any) => <span {...rest}>{children}</span>,
+  SwitchToggle: ({ checked, onCheckedChange, size: _sz, variant: _v, tooltip: _tp, ...rest }: any) => (
+    <button type="button" role="switch" aria-checked={Boolean(checked)} onClick={() => onCheckedChange?.(!checked)} {...rest} />
+  ),
   ScrollArea: ({ children, scrollClassName, scrollRef, scrollProps }: any) => (
     <div ref={scrollRef} data-testid="workdesk-detail-scroll-area" className={scrollClassName} {...scrollProps}>
       {children}
@@ -244,6 +247,46 @@ describe('Workdesk Components', () => {
     expect(host.querySelector('a[href*="file=src%2Findex.ts"]')).toBeNull()
   })
 
+  it('renders branch comparison, commit, file markers, and highlighted code snippets for code-related tasks', () => {
+    const codeCard: WorkCard = {
+      ...sampleCard,
+      id: 'review-sensitive-secrets',
+      title: '敏感信息与凭据防泄露检测',
+      categoryId: 'review',
+      itemIds: ['sec-1'],
+    }
+    const secItem: WorkItem = {
+      id: 'sec-1',
+      cardId: 'review-sensitive-secrets',
+      repoId: 'repo-1',
+      repoAlias: 'Main App',
+      name: 'feat/checkout',
+      summary: '在 src/secret.ts 检测到疑似 OpenAI Key',
+      state: 'bad',
+      findingIds: ['f-sec'],
+      commit: '1234567890ab',
+      paths: ['src/secret.ts'],
+      meta: {
+        ruleId: 'review-sensitive-secrets',
+        targetBranch: 'origin/main',
+        ahead: 2,
+        behind: 1,
+        codeSnippet: '+const apiKey = "[REDACTED_OPENAI_KEY]"',
+      },
+    }
+
+    act(() => {
+      root.render(<WorkdeskTaskDetailView taskId="review-sensitive-secrets" initialCard={codeCard} initialItems={[secItem]} initialItemId="sec-1" />)
+    })
+
+    const markers = host.querySelector('[data-testid="workdesk-evidence-markers"]')
+    expect(markers).not.toBeNull()
+    expect(markers?.querySelector('a[href*="/git/repo-1/branch/origin%2Fmain"]')).not.toBeNull()
+    expect(markers?.querySelector('a[href*="/git/repo-1/commit/1234567890ab"]')).not.toBeNull()
+    expect(markers?.querySelector('a[href*="file=src%2Fsecret.ts"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-evidence-code-blocks"]')?.textContent).toContain('[REDACTED_OPENAI_KEY]')
+  })
+
   it('switches items in WorkdeskTaskDetailView updating browser URL via replaceState without router navigation', () => {
     const replaceStateSpy = jest.spyOn(window.history, 'replaceState')
     const item2: WorkItem = {
@@ -442,5 +485,104 @@ describe('Workdesk Components', () => {
     act(() => {
       undoBtn?.click()
     })
+  })
+
+  it('navigates back to Workdesk when pressing Escape on detail view unless blocked by input or overlay', () => {
+    const onCollapse = jest.fn()
+    act(() => {
+      root.render(<WorkdeskTaskDetailView taskId="sync-default-branches" initialCard={sampleCard} initialItems={[sampleItem]} initialItemId="item1" onCollapse={onCollapse} />)
+    })
+
+    // Ignored when event originates inside an editable field
+    const input = document.createElement('input')
+    host.appendChild(input)
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(onCollapse).not.toHaveBeenCalled()
+    input.remove()
+
+    // Ignored when a dialog/popover overlay is open
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(onCollapse).not.toHaveBeenCalled()
+    dialog.remove()
+
+    // Collapses back to board on clean Escape
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(onCollapse).toHaveBeenCalledTimes(1)
+
+    // Standalone route falls back to router.push('/workdesk')
+    act(() => {
+      root.render(<WorkdeskTaskDetailView key="standalone-escape" taskId="sync-default-branches" initialCard={sampleCard} initialItems={[sampleItem]} initialItemId="item1" />)
+    })
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(mockPush).toHaveBeenCalledWith('/workdesk')
+  })
+
+  it('preserves /local prefix on Workdesk links and spans full width on horizontal code highlight scroll', () => {
+    window.history.pushState(null, '', '/local/workdesk/tasks/agent_preset_trunk_sync_conflict_watch')
+    try {
+      act(() => {
+        root.render(<WorkdeskCard card={sampleCard} />)
+      })
+      expect(host.querySelector('a')?.getAttribute('href')).toBe('/local/workdesk/tasks/sync-default-branches')
+
+      const conflictCard: WorkCard = {
+        ...sampleCard,
+        id: 'agent_preset_trunk_sync_conflict_watch',
+        groupKey: 'agent:agent_preset_trunk_sync_conflict_watch',
+        categorySource: 'agent',
+        originTag: 'preset',
+        itemIds: ['conflict-item-1'],
+      }
+      const conflictItem: WorkItem = {
+        id: 'conflict-item-1',
+        cardId: 'agent_preset_trunk_sync_conflict_watch',
+        repoId: 'git.inshopline.com/shopline/demo',
+        repoAlias: 'demo',
+        name: 'feat/demo',
+        summary: 'Semantic conflict near trunk changes',
+        state: 'warn',
+        findingIds: ['f_conflict'],
+        commit: 'deadbeef1234',
+        paths: ['src/index.ts'],
+        meta: {
+          isAgentWatchItem: true,
+          targetBranch: 'master',
+          codeSnippet: '- const removedHelper = true\n+ const replacementHelper = false',
+        },
+      }
+
+      act(() => {
+        root.render(
+          <WorkdeskTaskDetailView taskId="agent_preset_trunk_sync_conflict_watch" initialCard={conflictCard} initialItems={[conflictItem]} initialItemId="conflict-item-1" />
+        )
+      })
+
+      const hrefs = Array.from(host.querySelectorAll('a')).map((a) => a.getAttribute('href') || '')
+      expect(hrefs).toContain('/local/git/git.inshopline.com%2Fshopline%2Fdemo')
+      expect(hrefs).toContain('/local/git/git.inshopline.com%2Fshopline%2Fdemo/branch/feat%2Fdemo')
+      expect(hrefs).toContain('/local/git/git.inshopline.com%2Fshopline%2Fdemo/commit/deadbeef')
+      expect(hrefs).toContain('/local/git/git.inshopline.com%2Fshopline%2Fdemo/commit/deadbeef1234?file=src%2Findex.ts&view=diff')
+      for (const href of hrefs) {
+        if (href.startsWith('/git/') || href.startsWith('/workdesk/')) {
+          throw new Error(`Expected /local prefix in local mode, got "${href}"`)
+        }
+      }
+
+      const codeBlocksContainer = host.querySelector('[data-testid="workdesk-evidence-code-blocks"]')
+      expect(codeBlocksContainer?.querySelector('.min-w-full.w-max')).not.toBeNull()
+    } finally {
+      window.history.pushState(null, '', '/')
+    }
   })
 })

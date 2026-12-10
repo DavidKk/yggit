@@ -63,10 +63,13 @@ export function projectAgentTaskItems(task: WorkdeskAgentTask): WorkItem[] {
     summary: match.summary,
     state: match.severity === 'blocking' ? 'bad' : match.severity === 'warning' ? 'warn' : 'safe',
     findingIds: [],
+    ...(match.commit ? { commit: match.commit } : {}),
     paths: match.paths?.length ? [...match.paths] : task.pathFilter ? [...task.pathFilter] : undefined,
     meta: {
       isAgentWatchItem: true,
       watchInstruction: task.instruction,
+      ...(match.targetBranch ? { targetBranch: match.targetBranch } : {}),
+      ...(match.codeSnippet ? { codeSnippet: match.codeSnippet } : {}),
       ...(match.detailsUrl ? { detailsUrl: match.detailsUrl } : {}),
     },
   }))
@@ -125,6 +128,20 @@ export function useWorkdeskAgentTasks() {
     }
   }, [refresh])
 
+  const runTaskOptimistic = useCallback(async (taskId: string, options?: { notifyTarget?: { projectKey?: string; sessionId?: string } }) => {
+    const result = await runWorkdeskAgentTaskUi(taskId, options)
+    if (result.task && result.task.title) {
+      setAgentTasks((prev) => {
+        const idx = prev.findIndex((item) => item.id === result.task.id)
+        if (idx === -1) return prev
+        const next = [...prev]
+        next[idx] = result.task
+        return next
+      })
+    }
+    return result
+  }, [])
+
   const agentCards = useMemo(() => projectAgentTasksToCards(agentTasks), [agentTasks])
   const agentItemsMap = useMemo(() => projectAgentTasksToItemsMap(agentTasks), [agentTasks])
 
@@ -137,6 +154,6 @@ export function useWorkdeskAgentTasks() {
     createTask: createWorkdeskAgentTaskUi,
     updateTask: updateWorkdeskAgentTaskUi,
     deleteTask: deleteWorkdeskAgentTaskUi,
-    runTask: runWorkdeskAgentTaskUi,
+    runTask: runTaskOptimistic,
   }
 }

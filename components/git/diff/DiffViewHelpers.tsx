@@ -5,6 +5,7 @@ import { LuPencil } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 import type { ThemedToken } from 'shiki'
 
+import { type DiffPartialActions, WorktreeHunkActionButtons, WorktreeLineActionButtons } from '@/components/git/diff/WorktreeDiffActions'
 import { GitCodePane } from '@/components/git/GitCodePane'
 import type { GitFilePane } from '@/components/git/GitFilePreview'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
@@ -49,7 +50,8 @@ export function parseHunks(patch: string): Hunk[] {
   let current: Hunk | null = null
   let oldNo = 0
   let newNo = 0
-  for (const raw of patch.split('\n')) {
+  const normalized = patch.endsWith('\n') ? patch.slice(0, -1) : patch
+  for (const raw of normalized.split('\n')) {
     if (raw.startsWith('@@')) {
       const match = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(raw)
       oldNo = match ? Number(match[1]) : 0
@@ -208,6 +210,30 @@ export function buildFileChangeMarkers(hunks: Hunk[]): FileChangeMarkers {
   return { lineKinds, deletedBefore, blocks }
 }
 
+export function collectDiffChangeBlocks(length: number, isChangeAt: (index: number) => boolean): Array<{ lineIndex: number; count: number }> {
+  const blocks: Array<{ lineIndex: number; count: number }> = []
+  let inBlock = false
+  let startIdx = 0
+  let count = 0
+  for (let i = 0; i < length; i++) {
+    if (isChangeAt(i)) {
+      if (!inBlock) {
+        inBlock = true
+        startIdx = i
+        count = 0
+      }
+      count++
+    } else if (inBlock) {
+      blocks.push({ lineIndex: startIdx, count })
+      inBlock = false
+    }
+  }
+  if (inBlock) {
+    blocks.push({ lineIndex: startIdx, count })
+  }
+  return blocks
+}
+
 export function countChanges(hunks: Hunk[]): ChangeCounts {
   let add = 0
   let del = 0
@@ -224,20 +250,39 @@ export function countChanges(hunks: Hunk[]): ChangeCounts {
 export function PlainRows({
   rows,
   path,
+  hunks,
   activeIndex,
   searchNeedle,
   wordWrap,
   blameMap,
+  partialActions,
 }: {
   rows: AlignedRow[]
   path: string
+  hunks?: Hunk[]
   activeIndex?: number
   searchNeedle?: string
   wordWrap?: boolean
   blameMap?: Record<number, GitBlameLine>
+  partialActions?: DiffPartialActions
 }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const locale = useLocaleCode()
+
+  const lineTargetMaps = useMemo(() => {
+    if (!partialActions || !hunks) return null
+    const addMap = new Map<number, { hunkIndex: number; lineIndex: number }>()
+    const delMap = new Map<number, { hunkIndex: number; lineIndex: number }>()
+    for (let hIdx = 0; hIdx < hunks.length; hIdx++) {
+      const lines = hunks[hIdx].lines
+      for (let lIdx = 0; lIdx < lines.length; lIdx++) {
+        const line = lines[lIdx]
+        if (line.kind === 'add' && line.newNo !== undefined) addMap.set(line.newNo, { hunkIndex: hIdx, lineIndex: lIdx })
+        else if (line.kind === 'del' && line.oldNo !== undefined) delMap.set(line.oldNo, { hunkIndex: hIdx, lineIndex: lIdx })
+      }
+    }
+    return { addMap, delMap }
+  }, [hunks, partialActions])
 
   // Compute intra-line diff ranges for paired consecutive deletions and additions
   const enrichedRows = useMemo(() => {
@@ -288,6 +333,14 @@ export function PlainRows({
         const isMatch = Boolean(searchNeedle && row.text.toLowerCase().includes(searchNeedle.toLowerCase()))
         const lineNo = row.newNo ?? row.oldNo
         const blame = lineNo ? blameMap?.[lineNo] : undefined
+        const partialTarget =
+          lineTargetMaps && partialActions
+            ? row.kind === 'add' && row.newNo !== undefined
+              ? lineTargetMaps.addMap.get(row.newNo)
+              : row.kind === 'del' && row.oldNo !== undefined
+                ? lineTargetMaps.delMap.get(row.oldNo)
+                : undefined
+            : undefined
         return (
           <div
             key={index}
@@ -315,6 +368,18 @@ export function PlainRows({
               >
                 {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
               </span>
+            )}
+            {partialTarget && partialActions && (
+              <WorktreeLineActionButtons
+                scope={partialActions.scope}
+                hunkIndex={partialTarget.hunkIndex}
+                lineIndex={partialTarget.lineIndex}
+                busyKey={partialActions.busyKey}
+                visible={isHovered}
+                onStageLine={partialActions.onStageLine}
+                onUnstageLine={partialActions.onUnstageLine}
+                onDiscardLine={partialActions.onDiscardLine}
+              />
             )}
           </div>
         )
@@ -448,19 +513,23 @@ export function SplitRows({
 export function HunkBlock({
   hunk,
   path,
+  hunkIndex,
   lineOffset = 0,
   activeIndex,
   searchNeedle,
   wordWrap,
   blameMap,
+  partialActions,
 }: {
   hunk: Hunk
   path: string
+  hunkIndex?: number
   lineOffset?: number
   activeIndex?: number
   searchNeedle?: string
   wordWrap?: boolean
   blameMap?: Record<number, GitBlameLine>
+  partialActions?: DiffPartialActions
 }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const locale = useLocaleCode()
@@ -528,7 +597,21 @@ export function HunkBlock({
 
   return (
     <div onMouseLeave={() => setHoveredIdx(null)} className={wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max'}>
-      <div className="border-b border-line bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] px-3 text-ink-soft">{hunk.header}</div>
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] px-3 py-0.5 text-ink-soft">
+        <span className="min-w-0 truncate">{hunk.header}</span>
+        {partialActions && hunkIndex !== undefined ? (
+          <span className="sticky right-2 z-10 ml-auto shrink-0">
+            <WorktreeHunkActionButtons
+              scope={partialActions.scope}
+              hunkIndex={hunkIndex}
+              busyKey={partialActions.busyKey}
+              onStageHunk={partialActions.onStageHunk}
+              onUnstageHunk={partialActions.onUnstageHunk}
+              onDiscardHunk={partialActions.onDiscardHunk}
+            />
+          </span>
+        ) : null}
+      </div>
       {renderedLines.map(({ line, tokens }, index) => {
         const lineIdx = lineOffset + index
         const isActive = activeIndex === lineIdx
@@ -564,6 +647,18 @@ export function HunkBlock({
               >
                 {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
               </span>
+            )}
+            {partialActions && hunkIndex !== undefined && (line.kind === 'add' || line.kind === 'del') && (
+              <WorktreeLineActionButtons
+                scope={partialActions.scope}
+                hunkIndex={hunkIndex}
+                lineIndex={index}
+                busyKey={partialActions.busyKey}
+                visible={isHovered}
+                onStageLine={partialActions.onStageLine}
+                onUnstageLine={partialActions.onUnstageLine}
+                onDiscardLine={partialActions.onDiscardLine}
+              />
             )}
           </div>
         )

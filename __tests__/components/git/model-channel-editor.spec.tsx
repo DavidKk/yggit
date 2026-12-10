@@ -146,7 +146,7 @@ describe('ModelChannelEditor i18n for footer actions, hover tooltips, and delete
       resolveTest({ ok: true, latencyMs: 42 })
     })
 
-    expect(host.querySelector('button[aria-label="连接成功 (42ms)"]')).not.toBeNull()
+    expect(host.querySelector('button[aria-label="连接成功 (42ms)"]')?.getAttribute('data-variant')).toBe('outline-ok')
 
     await act(async () => {
       ;(host.querySelector('button[aria-label="删除此模型配置"]') as HTMLButtonElement).click()
@@ -219,6 +219,33 @@ describe('ModelChannelEditor i18n for footer actions, hover tooltips, and delete
 
     const failedBtn = host.querySelector('button[aria-label*="鉴权失败"]')
     expect(failedBtn).not.toBeNull()
+    expect(failedBtn?.getAttribute('data-variant')).toBe('outline-fail')
     expect(host.querySelector('button[aria-label="Missing Authorization header"]')).toBeNull()
+  })
+
+  it('keeps standard h-8 height classes without flex-1 collapse on name and models endpoint inputs', async () => {
+    const profile = buildTestProfile()
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <NotificationProvider>
+            <ConfirmProvider>
+              <AgentContext.Provider value={buildAgentCtx(profile)}>
+                <ModelChannelEditor profile={profile} isNew />
+              </AgentContext.Provider>
+            </ConfirmProvider>
+          </NotificationProvider>
+        </LocaleProvider>
+      )
+    })
+
+    for (const id of ['agent-model-name', 'agent-models-endpoint']) {
+      const input = host.querySelector<HTMLInputElement>(`#${id}`)
+      expect(input).not.toBeNull()
+      const classes = input!.className.split(/\s+/)
+      expect(classes).toContain('h-8')
+      expect(classes).toContain('w-full')
+      expect(classes).not.toContain('flex-1')
+    }
   })
 })

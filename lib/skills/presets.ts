@@ -1,4 +1,5 @@
 import type { SkillDescriptor } from './types'
+import { SEMANTIC_AND_AUTHORING_PRESET_SKILLS } from './watch-presets'
 
 export const PRESET_SKILLS: SkillDescriptor[] = [
   {
@@ -196,7 +197,8 @@ Follow these rules for commit messages:
       keywords: ['整理项目', '分组', '目录归类', 'organize projects', 'categorize'],
       afterTools: ['analyze_project_groups'],
     },
-    compactHint: 'Run analyze_project_groups first, present a clear grouping table, and ask confirmation (or propose_follow_up_actions) before calling apply_project_grouping.',
+    compactHint:
+      'Run analyze_project_groups first, give a concise high-level group overview, and let the interactive grouping card below handle dragging projects and exclusions before apply_project_grouping confirmation.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/project-categorizer',
@@ -206,15 +208,15 @@ name: Project Organization & Taxonomy
 description: Guidelines and heuristics for analyzing repository paths, remotes, and architecture domains to clean up bloated project folders into structured groups.
 keywords: [整理项目, 分组, 目录归类, organize projects, categorize]
 afterTools: [analyze_project_groups]
-compactHint: Run analyze_project_groups first, present a clear grouping table, and ask confirmation (or propose_follow_up_actions) before calling apply_project_grouping.
+compactHint: Run analyze_project_groups first, give a concise high-level group overview, and let the interactive grouping card below handle dragging projects and exclusions before apply_project_grouping confirmation.
 ---
 
 # Project Organization & Categorization Guide
 
 When assisting users with project catalog cleanup, folder restructuring, or organizing bloated groups:
 1. **Analyze Existing Catalog**: Call \`analyze_project_groups\` to inspect the project list, common physical path prefixes, and Git remote namespaces.
-2. **Present Clear Proposal**: Present the proposed groups in a structured Markdown table, explaining the rationale for each cluster (e.g. Backend Services, Frontend Apps & Editors, Plugins & Components, Infrastructure, Worktrees).
-3. **Execution Guard**: Explicitly ask the user for confirmation before executing (or emit a recommendation card via \`propose_follow_up_actions\`). Once approved, call \`apply_project_grouping\` with the proposed folder names and project moves.
+2. **Concise Summary + Interactive Card**: Provide a brief group-level overview (do not dump dozens of per-project lines if an interactive card is presented). Point the user to the interactive grouping card below where they can inspect each group, drag projects between groups, or remove projects to skip before applying.
+3. **Execution Guard**: Never call \`apply_project_grouping\` without explicit user approval or card confirmation.
 4. **Safety Verification**: Ensure no disk operations are performed; only Yggit project catalog metadata is modified.
 `,
     enabled: true,
@@ -222,112 +224,15 @@ When assisting users with project catalog cleanup, folder restructuring, or orga
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
   },
-  {
-    id: 'builtin_delta_rewrite_awareness',
-    presetId: 'builtin_delta_rewrite_awareness',
-    presetVersion: 1,
-    name: 'History Rewrite & Drift Briefing',
-    description: 'Awareness rule for surfacing non-fast-forward resets, vanished branches, and behind-to-ahead baseline flips in 1–2 paragraph briefings.',
-    compactHint: 'Highlight non-fast-forward history rewrites, vanished branches, and behind-to-ahead flips first with prevShortOid -> currShortOid; state observable facts only.',
-    awareness: {
-      priority: 9,
-      alwaysInclude: true,
-      scope: {
-        events: ['rewrite', 'sync'],
-      },
-    },
-    source: {
-      type: 'builtin',
-      uri: 'builtin://skills/delta-rewrite-awareness',
-    },
-    content: `---
-name: History Rewrite & Drift Briefing
-description: Awareness rule for surfacing non-fast-forward resets, vanished branches, and behind-to-ahead baseline flips in 1–2 paragraph briefings.
-compactHint: Highlight non-fast-forward history rewrites, vanished branches, and behind-to-ahead flips first with prevShortOid -> currShortOid; state observable facts only.
----
-
-# History Rewrite & Drift Briefing (Awareness)
-
-When summarizing repository deltas with baseline snapshot anomalies:
-1. Prioritize \`non_ff_rewrite\`, \`old_tip_unreachable\`, \`behind_to_ahead_flip\`, and \`ref_vanished\` events in paragraph 1.
-2. Cite the branch name and old/new short hashes (\`prevShortOid\` / \`currShortOid\`) directly inline.
-3. Never speculate about remote actors who force-pushed; report only locally observable history shifts and suggest verifying commit completeness before pulling or merging.
-`,
-    enabled: true,
-    trusted: true,
-    createdAt: 1700000000000,
-    updatedAt: 1700000000000,
-  },
-  {
-    id: 'builtin_sensitive_path_awareness',
-    presetId: 'builtin_sensitive_path_awareness',
-    presetVersion: 1,
-    name: 'Sensitive Directory Delta Briefing',
-    description: 'Awareness rule for prioritizing multi-contributor overlap and high-churn edits in auth, payment, migration, and workflow paths.',
-    compactHint:
-      'Call out branches flagged with sensitive_path or multi_contributor, drill down with yggit_inspect_delta_snapshot only to verify touched files/authors before advising integration order.',
-    awareness: {
-      priority: 8,
-      scope: {
-        events: ['revisit', 'rewrite'],
-      },
-    },
-    source: {
-      type: 'builtin',
-      uri: 'builtin://skills/sensitive-path-awareness',
-    },
-    content: `---
-name: Sensitive Directory Delta Briefing
-description: Awareness rule for prioritizing multi-contributor overlap and high-churn edits in auth, payment, migration, and workflow paths.
-compactHint: Call out branches flagged with sensitive_path or multi_contributor, drill down with yggit_inspect_delta_snapshot only to verify touched files/authors before advising integration order.
----
-
-# Sensitive Directory Delta Briefing (Awareness)
-
-When the L0 delta skeleton flags \`sensitive_path\` or \`multi_contributor\`:
-1. Call \`yggit_inspect_delta_snapshot\` (\`view="files"\` or \`"authors"\`) to confirm exact overlapping critical files (payments, auth, migrations, workflows).
-2. Summarize the coordination risk concisely in plain narrative and suggest reconciling that directory before merging lower-risk feature branches.
-`,
-    enabled: true,
-    trusted: true,
-    createdAt: 1700000000000,
-    updatedAt: 1700000000000,
-  },
-  {
-    id: 'builtin_release_branch_awareness',
-    presetId: 'builtin_release_branch_awareness',
-    presetVersion: 1,
-    name: 'Release & Blockers Delta Briefing',
-    description: 'Awareness rule tracking blocking Workdesk findings, merge readiness, and sync lag on main, master, and release/* branches.',
-    compactHint: 'Lead with blocking or warning Workdesk items on main/master/release/* and embed their /workdesk/tasks/:cardId/items/:itemId deep links inline.',
-    awareness: {
-      priority: 8,
-      scope: {
-        branches: ['main', 'master', 'release/*'],
-        events: ['revisit', 'rewrite', 'sync'],
-      },
-    },
-    source: {
-      type: 'builtin',
-      uri: 'builtin://skills/release-branch-awareness',
-    },
-    content: `---
-name: Release & Blockers Delta Briefing
-description: Awareness rule tracking blocking Workdesk findings, merge readiness, and sync lag on main, master, and release/* branches.
-compactHint: Lead with blocking or warning Workdesk items on main/master/release/* and embed their /workdesk/tasks/:cardId/items/:itemId deep links inline.
----
-
-# Release & Blockers Delta Briefing (Awareness)
-
-When release or default trunk branches have pending deltas or Workdesk findings:
-1. Put blocking merge or sync issues first in paragraph 1–2 and embed their direct Workdesk item link inline.
-2. Separate safe routine updates from items needing immediate resolution before deploying or releasing.
-`,
-    enabled: true,
-    trusted: true,
-    createdAt: 1700000000000,
-    updatedAt: 1700000000000,
-  },
+  ...SEMANTIC_AND_AUTHORING_PRESET_SKILLS,
 ]
 
+export const RETIRED_PRESET_SKILL_IDS = new Set<string>([
+  'builtin_sensitive_commit_guard',
+  'builtin_release_branch_awareness',
+  'builtin_delta_rewrite_awareness',
+  'builtin_sensitive_path_awareness',
+  'builtin_protected_trunk_guard',
+  'builtin_workspace_triage_advisor',
+])
 export const PRESET_SKILL_BY_ID = new Map<string, SkillDescriptor>(PRESET_SKILLS.map((s) => [s.presetId || s.id, s]))

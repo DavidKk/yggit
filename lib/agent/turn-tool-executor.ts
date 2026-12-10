@@ -105,7 +105,8 @@ export async function executeTurnBatchWithApproval(params: {
   // Always gate Agent write/destructive operations through the inline approval card (`onDeferApproval` or `requestApproval`),
   // then mark steps pre-approved (`runWithAgentBatchPreapproval`) so underlying WebMCP handlers never pop up blocking modals.
   const hasBranchCleanup = calls.some((call) => call.toolName === 'yggit_cleanup_branches')
-  const needsBatchGate = batch.requiresApproval || hasBranchCleanup
+  const hasGroupingApply = calls.some((call) => call.toolName === 'apply_project_grouping')
+  const needsBatchGate = batch.requiresApproval || hasBranchCleanup || hasGroupingApply
   const preparedCalls: TurnBatchCallInput[] = []
   const branchesById = new Map<string, ClientServerPendingApprovalBranchCandidate>()
   for (const call of calls) {

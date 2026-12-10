@@ -813,6 +813,9 @@ export type GitAgentMessages = {
   agentErrRateLimit: string
   agentErrTimeout: string
   agentErrNetwork: string
+  agentErrPrivateNetworkBlocked: string
+  agentErrSelfTargetBlocked: string
+  agentErrInvalidUrl: string
   agentErrCliExit: string
   agentErrContextLimit: string
   agentErrServer: string
@@ -909,6 +912,10 @@ export type GitAgentMessages = {
   sessionMenuTooltip: string
   newSession: string
   newSessionTooltip: string
+  activeRunsTooltip: string
+  activeRunsCount: string
+  activeRunsTitle: string
+  activeRunInspect: string
   renameSessionTooltip: string
   renameSessionPlaceholder: string
   deleteSessionTooltip: string
@@ -1024,4 +1031,30 @@ export type GitAgentMessages = {
   modelPromptAutoResolvedHint?: string
   modelPromptManageLink?: string
   modelPromptCustomBadge?: string
+  projectGroupingCardTitle?: string
+  projectGroupingCardReason?: string
+  projectGroupingApplyAction?: string
+  projectGroupingSearchPlaceholder?: string
+  projectGroupingExpandAll?: string
+  projectGroupingCollapseAll?: string
+  projectGroupingReset?: string
+  projectGroupingSkipGroupTip?: string
+  projectGroupingSkipProjectTip?: string
+  projectGroupingSkippedTitle?: string
+  projectGroupingRestoreAll?: string
+  projectGroupingRestoreProjectTip?: string
+  projectGroupingEmptyDropHint?: string
+  projectGroupingModifiedBadge?: string
+  projectGroupingDragHint?: string
+  navOpenWorkdesk: string
+  navOpenWorkdeskTask: string
+  navOpenWatchResults: string
+  navOpenWatchTask: string
+  navOpenProjectList: string
+  navOpenRepo: string
+  navViewRunLogs: string
+  navCardCompletedTitle: string
+  bgRunCompletedToast: string
+  bgRunFailedToast: string
+  bgRunViewResult: string
 }

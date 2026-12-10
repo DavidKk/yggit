@@ -204,18 +204,24 @@ describe('Workspace Logs & Workdesk WebMCP tools', () => {
     const customTools = new Map(buildWorkdeskTools(() => customCtx).map((tool) => [tool.name, tool]))
     const listPresetsRes = customTools.get('yggit_list_workdesk_presets_and_tasks')!.execute({}) as { ok: boolean; presets: Array<{ presetId: string }> }
     expect(listPresetsRes.ok).toBe(true)
-    expect(listPresetsRes.presets.length).toBeGreaterThanOrEqual(6)
+    expect(Array.isArray(listPresetsRes.presets)).toBe(true)
 
     expect(await customTools.get('yggit_manage_workdesk_custom_task')!.execute({ action: 'open_settings' })).toMatchObject({ ok: true, action: 'open_settings' })
     expect(openCustomTasksSettings).toHaveBeenCalledWith(null)
 
     expect(
       await customTools.get('yggit_manage_workdesk_custom_task')!.execute({
-        action: 'add_preset',
-        presetId: 'preset_sensitive_paths',
+        action: 'create',
+        title: 'Custom Checkout Watch',
+        instruction: 'Watch checkout code semantically.',
       })
-    ).toMatchObject({ ok: true, action: 'add_preset' })
-    expect(createAgentTask).toHaveBeenCalledWith({ presetId: 'preset_sensitive_paths' })
+    ).toMatchObject({ ok: true, action: 'create' })
+    expect(createAgentTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Custom Checkout Watch',
+        instruction: 'Watch checkout code semantically.',
+      })
+    )
 
     scanSpy.mockRestore()
   })

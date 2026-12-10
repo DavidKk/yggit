@@ -1,5 +1,6 @@
 'use client'
 
+import { notifyAgentRunsChanged } from '@/lib/agent/local-server-sync'
 import { getDriverMode } from '@/lib/git/driver'
 import { saveSkill } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
@@ -8,6 +9,7 @@ import {
   type AgentTaskOrigin,
   buildDefaultSeededPresetTasks,
   evaluateAgentTaskAgainstDelta,
+  isRetiredWorkdeskPresetTask,
   WORKDESK_TASK_PRESETS,
   type WorkdeskAgentTask,
   type WorkdeskAgentTaskMatch,
@@ -42,8 +44,8 @@ function readEdgeTasks(): WorkdeskAgentTask[] {
       return seeded
     }
     const parsed = JSON.parse(raw) as WorkdeskAgentTask[] | EdgeTasksStoreShape
-    if (Array.isArray(parsed)) return parsed
-    return Array.isArray(parsed?.tasks) ? parsed.tasks : []
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.tasks) ? parsed.tasks : []
+    return list.filter((t) => !isRetiredWorkdeskPresetTask(t))
   } catch {
     return []
   }
@@ -297,6 +299,7 @@ export async function createWorkdeskAgentTaskUi(input: {
   events?: Array<'revisit' | 'rewrite' | 'sync'>
   alwaysInclude?: boolean
   priority?: number
+  contextCapabilities?: SkillDescriptor['contextCapabilities']
   enabled?: boolean
 }): Promise<WorkdeskAgentTask> {
   let effectiveSkillId = input.skillId?.trim() || undefined
@@ -380,22 +383,80 @@ export async function deleteWorkdeskAgentTaskUi(taskId: string): Promise<void> {
   notifyWorkdeskAgentTasksChanged()
 }
 
-export async function runWorkdeskAgentTaskUi(taskId: string): Promise<{ task: WorkdeskAgentTask; matches: WorkdeskAgentTaskMatch[] }> {
-  if (getDriverMode() !== 'local') {
-    const res = await executeEdgeWorkdeskAgentTool('run_workdesk_task', { taskId })
-    if (!res.ok) throw new Error(String((res.result as { error?: string })?.error || 'Failed to run task'))
-    return res.result as { task: WorkdeskAgentTask; matches: WorkdeskAgentTaskMatch[] }
+export interface RunWorkdeskAgentTaskResult {
+  task: WorkdeskAgentTask
+  matches?: WorkdeskAgentTaskMatch[]
+  runId?: string
+  sessionId?: string
+  alreadyRunning?: boolean
+}
+
+const inFlightRunRequests = new Set<string>()
+
+export async function runWorkdeskAgentTaskUi(taskId: string, options?: { notifyTarget?: { projectKey?: string; sessionId?: string } }): Promise<RunWorkdeskAgentTaskResult> {
+  if (inFlightRunRequests.has(taskId)) {
+    return {
+      task: {
+        id: taskId,
+        source: 'agent',
+        title: '',
+        description: '',
+        instruction: '',
+        category: 'review',
+        enabled: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        activeRunId: 'pending',
+      },
+      alreadyRunning: true,
+    }
   }
-  const res = await fetch('/api/git/workdesk/agent-tasks', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ taskId, action: 'run' }),
-  })
-  const json = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(json?.error?.message || 'Failed to run task')
-  const data = unwrapApiData<{ task: WorkdeskAgentTask; matches: WorkdeskAgentTaskMatch[] }>(json)
-  notifyWorkdeskAgentTasksChanged()
-  return data
+  inFlightRunRequests.add(taskId)
+  try {
+    if (getDriverMode() !== 'local') {
+      const res = await executeEdgeWorkdeskAgentTool('run_workdesk_task', { taskId })
+      if (!res.ok) throw new Error(String((res.result as { error?: string })?.error || 'Failed to run task'))
+      return res.result as { task: WorkdeskAgentTask; matches: WorkdeskAgentTaskMatch[] }
+    }
+    const res = await fetch('/api/git/workdesk/agent-tasks', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        taskId,
+        action: 'run',
+        ...(options?.notifyTarget?.projectKey ? { notifyProjectKey: options.notifyTarget.projectKey } : {}),
+        ...(options?.notifyTarget?.sessionId ? { notifySessionId: options.notifyTarget.sessionId } : {}),
+      }),
+    })
+    const json = await res.json().catch(() => null)
+    if (res.status === 409) {
+      const conflictData = (json?.data || {}) as { task?: WorkdeskAgentTask; activeRunId?: string; sessionId?: string }
+      notifyWorkdeskAgentTasksChanged()
+      notifyAgentRunsChanged()
+      if (conflictData.task) {
+        return {
+          task: conflictData.task,
+          runId: conflictData.activeRunId || conflictData.task.activeRunId,
+          sessionId: conflictData.sessionId || conflictData.task.activeSessionId,
+          alreadyRunning: true,
+        }
+      }
+      throw new Error(json?.error?.message || 'Task is already running')
+    }
+    if (!res.ok) throw new Error(json?.error?.message || 'Failed to run task')
+    const data = unwrapApiData<{ task: WorkdeskAgentTask; runId?: string; sessionId?: string; matches?: WorkdeskAgentTaskMatch[] }>(json)
+    notifyWorkdeskAgentTasksChanged()
+    notifyAgentRunsChanged()
+    return {
+      task: data.task,
+      runId: data.runId || data.task.activeRunId,
+      sessionId: data.sessionId || data.task.activeSessionId,
+      matches: data.matches,
+      alreadyRunning: false,
+    }
+  } finally {
+    inFlightRunRequests.delete(taskId)
+  }
 }
 
 let inFlightRunAllTasks: Promise<WorkdeskAgentTask[]> | null = null

@@ -3,17 +3,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { DATA_DIR } from '@/constants/paths'
+import { normalizeWatchCapabilities, type SkillWatchContextCapability } from '@/lib/skills/types'
 import {
   type AgentTaskCategory,
   type AgentTaskOrigin,
   buildDefaultSeededPresetTasks,
   dedupeWorkdeskAgentMatches,
   evaluateAgentTaskAgainstDelta,
+  isRetiredWorkdeskPresetTask,
   WORKDESK_TASK_PRESETS,
   type WorkdeskAgentTask,
 } from '@/lib/workdesk/agent-tasks'
 import type { DeltaSkeletonL0 } from '@/lib/workdesk/delta-types'
 import type { WorkdeskStoreData } from '@/lib/workdesk/types'
+import { findGlobalActiveRunById } from '@/services/agent/active-runs-registry'
 import { listLatestStagedDeltaBundles, readStagedDeltaBundle } from '@/services/git/workdesk-delta-store'
 
 interface AgentTaskStoreFile {
@@ -78,7 +81,47 @@ export function listServerAgentTasks(baseDir?: string): WorkdeskAgentTask[] {
     writeAgentStoreFile({ version: 1, initialized: true, dismissedPresetIds: [], tasks: seeded }, baseDir)
     return seeded
   }
-  return raw.tasks
+  const activeTasks = raw.tasks.filter((task) => !isRetiredWorkdeskPresetTask(task))
+  const dismissed = new Set(raw.dismissedPresetIds || [])
+  const existingKeys = new Set(activeTasks.flatMap((t) => [t.id, t.presetId, t.skillId].filter((v): v is string => Boolean(v))))
+  let storeChanged = activeTasks.length !== raw.tasks.length
+  for (const def of buildDefaultSeededPresetTasks()) {
+    if (dismissed.has(def.presetId || '') || dismissed.has(def.skillId || '') || existingKeys.has(def.id) || existingKeys.has(def.presetId || '')) {
+      continue
+    }
+    activeTasks.push(def)
+    storeChanged = true
+  }
+  const cleanedTasks = activeTasks.map((task) => {
+    if (task.activeRunId && !findGlobalActiveRunById(task.activeRunId)) {
+      storeChanged = true
+      const next: WorkdeskAgentTask = {
+        ...task,
+        lastRunId: task.lastRunId || task.activeRunId,
+        lastRunAt: task.lastRunAt || Date.now(),
+        lastRunStatus: task.lastRunStatus || 'error',
+        lastRunMessage: task.lastRunMessage || 'Interrupted while background check was active',
+      }
+      delete next.activeRunId
+      delete next.activeSessionId
+      delete next.activePhase
+      delete next.runningStartedAt
+      return next
+    }
+    return task
+  })
+  if (storeChanged) {
+    writeAgentStoreFile(
+      {
+        version: 1,
+        initialized: true,
+        dismissedPresetIds: raw.dismissedPresetIds || [],
+        tasks: cleanedTasks,
+      },
+      baseDir
+    )
+  }
+  return cleanedTasks
 }
 
 export function isSystemWorkdeskTaskId(taskId: string, baseDir?: string): boolean {
@@ -152,6 +195,7 @@ export interface CreateAgentTaskInput {
   events?: Array<'revisit' | 'rewrite' | 'sync'>
   alwaysInclude?: boolean
   priority?: number
+  contextCapabilities?: SkillWatchContextCapability[]
   enabled?: boolean
 }
 
@@ -178,6 +222,7 @@ export function createServerAgentTask(input: CreateAgentTaskInput, baseDir?: str
         ...(input.events !== undefined ? { events: input.events } : {}),
         ...(typeof input.alwaysInclude === 'boolean' ? { alwaysInclude: input.alwaysInclude } : {}),
         ...(typeof input.priority === 'number' ? { priority: input.priority } : {}),
+        ...(input.contextCapabilities !== undefined ? { contextCapabilities: normalizeWatchCapabilities(input.contextCapabilities) } : {}),
         enabled: input.enabled !== false,
         updatedAt: now,
       }
@@ -188,6 +233,11 @@ export function createServerAgentTask(input: CreateAgentTaskInput, baseDir?: str
   }
 
   const origin: AgentTaskOrigin = input.origin || (preset ? 'preset' : 'agent')
+  const caps = input.contextCapabilities?.length
+    ? normalizeWatchCapabilities(input.contextCapabilities)
+    : preset?.contextCapabilities?.length
+      ? [...preset.contextCapabilities]
+      : undefined
   const task: WorkdeskAgentTask = {
     id: `agent_task_${now.toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
     source: 'agent',
@@ -204,6 +254,7 @@ export function createServerAgentTask(input: CreateAgentTaskInput, baseDir?: str
     ...(input.events?.length ? { events: input.events } : preset?.defaultScope.events ? { events: [...preset.defaultScope.events] } : {}),
     ...(typeof input.alwaysInclude === 'boolean' ? { alwaysInclude: input.alwaysInclude } : {}),
     ...(typeof input.priority === 'number' ? { priority: input.priority } : {}),
+    ...(caps?.length ? { contextCapabilities: caps } : {}),
     enabled: input.enabled !== false,
     createdAt: now,
     updatedAt: now,
@@ -231,10 +282,19 @@ export function updateServerAgentTask(
       | 'events'
       | 'alwaysInclude'
       | 'priority'
+      | 'contextCapabilities'
       | 'enabled'
       | 'lastRunAt'
+      | 'lastRunStatus'
+      | 'lastRunMessage'
       | 'lastResults'
-    >
+      | 'lastRunId'
+      | 'runningStartedAt'
+    > & {
+      activeRunId?: string | null
+      activeSessionId?: string | null
+      activePhase?: string | null
+    }
   >,
   baseDir?: string
 ): { ok: true; task: WorkdeskAgentTask } | { ok: false; error: string } {
@@ -272,12 +332,28 @@ export function updateServerAgentTask(
     ...(patch.events !== undefined ? { events: patch.events } : {}),
     ...(typeof patch.alwaysInclude === 'boolean' ? { alwaysInclude: patch.alwaysInclude } : {}),
     ...(typeof patch.priority === 'number' ? { priority: patch.priority } : {}),
+    ...(patch.contextCapabilities !== undefined ? { contextCapabilities: normalizeWatchCapabilities(patch.contextCapabilities) } : {}),
     ...(typeof patch.enabled === 'boolean' ? { enabled: patch.enabled } : {}),
+    ...(typeof patch.lastRunId === 'string' ? { lastRunId: patch.lastRunId } : {}),
+    ...(typeof patch.runningStartedAt === 'number' ? { runningStartedAt: patch.runningStartedAt } : {}),
+    ...(typeof patch.activeRunId === 'string' && patch.activeRunId ? { activeRunId: patch.activeRunId } : {}),
+    ...(typeof patch.activeSessionId === 'string' && patch.activeSessionId ? { activeSessionId: patch.activeSessionId } : {}),
+    ...(typeof patch.activePhase === 'string' ? { activePhase: patch.activePhase } : {}),
     ...(typeof patch.lastRunAt === 'number' ? { lastRunAt: patch.lastRunAt } : {}),
+    ...(patch.lastRunStatus !== undefined ? { lastRunStatus: patch.lastRunStatus } : {}),
+    ...(patch.lastRunMessage !== undefined ? { lastRunMessage: patch.lastRunMessage } : {}),
     ...(patch.lastResults !== undefined ? { lastResults: patch.lastResults } : {}),
     ...(current.presetId && contentEdited ? { isCustomized: true } : {}),
     updatedAt: Date.now(),
   }
+  if (patch.activeRunId === null) {
+    delete updated.activeRunId
+    delete updated.activeSessionId
+    delete updated.activePhase
+    delete updated.runningStartedAt
+  }
+  if (patch.activeSessionId === null) delete updated.activeSessionId
+  if (patch.activePhase === null) delete updated.activePhase
   tasks[idx] = updated
   writeAgentStoreFile({ version: 1, initialized: true, dismissedPresetIds: raw?.dismissedPresetIds || [], tasks }, baseDir)
   return { ok: true, task: updated }

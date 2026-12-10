@@ -1,7 +1,11 @@
+import { NextResponse } from 'next/server'
+
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
+import { normalizeWatchCapabilities } from '@/lib/skills/types'
 import { createServerAgentTask, deleteServerAgentTask, listAllWorkdeskTasksForAgent, updateServerAgentTask } from '@/services/git/workdesk-agent-tasks-store'
-import { runAllEnabledServerWorkdeskTasksLive, runServerAgentWorkdeskTaskWithLiveScan } from '@/services/git/workdesk-skill-watch-runner'
+import { runAllEnabledServerWorkdeskTasksLive } from '@/services/git/workdesk-skill-watch-runner'
+import { triggerServerWorkdeskTaskRun } from '@/services/git/workdesk-watch-background-run'
 
 export const runtime = 'nodejs'
 
@@ -32,6 +36,7 @@ export const POST = defineApiRoute('post:/api/git/workdesk/agent-tasks', async (
       events?: unknown
       alwaysInclude?: unknown
       priority?: unknown
+      contextCapabilities?: unknown
       enabled?: unknown
     }
     const title = typeof body?.title === 'string' ? body.title.trim() : ''
@@ -55,6 +60,7 @@ export const POST = defineApiRoute('post:/api/git/workdesk/agent-tasks', async (
       events: Array.isArray(body?.events) ? body.events.filter((v): v is 'revisit' | 'rewrite' | 'sync' => v === 'revisit' || v === 'rewrite' || v === 'sync') : undefined,
       alwaysInclude: typeof body?.alwaysInclude === 'boolean' ? body.alwaysInclude : undefined,
       priority: typeof body?.priority === 'number' ? body.priority : undefined,
+      contextCapabilities: Array.isArray(body?.contextCapabilities) ? normalizeWatchCapabilities(body.contextCapabilities) : undefined,
       enabled: body?.enabled !== false,
     })
     return apiOk({ task })
@@ -69,6 +75,8 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
       taskId?: unknown
       action?: unknown
       snapshotId?: unknown
+      notifyProjectKey?: unknown
+      notifySessionId?: unknown
       title?: unknown
       description?: unknown
       instruction?: unknown
@@ -80,6 +88,7 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
       events?: unknown
       alwaysInclude?: unknown
       priority?: unknown
+      contextCapabilities?: unknown
       enabled?: unknown
     }
     const taskId = typeof body?.taskId === 'string' ? body.taskId.trim() : ''
@@ -94,9 +103,26 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
 
     if (body?.action === 'run') {
       const snapshotId = typeof body?.snapshotId === 'string' ? body.snapshotId.trim() : undefined
-      const runRes = await runServerAgentWorkdeskTaskWithLiveScan(taskId, { snapshotId })
-      if (!runRes.ok) return apiBadRequest(runRes.error)
-      return apiOk({ task: runRes.task, matches: runRes.matches })
+      const notifyProjectKey = typeof body?.notifyProjectKey === 'string' ? body.notifyProjectKey.trim() : undefined
+      const notifySessionId = typeof body?.notifySessionId === 'string' ? body.notifySessionId.trim() : undefined
+      const runRes = triggerServerWorkdeskTaskRun(taskId, {
+        snapshotId,
+        ...(notifyProjectKey ? { notifyTarget: { projectKey: notifyProjectKey, ...(notifySessionId ? { sessionId: notifySessionId } : {}) } } : {}),
+      })
+      if (!runRes.ok) {
+        if (runRes.conflict) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: { code: 'CONFLICT', message: runRes.error },
+              data: { task: runRes.task, activeRunId: runRes.activeRunId, sessionId: runRes.sessionId },
+            },
+            { status: 409 }
+          )
+        }
+        return apiBadRequest(runRes.error)
+      }
+      return apiOk({ task: runRes.task, runId: runRes.runId, sessionId: runRes.sessionId })
     }
 
     const updated = updateServerAgentTask(taskId, {
@@ -111,6 +137,7 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
       ...(Array.isArray(body?.events) ? { events: body.events.filter((v): v is 'revisit' | 'rewrite' | 'sync' => v === 'revisit' || v === 'rewrite' || v === 'sync') } : {}),
       ...(typeof body?.alwaysInclude === 'boolean' ? { alwaysInclude: body.alwaysInclude } : {}),
       ...(typeof body?.priority === 'number' ? { priority: body.priority } : {}),
+      ...(Array.isArray(body?.contextCapabilities) ? { contextCapabilities: normalizeWatchCapabilities(body.contextCapabilities) } : {}),
       ...(typeof body?.enabled === 'boolean' ? { enabled: body.enabled } : {}),
     })
     if (!updated.ok) return apiBadRequest(updated.error)

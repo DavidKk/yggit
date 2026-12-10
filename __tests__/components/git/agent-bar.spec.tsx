@@ -3,6 +3,8 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { AgentApprovalBanner } from '@/components/git/agent/AgentApprovalBanner'
+import { AgentSuggestionCard } from '@/components/git/agent/AgentSuggestionCard'
 import { getPillDistance, GitAgentBar, SNAP_DISTANCE } from '@/components/git/agent/GitAgentBar'
 import { AgentContext, type AgentContextValue, AgentProvider, DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context'
 import { DEFAULT_MODEL_FILTER } from '@/lib/agent/model-filter'
@@ -15,6 +17,7 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({ useT: () => (key: string)
 jest.mock('@/lib/agent/openapi-client', () => ({ testAgentConnection: jest.fn(), sendAgentCompletion: jest.fn() }))
 jest.mock('@/lib/agent/spotlight-context', () => ({ useOptionalSpotlight: () => null }))
 jest.mock('@/components/sk', () => ({
+  Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Spinner: () => <span data-testid="spinner" />,
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   Button: (props: React.ComponentProps<'button'>) => <button type="button" {...props} />,
@@ -815,5 +818,180 @@ describe('GitAgentBar', () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(mockContext.sendMessage).toHaveBeenCalledWith('只查本地分支', undefined)
+  })
+
+  it('surfaces active background model runs count badge on collapsed pill and popover trigger when expanded', () => {
+    const cancelGlobalRun = jest.fn(async () => true)
+    const mockContext: AgentContextValue = {
+      config: DEFAULT_MODEL_PROFILE.config,
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: DEFAULT_MODEL_PROFILE.id,
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(),
+      dockMode: 'collapsed',
+      setDockMode: jest.fn(),
+      messages: [],
+      isProcessing: false,
+      sendMessage: jest.fn(),
+      retryMessage: jest.fn(),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+      globalActiveRuns: [
+        {
+          runId: 'watch_run_1',
+          projectKey: 'local:workdesk',
+          sessionId: 'workdesk:agent_task_1',
+          kind: 'workdesk_watch',
+          title: 'Debug Bypass Watch',
+          phaseLabel: 'Evaluating 2 active repos…',
+          taskId: 'agent_task_1',
+          modelLabel: 'deepseek-v4-pro',
+          status: 'running',
+          startedAt: Date.now(),
+          updatedAt: Date.now(),
+          cancellable: true,
+        },
+      ],
+      cancelGlobalRun,
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <GitAgentBar />
+        </AgentContext.Provider>
+      )
+    })
+
+    // Collapsed pill renders active count badge '1'
+    expect(host.textContent).toContain('1')
+
+    // Expand bar -> unified active-model-runs-trigger appears inside bar actions
+    const form = host.querySelector('form')!
+    act(() => {
+      form.click()
+      jest.advanceTimersByTime(450)
+    })
+
+    const runsTrigger = host.querySelector('[data-testid="active-model-runs-trigger"]') as HTMLButtonElement | null
+    expect(runsTrigger).not.toBeNull()
+    expect(runsTrigger?.textContent).toContain('gitAgent.activeRunsCount')
+  })
+
+  it('renders mode-aware navigation jump links inside AgentSuggestionCard', () => {
+    window.history.pushState(null, '', '/local/git/demo')
+    try {
+      act(() => {
+        root.render(
+          <AgentSuggestionCard
+            messageId="m_nav_1"
+            suggestionCard={{
+              id: 'card_nav_1',
+              title: 'Watch finished',
+              reason: 'Found 1 risk',
+              navigationLinks: [
+                {
+                  id: 'l1',
+                  label: 'View findings',
+                  labelKey: 'gitAgent.navOpenWatchResults',
+                  labelParams: { count: 1 },
+                  href: '/workdesk/tasks/t1',
+                  icon: 'workdesk',
+                  primary: true,
+                },
+                { id: 'l2', label: 'View logs', labelKey: 'gitAgent.navViewRunLogs', href: '/dev/agent-logs?q=watch_1', icon: 'logs' },
+              ],
+              actions: [],
+              status: 'active',
+              createdAt: 100,
+            }}
+          />
+        )
+      })
+
+      const hrefs = Array.from(host.querySelectorAll('[data-testid="agent-suggestion-nav-links"] a')).map((a) => a.getAttribute('href'))
+      expect(hrefs).toEqual(['/local/workdesk/tasks/t1', '/dev/agent-logs?q=watch_1'])
+    } finally {
+      window.history.pushState(null, '', '/')
+    }
+  })
+
+  it('renders resolved approval operation commandPreview alongside failure details', () => {
+    const mockContext: AgentContextValue = {
+      config: DEFAULT_MODEL_PROFILE.config,
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: DEFAULT_MODEL_PROFILE.id,
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
+      dockMode: 'collapsed',
+      setDockMode: jest.fn(),
+      sessionId: 'sess_1',
+      sessions: [],
+      createNewSession: jest.fn(),
+      switchSession: jest.fn(),
+      renameSession: jest.fn(),
+      messages: [],
+      isProcessing: false,
+      sendMessage: jest.fn(async () => {}),
+      stopRun: jest.fn(),
+      retryMessage: jest.fn(async () => {}),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      activeBranch: '',
+      setActiveBranch: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <AgentApprovalBanner
+            messageId="m_err_card"
+            approvalCard={{
+              approval: {
+                id: 'app_1',
+                tool: 'yggit_manage_workdesk_card',
+                args: { action: 'dismiss', cardId: 'card_1' },
+                commandPreview: 'yggit_manage_workdesk_card(action=dismiss, cardId=card_1)',
+                risk: 'write',
+                scope: 'local',
+                summary: 'Dismiss Workdesk card "card_1"',
+                createdAt: 100,
+              },
+              calls: [{ toolName: 'yggit_manage_workdesk_card', parsedArgs: { action: 'dismiss', cardId: 'card_1' } }],
+              status: 'error',
+              resultSummary: 'Card "card_1" is unavailable.',
+            }}
+          />
+        </AgentContext.Provider>
+      )
+    })
+
+    expect(host.textContent).toContain('Dismiss Workdesk card "card_1"')
+    expect(host.textContent).toContain('yggit_manage_workdesk_card(action=dismiss, cardId=card_1)')
+    expect(host.textContent).toContain('Card "card_1" is unavailable.')
   })
 })

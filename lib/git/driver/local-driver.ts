@@ -6,23 +6,24 @@ import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitLogVi
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
 import { postLocalCatalogAction, postLocalCommitAction, postLocalSyncAction, postLocalWorktreeAction } from './local-driver-http'
-import type {
-  AddProjectPayload,
-  AddRemoteProjectOptions,
-  GitBlameLine,
-  GitCheckoutOptions,
-  GitCommitOptions,
-  GitDeleteFolderResult,
-  GitFetchOptions,
-  GitPullOptions,
-  GitPushOptions,
-  GitStashOptions,
-  IGitDriver,
-  ReadBlobOptions,
-  ReadBlobSegmentOptions,
-  ReadCommitDiffOptions,
-  ReadLogOptions,
-  SearchLogOptions,
+import {
+  type AddProjectPayload,
+  type AddRemoteProjectOptions,
+  dispatchWorktreeChanged,
+  type GitBlameLine,
+  type GitCheckoutOptions,
+  type GitCommitOptions,
+  type GitDeleteFolderResult,
+  type GitFetchOptions,
+  type GitPullOptions,
+  type GitPushOptions,
+  type GitStashOptions,
+  type IGitDriver,
+  type ReadBlobOptions,
+  type ReadBlobSegmentOptions,
+  type ReadCommitDiffOptions,
+  type ReadLogOptions,
+  type SearchLogOptions,
 } from './types'
 
 const inFlightRequests = new Map<string, Promise<unknown>>()
@@ -337,6 +338,7 @@ export class LocalGitDriver implements IGitDriver {
             noVerify: opts.noVerify,
             pushAfter: opts.pushAfter,
             ...(opts.fixCaseIssues ? { fixCaseIssues: true } : {}),
+            ...(opts.allowSensitiveCommit ? { allowSensitiveCommit: true } : {}),
             ...(ephemeralCredentialId ? { ephemeralCredentialId } : {}),
           }),
         })
@@ -457,6 +459,7 @@ export class LocalGitDriver implements IGitDriver {
     if (!res.ok || data.ok === false) {
       throw new Error(readApiErrorMessage(data, 'Failed to stage changes'))
     }
+    dispatchWorktreeChanged(repo, files)
     return { ok: true, message: data.message || 'Changes staged' }
   }
 
@@ -470,6 +473,7 @@ export class LocalGitDriver implements IGitDriver {
     if (!res.ok || data.ok === false) {
       throw new Error(readApiErrorMessage(data, 'Failed to normalize case-sensitive paths'))
     }
+    dispatchWorktreeChanged(repo, files)
     return { ok: true, message: data.message || 'Normalized case-sensitive paths', fixedCount: data.fixedCount }
   }
 
@@ -483,6 +487,7 @@ export class LocalGitDriver implements IGitDriver {
     if (!res.ok || data.ok === false) {
       throw new Error(readApiErrorMessage(data, 'Failed to unstage changes'))
     }
+    dispatchWorktreeChanged(repo, files)
     return { ok: true, message: data.message || 'Changes unstaged' }
   }
 
@@ -496,7 +501,25 @@ export class LocalGitDriver implements IGitDriver {
     if (!res.ok || data.ok === false) {
       throw new Error(readApiErrorMessage(data, 'Failed to discard changes'))
     }
+    dispatchWorktreeChanged(repo, files)
     return { ok: true, message: data.message || 'Changes discarded' }
+  }
+
+  async applyPatch(
+    repo: string,
+    options: { patch: string; mode: 'stage' | 'unstage' | 'discard'; scope?: 'unstaged' | 'staged'; filePath?: string }
+  ): Promise<{ ok: boolean; message: string }> {
+    const res = await fetch('/api/git/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'apply-patch', repo, ...options }),
+    })
+    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string }
+    if (!res.ok || data.ok === false) {
+      throw new Error(readApiErrorMessage(data, 'Failed to apply partial patch'))
+    }
+    dispatchWorktreeChanged(repo, options.filePath ? [options.filePath] : [])
+    return { ok: true, message: data.message || 'Applied partial patch' }
   }
 
   private runSyncWithRecovery(repo: string, action: 'push' | 'pull' | 'fetch', options: Record<string, unknown> | undefined, fallbackErr: string, fallbackOk: string) {

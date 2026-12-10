@@ -58,6 +58,21 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
   if (trimmed.startsWith('{')) {
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>
+      if ('groupedSummary' in parsed && parsed.plan && typeof parsed.plan === 'object') {
+        const rawPlan = parsed.plan as Record<string, unknown>
+        const compactPlanPayload = {
+          message: parsed.message,
+          totalProjects: parsed.totalProjects ?? rawPlan.totalProjects,
+          sourceGroupName: rawPlan.sourceGroupName,
+          newGroupsToCreate: parsed.newGroupsToCreate ?? rawPlan.newGroupsToCreate,
+          actionsCount: Array.isArray(rawPlan.actions) ? rawPlan.actions.length : 0,
+          groupStats: parsed.groupStats,
+        }
+        const withSummaryStr = JSON.stringify({ ...compactPlanPayload, groupedSummary: parsed.groupedSummary })
+        if (withSummaryStr.length <= maxChars) return withSummaryStr
+        const statsOnlyStr = JSON.stringify(compactPlanPayload)
+        if (statsOnlyStr.length <= maxChars) return statsOnlyStr
+      }
       for (const arrayKey of ['items', 'commits', 'merges', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files', 'entries', 'stashes', 'results'] as const) {
         const rawList = parsed[arrayKey]
         if (!Array.isArray(rawList)) continue

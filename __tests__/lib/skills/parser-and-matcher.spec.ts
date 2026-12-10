@@ -233,5 +233,16 @@ compactHint: Check localMergedBranches and propose cleanup.
       expect(merged.some((s) => s.presetId === 'builtin_conflict_resolution')).toBe(true)
       expect(changed.length).toBeGreaterThanOrEqual(3)
     })
+
+    it('prioritizes builtin_yggit_skill_authoring Meta-Skill when writing skills or listing skills/tasks', () => {
+      const ctx = extractSkillMatchContext([
+        { role: 'user', content: '查看现有规则' },
+        { role: 'tool', name: 'list_skills', content: '[]' },
+      ])
+      const byPrompt = matchSkillsForPrompt('帮我写个 skill 监控 release 分支', PRESET_SKILLS)
+      const byAfterTool = matchSkillsForPrompt('创建一个新规则', PRESET_SKILLS, ctx)
+      expect(byPrompt.some((s) => s.id === 'builtin_yggit_skill_authoring')).toBe(true)
+      expect(byAfterTool.some((s) => s.id === 'builtin_yggit_skill_authoring')).toBe(true)
+    })
   })
 })

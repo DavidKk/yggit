@@ -10,7 +10,7 @@ import { callMcpTool } from '@/lib/mcp/client'
 import { listMcpServers } from '@/lib/mcp/storage'
 import type { McpServerConfig } from '@/lib/mcp/types'
 import { listSkills, saveSkill } from '@/lib/skills/storage'
-import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
+import { isSkillAwarenessOptedIn, normalizeWatchCapabilities, type SkillDescriptor } from '@/lib/skills/types'
 import { type AgentTaskCategory, findWorkdeskTaskForSkill, inferWorkdeskDefaultsForSkill } from '@/lib/workdesk/agent-tasks'
 import { createWorkdeskAgentTaskUi, executeEdgeWorkdeskAgentTool, fetchWorkdeskAgentTasks } from '@/lib/workdesk/agent-tasks-client'
 import { inspectClientDeltaSnapshot } from '@/lib/workdesk/delta-query'
@@ -203,19 +203,37 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
   if (toolName === 'analyze_project_groups') {
     try {
       const projects = await getCatalogProjects()
+      const existingGroups = Array.from(new Set(projects.map((p) => (p.group || '').trim()).filter(Boolean)))
       const sourceGroup = args.sourceGroup ? String(args.sourceGroup) : undefined
       const plan = classifyProjects(projects, sourceGroup)
       const groupedSummary: Record<string, string[]> = {}
+      const groupReasons: Record<string, string> = {}
       for (const action of plan.actions) {
         if (!groupedSummary[action.targetGroup]) groupedSummary[action.targetGroup] = []
         groupedSummary[action.targetGroup].push(action.projectName)
+        if (!groupReasons[action.targetGroup] && action.reason) {
+          groupReasons[action.targetGroup] = action.reason
+        }
       }
+      const groupStats = Object.entries(groupedSummary).map(([targetGroup, names]) => ({
+        targetGroup,
+        count: names.length,
+        reason: groupReasons[targetGroup] || '',
+        sampleProjects: names.slice(0, 6),
+      }))
       return {
         ok: true,
         result: {
-          message: `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`,
-          plan,
+          message:
+            plan.actions.length > 0
+              ? `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`
+              : `已为您检查 ${plan.totalProjects} 个项目：当前均已归类到对应分组，无需再次迁移；若工作台仍提示某分组堆叠，可在详情页点击「标记此分组已整理」将其完成。`,
+          totalProjects: plan.totalProjects,
+          newGroupsToCreate: plan.newGroupsToCreate,
+          existingGroups,
+          groupStats,
           groupedSummary,
+          plan,
         },
       }
     } catch (err) {
@@ -234,19 +252,45 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
         }
       }
       let successCount = 0
+      let failedCount = 0
+      const settledByGroup: Record<string, string[]> = {}
       for (const move of moves) {
-        if (move.projectId && move.targetGroup) {
-          await driver.moveProject(move.projectId, move.targetGroup).catch(() => {})
+        if (!move.projectId || !move.targetGroup) continue
+        try {
+          await driver.moveProject(move.projectId, move.targetGroup)
           successCount++
+          const groupKey = move.targetGroup.trim()
+          if (!settledByGroup[groupKey]) settledByGroup[groupKey] = []
+          settledByGroup[groupKey].push(move.projectId)
+        } catch {
+          failedCount++
         }
       }
-      void workdeskEngine.recomputeOrganizationHygiene().catch(() => {})
+      if (typeof window !== 'undefined' && (successCount > 0 || groupsToCreate.length > 0)) {
+        window.dispatchEvent(new CustomEvent('yggit:projects_updated'))
+      }
+      if (successCount > 0) {
+        const refreshed = await driver.getProjects().catch(() => null)
+        if (refreshed?.projects?.length) {
+          for (const targetGroup of Object.keys(settledByGroup)) {
+            const members = refreshed.projects.filter((project) => (project.group || '个人项目').trim() === targetGroup).map((project) => project.id)
+            if (members.length > 0) settledByGroup[targetGroup] = members
+          }
+        }
+        await workdeskEngine.markOrganizationGroupsSettled(settledByGroup).catch(() => {})
+      } else {
+        await workdeskEngine.recomputeOrganizationHygiene().catch(() => {})
+      }
       return {
-        ok: true,
+        ok: failedCount === 0 || successCount > 0,
         result: {
-          message: `成功创建 ${groupsToCreate.length} 个分组，并已将 ${successCount} 个项目迁移至新分组。`,
+          message:
+            failedCount > 0
+              ? `已创建 ${groupsToCreate.length} 个分组，迁移 ${successCount} 个项目，另有 ${failedCount} 个项目迁移失败。`
+              : `成功创建 ${groupsToCreate.length} 个分组，并已将 ${successCount} 个项目迁移至新分组。`,
           createdGroups: groupsToCreate,
           movedCount: successCount,
+          failedCount,
         },
       }
     } catch (err) {
@@ -293,6 +337,7 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
       const skillId = `agent_skill_${now.toString(36)}`
       const desc = description || name
       const awarenessEnabled = args.awarenessEnabled === true || args.enableOnWorkdesk === true
+      const explicitCaps = normalizeWatchCapabilities(args.contextCapabilities)
       const skill: SkillDescriptor = {
         id: skillId,
         name,
@@ -301,6 +346,7 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
         content: `---\nname: ${name}\ndescription: ${desc}\n---\n\n# ${name}\n\n${instruction}\n`,
         compactHint: instruction.slice(0, 320),
         awarenessEnabled,
+        ...(explicitCaps.length > 0 ? { contextCapabilities: explicitCaps } : {}),
         enabled: true,
         trusted: true,
         createdAt: now,
@@ -311,6 +357,7 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
       let workdeskTask = null
       if (args.enableOnWorkdesk === true) {
         const defaults = inferWorkdeskDefaultsForSkill(skill)
+        const taskCaps = explicitCaps.length > 0 ? explicitCaps : defaults.contextCapabilities
         workdeskTask = await createWorkdeskAgentTaskUi({
           skillId: skill.id,
           origin: 'agent',
@@ -323,6 +370,7 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
           branchFilter: Array.isArray(args.branchFilter) ? args.branchFilter.filter((v): v is string => typeof v === 'string') : defaults.branchFilter,
           pathFilter: Array.isArray(args.pathFilter) ? args.pathFilter.filter((v): v is string => typeof v === 'string') : defaults.pathFilter,
           alwaysInclude: typeof args.alwaysInclude === 'boolean' ? args.alwaysInclude : defaults.alwaysInclude,
+          ...(taskCaps?.length ? { contextCapabilities: taskCaps } : {}),
           enabled: true,
         })
       }

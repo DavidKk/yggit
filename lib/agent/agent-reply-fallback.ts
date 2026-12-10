@@ -59,6 +59,15 @@ export function localizeAgentError(error: unknown, t: TranslateFn, options?: { d
   if (/exited with code|\benoent\b|spawn .* failed|non-zero exit|cli .* failed/i.test(raw)) {
     return t('gitAgent.agentErrCliExit')
   }
+  if (/private or reserved|loopback hostnames|internal\/private hostnames|internal or local hostnames|cloud metadata endpoints/i.test(raw)) {
+    return t('gitAgent.agentErrPrivateNetworkBlocked')
+  }
+  if (/cannot target the application server itself/i.test(raw)) {
+    return t('gitAgent.agentErrSelfTargetBlocked')
+  }
+  if (/invalid outbound url|disallowed url protocol|embedded credentials/i.test(raw)) {
+    return t('gitAgent.agentErrInvalidUrl')
+  }
   if (/failed to fetch|could not contact the model endpoint|network.?error|\beconnrefused\b|\benotfound\b|fetch failed/i.test(raw)) {
     return t('gitAgent.agentErrNetwork')
   }

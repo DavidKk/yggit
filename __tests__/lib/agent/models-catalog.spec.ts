@@ -55,4 +55,26 @@ describe('fetchModelsCatalogForMode', () => {
     expect(called).toHaveLength(1)
     expect(called[0]?.url).toBe('/api/git/agent/models')
   })
+
+  it('preserves API error.message when Local /api/git/agent/models returns a 400 envelope', async () => {
+    globalThis.fetch = jest.fn(async () => {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          ok: false,
+          error: { code: 'BAD_REQUEST', message: 'Access to private or reserved IP address is blocked' },
+        }),
+      } as Response
+    }) as typeof fetch
+
+    const res = await fetchModelsCatalogForMode('local', {
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      provider: 'openai',
+    })
+
+    expect(res.ok).toBe(false)
+    expect(res.models).toEqual([])
+    expect(res.message).toBe('Access to private or reserved IP address is blocked')
+  })
 })

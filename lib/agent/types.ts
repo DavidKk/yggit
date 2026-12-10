@@ -75,6 +75,34 @@ export interface SuggestionActionItem {
   pageCapability?: AgentPageCapabilityAction
 }
 
+export interface AgentProjectGroupingItem {
+  projectId: string
+  projectName: string
+  currentGroup: string
+  targetGroup: string
+  originalTargetGroup: string
+  originalIndex?: number
+  reason?: string
+  excluded?: boolean
+}
+
+export interface AgentProjectGroupingCardData {
+  sourceGroupName?: string
+  totalProjects: number
+  existingGroups?: string[]
+  items: AgentProjectGroupingItem[]
+}
+
+export interface AgentSuggestionNavigationLink {
+  id: string
+  label: string
+  labelKey?: string
+  labelParams?: Record<string, string | number>
+  href: string
+  icon?: 'workdesk' | 'repo' | 'branch' | 'logs' | 'settings'
+  primary?: boolean
+}
+
 export interface AgentPersistedSuggestionCard {
   id: string
   title: string
@@ -82,6 +110,9 @@ export interface AgentPersistedSuggestionCard {
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
   branchFilterPrompt?: AgentBranchFilterPrompt
   branchTargetPicker?: AgentBranchTargetPicker
+  projectGroupingPlan?: AgentProjectGroupingCardData
+  navigationLinks?: AgentSuggestionNavigationLink[]
+  externalTraceRunId?: string
   actions: SuggestionActionItem[]
   status: 'active' | 'dismissed' | 'triggered'
   triggeredActionId?: string

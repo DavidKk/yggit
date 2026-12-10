@@ -113,4 +113,5 @@ export interface WorkdeskStoreData {
   findings: Finding[]
   cards?: WorkCard[]
   items?: WorkItem[]
+  organizedGroupProjects?: Record<string, string[]>
 }

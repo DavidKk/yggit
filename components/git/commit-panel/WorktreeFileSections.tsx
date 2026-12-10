@@ -35,8 +35,9 @@ export interface WorktreeFileSectionsProps {
   handleUnstageAll: () => Promise<void> | void
   view: FileView
   selectedPath: string
+  selectedScope?: 'unstaged' | 'staged'
   conflictCounts: ConflictCounts
-  onSelect: (path: string, status: string) => void
+  onSelect: (path: string, status: string, scope?: 'unstaged' | 'staged') => void
   handleFileContextMenu: (e: React.MouseEvent, path: string, name: string, status: string) => void
   handleFolderContextMenu: (e: React.MouseEvent, path: string, name: string) => void
   handleStage: (path: string) => void | Promise<void>
@@ -66,6 +67,7 @@ export function WorktreeFileSections({
   handleUnstageAll,
   view,
   selectedPath,
+  selectedScope,
   conflictCounts,
   onSelect,
   handleFileContextMenu,
@@ -84,7 +86,30 @@ export function WorktreeFileSections({
   const animatedUnstagedFiles = useAnimatedFileList(filteredUnstagedFiles)
   const animatedStagedFiles = useAnimatedFileList(filteredStagedFiles)
 
+  const inUnstaged = Boolean(selectedPath && unstagedFiles.some((f) => f.path === selectedPath))
+  const inStaged = Boolean(selectedPath && stagedFiles.some((f) => f.path === selectedPath))
+  const activeSection: 'unstaged' | 'staged' | null = !selectedPath
+    ? null
+    : selectedScope === 'staged'
+      ? inStaged
+        ? 'staged'
+        : inUnstaged
+          ? 'unstaged'
+          : null
+      : selectedScope === 'unstaged'
+        ? inUnstaged
+          ? 'unstaged'
+          : inStaged
+            ? 'staged'
+            : null
+        : inUnstaged
+          ? 'unstaged'
+          : inStaged
+            ? 'staged'
+            : null
+
   const renderFileList = (files: GitFileChange[], isStagedSection?: boolean) => {
+    const scopedSelected = activeSection === (isStagedSection ? 'staged' : 'unstaged') ? selectedPath : ''
     if (files.length === 0) {
       return (
         <div className="flex h-20 items-center justify-center p-3 text-center text-xs text-ink-soft/70">
@@ -100,7 +125,7 @@ export function WorktreeFileSections({
       return (
         <PathRows
           groups={groups}
-          selected={selectedPath}
+          selected={scopedSelected}
           conflictCounts={conflictCounts}
           onSelect={onSelect}
           onFileContextMenu={handleFileContextMenu}
@@ -121,7 +146,7 @@ export function WorktreeFileSections({
         nodes={tree}
         depth={0}
         open={openPaths}
-        selected={selectedPath}
+        selected={scopedSelected}
         conflictCounts={conflictCounts}
         onToggle={toggleFolder}
         onSetOpen={setFolderOpen}

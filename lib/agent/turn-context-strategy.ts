@@ -1,3 +1,6 @@
+import { parseSkillMarkdown } from '@/lib/skills/parser'
+import type { SkillDescriptor } from '@/lib/skills/types'
+
 import type { TranslateFn } from './agent-reply-fallback'
 import { type ModelBudgetTier, resolveModelBudgetTier } from './context-compaction'
 import { DESTRUCTIVE_OR_MUTATING_TOOLS, type PlannedSubtaskStep, planTurnWithIntentSubagent, type TurnExecutionPlan } from './intent-planner'
@@ -12,9 +15,29 @@ import {
 } from './model-context-window'
 import type { RecordSessionLogInput } from './session-log-store'
 import { executeSubtaskOrchestration } from './subtask-orchestrator'
-import { CORE_ANCHOR_TOOLS } from './tool-pruning'
+import { CORE_ANCHOR_TOOLS, selectDomainMatchedTools } from './tool-pruning'
 import { rankToolsHybridAsync } from './tool-retrieval'
 import type { AgentChatMessage, AgentCompletionResponse, AgentToolDefinition, EphemeralAgentConfig } from './types'
+
+function collectMatchedSkillToolNames(matchedSkills: SkillDescriptor[] | undefined, allowedSet: ReadonlySet<string>): Set<string> {
+  const picked = new Set<string>()
+  if (!matchedSkills || matchedSkills.length === 0) return picked
+  for (const skill of matchedSkills) {
+    const parsedMeta = !skill.triggers && skill.content ? parseSkillMarkdown(skill.content) : null
+    const afterTools = skill.triggers?.afterTools ?? parsedMeta?.triggers?.afterTools ?? []
+    for (const name of afterTools) {
+      const trimmed = name.trim()
+      if (trimmed && allowedSet.has(trimmed)) picked.add(trimmed)
+    }
+    const hintText = `${skill.compactHint || parsedMeta?.compactHint || ''}`
+    if (hintText) {
+      for (const toolName of allowedSet) {
+        if (hintText.includes(toolName)) picked.add(toolName)
+      }
+    }
+  }
+  return picked
+}
 
 export interface TurnExecutionStrategy {
   isSplit: boolean
@@ -59,6 +82,7 @@ export async function resolveTurnExecutionStrategy(params: {
   history: AgentChatMessage[]
   systemMessagesForEstimation: AgentChatMessage[]
   availableTools: AgentToolDefinition[]
+  matchedSkills?: SkillDescriptor[]
   forceSplit?: boolean
   signal: AbortSignal
   runPlannerStep: (messages: AgentChatMessage[], signal: AbortSignal) => Promise<AgentCompletionResponse>
@@ -66,7 +90,7 @@ export async function resolveTurnExecutionStrategy(params: {
   const syncPassthrough = resolvePassthroughStrategySync(params)
   if (syncPassthrough) return syncPassthrough
 
-  const { config, prompt, history, systemMessagesForEstimation, availableTools, forceSplit, signal, runPlannerStep } = params
+  const { config, prompt, history, systemMessagesForEstimation, availableTools, matchedSkills, forceSplit, signal, runPlannerStep } = params
   const decision = shouldSplitTurnExecution({
     config,
     messages: systemMessagesForEstimation,
@@ -77,7 +101,11 @@ export async function resolveTurnExecutionStrategy(params: {
   const effectiveSplitWindow = forceSplit ? Math.min(decision.contextWindow, COMPACT_SPLIT_CONTEXT_THRESHOLD) : decision.contextWindow
   const budgetTier = resolveModelBudgetTier(config, effectiveSplitWindow)
 
-  // Narrow oversized built-in + external MCP tool catalogs using L0/L2 retrieval before rendering the AI Planner catalog.
+  // Narrow oversized built-in + external MCP tool catalogs using L0/L2 retrieval + matched skill/domain hints.
+  const allAvailableNames = new Set(availableTools.map((t) => t.function.name))
+  const skillToolNames = collectMatchedSkillToolNames(matchedSkills, allAvailableNames)
+  const domainTools = selectDomainMatchedTools(prompt, availableTools, history)
+
   let plannerTools = availableTools
   if (availableTools.length > 24) {
     const retrieved = await rankToolsHybridAsync({
@@ -86,9 +114,15 @@ export async function resolveTurnExecutionStrategy(params: {
       history,
       topK: 24,
     })
-    const pickedNames = new Set(retrieved.tools.map((t) => t.function.name))
+    const pickedNames = new Set<string>()
     for (const anchor of CORE_ANCHOR_TOOLS) {
-      pickedNames.add(anchor)
+      if (allAvailableNames.has(anchor)) pickedNames.add(anchor)
+    }
+    for (const name of skillToolNames) pickedNames.add(name)
+    for (const dt of domainTools) pickedNames.add(dt.function.name)
+    for (const tool of retrieved.tools) {
+      if (pickedNames.size >= 24) break
+      pickedNames.add(tool.function.name)
     }
     const prefiltered = availableTools.filter((t) => pickedNames.has(t.function.name))
     if (prefiltered.length >= 6) {
@@ -106,12 +140,24 @@ export async function resolveTurnExecutionStrategy(params: {
 
   const allowMutating = plan.intent === 'cleanup_or_delete' || plan.intent === 'mutate'
   const safePool = allowMutating ? availableTools : availableTools.filter((t) => !DESTRUCTIVE_OR_MUTATING_TOOLS.has(t.function.name))
+  const safePoolNames = new Set(safePool.map((t) => t.function.name))
+  const safeSkillToolNames = collectMatchedSkillToolNames(matchedSkills, safePoolNames)
 
   let activeTools: AgentToolDefinition[]
   if (plan.intent === 'chat' && plan.tasks.length === 0) {
     activeTools = []
   } else {
     const plannedNames = new Set(plan.tasks.flatMap((task) => task.toolNames))
+    for (const skillTool of safeSkillToolNames) {
+      plannedNames.add(skillTool)
+    }
+    if (plan.tasks.length > 0 && safeSkillToolNames.size > 0) {
+      for (const skillTool of safeSkillToolNames) {
+        if (!plan.tasks.some((task) => task.toolNames.includes(skillTool))) {
+          plan.tasks[0].toolNames = Array.from(new Set([...plan.tasks[0].toolNames, skillTool]))
+        }
+      }
+    }
     activeTools = safePool.filter((t) => plannedNames.has(t.function.name))
     if (activeTools.length === 0 && plan.tasks.length > 0) {
       activeTools = safePool.slice(0, 6)
@@ -123,7 +169,7 @@ export async function resolveTurnExecutionStrategy(params: {
     decision,
     budgetTier,
     activeTools,
-    allowedToolNames: new Set(safePool.map((t) => t.function.name)),
+    allowedToolNames: safePoolNames,
     executionPlan: plan,
   }
 }
@@ -187,6 +233,7 @@ export async function recoverOverflowSplitStrategy(params: {
   history: AgentChatMessage[]
   systemMessagesForEstimation: AgentChatMessage[]
   availableTools: AgentToolDefinition[]
+  matchedSkills?: SkillDescriptor[]
   runPlannerStep: (messages: AgentChatMessage[], signal: AbortSignal) => Promise<AgentCompletionResponse>
 }): Promise<{ learnedLimit: number; strategy: TurnExecutionStrategy } | null> {
   if (params.isAlreadySplit || params.signal.aborted) return null
@@ -203,6 +250,7 @@ export async function recoverOverflowSplitStrategy(params: {
     history: params.history,
     systemMessagesForEstimation: params.systemMessagesForEstimation,
     availableTools: params.availableTools,
+    matchedSkills: params.matchedSkills,
     forceSplit: true,
     signal: params.signal,
     runPlannerStep: params.runPlannerStep,

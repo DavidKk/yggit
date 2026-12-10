@@ -10,7 +10,6 @@ import { buildSkillsSystemPrompt } from '@/lib/skills/matcher'
 
 import {
   applyBlockedModelMessage,
-  applyClientTurnFailureMessage,
   applyClientTurnSuccessMessage,
   applyToolExecutionSideEffects,
   buildAgentSystemMessages,
@@ -19,7 +18,7 @@ import {
   type useOptionalRouter,
 } from './agent-context-types'
 import { createSpotlightSnapshotCollector } from './agent-message-spotlight'
-import { buildToolCallSignature, isStallPlaceholderReply, localizeAgentError, resolveFallbackAssistantContent } from './agent-reply-fallback'
+import { buildToolCallSignature, isStallPlaceholderReply } from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME, readBranchAuditReport } from './branch-audit-report'
 import { createBranchAuditTurn } from './branch-audit-turn'
 import { type BranchToolRecord, finalizeClientBranchCleanupTurn, hydrateBranchCleanupSuggestionCard, recordBranchToolResult } from './branch-cleanup-card'
@@ -42,6 +41,8 @@ import { isLocalRuntimeWarmedUp } from './local-warmup'
 import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
 import type { AgentRuntimePermissionConfig } from './permissions'
+import type { ProjectGroupingPlan } from './project-categorizer'
+import { buildProjectGroupingSuggestionCard, extractProjectGroupingExistingGroups, extractProjectGroupingPlan } from './project-grouping-card'
 import { projectTurnTools } from './project-turn-tools'
 import { RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
@@ -53,10 +54,11 @@ import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './s
 import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from './subtask-orchestrator'
 import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from './suggestion-card-tool'
 import { shouldAllowAutoCompactPromptDowngrade } from './system-prompt'
-import { addStepToTask, completeTask, createTask, failTask } from './tasks/storage'
+import { addStepToTask, completeTask, createTask } from './tasks/storage'
 import { applyCompactPromptIfNeeded } from './tool-pruning'
 import { type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
+import { createExecuteChildToolRunner, handleClientTurnFailure } from './turn-child-tool'
 import {
   executePlannedStagesAndSynthesize,
   expandActiveToolsOnLookupMiss,
@@ -206,6 +208,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     history: updatedHistory,
     systemMessagesForEstimation: estimationHistory,
     availableTools: combinedTools,
+    matchedSkills,
     signal: deadline.signal,
     runPlannerStep,
   })
@@ -276,36 +279,47 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
     let history = updatedHistory
     let navigated = false
-    const executeChildTool = async (
-      toolName: string,
-      input: Record<string, unknown>,
-      resolveStashPreview?: ReturnType<typeof buildApprovalPreviewResolvers>['resolveStashPreview']
-    ) => {
-      if (toolName === QUERY_SESSION_LOGS_TOOL_NAME) return executeClientSessionLogQuery(input, sessionId)
-      const { parsedArgs, pageResult } = await branchAudit.prepare(toolName, input, history, allowedToolNames, navigated)
-      if (pageResult) return pageResult
-      if (!branchAudit.validate(toolName, parsedArgs)) return { ok: false, result: { status: 'invalid_arguments' } }
-      const { resolveBranchPreview } = buildApprovalPreviewResolvers({
-        allowedToolNames,
-        traceId: traceLog.traceId,
-        permissionConfig,
-        executeTool: session.execute,
-      })
-      const [result] = await executeTurnBatchWithApproval({
-        calls: [{ toolName, parsedArgs }],
-        navigated,
-        permissionConfig,
-        resolveStashPreview,
-        resolveBranchPreview,
-        executeCall: (call, _idx, options) => session.execute(call.toolName, call.parsedArgs, traceLog.traceId, allowedToolNames, options),
-        requestApproval: (item) =>
-          new Promise<AgentApprovalDecision>((resolve) => {
-            clientApprovalResolverRef.current = resolve
-            setClientPendingApproval(item)
-          }),
-      })
-      return result ?? { ok: false, result: 'Tool execution skipped.' }
-    }
+    let latestGroupingPlan: ProjectGroupingPlan | null = null
+    let latestGroupingExistingGroups: string[] | undefined
+    let hasGroupingMutation = false
+    let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
+    const spotlightCollector = createSpotlightSnapshotCollector(() => session.repo || repo || undefined)
+    const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
+
+    const executeChildTool = createExecuteChildToolRunner({
+      sessionId,
+      traceId: traceLog.traceId,
+      mode,
+      permissionConfig,
+      session,
+      branchAudit,
+      getHistory: () => history,
+      getNavigated: () => navigated,
+      setNavigated: (next) => {
+        navigated = next
+      },
+      getAllowedToolNames: () => allowedToolNames,
+      dismissedTitles,
+      toolExecutions,
+      spotlightCollector,
+      spotlightCtx,
+      router,
+      requestApproval: (item) =>
+        new Promise<AgentApprovalDecision>((resolve) => {
+          clientApprovalResolverRef.current = resolve
+          setClientPendingApproval(item)
+        }),
+      onSuggestionCard: (card) => {
+        latestSuggestionCard = card
+      },
+      onGroupingPlan: (plan, existingGroups) => {
+        latestGroupingPlan = plan
+        latestGroupingExistingGroups = existingGroups
+      },
+      onGroupingMutated: () => {
+        hasGroupingMutation = true
+      },
+    })
 
     const executePlannedStagesIfMultiTask = async (): Promise<Awaited<ReturnType<typeof sendAgentCompletion>> | null> => {
       if (!strategy.isSplit || !strategy.executionPlan || strategy.executionPlan.tasks.length <= 1) return null
@@ -362,6 +376,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           history: updatedHistory,
           systemMessagesForEstimation: estimationHistory,
           availableTools: combinedTools,
+          matchedSkills,
           runPlannerStep,
         })
         if (!recovered) throw turnOneErr
@@ -400,8 +415,6 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let latestBranchReport: BranchQueryReport | null = null
     let auditReply: string | undefined
     let latestBranchAuditRecord: { filters: Record<string, unknown>; repoKey: string } | undefined
-    let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
-    const spotlightCollector = createSpotlightSnapshotCollector(() => session.repo || repo || undefined)
     let deferredApproval: DeferredApprovalPayload | null = null
     const branchToolRecords: BranchToolRecord[] = []
     const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
@@ -410,7 +423,6 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       permissionConfig,
       executeTool: session.execute,
     })
-    const dismissedTitles = new Set(updatedHistory.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
     let deferredProse = ''
     let stallRetries = 0
     const stuckDetector = createStuckLoopDetector()
@@ -587,6 +599,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           const audited = extractAuditedStashesFromToolResult(toolExec.result)
           if (audited.length > 0) latestAuditedStashes = audited
         }
+        if (tc.function.name === 'analyze_project_groups' && toolExec.ok) {
+          latestGroupingPlan = extractProjectGroupingPlan(toolExec.result) ?? latestGroupingPlan
+          latestGroupingExistingGroups = extractProjectGroupingExistingGroups(toolExec.result) ?? latestGroupingExistingGroups
+        }
+        if (tc.function.name === 'apply_project_grouping') {
+          hasGroupingMutation = true
+        }
         const branchReport = toolExec.ok ? extractBranchQueryReportFromToolResult(tc.function.name, toolExec.result) : null
         if (branchReport) latestBranchReport = branchReport
         recordBranchToolResult(branchToolRecords, tc.function.name, preparedCalls[i].parsedArgs, toolExec.ok, toolExec.result)
@@ -755,6 +774,11 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           status: 'pending' as const,
         }
       : undefined
+    const groupingSuggestionCard =
+      !hasGroupingMutation && !pageCard && !resolvedDeferred && latestGroupingPlan
+        ? buildProjectGroupingSuggestionCard(latestGroupingPlan, tNow, { existingGroups: latestGroupingExistingGroups })
+        : null
+    const finalSuggestionCard = groupingSuggestionCard && !dismissedTitles.has(groupingSuggestionCard.title) ? groupingSuggestionCard : resolvedSuggestionCard
     const totalDurationMs = Date.now() - runStartedAt
     if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
     setMessages((prev) =>
@@ -762,7 +786,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         assistantMsgId,
         cleanedContent,
         deferredCard,
-        suggestionCard: pageCard || (!deferredCard && resolvedSuggestionCard) ? (pageCard ?? resolvedSuggestionCard!) : undefined,
+        suggestionCard: pageCard || (!deferredCard && finalSuggestionCard) ? (pageCard ?? finalSuggestionCard!) : undefined,
         branchAuditFilters: latestBranchAuditRecord?.filters,
         branchAuditRepo: latestBranchAuditRecord?.repoKey,
         spotlightFields: spotlightCollector.toMessageFields(),
@@ -791,50 +815,24 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       dispatchFallbackUiNavigation(trimmed, res.content || '', mode, router)
     }
   } catch (err) {
-    const rawErr = err instanceof Error ? err.message : 'Agent invocation failed'
-    const timedOut = deadline.didTimeout()
-    const cancelledByUser = Boolean(params.abortSignal?.aborted) && !timedOut
-    const abortedWithPartialOrTools = cancelledByUser || (timedOut && toolExecutions.length > 0)
-    const fallbackMsg = abortedWithPartialOrTools ? resolveFallbackAssistantContent({ aborted: true, toolExecutions }, tNow) : localizeAgentError(err, tNow)
-    if (activeTaskId) {
-      if (cancelledByUser) {
-        await completeTask(activeTaskId, {})
-      } else {
-        await failTask(activeTaskId, fallbackMsg)
-      }
-    }
-    if (cancelledByUser) {
-      traceLog.info(`Agent task cancelled by user [session=${sessionId}] [run=${runId}]`)
-    } else {
-      traceLog.error(`Agent task failed [session=${sessionId}] [run=${runId}]: ${rawErr}`)
-    }
-    let finalVisibleContent = fallbackMsg
-    setMessages((prev) => {
-      const applied = applyClientTurnFailureMessage(prev, {
-        assistantMsgId,
-        fallbackMsg,
-        abortedWithPartialOrTools,
-        sessionId,
-        runId,
-        traceId: traceLog.traceId,
-        durationMs: Date.now() - runStartedAt,
-      })
-      finalVisibleContent = applied.finalVisibleContent
-      return applied.next
-    })
-    if (cancelledByUser) {
-      setActiveResultSummary(finalVisibleContent.slice(0, 120))
-    }
-    recordAgentTrace({
-      ...traceBase,
-      durationMs: Date.now() - runStartedAt,
-      status: cancelledByUser ? 'success' : 'error',
+    await handleClientTurnFailure({
+      err,
+      timedOut: deadline.didTimeout(),
+      abortSignal: params.abortSignal,
+      activeTaskId,
+      sessionId,
+      runId,
+      assistantMsgId,
+      runStartedAt,
+      rawTurnOneContent,
+      traceLog,
+      traceBase,
       nativeToolCalls,
       fallbackToolCalls,
       toolExecutions,
-      rawTurnOneContent,
-      visibleContent: finalVisibleContent,
-      error: cancelledByUser ? undefined : rawErr,
+      t: tNow,
+      setMessages,
+      setActiveResultSummary,
     })
   } finally {
     deadline.cleanup()

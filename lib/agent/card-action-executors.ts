@@ -11,13 +11,18 @@ import { BRANCH_AUDIT_TOOL_NAME, requiresLocalBranchAudit } from './branch-audit
 import { readBranchAuditReport } from './branch-audit-report'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, findZeroMatchFilterPrompt } from './branch-cleanup-card'
 import { buildDirectBranchContainmentReply, buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from './branch-reply-helper'
+import type { AgentApprovalDecision, ClientServerPendingApproval } from './local-server-sync'
+import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExecutions } from './navigation-cards'
 import { planBranchAudit } from './page-capabilities'
+import { runPageCapabilityAction } from './page-capability-executor'
 import type { AgentRuntimePermissionConfig } from './permissions'
+import { buildApplyProjectGroupingArgs } from './project-grouping-card'
 import { projectTurnTools } from './project-turn-tools'
 import type { useOptionalSpotlight } from './spotlight-context'
 import { formatConciseStashLabel } from './stash-audit-helper'
 import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeDeferredApprovalCalls, executeTurnBatchWithApproval } from './turn-tool-executor'
-import type { AgentChatMessage, AgentPersistedApprovalCard } from './types'
+import type { AgentChatMessage, AgentPersistedApprovalCard, AgentProjectGroupingCardData } from './types'
+import type { AgentSessionTarget } from './use-agent-chat-sync'
 
 export async function runResolveApprovalCard(params: {
   messageId: string
@@ -89,12 +94,19 @@ export async function runResolveApprovalCard(params: {
     } else if (resObj && Array.isArray(resObj.droppedIds)) {
       const names = (resObj.droppedIds as string[]).map((id) => candidateLabels.get(id) ?? id)
       summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
-    } else if (!r.ok && typeof r.result === 'string') {
-      summaries.push(r.result)
+    } else if (!r.ok && typeof r.result === 'string' && r.result.trim()) {
+      summaries.push(r.result.trim())
     } else if (resObj?.error && typeof resObj.error === 'object' && 'code' in resObj.error && resObj.error.code === 'branch_preview_stale') {
       summaries.push(tNow('gitAgent.branchAudit.cleanupPreviewUnavailable'))
-    } else if (resObj && typeof resObj.message === 'string') {
-      summaries.push(resObj.message)
+    } else if (resObj && typeof resObj.message === 'string' && resObj.message.trim()) {
+      summaries.push(resObj.message.trim())
+    } else if (resObj && typeof resObj.error === 'string' && resObj.error.trim()) {
+      summaries.push(resObj.error.trim())
+    } else if (resObj && resObj.error && typeof resObj.error === 'object' && typeof (resObj.error as { message?: unknown }).message === 'string') {
+      summaries.push(String((resObj.error as { message: string }).message).trim())
+    } else if (!r.ok) {
+      const toolName = card.calls[0]?.toolName
+      summaries.push(toolName ? `${toolName}: failed` : tNow('gitAgent.approvalCardStatusError') || 'Execution failed')
     }
   }
   const fallbackSummary = allOk ? tNow('gitAgent.approvalCardStatusApproved') || 'Executed' : tNow('gitAgent.approvalCardStatusError') || 'Execution failed'
@@ -118,12 +130,93 @@ export async function runResolveApprovalCard(params: {
   )
 }
 
+export async function dispatchSuggestionAction(params: {
+  messageId: string
+  actionId: string
+  projectValue?: string
+  options?: {
+    selectedIds?: string[]
+    branchFilter?: Record<string, unknown>
+    selectedBranch?: string
+    projectGroupingPlan?: AgentProjectGroupingCardData
+  }
+  messages: AgentChatMessage[]
+  activeRepo: string
+  chatProjectKey: string
+  sessionId: string
+  permissionConfig: AgentRuntimePermissionConfig
+  router: ReturnType<typeof useOptionalRouter>
+  spotlightCtx: ReturnType<typeof useOptionalSpotlight>
+  notify: Parameters<typeof runPageCapabilityAction>[0]['notify']
+  requestApproval: (item: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
+  setMessages: (updater: React.SetStateAction<AgentChatMessage[]>, source?: AgentSessionTarget) => void
+  sendMessage: (prompt: string, repo?: string) => Promise<void>
+}): Promise<void> {
+  const {
+    messageId,
+    actionId,
+    projectValue,
+    options,
+    messages,
+    activeRepo,
+    chatProjectKey,
+    sessionId,
+    permissionConfig,
+    router,
+    spotlightCtx,
+    notify,
+    requestApproval,
+    setMessages,
+    sendMessage,
+  } = params
+  const card = messages.find((message) => message.id === messageId)?.suggestionCard
+  if (card?.actions.some((action) => action.id === actionId && action.kind === 'open_page_capability')) {
+    if (!router) return
+    const source = { projectKey: chatProjectKey, sessionId }
+    await runPageCapabilityAction({
+      card,
+      actionId,
+      projectValue,
+      navigate: (path) => router.push(path),
+      notify,
+      requestApproval,
+      updateMessage: (update) =>
+        setMessages(
+          (previous) =>
+            previous.map((message) =>
+              message.id === messageId && message.suggestionCard?.id === card.id && message.suggestionCard.status === 'active' ? update(message) : message
+            ),
+          source
+        ),
+    })
+    return
+  }
+
+  await runTriggerSuggestionAction({
+    messageId,
+    actionId,
+    selectedIds: options?.selectedIds,
+    branchFilter: options?.branchFilter,
+    selectedBranch: options?.selectedBranch,
+    projectGroupingPlan: options?.projectGroupingPlan,
+    messages,
+    activeRepo,
+    sessionId,
+    permissionConfig,
+    router,
+    spotlightCtx,
+    setMessages: (updater) => setMessages(updater),
+    sendMessage,
+  })
+}
+
 export async function runTriggerSuggestionAction(params: {
   messageId: string
   actionId: string
   selectedIds?: string[]
   branchFilter?: Record<string, unknown>
   selectedBranch?: string
+  projectGroupingPlan?: AgentProjectGroupingCardData
   messages: AgentChatMessage[]
   activeRepo: string
   sessionId: string
@@ -133,8 +226,22 @@ export async function runTriggerSuggestionAction(params: {
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
   sendMessage: (prompt: string, repo?: string) => Promise<void>
 }): Promise<void> {
-  const { messageId, actionId, selectedIds, branchFilter, selectedBranch, messages, activeRepo, sessionId, permissionConfig, router, spotlightCtx, setMessages, sendMessage } =
-    params
+  const {
+    messageId,
+    actionId,
+    selectedIds,
+    branchFilter,
+    selectedBranch,
+    projectGroupingPlan,
+    messages,
+    activeRepo,
+    sessionId,
+    permissionConfig,
+    router,
+    spotlightCtx,
+    setMessages,
+    sendMessage,
+  } = params
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.suggestionCard
   const action = card?.actions.find((a) => a.id === actionId)
@@ -143,6 +250,11 @@ export async function runTriggerSuggestionAction(params: {
   const selectedSet = Array.isArray(selectedIds) ? new Set(selectedIds) : null
   const selectedCandidates = selectedSet && card.branchCandidates?.length ? card.branchCandidates.filter((c) => selectedSet.has(c.id)) : null
   if (action.toolName === 'yggit_cleanup_branches' && selectedCandidates && selectedCandidates.length === 0) {
+    return
+  }
+
+  const groupingOverrides = action.toolName === 'apply_project_grouping' && projectGroupingPlan ? buildApplyProjectGroupingArgs(projectGroupingPlan) : null
+  if (action.toolName === 'apply_project_grouping' && groupingOverrides && groupingOverrides.moves.length === 0) {
     return
   }
 
@@ -155,6 +267,28 @@ export async function runTriggerSuggestionAction(params: {
               ...m.suggestionCard,
               status: 'triggered',
               triggeredActionId: actionId,
+              ...(groupingOverrides && projectGroupingPlan
+                ? {
+                    projectGroupingPlan,
+                    title: tNow('gitAgent.projectGroupingCardTitle', {
+                      count: groupingOverrides.moves.length,
+                      groups: groupingOverrides.groupsToCreate.length,
+                    }),
+                    reason: tNow('gitAgent.projectGroupingCardReason', {
+                      count: groupingOverrides.moves.length,
+                      groups: groupingOverrides.groupsToCreate.length,
+                    }),
+                    actions: m.suggestionCard.actions.map((item) =>
+                      item.id === actionId
+                        ? {
+                            ...item,
+                            label: tNow('gitAgent.projectGroupingApplyAction', { count: groupingOverrides.moves.length }),
+                            toolArgs: groupingOverrides,
+                          }
+                        : item
+                    ),
+                  }
+                : {}),
               ...(action.kind === 'select_branch_target' && selectedBranch?.trim() && m.suggestionCard.branchTargetPicker
                 ? {
                     branchTargetPicker: {
@@ -287,7 +421,7 @@ export async function runTriggerSuggestionAction(params: {
       executeTool: toolSession.execute,
     })
 
-    let effectiveToolArgs = picker ? { ...picker.baseArgs, [picker.targetArgKey]: selectedBranch!.trim() } : (action.toolArgs ?? {})
+    let effectiveToolArgs = picker ? { ...picker.baseArgs, [picker.targetArgKey]: selectedBranch!.trim() } : groupingOverrides ? groupingOverrides : (action.toolArgs ?? {})
     if (resolvedToolName === 'yggit_cleanup_branches' && selectedCandidates) {
       const kinds = new Set(selectedCandidates.map((c) => c.kind))
       const narrowedKind = kinds.size === 1 ? (kinds.has('local') ? 'local' : 'remote') : 'all'
@@ -377,13 +511,19 @@ export async function runTriggerSuggestionAction(params: {
         (typeof first?.result === 'string' && first.result) ||
         action.label
       const nextRecords: BranchToolRecord[] = [{ toolName: resolvedToolName, args: effectiveToolArgs, ok: Boolean(first?.ok), result: first?.result }]
-      const nextCard = picker
+      const baseCard = picker
         ? !first?.ok
           ? findZeroMatchFilterPrompt({ branchToolRecords: nextRecords, t: tNow })
           : resolvedToolName === BRANCH_AUDIT_TOOL_NAME && Array.isArray(resObj?.items) && resObj.items.length === 0
             ? findZeroMatchFilterPrompt({ branchToolRecords: nextRecords, t: tNow })
             : null
         : null
+      const nextCard = attachNavigationLinksToSuggestionCard({
+        existingCard: baseCard,
+        links: deriveNavigationLinksFromToolExecutions(nextRecords, activeRepo),
+        title: tNow('gitAgent.navCardCompletedTitle'),
+        reason: summary,
+      })
       setMessages((prev) => [
         ...prev,
         {

@@ -1,6 +1,7 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiErrorFromThrown } from '@/initializer/response'
 import { gitFetch, gitPull, gitPush } from '@/services/git/operations'
+import { runSyncTriggeredWatchTasks } from '@/services/git/workdesk-skill-watch-runner'
 
 export const runtime = 'nodejs'
 
@@ -37,23 +38,31 @@ export const POST = defineApiRoute('post:/api/git/sync', async ({ request }) => 
     }
 
     if (action === 'pull') {
-      return await gitPull(repo, {
+      const result = await gitPull(repo, {
         remote: typeof body?.remote === 'string' ? body.remote : undefined,
         branch: typeof body?.branch === 'string' ? body.branch : undefined,
         rebase: Boolean(body?.rebase),
         ffOnly: Boolean(body?.ffOnly),
         ephemeralCredentialId,
       })
+      if (process.env.NODE_ENV !== 'test') {
+        void runSyncTriggeredWatchTasks(repo).catch(() => {})
+      }
+      return result
     }
 
     if (action === 'fetch') {
       const remote = typeof body?.remote === 'string' && body.remote.trim() ? body.remote.trim() : undefined
-      return await gitFetch(repo, {
+      const result = await gitFetch(repo, {
         remote,
         all: remote ? Boolean(body?.all) : body?.all !== false,
         prune: body?.prune !== false,
         ephemeralCredentialId,
       })
+      if (process.env.NODE_ENV !== 'test') {
+        void runSyncTriggeredWatchTasks(repo).catch(() => {})
+      }
+      return result
     }
 
     return apiBadRequest(`未知的同步操作: ${action}`)

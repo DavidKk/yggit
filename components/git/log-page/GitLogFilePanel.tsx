@@ -109,6 +109,8 @@ export function GitLogActiveFileViewer({
     selectedFile,
     setSelectedFile,
     selectedStatus,
+    selectedWorktreeScope,
+    setSelectedWorktreeScope,
     conflictViewActive,
     conflictViewMode,
     setConflictViewMode,
@@ -142,6 +144,8 @@ export function GitLogActiveFileViewer({
       hash={selected.hash}
       path={selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || ''}
       status={selectedStatus}
+      worktreeScope={selectedWorktreeScope}
+      onWorktreeScopeChange={setSelectedWorktreeScope}
       commit={selected}
       commits={commits}
       conflict={conflicts[selected.hash]}

@@ -76,6 +76,11 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
       'Use propose_follow_up_actions(title, reason, actions) to attach an optional interactive follow-up card when active Skills advise next steps based on verified tool results.'
     )
   }
+  if (names.has('analyze_project_groups')) {
+    hints.push(
+      'For project stacking or grouping organization requests, immediately emit a fenced tool_code block calling analyze_project_groups (e.g. analyze_project_groups()) — NEVER ask the user for project IDs, descriptions, or priorities first.'
+    )
+  }
   if (names.has('run_git_command')) {
     hints.push('In LOCAL mode, run_git_command(args=[...]) is always available as a fallback for any Git/stash query or action not covered by specialized tools.')
   }

@@ -5,8 +5,10 @@ import { GIT_BRANCH_REF_FORMAT, GIT_REMOTE_REF_FORMAT, parseGitBranches, parseGi
 import type { GitLogView } from '@/lib/git/types'
 
 import { enrichRepoHygieneMetadata } from './branch-hygiene-probe'
+import { inspectLocalCaseIssues } from './case-sensitivity'
 import { buildWorktreeEntries, git, gitOptional, readHead, readLogPage, readWorktree, resolveGitRepo } from './read'
 import { parseGitHubRepo, readRemoteGitLog } from './remote-provider'
+import { scanLocalRepoSensitiveFindings } from './sensitive-scan'
 
 export interface WorkdeskProbeResult {
   unchanged: boolean
@@ -126,6 +128,11 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     gitOptional,
   })
   const worktrees = buildWorktreeEntries(worktreeText, repo)
+  const hasDirtyOrAhead = Boolean(status && status.files > 0) || branches.some((b) => Boolean(b.upstream) && (b.ahead ?? 0) > 0)
+  const [sensitiveScan, caseAudit] = await Promise.all([
+    hasDirtyOrAhead ? scanLocalRepoSensitiveFindings(repo, head || 'HEAD', branches).catch(() => null) : Promise.resolve(null),
+    inspectLocalCaseIssues(repo).catch(() => null),
+  ])
 
   const logView: GitLogView = {
     repo,
@@ -143,6 +150,8 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     hasMore: page.hasMore,
     marks: {},
     worktree: status,
+    ...(sensitiveScan && sensitiveScan.findings.length > 0 ? { sensitiveFindings: sensitiveScan.findings } : {}),
+    ...(caseAudit && caseAudit.issues.length > 0 ? { caseIssues: caseAudit.issues } : {}),
   }
 
   // Re-read metadata signature after git status/diff so index racy-git refreshes are included.

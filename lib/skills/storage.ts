@@ -1,6 +1,6 @@
 import { SKILLS_DATABASE } from '@/lib/storage/databases'
 
-import { PRESET_SKILL_BY_ID, PRESET_SKILLS } from './presets'
+import { PRESET_SKILL_BY_ID, PRESET_SKILLS, RETIRED_PRESET_SKILL_IDS } from './presets'
 import type { SkillDescriptor } from './types'
 
 const DISMISSED_PRESETS_KEY = 'yggit.skills.dismissed_presets.v1'
@@ -56,14 +56,20 @@ export function reconcilePresetSkills(
   existing: SkillDescriptor[],
   dismissedPresetIds: ReadonlySet<string> = new Set(),
   presets: SkillDescriptor[] = PRESET_SKILLS
-): { merged: SkillDescriptor[]; changed: SkillDescriptor[] } {
+): { merged: SkillDescriptor[]; changed: SkillDescriptor[]; removed: string[] } {
   const byKey = new Map<string, SkillDescriptor>()
-  const merged = existing.map((item) => {
+  const removed: string[] = []
+  const merged: SkillDescriptor[] = []
+  for (const item of existing) {
+    if (RETIRED_PRESET_SKILL_IDS.has(item.presetId || item.id) && !item.isCustomized) {
+      removed.push(item.id)
+      continue
+    }
     const key = item.presetId || (PRESET_SKILL_BY_ID.has(item.id) ? item.id : '')
     const normalized = key && !item.presetId ? { ...item, presetId: key } : item
     if (key) byKey.set(key, normalized)
-    return normalized
-  })
+    merged.push(normalized)
+  }
   const changed: SkillDescriptor[] = []
 
   for (const preset of presets) {
@@ -101,7 +107,7 @@ export function reconcilePresetSkills(
     }
   }
 
-  return { merged, changed }
+  return { merged, changed, removed }
 }
 
 function openSkillsDb(): Promise<IDBDatabase | null> {
@@ -153,9 +159,20 @@ export async function listSkills(): Promise<SkillDescriptor[]> {
       const req = store.getAll()
       req.onsuccess = async () => {
         const raw = (req.result as SkillDescriptor[]) || []
-        const { merged, changed } = reconcilePresetSkills(raw, dismissed)
+        const { merged, changed, removed } = reconcilePresetSkills(raw, dismissed)
         if (changed.length > 0) {
           await persistSkillsBatch(changed, db)
+        }
+        if (removed.length > 0) {
+          try {
+            const delTx = db.transaction('skills', 'readwrite')
+            const delStore = delTx.objectStore('skills')
+            for (const id of removed) {
+              delStore.delete(id)
+            }
+          } catch {
+            // Ignore cleanup failure in constrained browser contexts
+          }
         }
         memorySkills = merged
         resolve(merged)

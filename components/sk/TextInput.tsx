@@ -11,7 +11,7 @@ export type TextInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'>
   invalid?: boolean
   error?: ReactNode
   warn?: ReactNode
-  /** 在 flex 行内占满剩余宽度（不影响默认自适应宽度） */
+  /** Occupy full available width in block, grid, and flex containers without collapsing height in flex-col. */
   fullWidth?: boolean
   /** 搜索框：左侧内嵌 search 图标（与输入同框，勿外挂独立搜索钮） */
   search?: boolean
@@ -55,7 +55,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
               '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none'
             )
           : cn(formControlChrome, formControlPadX, FORM_CONTROL_H, 'min-w-[5.5rem] focus:border-accent', controlDisabled),
-        !search && fullWidth && 'w-full min-w-0 flex-1',
+        !search && fullWidth && 'w-full min-w-0',
         !search && resolvedInvalid && 'border-fail',
         !search && resolvedWarn && 'border-warn',
         !search && showClear && 'pr-7',
@@ -77,7 +77,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
 
   if (!search) {
     return (
-      <span className={cn('relative inline-flex min-w-[5.5rem]', fullWidth && 'w-full min-w-0 flex-1', className)}>
+      <span className={cn('relative inline-flex min-w-[5.5rem]', fullWidth && 'w-full min-w-0', className)}>
         {input}
         {showClear ? (
           <button
@@ -100,7 +100,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
         formControlChrome,
         FORM_CONTROL_H,
         'relative inline-flex min-w-[5.5rem] items-center gap-1 pr-1.5 pl-2 focus-within:border-accent',
-        fullWidth && 'w-full min-w-0 flex-1',
+        fullWidth && 'w-full min-w-0',
         resolvedInvalid && 'border-fail',
         resolvedWarn && 'border-warn',
         disabled && controlDisabledShell,

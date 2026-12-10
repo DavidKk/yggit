@@ -5,11 +5,13 @@ import path from 'node:path'
 import { cleanGitMessage } from '@/lib/git/clean-git-message'
 import type { GitStashOptions } from '@/lib/git/driver/types'
 import { parseGitWorktrees } from '@/lib/git/parse'
+import { formatSensitiveFindingsSummary, SensitiveCommitError } from '@/lib/workdesk/sensitive-commit-guard'
 
 import { applyLocalCaseStageFixes, inspectLocalCaseIssues, restoreDiskCaseRename, unstageLocalCasePaths } from './case-sensitivity'
-import { runLocalGit, runLocalRemoteGit } from './local-auth'
+import { runLocalGit, runLocalGitWithInput, runLocalRemoteGit } from './local-auth'
 import { LocalRecoveryHttpError } from './local-permission'
 import { resolveGitRepo } from './read'
+import { inspectSensitiveCommitBeforeWrite } from './sensitive-scan'
 import { gitFetch, gitPull, gitPush, gitSyncBranch } from './sync-operations'
 
 const runGit = runLocalGit
@@ -273,6 +275,55 @@ export async function gitDiscard(repoInput: string, files?: string[], all = fals
   return { ok: true, message: `已撤销 ${files.length} 个文件的更改` }
 }
 
+export type GitApplyPatchMode = 'stage' | 'unstage' | 'discard'
+
+export async function gitApplyPatch(
+  repoInput: string,
+  patch: string,
+  options: { mode: GitApplyPatchMode; scope?: 'unstaged' | 'staged'; filePath?: string }
+): Promise<{ ok: boolean; message: string }> {
+  const repo = await resolveGitRepo(repoInput)
+  const normalizedPatch = patch.endsWith('\n') ? patch : `${patch}\n`
+  if (!normalizedPatch.trim()) {
+    throw new Error('补丁内容为空')
+  }
+
+  const baseApplyArgs = ['-c', 'core.ignorecase=false', 'apply', '--recount', '--whitespace=nowarn']
+  const { mode, scope, filePath } = options
+
+  if (mode === 'stage') {
+    await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
+    return { ok: true, message: '已暂存所选变更' }
+  }
+
+  if (mode === 'unstage') {
+    await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
+    return { ok: true, message: '已取消暂存所选变更' }
+  }
+
+  // Discard changes from working tree (and unstage first if triggered from the Staged view)
+  const isWholeNewFileDelete = Boolean(filePath) && normalizedPatch.includes('deleted file mode 100644') && normalizedPatch.includes('+++ /dev/null')
+  if (scope === 'staged') {
+    if (!isWholeNewFileDelete) {
+      // Pre-flight worktree check so a worktree conflict does not leave the index partially unstaged
+      await runLocalGitWithInput(repo, [...baseApplyArgs, '--check', '-'], normalizedPatch)
+    }
+    await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
+  }
+
+  if (isWholeNewFileDelete && filePath) {
+    const cleanRel = filePath.replace(/^\/+/, '')
+    const absTarget = path.resolve(repo, cleanRel)
+    if (absTarget.startsWith(`${repo}${path.sep}`) && fs.existsSync(absTarget)) {
+      await fs.promises.unlink(absTarget)
+      return { ok: true, message: '已撤销所选更改' }
+    }
+  }
+
+  await runLocalGitWithInput(repo, [...baseApplyArgs, '-'], normalizedPatch)
+  return { ok: true, message: '已撤销所选更改' }
+}
+
 export async function gitFixCaseIssues(repoInput: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount: number }> {
   const repo = await resolveGitRepo(repoInput)
   const { fixedCount } = await applyLocalCaseStageFixes(repo, files)
@@ -289,6 +340,7 @@ export interface GitCommitExecOptions {
   noVerify?: boolean
   pushAfter?: boolean
   fixCaseIssues?: boolean
+  allowSensitiveCommit?: boolean
   ephemeralCredentialId?: string
 }
 
@@ -298,6 +350,13 @@ export async function gitCommit(repoInput: string, message: string, options?: bo
   if (!trimmed) throw new Error('提交信息不能为空')
 
   const opts: GitCommitExecOptions = typeof options === 'boolean' ? { stageAll: options } : options || {}
+
+  if (!opts.allowSensitiveCommit) {
+    const sensitiveFindings = await inspectSensitiveCommitBeforeWrite(repo, trimmed, Boolean(opts.stageAll))
+    if (sensitiveFindings.length > 0) {
+      throw new SensitiveCommitError(`检测到待提交内容包含疑似敏感信息：\n${formatSensitiveFindingsSummary(sensitiveFindings)}`, sensitiveFindings)
+    }
+  }
 
   if (opts.stageAll) {
     await gitStage(repoInput, [], true)

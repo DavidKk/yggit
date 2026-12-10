@@ -60,6 +60,22 @@ function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
         const withoutSpotlight = JSON.stringify(parsed)
         if (withoutSpotlight.length <= maxChars) return withoutSpotlight
       }
+      if ('groupedSummary' in parsed && parsed.plan && typeof parsed.plan === 'object') {
+        const rawPlan = parsed.plan as Record<string, unknown>
+        const compactPlanPayload = {
+          message: parsed.message,
+          totalProjects: parsed.totalProjects ?? rawPlan.totalProjects,
+          sourceGroupName: rawPlan.sourceGroupName,
+          newGroupsToCreate: parsed.newGroupsToCreate ?? rawPlan.newGroupsToCreate,
+          actionsCount: Array.isArray(rawPlan.actions) ? rawPlan.actions.length : 0,
+          groupStats: parsed.groupStats,
+        }
+        const compactWithSummary = { ...compactPlanPayload, groupedSummary: parsed.groupedSummary }
+        const withSummaryStr = JSON.stringify(compactWithSummary)
+        if (withSummaryStr.length <= maxChars) return withSummaryStr
+        const statsOnlyStr = JSON.stringify(compactPlanPayload)
+        if (statsOnlyStr.length <= maxChars) return statsOnlyStr
+      }
       for (const arrayKey of ['items', 'commits', 'branches', 'mergedBranches', 'unmergedBranches', 'projects', 'files'] as const) {
         const rawList = parsed[arrayKey]
         if (!Array.isArray(rawList)) continue
@@ -118,9 +134,16 @@ function buildCompactBrowserAiInput(
 ): { systemPrompt: string; promptText: string } {
   const synthOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Do NOT output any tool_code'))
   const plannerOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Yggi Intent & Task Planner'))
+  const hasBranchAuditTool = messages.some((m) => m.role === 'system' && m.content?.includes('yggit_audit_branches('))
   const extraSystem = messages
     .filter((m) => m.role === 'system' && m.content && !m.content.includes('You are Git Agent, an expert Git diagnostic'))
-    .map((m) => m.content.trim())
+    .map((m) => {
+      let text = m.content.trim()
+      if (!hasBranchAuditTool && text.includes('- Branch Scope Follow-ups:')) {
+        text = text.replace(/\n?- Branch Scope Follow-ups:[^\n]*/g, '')
+      }
+      return text
+    })
     .filter(Boolean)
     .join('\n')
     .slice(0, 4800)

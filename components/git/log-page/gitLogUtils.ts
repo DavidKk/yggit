@@ -85,6 +85,7 @@ export function syncApplyViewUrl({
   selectedHash,
   selectedFile,
   shareView,
+  worktreeScope,
   branch,
 }: {
   next: GitLogView
@@ -93,6 +94,7 @@ export function syncApplyViewUrl({
   selectedHash?: string
   selectedFile?: string
   shareView?: GitShareViewMode
+  worktreeScope?: 'unstaged' | 'staged'
   branch?: string
 }) {
   if (typeof window === 'undefined') return
@@ -104,6 +106,7 @@ export function syncApplyViewUrl({
     hash: isRepoSwitch ? undefined : selectedHash || undefined,
     file: isRepoSwitch ? undefined : selectedFile || undefined,
     view: isRepoSwitch ? undefined : shareView,
+    scope: isRepoSwitch ? undefined : worktreeScope,
     branch: isRepoSwitch ? undefined : branch,
     worktree: secondaryWorktreeParam(next),
   })

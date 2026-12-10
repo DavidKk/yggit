@@ -21,6 +21,7 @@ import { dismissCard, undoDismissCard } from '@/lib/workdesk/storage'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { projectAgentTasksToCards, useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
+import { useWorkdeskProgramTasks } from './useWorkdeskProgramTasks'
 import { CARD_I18N_MAP, getAgentWatchCardClasses, WorkdeskCard } from './WorkdeskCard'
 import { WorkdeskTaskDetailView } from './WorkdeskTaskDetailView'
 import { WorkdeskTopActions } from './WorkdeskTopActions'
@@ -71,6 +72,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null)
   const [isOverTrash, setIsOverTrash] = useState(false)
   const { agentTasks, agentCards, agentItemsMap, createTask, updateTask, deleteTask, runTask } = useWorkdeskAgentTasks()
+  const { disabledIds: disabledProgramIds } = useWorkdeskProgramTasks()
   const knownRepoCount = useMemo(() => {
     const repoSet = new Set(
       Object.values(itemsMap)
@@ -362,10 +364,10 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     return () => clearTimeout(timer)
   }, [undoToast])
 
-  // Filter out hidden/dismissed cards and append active custom Agent watch cards
+  // Filter out hidden/dismissed/disabled program cards and append active custom Agent watch cards
   const visibleCards = useMemo(() => {
-    return [...cards.filter((c) => !c.hidden), ...resolvedAgentCards]
-  }, [cards, resolvedAgentCards])
+    return [...cards.filter((c) => !c.hidden && !disabledProgramIds.has(c.id)), ...resolvedAgentCards]
+  }, [cards, disabledProgramIds, resolvedAgentCards])
 
   const renderDraggableCard = (card: WorkCard, noWrapperMargin = false) => {
     const isTransitioning = transition?.cardId === card.id
@@ -453,7 +455,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       }
       setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, categoryId: laneId, updatedAt: Date.now() } : c)))
     },
-    navigateGitRepo: (url) => router.push(url),
+    navigateGitRepo: (url) => router.push(modeHref(url)),
     agentTasks,
     openCustomTasksSettings: (taskId) => {
       const baseTarget = modeHref(taskId ? `/settings/workdesk/${encodeURIComponent(taskId)}` : '/settings/workdesk')
@@ -475,7 +477,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           if (!c) return null
           const i18nKey = CARD_I18N_MAP[c.id]
           const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
-          const presetKeyEntry = c.groupKey.startsWith('agent:preset_') ? WORKDESK_PRESET_I18N_KEYS[c.groupKey.slice('agent:'.length)] : undefined
+          const presetKeyEntry = c.groupKey.startsWith('agent:') ? WORKDESK_PRESET_I18N_KEYS[c.groupKey.slice('agent:'.length)] : undefined
           const presetTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
           const title = rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : presetTitle && !presetTitle.startsWith('workdesk.customTasks.') ? presetTitle : c.title
           const isAtDetail = transition.phase === 'moving' || transition.phase === 'collapsing-start'
@@ -707,7 +709,8 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
             taskId={activeTaskId}
             initialItemId={selectedItemId}
             initialCard={activeCard}
-            initialItems={Object.values(allItemsMap)}
+            initialItems={activeCard ? activeCard.itemIds.map((id) => allItemsMap[id]).filter(Boolean) : []}
+            initialWatchTask={agentTasks.find((tItem) => tItem.id === activeTaskId)}
             enableWebMcp={false}
             onCollapse={handleCollapseCard}
             cardWidth={boardCardWidth ?? undefined}

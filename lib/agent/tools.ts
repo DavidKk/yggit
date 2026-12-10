@@ -409,7 +409,8 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'analyze_project_groups',
-      description: 'Analyze all imported Git projects in the catalog, inspect their paths and remotes, and propose a structured multi-group organization plan.',
+      description:
+        'Analyze all imported Git projects in the catalog (no projectId required; works directly in global/Workdesk views), inspect their paths and remotes, and propose a structured multi-group organization plan.',
       parameters: {
         type: 'object',
         properties: {

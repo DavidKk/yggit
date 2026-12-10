@@ -1,3 +1,4 @@
+import { summarizeStructuredToolCall } from './approval-summary'
 import { branchCleanupKind } from './branch-audit-helper'
 import { type ClassifiedGitCommand, classifyLocalGitArgs } from './git-command-classifier'
 
@@ -564,13 +565,32 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
     }
   }
 
+  if (toolName === 'apply_project_grouping') {
+    const groups = Array.isArray(args.groupsToCreate) ? args.groupsToCreate.filter((g): g is string => typeof g === 'string' && Boolean(g.trim())) : []
+    const moves = Array.isArray(args.moves) ? args.moves : []
+    const groupPreview = groups.slice(0, 4).join(', ') + (groups.length > 4 ? `, +${groups.length - 4}` : '')
+    return {
+      risk: 'write',
+      scope: 'local',
+      category: 'branch_create_rename',
+      commandPreview: `apply_project_grouping({ groups: [${groupPreview}], moves: ${moves.length} })`,
+      summary: `Apply project grouping (${moves.length} projects -> ${groups.length} groups; catalog metadata only)`,
+    }
+  }
+
+  const structured = summarizeStructuredToolCall(toolName, args)
+  if (structured) {
+    return structured
+  }
+
   const mapped = TOOL_CATEGORY_MAP[toolName]
+  const fallbackPreview = `${toolName}(${JSON.stringify(args)})`
   if (mapped) {
     return {
       risk: mapped.risk,
       scope: mapped.category.startsWith('remote_') ? 'remote' : 'local',
       category: mapped.category,
-      commandPreview: `${toolName}(${JSON.stringify(args)})`,
+      commandPreview: fallbackPreview,
       summary: `Execute ${toolName}`,
     }
   }
@@ -579,7 +599,7 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
     risk: 'write',
     scope: 'local',
     category: 'branch_create_rename',
-    commandPreview: `${toolName}(${JSON.stringify(args)})`,
+    commandPreview: fallbackPreview,
     summary: `Execute ${toolName}`,
   }
 }

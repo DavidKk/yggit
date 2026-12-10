@@ -1,6 +1,10 @@
+import { NextResponse } from 'next/server'
+
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiErrorFromThrown, apiOk } from '@/initializer/response'
+import { isSensitiveCommitError } from '@/lib/workdesk/sensitive-commit-guard'
 import {
+  gitApplyPatch,
   gitCommit,
   gitCreateFile,
   gitCreatePatch,
@@ -68,6 +72,10 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
     target?: unknown
     remote?: unknown
     mode?: unknown
+    patch?: unknown
+    scope?: unknown
+    filePath?: unknown
+    allowSensitiveCommit?: unknown
     ephemeralCredentialId?: unknown
   } | null
 
@@ -88,6 +96,7 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
         noVerify: Boolean(body?.noVerify),
         pushAfter: Boolean(body?.pushAfter),
         fixCaseIssues: Boolean(body?.fixCaseIssues),
+        allowSensitiveCommit: Boolean(body?.allowSensitiveCommit),
         ephemeralCredentialId: typeof body?.ephemeralCredentialId === 'string' ? body.ephemeralCredentialId : undefined,
       })
     }
@@ -180,6 +189,18 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
       return await gitDiscard(repo, files, all)
     }
 
+    if (action === 'apply-patch') {
+      const patch = typeof body?.patch === 'string' ? body.patch : ''
+      const mode = body?.mode === 'stage' || body?.mode === 'unstage' || body?.mode === 'discard' ? body.mode : null
+      const scope = body?.scope === 'staged' || body?.scope === 'unstaged' ? body.scope : undefined
+      const filePath = typeof body?.filePath === 'string' ? body.filePath : undefined
+      if (!patch.trim() || !mode) {
+        return apiBadRequest('缺少 patch 或有效的 mode')
+      }
+      const res = await gitApplyPatch(repo, patch, { mode, scope, filePath })
+      return apiOk(res)
+    }
+
     if (action === 'undo') {
       const soft = body?.stageAll !== false
       const res = await gitUndoLastCommit(repo, soft)
@@ -206,6 +227,9 @@ export const POST = defineApiRoute('post:/api/git/commit', async ({ request }) =
 
     return apiBadRequest(`未知的提交操作: ${action}`)
   } catch (error) {
+    if (isSensitiveCommitError(error)) {
+      return NextResponse.json({ ok: false, error: { code: 'SENSITIVE_COMMIT_DETECTED', message: error.message, findings: error.findings } }, { status: 409 })
+    }
     return apiErrorFromThrown(error, '操作失败')
   }
 })

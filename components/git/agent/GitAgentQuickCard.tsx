@@ -6,6 +6,7 @@ import { LuCircleAlert, LuMinus, LuPanelRight, LuSparkles, LuX } from 'react-ico
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Spinner, Tooltip } from '@/components/sk'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { deriveGroupingCardDataFromCard } from '@/lib/agent/project-grouping-card'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import type { AgentChatMessage } from '@/lib/agent/types'
 import { cn } from '@/lib/utils'
@@ -37,6 +38,8 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
 ) {
   const t = useT()
 
+  const hasGroupingBoard = Boolean(lastAssistantMessage?.suggestionCard && deriveGroupingCardDataFromCard(lastAssistantMessage.suggestionCard))
+
   if (!isOpen && !isCollapsing) return null
 
   return (
@@ -51,10 +54,13 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
         }
       }}
       className={cn(
-        'fixed bottom-[calc(1.25rem+48px)] left-1/2 -translate-x-1/2 z-40 w-[min(90vw,500px)] overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl backdrop-blur-md select-none origin-bottom transition-all duration-200 ease-in-out',
+        'fixed bottom-[calc(1.25rem+48px)] left-1/2 -translate-x-1/2 z-40 overflow-hidden rounded-2xl border border-line bg-panel/95 shadow-2xl backdrop-blur-md select-none origin-bottom transition-all duration-200 ease-in-out',
+        hasGroupingBoard ? 'w-[min(94vw,600px)]' : 'w-[min(90vw,500px)]',
         isCollapsing
           ? 'max-h-0 opacity-0 translate-y-3 scale-[0.98] border-transparent pointer-events-none'
-          : 'max-h-[380px] opacity-100 translate-y-0 scale-100 animate-in fade-in slide-in-from-bottom-2 duration-200',
+          : hasGroupingBoard
+            ? 'max-h-[min(80vh,620px)] opacity-100 translate-y-0 scale-100 animate-in fade-in slide-in-from-bottom-2 duration-200'
+            : 'max-h-[380px] opacity-100 translate-y-0 scale-100 animate-in fade-in slide-in-from-bottom-2 duration-200',
         className
       )}
     >
@@ -103,7 +109,7 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
       </div>
 
       {/* Content Body */}
-      <div className="max-h-64 overflow-y-auto px-4 py-3 text-xs leading-relaxed text-ink select-text">
+      <div className={cn('overflow-y-auto px-4 py-3 text-xs leading-relaxed text-ink select-text', hasGroupingBoard ? 'max-h-[min(68vh,530px)]' : 'max-h-64')}>
         {lastUserMessage?.quotedMessage && (
           <div className="mb-2 flex flex-col items-end gap-1">
             <AgentMessageQuote quote={lastUserMessage.quotedMessage} canJump={false} />

@@ -22,7 +22,9 @@ describe('workdesk agent tasks store and CRUD tools', () => {
   it('supports full agent task lifecycle while protecting system Workdesk cards', () => {
     const presets = executeLocalServerWorkdeskTool('list_task_presets', {}, storeDir)
     expect(presets.ok).toBe(true)
-    expect((presets.data?.presets as unknown[]).length).toBeGreaterThanOrEqual(3)
+    const presetList = presets.data?.presets as Array<{ presetId: string }>
+    expect(Array.isArray(presetList)).toBe(true)
+    expect(presetList.some((p) => p.presetId === 'preset_trunk_sync_conflict_watch')).toBe(true)
 
     const created = executeLocalServerWorkdeskTool(
       'create_agent_task',
@@ -105,21 +107,37 @@ describe('workdesk agent tasks store and CRUD tools', () => {
     const del = executeLocalServerWorkdeskTool('delete_agent_task', { taskId: task.id }, storeDir)
     expect(del.ok).toBe(true)
     const listAfter = executeLocalServerWorkdeskTool('list_workdesk_tasks', { source: 'agent' }, storeDir)
-    expect(listAfter.data?.agentTasks).toEqual([])
+    const remainingIds = (listAfter.data?.agentTasks as Array<{ id: string }>).map((t) => t.id)
+    expect(remainingIds).not.toContain(task.id)
   })
 
-  it('auto-seeds default preset tasks once on fresh initialization and remembers dismissals', () => {
+  it('seeds only genuine semantic watch presets on initialization and persists user/preset deletions', () => {
     const firstList = executeLocalServerWorkdeskTool('list_workdesk_tasks', { source: 'agent' }, storeDir)
     expect(firstList.ok).toBe(true)
-    const seeded = firstList.data?.agentTasks as Array<{ id: string; origin?: string; presetId?: string }>
-    expect(seeded).toHaveLength(3)
-    expect(seeded.every((item) => item.origin === 'preset' && Boolean(item.presetId))).toBe(true)
+    const initialTasks = firstList.data?.agentTasks as Array<{ id: string; presetId?: string }>
+    expect(initialTasks.map((t) => t.presetId)).toEqual(['preset_trunk_sync_conflict_watch'])
 
-    const removed = executeLocalServerWorkdeskTool('delete_agent_task', { taskId: seeded[0].id }, storeDir)
+    // Deleting the seeded preset persists in dismissedPresetIds and does not resurrect
+    const presetDel = executeLocalServerWorkdeskTool('delete_agent_task', { taskId: initialTasks[0].id }, storeDir)
+    expect(presetDel.ok).toBe(true)
+
+    const created = executeLocalServerWorkdeskTool(
+      'create_agent_task',
+      {
+        title: 'User Custom Skill Watch',
+        instruction: 'Review payment flow changes semantically.',
+        category: 'review',
+      },
+      storeDir
+    )
+    expect(created.ok).toBe(true)
+    const createdTask = created.data?.task as { id: string }
+
+    const removed = executeLocalServerWorkdeskTool('delete_agent_task', { taskId: createdTask.id }, storeDir)
     expect(removed.ok).toBe(true)
 
     const secondList = executeLocalServerWorkdeskTool('list_workdesk_tasks', { source: 'agent' }, storeDir)
-    expect((secondList.data?.agentTasks as unknown[]).length).toBe(2)
+    expect((secondList.data?.agentTasks as unknown[]).length).toBe(0)
   })
 
   it('classifies readonly and write Workdesk / delta tools accurately in permissions', () => {

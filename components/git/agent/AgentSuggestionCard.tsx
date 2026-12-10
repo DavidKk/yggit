@@ -1,18 +1,23 @@
 'use client'
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { LuCheck, LuGitBranch, LuPlay, LuSearch, LuSparkles, LuTrash2, LuX } from 'react-icons/lu'
+import Link from 'next/link'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LuCheck, LuExternalLink, LuFolderGit2, LuGitBranch, LuLayoutGrid, LuPlay, LuSearch, LuSlidersHorizontal, LuSparkles, LuTerminal, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner } from '@/components/sk'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { branchAuditProjectValue } from '@/lib/agent/page-capabilities'
-import type { AgentPersistedSuggestionCard } from '@/lib/agent/types'
+import { buildApplyProjectGroupingArgs, deriveGroupingCardDataFromCard } from '@/lib/agent/project-grouping-card'
+import type { AgentPersistedSuggestionCard, AgentProjectGroupingCardData, AgentSuggestionNavigationLink } from '@/lib/agent/types'
+import { driverModeFromPathname, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 import { BranchCandidateChecklist } from './BranchCandidateChecklist'
 import { BranchFilterRefineForm, buildRefinedBranchAuditArgs } from './BranchFilterRefineForm'
 import { BranchTargetPickerList } from './BranchTargetPickerList'
+import { ProjectGroupingBoard } from './ProjectGroupingBoard'
 
 interface Props {
   messageId: string
@@ -41,6 +46,8 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   const refineDraftRef = useRef('')
   const [refineFilterKind, setRefineFilterKind] = useState<'local' | 'remote' | 'all'>(() => filterPrompt?.kind ?? 'all')
   const [selectedTargetBranch, setSelectedTargetBranch] = useState('')
+  const derivedGroupingPlan = useMemo(() => deriveGroupingCardDataFromCard(suggestionCard), [suggestionCard])
+  const [groupingPlanDraft, setGroupingPlanDraft] = useState<AgentProjectGroupingCardData | null>(() => derivedGroupingPlan)
 
   useEffect(() => {
     setSelectedCandidateIds(allCandidateIds)
@@ -51,6 +58,10 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   }, [suggestionCard.id])
 
   useEffect(() => {
+    setGroupingPlanDraft(derivedGroupingPlan)
+  }, [suggestionCard.id, derivedGroupingPlan])
+
+  useEffect(() => {
     setRefineFilterText(initialFilterText)
     refineDraftRef.current = ''
     setRefineFilterKind(filterPrompt?.kind ?? 'all')
@@ -58,6 +69,15 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
 
   const selectedSet = useMemo(() => new Set(selectedCandidateIds), [selectedCandidateIds])
   const hasBranchChecklist = branchCandidates.length > 0
+  const updatePlanInContext = agent?.updateSuggestionCardPlan
+  const handleGroupingPlanChange = useCallback(
+    (nextPlan: AgentProjectGroupingCardData) => {
+      setGroupingPlanDraft(nextPlan)
+      updatePlanInContext?.(messageId, nextPlan)
+    },
+    [messageId, updatePlanInContext]
+  )
+  const effectiveGroupingArgs = useMemo(() => (groupingPlanDraft ? buildApplyProjectGroupingArgs(groupingPlanDraft) : null), [groupingPlanDraft])
 
   if (suggestionCard.status === 'dismissed') {
     return (
@@ -75,6 +95,26 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   }
 
   const isTriggered = suggestionCard.status === 'triggered'
+  const navigationLinks = suggestionCard.navigationLinks ?? []
+  const hasActions = suggestionCard.actions.length > 0
+
+  const resolveNavHref = (rawHref: string): string => {
+    const stripped = stripLocalPrefix(rawHref)
+    if (stripped === '/' || /^\/(?:workdesk|git|settings|import|privacy|admin)(?:\/|$|\?)/.test(stripped)) {
+      const pathname = typeof window !== 'undefined' ? window.location.pathname : ''
+      return withDriverModePath(rawHref, driverModeFromPathname(pathname))
+    }
+    return rawHref
+  }
+
+  const renderNavIcon = (icon?: AgentSuggestionNavigationLink['icon']) => {
+    if (icon === 'branch') return <LuGitBranch className="size-3 shrink-0" aria-hidden="true" />
+    if (icon === 'repo') return <LuFolderGit2 className="size-3 shrink-0" aria-hidden="true" />
+    if (icon === 'logs') return <LuTerminal className="size-3 shrink-0" aria-hidden="true" />
+    if (icon === 'settings') return <LuSlidersHorizontal className="size-3 shrink-0" aria-hidden="true" />
+    return <LuLayoutGrid className="size-3 shrink-0" aria-hidden="true" />
+  }
+
   const pageCapability = suggestionCard.actions.find((action) => action.pageCapability)?.pageCapability
   const selection = pageCapability?.requiresSelection ? pageCapability : undefined
 
@@ -105,6 +145,13 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         })
         return
       }
+      if (toolName === 'apply_project_grouping' && groupingPlanDraft) {
+        if (!effectiveGroupingArgs || effectiveGroupingArgs.moves.length === 0) return
+        await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, {
+          projectGroupingPlan: groupingPlanDraft,
+        })
+        return
+      }
       const options = hasBranchChecklist && toolName === 'yggit_cleanup_branches' ? { selectedIds: selectedCandidateIds } : undefined
       if (options) {
         await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, options)
@@ -118,6 +165,15 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
     }
   }
 
+  const cardTitle =
+    !isTriggered && effectiveGroupingArgs
+      ? t('gitAgent.projectGroupingCardTitle', { count: effectiveGroupingArgs.moves.length, groups: effectiveGroupingArgs.groupsToCreate.length })
+      : suggestionCard.title
+  const cardReason =
+    !isTriggered && effectiveGroupingArgs
+      ? t('gitAgent.projectGroupingCardReason', { count: effectiveGroupingArgs.moves.length, groups: effectiveGroupingArgs.groupsToCreate.length })
+      : suggestionCard.reason
+
   return (
     <div
       data-testid="agent-suggestion-card"
@@ -130,9 +186,9 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 font-semibold text-ink">
           <LuSparkles className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-          <span className="break-words [overflow-wrap:anywhere]">{suggestionCard.title}</span>
+          <span className="break-words [overflow-wrap:anywhere]">{cardTitle}</span>
         </div>
-        {!isTriggered && agent?.dismissSuggestionCard && (
+        {!isTriggered && hasActions && agent?.dismissSuggestionCard && (
           <button
             type="button"
             disabled={Boolean(pageCapability && runningActionId)}
@@ -146,7 +202,11 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         )}
       </div>
 
-      {suggestionCard.reason && <p className="text-[11px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{suggestionCard.reason}</p>}
+      {cardReason && <p className="text-[11px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{cardReason}</p>}
+
+      {groupingPlanDraft && (
+        <ProjectGroupingBoard plan={groupingPlanDraft} compact={compact} readonly={isTriggered} disabled={Boolean(runningActionId)} onChange={handleGroupingPlanChange} />
+      )}
 
       {!isTriggered && hasBranchChecklist && (
         <BranchCandidateChecklist
@@ -202,35 +262,72 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         </select>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        {suggestionCard.actions.map((action) => {
-          const isRunning = runningActionId === action.id
-          const wasChosen = isTriggered && suggestionCard.triggeredActionId === action.id
-          const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
-          const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
-          const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
-          const trimmedTarget = selectedTargetBranch.trim()
-          const noTargetBranchSelected =
-            action.kind === 'select_branch_target' && (!trimmedTarget || (Boolean(targetPickerOptionSet?.size) && !targetPickerOptionSet!.has(trimmedTarget)))
+      {hasActions && (
+        <div className={cn('flex flex-wrap items-center gap-1.5 pt-0.5', groupingPlanDraft && 'justify-end')}>
+          {suggestionCard.actions.map((action) => {
+            const isRunning = runningActionId === action.id
+            const wasChosen = isTriggered && suggestionCard.triggeredActionId === action.id
+            const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
+            const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
+            const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
+            const noGroupingMoves = action.toolName === 'apply_project_grouping' && (!effectiveGroupingArgs || effectiveGroupingArgs.moves.length === 0)
+            const actionLabel =
+              !isTriggered && action.toolName === 'apply_project_grouping' && effectiveGroupingArgs
+                ? t('gitAgent.projectGroupingApplyAction', { count: effectiveGroupingArgs.moves.length })
+                : action.label
+            const trimmedTarget = selectedTargetBranch.trim()
+            const noTargetBranchSelected =
+              action.kind === 'select_branch_target' && (!trimmedTarget || (Boolean(targetPickerOptionSet?.size) && !targetPickerOptionSet!.has(trimmedTarget)))
 
-          return (
-            <Button
-              key={action.id}
-              type="button"
-              size="sm"
-              variant={wasChosen ? 'default' : variant}
-              disabled={
-                Boolean(runningActionId) || isTriggered || Boolean(action.pageCapability?.requiresSelection && !selectedProject) || noBranchesSelected || noTargetBranchSelected
-              }
-              onClick={() => void handleActionClick(action.id, action.kind, action.toolName)}
-              className="h-7 gap-1 px-2.5 text-[11px]"
-            >
-              {isRunning ? <Spinner className="size-3 shrink-0" /> : <Icon className="size-3 shrink-0" aria-hidden="true" />}
-              <span>{action.label}</span>
-            </Button>
-          )
-        })}
-      </div>
+            return (
+              <Button
+                key={action.id}
+                type="button"
+                size="sm"
+                variant={wasChosen ? 'default' : variant}
+                disabled={
+                  Boolean(runningActionId) ||
+                  isTriggered ||
+                  Boolean(action.pageCapability?.requiresSelection && !selectedProject) ||
+                  noBranchesSelected ||
+                  noGroupingMoves ||
+                  noTargetBranchSelected
+                }
+                onClick={() => void handleActionClick(action.id, action.kind, action.toolName)}
+                className="h-7 gap-1 px-2.5 text-[11px]"
+              >
+                {isRunning ? <Spinner className="size-3 shrink-0" /> : <Icon className="size-3 shrink-0" aria-hidden="true" />}
+                <span>{actionLabel}</span>
+              </Button>
+            )
+          })}
+        </div>
+      )}
+
+      {navigationLinks.length > 0 && (
+        <div data-testid="agent-suggestion-nav-links" className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {navigationLinks.map((link) => {
+            const resolvedHref = resolveNavHref(link.href)
+            const linkLabel = link.labelKey ? t(link.labelKey as MessageKey, link.labelParams) || link.label : link.label
+            return (
+              <Link
+                key={link.id}
+                href={resolvedHref}
+                target={link.icon === 'logs' ? '_blank' : undefined}
+                rel={link.icon === 'logs' ? 'noopener noreferrer' : undefined}
+                className={cn(
+                  'inline-flex h-7 max-w-full items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition-colors',
+                  link.primary ? 'border-accent/40 bg-accent/12 text-accent hover:bg-accent/20' : 'border-line bg-paper text-ink hover:border-accent/45 hover:text-accent'
+                )}
+              >
+                {renderNavIcon(link.icon)}
+                <span className="truncate">{linkLabel}</span>
+                <LuExternalLink className="size-2.5 shrink-0 opacity-65" aria-hidden="true" />
+              </Link>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

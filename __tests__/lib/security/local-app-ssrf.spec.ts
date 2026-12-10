@@ -1,5 +1,5 @@
 import { POST as mcpOAuthPost } from '@/app/api/mcp/oauth/token/route'
-import { sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
+import { buildPinnedLookup, sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
 import { assertSameOriginApiRequest } from '@/lib/security/same-origin'
 import { assertSafeGitRemoteUrl, assertSafeOutboundUrl } from '@/lib/security/ssrf'
 
@@ -45,9 +45,12 @@ describe('SSRF & anti-zombie hardening for local server and desktop app modes', 
     await expect(assertSafeOutboundUrl('http://localhost:11434/api/tags')).resolves.toMatchObject({ hostname: 'localhost' })
 
     // Explicit host opt-in grants access strictly to that internal host
-    process.env.YGGIT_OUTBOUND_ALLOWED_HOSTS = '192.168.1.50:8443'
+    process.env.YGGIT_OUTBOUND_ALLOWED_HOSTS = '192.168.1.50:8443,127.0.0.1:3425'
     await expect(assertSafeOutboundUrl('https://192.168.1.50:8443/v1')).resolves.toMatchObject({ hostname: '192.168.1.50' })
+    await expect(assertSafeOutboundUrl('http://127.0.0.1:3425/v1/codex/models')).resolves.toMatchObject({ hostname: '127.0.0.1' })
     await expect(assertSafeOutboundUrl('http://192.168.1.51/admin')).rejects.toThrow(/private or reserved/)
+    await expect(buildPinnedLookup(new URL('http://127.0.0.1:3425/v1/codex/models'))).resolves.toEqual(expect.any(Function))
+    await expect(buildPinnedLookup(new URL('http://192.168.1.51/admin'))).rejects.toThrow(/private or reserved/)
   })
 
   it('rejects dangerous Git remote transports (ext::, fd::, flag injection, metadata SSRF)', async () => {

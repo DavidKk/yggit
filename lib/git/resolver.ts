@@ -29,6 +29,7 @@ export interface MakeShareUrlOptions {
   hash?: string
   file?: string
   view?: GitShareViewMode
+  scope?: 'unstaged' | 'staged'
   branch?: string
   lines?: string
   remoteUrl?: string
@@ -176,6 +177,9 @@ export function makeShareUrl(repoPathOrUrl: string, optionsOrHash?: string | Mak
   }
   if (options.view && (options.file || options.view === 'conflict' || options.view === 'remerge')) {
     url.searchParams.set('view', options.view)
+  }
+  if (options.scope && options.file && options.hash === 'WORKTREE') {
+    url.searchParams.set('scope', options.scope)
   }
   if (options.branch?.trim()) {
     url.searchParams.set('branch', options.branch.trim())

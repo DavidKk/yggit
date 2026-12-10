@@ -328,13 +328,17 @@ export async function fetchModelsCatalogForMode(
         modelsEndpoint: input.modelsEndpoint,
       }),
     })
-    const data = (await res.json().catch(() => null)) as { models?: ModelCatalogItem[]; message?: string } | null
+    const data = (await res.json().catch(() => null)) as {
+      models?: ModelCatalogItem[]
+      message?: string
+      error?: { message?: string }
+    } | null
     const models = Array.isArray(data?.models) ? data.models : []
     recordCatalogWindows(models)
     return {
       ok: res.ok && models.length > 0,
       models,
-      message: data?.message,
+      message: data?.message || data?.error?.message,
     }
   }
 

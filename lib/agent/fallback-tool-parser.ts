@@ -78,13 +78,14 @@ function tryParseJsonWithRepair(raw: string): unknown | undefined {
   try {
     return JSON.parse(trimmed) as unknown
   } catch {
-    // Attempt deterministic brace/bracket repair when compact models drop trailing closing `}` or `]`.
+    // Attempt balanced prefix extraction (trailing backticks/text) or missing closing brace repair.
   }
 
   let candidate = trimmed.replace(/,\s*([}\]])/g, '$1')
   const stack: string[] = []
   let inString = false
   let escaped = false
+  let firstOpenIdx = -1
 
   for (let i = 0; i < candidate.length; i++) {
     const ch = candidate[i]
@@ -101,12 +102,22 @@ function tryParseJsonWithRepair(raw: string): unknown | undefined {
     if (ch === '"') {
       inString = true
     } else if (ch === '{') {
+      if (firstOpenIdx === -1) firstOpenIdx = i
       stack.push('}')
     } else if (ch === '[') {
+      if (firstOpenIdx === -1) firstOpenIdx = i
       stack.push(']')
     } else if (ch === '}' || ch === ']') {
       if (stack.length > 0 && stack[stack.length - 1] === ch) {
         stack.pop()
+        if (stack.length === 0 && firstOpenIdx !== -1) {
+          const balancedSlice = candidate.slice(firstOpenIdx, i + 1).replace(/,\s*([}\]])/g, '$1')
+          try {
+            return JSON.parse(balancedSlice) as unknown
+          } catch {
+            return undefined
+          }
+        }
       }
     }
   }
@@ -126,10 +137,15 @@ function tryParseJsonWithRepair(raw: string): unknown | undefined {
 
 function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIndex: number, toolParamNames?: ReadonlyMap<string, readonly string[]>): AgentToolCall[] {
   const results: AgentToolCall[] = []
+  const normalizedBody = body
+    .replace(/^(?:\s*`{1,3}\s*\r?\n)+/, '')
+    .replace(/(?:\r?\n\s*`{1,3})+\s*$/, '')
+    .trim()
+  if (!normalizedBody) return results
 
   // 1. Try JSON object or array: {"name": "...", "arguments": {...}} or {"tool": "...", "args": {...}}
-  if (body.startsWith('{') || body.startsWith('[')) {
-    const parsed = tryParseJsonWithRepair(body)
+  if (normalizedBody.startsWith('{') || normalizedBody.startsWith('[')) {
+    const parsed = tryParseJsonWithRepair(normalizedBody)
     if (parsed !== undefined) {
       const items = Array.isArray(parsed) ? parsed : [parsed]
       for (const item of items) {
@@ -151,7 +167,7 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
   }
 
   // 2. Try line-by-line function call or bare tool name: e.g. `get_branches` or `get_branches()` or `find_commits(query="fix")`
-  const lines = body
+  const lines = normalizedBody
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean)

@@ -118,17 +118,20 @@ async function readWorktreeChanges(repo: string, filesOnly: boolean, filePath: s
   const picked = filePath ? assertFilePath(filePath) : ''
   if (picked) {
     const entry = changed.find((file) => file.path === picked || file.oldPath === picked)
-    const isUntracked = entry?.status === 'A' && !entry.oldPath
+    const isUntracked = entry?.status === 'A' && !entry.staged && !entry.oldPath
     const isCaseRename = entry?.caseIssue === 'rename' && Boolean(entry.oldPath)
     const abs = path.join(repo, picked)
     const diffTarget = isCaseRename && !entry?.staged && entry?.oldPath ? entry.oldPath : picked
-    const [patchText, disk] = await Promise.all([
+    const [patchText, unstagedText, stagedText, disk] = await Promise.all([
       isUntracked ? Promise.resolve('') : git(repo, ['diff', 'HEAD', '--', diffTarget]).catch(() => ''),
+      isUntracked ? Promise.resolve('') : git(repo, ['diff', '--', diffTarget]).catch(() => ''),
+      isUntracked ? Promise.resolve('') : git(repo, ['diff', '--cached', '--', diffTarget]).catch(() => ''),
       readFile(abs)
         .then((buffer) => ({ buffer, missing: false as const }))
         .catch(() => ({ buffer: Buffer.alloc(0), missing: true as const })),
     ])
     let patch = patchText
+    let unstagedPatch = unstagedText
     if (isCaseRename && entry?.oldPath) {
       const renameMeta = [`diff --git a/${entry.oldPath} b/${entry.path}`, 'similarity index 100%', `rename from ${entry.oldPath}`, `rename to ${entry.path}`].join('\n')
       patch = patch ? `${renameMeta}\n${patch}` : renameMeta
@@ -136,24 +139,45 @@ async function readWorktreeChanges(repo: string, filesOnly: boolean, filePath: s
     if (!patch && !disk.missing && entry?.status === 'A') {
       const text = looksBinary(disk.buffer) || IMAGE_EXT.test(picked) ? '' : disk.buffer.toString('utf8')
       if (text) {
-        const lines = text.split('\n')
-        patch = [
+        const hasTrailingNewline = text.endsWith('\n')
+        const lines = (hasTrailingNewline ? text.slice(0, -1) : text).split('\n')
+        const patchLines = [
           `diff --git a/${picked} b/${picked}`,
           'new file mode 100644',
           `--- /dev/null`,
           `+++ b/${picked}`,
           `@@ -0,0 +1,${lines.length} @@`,
           ...lines.map((line) => `+${line}`),
-        ].join('\n')
+          ...(hasTrailingNewline ? [] : ['\\ No newline at end of file']),
+        ]
+        const syntheticNewPatch = `${patchLines.join('\n')}\n`
+        patch = syntheticNewPatch
+        if (!unstagedPatch && entry.unstaged) {
+          unstagedPatch = syntheticNewPatch
+        }
       }
     }
     const forceBinary = IMAGE_EXT.test(picked)
+    let stagedContent: string | undefined
+    let stagedContentMissing = false
+    if (stagedText && unstagedPatch && !forceBinary) {
+      const stagedBuf = await gitBuffer(repo, ['show', `:${diffTarget}`]).catch(() => null)
+      if (stagedBuf === null) {
+        stagedContentMissing = true
+      } else if (!looksBinary(stagedBuf)) {
+        stagedContent = stagedBuf.toString('utf8')
+      }
+    }
     const binary = disk.missing ? false : forceBinary || looksBinary(disk.buffer)
     const text = binary || disk.missing ? undefined : disk.buffer.toString('utf8')
     return {
       hash: GIT_WORKTREE_HASH,
       files: [],
       patch,
+      ...(unstagedPatch ? { unstagedPatch } : {}),
+      ...(stagedText ? { stagedPatch: stagedText } : {}),
+      ...(typeof stagedContent === 'string' ? { stagedContent } : {}),
+      ...(stagedContentMissing ? { stagedContentMissing } : {}),
       truncated: false,
       content: text,
       contentMissing: disk.missing,

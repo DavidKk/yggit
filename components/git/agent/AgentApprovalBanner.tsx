@@ -135,7 +135,14 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
             ))}
           </ul>
         ) : (
-          approvalCard?.resultSummary && <p className="text-[11px] text-ink-soft break-words [overflow-wrap:anywhere]">{approvalCard.resultSummary}</p>
+          <div className="flex flex-col gap-1">
+            {activeApproval.commandPreview && (
+              <div className="rounded border border-line/60 bg-panel/70 px-2 py-1 font-mono text-[10px] text-ink-muted break-all">{activeApproval.commandPreview}</div>
+            )}
+            {approvalCard?.resultSummary && (
+              <p className={cn('text-[11px] break-words [overflow-wrap:anywhere]', cardStatus === 'error' ? 'text-fail' : 'text-ink-soft')}>{approvalCard.resultSummary}</p>
+            )}
+          </div>
         )}
       </div>
     )

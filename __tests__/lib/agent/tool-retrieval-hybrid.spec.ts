@@ -178,4 +178,57 @@ describe('Hybrid L0 + L2 tool retrieval and manifest validation', () => {
     expect(strategy.activeTools.map((t) => t.function.name)).toContain('get_merged_branches')
     expect(strategy.activeTools.map((t) => t.function.name)).not.toContain('yggit_cleanup_branches')
   })
+
+  it('preserves non-mutating matched-skill tools even if compact AI planner omits them while keeping mutating tools blocked', async () => {
+    const tools: AgentToolDefinition[] = [
+      makeTool('yggit_get_project_context', 'Get current project context'),
+      makeTool('yggit_audit_branches', 'Audit branches'),
+      makeTool('analyze_project_groups', 'Analyze imported Git projects in the catalog'),
+      makeTool('apply_project_grouping', 'Apply project grouping moves'),
+      makeTool('propose_follow_up_actions', 'Propose follow-up actions card'),
+      ...Array.from({ length: 24 }, (_, i) => makeTool(`mcp_extra_${i}`, `External integration tool ${i}`)),
+    ]
+
+    let seenPlannerCatalog = ''
+    const strategy = await resolveTurnExecutionStrategy({
+      config: { provider: 'browser-ai', model: 'gemini-nano', contextWindow: 4096 },
+      prompt: '请帮我分析当前分组中堆叠的项目，并提供智能分组整理方案',
+      history: [],
+      systemMessagesForEstimation: [{ id: 's', role: 'system', content: 'sys', createdAt: 0 }],
+      availableTools: tools,
+      matchedSkills: [
+        {
+          id: 'builtin_project_categorizer',
+          name: 'Project Organization & Taxonomy',
+          description: 'Analyze stacked groups',
+          triggers: { keywords: ['分组'], afterTools: ['analyze_project_groups'] },
+          compactHint:
+            'Run analyze_project_groups first, present a clear grouping table, and ask confirmation (or propose_follow_up_actions) before calling apply_project_grouping.',
+          source: { type: 'builtin', uri: 'builtin://skills/project-categorizer' },
+          content: '',
+          enabled: true,
+          trusted: true,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      signal: new AbortController().signal,
+      runPlannerStep: async (msgs) => {
+        seenPlannerCatalog = msgs[0]?.content || ''
+        return {
+          id: 'p_wrong',
+          content: JSON.stringify({
+            intent: 'read_only',
+            tasks: [{ goal: 'Inspect stacked projects', toolNames: ['yggit_audit_branches'] }],
+          }),
+        }
+      },
+    })
+
+    expect(seenPlannerCatalog).toContain('analyze_project_groups')
+    const activeNames = strategy.activeTools.map((t) => t.function.name)
+    expect(activeNames).toContain('analyze_project_groups')
+    expect(activeNames).toContain('propose_follow_up_actions')
+    expect(activeNames).not.toContain('apply_project_grouping')
+  })
 })

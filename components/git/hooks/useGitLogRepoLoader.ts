@@ -25,6 +25,7 @@ export function useGitLogRepoLoader({
   selectedHash,
   selectedFile,
   shareView,
+  worktreeScope,
   branchQuery,
   applyView,
   onLoadStart,
@@ -49,6 +50,7 @@ export function useGitLogRepoLoader({
   selectedHash: string
   selectedFile: string
   shareView?: GitShareViewMode
+  worktreeScope?: 'unstaged' | 'staged'
   branchQuery?: string
   applyView: (next: GitLogView) => void
   onLoadStart: (repo: string) => void
@@ -348,6 +350,7 @@ export function useGitLogRepoLoader({
       remoteUrl: view.remoteUrl,
       file: selectedFile || undefined,
       view: shareView,
+      scope: worktreeScope,
       branch: branchQuery || undefined,
       worktree: secondaryWorktreeParam({ repo: view.repo, worktrees: view.worktrees }),
     })
@@ -356,7 +359,7 @@ export function useGitLogRepoLoader({
     if (current !== canonicalUrl) {
       window.history.replaceState(window.history.state, '', canonicalUrl)
     }
-  }, [branchQuery, selectedHash, selectedFile, shareView, view?.repo, view?.remoteUrl, view?.worktrees])
+  }, [branchQuery, selectedHash, selectedFile, shareView, worktreeScope, view?.repo, view?.remoteUrl, view?.worktrees])
 
   useEffect(() => {
     function onOpenProject(e: Event) {

@@ -11,7 +11,7 @@ import { listSkills } from '@/lib/skills/storage'
 import { type ThemePreference, writeStoredTheme } from '@/lib/theme'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
-import type { ClientServerPendingApproval, ClientServerUiEffect } from './local-server-sync'
+import type { ClientGlobalActiveRun, ClientServerPendingApproval, ClientServerUiEffect } from './local-server-sync'
 import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import type { AgentModelProfile } from './model-profiles'
 import type { AgentPermissionCategory, AgentPermissionMode, AgentPermissionStore, AgentRuleAction, AgentRuntimePermissionConfig, AgentRuntimeScope } from './permissions'
@@ -20,7 +20,15 @@ import type { AgentSessionSnapshot } from './session-history'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation, SpotlightContextValue } from './spotlight-context'
 import { type SystemPromptConfigHint, withSystemPrompt } from './system-prompt'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
-import { AGENT_PRESETS, type AgentChatMessage, type AgentDockMode, type AgentToolDefinition, type EphemeralAgentConfig } from './types'
+import {
+  AGENT_PRESETS,
+  type AgentChatMessage,
+  type AgentDockMode,
+  type AgentPersistedSuggestionCard,
+  type AgentProjectGroupingCardData,
+  type AgentToolDefinition,
+  type EphemeralAgentConfig,
+} from './types'
 import { getWorkdeskContext } from './workdesk-context'
 
 export function resolveDispatchTransport(params: { config: EphemeralAgentConfig; modelFilter: ModelFilterOptions; chatMode: GitDriverMode; edgeWorkerSupported: boolean }): {
@@ -42,7 +50,11 @@ export function buildAgentSystemMessages(history: AgentChatMessage[], skillsProm
   let extraSystem = skillsPrompt
   const wdCtx = getWorkdeskContext()
   if (wdCtx) {
-    extraSystem += `\n\n[Active Workdesk Context]\n- Current Task: ${wdCtx.taskTitle}\n- Current Item: ${wdCtx.targetRef || ''}\n- Target Repository: ${wdCtx.repoAlias} (${wdCtx.repoIdentity})\n- Status: ${wdCtx.state}\n- Summary: ${wdCtx.summary}`
+    const scopeLine =
+      wdCtx.repoIdentity === 'global'
+        ? `- Scope: ${wdCtx.repoAlias} (global multi-repository catalog; call analyze_project_groups() immediately — never ask the user for project details or IDs)`
+        : `- Target Repository: ${wdCtx.repoAlias} (${wdCtx.repoIdentity})`
+    extraSystem += `\n\n[Active Workdesk Context]\n- Current Task: ${wdCtx.taskTitle}\n- Current Item: ${wdCtx.targetRef || ''}\n${scopeLine}\n- Status: ${wdCtx.state}\n- Summary: ${wdCtx.summary}`
   }
   if (extraSystem) {
     const sys = base[0]
@@ -250,11 +262,17 @@ export interface AgentContextValue {
   resolvePendingApproval: (approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   resolveApprovalCard?: (messageId: string, approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
   dismissSuggestionCard?: (messageId: string) => void
+  updateSuggestionCardPlan?: (messageId: string, projectGroupingPlan: AgentProjectGroupingCardData) => void
   triggerSuggestionAction?: (
     messageId: string,
     actionId: string,
     projectValue?: string,
-    options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown>; selectedBranch?: string }
+    options?: {
+      selectedIds?: string[]
+      branchFilter?: Record<string, unknown>
+      selectedBranch?: string
+      projectGroupingPlan?: AgentPersistedSuggestionCard['projectGroupingPlan']
+    }
   ) => Promise<void>
   dockMode: AgentDockMode
   setDockMode: (mode: AgentDockMode) => void
@@ -280,6 +298,8 @@ export interface AgentContextValue {
   setActiveBranch?: (branch: string) => void
   modelFilter: ModelFilterOptions
   setModelFilter: React.Dispatch<React.SetStateAction<ModelFilterOptions>>
+  globalActiveRuns?: ClientGlobalActiveRun[]
+  cancelGlobalRun?: (runId: string) => Promise<boolean>
 }
 
 export async function loadClientTurnSkillsAndMcp(params: { prompt: string; history: AgentChatMessage[]; baseTools: AgentToolDefinition[] }): Promise<{

@@ -23,12 +23,15 @@ export function useGitFileViewState({
 }) {
   const initialView = useMemo(() => readInitialUrlFileView(initialFileView), [initialFileView])
   const initialFile = initialFilePath || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('file') || '' : '')
+  const initialScopeParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('scope') : null
+  const initialWorktreeScope: 'unstaged' | 'staged' | undefined = initialScopeParam === 'staged' || initialScopeParam === 'unstaged' ? initialScopeParam : undefined
   const initialKey = `${initialCommitHash || ''}:${initialFile}`
 
   const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommitHash ? { hash: initialCommitHash } : null)
   const [selectedHash, setSelectedHash] = useState(initialCommitHash || '')
   const [selectedFile, setSelectedFile] = useState(initialFile)
   const [selectedStatus, setSelectedStatus] = useState('')
+  const [selectedWorktreeScope, setSelectedWorktreeScope] = useState<'unstaged' | 'staged' | undefined>(initialWorktreeScope)
   const [fileDetailTab, setFileDetailTab] = useState<'diff' | 'history' | 'blame'>(() => (initialView === 'history' ? 'history' : initialView === 'blame' ? 'blame' : 'diff'))
   const [commitFiles, setCommitFiles] = useState<GitFileChange[]>([])
   const [conflictViewActive, setConflictViewActive] = useState(() => initialView === 'conflict' || initialView === 'remerge')
@@ -54,10 +57,11 @@ export function useGitFileViewState({
   }, [commitFiles, selectedFile])
 
   const selectCommitFile = useCallback(
-    (nextPath: string, nextStatus: string, conflictRecord?: MergeConflictRecord) => {
+    (nextPath: string, nextStatus: string, conflictRecord?: MergeConflictRecord, nextScope?: 'unstaged' | 'staged') => {
       const nextKey = `${selectedHash}:${nextPath}`
       setSelectedFile(nextPath)
       setSelectedStatus(nextStatus)
+      setSelectedWorktreeScope(nextScope)
       setFileDetailTab('diff')
       if (filePanel) {
         setFilePanel((prev) => (prev ? { ...prev, path: nextPath } : null))
@@ -102,6 +106,7 @@ export function useGitFileViewState({
     setPendingStickyConflictKey(null)
     setSelectedFile('')
     setSelectedStatus('')
+    setSelectedWorktreeScope(undefined)
     setFileDetailTab('diff')
   }, [])
 
@@ -167,6 +172,8 @@ export function useGitFileViewState({
     setSelectedFile,
     selectedStatus,
     setSelectedStatus,
+    selectedWorktreeScope,
+    setSelectedWorktreeScope,
     fileDetailTab,
     setFileDetailTab,
     commitFiles,

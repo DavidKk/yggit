@@ -1,4 +1,5 @@
-import type { AwarenessEventKind, SkillAwarenessConfig, SkillDescriptor } from '@/lib/skills/types'
+import { parseSkillMarkdown } from '@/lib/skills/parser'
+import { type AwarenessEventKind, normalizeWatchCapabilities, type SkillAwarenessConfig, type SkillDescriptor, type SkillWatchContextCapability } from '@/lib/skills/types'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
 import type { DeltaSkeletonL0, StagedDeltaBundle } from '@/lib/workdesk/delta-types'
 import type { WorkdeskStoreData } from '@/lib/workdesk/types'
@@ -13,6 +14,7 @@ export interface WorkdeskTaskPreset {
   category: AgentTaskCategory
   defaultEnabled?: boolean
   defaultInstruction: string
+  contextCapabilities?: SkillWatchContextCapability[]
   defaultScope: {
     branches?: string[]
     paths?: string[]
@@ -25,7 +27,10 @@ export interface WorkdeskAgentTaskMatch {
   repoKey: string
   repoAlias: string
   branch?: string
+  targetBranch?: string
+  commit?: string
   paths?: string[]
+  codeSnippet?: string
   severity: 'blocking' | 'warning' | 'info'
   summary: string
   detailsUrl?: string
@@ -48,110 +53,98 @@ export interface WorkdeskAgentTask {
   events?: Array<'revisit' | 'rewrite' | 'sync'>
   alwaysInclude?: boolean
   priority?: number
+  contextCapabilities?: SkillWatchContextCapability[]
   enabled: boolean
   createdAt: number
   updatedAt: number
+  activeRunId?: string
+  activeSessionId?: string
+  activePhase?: string
+  runningStartedAt?: number
+  lastRunId?: string
   lastRunAt?: number
+  lastRunStatus?: 'ok' | 'no_model' | 'error'
+  lastRunMessage?: string
   lastResults?: WorkdeskAgentTaskMatch[]
+}
+
+export const RETIRED_WORKDESK_PRESET_IDS: ReadonlySet<string> = new Set([
+  'builtin_sensitive_commit_guard',
+  'preset_release_readiness',
+  'builtin_release_branch_awareness',
+  'preset_history_rewrite_guard',
+  'builtin_delta_rewrite_awareness',
+  'builtin_sensitive_path_awareness',
+  'builtin_protected_trunk_guard',
+  'builtin_workspace_triage_advisor',
+])
+
+export function isRetiredWorkdeskPresetTask(task: Pick<WorkdeskAgentTask, 'id' | 'presetId' | 'skillId'>): boolean {
+  return (
+    RETIRED_WORKDESK_PRESET_IDS.has(task.presetId || '') ||
+    RETIRED_WORKDESK_PRESET_IDS.has(task.skillId || '') ||
+    task.id === 'agent_builtin_sensitive_commit_guard' ||
+    task.id === 'agent_preset_release_readiness' ||
+    task.id === 'agent_builtin_release_branch_awareness' ||
+    task.id === 'agent_preset_history_rewrite_guard' ||
+    task.id === 'agent_builtin_delta_rewrite_awareness' ||
+    task.id === 'agent_builtin_sensitive_path_awareness' ||
+    task.id === 'agent_preset_sensitive_paths' ||
+    task.id === 'agent_builtin_protected_trunk_guard' ||
+    task.id === 'agent_builtin_workspace_triage_advisor'
+  )
 }
 
 export const WORKDESK_TASK_PRESETS: readonly WorkdeskTaskPreset[] = [
   {
-    presetId: 'preset_sensitive_paths',
-    title: 'Sensitive Path Guard',
-    description: 'Watch high-risk directories (e.g. payments, auth, migrations) for multi-author overlap or unexpected churn.',
-    category: 'review',
-    defaultEnabled: true,
-    defaultInstruction: 'Flag commits touching payment, auth, or migration files, especially when modified by multiple contributors.',
-    defaultScope: { paths: ['src/payment/', 'src/auth/', 'migrations/'], events: ['revisit', 'rewrite'] },
-  },
-  {
-    presetId: 'preset_release_readiness',
-    title: 'Release Branch Readiness',
-    description: 'Track unmerged feature deltas, history rewrites, and stale sync state on release branches.',
+    presetId: 'preset_trunk_sync_conflict_watch',
+    title: 'Trunk Sync & Semantic Conflict Pre-Check',
+    description:
+      'Summarizes recent commits merged to trunk, detects silent deleted-import/deleted-dependency breakages with merge-tree preview, and ignores normal dependency version bumps.',
     category: 'merge',
     defaultEnabled: true,
-    defaultInstruction: 'Highlight any non-fast-forward history rewrites or blocking merge findings affecting release branches.',
-    defaultScope: { branches: ['main', 'master', 'release/*'], events: ['revisit', 'rewrite', 'sync'] },
+    contextCapabilities: ['upstreamSyncDelta'],
+    defaultInstruction:
+      'Summarize recent commits merged into the default trunk, identify merge-tree overlaps and deleted upstream imports/symbols/dependencies that newly added local code relies on, ignore benign dependency version progressions (such as Go v1.0/v1.1 -> v1.2), and return empty when safe.',
+    defaultScope: {
+      events: ['sync', 'revisit'],
+    },
   },
-  {
-    presetId: 'preset_history_rewrite_guard',
-    title: 'History Rewrite & Ref Drift Guard',
-    description: 'Detect non-fast-forward resets, vanished branches, or behind-to-ahead baseline flips on shared branches.',
-    category: 'branch',
-    defaultEnabled: true,
-    defaultInstruction: 'Alert when local snapshot diffing detects rewritten commits, vanished refs, or behind-to-ahead reversals.',
-    defaultScope: { branches: ['main', 'master', 'release/*', 'develop'], events: ['rewrite', 'sync'] },
-  },
-  {
-    presetId: 'preset_parallel_branch_watch',
-    title: 'Active Feature Drift Watch',
-    description: 'Keep tabs on feature branches that flip behind/ahead or drift significantly from upstream.',
-    category: 'branch',
-    defaultInstruction: 'Notify when tracked feature branches flip from behind to ahead or accumulate large uncommitted churn.',
-    defaultScope: { branches: ['feat/*', 'feature/*'], events: ['revisit', 'sync'] },
-  },
-  {
-    presetId: 'preset_hotfix_urgent',
-    title: 'Hotfix Fast-Track Watch',
-    description: 'Prioritize urgent hotfix/fix branches for unmerged state or conflict risks against release targets.',
-    category: 'merge',
-    defaultInstruction: 'Surface hotfix/* and fix/* branch progress and any merge/rebase blockers immediately.',
-    defaultScope: { branches: ['hotfix/*', 'fix/*'], events: ['revisit', 'rewrite'] },
-  },
-  {
-    presetId: 'preset_config_env_watch',
-    title: 'Build & Dependency Guard',
-    description: 'Track lockfiles, CI workflows, and core build configs so infra edits are highlighted early.',
-    category: 'standard',
-    defaultInstruction: 'Call out modifications to package manifests, lockfiles, and workflow configurations.',
-    defaultScope: { paths: ['package.json', 'pnpm-lock.yaml', '.github/workflows/', 'next.config'], events: ['revisit'] },
-  },
-] as const
+]
 
 export const WORKDESK_PRESET_I18N_KEYS: Record<string, { titleKey: string; descKey: string }> = {
-  builtin_sensitive_path_awareness: {
-    titleKey: 'workdesk.customTasks.presets.sensitivePathsTitle',
-    descKey: 'workdesk.customTasks.presets.sensitivePathsDesc',
+  preset_trunk_sync_conflict_watch: {
+    titleKey: 'workdesk.customTasks.presets.trunkSyncConflict.title',
+    descKey: 'workdesk.customTasks.presets.trunkSyncConflict.desc',
   },
-  builtin_release_branch_awareness: {
-    titleKey: 'workdesk.customTasks.presets.releaseReadinessTitle',
-    descKey: 'workdesk.customTasks.presets.releaseReadinessDesc',
+  builtin_trunk_sync_conflict_watch: {
+    titleKey: 'workdesk.customTasks.presets.trunkSyncConflict.title',
+    descKey: 'workdesk.customTasks.presets.trunkSyncConflict.desc',
   },
-  builtin_delta_rewrite_awareness: {
-    titleKey: 'workdesk.customTasks.presets.historyRewriteTitle',
-    descKey: 'workdesk.customTasks.presets.historyRewriteDesc',
+  builtin_debug_bypass_and_halfbaked_watch: {
+    titleKey: 'workdesk.customTasks.presets.debugBypass.title',
+    descKey: 'workdesk.customTasks.presets.debugBypass.desc',
   },
-  preset_sensitive_paths: {
-    titleKey: 'workdesk.customTasks.presets.sensitivePathsTitle',
-    descKey: 'workdesk.customTasks.presets.sensitivePathsDesc',
+  builtin_scope_creep_watch: {
+    titleKey: 'workdesk.customTasks.presets.scopeCreep.title',
+    descKey: 'workdesk.customTasks.presets.scopeCreep.desc',
   },
-  preset_release_readiness: {
-    titleKey: 'workdesk.customTasks.presets.releaseReadinessTitle',
-    descKey: 'workdesk.customTasks.presets.releaseReadinessDesc',
+  builtin_cross_repo_contract_watch: {
+    titleKey: 'workdesk.customTasks.presets.crossRepoContract.title',
+    descKey: 'workdesk.customTasks.presets.crossRepoContract.desc',
   },
-  preset_history_rewrite_guard: {
-    titleKey: 'workdesk.customTasks.presets.historyRewriteTitle',
-    descKey: 'workdesk.customTasks.presets.historyRewriteDesc',
+  builtin_duplicate_and_stash_watch: {
+    titleKey: 'workdesk.customTasks.presets.duplicateStash.title',
+    descKey: 'workdesk.customTasks.presets.duplicateStash.desc',
   },
-  preset_parallel_branch_watch: {
-    titleKey: 'workdesk.customTasks.presets.parallelWatchTitle',
-    descKey: 'workdesk.customTasks.presets.parallelWatchDesc',
-  },
-  preset_hotfix_urgent: {
-    titleKey: 'workdesk.customTasks.presets.hotfixTitle',
-    descKey: 'workdesk.customTasks.presets.hotfixDesc',
-  },
-  preset_config_env_watch: {
-    titleKey: 'workdesk.customTasks.presets.configEnvTitle',
-    descKey: 'workdesk.customTasks.presets.configEnvDesc',
+  builtin_intent_vs_behavior_watch: {
+    titleKey: 'workdesk.customTasks.presets.intentBehavior.title',
+    descKey: 'workdesk.customTasks.presets.intentBehavior.desc',
   },
 }
 
 const LEGACY_PRESET_TO_SKILL_ID: Record<string, string> = {
-  preset_history_rewrite_guard: 'builtin_delta_rewrite_awareness',
-  preset_sensitive_paths: 'builtin_sensitive_path_awareness',
-  preset_release_readiness: 'builtin_release_branch_awareness',
+  preset_trunk_sync_conflict_watch: 'builtin_trunk_sync_conflict_watch',
 }
 
 export function resolveSkillIdForTask(task: Pick<WorkdeskAgentTask, 'skillId' | 'presetId'>): string | undefined {
@@ -180,6 +173,7 @@ export function inferWorkdeskDefaultsForSkill(skill: SkillDescriptor): {
   events?: AwarenessEventKind[]
   alwaysInclude?: boolean
   priority?: number
+  contextCapabilities?: SkillWatchContextCapability[]
 } {
   const lower = `${skill.id} ${skill.name} ${skill.description} ${skill.compactHint || ''}`.toLowerCase()
   let category: AgentTaskCategory = 'review'
@@ -191,6 +185,12 @@ export function inferWorkdeskDefaultsForSkill(skill: SkillDescriptor): {
     category = 'standard'
   }
 
+  const parsedCaps = skill.contextCapabilities?.length
+    ? normalizeWatchCapabilities(skill.contextCapabilities)
+    : skill.content
+      ? normalizeWatchCapabilities(parseSkillMarkdown(skill.content).contextCapabilities)
+      : []
+
   return {
     category,
     instruction: skill.compactHint?.trim() || skill.description.trim() || skill.name,
@@ -199,7 +199,31 @@ export function inferWorkdeskDefaultsForSkill(skill: SkillDescriptor): {
     events: skill.awareness?.scope?.events?.length ? [...skill.awareness.scope.events] : ['revisit'],
     ...(skill.awareness?.alwaysInclude ? { alwaysInclude: true } : {}),
     ...(typeof skill.awareness?.priority === 'number' ? { priority: skill.awareness.priority } : {}),
+    ...(parsedCaps.length > 0 ? { contextCapabilities: parsedCaps } : {}),
   }
+}
+
+export function resolveTaskContextCapabilities(
+  task: Pick<WorkdeskAgentTask, 'contextCapabilities' | 'title' | 'description' | 'instruction' | 'events'>
+): SkillWatchContextCapability[] {
+  if (task.contextCapabilities && task.contextCapabilities.length > 0) {
+    return normalizeWatchCapabilities(task.contextCapabilities)
+  }
+  const caps: SkillWatchContextCapability[] = []
+  const text = `${task.title} ${task.description} ${task.instruction}`.toLowerCase()
+  if (task.events?.includes('sync') || /(master|main|trunk|upstream|merge-base|merge-tree|go\.mod|package\.json|主干|上游|隐性冲突|合并动态|依赖删减)/.test(text)) {
+    caps.push('upstreamSyncDelta')
+  }
+  if (/(stash|暂存区外|沉睡|重复实现|duplicate)/.test(text)) {
+    caps.push('stashDigest')
+  }
+  if (/(cross-repo|multi-repo|contract|schema|proto|openapi|跨仓|契约)/.test(text)) {
+    caps.push('crossRepoContracts')
+  }
+  if (/(unpushed|commit|debug|bypass|scope creep|refactor|退化|半成品|调试|货不对板|顺手改歪|提交)/.test(text)) {
+    caps.push('unpushedDiffs')
+  }
+  return caps
 }
 
 export function cleanScopeList(patterns?: string[]): string[] {
@@ -288,60 +312,67 @@ export function parseSmartWatchPrompt(raw: string): ParsedSmartWatchPrompt {
 }
 
 export function buildDefaultSeededPresetTasks(now: number = Date.now()): WorkdeskAgentTask[] {
-  return [
-    {
-      id: 'agent_builtin_delta_rewrite_awareness',
-      source: 'agent',
-      origin: 'preset',
-      skillId: 'builtin_delta_rewrite_awareness',
-      presetId: 'builtin_delta_rewrite_awareness',
-      title: 'History Rewrite & Drift Briefing',
-      description: 'Detect non-fast-forward resets, vanished branches, or behind-to-ahead baseline flips on shared branches.',
-      instruction: 'Alert when local snapshot diffing detects rewritten commits, vanished refs, or behind-to-ahead reversals.',
-      category: 'branch',
-      branchFilter: ['main', 'master', 'release/*', 'develop'],
-      events: ['rewrite', 'sync'],
-      alwaysInclude: true,
-      priority: 9,
-      enabled: true,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'agent_builtin_sensitive_path_awareness',
-      source: 'agent',
-      origin: 'preset',
-      skillId: 'builtin_sensitive_path_awareness',
-      presetId: 'builtin_sensitive_path_awareness',
-      title: 'Sensitive Directory Delta Briefing',
-      description: 'Watch high-risk directories (e.g. payments, auth, migrations) for multi-author overlap or unexpected churn.',
-      instruction: 'Flag commits touching payment, auth, or migration files, especially when modified by multiple contributors.',
-      category: 'review',
-      pathFilter: ['src/payment/', 'src/auth/', 'migrations/'],
-      events: ['revisit', 'rewrite'],
-      priority: 8,
-      enabled: true,
-      createdAt: now + 1,
-      updatedAt: now + 1,
-    },
-    {
-      id: 'agent_builtin_release_branch_awareness',
-      source: 'agent',
-      origin: 'preset',
-      skillId: 'builtin_release_branch_awareness',
-      presetId: 'builtin_release_branch_awareness',
-      title: 'Release & Blockers Delta Briefing',
-      description: 'Track unmerged feature deltas, history rewrites, and stale sync state on release branches.',
-      instruction: 'Highlight any non-fast-forward history rewrites or blocking merge findings affecting release branches.',
-      category: 'merge',
-      branchFilter: ['main', 'master', 'release/*'],
-      events: ['revisit', 'rewrite', 'sync'],
-      priority: 8,
-      enabled: true,
-      createdAt: now + 2,
-      updatedAt: now + 2,
-    },
-  ]
+  return WORKDESK_TASK_PRESETS.filter((preset) => preset.defaultEnabled).map((preset) => ({
+    id: `agent_${preset.presetId}`,
+    source: 'agent',
+    origin: 'preset',
+    ...(LEGACY_PRESET_TO_SKILL_ID[preset.presetId] ? { skillId: LEGACY_PRESET_TO_SKILL_ID[preset.presetId] } : {}),
+    presetId: preset.presetId,
+    title: preset.title,
+    description: preset.description,
+    instruction: preset.defaultInstruction,
+    category: preset.category,
+    ...(preset.defaultScope.branches?.length ? { branchFilter: [...preset.defaultScope.branches] } : {}),
+    ...(preset.defaultScope.paths?.length ? { pathFilter: [...preset.defaultScope.paths] } : {}),
+    ...(preset.defaultScope.events?.length ? { events: [...preset.defaultScope.events] } : {}),
+    ...(preset.contextCapabilities?.length ? { contextCapabilities: [...preset.contextCapabilities] } : {}),
+    alwaysInclude: true,
+    priority: 10,
+    enabled: true,
+    createdAt: now,
+    updatedAt: now,
+  }))
+}
+
+const PROTECTED_TRUNK_BASE_PATTERNS = ['main', 'master', 'trunk', 'prod', 'production', 'release', 'release/*', 'hotfix/*'] as const
+
+function matchSingleBranchPattern(trimmedLower: string, normalizedLower: string, patternLower: string, defaultBranchLower?: string): boolean {
+  if (!patternLower) return false
+  if (patternLower === '*') return true
+  if (patternLower === '@default' || patternLower === '$default') {
+    if (defaultBranchLower) {
+      return trimmedLower === defaultBranchLower || normalizedLower === defaultBranchLower
+    }
+    return normalizedLower === 'main' || normalizedLower === 'master'
+  }
+  if (patternLower === '@protected' || patternLower === '$protected') {
+    if (defaultBranchLower && (trimmedLower === defaultBranchLower || normalizedLower === defaultBranchLower)) {
+      return true
+    }
+    return PROTECTED_TRUNK_BASE_PATTERNS.some((p) => matchSingleBranchPattern(trimmedLower, normalizedLower, p, defaultBranchLower))
+  }
+  if (patternLower.includes('*')) {
+    const escaped = patternLower.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')
+    const re = new RegExp(`^${escaped}$`)
+    return re.test(trimmedLower) || re.test(normalizedLower)
+  }
+  return trimmedLower === patternLower || normalizedLower === patternLower
+}
+
+/**
+ * Match a branch name against semantic tokens (`@default`, `@protected`), exact branch names,
+ * or glob wildcards (`release/*`, `*hotfix*`), avoiding false-positive substring hits.
+ */
+export function matchBranchPatterns(branchName: string, patterns: string[], context?: { defaultBranch?: string }): boolean {
+  const trimmed = branchName.trim().toLowerCase()
+  if (!trimmed) return false
+  const normalized = trimmed.replace(/^origin\//, '')
+  const defaultLower =
+    context?.defaultBranch
+      ?.trim()
+      .toLowerCase()
+      .replace(/^origin\//, '') || undefined
+  return patterns.some((raw) => matchSingleBranchPattern(trimmed, normalized, raw.trim().toLowerCase(), defaultLower))
 }
 
 export function wildcardMatch(value: string, patterns: string[]): boolean {
@@ -394,11 +425,13 @@ export function evaluateAgentTaskAgainstDelta(
   const branchPatterns = cleanScopeList(task.branchFilter)
   const pathPatterns = cleanScopeList(task.pathFilter)
 
+  const storeItems = workdeskStore?.items?.length ? workdeskStore.items : workdeskStore?.findings?.length ? Object.values(clusterFindingsToCards(workdeskStore.findings).items) : []
+
   if (skeleton) {
     const repoMatches = repoPatterns.length === 0 || wildcardMatch(skeleton.repoAlias, repoPatterns) || wildcardMatch(skeleton.repoKey, repoPatterns)
     if (repoMatches) {
       for (const anom of skeleton.anomalies) {
-        if (branchPatterns.length > 0 && !wildcardMatch(anom.branch, branchPatterns)) continue
+        if (branchPatterns.length > 0 && !matchBranchPatterns(anom.branch, branchPatterns)) continue
         matches.push({
           matchedAt: now,
           repoKey: skeleton.repoKey,
@@ -410,7 +443,7 @@ export function evaluateAgentTaskAgainstDelta(
       }
 
       for (const grp of skeleton.groups) {
-        const branchHit = branchPatterns.length === 0 || wildcardMatch(grp.branch, branchPatterns)
+        const branchHit = branchPatterns.length === 0 || matchBranchPatterns(grp.branch, branchPatterns)
         const pathHit = pathPatterns.length === 0 || grp.topModules.some((m) => wildcardMatch(m, pathPatterns))
         if (!branchHit || !pathHit) continue
         if (grp.riskFlags.length > 0 || branchPatterns.length > 0 || pathPatterns.length > 0) {
@@ -429,7 +462,7 @@ export function evaluateAgentTaskAgainstDelta(
       if (bundle?.fileHotspots?.length && pathPatterns.length > 0) {
         const hotspotsByBranch = new Map<string, string[]>()
         for (const hotspot of bundle.fileHotspots) {
-          if (branchPatterns.length > 0 && !wildcardMatch(hotspot.branch, branchPatterns)) continue
+          if (branchPatterns.length > 0 && !matchBranchPatterns(hotspot.branch, branchPatterns)) continue
           if (!wildcardMatch(hotspot.path, pathPatterns)) continue
           const arr = hotspotsByBranch.get(hotspot.branch) || []
           if (!arr.includes(hotspot.path)) arr.push(hotspot.path)
@@ -450,14 +483,12 @@ export function evaluateAgentTaskAgainstDelta(
     }
   }
 
-  const storeItems = workdeskStore?.items?.length ? workdeskStore.items : workdeskStore?.findings?.length ? Object.values(clusterFindingsToCards(workdeskStore.findings).items) : []
-
   for (const item of storeItems) {
     if (item.state === 'safe') continue
     if (repoPatterns.length > 0 && !wildcardMatch(item.repoAlias, repoPatterns) && !wildcardMatch(item.repoId, repoPatterns)) {
       continue
     }
-    if (branchPatterns.length > 0 && !wildcardMatch(item.name, branchPatterns)) {
+    if (branchPatterns.length > 0 && !matchBranchPatterns(item.name, branchPatterns)) {
       continue
     }
     if (pathPatterns.length > 0 && !(item.paths || []).some((p) => wildcardMatch(p, pathPatterns))) {

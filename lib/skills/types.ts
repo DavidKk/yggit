@@ -19,6 +19,22 @@ export interface SkillTriggerSpec {
 
 export type AwarenessEventKind = 'revisit' | 'rewrite' | 'sync'
 
+export type SkillWatchContextCapability = 'upstreamSyncDelta' | 'unpushedDiffs' | 'stashDigest' | 'crossRepoContracts'
+
+export const VALID_WATCH_CONTEXT_CAPABILITIES: ReadonlySet<SkillWatchContextCapability> = new Set(['upstreamSyncDelta', 'unpushedDiffs', 'stashDigest', 'crossRepoContracts'])
+
+export function normalizeWatchCapabilities(raw?: unknown): SkillWatchContextCapability[] {
+  if (!Array.isArray(raw)) return []
+  const result: SkillWatchContextCapability[] = []
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_WATCH_CONTEXT_CAPABILITIES.has(item as SkillWatchContextCapability)) {
+      const cap = item as SkillWatchContextCapability
+      if (!result.includes(cap)) result.push(cap)
+    }
+  }
+  return result
+}
+
 export interface SkillAwarenessConfig {
   scope?: {
     repos?: string[]
@@ -53,6 +69,8 @@ export interface SkillDescriptor {
   awareness?: SkillAwarenessConfig
   /** Explicit opt-in flag controlling whether this Skill can appear in Workdesk Watch Rules */
   awarenessEnabled?: boolean
+  /** Read-only repository context slices required when evaluated as a Workdesk Watch task */
+  contextCapabilities?: SkillWatchContextCapability[]
   stats?: SkillAwarenessStats
   enabled: boolean
   trusted: boolean
@@ -75,5 +93,6 @@ export interface ParsedSkillMd {
   body: string
   triggers?: SkillTriggerSpec
   compactHint?: string
+  contextCapabilities?: SkillWatchContextCapability[]
   metadata: Record<string, unknown>
 }

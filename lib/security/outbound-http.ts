@@ -2,8 +2,7 @@ import http from 'node:http'
 import https from 'node:https'
 import type { LookupFunction } from 'node:net'
 
-import { assertSafeOutboundUrl, type OutboundUrlOptions, resolveAndValidateOutboundIps } from '@/lib/security/ssrf'
-import { getServiceMode } from '@/lib/service-mode'
+import { assertSafeOutboundUrl, type OutboundUrlOptions, resolveAndValidateOutboundIps, resolveOutboundAllowFlags } from '@/lib/security/ssrf'
 
 const BLOCKED_OUTBOUND_HEADERS = new Set([
   'host',
@@ -45,15 +44,6 @@ export function sanitizeOutboundHeaders(headers?: HeadersInit, extraBlocked?: It
   return out
 }
 
-function getAllowFlagsForPinnedLookup(parsed: URL, options?: OutboundUrlOptions): { allowLan: boolean; allowLoopback: boolean } {
-  const isRemote = getServiceMode() === 'remote'
-  const isOllamaPort = !isRemote && parsed.port === '11434' && process.env.YGGIT_ALLOW_LOCAL_LLM !== '0'
-  return {
-    allowLan: !isRemote && Boolean(options?.allowLan ?? process.env.YGGIT_ALLOW_PRIVATE_NETWORK === '1'),
-    allowLoopback: !isRemote && Boolean(options?.allowLoopback ?? (process.env.YGGIT_ALLOW_LOOPBACK === '1' || isOllamaPort)),
-  }
-}
-
 async function readMockResponseBuffer(res: Response): Promise<ArrayBuffer> {
   if (typeof res.arrayBuffer === 'function') {
     return res.arrayBuffer()
@@ -76,8 +66,8 @@ function isMockedFetchActive(fetchImpl?: typeof fetch): boolean {
   return process.env.NODE_ENV === 'test' && typeof globalThis.fetch === 'function' && 'mock' in globalThis.fetch
 }
 
-async function buildPinnedLookup(parsed: URL, options?: OutboundUrlOptions): Promise<LookupFunction> {
-  const { allowLan, allowLoopback } = getAllowFlagsForPinnedLookup(parsed, options)
+export async function buildPinnedLookup(parsed: URL, options?: OutboundUrlOptions): Promise<LookupFunction> {
+  const { allowLan, allowLoopback } = resolveOutboundAllowFlags(parsed, options)
   const pinnedAddresses = await resolveAndValidateOutboundIps(parsed.hostname, {
     allowLan,
     allowLoopback,

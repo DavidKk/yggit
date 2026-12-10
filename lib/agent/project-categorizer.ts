@@ -122,7 +122,9 @@ export function determineTargetGroup(project: GitProjectView): { targetGroup: st
  */
 export function classifyProjects(projects: GitProjectView[], targetSourceGroup?: string): ProjectGroupingPlan {
   const normalizedSource = (targetSourceGroup || '').trim()
-  const candidateProjects = normalizedSource ? projects.filter((p) => (p.group || '个人项目') === normalizedSource) : projects
+  const matchedSource = normalizedSource ? projects.filter((p) => (p.group || '个人项目') === normalizedSource) : []
+  const usingFallbackAll = Boolean(normalizedSource) && matchedSource.length === 0
+  const candidateProjects = normalizedSource && !usingFallbackAll ? matchedSource : projects
 
   const actions: GroupingMoveAction[] = []
   const groupSet = new Set<string>()
@@ -147,7 +149,7 @@ export function classifyProjects(projects: GitProjectView[], targetSourceGroup?:
   return {
     version: 1,
     createdAt: Date.now(),
-    sourceGroupName: normalizedSource || 'all',
+    sourceGroupName: usingFallbackAll ? 'all' : normalizedSource || 'all',
     totalProjects: candidateProjects.length,
     newGroupsToCreate: Array.from(groupSet).sort(),
     actions,

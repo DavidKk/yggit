@@ -23,9 +23,11 @@ import {
 } from 'react-icons/lu'
 
 import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
+import { ConflictTrunkContextBanner } from '@/components/git/diff/ConflictTrunkContextBanner'
 import {
   alignFile,
   buildFileChangeMarkers,
+  collectDiffChangeBlocks,
   countChanges,
   CountMarks,
   fileStatus,
@@ -42,6 +44,8 @@ import {
 import { useGitConflictComparison } from '@/components/git/diff/useGitConflictComparison'
 import { useGitDiffFind } from '@/components/git/diff/useGitDiffFind'
 import { useGitFileChanges } from '@/components/git/diff/useGitFileChanges'
+import { useWorktreePartialActions } from '@/components/git/diff/useWorktreePartialActions'
+import { WorktreeScopeBanner, WorktreeScopeControl } from '@/components/git/diff/WorktreeDiffActions'
 import { gitFileKind } from '@/components/git/fileKind'
 import { GitCodePane } from '@/components/git/GitCodePane'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
@@ -62,6 +66,8 @@ type Props = {
   hash: string
   path: string
   status?: string
+  worktreeScope?: 'unstaged' | 'staged'
+  onWorktreeScopeChange?: (scope: 'unstaged' | 'staged') => void
   commit?: GitCommit
   commits?: GitCommit[]
   conflict?: MergeConflictRecord
@@ -93,6 +99,8 @@ export function GitFileDiff({
   hash,
   path,
   status = 'M',
+  worktreeScope,
+  onWorktreeScopeChange,
   commit,
   commits = [],
   conflict,
@@ -253,9 +261,30 @@ export function GitFileDiff({
   const showDiffViewports = resolvedKind === 'text' || resolvedKind === 'markdown' || resolvedKind === 'svg'
   const showFilePane = currentView === 'file' && (resolvedKind === 'svg' || resolvedKind === 'markdown')
 
-  const counts = useMemo(() => countChanges(hunks), [hunks])
-  const fileChangeMarkers = useMemo(() => buildFileChangeMarkers(hunks), [hunks])
-  const aligned = useMemo(() => alignFile(changes?.content, changes?.contentMissing === true, hunks), [changes, hunks])
+  const partial = useWorktreePartialActions({
+    repo,
+    hash,
+    path,
+    status,
+    conflictActive,
+    changes,
+    baseHunks: hunks,
+    externalScope: worktreeScope,
+    onExternalScopeChange: onWorktreeScopeChange,
+  })
+  const activeHunks = partial.displayHunks
+  useEffect(() => {
+    if (!loading && partial.enabled && (partial.unstagedCount > 0 || partial.stagedCount > 0) && worktreeScope && worktreeScope !== partial.scope) {
+      onWorktreeScopeChange?.(partial.scope)
+    }
+  }, [loading, onWorktreeScopeChange, partial.enabled, partial.scope, partial.stagedCount, partial.unstagedCount, worktreeScope])
+  const useStagedContent = partial.enabled && partial.scope === 'staged' && (typeof changes?.stagedContent === 'string' || Boolean(changes?.stagedContentMissing))
+  const displayContent = useStagedContent ? changes?.stagedContent : changes?.content
+  const displayContentMissing = useStagedContent ? Boolean(changes?.stagedContentMissing) : changes?.contentMissing === true
+
+  const counts = useMemo(() => countChanges(activeHunks), [activeHunks])
+  const fileChangeMarkers = useMemo(() => buildFileChangeMarkers(activeHunks), [activeHunks])
+  const aligned = useMemo(() => alignFile(displayContent, displayContentMissing, activeHunks), [displayContent, displayContentMissing, activeHunks])
 
   const sectionRef = useRef<HTMLElement>(null)
   const diffContainerRef = useRef<HTMLDivElement>(null)
@@ -267,9 +296,9 @@ export function GitFileDiff({
     path,
     mode,
     viewport,
-    content: changes?.content,
+    content: displayContent,
     aligned,
-    hunks,
+    hunks: activeHunks,
     sectionRef,
     diffContainerRef,
     findInputRef,
@@ -278,71 +307,26 @@ export function GitFileDiff({
   const hunkOffsets = useMemo(() => {
     const offsets: number[] = []
     let acc = 0
-    for (const hunk of hunks) {
+    for (const hunk of activeHunks) {
       offsets.push(acc)
       acc += hunk.lines.length
     }
     return offsets
-  }, [hunks])
+  }, [activeHunks])
 
-  const fullChangeBlocks = useMemo(() => {
-    const blocks: Array<{ lineIndex: number; count: number }> = []
-    let inBlock = false
-    let startIdx = 0
-    let count = 0
-    for (let i = 0; i < aligned.length; i++) {
-      const isChange = aligned[i].kind === 'add' || aligned[i].kind === 'del'
-      if (isChange) {
-        if (!inBlock) {
-          inBlock = true
-          startIdx = i
-          count = 0
-        }
-        count++
-      } else {
-        if (inBlock) {
-          blocks.push({ lineIndex: startIdx, count })
-          inBlock = false
-        }
-      }
-    }
-    if (inBlock) {
-      blocks.push({ lineIndex: startIdx, count })
-    }
-    return blocks
-  }, [aligned])
+  const fullChangeBlocks = useMemo(() => collectDiffChangeBlocks(aligned.length, (i) => aligned[i].kind === 'add' || aligned[i].kind === 'del'), [aligned])
 
-  const groupChangeBlocks = useMemo(() => {
-    const blocks: Array<{ lineIndex: number; count: number }> = []
-    for (let hIdx = 0; hIdx < hunks.length; hIdx++) {
-      const hunk = hunks[hIdx]
-      const offset = hunkOffsets[hIdx] ?? 0
-      let inBlock = false
-      let startIdx = 0
-      let count = 0
-      for (let i = 0; i < hunk.lines.length; i++) {
-        const line = hunk.lines[i]
-        const isChange = line.kind === 'add' || line.kind === 'del'
-        if (isChange) {
-          if (!inBlock) {
-            inBlock = true
-            startIdx = offset + i
-            count = 0
-          }
-          count++
-        } else {
-          if (inBlock) {
-            blocks.push({ lineIndex: startIdx, count })
-            inBlock = false
-          }
-        }
-      }
-      if (inBlock) {
-        blocks.push({ lineIndex: startIdx, count })
-      }
-    }
-    return blocks
-  }, [hunks, hunkOffsets])
+  const groupChangeBlocks = useMemo(
+    () =>
+      activeHunks.flatMap((hunk, hIdx) => {
+        const offset = hunkOffsets[hIdx] ?? 0
+        return collectDiffChangeBlocks(hunk.lines.length, (i) => hunk.lines[i].kind === 'add' || hunk.lines[i].kind === 'del').map((block) => ({
+          lineIndex: offset + block.lineIndex,
+          count: block.count,
+        }))
+      }),
+    [activeHunks, hunkOffsets]
+  )
 
   const activeChangeBlocks = useMemo(() => {
     if (mode === 'file') return fileChangeMarkers.blocks
@@ -473,6 +457,15 @@ export function GitFileDiff({
               {currentView === 'diff' && showDiffViewports ? (
                 <SegmentedNav aria-label={t('git.diff.viewport')} size="mini" value={viewport} onChange={setViewport} items={viewportItems} />
               ) : null}
+              {currentView === 'diff' ? (
+                <WorktreeScopeControl
+                  enabled={partial.enabled}
+                  scope={partial.scope}
+                  hasBothScopes={partial.hasBothScopes}
+                  hasChanges={activeHunks.length > 0}
+                  onScopeChange={partial.setScope}
+                />
+              ) : null}
               {showFilePane ? (
                 <SegmentedNav
                   aria-label={resolvedKind === 'svg' ? t('git.diff.svgView') : t('git.diff.markdownView')}
@@ -597,6 +590,7 @@ export function GitFileDiff({
           </Button>
         </div>
       </header>
+      {!conflictActive && currentView === 'diff' ? <WorktreeScopeBanner enabled={partial.enabled} scope={partial.scope} hasChanges={activeHunks.length > 0} /> : null}
 
       {/* Floating Find Box in Detail View */}
       {showFind && !conflictActive && !(mode === 'diff' && viewport === 'split') ? (
@@ -622,6 +616,7 @@ export function GitFileDiff({
         <GitFileBlameView repo={repo} path={path} hash={hash} wordWrap={wordWrap} searchNeedle={needle} onLocateCommit={onLocateCommit} />
       ) : conflictActive ? (
         <>
+          <ConflictTrunkContextBanner repo={repo} filePath={path} conflictActive={conflictActive} />
           {conflictViewMode === '3way' ? (
             <div className="flex min-h-0 flex-1 flex-col gap-2 bg-paper p-2">
               <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
@@ -701,10 +696,10 @@ export function GitFileDiff({
             repo={repo}
             hash={hash}
             path={path}
-            content={changes?.content}
-            missing={changes?.contentMissing === true}
+            content={displayContent}
+            missing={displayContentMissing}
             binary={changes?.contentBinary === true}
-            truncated={changes?.contentTruncated === true}
+            truncated={!useStagedContent && changes?.contentTruncated === true}
             loadingMore={loadingMore}
             onLoadMore={() => void loadMoreContent()}
             pane={pane}
@@ -720,7 +715,7 @@ export function GitFileDiff({
         </div>
       ) : changes?.contentBinary && resolvedKind === 'binary' ? (
         <EmptyState density="panel" className="flex-1 h-full min-h-0" title={t('git.diff.cannotPreview')} message={t('git.diff.binary')} />
-      ) : viewport === 'group' && hunks.length === 0 ? (
+      ) : viewport === 'group' && activeHunks.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <p className="m-0 border-b border-line p-2 text-xs text-ink-soft">{t('git.diff.noTextDiff')}</p>
           <GitFilePreview
@@ -728,10 +723,10 @@ export function GitFileDiff({
             repo={repo}
             hash={hash}
             path={path}
-            content={changes?.content}
-            missing={changes?.contentMissing === true}
+            content={displayContent}
+            missing={displayContentMissing}
             binary={changes?.contentBinary}
-            truncated={changes?.contentTruncated}
+            truncated={!useStagedContent && changes?.contentTruncated}
             loadingMore={loadingMore}
             onLoadMore={() => void loadMoreContent()}
             searchNeedle={needle}
@@ -764,20 +759,33 @@ export function GitFileDiff({
           >
             {viewport === 'full' ? (
               <>
-                <PlainRows rows={aligned} path={path} activeIndex={activeLineIndex} searchNeedle={needle} wordWrap={wordWrap} blameMap={afterBlameMap} />
-                {changes?.contentTruncated ? <LoadMoreSegmentBar content={changes.content} loadingMore={loadingMore} onLoadMore={() => void loadMoreContent()} /> : null}
+                <PlainRows
+                  rows={aligned}
+                  path={path}
+                  hunks={activeHunks}
+                  activeIndex={activeLineIndex}
+                  searchNeedle={needle}
+                  wordWrap={wordWrap}
+                  blameMap={afterBlameMap}
+                  partialActions={partial.actions}
+                />
+                {!useStagedContent && changes?.contentTruncated ? (
+                  <LoadMoreSegmentBar content={changes.content} loadingMore={loadingMore} onLoadMore={() => void loadMoreContent()} />
+                ) : null}
               </>
             ) : (
-              hunks.map((hunk, hunkIndex) => (
+              activeHunks.map((hunk, hunkIndex) => (
                 <div key={`${hunk.header}:${hunkIndex}`} className={hunkIndex > 0 ? 'border-t border-line' : undefined}>
                   <HunkBlock
                     hunk={hunk}
                     path={path}
+                    hunkIndex={hunkIndex}
                     lineOffset={hunkOffsets[hunkIndex]}
                     activeIndex={activeLineIndex}
                     searchNeedle={needle}
                     wordWrap={wordWrap}
                     blameMap={afterBlameMap}
+                    partialActions={partial.actions}
                   />
                 </div>
               ))

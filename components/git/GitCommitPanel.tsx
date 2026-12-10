@@ -54,7 +54,8 @@ type Props = {
   conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   defaultConflictsOnly?: boolean
   selectedPath: string
-  onSelect: (path: string, status: string) => void
+  selectedScope?: 'unstaged' | 'staged'
+  onSelect: (path: string, status: string, scope?: 'unstaged' | 'staged') => void
   onOpenFileHistory?: (path: string) => void
   onOpenFileBlame?: (path: string) => void
   onFilesLoaded?: (files: GitFileChange[]) => void
@@ -73,6 +74,7 @@ function GitCommitPanelInner({
   conflictFileResolutions,
   defaultConflictsOnly = false,
   selectedPath,
+  selectedScope,
   onSelect,
   onOpenFileHistory,
   onOpenFileBlame,
@@ -619,6 +621,7 @@ function GitCommitPanelInner({
           handleUnstageAll={handleUnstageAll}
           view={view}
           selectedPath={selectedPath}
+          selectedScope={selectedScope}
           conflictCounts={conflictCounts}
           onSelect={onSelect}
           handleFileContextMenu={handleFileContextMenu}

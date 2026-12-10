@@ -32,6 +32,7 @@ import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/st
 import { copyToClipboard } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 
+import { ActiveModelRunsPopover } from './ActiveModelRunsPopover'
 import { AgentApprovalBanner } from './AgentApprovalBanner'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentFormattedMessage as FormattedMessage } from './AgentFormattedMessage'
@@ -79,7 +80,22 @@ function clampSidebarWidth(width: number): number {
 
 export function AgentWorkspace({ repoPath, className }: Props) {
   const t = useT()
-  const { dockMode, setDockMode, sessionId, messages, pendingApproval, sendMessage, stopRun, retryMessage, isProcessing, activeRepo, config, modelFilter } = useAgent()
+  const {
+    dockMode,
+    setDockMode,
+    sessionId,
+    messages,
+    pendingApproval,
+    sendMessage,
+    stopRun,
+    retryMessage,
+    isProcessing,
+    activeRepo,
+    config,
+    modelFilter,
+    globalActiveRuns = [],
+    cancelGlobalRun,
+  } = useAgent()
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -253,6 +269,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0">
+              <ActiveModelRunsPopover runs={globalActiveRuns} onCancelRun={cancelGlobalRun} side="bottom" align="end" compact className="mr-1" />
               {sessionId && <AgentSessionPopover />}
 
               {/* Quick Model & Channel Popover */}

@@ -9,7 +9,16 @@ import { branchAuditCapabilityDefinition } from './page-capabilities'
 import { AGENT_GIT_TOOLS, executeAgentTool, type ToolExecutionResponse } from './tools'
 import type { AgentToolDefinition } from './types'
 
-const applicationTools = new Set(['open_project', 'list_projects', 'navigate_ui', 'set_ui_theme', 'analyze_project_groups', 'spotlight_commits', 'inspect_code_issue'])
+const applicationTools = new Set([
+  'open_project',
+  'list_projects',
+  'navigate_ui',
+  'set_ui_theme',
+  'analyze_project_groups',
+  'apply_project_grouping',
+  'spotlight_commits',
+  'inspect_code_issue',
+])
 
 function matchesRequestedRepo(active: NonNullable<ReturnType<typeof getActiveAgentProject>>, requestedRepo: string): boolean {
   if (!requestedRepo) return true
@@ -42,7 +51,7 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
   const repo = project?.repo || requestedRepo
   const definitions: AgentToolDefinition[] = AGENT_GIT_TOOLS.filter(({ function: { name } }) => {
     if (name === 'run_git_command') return mode === 'local' && localReads
-    return applicationTools.has(name) || (localReads && name !== 'focus_branch' && name !== 'apply_project_grouping')
+    return applicationTools.has(name) || (localReads && name !== 'focus_branch')
   })
   for (const tool of projectTools.values()) {
     if (tool.name === BRANCH_AUDIT_TOOL_NAME && !isCli) continue
@@ -83,7 +92,7 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
   ): Promise<ToolExecutionResponse> {
     if (!allowed.has(name)) return { ok: false, result: 'This tool is unavailable in the current session.' }
     const live = resolveLiveProject()
-    if (live === null) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
+    if (!applicationTools.has(name) && live === null) return { ok: false, result: 'The active Git project changed. Start a new request in the current project.' }
     const activeTools = new Map((live && live !== project ? live.tools : Array.from(projectTools.values())).map((tool) => [tool.name, tool]))
     for (const liveTool of getLivePageTools()) {
       if (!activeTools.has(liveTool.name)) {

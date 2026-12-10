@@ -2,14 +2,16 @@
 
 import Link from 'next/link'
 import React, { useMemo } from 'react'
-import { LuArchive, LuBot, LuFolderGit2, LuGitBranch, LuGitFork, LuSparkles } from 'react-icons/lu'
+import { LuArchive, LuBot, LuFolderGit2, LuGitBranch, LuGitFork } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
+import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { WORKDESK_PRESET_I18N_KEYS } from '@/lib/workdesk/agent-tasks'
+import { PROGRAM_CARD_I18N_MAP } from '@/lib/workdesk/program-tasks'
 import type { WorkCard } from '@/lib/workdesk/types'
 
 interface WorkdeskCardProps {
@@ -19,18 +21,7 @@ interface WorkdeskCardProps {
   onSelect?: (cardId: string, element?: HTMLElement) => void
 }
 
-export const CARD_I18N_MAP: Record<string, string> = {
-  'sync-default-branches': 'syncDefaultBranches',
-  'worktree-parallel-dev': 'worktreeParallelDev',
-  'clean-merged-branches': 'cleanMergedBranches',
-  'clean-stale-stashes': 'cleanStaleStashes',
-  'review-stale-diverged-branches': 'reviewStaleDivergedBranches',
-  'clean-worktrees': 'cleanWorktrees',
-  'merge-diverged-branches': 'mergeDivergedBranches',
-  'standard-repo-hygiene': 'standardRepoHygiene',
-  'standard-project-organization': 'standardProjectOrganization',
-  'review-pending-commits': 'reviewPendingCommits',
-}
+export const CARD_I18N_MAP = PROGRAM_CARD_I18N_MAP
 
 export function getAgentWatchCardClasses(hasMatches: boolean, layer: 'main' | 'bottom' | 'middle' = 'main', interactive = false): string {
   const stroke = hasMatches ? 'border-solid' : 'border-dashed'
@@ -48,10 +39,11 @@ export function getAgentWatchCardClasses(hasMatches: boolean, layer: 'main' | 'b
 
 export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelect }: WorkdeskCardProps) {
   const t = useT()
+  const modeHref = useModeHref()
 
   const i18nKey = CARD_I18N_MAP[card.id]
   const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
-  const presetKeyEntry = card.groupKey.startsWith('agent:preset_') ? WORKDESK_PRESET_I18N_KEYS[card.groupKey.slice('agent:'.length)] : undefined
+  const presetKeyEntry = card.groupKey.startsWith('agent:') ? WORKDESK_PRESET_I18N_KEYS[card.groupKey.slice('agent:'.length)] : undefined
   const presetRawTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
   const title = rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : presetRawTitle && !presetRawTitle.startsWith('workdesk.customTasks.') ? presetRawTitle : card.title
 
@@ -151,7 +143,7 @@ export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelec
 
       {/* Main Foreground Card (Clean layout without front icon, without right chevron) */}
       <Link
-        href={`/workdesk/tasks/${encodeURIComponent(card.id)}`}
+        href={modeHref(`/workdesk/tasks/${encodeURIComponent(card.id)}`)}
         onClick={(e) => {
           if (onSelect) {
             e.preventDefault()
@@ -172,7 +164,6 @@ export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelec
         {/* Top row: Title + Origin Badge + Quick Quote to Agent */}
         <div className="flex w-full items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            {isAgentCard && <LuSparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />}
             <span className="line-clamp-1 text-xs font-semibold leading-tight text-ink transition-colors group-hover:text-ink-vivid">{title}</span>
             {originLabel && (
               <span

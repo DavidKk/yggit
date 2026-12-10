@@ -81,6 +81,42 @@ const BROAD_FALLBACK_TOOLS = new Set([
   'query_session_logs',
 ])
 
+function buildRecentContextText(history?: AgentChatMessage[]): string {
+  if (!history || history.length === 0) return ''
+  return history
+    .slice(-8)
+    .map((msg) => {
+      const quoted = msg.quotedMessage?.content || ''
+      const cardText = msg.approvalCard ? `${msg.approvalCard.approval.tool} ${msg.approvalCard.approval.summary}` : ''
+      // Only scan user messages (not verbose JSON tool outputs or commit subjects) when inheriting domain intent.
+      const body = msg.role === 'user' ? msg.content || '' : ''
+      return `${body} ${quoted} ${cardText}`.trim()
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+function addIntentGroupMatches(text: string, target: Set<string>): boolean {
+  if (!text) return false
+  let matched = false
+  for (const group of TOOL_INTENT_GROUPS) {
+    if (group.pattern.test(text)) {
+      matched = true
+      for (const name of group.tools) target.add(name)
+    }
+  }
+  return matched
+}
+
+/** Return only tools whose deterministic domain intent group matches the prompt or recent user turns. */
+export function selectDomainMatchedTools(prompt: string, tools: AgentToolDefinition[], history?: AgentChatMessage[]): AgentToolDefinition[] {
+  const matched = new Set<string>()
+  addIntentGroupMatches(prompt, matched)
+  addIntentGroupMatches(buildRecentContextText(history), matched)
+  if (matched.size === 0) return []
+  return tools.filter((tool) => matched.has(tool.function.name))
+}
+
 /**
  * Prune tool schemas for compact / low-tier models so irrelevant JSON tool definitions
  * do not consume context budget or confuse tool selection.
@@ -91,35 +127,14 @@ export function selectRelevantTools(prompt: string, tools: AgentToolDefinition[]
   if (tier === 'large' || tools.length <= 10) return tools
 
   const selected = new Set<string>(CORE_ANCHOR_TOOLS)
-  let matchedGroup = false
+  let matchedGroup = addIntentGroupMatches(prompt, selected)
 
-  for (const group of TOOL_INTENT_GROUPS) {
-    if (group.pattern.test(prompt)) {
-      matchedGroup = true
-      for (const name of group.tools) selected.add(name)
-    }
-  }
-
-  let recentContextText = ''
+  const recentContextText = buildRecentContextText(history)
   // Always inherit active domain groups and previously invoked tools from recent history so multi-turn follow-ups keep domain continuity.
   if (history && history.length > 0) {
     const recentSlice = history.slice(-8)
-    recentContextText = recentSlice
-      .map((msg) => {
-        const quoted = msg.quotedMessage?.content || ''
-        const cardText = msg.approvalCard ? `${msg.approvalCard.approval.tool} ${msg.approvalCard.approval.summary}` : ''
-        // Only scan user messages (not verbose JSON tool outputs or commit subjects) when inheriting domain intent.
-        const body = msg.role === 'user' ? msg.content || '' : ''
-        return `${body} ${quoted} ${cardText}`.trim()
-      })
-      .filter(Boolean)
-      .join('\n')
-
-    for (const group of TOOL_INTENT_GROUPS) {
-      if (group.pattern.test(recentContextText)) {
-        matchedGroup = true
-        for (const name of group.tools) selected.add(name)
-      }
+    if (addIntentGroupMatches(recentContextText, selected)) {
+      matchedGroup = true
     }
 
     for (const msg of recentSlice) {

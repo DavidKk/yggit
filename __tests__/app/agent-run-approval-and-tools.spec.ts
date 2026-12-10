@@ -16,7 +16,7 @@ jest.mock('@/lib/auth/service', () => ({
 import { GET as permissionsGet } from '@/app/api/git/agent/permissions/route'
 import { POST as approveRunPost } from '@/app/api/git/agent/runs/[runId]/approve/route'
 import { POST as agentToolsPost } from '@/app/api/git/agent/tools/route'
-import { buildRuntimePermissionConfig, isAgentBatchPreapproved } from '@/lib/agent/permissions'
+import { assessAgentToolCall, buildRuntimePermissionConfig, isAgentBatchPreapproved } from '@/lib/agent/permissions'
 import { executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
 import { resolveServerAgentApproval, startServerAgentRun, subscribeServerAgentThread } from '@/services/agent/run-manager'
 
@@ -336,5 +336,22 @@ describe('Agent run approval API and detached approval gate', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
+  })
+
+  it('produces human-readable summaries and readonly classification for Workdesk card operations', () => {
+    const openRepo = assessAgentToolCall('yggit_manage_workdesk_card', {
+      action: 'open_evidence_repo',
+      itemId: 'agent_task_1__m_0',
+    })
+    expect(openRepo.risk).toBe('readonly')
+    expect(openRepo.summary).toBe('Open related repository from Workdesk (agent_task_1__m_0)')
+    expect(openRepo.commandPreview).toContain('action=open_evidence_repo')
+
+    const dismiss = assessAgentToolCall('yggit_manage_workdesk_card', {
+      action: 'dismiss',
+      cardId: 'agent_task_1',
+    })
+    expect(dismiss.risk).toBe('write')
+    expect(dismiss.summary).toBe('Dismiss Workdesk card "agent_task_1"')
   })
 })

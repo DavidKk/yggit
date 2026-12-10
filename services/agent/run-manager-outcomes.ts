@@ -1,4 +1,5 @@
 import { extractSpotlightSnapshotFromUiEffects } from '@/lib/agent/agent-message-spotlight'
+import { hasNewerTurnMessagesAfter } from '@/lib/agent/navigation-cards'
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall } from '@/lib/agent/types'
 
 import type { LocalServerAgentThread } from './run-store'
@@ -65,25 +66,36 @@ export function applyRunCompletedThread(
   }
 ): LocalServerAgentThread {
   const spotlightSnapshot = extractSpotlightSnapshotFromUiEffects(prev.activeRun?.uiEffects)
+  const needsTrailingPush = hasNewerTurnMessagesAfter(prev.messages, params.activeAssistantId, params.runId)
+  const completedPayload = {
+    content: params.resolvedContent,
+    tool_calls: undefined,
+    ...(params.latestSuggestionCard ? { suggestionCard: params.latestSuggestionCard } : {}),
+    ...(spotlightSnapshot.spotlightTargets ? { spotlightTargets: spotlightSnapshot.spotlightTargets } : {}),
+    ...(spotlightSnapshot.sidebarSpotlightTargets ? { sidebarSpotlightTargets: spotlightSnapshot.sidebarSpotlightTargets } : {}),
+    ...((spotlightSnapshot.spotlightTargets || spotlightSnapshot.sidebarSpotlightTargets) && params.repo ? { spotlightRepo: params.repo } : {}),
+    sessionId: params.sessionId,
+    runId: params.runId,
+    isFallback: params.isFallbackReply || undefined,
+    isStreaming: false,
+  }
+  const updatedMessages = prev.messages.map((m) => (m.id === params.activeAssistantId ? { ...m, ...completedPayload } : m))
+  if (needsTrailingPush) {
+    updatedMessages.push({
+      id: `${params.assistantMsgId}_push_${Date.now()}`,
+      role: 'assistant',
+      quotedMessage: {
+        id: params.activeAssistantId,
+        role: 'assistant',
+        content: params.finalSummary.slice(0, 120),
+      },
+      createdAt: Date.now(),
+      ...completedPayload,
+    })
+  }
   return {
     ...prev,
-    messages: prev.messages.map((m) =>
-      m.id === params.activeAssistantId
-        ? {
-            ...m,
-            content: params.resolvedContent,
-            tool_calls: undefined,
-            ...(params.latestSuggestionCard ? { suggestionCard: params.latestSuggestionCard } : {}),
-            ...(spotlightSnapshot.spotlightTargets ? { spotlightTargets: spotlightSnapshot.spotlightTargets } : {}),
-            ...(spotlightSnapshot.sidebarSpotlightTargets ? { sidebarSpotlightTargets: spotlightSnapshot.sidebarSpotlightTargets } : {}),
-            ...((spotlightSnapshot.spotlightTargets || spotlightSnapshot.sidebarSpotlightTargets) && params.repo ? { spotlightRepo: params.repo } : {}),
-            sessionId: params.sessionId,
-            runId: params.runId,
-            isFallback: params.isFallbackReply || undefined,
-            isStreaming: false,
-          }
-        : m
-    ),
+    messages: updatedMessages,
     activeResultSummary: params.finalSummary,
     lastCompletedRunId: params.assistantMsgId,
     activeRun: prev.activeRun ? { ...prev.activeRun, status: 'completed', updatedAt: Date.now() } : null,

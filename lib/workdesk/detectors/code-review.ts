@@ -111,5 +111,50 @@ export function detectCodeReview(ctx: CodeReviewDetectorContext): Finding[] {
     })
   }
 
+  // 3. Deterministic sensitive secrets / tokens / .env / commit message scanner (can be handed over to Agent for real review)
+  for (let i = 0; i < (logView.sensitiveFindings || []).length; i += 1) {
+    const sec = logView.sensitiveFindings![i]
+    const targetRef = sec.branch || logView.branch || logView.head || 'HEAD'
+    const scopeLabel = sec.scope === 'dirty' ? '工作区改动' : sec.scope === 'unpushed_message' ? '未推送提交说明' : '未推送提交改动'
+    const detailSuffix = sec.filePath ? ` — ${sec.filePath}` : sec.commitHash ? ` (${sec.commitHash.slice(0, 7)})` : ''
+    const conclusion = `${targetRef}: ${scopeLabel}疑似包含敏感信息 (${sec.reason})${detailSuffix}`
+    const fingerprint = generateFindingFingerprint({
+      repoIdentity: repoId,
+      kind: 'review',
+      ruleId: 'review-sensitive-secrets',
+      targetRef: `${targetRef}:${sec.scope}:${sec.filePath || sec.commitHash || i}`,
+    })
+    findings.push({
+      id: `finding_review_secret_${repoId}_${i}`,
+      fingerprint,
+      repoId,
+      repoAlias,
+      kind: 'review',
+      source: 'rule',
+      severity: sec.severity,
+      lifecycle: 'open',
+      freshness: 'fresh',
+      target: { name: targetRef, oid: sec.commitHash || '' },
+      scenarioId: 'code-review-sensitive-secrets',
+      evidence: {
+        commits: sec.commitHash ? [sec.commitHash] : [],
+        paths: sec.filePath ? [sec.filePath] : [],
+        ruleId: 'review-sensitive-secrets',
+        details: {
+          branch: targetRef,
+          scope: sec.scope,
+          reason: sec.reason,
+          filePath: sec.filePath,
+          commitHash: sec.commitHash || '',
+          conclusion,
+          stateKind: sec.severity === 'blocking' ? 'bad' : 'warn',
+        },
+      },
+      observedAt: now,
+      baseCommitOid: sec.commitHash || logView.commits?.[0]?.hash || '',
+      engineVersion: ENGINE_VERSION,
+    })
+  }
+
   return findings
 }

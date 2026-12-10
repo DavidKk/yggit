@@ -58,9 +58,52 @@ export interface ClientServerPendingApproval {
   createdAt: number
 }
 
+export interface ClientGlobalActiveRun {
+  runId: string
+  projectKey: string
+  sessionId?: string
+  kind: 'chat' | 'workdesk_watch' | 'background_task'
+  title: string
+  phaseLabel?: string
+  taskId?: string
+  modelLabel?: string
+  status: 'running' | 'awaiting_approval'
+  startedAt: number
+  updatedAt: number
+  cancellable: boolean
+}
+
+export interface ClientGlobalRunFinishedEvent {
+  runId: string
+  projectKey: string
+  sessionId?: string
+  kind: 'chat' | 'workdesk_watch' | 'background_task'
+  title: string
+  taskId?: string
+  modelLabel?: string
+  status: 'completed' | 'failed' | 'cancelled'
+  summary: string
+  targetHref?: string
+  finishedAt: number
+}
+
+export const AGENT_RUNS_CHANGED_EVENT = 'yggit:agent_runs_changed'
+
+export function notifyAgentRunsChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(AGENT_RUNS_CHANGED_EVENT))
+  }
+}
+
 export interface ClientServerRunRecord {
   runId: string
   projectKey: string
+  sessionId?: string
+  kind?: 'chat' | 'workdesk_watch' | 'background_task'
+  title?: string
+  phaseLabel?: string
+  taskId?: string
+  modelLabel?: string
   status: 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
   startedAt: number
   updatedAt: number
@@ -225,4 +268,50 @@ export async function clearLocalServerThread(projectKey: string, sessionId?: str
   } catch {
     // Ignore network cleanup failure
   }
+}
+
+/** Fetch all currently active LOCAL server runs across chat and Workdesk watch tasks. */
+export async function fetchGlobalActiveServerRuns(): Promise<ClientGlobalActiveRun[]> {
+  if (typeof fetch !== 'function') return []
+  try {
+    const res = await fetch('/api/git/agent/runs', { method: 'GET', cache: 'no-store' })
+    if (!res.ok) return []
+    const json = (await res.json().catch(() => null)) as { data?: { runs?: ClientGlobalActiveRun[] }; runs?: ClientGlobalActiveRun[] } | null
+    const list = json?.data?.runs ?? json?.runs
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+/** Subscribe to real-time process-wide active model run updates in LOCAL mode via SSE. */
+export function subscribeGlobalActiveServerRuns(onRuns: (runs: ClientGlobalActiveRun[]) => void, onRunFinished?: (event: ClientGlobalRunFinishedEvent) => void): () => void {
+  if (typeof EventSource === 'undefined') return () => {}
+  let closed = false
+  const es = new EventSource('/api/git/agent/runs?stream=1')
+  const close = () => {
+    if (closed) return
+    closed = true
+    es.close()
+  }
+  es.onmessage = (event) => {
+    try {
+      const parsed = JSON.parse(event.data) as {
+        type?: string
+        runs?: ClientGlobalActiveRun[]
+        event?: ClientGlobalRunFinishedEvent
+      }
+      if (parsed?.type === 'runs' && Array.isArray(parsed.runs)) {
+        onRuns(parsed.runs)
+      } else if (parsed?.type === 'run_finished' && parsed.event) {
+        onRunFinished?.(parsed.event)
+      }
+    } catch {
+      // Ignore malformed SSE message
+    }
+  }
+  es.onerror = () => {
+    close()
+  }
+  return close
 }

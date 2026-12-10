@@ -8,7 +8,26 @@ import { buildSkillsWebMcpTools } from '@/components/git/agent/settings/skills-w
 import { SkillsSettingsSection } from '@/components/git/agent/settings/SkillsSettingsSection'
 import { PRESET_SKILLS } from '@/lib/skills/presets'
 import { saveSkill } from '@/lib/skills/storage'
-import type { SkillAwarenessConfig } from '@/lib/skills/types'
+import type { SkillAwarenessConfig, SkillDescriptor } from '@/lib/skills/types'
+
+const MOCK_AWARENESS_SKILL: SkillDescriptor = {
+  id: 'custom_payment_watch',
+  name: 'Payment & Checkout Review Guard',
+  description: 'Pure Agent awareness skill watching checkout and payment edits.',
+  source: { type: 'local', uri: 'local://skills/payment-watch' },
+  content: '# Payment Watch\nCheck checkout edits semantically.',
+  awareness: {
+    priority: 9,
+    alwaysInclude: true,
+    scope: { events: ['revisit', 'rewrite', 'sync'] },
+  },
+  enabled: true,
+  trusted: true,
+  createdAt: 1700000000000,
+  updatedAt: 1700000000000,
+}
+
+const MOCK_SKILLS: SkillDescriptor[] = [...PRESET_SKILLS, MOCK_AWARENESS_SKILL]
 
 // @ts-expect-error global flag for react act
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -35,7 +54,7 @@ jest.mock('@/components/notification/useNotification', () => ({
 }))
 
 jest.mock('@/lib/skills/storage', () => ({
-  listSkills: jest.fn(async () => PRESET_SKILLS),
+  listSkills: jest.fn(async () => MOCK_SKILLS),
   subscribeSkills: jest.fn(() => () => {}),
   toggleSkill: jest.fn(async () => {}),
   saveSkill: jest.fn(async () => {}),
@@ -129,8 +148,8 @@ describe('SkillAwarenessSection', () => {
       root.render(<SkillsSettingsSection />)
     })
 
-    // Built-in Awareness preset skills + standard preset skills both render with distinct badges
-    expect(host.textContent).toContain('History Rewrite & Drift Briefing')
+    // Custom Awareness skill + standard preset skills both render with distinct badges
+    expect(host.textContent).toContain('Payment & Checkout Review Guard')
     expect(host.textContent).toContain('Branch Hygiene & Cleanup Advisory')
     expect(host.textContent).toContain('workdesk.awareness.badgeAwareness')
     expect(host.textContent).toContain('workdesk.awareness.badgeAlwaysInclude')
@@ -143,7 +162,7 @@ describe('SkillAwarenessSection', () => {
     act(() => {
       awarenessTab?.click()
     })
-    expect(host.textContent).toContain('History Rewrite & Drift Briefing')
+    expect(host.textContent).toContain('Payment & Checkout Review Guard')
     expect(host.textContent).not.toContain('Branch Hygiene & Cleanup Advisory')
   })
 
@@ -152,7 +171,7 @@ describe('SkillAwarenessSection', () => {
     const onReload = jest.fn().mockResolvedValue(undefined)
     const tools = new Map(
       buildSkillsWebMcpTools(() => ({
-        skills: PRESET_SKILLS,
+        skills: MOCK_SKILLS,
         kindFilter: 'all',
         setKindFilter,
         onReload,
@@ -165,14 +184,15 @@ describe('SkillAwarenessSection', () => {
       skills: Array<{ id: string; kind: string }>
     }
     expect(awarenessList.ok).toBe(true)
-    expect(awarenessList.total).toBe(3)
+    expect(awarenessList.total).toBeGreaterThanOrEqual(1)
+    expect(awarenessList.skills.some((s) => s.id === 'custom_payment_watch')).toBe(true)
     expect(awarenessList.skills.every((s) => s.kind === 'awareness')).toBe(true)
 
     const updated = await tools.get('yggit_manage_skill_awareness')!.execute({
       action: 'update_awareness',
-      skillId: 'builtin_delta_rewrite_awareness',
+      skillId: 'custom_payment_watch',
       priority: 10,
-      branches: ['release/*'],
+      branches: ['@protected'],
     })
     expect(updated).toMatchObject({ ok: true, action: 'update_awareness' })
     expect(saveSkill).toHaveBeenCalled()

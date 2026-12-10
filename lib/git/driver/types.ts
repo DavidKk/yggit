@@ -76,6 +76,7 @@ export interface GitCommitOptions {
   noVerify?: boolean
   pushAfter?: boolean
   fixCaseIssues?: boolean
+  allowSensitiveCommit?: boolean
   ephemeralCredentialId?: string
 }
 
@@ -262,6 +263,14 @@ export interface IGitDriver {
   discard(repo: string, files?: string[], all?: boolean): Promise<{ ok: boolean; message: string }>
 
   /**
+   * Stage, unstage, or discard a partial unified diff patch (single hunk or line subset)
+   */
+  applyPatch?(
+    repo: string,
+    options: { patch: string; mode: 'stage' | 'unstage' | 'discard'; scope?: 'unstaged' | 'staged'; filePath?: string }
+  ): Promise<{ ok: boolean; message: string }>
+
+  /**
    * Push commits to remote
    */
   push(repo: string, options?: GitPushOptions): Promise<{ ok: boolean; message: string }>
@@ -445,4 +454,14 @@ export interface GitBlameLine {
   authorMail: string
   date: string
   summary: string
+}
+
+/** Notify worktree subscribers (commit panel and open diff viewer) after staging, unstaging, or discarding changes. */
+export function dispatchWorktreeChanged(repo: string, paths?: string[]): void {
+  if (typeof window === 'undefined' || !repo) return
+  window.dispatchEvent(
+    new CustomEvent('yggit:worktree_changed', {
+      detail: { repo, paths: paths ?? [], metadataChanged: true },
+    })
+  )
 }

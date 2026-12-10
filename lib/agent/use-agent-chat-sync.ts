@@ -61,7 +61,7 @@ export interface AgentChatSyncController {
   setActiveResultSummary: (updater: SetStateAction<string | null>, target?: AgentSessionTarget) => void
   isProcessing: boolean
   setIsProcessing: (updater: SetStateAction<boolean>, target?: AgentSessionTarget) => void
-  beginLocalTurn: (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string, targetSessionId?: string) => void
+  beginLocalTurn: (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string, targetSessionId?: string, targetProjectKey?: string) => void
   applyServerThread: (thread: ClientServerThreadPayload) => void
   applyEdgeWorkerThread: (thread: EdgeStoredAgentThread) => void
   refreshServerThread: (targetSessionId?: string) => Promise<void>
@@ -638,8 +638,8 @@ export function useAgentChatSync(
   }, [finishLocalTurn, clearAllRunTimers])
 
   const beginLocalTurn = useCallback(
-    (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string, targetSessionId?: string) => {
-      const turnKey = resolveAgentChatProjectKey((repoTarget || rawRepoHint || '').trim(), undefined, chatMode)
+    (repoTarget: string | undefined, initialMessages: AgentChatMessage[], runId: string, targetSessionId?: string, targetProjectKey?: string) => {
+      const turnKey = targetProjectKey?.trim() || resolveAgentChatProjectKey((repoTarget || rawRepoHint || '').trim(), undefined, chatMode)
       const effectiveSessId = targetSessionId?.trim() || sessionIdRef.current
       const scopeKey = makeSessionScopeKey(turnKey, effectiveSessId)
       clearScopeTimers(scopeKey)

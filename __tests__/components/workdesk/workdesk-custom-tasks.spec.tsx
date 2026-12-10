@@ -135,6 +135,16 @@ jest.mock('@/components/git/agent/settings/SettingsSectionCard', () => ({
 
 jest.mock('@/components/sk', () => ({
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  Spinner: ({ className }: { className?: string }) => <span data-testid="spinner" className={className} />,
+  SegmentedNav: ({ items, value, onChange }: { items: ReadonlyArray<{ id: string; label: string }>; value: string; onChange: (id: string) => void }) => (
+    <div role="tablist">
+      {items.map((item) => (
+        <button key={item.id} type="button" role="tab" aria-selected={value === item.id} data-nav-id={item.id} onClick={() => onChange(item.id)}>
+          {item.label}
+        </button>
+      ))}
+    </div>
+  ),
   Form: ({ children, onSubmit, className }: React.ComponentProps<'form'>) => (
     <form onSubmit={onSubmit} className={className}>
       {children}
@@ -182,6 +192,7 @@ jest.mock('@/components/sk', () => ({
     children,
     onClick,
     disabled,
+    loading,
     type = 'button',
     title,
     tooltip,
@@ -192,6 +203,7 @@ jest.mock('@/components/sk', () => ({
     children: React.ReactNode
     onClick?: () => void
     disabled?: boolean
+    loading?: boolean
     type?: 'button' | 'submit'
     title?: string
     tooltip?: string
@@ -199,7 +211,17 @@ jest.mock('@/components/sk', () => ({
     'aria-label'?: string
     'data-testid'?: string
   }) => (
-    <button type={type} onClick={onClick} disabled={disabled} title={title} data-tooltip={tooltip} data-size={size} aria-label={ariaLabel} data-testid={testId}>
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={Boolean(disabled || loading)}
+      data-loading={loading ? 'true' : undefined}
+      title={title}
+      data-tooltip={tooltip}
+      data-size={size}
+      aria-label={ariaLabel}
+      data-testid={testId}
+    >
       {children}
     </button>
   ),
@@ -220,13 +242,15 @@ jest.mock('@/components/sk', () => ({
     placeholder,
     required,
     type = 'text',
+    'data-testid': testId,
   }: {
     value?: string
     onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void
     placeholder?: string
     required?: boolean
     type?: string
-  }) => <input type={type} value={value} onChange={onChange} placeholder={placeholder} required={required} />,
+    'data-testid'?: string
+  }) => <input type={type} value={value} onChange={onChange} placeholder={placeholder} required={required} data-testid={testId} />,
   Textarea: ({
     value,
     onChange,
@@ -337,17 +361,74 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     host.remove()
   })
 
-  it('navigates from WorkdeskTopActions compact header button to /settings/workdesk', async () => {
+  it('opens unified Task Settings popover from WorkdeskTopActions, filters & toggles Watch Rules, and navigates to /settings/workdesk', async () => {
+    mockSkills = [
+      {
+        id: 'skill_sync_watch',
+        name: 'Sync Watch Skill',
+        description: 'Detects upstream sync risks',
+        source: { type: 'local', uri: 'local://skills/sync-watch' },
+        content: '# Sync Watch',
+        awarenessEnabled: true,
+        enabled: true,
+        trusted: true,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]
+    mockAgentTasks = [
+      {
+        id: 'agent_task_sync',
+        skillId: 'skill_sync_watch',
+        source: 'agent',
+        origin: 'user',
+        title: 'Sync Watch Skill',
+        description: 'Detects upstream sync risks',
+        instruction: 'Detects upstream sync risks',
+        category: 'merge',
+        enabled: true,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]
+
     act(() => {
       root.render(<WorkdeskTopActions />)
     })
 
-    const btn = host.querySelector('[data-testid="workdesk-manage-custom-tasks-btn"]') as HTMLButtonElement | null
+    const btn = host.querySelector('[data-testid="workdesk-program-tasks-btn"]') as HTMLButtonElement | null
     expect(btn).not.toBeNull()
-    expect(btn?.textContent).toContain('workdesk.customTasks.manageBtn')
+    expect(btn?.textContent).toContain('workdesk.programTasks.settingsBtn')
 
     await act(async () => {
       btn?.click()
+    })
+
+    const popover = document.body.querySelector('[data-testid="workdesk-program-tasks-popover"]')
+    expect(popover).not.toBeNull()
+
+    // Inline Watch Rule toggle inside unified dropdown works directly
+    const watchToggle = document.body.querySelector('[data-testid="workdesk-watch-toggle-skill_sync_watch"]') as HTMLInputElement | null
+    expect(watchToggle).not.toBeNull()
+    expect(watchToggle?.checked).toBe(true)
+    await act(async () => {
+      watchToggle?.click()
+    })
+    expect(mockUpdateTask).toHaveBeenCalledWith('agent_task_sync', { enabled: false })
+
+    // Filter tabs switch cleanly to Watch-only or Program-only
+    const watchTab = document.body.querySelector('[role="tab"][data-nav-id="watch"]') as HTMLButtonElement | null
+    await act(async () => {
+      watchTab?.click()
+    })
+    expect(document.body.querySelector('[data-testid="workdesk-watch-task-row-skill_sync_watch"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="workdesk-program-task-row-merge-diverged-branches"]')).toBeNull()
+
+    // Manage Watch Rules button inside dropdown navigates to /settings/workdesk
+    const manageBtn = document.body.querySelector('[data-testid="workdesk-manage-custom-tasks-btn"]') as HTMLButtonElement | null
+    expect(manageBtn).not.toBeNull()
+    await act(async () => {
+      manageBtn?.click()
     })
     expect(mockPush).toHaveBeenCalledWith('/settings/workdesk')
   })
@@ -433,10 +514,10 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     mockBack.mockClear()
     navigateToPreviousPage({
       router: { push: mockPush, replace: mockReplace, back: mockBack },
-      searchParams: new URLSearchParams('returnTo=%2Flocal%2Fworkdesk%2Ftasks%2Fagent_preset_release_readiness'),
+      searchParams: new URLSearchParams('returnTo=%2Flocal%2Fworkdesk%2Ftasks%2Fagent_builtin_sensitive_path_awareness'),
       fallbackHref: '/local/settings/workdesk',
     })
-    expect(mockPush).toHaveBeenCalledWith('/local/workdesk/tasks/agent_preset_release_readiness')
+    expect(mockPush).toHaveBeenCalledWith('/local/workdesk/tasks/agent_builtin_sensitive_path_awareness')
 
     // Merging Workdesk bindings into Skills suppresses disabled tasks and applies Workdesk trigger timings
     const mergedEnabled = mergeSkillsWithWorkdeskTasks(mockSkills, mockAgentTasks)
@@ -644,7 +725,7 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     expect(topActionsRow?.className).toContain('w-full')
     expect(topActionsRow?.className).not.toContain('max-w-[1260px]')
     expect(topActionsRow?.className).not.toContain('border')
-    expect(topActionsRow?.querySelector('[data-testid="workdesk-manage-custom-tasks-btn"]')).not.toBeNull()
+    expect(topActionsRow?.querySelector('[data-testid="workdesk-program-tasks-btn"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="workdesk-card-wrapper-merge-diverged-branches"]')?.getAttribute('data-card-source')).toBe('rule')
     expect(host.querySelector('[data-testid="workdesk-lane-agent-divider-merge"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="workdesk-lane-agent-group-merge"] [data-testid="workdesk-card-wrapper-agent_task_existing"]')?.getAttribute('data-card-source')).toBe(
@@ -710,5 +791,172 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
       runNowButtons[0]?.click()
     })
     expect(mockRunTask).toHaveBeenCalledWith('agent_task_existing')
+  })
+
+  it('does not leak unrelated project/branch items into an empty agent watch detail view and renders concise problem & risk summary', async () => {
+    mockAgentTasks = [
+      {
+        id: 'agent_task_empty_watch',
+        source: 'agent',
+        origin: 'preset',
+        title: 'Silent Regression Check',
+        description: 'Compare commit message against unpushed diffs to catch silent threshold changes.',
+        instruction: 'Flag refactor commits that change timeouts, TTLs, or concurrency guards.',
+        category: 'standard',
+        events: ['revisit'],
+        enabled: true,
+        lastRunStatus: 'no_model',
+        lastRunMessage: 'Server model required',
+        lastResults: [],
+        createdAt: 100,
+        updatedAt: 100,
+      },
+    ]
+
+    await act(async () => {
+      root.render(
+        <WorkdeskTaskDetailView
+          taskId="agent_task_empty_watch"
+          initialCard={projectAgentTaskToCard(mockAgentTasks[0])}
+          initialItems={[
+            {
+              id: 'unrelated_sync_test',
+              cardId: 'sync-default-branches',
+              repoId: 'test_repo_id',
+              repoAlias: 'test',
+              name: 'main',
+              summary: 'Unrelated sync test finding',
+              state: 'warn',
+              findingIds: [],
+            },
+          ]}
+          enableWebMcp={false}
+        />
+      )
+    })
+
+    expect(host.textContent).not.toContain('workdesk.detail.targetProject')
+    expect(host.textContent).not.toContain('workdesk.detail.problemBranch')
+    expect(host.textContent).not.toContain('Unrelated sync test finding')
+    expect(host.textContent).toContain('workdesk.customTasks.statusNoModel')
+    expect(host.textContent).toContain('workdesk.detail.problemDesc')
+    expect(host.textContent).toContain('workdesk.detail.riskTitle')
+    expect(host.textContent).toContain('Compare commit message against unpushed diffs to catch silent threshold changes.')
+    expect(host.textContent).toContain('Flag refactor commits that change timeouts, TTLs, or concurrency guards.')
+  })
+
+  it('toggles deterministic program tasks directly on WorkdeskBoard popover and persists enabled state', async () => {
+    window.localStorage.clear()
+    await act(async () => {
+      root.render(
+        <WorkdeskBoard
+          initialCards={[
+            {
+              id: 'merge-diverged-branches',
+              groupKey: 'merge:diverged-branches',
+              title: 'Diverged Branches',
+              summary: 'Review diverged branches',
+              scope: '1 project',
+              projectCount: 1,
+              iconName: 'LuGitMerge',
+              categoryId: 'merge',
+              categorySource: 'rule',
+              state: 'prepared',
+              itemIds: [],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+            {
+              id: 'sync-default-branches',
+              groupKey: 'sync:default-branches',
+              title: 'Sync Default Branches',
+              summary: 'Sync upstream commits',
+              scope: '1 project',
+              projectCount: 1,
+              iconName: 'LuRefreshCw',
+              categoryId: 'branch',
+              categorySource: 'rule',
+              state: 'prepared',
+              itemIds: [],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ]}
+        />
+      )
+    })
+
+    const programTrigger = host.querySelector('[data-testid="workdesk-program-tasks-btn"]') as HTMLButtonElement | null
+    expect(programTrigger).not.toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-card-wrapper-merge-diverged-branches"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-card-wrapper-sync-default-branches"]')).not.toBeNull()
+
+    await act(async () => {
+      programTrigger?.click()
+    })
+
+    const popover = document.body.querySelector('[data-testid="workdesk-program-tasks-popover"]')
+    expect(popover).not.toBeNull()
+    const mergeToggle = document.body.querySelector('[data-testid="workdesk-program-toggle-merge-diverged-branches"]') as HTMLInputElement | null
+    expect(mergeToggle).not.toBeNull()
+    expect(mergeToggle?.checked).toBe(true)
+
+    // Disable merge-diverged-branches -> card hides immediately while sync-default-branches stays visible
+    await act(async () => {
+      mergeToggle?.click()
+    })
+    expect(host.querySelector('[data-testid="workdesk-card-wrapper-merge-diverged-branches"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-card-wrapper-sync-default-branches"]')).not.toBeNull()
+    expect(window.localStorage.getItem('yggit.workdesk.disabled_program_tasks.v1')).toContain('merge-diverged-branches')
+
+    // Enable All restores the card and clears stored disabled list
+    const enableAllBtn = document.body.querySelector('[data-testid="workdesk-program-tasks-enable-all-btn"]') as HTMLButtonElement | null
+    expect(enableAllBtn).not.toBeNull()
+    await act(async () => {
+      enableAllBtn?.click()
+    })
+    expect(host.querySelector('[data-testid="workdesk-card-wrapper-merge-diverged-branches"]')).not.toBeNull()
+    expect(window.localStorage.getItem('yggit.workdesk.disabled_program_tasks.v1')).toBeNull()
+  })
+
+  it('locks Run Now button (loading + disabled) and shows live running phase banner when task has an activeRunId', async () => {
+    mockAgentTasks = [
+      {
+        id: 'agent_task_locked',
+        source: 'agent',
+        origin: 'user',
+        title: 'Locked Watch Rule',
+        description: 'Detects bypasses',
+        instruction: 'Scan unpushed diffs',
+        category: 'review',
+        enabled: true,
+        activeRunId: 'watch_locked_run_99',
+        activeSessionId: 'workdesk:agent_task_locked',
+        activePhase: 'Evaluating 3 active repositories…',
+        runningStartedAt: Date.now() - 2000,
+        lastResults: [],
+        createdAt: 100,
+        updatedAt: 200,
+      },
+    ]
+
+    await act(async () => {
+      root.render(<WorkdeskTaskDetailView taskId="agent_task_locked" initialCard={projectAgentTaskToCard(mockAgentTasks[0])} enableWebMcp={false} />)
+    })
+
+    const leftBtn = host.querySelector('[data-testid="watch-left-run-btn"]') as HTMLButtonElement | null
+    const rightBtn = host.querySelector('[data-testid="watch-detail-run-btn"]') as HTMLButtonElement | null
+    expect(leftBtn?.disabled).toBe(true)
+    expect(leftBtn?.getAttribute('data-loading')).toBe('true')
+    expect(rightBtn?.disabled).toBe(true)
+    expect(rightBtn?.getAttribute('data-loading')).toBe('true')
+    expect(host.querySelector('[data-testid="watch-task-running-banner"]')).not.toBeNull()
+    expect(host.textContent).toContain('Evaluating 3 active repositories…')
+    expect(host.textContent).toContain('watch_locked_run_99')
+
+    await act(async () => {
+      rightBtn?.click()
+    })
+    expect(mockRunTask).not.toHaveBeenCalled()
   })
 })

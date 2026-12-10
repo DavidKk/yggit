@@ -1,16 +1,19 @@
 'use client'
 
 import { Popover } from '@base-ui/react/popover'
+import Link from 'next/link'
 import React, { useEffect, useRef, useState } from 'react'
-import { LuArchive, LuFingerprint, LuPencil, LuPlus } from 'react-icons/lu'
+import { LuArchive, LuBot, LuFingerprint, LuPencil, LuPlus } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal, Spinner, Tooltip } from '@/components/sk'
+import { Badge, Button, Modal, Spinner, Tooltip } from '@/components/sk'
 import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
 import { useUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useAgent } from '@/lib/agent/agent-context'
 import { deriveAgentSessionTitle } from '@/lib/agent/session-history'
 import { copyToClipboard } from '@/lib/clipboard'
+import { useModeHref } from '@/lib/git/driver'
+import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 /**
@@ -20,11 +23,13 @@ import { cn } from '@/lib/utils'
  */
 export function AgentSessionPopover() {
   const t = useT()
+  const modeHref = useModeHref()
   const { showUndo } = useUndoToast()
   const {
     sessionId = '',
     sessions = [],
     runningSessionIds = [],
+    globalActiveRuns = [],
     messages = [],
     isProcessing = false,
     createNewSession,
@@ -142,6 +147,42 @@ export function AgentSessionPopover() {
 
               {/* Session Switcher Menu */}
               <div className="max-h-60 overflow-y-auto py-1">
+                {globalActiveRuns.filter((r) => r.kind !== 'chat').length > 0 && (
+                  <div className="border-b border-line/60 pb-1 mb-1">
+                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-ink-soft">
+                      {t('gitAgent.activeRunsTitle' as MessageKey) || 'Running Model Tasks'}
+                    </div>
+                    {globalActiveRuns
+                      .filter((r) => r.kind !== 'chat')
+                      .map((run) => {
+                        const href = run.taskId ? modeHref(`/workdesk/tasks/${encodeURIComponent(run.taskId)}`) : `/dev/agent-logs?q=${encodeURIComponent(run.runId)}`
+                        return (
+                          <Link
+                            key={run.runId}
+                            href={href}
+                            onClick={() => setOpen(false)}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-[var(--overlay-06)] transition-colors"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                              <LuBot className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1">
+                                  <span className="truncate text-[11px] font-medium text-ink">{run.title}</span>
+                                  {run.modelLabel && (
+                                    <Badge tone="neutral" size="mini" className="shrink-0 max-w-[80px] truncate">
+                                      {run.modelLabel}
+                                    </Badge>
+                                  )}
+                                </div>
+                                {run.phaseLabel && <p className="truncate text-[10px] text-ink-soft">{run.phaseLabel}</p>}
+                              </div>
+                            </div>
+                            <Spinner className="size-3 shrink-0 text-accent" />
+                          </Link>
+                        )
+                      })}
+                  </div>
+                )}
                 {items.map((item) => {
                   const isActive = item.sessionId === sessionId
                   const msgSessionId = messages.find((m) => m.sessionId)?.sessionId

@@ -42,11 +42,19 @@ export interface WorkdeskMessages {
       title: string
       summary: string
     }
+    standardCaseSensitivity: {
+      title: string
+      summary: string
+    }
     standardProjectOrganization: {
       title: string
       summary: string
     }
     reviewPendingCommits: {
+      title: string
+      summary: string
+    }
+    reviewSensitiveSecrets: {
       title: string
       summary: string
     }
@@ -56,6 +64,10 @@ export interface WorkdeskMessages {
     bannerDesc: string
     bannerAction: string
     prompt: string
+    markSettledBtn: string
+    markSettledSuccess: string
+    allSettledTitle: string
+    allSettledDesc: string
   }
   status: {
     safe: string
@@ -81,6 +93,13 @@ export interface WorkdeskMessages {
     importRecipe: string
     exportRecipe: string
     sendToAgent: string
+    agentVerifyNow: string
+    agentVerifyTitle: string
+    agentVerifyConfirmedRisk: string
+    agentVerifyLikelyBenign: string
+    agentVerifyNeedsAttention: string
+    agentVerifyNoModel: string
+    agentVerifyRecommendation: string
     cleanNow: string
     cleanNowBranchConfirmTitle: string
     cleanNowBranchConfirmDesc: string
@@ -98,6 +117,12 @@ export interface WorkdeskMessages {
     details: string
     worktreePath: string
     aheadBehind: string
+    targetBranch: string
+    commitsLabel: string
+    filesLabel: string
+    codeMarkers: string
+    openFileDiff: string
+    loadingCode: string
   }
   agent: {
     prompt: string
@@ -204,6 +229,21 @@ export interface WorkdeskMessages {
     recipeRepoList: string
     projectIndex: string
   }
+  programTasks?: {
+    manageBtn: string
+    popoverTitle: string
+    enableAll: string
+    settingsBtn: string
+    settingsTitle: string
+    manageWatchBtn: string
+    filterAll: string
+    filterWatch: string
+    filterProgram: string
+    searchPlaceholder: string
+    emptyFiltered: string
+    watchSectionTitle: string
+    programSectionTitle: string
+  }
   customTasks?: {
     navLabel: string
     manageBtn: string
@@ -256,6 +296,15 @@ export interface WorkdeskMessages {
     customizedTag: string
     matchesCount: string
     noMatches: string
+    statusDisabled: string
+    statusNoModel: string
+    statusError: string
+    statusRunning: string
+    runningBtn: string
+    runStartedToast: string
+    runAlreadyRunningToast: string
+    runningDefaultPhase: string
+    emptyWatchRiskHint: string
     createdToast: string
     updatedToast: string
     deletedToast: string
@@ -269,19 +318,25 @@ export interface WorkdeskMessages {
     allReposBadge: string
     allReposShort: string
     allReposCountTooltip: string
+    conflictTrunkBanner: string
+    conflictAskAgentBtn: string
     presets: {
+      sensitiveCommitTitle: string
+      sensitiveCommitDesc: string
       sensitivePathsTitle: string
       sensitivePathsDesc: string
-      releaseReadinessTitle: string
-      releaseReadinessDesc: string
-      historyRewriteTitle: string
-      historyRewriteDesc: string
       parallelWatchTitle: string
       parallelWatchDesc: string
       hotfixTitle: string
       hotfixDesc: string
       configEnvTitle: string
       configEnvDesc: string
+      trunkSyncConflict: { title: string; desc: string }
+      debugBypass: { title: string; desc: string }
+      scopeCreep: { title: string; desc: string }
+      crossRepoContract: { title: string; desc: string }
+      duplicateStash: { title: string; desc: string }
+      intentBehavior: { title: string; desc: string }
     }
   }
   awareness?: {

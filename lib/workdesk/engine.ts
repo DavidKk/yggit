@@ -12,7 +12,7 @@ import { detectBranchAndStashHygiene } from '@/lib/workdesk/detectors/branch-hyg
 import { detectDefaultBranchSync } from '@/lib/workdesk/detectors/branch-sync'
 import { detectCodeReview } from '@/lib/workdesk/detectors/code-review'
 import { detectMergeIntegration } from '@/lib/workdesk/detectors/merge-integration'
-import { detectOrganizationHygiene } from '@/lib/workdesk/detectors/organization-hygiene'
+import { detectOrganizationHygiene, pruneOrganizedGroupProjects } from '@/lib/workdesk/detectors/organization-hygiene'
 import { detectStandardHygiene } from '@/lib/workdesk/detectors/standard-hygiene'
 import { detectWorktreeParallel } from '@/lib/workdesk/detectors/worktree-parallel'
 import { computeEdgeRepoSignature, FINGERPRINT_FORCE_RECHECK_MS, loadProbeFingerprints, type RepoProbeFingerprint, saveProbeFingerprints } from '@/lib/workdesk/fingerprint-cache'
@@ -36,12 +36,26 @@ type ScanListener = (result: ScanResult) => void
 
 export const WORKDESK_SCAN_INTERVAL_MS = 30 * 60 * 1000 // 30 minutes default
 
-/** Persist only open findings; cards and items are deterministically derived on load. */
-function buildPersistedWorkdeskStore(lastChecked: number, findings: Finding[]): WorkdeskStoreData {
+function normalizeOrganizedGroups(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const next: Record<string, string[]> = {}
+  for (const [group, ids] of Object.entries(raw as Record<string, unknown>)) {
+    const trimmedGroup = group.trim()
+    if (!trimmedGroup || !Array.isArray(ids)) continue
+    const cleanIds = Array.from(new Set(ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)))
+    if (cleanIds.length > 0) next[trimmedGroup] = cleanIds
+  }
+  return next
+}
+
+/** Persist only open findings and settled group baselines; cards and items are deterministically derived on load. */
+function buildPersistedWorkdeskStore(lastChecked: number, findings: Finding[], organizedGroupProjects?: Record<string, string[]>): WorkdeskStoreData {
+  const cleanOrganized = organizedGroupProjects ? normalizeOrganizedGroups(organizedGroupProjects) : {}
   return {
     version: 1,
     lastChecked,
     findings: findings.filter((finding) => finding.lifecycle === 'open'),
+    ...(Object.keys(cleanOrganized).length > 0 ? { organizedGroupProjects: cleanOrganized } : {}),
   }
 }
 
@@ -97,6 +111,7 @@ class WorkdeskEngine {
   private emptyStoreLoaded = false
   private repoCachedResults = new Map<string, ScanResult>()
   private repoInFlightLoads = new Map<string, Promise<ScanResult | null>>()
+  private organizedGroupProjects: Record<string, string[]> = {}
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -122,6 +137,7 @@ class WorkdeskEngine {
     this.emptyStoreLoaded = false
     this.repoCachedResults.clear()
     this.repoInFlightLoads.clear()
+    this.organizedGroupProjects = {}
     this.cachedResult = null
     this.isScanning = false
     const initial = await this.loadInitial()
@@ -162,6 +178,7 @@ class WorkdeskEngine {
   }
 
   private hydrateStoreSnapshot(stored: WorkdeskStoreData): ScanResult {
+    this.organizedGroupProjects = normalizeOrganizedGroups(stored.organizedGroupProjects)
     const findings = Array.isArray(stored.findings) ? stored.findings : []
     const shouldRecompute = findings.length > 0 || !Array.isArray(stored.cards)
     if (shouldRecompute) {
@@ -265,8 +282,9 @@ class WorkdeskEngine {
     const driver = getGitDriver()
     const catalog = await driver.getProjects()
     const projects = catalog.projects || []
+    this.organizedGroupProjects = pruneOrganizedGroupProjects(this.organizedGroupProjects, projects)
     const existingNonOrg = (base?.findings || []).filter((f) => f.scenarioId !== 'project-organization')
-    const orgFindings = detectOrganizationHygiene({ projects })
+    const orgFindings = detectOrganizationHygiene({ projects, organizedGroupProjects: this.organizedGroupProjects })
     const nextFindings = [...existingNonOrg, ...orgFindings]
     const { cards, items } = clusterFindingsToCards(nextFindings, getDismissedCardIds())
     const now = Date.now()
@@ -276,9 +294,23 @@ class WorkdeskEngine {
       cards,
       items,
     }
-    await saveWorkdeskStore(buildPersistedWorkdeskStore(nextResult.lastChecked, nextFindings))
+    await saveWorkdeskStore(buildPersistedWorkdeskStore(nextResult.lastChecked, nextFindings, this.organizedGroupProjects))
     this.notify(nextResult)
     return nextResult
+  }
+
+  /** Record confirmed/organized projects per group so Workdesk stops flagging already-arranged folders. */
+  public async markOrganizationGroupsSettled(settledByGroup: Record<string, string[]>): Promise<ScanResult | null> {
+    await this.loadInitial().catch(() => null)
+    const nextMap = { ...this.organizedGroupProjects }
+    for (const [groupName, ids] of Object.entries(settledByGroup || {})) {
+      const trimmedGroup = groupName.trim()
+      if (!trimmedGroup || !Array.isArray(ids) || ids.length === 0) continue
+      const existing = nextMap[trimmedGroup] || []
+      nextMap[trimmedGroup] = Array.from(new Set([...existing, ...ids.filter((id) => typeof id === 'string' && id.trim().length > 0)]))
+    }
+    this.organizedGroupProjects = nextMap
+    return this.recomputeOrganizationHygiene()
   }
 
   /** Mark Workdesk board active and start background refresh timer (30 min). */
@@ -534,7 +566,8 @@ class WorkdeskEngine {
         for (const list of findingsByRepo.values()) {
           allFindings.push(...list)
         }
-        allFindings.push(...detectOrganizationHygiene({ projects: allProjects }))
+        this.organizedGroupProjects = pruneOrganizedGroupProjects(this.organizedGroupProjects, allProjects)
+        allFindings.push(...detectOrganizationHygiene({ projects: allProjects, organizedGroupProjects: this.organizedGroupProjects }))
 
         const dismissedIds = getDismissedCardIds()
         const { cards, items } = clusterFindingsToCards(allFindings, dismissedIds)
@@ -546,7 +579,7 @@ class WorkdeskEngine {
           items,
         }
 
-        await saveWorkdeskStore(buildPersistedWorkdeskStore(now, allFindings))
+        await saveWorkdeskStore(buildPersistedWorkdeskStore(now, allFindings, this.organizedGroupProjects))
         this.emptyStoreLoaded = false
         this.repoCachedResults.clear()
         this.notify(result)

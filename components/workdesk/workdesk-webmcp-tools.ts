@@ -38,7 +38,13 @@ export interface WorkdeskToolContext {
     patch: Partial<Pick<WorkdeskAgentTask, 'title' | 'description' | 'instruction' | 'category' | 'repoFilter' | 'branchFilter' | 'pathFilter' | 'enabled'>>
   ) => Promise<WorkdeskAgentTask>
   deleteAgentTask?: (taskId: string) => Promise<void>
-  runAgentTask?: (taskId: string) => Promise<{ task: WorkdeskAgentTask; matches: WorkdeskAgentTaskMatch[] }>
+  runAgentTask?: (taskId: string) => Promise<{
+    task: WorkdeskAgentTask
+    matches?: WorkdeskAgentTaskMatch[]
+    runId?: string
+    sessionId?: string
+    alreadyRunning?: boolean
+  }>
 }
 
 function summarizeCard(card: WorkCard, itemsMap: Record<string, WorkItem>) {
@@ -244,7 +250,9 @@ export function buildWorkdeskTools(getContext: () => WorkdeskToolContext | null)
         }
 
         if (action === 'open_evidence_repo') {
-          const targetItemId = typeof input?.itemId === 'string' && input.itemId.trim() ? input.itemId.trim() : activeItemId || ''
+          const fallbackCardId = typeof input?.cardId === 'string' && input.cardId.trim() ? input.cardId.trim() : activeTaskId || ''
+          const cardFirstItemId = fallbackCardId ? cards.find((c) => c.id === fallbackCardId)?.itemIds[0] : undefined
+          const targetItemId = (typeof input?.itemId === 'string' && input.itemId.trim()) || activeItemId || cardFirstItemId || ''
           const item = targetItemId ? itemsMap[targetItemId] : undefined
           if (!item) return webMcpError('item_not_found', 'Specify a valid itemId to open its repository in the Git view.')
           const url = makeShareUrl(item.repoId, {

@@ -8,6 +8,13 @@ import { detectCaseIssuesInFileChanges, type GitCaseIssue } from '@/lib/git/case
 import { getGitDriver, type IGitDriver } from '@/lib/git/driver'
 import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import type { GitFileChange } from '@/lib/git/types'
+import {
+  formatSensitiveFindingsSummary,
+  isSensitiveCommitError,
+  isSensitiveFilePath,
+  scanCommitMessageForSecrets,
+  type SensitiveMatchFinding,
+} from '@/lib/workdesk/sensitive-commit-guard'
 
 export interface UseCommitPanelActionsOptions {
   repo: string
@@ -272,13 +279,51 @@ export function useCommitPanelActions({
       }
 
       const driver = getGitDriver()
-      const res = await driver.commit(repo, fullMessage, {
+      const commitPayloadOptions = {
         stageAll: resolvedStageAll,
         amend: amendCommit,
         noVerify: skipGitHooks,
         pushAfter: pushAfterCommit,
         ...(fixCaseIssues ? { fixCaseIssues: true } : {}),
-      })
+      }
+      if (driver.mode === 'edge') {
+        const edgeFindings: SensitiveMatchFinding[] = [...scanCommitMessageForSecrets(fullMessage, 'Commit Message')]
+        const targetFiles = resolvedStageAll ? currentFiles : currentFiles.filter((f) => f.staged)
+        for (const f of targetFiles) {
+          const hit = isSensitiveFilePath(f.path)
+          if (hit) edgeFindings.push({ filePath: f.path, reason: hit.reason, severity: hit.severity })
+        }
+        if (edgeFindings.length > 0) {
+          const proceed = await confirm({
+            title: t('git.operations.sensitiveCommitConfirmTitle') || 'Sensitive Information Detected',
+            description: (t('git.operations.sensitiveCommitConfirmDesc') || 'Potential secrets found in code changes or commit message:\n{details}\n\nCommit anyway?').replace(
+              '{details}',
+              formatSensitiveFindingsSummary(edgeFindings)
+            ),
+            confirmLabel: t('git.operations.commitAnywayBtn') || 'Commit Anyway',
+            confirmVariant: 'fail',
+          })
+          if (!proceed) return
+        }
+      }
+
+      let res: { ok: boolean; message: string; hash?: string }
+      try {
+        res = await driver.commit(repo, fullMessage, commitPayloadOptions)
+      } catch (commitErr) {
+        if (!isSensitiveCommitError(commitErr)) throw commitErr
+        const proceed = await confirm({
+          title: t('git.operations.sensitiveCommitConfirmTitle') || 'Sensitive Information Detected',
+          description: (t('git.operations.sensitiveCommitConfirmDesc') || 'Potential secrets found in code changes or commit message:\n{details}\n\nCommit anyway?').replace(
+            '{details}',
+            formatSensitiveFindingsSummary(commitErr.findings)
+          ),
+          confirmLabel: t('git.operations.commitAnywayBtn') || 'Commit Anyway',
+          confirmVariant: 'fail',
+        })
+        if (!proceed) return
+        res = await driver.commit(repo, fullMessage, { ...commitPayloadOptions, allowSensitiveCommit: true })
+      }
       setCommitSummary('')
       setCommitDesc('')
       setAmendCommit(false)
@@ -298,6 +343,21 @@ export function useCommitPanelActions({
   const handleStashSubmit = async () => {
     const trimmedTitle = stashTitle.trim()
     const fullMessage = stashDesc.trim() ? (trimmedTitle ? `${trimmedTitle}\n\n${stashDesc.trim()}` : stashDesc.trim()) : trimmedTitle
+    if (fullMessage) {
+      const msgFindings = scanCommitMessageForSecrets(fullMessage, 'Stash Message')
+      if (msgFindings.length > 0) {
+        const proceed = await confirm({
+          title: t('git.operations.sensitiveStashConfirmTitle') || 'Sensitive Info in Stash Message',
+          description: (t('git.operations.sensitiveStashConfirmDesc') || 'Potential secrets detected in stash message:\n{details}\n\nStash anyway?').replace(
+            '{details}',
+            formatSensitiveFindingsSummary(msgFindings)
+          ),
+          confirmLabel: t('git.operations.stashAnywayBtn') || 'Stash Anyway',
+          confirmVariant: 'fail',
+        })
+        if (!proceed) return
+      }
+    }
     setIsStashing(true)
     try {
       await flushPendingStageOps({ suppressReload: true })

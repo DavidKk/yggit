@@ -1,4 +1,4 @@
-import type { ParsedSkillMd, SkillTriggerSpec } from './types'
+import { normalizeWatchCapabilities, type ParsedSkillMd, type SkillTriggerSpec, type SkillWatchContextCapability } from './types'
 
 function parseListValue(raw: string): string[] {
   const cleaned = raw.trim().replace(/^\[|\]$/g, '')
@@ -30,6 +30,7 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
   let body = trimmed
   const metadata: Record<string, unknown> = {}
   const triggers: SkillTriggerSpec = {}
+  const rawCapabilities: string[] = []
 
   if (trimmed.startsWith('---')) {
     const endMatch = trimmed.indexOf('\n---', 3)
@@ -51,7 +52,11 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
             .trim()
             .replace(/^['"]|['"]$/g, '')
           if (item) {
-            assignTriggerKey(triggers, activeListKey, [item])
+            if (activeListKey === 'contextCapabilities' || activeListKey === 'context_capabilities') {
+              rawCapabilities.push(item)
+            } else {
+              assignTriggerKey(triggers, activeListKey, [item])
+            }
           }
           continue
         }
@@ -77,7 +82,9 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
             qualifiedKey === 'triggers.keywords' ||
             qualifiedKey === 'afterTools' ||
             qualifiedKey === 'after_tools' ||
-            qualifiedKey === 'triggers.afterTools'
+            qualifiedKey === 'triggers.afterTools' ||
+            qualifiedKey === 'contextCapabilities' ||
+            qualifiedKey === 'context_capabilities'
           ) {
             activeListKey = qualifiedKey
           }
@@ -90,7 +97,11 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
         if (qualifiedKey === 'name') name = val
         else if (qualifiedKey === 'description') description = val
         else if (qualifiedKey === 'compactHint' || qualifiedKey === 'compact_hint') compactHint = val
-        else if (
+        else if (qualifiedKey === 'contextCapabilities' || qualifiedKey === 'context_capabilities') {
+          const items = parseListValue(rawVal)
+          metadata[qualifiedKey] = items
+          rawCapabilities.push(...items)
+        } else if (
           qualifiedKey === 'keywords' ||
           qualifiedKey === 'triggers.keywords' ||
           qualifiedKey === 'afterTools' ||
@@ -130,6 +141,8 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
 
   const hasTriggers = Boolean(triggers.keywords?.length || triggers.afterTools?.length)
   if (hasTriggers) metadata.triggers = triggers
+  const contextCapabilities: SkillWatchContextCapability[] = normalizeWatchCapabilities(rawCapabilities)
+  if (contextCapabilities.length > 0) metadata.contextCapabilities = contextCapabilities
 
   return {
     name,
@@ -137,6 +150,7 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
     body,
     ...(hasTriggers ? { triggers } : {}),
     ...(compactHint ? { compactHint } : {}),
+    ...(contextCapabilities.length > 0 ? { contextCapabilities } : {}),
     metadata,
   }
 }

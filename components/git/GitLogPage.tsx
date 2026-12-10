@@ -101,6 +101,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedFile,
     selectedStatus,
     setSelectedStatus,
+    selectedWorktreeScope,
+    setSelectedWorktreeScope,
     setFileDetailTab,
     setCommitFiles,
     conflictViewActive,
@@ -275,6 +277,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   selectedHashRef.current = selectedHash
   const selectedFileRef = useRef(selectedFile)
   selectedFileRef.current = selectedFile
+  const selectedWorktreeScopeRef = useRef(selectedWorktreeScope)
+  selectedWorktreeScopeRef.current = selectedWorktreeScope
   const shareViewRef = useRef(shareView)
   shareViewRef.current = shareView
   const filePanelRef = useRef(filePanel)
@@ -336,6 +340,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       setSelectedHash('')
       setSelectedFile('')
       setSelectedStatus('')
+      setSelectedWorktreeScope(undefined)
       setFocusRequest(null)
     }
     setSoloRemote(null)
@@ -347,6 +352,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       selectedHash: selectedHashRef.current,
       selectedFile: selectedFileRef.current,
       shareView: shareViewRef.current,
+      worktreeScope: selectedWorktreeScopeRef.current,
       branch: activeBranchQueryRef.current,
     })
   }
@@ -423,6 +429,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     selectedHash,
     selectedFile,
     shareView,
+    worktreeScope: selectedWorktreeScope,
     branchQuery: activeBranchQuery,
     applyView,
     onLoadStart: (repo) => {
@@ -457,8 +464,15 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       if (repoToReload) void loadRef.current(repoToReload)
       void refreshProjects()
     }
+    function onProjectsUpdated() {
+      void refreshProjects()
+    }
     window.addEventListener('yggit:driver_mode_changed', onDriverModeChanged)
-    return () => window.removeEventListener('yggit:driver_mode_changed', onDriverModeChanged)
+    window.addEventListener('yggit:projects_updated', onProjectsUpdated)
+    return () => {
+      window.removeEventListener('yggit:driver_mode_changed', onDriverModeChanged)
+      window.removeEventListener('yggit:projects_updated', onProjectsUpdated)
+    }
   }, [refreshProjects, loadRef])
 
   const { runWithGraphRollback, handleCommitSuccess } = useOptimisticGitActions({
@@ -761,11 +775,12 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   conflictFileResolutions={conflicts[selected.hash]?.fileResolutions}
                   defaultConflictsOnly={conflictViewActive}
                   selectedPath={filePanel ? filePanel.path : selectedFile}
+                  selectedScope={selectedWorktreeScope}
                   onFilesLoaded={handleCommitFilesLoaded}
                   onCommitSuccess={handleCommitSuccess}
                   onRefresh={forceRefresh}
-                  onSelect={(path, status) => {
-                    selectCommitFile(path, status, conflicts[selected.hash])
+                  onSelect={(path, status, scope) => {
+                    selectCommitFile(path, status, conflicts[selected.hash], scope)
                   }}
                   onOpenFileHistory={(path) => {
                     setSelectedFile(path)
@@ -779,6 +794,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                     setSelectedHash('')
                     setSelectedFile('')
                     setSelectedStatus('')
+                    setSelectedWorktreeScope(undefined)
                     setFileDetailTab('diff')
                     setLineageHashes(null)
                     setConflictViewActive(false)

@@ -548,6 +548,29 @@ export type GitMessages = {
     caseCommitUnstagedRenameConfirmDesc?: string
     stageFolder: string
     discardFolder: string
+    stageHunk: string
+    stageHunkShort: string
+    unstageHunk: string
+    unstageHunkShort: string
+    discardHunk: string
+    discardHunkShort: string
+    discardHunkConfirm: string
+    stageLine: string
+    unstageLine: string
+    discardLine: string
+    discardLineConfirm: string
+    partialStageSuccess: string
+    partialUnstageSuccess: string
+    partialDiscardSuccess: string
+    diffScope: string
+    unstagedDiffBanner: string
+    stagedDiffBanner: string
+    sensitiveCommitConfirmTitle: string
+    sensitiveCommitConfirmDesc: string
+    sensitiveStashConfirmTitle: string
+    sensitiveStashConfirmDesc: string
+    commitAnywayBtn: string
+    stashAnywayBtn: string
     ignoreFolder: string
     stashFolder: string
     createPatchFolder: string

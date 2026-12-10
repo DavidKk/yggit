@@ -86,6 +86,7 @@ export function WorkdeskSettingsSection() {
           events: defaults.events,
           alwaysInclude: defaults.alwaysInclude,
           priority: defaults.priority,
+          contextCapabilities: defaults.contextCapabilities,
           enabled: true,
         })
       }

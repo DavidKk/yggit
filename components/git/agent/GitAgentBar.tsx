@@ -11,6 +11,7 @@ import { getQuotedMessage } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { cn } from '@/lib/utils'
 
+import { ActiveModelRunsPopover } from './ActiveModelRunsPopover'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
@@ -36,7 +37,8 @@ export function getPillDistance(pos: { x: number; y: number }): number {
 
 export function GitAgentBar({ repoPath, className }: Props) {
   const t = useT()
-  const { activeRepo, sendMessage, stopRun, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter } = useAgent()
+  const { activeRepo, sendMessage, stopRun, retryMessage, isProcessing, messages, dockMode, setDockMode, config, modelFilter, globalActiveRuns = [], cancelGlobalRun } = useAgent()
+  const hasAnyModelRunning = isProcessing || globalActiveRuns.length > 0
 
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
@@ -628,9 +630,15 @@ export function GitAgentBar({ repoPath, className }: Props) {
                 : 'cursor-grab hover:bg-accent/15 touch-none'
           )}
         >
-          <AgentFairyIcon className="size-5" active={isProcessing} />
-          {!isProcessing && !expanded && Boolean(lastAssistantMessage) && (
-            <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-accent ring-2 ring-panel animate-pulse pointer-events-none" />
+          <AgentFairyIcon className="size-5" active={hasAnyModelRunning} />
+          {!expanded && globalActiveRuns.length > 0 ? (
+            <span className="absolute -top-0.5 -right-0.5 inline-flex min-w-[14px] h-[14px] items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold text-accent-ink ring-2 ring-panel pointer-events-none">
+              {globalActiveRuns.length}
+            </span>
+          ) : (
+            !hasAnyModelRunning &&
+            !expanded &&
+            Boolean(lastAssistantMessage) && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-accent ring-2 ring-panel animate-pulse pointer-events-none" />
           )}
         </button>
 
@@ -716,6 +724,9 @@ export function GitAgentBar({ repoPath, className }: Props) {
               </button>
             </Tooltip>
           )}
+
+          {/* Active Background / Chat Model Runs Popover */}
+          <ActiveModelRunsPopover runs={globalActiveRuns} onCancelRun={cancelGlobalRun} side="top" align="end" compact tabIndex={contentVisible ? 0 : -1} />
 
           {/* Quick Model & Platform Popover */}
           <AgentQuickModelPopover tabIndex={contentVisible ? 0 : -1} />

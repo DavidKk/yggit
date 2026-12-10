@@ -20,7 +20,7 @@ import {
   useOptionalPathname,
   useOptionalRouter,
 } from './agent-context-types'
-import { runResolveApprovalCard, runTriggerSuggestionAction } from './card-action-executors'
+import { dispatchSuggestionAction, runResolveApprovalCard } from './card-action-executors'
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
 import { resolveModelBudgetTier } from './context-compaction'
 import { cancelEdgeWorkerRun, isEdgeSharedWorkerSupported, startEdgeWorkerRun } from './edge-worker-sync'
@@ -34,18 +34,18 @@ import {
   startLocalServerRun,
 } from './local-server-sync'
 import { formatReferencedUserMessage } from './message-reference'
-import { runPageCapabilityAction } from './page-capability-executor'
 import type { AgentRuntimeScope } from './permissions'
 import { createRedactionSession } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
 import { useOptionalSpotlight } from './spotlight-context'
 import { buildSteeredConversationHistory } from './steer-history'
 import { resolveSystemPromptForConfig } from './system-prompts'
-import type { AgentChatMessage, AgentDockMode, EphemeralAgentConfig } from './types'
+import type { AgentChatMessage, AgentDockMode, AgentProjectGroupingCardData, EphemeralAgentConfig } from './types'
 import { type AgentSessionTarget, useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
 import { type ResolvedProfileSnapshot, useAgentProfiles } from './use-agent-profiles'
 import { makeSessionScopeKey } from './use-agent-session-actions'
+import { useGlobalAgentRuns } from './use-global-agent-runs'
 import { getWorkdeskContext } from './workdesk-context'
 export { type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
 
@@ -178,54 +178,54 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     edgeWorkerActiveRun,
     serverPendingApproval,
   } = useAgentChatSync(activeRepo, currentRepo, pathname, { onUiEffects: applyServerUiEffects })
+  const onWatchRunFinished = useCallback(() => {
+    if (chatMode === 'local') void refreshServerThread()
+  }, [chatMode, refreshServerThread])
+  const { globalActiveRuns, cancelGlobalRun } = useGlobalAgentRuns(chatMode, { pathname, notify, router, onWatchRunFinished })
+
+  const resetRedactionAndSpotlight = useCallback(() => {
+    redactionSessionRef.current = createRedactionSession()
+    spotlightCtx?.clearSpotlight()
+  }, [spotlightCtx])
 
   const handleCreateNewSession = useCallback(() => {
     createNewSession()
-    redactionSessionRef.current = createRedactionSession()
-    spotlightCtx?.clearSpotlight()
-  }, [createNewSession, spotlightCtx])
+    resetRedactionAndSpotlight()
+  }, [createNewSession, resetRedactionAndSpotlight])
 
   const handleSwitchSession = useCallback(
     (targetSessionId: string) => {
       if (targetSessionId === sessionId && messagesRef.current.length > 0) return
       switchSession(targetSessionId)
-      redactionSessionRef.current = createRedactionSession()
-      spotlightCtx?.clearSpotlight()
+      resetRedactionAndSpotlight()
     },
-    [sessionId, messagesRef, switchSession, spotlightCtx]
+    [sessionId, messagesRef, switchSession, resetRedactionAndSpotlight]
   )
 
   const handleArchiveSession = useCallback(
     (targetSessionId: string) => {
       const archivingActive = targetSessionId === sessionId
       archiveSession(targetSessionId)
-      if (archivingActive) {
-        redactionSessionRef.current = createRedactionSession()
-        spotlightCtx?.clearSpotlight()
-      }
+      if (archivingActive) resetRedactionAndSpotlight()
     },
-    [archiveSession, sessionId, spotlightCtx]
+    [archiveSession, sessionId, resetRedactionAndSpotlight]
   )
 
   const handleRestoreSession = useCallback(
     (targetSessionId: string) => {
       restoreSession(targetSessionId)
-      redactionSessionRef.current = createRedactionSession()
-      spotlightCtx?.clearSpotlight()
+      resetRedactionAndSpotlight()
     },
-    [restoreSession, spotlightCtx]
+    [restoreSession, resetRedactionAndSpotlight]
   )
 
   const handleDeleteSession = useCallback(
     (targetSessionId: string) => {
       const deletingActive = targetSessionId === sessionId
       deleteSession(targetSessionId)
-      if (deletingActive) {
-        redactionSessionRef.current = createRedactionSession()
-        spotlightCtx?.clearSpotlight()
-      }
+      if (deletingActive) resetRedactionAndSpotlight()
     },
-    [deleteSession, sessionId, spotlightCtx]
+    [deleteSession, sessionId, resetRedactionAndSpotlight]
   )
 
   const clearMessages = useCallback(() => {
@@ -243,11 +243,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     }
     clientTurnsInFlightRef.current.clear()
     clearThread()
-    redactionSessionRef.current = createRedactionSession()
-    if (spotlightCtx) {
-      spotlightCtx.clearSpotlight()
-    }
-  }, [bumpScopeSeq, clearThread, spotlightCtx])
+    resetRedactionAndSpotlight()
+  }, [bumpScopeSeq, clearThread, resetRedactionAndSpotlight])
 
   const executeAgentTurn = useCallback(
     async (
@@ -497,7 +494,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       if (expectedSeq !== getScopeSeq(targetScopeKey)) {
         return
       }
-      beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id, targetSess)
+      beginLocalTurn(repo, [...baseHistory, assistantWithIds], assistantWithIds.id, targetSess, targetProj)
       await executeAgentTurn(baseHistory, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
         projectKey: targetProj,
         sessionId: targetSess,
@@ -681,50 +678,51 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     [setMessages]
   )
 
+  const updateSuggestionCardPlan = useCallback(
+    (messageId: string, projectGroupingPlan: AgentProjectGroupingCardData) => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId && m.suggestionCard && m.suggestionCard.status === 'active' ? { ...m, suggestionCard: { ...m.suggestionCard, projectGroupingPlan } } : m
+        )
+      )
+    },
+    [setMessages]
+  )
+
   const triggerSuggestionAction = useCallback(
-    async (messageId: string, actionId: string, projectValue?: string, options?: { selectedIds?: string[]; branchFilter?: Record<string, unknown>; selectedBranch?: string }) => {
-      const card = messagesRef.current.find((message) => message.id === messageId)?.suggestionCard
-      if (card?.actions.some((action) => action.id === actionId && action.kind === 'open_page_capability')) {
-        if (!router) return
-        const source = { projectKey: chatProjectKey, sessionId }
-        await runPageCapabilityAction({
-          card,
-          actionId,
-          projectValue,
-          navigate: (path) => router.push(path),
-          notify,
-          requestApproval: (item) =>
-            new Promise<AgentApprovalDecision>((resolve) => {
-              if (clientApprovalResolverRef.current || serverPendingApproval) {
-                resolve(false)
-                return
-              }
-              clientApprovalResolverRef.current = resolve
-              setClientPendingApproval(item)
-            }),
-          updateMessage: (update) =>
-            setMessages(
-              (previous) =>
-                previous.map((message) =>
-                  message.id === messageId && message.suggestionCard?.id === card.id && message.suggestionCard.status === 'active' ? update(message) : message
-                ),
-              source
-            ),
-        })
-        return
+    async (
+      messageId: string,
+      actionId: string,
+      projectValue?: string,
+      options?: {
+        selectedIds?: string[]
+        branchFilter?: Record<string, unknown>
+        selectedBranch?: string
+        projectGroupingPlan?: AgentProjectGroupingCardData
       }
-      await runTriggerSuggestionAction({
+    ) => {
+      await dispatchSuggestionAction({
         messageId,
         actionId,
-        selectedIds: options?.selectedIds,
-        branchFilter: options?.branchFilter,
-        selectedBranch: options?.selectedBranch,
+        projectValue,
+        options,
         messages: messagesRef.current,
         activeRepo,
+        chatProjectKey,
         sessionId,
         permissionConfig: permissionConfigRef.current,
         router,
         spotlightCtx,
+        notify,
+        requestApproval: (item) =>
+          new Promise<AgentApprovalDecision>((resolve) => {
+            if (clientApprovalResolverRef.current || serverPendingApproval) {
+              resolve(false)
+              return
+            }
+            clientApprovalResolverRef.current = resolve
+            setClientPendingApproval(item)
+          }),
         setMessages,
         sendMessage,
       })
@@ -754,6 +752,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       resolvePendingApproval,
       resolveApprovalCard,
       dismissSuggestionCard,
+      updateSuggestionCardPlan,
       triggerSuggestionAction,
       dockMode,
       setDockMode,
@@ -779,6 +778,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setActiveBranch,
       modelFilter,
       setModelFilter,
+      globalActiveRuns,
+      cancelGlobalRun,
     }),
     [
       config,
@@ -800,6 +801,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       resolvePendingApproval,
       resolveApprovalCard,
       dismissSuggestionCard,
+      updateSuggestionCardPlan,
       triggerSuggestionAction,
       dockMode,
       sessionId,
@@ -822,6 +824,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       activeBranch,
       modelFilter,
       setModelFilter,
+      globalActiveRuns,
+      cancelGlobalRun,
     ]
   )
 

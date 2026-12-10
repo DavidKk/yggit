@@ -21,7 +21,7 @@ export interface PathRowsProps {
   selected: string
   conflictCounts: ConflictCounts
   conflictFileResolutions?: Record<string, ConflictSummaryCounts>
-  onSelect: (path: string, status: string) => void
+  onSelect: (path: string, status: string, scope?: 'unstaged' | 'staged') => void
   onFileContextMenu?: (event: React.MouseEvent, path: string, name: string, status: string) => void
   onFolderContextMenu?: (event: React.MouseEvent, path: string, name: string) => void
   isWorktree?: boolean
@@ -98,7 +98,7 @@ export function PathRows({
                 aria-label={mark ? `${mark.label} ${file.path}` : file.path}
                 title={file.path}
                 className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden text-left bg-transparent border-0 p-0 text-xs leading-4 outline-none text-ink"
-                onClick={() => onSelect(file.path, file.status || 'M')}
+                onClick={() => onSelect(file.path, file.status || 'M', isStagedSection === true ? 'staged' : isStagedSection === false ? 'unstaged' : undefined)}
                 onContextMenu={(event) => {
                   event.preventDefault()
                   onFileContextMenu?.(event, file.path, name, file.status || 'M')

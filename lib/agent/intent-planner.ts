@@ -26,7 +26,8 @@ export const DESTRUCTIVE_OR_MUTATING_TOOLS = new Set([
 ])
 
 const PLANNER_EXPLICIT_CLEANUP_RE = /(?:删除|删掉|清理|清除|移除|丢弃|drop|delete|remove|prune|clean\s*up)/i
-const PLANNER_EXPLICIT_MUTATE_RE = /(?:合并|同步|拉取|切换|新建分组|应用分组|merge|sync|rebase|checkout|pull|switch\s+branch|group)/i
+const PLANNER_EXPLICIT_MUTATE_RE =
+  /(?:合并|同步|拉取|切换|新建分组|应用分组|分好(?:项目|组)|自动分组|帮我(?:整理|分组|归类)|确认.*分组|执行.*分组|merge|sync|rebase|checkout|pull|switch\s+branch|group)/i
 const PLANNER_AFFIRMATIVE_REPLY_RE = /^(?:确认|确定|是的?|好(?:的|啊|吧)?|可以|执行|开始|行|来吧|继续|ok|yes|yeah|sure|go ahead|do it|proceed)\s*[!！.。?？]*$/i
 
 function hasPriorProposal(history: AgentChatMessage[], proposalRe: RegExp): boolean {
@@ -145,7 +146,10 @@ export function sanitizeExecutionPlan(
     sanitizedTasks.push({ goal: prompt, toolNames: fallbackTools })
   }
 
-  if (sanitizedTasks.length > 1 && sanitizedTasks.every((task) => task.goal === prompt)) {
+  const projectOrgTools = new Set(['analyze_project_groups', 'apply_project_grouping', 'propose_follow_up_actions', 'list_projects', 'open_project'])
+  const allProjectOrgTasks = sanitizedTasks.length > 1 && sanitizedTasks.every((task) => task.toolNames.length > 0 && task.toolNames.every((name) => projectOrgTools.has(name)))
+
+  if (sanitizedTasks.length > 1 && (sanitizedTasks.every((task) => task.goal === prompt) || allProjectOrgTasks)) {
     const mergedTools = Array.from(new Set(sanitizedTasks.flatMap((task) => task.toolNames))).slice(0, 6)
     sanitizedTasks.splice(0, sanitizedTasks.length, { goal: prompt, toolNames: mergedTools })
   }
@@ -189,7 +193,7 @@ export async function planTurnWithIntentSubagent(params: {
       '- "chat": simple greeting or conceptual question needing no repository or UI tools (tasks=[]).',
       'Rules:',
       '1. NEVER select tools marked [MUTATING] when intent is "read_only". For example, "找出已经合并到 master 的分支" MUST be "read_only" with ["get_merged_branches", "yggit_audit_branches"] — NEVER include yggit_cleanup_branches.',
-      '2. Break genuinely multi-part requests into 1..4 sequential atomic tasks (1..4 exact tool names per task). Keep a branch query with combined filters (e.g. mergedInto + notMergedInto + prefix/patterns) as ONE task using yggit_audit_branches — NEVER split mergedInto and notMergedInto of the same branch query into separate tasks. Only split into 2 tasks when Phase 1 must discover unknown branch names/prefixes (`get_branches` or `yggit_audit_branches`) before a distinct follow-up action (`yggit_cleanup_branches` when intent allows). For branch containment/category checks (e.g. "merged into any RELEASE branch"), include `yggit_audit_branches` alongside `check_branch_containment`. Keep simple queries as 1 task.',
+      '2. Break genuinely multi-part requests into 1..4 sequential atomic tasks (1..4 exact tool names per task). Keep a branch query with combined filters (e.g. mergedInto + notMergedInto + prefix/patterns) as ONE task using yggit_audit_branches — NEVER split mergedInto and notMergedInto of the same branch query into separate tasks. Only split into 2 tasks when Phase 1 must discover unknown branch names/prefixes (`get_branches` or `yggit_audit_branches`) before a distinct follow-up action (`yggit_cleanup_branches` when intent allows). For branch containment/category checks (e.g. "merged into any RELEASE branch"), include `yggit_audit_branches` alongside `check_branch_containment`. For project catalog / stacked-group organization requests, keep intent "read_only" and include `analyze_project_groups` and `propose_follow_up_actions` (include `apply_project_grouping` ONLY when the user explicitly confirms applying moves). Keep simple queries as 1 task.',
       '3. Each "goal" MUST be a concrete natural-language instruction containing target branch names or filters from the request (NEVER output just a bare tool name as "goal").',
       '',
       'Tool Catalog:',

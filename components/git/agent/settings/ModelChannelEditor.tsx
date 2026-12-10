@@ -336,7 +336,11 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
         setModelsFetchMsg((t('gitAgent.modelFetchLoadedCount') || 'Loaded {count} available models').replace('{count}', String(data.models.length)))
       } else {
         setModelsFetchFailed(true)
-        setModelsFetchMsg(data.message || t('gitAgent.modelFetchRemoteFailed') || 'Could not fetch models from server; using preset list')
+        setModelsFetchMsg(
+          data.message
+            ? localizeAgentError(data.message, t, { defaultFallback: t('gitAgent.modelFetchRemoteFailed') || 'Could not fetch models from server; using preset list' })
+            : t('gitAgent.modelFetchRemoteFailed') || 'Could not fetch models from server; using preset list'
+        )
       }
     } catch {
       setModelsFetchFailed(true)
@@ -741,6 +745,7 @@ export function ModelChannelEditor({ profile, isNew = false, onBack, showTools =
                 )}
                 <Button
                   type="button"
+                  variant={testState === 'failure' ? 'outline-fail' : testState === 'success' ? 'outline-ok' : 'default'}
                   disabled={isButtonDisabled}
                   onClick={handleTest}
                   className={cn(testState !== 'idle' && 'min-w-[40px] px-2.5 justify-center')}

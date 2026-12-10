@@ -153,6 +153,15 @@ export type GitSelection =
   | { kind: 'stash'; name: string }
   | { kind: 'worktree'; path: string }
 
+export type RepoSensitiveFinding = {
+  scope: 'dirty' | 'unpushed' | 'unpushed_message'
+  branch: string
+  filePath: string
+  commitHash?: string
+  reason: string
+  severity: 'blocking' | 'warning'
+}
+
 export type GitLogView = {
   repo: string
   displayPath: string
@@ -176,6 +185,8 @@ export type GitLogView = {
   locatedIndex?: number
   marks: Record<string, BranchMark>
   worktree: GitWorktree | null
+  sensitiveFindings?: RepoSensitiveFinding[]
+  caseIssues?: GitCaseIssue[]
 }
 
 export type GitFileChange = {
@@ -192,6 +203,10 @@ export type GitCommitChanges = {
   hash: string
   files: GitFileChange[]
   patch: string
+  unstagedPatch?: string
+  stagedPatch?: string
+  stagedContent?: string
+  stagedContentMissing?: boolean
   truncated: boolean
   content?: string
   contentMissing?: boolean

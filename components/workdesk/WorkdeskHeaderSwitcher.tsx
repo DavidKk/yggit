@@ -46,6 +46,11 @@ export function WorkdeskHeaderSwitcher() {
 
   useEffect(() => {
     void refreshProjects()
+    const onProjectsUpdated = () => {
+      void refreshProjects()
+    }
+    window.addEventListener('yggit:projects_updated', onProjectsUpdated)
+    return () => window.removeEventListener('yggit:projects_updated', onProjectsUpdated)
   }, [refreshProjects])
 
   // Support Cmd+F / Ctrl+F to open and focus project search in the switcher

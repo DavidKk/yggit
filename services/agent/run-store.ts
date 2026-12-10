@@ -37,9 +37,17 @@ export interface LocalAgentPendingApproval {
   createdAt: number
 }
 
+export type AgentRunOriginKind = 'chat' | 'workdesk_watch' | 'background_task'
+
 export interface LocalAgentRunRecord {
   runId: string
   projectKey: string
+  sessionId?: string
+  kind?: AgentRunOriginKind
+  title?: string
+  phaseLabel?: string
+  taskId?: string
+  modelLabel?: string
   status: 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
   startedAt: number
   updatedAt: number
@@ -101,6 +109,16 @@ function sanitizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
     if (msg.sessionId) clean.sessionId = msg.sessionId
     if (msg.runId) clean.runId = msg.runId
     if (msg.traceId) clean.traceId = msg.traceId
+    if (typeof msg.durationMs === 'number') clean.durationMs = msg.durationMs
+    if (msg.approvalCard) clean.approvalCard = msg.approvalCard
+    if (msg.suggestionCard) clean.suggestionCard = msg.suggestionCard
+    if (msg.branchAuditFilters && msg.branchAuditRepo) {
+      clean.branchAuditFilters = msg.branchAuditFilters
+      clean.branchAuditRepo = msg.branchAuditRepo
+    }
+    if (msg.spotlightTargets?.length) clean.spotlightTargets = msg.spotlightTargets
+    if (msg.sidebarSpotlightTargets?.length) clean.sidebarSpotlightTargets = msg.sidebarSpotlightTargets
+    if (msg.spotlightRepo) clean.spotlightRepo = msg.spotlightRepo
     if (msg.quotedMessage) {
       clean.quotedMessage = {
         ...msg.quotedMessage,

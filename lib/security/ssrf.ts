@@ -308,6 +308,27 @@ export async function resolveAndValidateOutboundIps(
   return valid
 }
 
+/** Resolve effective LAN/loopback allow flags consistently across URL validation and socket IP pinning. */
+export function resolveOutboundAllowFlags(
+  parsed: URL,
+  options?: Pick<OutboundUrlOptions, 'allowLan' | 'allowLoopback'>
+): { isRemote: boolean; allowLan: boolean; allowLoopback: boolean } {
+  const isRemote = getServiceMode() === 'remote'
+  const host = normalizeHostname(parsed.hostname)
+  const explicitHosts = getExplicitAllowedOutboundHosts()
+  const hostAllowlisted = !isRemote && isExplicitlyAllowlistedHost(parsed, explicitHosts)
+  const isOllamaLocalPort = !isRemote && isLoopbackHostname(host) && parsed.port === '11434' && process.env.YGGIT_ALLOW_LOCAL_LLM !== '0'
+
+  const envAllowsLoopback = !isRemote && process.env.YGGIT_ALLOW_LOOPBACK === '1'
+  const envAllowsLan = !isRemote && process.env.YGGIT_ALLOW_PRIVATE_NETWORK === '1'
+
+  return {
+    isRemote,
+    allowLoopback: !isRemote && (options?.allowLoopback ?? (envAllowsLoopback || hostAllowlisted || isOllamaLocalPort)),
+    allowLan: !isRemote && (options?.allowLan ?? (envAllowsLan || hostAllowlisted)),
+  }
+}
+
 /**
  * Validate an outbound URL against SSRF risks across `remote`, `local`, and desktop `app` modes.
  * Zero-trust default denies loopback and private/LAN IPs unless explicitly opted in (or scoped to local Ollama :11434),
@@ -342,16 +363,7 @@ export async function assertSafeOutboundUrl(rawUrl: string, options?: OutboundUr
     throw new Error('Outbound request cannot target the application server itself')
   }
 
-  const isRemote = getServiceMode() === 'remote'
-  const explicitHosts = getExplicitAllowedOutboundHosts()
-  const hostAllowlisted = !isRemote && isExplicitlyAllowlistedHost(parsed, explicitHosts)
-  const isOllamaLocalPort = !isRemote && isLoopbackHostname(host) && parsed.port === '11434' && process.env.YGGIT_ALLOW_LOCAL_LLM !== '0'
-
-  const envAllowsLoopback = !isRemote && process.env.YGGIT_ALLOW_LOOPBACK === '1'
-  const envAllowsLan = !isRemote && process.env.YGGIT_ALLOW_PRIVATE_NETWORK === '1'
-
-  const allowLoopback = !isRemote && (options?.allowLoopback ?? (envAllowsLoopback || hostAllowlisted || isOllamaLocalPort))
-  const allowLan = !isRemote && (options?.allowLan ?? (envAllowsLan || hostAllowlisted))
+  const { isRemote, allowLoopback, allowLan } = resolveOutboundAllowFlags(parsed, options)
 
   if (!allowLoopback) {
     if (host === 'localhost' || host.endsWith('.localhost')) {

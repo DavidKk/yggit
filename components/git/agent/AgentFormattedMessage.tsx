@@ -7,6 +7,8 @@ import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipConten
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
+import { useModeHref } from '@/lib/git/driver'
+import { stripLocalPrefix } from '@/lib/git/route-mode'
 
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
 const COMMIT_HASH_EXACT_RE = /^[0-9a-f]{7,40}$/i
@@ -147,6 +149,7 @@ function classifySafeHref(rawHref: string): { kind: 'internal' | 'external'; hre
 
 function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
   const router = useOptionalRouter()
+  const modeHref = useModeHref()
   const safe = classifySafeHref(href)
 
   if (!safe) {
@@ -161,20 +164,24 @@ function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
     )
   }
 
+  const stripped = stripLocalPrefix(safe.href)
+  const shouldScopeToMode = /^\/(?:workdesk|git|settings|import|privacy|admin)(?:\/|$|\?)/.test(stripped) || stripped === '/'
+  const resolvedHref = shouldScopeToMode ? modeHref(safe.href) : safe.href
+
   const handleInternalClick = (e: React.MouseEvent) => {
     const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
     if (sel) return
     e.preventDefault()
     e.stopPropagation()
     if (router) {
-      router.push(safe.href)
+      router.push(resolvedHref)
     } else if (typeof window !== 'undefined') {
-      window.location.assign(safe.href)
+      window.location.assign(resolvedHref)
     }
   }
 
   return (
-    <a href={safe.href} onClick={handleInternalClick} className={locateChipClassName(false, false)}>
+    <a href={resolvedHref} onClick={handleInternalClick} className={locateChipClassName(false, false)}>
       <span>{label}</span>
     </a>
   )
