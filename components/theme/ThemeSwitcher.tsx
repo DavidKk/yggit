@@ -51,7 +51,7 @@ export function ThemeSwitcher({ className, compact }: Props) {
           <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1240px]/header:inline')}>{triggerLabel}</span>
         </Menu.Trigger>
         <Menu.Portal container={container}>
-          <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-[70]">
+          <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
             <Menu.Popup aria-label={t('theme.switch')} className={dropdownPopupClass}>
               <Menu.RadioGroup
                 value={preference}

@@ -66,7 +66,7 @@ export function DownloadCenter() {
           </span>
         </Popover.Trigger>
         <Popover.Portal container={container}>
-          <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-[70]">
+          <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
             <Popover.Popup
               aria-label={t('downloads.title')}
               initialFocus={() => !programmatic.current}

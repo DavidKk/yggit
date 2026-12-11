@@ -58,7 +58,7 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
   if (entries.length === 0 && !children) return null
 
   return (
-    <div className="fixed z-[70]" style={{ top: position.top, [position.side]: 4 }}>
+    <div className="fixed z-popover" style={{ top: position.top, [position.side]: 4 }}>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
           aria-label={t('debug.title')}
@@ -118,7 +118,7 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
           <LuBug size={16} aria-hidden />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Positioner side={position.side === 'right' ? 'left' : 'right'} align="end" sideOffset={8} collisionPadding={8} positionMethod="fixed" className="z-[70]">
+          <Popover.Positioner side={position.side === 'right' ? 'left' : 'right'} align="end" sideOffset={8} collisionPadding={8} positionMethod="fixed" className="z-popover">
             <Popover.Popup
               aria-label={t('debug.title')}
               initialFocus={false}

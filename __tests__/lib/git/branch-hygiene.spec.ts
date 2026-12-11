@@ -4,8 +4,10 @@ import {
   evaluateCleanableWorktrees,
   evaluateStaleDivergedBranches,
   isBranchNotFullyMergedError,
+  isDirtyWorktreeError,
   selectCleanableMergedBranches,
 } from '@/lib/git/branch-hygiene'
+import { removeWorktreeWithDirtyConfirm } from '@/lib/git/confirm-danger'
 import type { GitBranch, GitStash, GitWorktreeEntry } from '@/lib/git/types'
 
 describe('branch-hygiene evaluation helpers', () => {
@@ -151,6 +153,7 @@ describe('branch-hygiene evaluation helpers', () => {
       const worktrees: GitWorktreeEntry[] = [
         { path: '/repo', head: '1', branch: 'main', current: true },
         { path: '/wt/merged', head: '2', branch: 'feat/merged', current: false },
+        { path: '/wt/merged-dirty', head: '2', branch: 'feat/merged', current: false, dirty: true, dirtyCount: 5 },
         { path: '/wt/missing', head: '3', branch: 'feat/lost', current: false, prunable: true },
         { path: '/wt/abandoned', head: '4', branch: 'feat/abandoned', current: false },
         { path: '/wt/ignored', head: '5', branch: 'feat/ignored-wt', current: false },
@@ -221,6 +224,49 @@ describe('branch-hygiene evaluation helpers', () => {
         })
       ).rejects.toThrow(/没有完全合并/)
       expect(deleteBranch).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('isDirtyWorktreeError & removeWorktreeWithDirtyConfirm', () => {
+    it('detects English and Chinese dirty worktree removal rejections', () => {
+      expect(isDirtyWorktreeError("fatal: '/repo-wt' contains modified or untracked files, use --force to delete it")).toBe(true)
+      expect(isDirtyWorktreeError("致命错误：'/repo-wt' 包含修改或未跟踪的文件，请使用 --force 删除它")).toBe(true)
+      expect(isDirtyWorktreeError('permission denied')).toBe(false)
+    })
+
+    it('requires secondary confirmation before forcing dirty worktree deletion and aborts cleanly when declined', async () => {
+      const removeWorktree = jest.fn().mockResolvedValueOnce({ ok: false, message: "fatal: '/wt/dirty' contains modified or untracked files, use --force to delete it" })
+      const confirmDeclined = jest.fn(async () => false)
+      const declined = await removeWorktreeWithDirtyConfirm({
+        driver: { removeWorktree },
+        repo: '/repo',
+        worktree: { path: '/wt/dirty', branch: 'feat/dirty' },
+        confirmModal: confirmDeclined,
+        t: (key) => String(key),
+        fallbackError: 'failed',
+      })
+      expect(declined).toEqual({ removed: false })
+      expect(confirmDeclined).toHaveBeenCalledTimes(1)
+      expect(removeWorktree).toHaveBeenCalledTimes(1)
+      expect(removeWorktree).toHaveBeenCalledWith('/repo', '/wt/dirty', { allowActive: true, force: false })
+
+      const removeRetry = jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, message: "fatal: '/wt/dirty' contains modified or untracked files, use --force to delete it" })
+        .mockResolvedValueOnce({ ok: true, message: 'removed' })
+      const confirmAccepted = jest.fn(async () => true)
+      const accepted = await removeWorktreeWithDirtyConfirm({
+        driver: { removeWorktree: removeRetry },
+        repo: '/repo',
+        worktree: { path: '/wt/dirty', branch: 'feat/dirty' },
+        confirmModal: confirmAccepted,
+        t: (key) => String(key),
+        fallbackError: 'failed',
+      })
+      expect(accepted).toEqual({ removed: true })
+      expect(confirmAccepted).toHaveBeenCalledTimes(1)
+      expect(removeRetry).toHaveBeenNthCalledWith(1, '/repo', '/wt/dirty', { allowActive: true, force: false })
+      expect(removeRetry).toHaveBeenNthCalledWith(2, '/repo', '/wt/dirty', { allowActive: true, force: true })
     })
   })
 })

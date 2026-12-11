@@ -56,7 +56,6 @@ export function useFloatingPanel({ open, anchorRef, panelRef, maxHeight = DEFAUL
           maxWidth: maxRight - left,
           top: openAbove ? rect.top - 4 : rect.bottom + 4,
           transform: openAbove ? 'translateY(-100%)' : undefined,
-          zIndex: 60,
           visibility: 'visible',
         })
         return
@@ -78,7 +77,6 @@ export function useFloatingPanel({ open, anchorRef, panelRef, maxHeight = DEFAUL
         minWidth: panelWidth,
         top: openAbove ? rect.top - 4 : rect.bottom + 4,
         transform: openAbove ? 'translateY(-100%)' : undefined,
-        zIndex: 60,
         visibility: 'visible',
       })
     }

@@ -393,6 +393,31 @@ export function buildWorktreeEntries(worktreeText: string, activeRepo: string): 
   })
 }
 
+/**
+ * Probe dirty/untracked working-tree file counts for active non-prunable worktrees
+ * so merged-branch hygiene checks never mark worktrees with uncommitted edits as safe to clean.
+ */
+export async function enrichWorktreeDirtyState(worktrees: GitWorktreeEntry[], activeRepo: string, activeStatus?: GitWorktree | null): Promise<GitWorktreeEntry[]> {
+  if (worktrees.length === 0) return worktrees
+  const resolvedActive = path.resolve(activeRepo)
+  return await Promise.all(
+    worktrees.map(async (entry) => {
+      if (entry.bare || entry.prunable) return entry
+      if (entry.current || path.resolve(entry.path) === resolvedActive) {
+        if (!activeStatus) return entry
+        const dirtyCount = Math.max(0, activeStatus.files || 0)
+        return dirtyCount > 0 ? { ...entry, dirty: true, dirtyCount } : entry
+      }
+      const raw = await gitOptional(entry.path, ['status', '--porcelain'])
+      const dirtyCount = raw
+        .split(/\r?\n/)
+        .map((line) => line.trimEnd())
+        .filter(Boolean).length
+      return dirtyCount > 0 ? { ...entry, dirty: true, dirtyCount } : entry
+    })
+  )
+}
+
 export async function readGitLog(input?: { repo?: string; branch?: string; ref?: string; skip?: number; locate?: string }): Promise<GitLogView> {
   if (input?.repo && parseGitHubRepo(input.repo)) {
     return await readRemoteGitLog(input.repo, input.branch || input.ref, input.skip)
@@ -452,7 +477,7 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
 
   const requested = (input?.branch || '').trim()
   const branch = requested && branches.some((item) => item.name === requested) ? requested : head
-  const worktrees = buildWorktreeEntries(worktreeText, repo)
+  const worktrees = await enrichWorktreeDirtyState(buildWorktreeEntries(worktreeText, repo), repo, status)
   return {
     repo,
     displayPath: displayPath(repo),

@@ -106,7 +106,7 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
       {activeToast && viewportNode ? createPortal(<UndoToastRenderer toast={activeToast} onDismiss={dismissUndo} />, viewportNode) : null}
       {activeToast && !viewportNode && typeof document !== 'undefined'
         ? createPortal(
-            <div className={cn('pointer-events-none fixed inset-x-4 z-50 flex justify-center', activeToast.position === 'bottom' ? 'bottom-20' : 'top-14')}>
+            <div className={cn('pointer-events-none fixed inset-x-4 z-toast flex justify-center', activeToast.position === 'bottom' ? 'bottom-20' : 'top-14')}>
               <UndoToastRenderer toast={activeToast} onDismiss={dismissUndo} />
             </div>,
             document.body
@@ -138,7 +138,7 @@ export function UndoToastViewport({ className }: { className?: string }) {
       ref={refCallback}
       data-testid="undo-toast-viewport"
       data-position={activePosition}
-      className={cn('pointer-events-none absolute inset-x-4 z-50 flex justify-center', activePosition === 'bottom' ? 'bottom-20' : 'top-14', className)}
+      className={cn('pointer-events-none absolute inset-x-4 z-toast flex justify-center', activePosition === 'bottom' ? 'bottom-20' : 'top-14', className)}
     />
   )
 }

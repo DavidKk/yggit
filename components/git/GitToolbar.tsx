@@ -259,7 +259,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
 
         {pullMenuOpen && (
           <div
-            className="absolute left-0 top-full z-50 mt-1 w-80 rounded-lg border border-line bg-panel p-2 shadow-xl animate-in fade-in-50 zoom-in-95"
+            className="absolute left-0 top-full z-popover mt-1 w-80 rounded-lg border border-line bg-panel p-2 shadow-xl animate-in fade-in-50 zoom-in-95"
             tabIndex={-1}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) {

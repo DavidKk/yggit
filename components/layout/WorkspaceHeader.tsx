@@ -133,7 +133,7 @@ export function WorkspaceHeader() {
               </Menu.Trigger>
             </Tooltip>
             <Menu.Portal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-[70]">
+              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
                 <Menu.Popup aria-label={session.user.displayName} className={dropdownPopupClass}>
                   <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
                     <span className="max-w-36 truncate font-medium text-ink">{session.user.displayName}</span>

@@ -685,7 +685,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
 
         {/* Fallback centered single-line Undo Toast when rendered outside WorkspaceShell */}
         {undoToast && (
-          <div className="pointer-events-none fixed inset-x-4 top-14 z-50 flex justify-center">
+          <div className="pointer-events-none fixed inset-x-4 top-14 z-toast flex justify-center">
             <UndoToastBar
               placement="top"
               message={t('workdesk.ui.dismissedCardToast' as MessageKey, { title: undoToast.cardTitle })}

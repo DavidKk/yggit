@@ -141,7 +141,8 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
             ref={panelRef}
             id={listboxId}
             data-git-search-dropdown=""
-            style={{ ...panelStyle, zIndex: 80 }}
+            className="z-popover"
+            style={panelStyle}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
           >

@@ -380,7 +380,7 @@ export function InputSuggestion({
             id={listboxId}
             style={panelStyle}
             role="listbox"
-            className="overflow-hidden rounded-md border border-line bg-panel py-1 shadow-lg backdrop-blur-md transition-opacity duration-100"
+            className="z-modal-popover overflow-hidden rounded-md border border-line bg-panel py-1 shadow-lg backdrop-blur-md transition-opacity duration-100"
           >
             <ScrollArea className="max-h-56">
               {filteredOptions.length > 0

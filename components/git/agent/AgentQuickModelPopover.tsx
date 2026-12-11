@@ -175,7 +175,7 @@ export function AgentQuickModelPopover({ tabIndex, className, side = 'top' }: Pr
       </Tooltip>
 
       <Popover.Portal>
-        <Popover.Positioner side={side} align="end" sideOffset={8} collisionPadding={12} positionMethod="fixed" className="z-50" data-agent-popover="true">
+        <Popover.Positioner side={side} align="end" sideOffset={8} collisionPadding={12} positionMethod="fixed" className="z-popover" data-agent-popover="true">
           <Popover.Popup
             data-agent-popover="true"
             aria-label={t('gitAgent.quickModelPopoverTitle')}

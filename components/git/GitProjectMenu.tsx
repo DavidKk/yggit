@@ -580,7 +580,7 @@ export function GitProjectMenu({
       role="dialog"
       aria-label={t('git.project.switcher')}
       data-git-find="project-menu"
-      className="absolute top-full left-0 z-[70] mt-2 flex min-h-[20rem] max-h-[32rem] w-[24rem] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-lg"
+      className="absolute top-full left-0 z-popover mt-2 flex min-h-[20rem] max-h-[32rem] w-[24rem] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-lg"
     >
       <ProjectMenuToolbar
         busy={busy}

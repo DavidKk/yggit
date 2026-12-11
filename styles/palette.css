@@ -137,3 +137,16 @@
   --wt-git-merge: var(--wt-merge);
   --wt-git-modified: var(--wt-modified);
 }
+
+/* Shared overlay z-index scale across console (:root) and Shadow DOM (:host). */
+:root,
+:host {
+  --z-floating: 40;
+  --z-popover: 60;
+  --z-modal: 80;
+  --z-modal-popover: 90;
+  --z-tooltip: 100;
+  --z-context-menu: 110;
+  --z-context-submenu: 120;
+  --z-toast: 130;
+}

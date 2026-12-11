@@ -79,7 +79,7 @@ export function AgentRunInfoPopover({ sessionId, runId, traceId }: Props) {
       </Tooltip>
 
       <Popover.Portal>
-        <Popover.Positioner side="top" align="start" sideOffset={6} className="z-50">
+        <Popover.Positioner side="top" align="start" sideOffset={6} className="z-popover">
           <Popover.Popup className={cn(dropdownPopupClass, 'w-fit min-w-[240px] max-w-[320px] p-1 text-xs shadow-xl space-y-0.5')}>
             {rows.map((row) => {
               const isCopied = copiedKey === row.key

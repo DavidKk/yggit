@@ -46,7 +46,7 @@ export function GitAgentAssistiveReminder({ variant = 'floating', className, pro
         aria-label={reminder.title}
         style={floatingStyle}
         className={cn(
-          'fixed z-40 w-[min(94vw,460px)] rounded-2xl border border-emerald-500/25 dark:border-emerald-500/35 bg-panel/95 px-4 pt-3 pb-3.5 shadow-xl backdrop-blur-md select-none',
+          'fixed z-floating w-[min(94vw,460px)] rounded-2xl border border-emerald-500/25 dark:border-emerald-500/35 bg-panel/95 px-4 pt-3 pb-3.5 shadow-xl backdrop-blur-md select-none',
           'animate-in fade-in slide-in-from-bottom-2 duration-250',
           !isCustomPosition && 'bottom-[72px] left-1/2 -translate-x-1/2',
           className

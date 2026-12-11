@@ -37,9 +37,8 @@ export function RemotesListPopover({
         position: 'fixed',
         top: remotesMenuAnchor.rect.bottom + 4,
         left: Math.max(12, Math.min(typeof window !== 'undefined' ? window.innerWidth - 268 : 300, remotesMenuAnchor.rect.right - 240)),
-        zIndex: 9999,
       }}
-      className="w-64 rounded-xl border border-line bg-panel p-1.5 shadow-2xl backdrop-blur-md"
+      className="z-popover w-64 rounded-xl border border-line bg-panel p-1.5 shadow-2xl backdrop-blur-md"
     >
       <div className="flex items-center justify-between border-b border-line px-2 py-1 text-[0.68rem] font-semibold text-ink-soft">
         <span>{t('git.project.remotesListTitle', { count: remotesMenuAnchor.remotes.length }) || `Remote list (${remotesMenuAnchor.remotes.length})`}</span>

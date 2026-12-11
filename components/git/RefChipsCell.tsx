@@ -326,7 +326,7 @@ export function RefChipsCell({
         ? createPortal(
             <div
               data-git-ref-badges-hover=""
-              className="fixed z-[85] flex flex-col gap-1 items-start outline-none"
+              className="fixed z-popover flex flex-col gap-1 items-start outline-none"
               style={{
                 left: dropdownAnchor.x,
                 top: dropdownAnchor.y,

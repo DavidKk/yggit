@@ -301,4 +301,56 @@ describe('GitSidebar grouped merged & abandoned cleanup modals with auto-ignore'
       confirmSpy.mockRestore()
     }
   })
+
+  it('excludes dirty merged worktrees from cleanup modal and requires secondary confirmation on manual delete', async () => {
+    const mockRemoveWorktree = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, message: "fatal: '/wt/dirty-merged' contains modified or untracked files, use --force to delete it" })
+      .mockResolvedValueOnce({ ok: true, message: 'removed force' })
+    const mockDeleteBranch = jest.fn(async () => ({ ok: true, message: 'deleted' }))
+    ;(getGitDriver as jest.Mock).mockReturnValue({ removeWorktree: mockRemoveWorktree, deleteBranch: mockDeleteBranch })
+
+    const dirtyView: GitLogView = {
+      ...baseView,
+      branches: [
+        ...baseView.branches.filter((b) => b.name !== 'feat/wt-merged'),
+        { name: 'feat/wt-dirty-merged', upstream: '', current: false, tip: '8888888888888888888888888888888888888888', mergedIntoPrimary: true },
+      ],
+      worktrees: [
+        { path: '/repo/demo', head: '1111111111111111111111111111111111111111', branch: 'main', current: true },
+        { path: '/wt/dirty-merged', head: '8888888888888888888888888888888888888888', branch: 'feat/wt-dirty-merged', current: false, dirty: true, dirtyCount: 12 },
+      ],
+    }
+
+    await act(async () => {
+      root.render(<GitSidebar view={dirtyView} selection={{ kind: 'all' }} width={260} onSelect={jest.fn()} onOpenRepo={jest.fn()} onRefresh={jest.fn()} />)
+    })
+
+    // Dirty worktree is NOT offered in the cleanup button even though its branch has mergedIntoPrimary=true
+    expect(host.querySelector('button[aria-label*="git.operations.pruneWorktreesAction"]')).toBeNull()
+
+    // Right-click dirty worktree -> Delete Worktree shows dirty warning + secondary confirm before force=true
+    const dirtyWtRow = Array.from(host.querySelectorAll('[role="treeitem"]')).find((el) => el.textContent?.includes('feat/wt-dirty-merged')) as HTMLElement
+    expect(dirtyWtRow).toBeDefined()
+    await act(async () => {
+      dirtyWtRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 120 }))
+    })
+    const deleteWtBtn = document.body.querySelector('[data-menu-key="delete-worktree"]') as HTMLElement | null
+    expect(deleteWtBtn).not.toBeNull()
+
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      await act(async () => {
+        deleteWtBtn!.click()
+      })
+      expect(confirmSpy).toHaveBeenCalledTimes(2)
+      expect(confirmSpy.mock.calls[0]?.[0]).toContain('git.operations.worktreeDirtyWarning')
+      expect(confirmSpy.mock.calls[1]?.[0]).toContain('git.operations.forceDeleteDirtyWorktreeDesc')
+      expect(mockRemoveWorktree).toHaveBeenNthCalledWith(1, '/repo/demo', '/wt/dirty-merged', { allowActive: true, force: false })
+      expect(mockRemoveWorktree).toHaveBeenNthCalledWith(2, '/repo/demo', '/wt/dirty-merged', { allowActive: true, force: true })
+      expect(mockDeleteBranch).toHaveBeenCalledWith('/repo/demo', 'feat/wt-dirty-merged', false)
+    } finally {
+      confirmSpy.mockRestore()
+    }
+  })
 })

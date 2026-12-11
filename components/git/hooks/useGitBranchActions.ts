@@ -5,8 +5,9 @@ import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { maskUserHomePath } from '@/lib/format-home-path'
 import { cleanLinkedWorktreesForBranch, extractErrorMessage, findLinkedWorktreesForBranch, isBranchNotFullyMergedError } from '@/lib/git/branch-hygiene'
-import { requestDangerConfirm } from '@/lib/git/confirm-danger'
+import { removeWorktreeWithDirtyConfirm, requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import { type GitErrorNotifier, notifyGitWriteError } from '@/lib/git/edge-permission-ui'
 import { invalidateCachedRepoLog } from '@/lib/git/log-view-cache'
@@ -173,6 +174,7 @@ export function useGitBranchActions({
       const repo = view.repo
       const linkedWorktrees = findLinkedWorktreesForBranch(view.worktrees, branchName)
       const baseDesc = t('git.operations.deleteBranchConfirm', { branch: branchName }) || `Are you sure you want to delete branch ${branchName}?`
+      const dirtyLinkedCount = linkedWorktrees.reduce((sum, wt) => sum + (wt.dirty ? Math.max(1, wt.dirtyCount ?? 1) : 0), 0)
       const description =
         linkedWorktrees.length > 0
           ? `${baseDesc}\n\n${
@@ -180,6 +182,13 @@ export function useGitBranchActions({
                 count: linkedWorktrees.length,
                 paths: linkedWorktrees.map((wt) => wt.path).join(', '),
               }) || `Deleting this will also remove ${linkedWorktrees.length} linked worktree(s): ${linkedWorktrees.map((wt) => wt.path).join(', ')}`
+            }${
+              dirtyLinkedCount > 0
+                ? `\n\n${
+                    t('git.operations.worktreeDirtyWarning', { count: dirtyLinkedCount }) ||
+                    `Warning: ${dirtyLinkedCount} uncommitted or untracked change(s) exist in this worktree.`
+                  }`
+                : ''
             }`
           : baseDesc
 
@@ -190,13 +199,51 @@ export function useGitBranchActions({
         confirmVariant: 'fail',
       })
       if (!confirmed) return
+      const dirtyLinkedWorktrees = linkedWorktrees.filter((wt) => !wt.prunable && Boolean(wt.dirty))
+      let forceDirtyWorktrees = false
+      if (dirtyLinkedWorktrees.length > 0) {
+        const primaryDirty = dirtyLinkedWorktrees[0]
+        const maskedWtPath = maskUserHomePath(primaryDirty.path)
+        const confirmedDirty = await requestDangerConfirm(confirmModal, {
+          title: t('git.operations.forceDeleteDirtyWorktreeTitle') || 'Force Delete Dirty Worktree',
+          description:
+            t('git.operations.forceDeleteDirtyWorktreeDesc', { branch: primaryDirty.branch || branchName, path: maskedWtPath }) ||
+            `Worktree "${primaryDirty.branch || branchName}" (${maskedWtPath}) contains uncommitted or untracked files. Force removing it will permanently discard those local changes. Continue?`,
+          confirmLabel: t('git.operations.forceDeleteWorktreeBtn') || 'Force Delete',
+          confirmVariant: 'fail',
+        })
+        if (!confirmedDirty) return
+        forceDirtyWorktrees = true
+      }
+
       const fallbackMsg = t('git.errors.deleteBranchFailed') || 'Failed to delete branch'
       let didMutate = false
       const executeDelete = async () => {
         const driver = getGitDriver()
         if (linkedWorktrees.length > 0) {
-          await cleanLinkedWorktreesForBranch({ driver, repo, worktrees: linkedWorktrees })
-          didMutate = true
+          const prunableLinked = linkedWorktrees.filter((wt) => Boolean(wt.prunable))
+          if (prunableLinked.length > 0) {
+            await cleanLinkedWorktreesForBranch({ driver, repo, worktrees: prunableLinked })
+            didMutate = true
+          }
+          for (const wt of linkedWorktrees.filter((entry) => !entry.prunable)) {
+            if (forceDirtyWorktrees) {
+              await cleanLinkedWorktreesForBranch({ driver, repo, worktrees: [wt], force: true })
+            } else {
+              const removedRes = await removeWorktreeWithDirtyConfirm({
+                driver,
+                repo,
+                worktree: wt,
+                confirmModal,
+                t,
+                fallbackError: fallbackMsg,
+              })
+              if (!removedRes.removed) {
+                throw new Error(t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
+              }
+            }
+            didMutate = true
+          }
         }
         let unmergedErr: unknown = null
         try {

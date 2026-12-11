@@ -16,7 +16,7 @@ export function NewFileDialog({ dialog, onClose, onChangeName, onSubmit }: NewFi
   const t = useT()
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-modal flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
       <div className="w-80 rounded-lg border border-line bg-panel p-3.5 shadow-xl flex flex-col gap-2.5">
         <h3 className="m-0 text-xs font-semibold text-ink">
           {(t('git.operations.createFileInFolder') || 'Create file in {folder}').replace('{folder}', dialog.folderPath || '/')}

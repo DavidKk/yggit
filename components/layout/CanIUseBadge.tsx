@@ -129,7 +129,7 @@ export function CanIUseBadge({ compact, className }: { compact?: boolean; classN
         </Tooltip>
 
         <Popover.Portal container={container}>
-          <Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={10} positionMethod="fixed" className="z-[70]">
+          <Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={10} positionMethod="fixed" className="z-popover">
             <Popover.Popup
               aria-label={titleLabel}
               className={cn(dropdownPopupClass, 'flex w-[26rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border-line/80 bg-panel p-0 shadow-xl')}

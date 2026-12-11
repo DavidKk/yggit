@@ -74,7 +74,7 @@ export function ActiveModelRunsPopover({ runs, onCancelRun, side = 'bottom', ali
       </Tooltip>
 
       <Popover.Portal>
-        <Popover.Positioner side={side} align={align} sideOffset={8} className="z-50">
+        <Popover.Positioner side={side} align={align} sideOffset={8} className="z-popover">
           <Popover.Popup
             data-testid="active-model-runs-popover"
             onClick={(e) => e.stopPropagation()}

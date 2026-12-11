@@ -772,6 +772,12 @@ export type GitMessages = {
     cleanupReasonMissingWorktree: string
     cleanWorktreesSuccess: string
     cleanWorktreesFailed: string
+    cleanWorktreesConfirmTitle: string
+    cleanWorktreesConfirmDesc: string
+    worktreeDirtyWarning: string
+    forceDeleteDirtyWorktreeTitle: string
+    forceDeleteDirtyWorktreeDesc: string
+    forceDeleteWorktreeBtn: string
     deleteBranchLinkedWorktreesWarning: string
     cleanupLinkedWorktreeTag: string
     worktreeAlsoDeleteBranch: string

@@ -190,7 +190,7 @@ export function GitLogBlockingOverlay({ busy, progressStage, t }: { busy: boolea
       role="status"
       aria-live="polite"
       aria-label={t('git.page.switchingProject')}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-paper/60 backdrop-blur-xs select-none cursor-wait transition-opacity duration-200"
+      className="fixed inset-0 z-modal flex flex-col items-center justify-center bg-paper/60 backdrop-blur-xs select-none cursor-wait transition-opacity duration-200"
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()

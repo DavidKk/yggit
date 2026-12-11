@@ -272,8 +272,9 @@ export async function cleanLinkedWorktreesForBranch(params: {
   }
   repo: string
   worktrees: GitWorktreeEntry[]
+  force?: boolean
 }): Promise<void> {
-  const { driver, repo, worktrees } = params
+  const { driver, repo, worktrees, force = true } = params
   const prunablePaths = worktrees.filter((wt) => Boolean(wt.prunable)).map((wt) => wt.path)
   if (prunablePaths.length > 0 && driver.pruneWorktrees) {
     const res = await driver.pruneWorktrees(repo, prunablePaths)
@@ -281,7 +282,7 @@ export async function cleanLinkedWorktreesForBranch(params: {
   }
   for (const wt of worktrees.filter((entry) => !entry.prunable)) {
     if (!driver.removeWorktree) continue
-    const res = await driver.removeWorktree(repo, wt.path, { allowActive: true, force: true })
+    const res = await driver.removeWorktree(repo, wt.path, { allowActive: true, force })
     if (res && res.ok === false) throw new Error(res.message || `Failed to remove worktree ${wt.path}`)
   }
 }
@@ -343,6 +344,9 @@ export function evaluateCleanableWorktrees(params: {
       continue
     }
 
+    // Active worktrees with uncommitted or untracked files are still in progress, even if HEAD is an ancestor of primary.
+    if (wt.dirty) continue
+
     if (linkedBranch?.mergedIntoPrimary && !isProtectedPrimaryBranchName(linkedBranch.name, primaryBranch)) {
       items.push({
         worktree: wt,
@@ -388,6 +392,13 @@ export function isBranchNotFullyMergedError(errOrMessage: unknown): boolean {
   const message = extractErrorMessage(errOrMessage)
   if (!message) return false
   return /not fully merged|not yet merged to|没有完全合并|尚未被合并到分支|git branch -D/i.test(message)
+}
+
+/** Detect Git refusing to remove a worktree because it contains modified or untracked files. */
+export function isDirtyWorktreeError(errOrMessage: unknown): boolean {
+  const message = extractErrorMessage(errOrMessage)
+  if (!message) return false
+  return /contains modified or untracked files|包含修改或未(?:跟踪|追蹤)的(?:文件|檔案)|use --force to delete|uncommitted changes/i.test(message)
 }
 
 export async function deleteLocalBranchWithMergedFallback(params: {

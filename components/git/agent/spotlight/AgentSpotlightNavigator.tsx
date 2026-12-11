@@ -144,7 +144,7 @@ export function AgentSpotlightNavigator() {
             : undefined
         }
         className={cn(
-          'absolute top-14 left-1/2 -translate-x-1/2 z-40 flex w-[580px] max-w-[calc(100%-2rem)] items-center gap-2 rounded-full border border-line/80 bg-panel/95 px-3 py-1.5 shadow-xl backdrop-blur-md select-none overflow-hidden',
+          'absolute top-14 left-1/2 -translate-x-1/2 z-floating flex w-[580px] max-w-[calc(100%-2rem)] items-center gap-2 rounded-full border border-line/80 bg-panel/95 px-3 py-1.5 shadow-xl backdrop-blur-md select-none overflow-hidden',
           isClosing ? 'pointer-events-none' : 'animate-in fade-in slide-in-from-top-2 duration-200'
         )}
       >

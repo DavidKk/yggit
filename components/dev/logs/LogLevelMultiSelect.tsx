@@ -146,7 +146,7 @@ export function LogLevelMultiSelect({ value, onChange, className, disabled = fal
           <div
             ref={panelRef}
             id={listboxId}
-            className="fixed z-[60] flex w-max min-w-[7.5rem] flex-col overflow-hidden rounded-md border border-line bg-[var(--panel-2)] shadow-[0_12px_32px_rgb(0_0_0_/_0.35)]"
+            className="fixed z-popover flex w-max min-w-[7.5rem] flex-col overflow-hidden rounded-md border border-line bg-[var(--panel-2)] shadow-[0_12px_32px_rgb(0_0_0_/_0.35)]"
             style={panelStyle}
             role="presentation"
           >

@@ -143,7 +143,7 @@ function NotificationHost({
   if (!mount) return null
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-3 top-28 z-[60] flex w-auto max-w-none flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-[min(calc(100vw-2rem),20rem)]">
+    <div className="pointer-events-none fixed inset-x-3 top-28 z-toast flex w-auto max-w-none flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-[min(calc(100vw-2rem),20rem)]">
       {notifications.map((notification) => (
         <NotificationToast
           key={notification.id}

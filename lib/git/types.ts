@@ -136,6 +136,10 @@ export type GitWorktreeEntry = {
   locked?: boolean
   prunable?: boolean
   prunableReason?: string
+  /** True when the worktree directory contains uncommitted or untracked changes. */
+  dirty?: boolean
+  /** Number of dirty/untracked entries reported by `git status --porcelain`. */
+  dirtyCount?: number
 }
 
 export type GitSubmodule = {

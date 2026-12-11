@@ -6,7 +6,7 @@ import type { GitLogView } from '@/lib/git/types'
 
 import { enrichRepoHygieneMetadata } from './branch-hygiene-probe'
 import { inspectLocalCaseIssues } from './case-sensitivity'
-import { buildWorktreeEntries, git, gitOptional, readHead, readLogPage, readWorktree, resolveGitRepo } from './read'
+import { buildWorktreeEntries, enrichWorktreeDirtyState, git, gitOptional, readHead, readLogPage, readWorktree, resolveGitRepo } from './read'
 import { parseGitHubRepo, readRemoteGitLog } from './remote-provider'
 import { scanLocalRepoSensitiveFindings } from './sensitive-scan'
 
@@ -127,7 +127,7 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     stashes: parsedStashes,
     gitOptional,
   })
-  const worktrees = buildWorktreeEntries(worktreeText, repo)
+  const worktrees = await enrichWorktreeDirtyState(buildWorktreeEntries(worktreeText, repo), repo, status)
   const hasDirtyOrAhead = Boolean(status && status.files > 0) || branches.some((b) => Boolean(b.upstream) && (b.ahead ?? 0) > 0)
   const [sensitiveScan, caseAudit] = await Promise.all([
     hasDirtyOrAhead ? scanLocalRepoSensitiveFindings(repo, head || 'HEAD', branches).catch(() => null) : Promise.resolve(null),

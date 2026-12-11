@@ -110,7 +110,7 @@ export function AgentSessionPopover() {
         </Tooltip>
 
         <Popover.Portal>
-          <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
+          <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-popover">
             <Popover.Popup className={cn(dropdownPopupClass, 'w-72 p-0 text-xs shadow-xl overflow-hidden')}>
               {/* Header: Clickable Session ID (auto copy) + New icon action */}
               <div className="flex items-center justify-between gap-1.5 border-b border-line bg-panel-2/70 px-2.5 py-2">

@@ -99,7 +99,6 @@ export function NumberSliderInput({ value, onValueChange, onSlideEnd, min, max, 
       width,
       minWidth: width,
       maxWidth: width,
-      zIndex: 60,
       visibility: 'visible',
       boxSizing: 'border-box',
     })
@@ -188,7 +187,7 @@ export function NumberSliderInput({ value, onValueChange, onSlideEnd, min, max, 
             role="dialog"
             aria-label="拖拽调整数值"
             className={cn(
-              'box-border h-8 rounded-[0.25rem] border border-line bg-panel px-1 py-1 shadow-[0_8px_24px_rgb(0_0_0/0.35),0_0_0_1px_color-mix(in_oklab,var(--line)_60%,transparent)]',
+              'z-modal-popover box-border h-8 rounded-[0.25rem] border border-line bg-panel px-1 py-1 shadow-[0_8px_24px_rgb(0_0_0/0.35),0_0_0_1px_color-mix(in_oklab,var(--line)_60%,transparent)]',
               dragging &&
                 'border-[color-mix(in_oklab,var(--accent)_55%,var(--line))] shadow-[0_8px_24px_rgb(0_0_0/0.35),0_0_0_1px_color-mix(in_oklab,var(--accent)_35%,transparent)]'
             )}

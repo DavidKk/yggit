@@ -48,7 +48,7 @@ export function AnnotationPopover({ target, onClose, onClear }: Props) {
   return (
     <div
       ref={popoverRef}
-      className="absolute left-0 top-full z-50 mt-1.5 w-72 rounded-lg border border-line bg-panel p-3 text-ink shadow-xl animate-in fade-in zoom-in-95 duration-150"
+      className="absolute left-0 top-full z-popover mt-1.5 w-72 rounded-lg border border-line bg-panel p-3 text-ink shadow-xl animate-in fade-in zoom-in-95 duration-150"
     >
       <div className="flex items-center justify-between border-b border-line pb-2 mb-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold">

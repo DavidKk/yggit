@@ -580,7 +580,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
         }}
         aria-label={t('gitAgent.barAria')}
         className={cn(
-          'fixed z-40 flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-lg backdrop-blur-md select-none',
+          'fixed z-floating flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-lg backdrop-blur-md select-none',
           isDragging || isClosing
             ? 'transition-none'
             : isSnapping

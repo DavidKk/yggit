@@ -159,10 +159,10 @@ export function ConflictSeverityFilterPopover({
             id={menuId}
             role="menu"
             aria-label={ariaLabel}
-            style={{ ...panelStyle, zIndex: 80 }}
+            style={panelStyle}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
-            className="w-[216px] overflow-hidden rounded-md border border-line bg-panel shadow-lg"
+            className="z-popover w-[216px] overflow-hidden rounded-md border border-line bg-panel shadow-lg"
           >
             <div className="flex items-center justify-between border-b border-line px-2.5 py-1.5 text-[11px] leading-4">
               <span className="inline-flex items-center font-semibold leading-4 text-ink">{t('git.commit.severityFilterTitle')}</span>

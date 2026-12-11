@@ -43,7 +43,7 @@ export function LocaleSwitcher({ className, compact, triggerClassName }: Props) 
           <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1240px]/header:inline')}>{LOCALE_NATIVE_LABEL[locale]}</span>
         </Menu.Trigger>
         <Menu.Portal container={container}>
-          <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-[70]">
+          <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
             <Menu.Popup aria-label={t('locale.switch')} className={dropdownPopupClass}>
               <Menu.RadioGroup
                 value={preference}

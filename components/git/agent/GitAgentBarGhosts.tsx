@@ -163,7 +163,7 @@ export function GitAgentBarGhosts({ vanishGhost, reappearGhost }: GitAgentBarGho
               animation: 'pill-vanish 400ms cubic-bezier(0.4, 0, 0.2, 1) forwards',
             } as React.CSSProperties
           }
-          className="fixed z-40 flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-md pointer-events-none pl-[5px]"
+          className="fixed z-floating flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-md pointer-events-none pl-[5px]"
         >
           <div
             style={{
@@ -188,7 +188,7 @@ export function GitAgentBarGhosts({ vanishGhost, reappearGhost }: GitAgentBarGho
               animation: 'pill-reappear 400ms cubic-bezier(0.4, 0, 0.2, 1) forwards',
             } as React.CSSProperties
           }
-          className="fixed z-40 flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-md pointer-events-none pl-[5px]"
+          className="fixed z-floating flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-md pointer-events-none pl-[5px]"
         >
           <div
             style={{

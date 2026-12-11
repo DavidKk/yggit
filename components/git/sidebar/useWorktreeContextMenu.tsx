@@ -9,7 +9,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { quotePromptToAgent, quoteWorktreeToAgent } from '@/lib/agent/agent-quote'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { deleteLocalBranchWithMergedFallback, findLinkedLocalBranchForWorktree } from '@/lib/git/branch-hygiene'
-import { requestDangerConfirm } from '@/lib/git/confirm-danger'
+import { removeWorktreeWithDirtyConfirm, requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitLogView, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 
@@ -82,11 +82,17 @@ export function useWorktreeContextMenu({
             const uniqueBranches = [...new Map(linkedBranches.map((b) => [b.name, b])).values()]
             const allMerged = uniqueBranches.length > 0 && uniqueBranches.every((b) => Boolean(b.mergedIntoPrimary))
             let deleteLinkedBranches = allMerged
+            const dirtyTotal = activeSelected.reduce((sum, w) => sum + (w.dirty ? Math.max(1, w.dirtyCount ?? 1) : 0), 0)
+            const baseBatchDesc = onlyPrunable
+              ? t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'
+              : t('git.operations.deleteSelectedWorktrees', { count: removableSelected.length }) || `Delete ${removableSelected.length} selected worktree(s)?`
+            const batchDescription =
+              dirtyTotal > 0
+                ? `${baseBatchDesc}\n\n${t('git.operations.worktreeDirtyWarning', { count: dirtyTotal }) || `Warning: ${dirtyTotal} uncommitted or untracked change(s) exist in this worktree.`}`
+                : baseBatchDesc
             const confirmed = await requestDangerConfirm(confirmModal, {
               title: onlyPrunable ? t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees' : t('git.operations.deleteWorktree') || 'Delete Worktree',
-              description: onlyPrunable
-                ? t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'
-                : t('git.operations.deleteSelectedWorktrees', { count: removableSelected.length }) || `Delete ${removableSelected.length} selected worktree(s)?`,
+              description: batchDescription,
               confirmLabel: t('git.operations.pruneWorktreesConfirmBtn') || 'Clean',
               confirmVariant: 'fail',
               ...(uniqueBranches.length > 0
@@ -118,8 +124,20 @@ export function useWorktreeContextMenu({
               if (activeSelected.length > 0) {
                 if (!driver.removeWorktree) throw new Error(t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
                 for (const wt of activeSelected) {
-                  const res = await driver.removeWorktree(view.repo, wt.path, { allowActive: true, force: true })
-                  if (!res.ok) throw new Error(res.message || t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
+                  if (wt.dirty) {
+                    const removedRes = await removeWorktreeWithDirtyConfirm({
+                      driver,
+                      repo: view.repo,
+                      worktree: wt,
+                      confirmModal,
+                      t,
+                      fallbackError: t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree',
+                    })
+                    if (!removedRes.removed) return
+                  } else {
+                    const res = await driver.removeWorktree(view.repo, wt.path, { allowActive: true, force: true })
+                    if (!res.ok) throw new Error(res.message || t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
+                  }
                   count += 1
                 }
               }
@@ -246,9 +264,16 @@ export function useWorktreeContextMenu({
           const linkedBranch = findLinkedLocalBranchForWorktree({ branches: view.branches, branchName: entry.branch, primaryBranch: view.primaryBranch })
           let deleteLinkedBranch = Boolean(linkedBranch?.mergedIntoPrimary)
           const targetLabel = entry.branch || maskedPath
+          const baseSingleDesc = t('git.operations.deleteWorktreeConfirm', { branch: targetLabel, path: maskedPath }) || `Remove linked worktree "${targetLabel}" at ${maskedPath}?`
+          const singleDescription = entry.dirty
+            ? `${baseSingleDesc}\n\n${
+                t('git.operations.worktreeDirtyWarning', { count: Math.max(1, entry.dirtyCount ?? 1) }) ||
+                `Warning: ${Math.max(1, entry.dirtyCount ?? 1)} uncommitted or untracked change(s) exist in this worktree.`
+              }`
+            : baseSingleDesc
           const confirmed = await requestDangerConfirm(confirmModal, {
             title: t('git.operations.deleteWorktree') || 'Delete Worktree',
-            description: t('git.operations.deleteWorktreeConfirm', { branch: targetLabel, path: maskedPath }) || `Remove linked worktree "${targetLabel}" at ${maskedPath}?`,
+            description: singleDescription,
             confirmLabel: t('git.operations.deleteWorktree') || 'Delete Worktree',
             confirmVariant: 'fail',
             ...(linkedBranch
@@ -269,10 +294,23 @@ export function useWorktreeContextMenu({
             const driver = getGitDriver()
             if (!driver.removeWorktree) throw new Error(t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
             const targetRepo = entry.current && mainWorktree ? mainWorktree.path : view.repo
-            const res = entry.prunable
-              ? await driver.removeWorktree(targetRepo, entry.path)
-              : await driver.removeWorktree(targetRepo, entry.path, { allowActive: true, force: true })
-            if (!res.ok) throw new Error(res.message || t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
+            if (entry.prunable) {
+              const res = await driver.removeWorktree(targetRepo, entry.path)
+              if (!res.ok) throw new Error(res.message || t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
+            } else if (entry.dirty) {
+              const removedRes = await removeWorktreeWithDirtyConfirm({
+                driver,
+                repo: targetRepo,
+                worktree: entry,
+                confirmModal,
+                t,
+                fallbackError: t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree',
+              })
+              if (!removedRes.removed) return
+            } else {
+              const res = await driver.removeWorktree(targetRepo, entry.path, { allowActive: true, force: true })
+              if (!res.ok) throw new Error(res.message || t('git.operations.deleteWorktreeFailed') || 'Failed to delete worktree')
+            }
             worktreeRemoved = true
             if (deleteLinkedBranch && linkedBranch && typeof driver.deleteBranch === 'function') {
               const isMerged = Boolean(linkedBranch.mergedIntoPrimary)

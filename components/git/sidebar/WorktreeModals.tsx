@@ -3,10 +3,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { LuFolderSearch, LuGitBranch, LuTrash2, LuTriangleAlert } from 'react-icons/lu'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Modal } from '@/components/sk'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { type CleanableWorktreeItem, deleteLocalBranchWithMergedFallback, findLinkedLocalBranchForWorktree } from '@/lib/git/branch-hygiene'
+import { removeWorktreeWithDirtyConfirm } from '@/lib/git/confirm-danger'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { addIgnoredHygieneItems, clearIgnoredHygieneItems } from '@/lib/git/hygiene-ignore'
 import type { GitBranch, GitWorktreeEntry } from '@/lib/git/types'
@@ -48,6 +50,7 @@ export function WorktreeModals({
   notify,
 }: WorktreeModalsProps) {
   const t = useT()
+  const confirmModal = useOptionalConfirm()
   const [busyMode, setBusyMode] = useState<'repair' | 'remove' | null>(null)
   const [pruning, setPruning] = useState(false)
   const [error, setError] = useState('')
@@ -231,11 +234,17 @@ export function WorktreeModals({
       if (selectedActive.length > 0) {
         if (!driver.removeWorktree) throw new Error(t('git.operations.cleanWorktreesFailed') || 'Failed to clean worktrees')
         for (const item of selectedActive) {
-          const res = await driver.removeWorktree(repo, item.payload.worktree.path, {
-            allowActive: true,
-            force: item.payload.category === 'abandoned',
+          const removedRes = await removeWorktreeWithDirtyConfirm({
+            driver,
+            repo,
+            worktree: item.payload.worktree,
+            confirmModal,
+            t,
+            fallbackError: t('git.operations.cleanWorktreesFailed') || 'Failed to clean worktrees',
           })
-          if (!res.ok) throw new Error(res.message || t('git.operations.cleanWorktreesFailed') || 'Failed to clean worktrees')
+          if (!removedRes.removed) {
+            return
+          }
           cleanedCount += 1
         }
       }
@@ -405,8 +414,16 @@ export function WorktreeModals({
       <SidebarGroupedCleanupModal
         open={pruneOpen}
         busy={pruning}
-        title={t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees'}
-        description={t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'}
+        title={
+          effectiveWorktrees.every((item) => item.prunable)
+            ? t('git.operations.pruneWorktreesConfirmTitle') || 'Clean Missing Worktrees'
+            : t('git.operations.cleanWorktreesConfirmTitle') || 'Clean Worktrees'
+        }
+        description={
+          effectiveWorktrees.every((item) => item.prunable)
+            ? t('git.operations.pruneWorktreesConfirmDesc') || 'Remove the selected missing worktree registrations? Their branches will remain untouched.'
+            : t('git.operations.cleanWorktreesConfirmDesc') || 'Clean the selected worktrees? Use the options below to choose whether to also delete their linked local branches.'
+        }
         sections={sections}
         ignoredCount={ignoredCount}
         extraOptions={batchExtraOptions}
