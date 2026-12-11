@@ -1,149 +1,149 @@
-# Edge & Local GitHub / GitLab 平台协作 OpenAPI 接入 PRD
+# PRD: GitHub / GitLab 平台协作 OpenAPI 接入（VS Code 式渐进增强方案）
 
-> 版本：V0.1（需求草案）  
+> 版本：V1.0（已收敛统一，替代早先 CLI 草案）  
 > 日期：2026-12-11  
-> 定位：在不依赖本机 `gh` / `glab` CLI 二进制的前提下，基于官方 **GitHub / GitLab OpenAPI** 为 Yggit 提供跨 **Edge（纯浏览器）与 Local（本机）** 一致的 PR / MR、CI/Pipeline 感知与 Issue 协作能力，同时严格内置防封控、配额保护与端侧零存留安全护栏。  
-> 相关文档：[Edge-First Issue Diagnosis & Sharing PRD](edge-first-issue-diagnosis-and-sharing.md) · [Remote Group Import](../technical/remote-group-import.md) · [docs/README.md](../README.md)
+> 定位：借鉴 VS Code 官方 GitHub / GitLab 插件路线，**不安装也不调用本机 `gh` / `glab` CLI 二进制**，直接基于 **GitHub / GitLab OpenAPI（REST API）** 为 Yggit 提供跨 **Local 与 Edge** 一致的 PR / MR 上下文、合并冲突审阅与 Squash 合入分支识别能力；严格内建防封控、CORS 隔离与零服务端凭证存留护栏。  
+> **核心架构铁律（渐进增强 / 绝非必须依赖）**：**平台 OpenAPI 接入在 Yggit 中始终定位为「可选增强能力（Progressive Enhancement）」，绝非前置条件**。Yggit 自身核心能力（含 Merge 冲突四视角拆解、分支/Worktree 清理、Worktree 隔离切换及后续 Agent 新能力）**必须首先基于纯 Git（本地 `git` / Edge `isomorphic-git`）独立完整交付**，严禁强依赖用户授权平台 Token。  
+> 相关文档：[技术架构设计](../technical/edge-github-gitlab-openapi-collaboration.md) · [Edge-First Issue Diagnosis & Sharing PRD](edge-first-issue-diagnosis-and-sharing.md) · [Yggit Enterprise Edition PRD](yggit-enterprise-edition.md) · [docs/README.md](../README.md)
 
 ---
 
-## 1. 问题背景与核心痛点
+## 1. 背景与核心痛点
 
-1. **底层 Git 能力与上层协作平台的断层**
-   - 在 Yggit 中，Local 模式直接调用本机原生 `git` CLI，Edge 模式通过 `isomorphic-git` + Web File System Access API / Git Smart HTTP 代理操作仓库；
-   - 然而标准 `git` 协议与 `git` CLI 本身只涵盖提交、分支、Diff、Merge 等版本控制操作，**不包含 Pull Request（PR）/ Merge Request（MR）、CI/Pipeline 运行状态、Issue 等平台协作对象**。
-2. **Edge 模式无法直接运行本机 CLI 工具**
-   - Edge 模式面向纯浏览器与零安装场景（含 Cloud 部署），既没有本地 Shell 与 `node:child_process`，也无法读取用户本机的 `~/.config/gh` 或 `~/.config/glab-cli` 登录态；
-   - 此前项目已在 [lib/git/remote-groups.ts](../../lib/git/remote-groups.ts)（GitHub Org / GitLab Group 导入）、[services/git/remote-provider.ts](../../services/git/remote-provider.ts)（GitHub 预览）和 [services/git/projects.ts](../../services/git/projects.ts)（Host Token 授权）中局部接入了平台 REST API，但尚未形成面向日常研发协作（提 PR/MR、查 CI、看 Issue）的系统化平台接口层与 Agent 工具闭环。
-3. **直接使用 OpenAPI 的安全与风控敏感性**
-   - GitHub 对共享出口 IP 代理、无 Token 高频请求、写操作循环重试有极严格的 Secondary Rate Limit 与 Abuse Detection 机制；
-   - 企业自建 GitLab / GitHub Enterprise（GHE）又常常因为未配置浏览器 CORS，导致纯前端直连接口被跨域拦截，需要与公网 `github.com` / `gitlab.com` 做出清晰的网络路由隔离。
-
----
-
-## 2. 产品目标与 Explicit Non-Goals
-
-### 2.1 核心目标
-
-1. **用 OpenAPI 覆盖 `gh` / `glab` 的核心高频协作能力**
-   - 在纯 Edge 模式下仅凭浏览器与 PAT 即可完成分支对应的 **PR/MR 查询与创建**、**CI/Pipeline 状态排查**（以及二期 Issue 读写），无需安装任何本地 CLI。
-   - **Local 与 Edge 共用一套平台协作能力模型**：Local 模式默认复用同一套 OpenAPI 抽象及现有 Host Credential（不强制要求用户本机预先安装并登录 `gh` / `glab`），保证双端体验、数据结构与 Agent 工具行为一致。
-2. **零妥协的凭证安全与浏览器端隔离**
-   - Edge 模式下，PAT 严格留在用户浏览器内存或经 WebCrypto AES-GCM 256 位加密存储于 IndexedDB（[lib/security/edge-vault.ts](../../lib/security/edge-vault.ts)），**永不持久化到 Yggit 服务端，也绝不暴露给 LLM Prompt 或日志**。
-3. **Strictly Client-Direct（端侧直连唯一主链路）与企业版同构防封控**
-   - 无论个人版、Cloud 版还是未来企业多人集中部署版，Edge 模式下的平台 OpenAPI（含 `api.github.com` 与 `gitlab.com/api/v4`）**一律由用户浏览器直接请求**，**不经过 Yggit 中心服务端代理**，从根源上消除“多人共享服务端出口 IP 触发 GitHub/Cloudflare 封控与服务端单点并发瓶颈”；
-   - 通过 `ETag` 条件请求、按需触发（禁止后台全量轮询）、`Retry-After` 熔断锁以及写操作强制人工确认，把触发限流或风控的风险降到最低。
-4. **自建企业域名兼容（CORS 优先直连，代理仅作默认关闭的私有兜底）**
-   - 企业内网自建 GitLab / GHE 的标准方案为**在企业 GitLab 网关/反向代理配置 CORS 放行 Yggit 域名**，从而让企业内部千人并发同样走浏览器纯直连；
-   - 同源 API 代理降级通道**默认关闭**，仅限单机或小团队自托管部署在无法修改 GitLab CORS 配置、且显式加入私有白名单域名时按需开启，Cloud 与大型企业集中部署保持禁用。
-
-### 2.2 Explicit Non-Goals
-
-- **一期不在 Edge 中执行或桥接本机 `gh` / `glab` CLI**：不要求用户安装本地伴随代理程序（Local 模式未来若需按“本地 CLI 优先、OpenAPI 兜底”扩展可在架构层留出适配器口，但不作为一期前提）。
-- **不把第三方平台的 PR/MR/Pipeline 状态拉取接入 Workdesk 后台定时全量扫描**：避免在多仓库工作区触发 GitHub Secondary Rate Limit。
-- **不做完整网页端替代**：复杂的行级 Code Review 批注线程编辑、分支保护策略后台配置、企业管理员审计面板等不纳入一期范围。
-- **不引入服务端集中托管第三方账号 OAuth Token 的多租户存储**（Edge 始终保持客户端零服务端存留原则）。
+1. **只看 Merge Commit 最终 Diff，看不清冲突是如何解决的、合并后是否合理**
+   - 常规 `git show` / Commit 详情默认仅展示相对第一父提交（目标分支）的总差异，很难看清「提 MR 的源分支原本改了什么」「主干同期改了什么」「哪些文件发生过并发冲突与双侧修改」「冲突块最终是如何取舍合并的」；
+   - 缺少关联的 **MR / PR 标题描述、评审背景、合入方式与审批信息**，评审人仅靠单个合并结果很难快速判断解冲突是否遗漏逻辑或引入回归。
+2. **纯 Git 历史识别不到 Squash & Merge / Rebase & Merge，导致清理提醒失真**
+   - 当远端通过 **Squash & Merge**（多提交压成单提交新 Hash 写入主干）或 **Rebase & Merge** 合入后，本地原分支在 Git 祖先链中与主分支断链；
+   - `git for-each-ref --merged=<primary>`（[branch-hygiene-probe.ts](../../services/git/branch-hygiene-probe.ts)）无法命中这类分支，导致已合入分支收不到清理提醒；而若盲目靠猜测清理又容易误删本地继续写了新提交的代码。
+3. **为什么要统一采用「VS Code 式 OpenAPI」而非调用 `glab` / `gh` CLI 二进制**
+   - Edge 纯浏览器模式与桌面打包客户端无法假设用户电脑预先安装了 `glab` / `gh` 并配置好 `PATH`；
+   - 直接走官方 REST OpenAPI，可使 **Local 与 Edge 共享同一套平台适配器、数据结构与 UI**，零第三方二进制依赖、无跨版本 CLI 输出兼容隐患；同时借助已有 Host Credential / WebCrypto Vault PAT（[projects.ts](../../services/git/projects.ts)、[edge-auth.ts](../../lib/git/edge-auth.ts)）即可完成鉴权，不经过中心多租户转发，从根本上避免共享出口 IP 封控。
 
 ---
 
-## 3. 架构原则：按场景分层（Git 操作 vs 平台协作）
+## 2. 产品原则与 Explicit Non-Goals
 
-| 能力域                                                                      | Local 模式                                                | Edge 模式                                                           |
-| --------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
-| **底层 Git 读写**（Log / Diff / Branch / Commit / Fetch / Push / Worktree） | 直接走本机原生 `git` CLI                                  | 走 `isomorphic-git` + 文件句柄 / Git Smart HTTP（`/api/git-proxy`） |
-| **平台协作能力**（PR / MR / CI Pipeline / Issue）                           | 复用统一平台 OpenAPI 客户端（读取 Local Host Credential） | 复用统一平台 OpenAPI 客户端（读取 Edge 内存 / WebCrypto Vault PAT） |
+### 2.1 三大核心原则
 
----
+1. **Git-First：核心能力零授权可用，后续演进不绑架用户授权**
+   - 任何涉及代码变更审阅、Merge 双亲两侧差异与冲突对照、Worktree 切换、分支安全清理及 Agent 代码评审的能力，**在没有配置 GitHub/GitLab Token 时必须完全可用**；
+   - 平台 OpenAPI 仅在其之上叠加可选增强信息（MR 描述、审批状态、远端活跃 MR 列表、Squash 已合入态辅助标徽）；未授权时平滑隐退，绝不弹窗阻断或锁死功能按钮。
+2. **定位克制：专注代码变更与 Git 工作流**
+   - 围绕 Git 提交图、Diff 审阅、分支清理与 MR/PR 代码协同展开，不做平台大而全后台。
+3. **VS Code 式端侧/本机直连（Anti-Ban & Zero Server Token Storage）**
+   - Edge 端一律由浏览器直连官方或开启 CORS 的企业 API 域名，PAT 仅存内存或浏览器 WebCrypto Vault（[edge-vault.ts](../../lib/security/edge-vault.ts)），**永不上传 Yggit 中心服务端持久化**；
+   - Local 端由用户自己电脑直接访问 API（本机个人出口 IP），复用 Local Host Credential，无 Cloud 多人共享 IP 封控与服务端瓶颈。
 
-## 4. 核心用户场景与功能范围
+### 2.2 Explicit Non-Goals（明确不做清单）
 
-### 4.1 平台自动识别与凭证复用（P0）
-
-1. **宿主机与仓库标识解析**：
-   - 根据当前仓库 `remoteUrl` 自动识别所属平台与端点前缀：
-     - `github.com` → `https://api.github.com`
-     - GitHub Enterprise（自建域名）→ `https://<host>/api/v3`
-     - `gitlab.com` / 自建 GitLab（如内网企业域名）→ `https://<origin>/api/v4`
-2. **无缝授权与最小权限引导**：
-   - Edge 优先复用 [lib/git/edge-auth.ts](../../lib/git/edge-auth.ts) 中同 `origin` 已授权的内存/加密 Vault PAT 及已导入的 `remoteProjects` Token；Local 优先复用 [services/git/projects.ts](../../services/git/projects.ts) 中对应 Host 的已保存凭证。
-   - 若尚未配置或返回 `401 Unauthorized` / 权限不足 `403`：
-     - Edge 自动唤起授权弹窗（复用 [EdgeGitAuthModal.tsx](../../components/git/EdgeGitAuthModal.tsx) 交互风格），**明确说明所需最小 Scope**（例如 GitHub 推荐 Fine-grained PAT 仅勾选目标仓库的 `Pull requests: Read & Write`、`Actions: Read`、`Contents: Read`；GitLab 提示 `read_api` / `api`）；
-     - 支持“仅本次会话有效（纯内存）”与“加密记住在当前浏览器（WebCrypto Vault）”两种模式。
-
-### 4.2 一期核心协作闭环（P0：PR/MR + CI/Pipeline）
-
-1. **当前分支 PR / MR 状态查询与详情查看**（等价 `gh pr list/view`、`glab mr list/view`）：
-   - 支持按源分支（`head` / `source_branch`）、目标分支、状态（`open/opened`、`merged`、`closed`）或关键字查询当前仓库的 PR / MR；
-   - 返回核心摘要：编号（`#123` / `!123`）、标题、作者、源/目标分支、状态徽标（Open / Draft / Merged / Conflicting）、是否可合入/冲突标记、流水线汇总状态及原平台直达链接。
-2. **快速创建 PR / MR**（等价 `gh pr create`、`glab mr create`）：
-   - 当用户点击按钮或向 Agent 指令「帮我把当前分支提一个合入 `master` 的 MR/PR」时：
-     - 自动带出当前分支与默认目标分支，结合近期提交记录（及本地可读取到的 diff 摘要）生成可编辑的标题与描述草稿；
-     - **写操作必须经过人工二次确认卡片**（展示目标仓库、源分支 → 目标分支、标题、Draft 选项与完整表单预览），用户确认后才真实发起 `POST` 请求，成功后返回可点击的新建 PR/MR 卡片。
-3. **CI / Pipeline 状态与失败排查**（等价 `gh run list/view`、`glab ci status/view`）：
-   - 支持查询指定分支或提交 SHA 最近关联的 GitHub Actions Workflow Runs 或 GitLab Pipelines；
-   - 展示运行状态（`queued` / `running` / `success` / `failed` / `canceled`）、触发分支/提交、失败 Job 名称与原平台日志直达链接，便于 Agent 结合状态向用户给出定位指引。
-
-### 4.3 二期扩展能力（P1：Issue 与轻量评审交互）
-
-1. **Issue 列表与详情读取**：支持在侧栏/Agent 中按状态与标签检索当前仓库 Issue，查看正反上下文与外部链接；
-2. **PR / MR 轻量动作与 Issue 创建/评论**：
-   - 在人工二次确认门禁下支持对 PR/MR 发表评论、触发 Merge（含 Squash / Delete source branch 选项）以及创建 Issue / 补充评论。
-
-### 4.4 Agent 工具与工作台 UI 集成
-
-1. **Agent 工具接入**：
-   - 在 [lib/agent/tools.ts](../../lib/agent/tools.ts) 注册跨模式通用的只读查询工具与受控写工具，例如：
-     - `yggit_list_merge_requests` / `yggit_get_merge_request`
-     - `yggit_get_pipeline_status`
-     - `yggit_create_merge_request`（强制标记写操作审批/确认卡片，不自动直调）
-     - 二期：`yggit_list_issues`、`yggit_create_issue`、`yggit_comment_pull_request`
-2. **低打扰 UI 联动**：
-   - 在分支上下文、最近提交或 Agent 回复卡片中展示紧凑 PR/MR 徽标与流水线状态灯，支持一键跳转外链或唤起创建表单；所有图标严格使用 `react-icons`，文案接入 `lib/i18n/` 全语种。
+- **不做 Issue / 需求 / 工单管理**：不引入 Issue 列表、筛选看板、Issue 创建与评论流（回归“专注代码变更与 Git 管理”定位）。
+- **不做重型网页端替代**：不做 Wiki、Milestone、Release 运营发布、仓库管理设置、复杂多人行级 Review 评论编辑器（深度协作提供一键跳转原平台链接）。
+- **不调用或强要求安装本机 `gh` / `glab` CLI 二进制**。
+- **不将平台 OpenAPI 接入 Workdesk 后台定时全量多仓库扫描**：防止在多仓环境触发 GitHub Secondary Rate Limit 或压垮企业内网 GitLab。
+- **不在 Cloud 或多人集中部署环境下由 Yggit 服务端代理公网平台 OpenAPI**：杜绝共享出口 IP 封控；也不引入中心服务端多租户托管用户 OAuth Token。
 
 ---
 
-## 5. 防封控、限流与跨域安全规范（强制约束，个人版与企业版同构）
+## 3. 核心应用场景详解
 
-为保证同一套代码同时适用于个人本地、公共 Cloud 与企业千人集中部署，并确保用户账号长期安全，实现阶段必须满足以下 6 条约束：
+### 场景一：合并冲突解决审阅与 Merge 四视角拆解（核心痛点）
 
-1. **浏览器端纯直连唯一主链路（公网平台与企业版均不走中心服务代理）**
-   - 目标为公网 `github.com`（`api.github.com`）或 `gitlab.com` 时，Edge 浏览器必须**100% 直接向官方 API 域名发起 HTTPS 请求**；
-   - **Cloud 构建与多人集中部署环境下彻底禁用任何平台 OpenAPI 服务端代理路由**，严禁通过 Yggit 中心服务器代发外部平台 API 请求，杜绝多人共享服务端出口 IP 触发 GitHub Abuse Detection 或 Cloudflare IP 限流/盾拦截，也防止企业全员并发流量把 Yggit 服务端压成性能瓶颈。
-2. **企业自建 GitLab / GHE 的跨域策略（CORS 优先 + 默认关闭的私有兜底）**
-   - 现有 `/api/git-proxy`（[lib/git/cors-proxy.ts](../../lib/git/cors-proxy.ts)）保持仅允许 Git Smart HTTP 协议；
-   - **企业版推荐标准**：由企业在 GitLab / GHE 反向代理层添加 `Access-Control-Allow-Origin` 白名单放行 Yggit 域名，员工浏览器继续保持端侧直连；
-   - **受控兜底开关（默认关闭）**：仅当部署为自托管 `server` 模式（非 Cloud 远程环境）、管理员显式开启 API 代理开关且目标域名命中私有 `YGGIT_GIT_PROXY_ALLOWED_HOSTS` 白名单（禁止包含公网 `github.com` / `gitlab.com`）时，才允许转发非公网域的 `/api/v4/*`、`/api/v3/*` 请求，且严格执行同源 CSRF 校验、SSRF 防护与零凭证日志留存。
-   - **Local 单机说明**：开发者运行在本机电脑上的 Local 模式出口本来就是个人本机 IP，不涉及多用户共享 IP 风险，可直接复用同一套 OpenAPI 逻辑读取本机 Host Credential。
-3. **`ETag` 条件请求与按需缓存**
-   - 对 GitHub 等支持条件请求的只读 `GET` 接口自动附带 `If-None-Match`；命中 `304 Not Modified` 时直接复用客户端内存缓存，**不消耗 API 配额**；
-   - 同一仓库同参数短时间内（如 30 秒 TTL）复用内存缓存，避免页面重绘或 Agent 多轮对话重复刷接口。
-4. **Rate Limit 熔断锁与 `Retry-After` 退避**
-   - 每次响应检查 `x-ratelimit-remaining`、`x-ratelimit-reset` 与 `retry-after`；
-   - 一旦遇到 `429` 或限流类 `403`，立即记录该 `origin` 的冷却截止时间并停止后续自动请求，界面以友好多语言提示用户剩余冷却时间（引导补充/更换 PAT），**严禁短时间死循环重试**；
-   - 遇到 `401` 时立即标记会话凭证失效并清理对应缓存，防止以错误 Token 连续撞库。
-5. **写操作单次幂等与人工确认**
-   - 创建 PR/MR、合入、评论类写接口**禁止配置自动重试**，且每次执行必须经过显式按钮点击或审批确认，防止 Agent 失控批量创建垃圾内容导致账号封禁。
-6. **凭证脱敏与零泄漏**
-   - 请求头中的 `Authorization`、`PRIVATE-TOKEN` 在客户端日志、报错信息、Agent Trace 与上下文脱敏管道中必须被严格掩码替换，不得出现在服务端日志或模型消息上下文中。
+**触发场景**：点击提交图中的 Merge Commit、选中左侧 MR/PR 条目，或在分支/提交旁点击 `!128` / `#42` 微标时，厘清「为什么合并、两边各改了什么、冲突文件如何裁决、合并结果是否合理」。
+
+1. **Merge 两侧变更与冲突文件标记（纯本地 Git 核心能力，0 Token 可用）**
+   - 对已知双亲 `(P1: 目标分支侧, P2: 源分支侧)` 的 Merge Commit（或已知目标/源分支尖端的待合并预览）：
+   - 自动计算 `mergeBase` 与双侧共同修改文件交集，联动已有冲突检测（[conflicts.ts](../../services/git/conflicts.ts)）在文件树独立标记 **「真实冲突裁决文件」** 与 **「双侧共改（高风险交叉）文件」**；
+   - 在 [GitFileDiff.tsx](../../components/git/GitFileDiff.tsx) / [GitCommitPanel.tsx](../../components/git/GitCommitPanel.tsx) 顶部提供 **4 视角一键切换**：
+     - **合并最终影响（`P1..Merge`）**：默认视角，查看这次合入给主分支带来的净变更；
+     - **源分支原本改动（`Base..P2`）**：还原提 MR 的开发者原本究竟改了什么；
+     - **目标分支同期改动（`Base..P1`）**：看清合并窗口期主干同一批文件被同期修改了什么；
+     - **三方冲突裁决对照（`3-Way / Remerge`）**：复用并联动现有冲突对比视图（[useGitConflictComparison.ts](../../components/git/diff/useGitConflictComparison.ts)），直观看到两侧原改动 vs 最终保留结果，快速判断是否意外丢弃校验或误留旧代码。
+2. **MR / PR 摘要上下文卡片（OpenAPI 可选增强，未授权静默省略）**
+   - 若已授权对应宿主机 Token，在检查器顶部展示紧凑上下文卡片：MR 编号与状态徽标（`Open` / `Draft` / `Merged` / `Conflicting`）、标题与描述摘要、作者与审批/合并人、合入方式（Merge Commit / Squash / Rebase）、Pipeline 状态与直达外链；
+   - **未授权时**：自动回退从本地 Commit Subject 提取编号（如 `#123`），不弹出报错或挤占画面。
+3. **Agent CR 冲突评审辅助**
+   - 唤起 Agent 审阅 Merge Commit 或待合入改动时，默认即可注入双侧差异摘要评估解冲突合理性；若 OpenAPI 已连接，则额外叠加脱敏后的 MR 需求背景说明作为评审依据。
 
 ---
 
-## 6. 非功能与工程规范要求
+### 场景二：左侧边栏轻量 MR / PR 面板与内联联动
 
-1. **模块化与代码体积上限**：新增平台客户端、GitHub/GitLab 适配器、限流熔断器、Agent 工具定义分拆存放，单文件严格控制在 600–800 行以内。
-2. **国际化与图标规范**：全部可见文案、确认卡片字段、限流提示、错误码均纳入 `lib/i18n/` 多语言覆盖；全部 UI 图标使用 `react-icons`，不使用原生 Emoji。
-3. **测试隔离规范**：所有单元测试与 E2E 测试必须通过 Mock HTTP 响应或本地桩服务验证，**严禁在自动化测试中向真实公网 GitHub / GitLab API 发起写请求或消耗真实账号配额**。
+**交互原则**：不另开厚重全屏模块，无缝融入 [GitSidebar.tsx](../../components/git/GitSidebar.tsx) 既有的树形折叠区段与上下文交互体系。
+
+1. **左侧边栏新增可折叠区段 `Merge Requests` / `Pull Requests`**
+   - 挂接为 [sidebarUtils.ts](../../components/git/sidebar/sidebarUtils.ts) 中新的轻量区段，**默认折叠**；仅在用户展开区段时按需请求接口，绝不后台偷跑轮询；
+   - 支持紧凑视角过滤：**「当前分支」/「与我相关（作者/评审）」/「全部活跃 Open」** + 关键字检索（单次限制返回条数如 30 条，支持手动刷新）；
+   - 每行展示：状态点（Open / Draft / Conflict）、Pipeline 状态灯、`!128` 标题、`src → target`；
+   - **未授权展示**：仅呈现一行温和的「可选连接 GitHub / GitLab 查看关联 MR（点击授权）」入口，完全不影响上方分支/Worktree 操作。
+2. **行点击与右键扩展动作**
+   - **点击行**：定位关联分支提交（若本地可及）并直接在文件面板展开改动预览及 **Open MR 合入前只读冲突预演**；
+   - **右键菜单**：查看改动与冲突预览、在浏览器打开原平台页面、复制 MR 编号与链接、**Local 模式下支持一键检出到隔离 Worktree 本地实测验证**。
+3. **分支树与顶部工具栏内联徽标**
+   - 当用户已授权或存在缓存时，在 `LOCAL` 分支对应行与 [GitToolbar.tsx](../../components/git/GitToolbar.tsx) 显示当前分支关联 MR 徽标（如 `!128 Open`、`!128 冲突`、`CI 失败`），点击直达详情，无需频繁展开侧栏。
 
 ---
 
-## 7. 验收标准
+### 场景三：日常分支 × MR / PR 轻量协同动作
 
-1. **Edge 纯浏览器闭环**：在纯 Edge 模式（无需启动 Local Node、无需安装 `gh`/`glab`）下配置个人 PAT 后，可成功列出当前 GitHub 或 GitLab 仓库分支关联的 PR/MR、查看最新 CI/Pipeline 状态，并在人工确认后成功创建一个新 PR/MR。
-2. **Local 模式无缝复用**：在 Local 模式下调用相同 Agent 指令或 UI 入口，可直接复用 Local Host Credential 完成同样的 PR/MR 与 Pipeline 协作，无需切换模式。
-3. **端侧直连与代理隔离校验**：抓包/测试验证公网 `github.com` 与 `gitlab.com` 请求均由浏览器直连对应官方 API 域名，不经过 Yggit API 代理；Cloud 部署下服务端 API 代理处于关闭状态，自建域名未显式开启代理或不在白名单内时返回明确提示并指引配置 CORS。
-4. **防封护栏验证**：
-   - Mock 返回 `429` / `x-ratelimit-remaining: 0` 时，客户端立即进入冷却熔断，不再连续重试，并显示多语言倒计时提示；
-   - Mock 返回 `304 Not Modified`（匹配 `ETag`）时，正常从缓存返回最新结构数据；
-   - 创建 PR/MR 等写操作在不点击确认卡片的情况下绝不会实际发出 `POST` 请求；
-   - 全流程日志、Agent 上下文与错误信息中不包含明文 PAT。
-5. **工程质量门禁**：全量 `pnpm ok:ci` 通过（含格式、Lint、TypeScript、Jest 与构建）。
+1. **合入前门禁与冲突预判**：直接看到 Open MR 当前阻塞项（是否存在文本冲突、是否 Draft、Approvals 是否满足、CI 是否失败及失败 Job 名称与日志外链），并在 Local 模式下基于只读 `git merge-tree --write-tree` 提前高亮具体冲突文件与行段。
+2. **快捷创建 MR / PR（人工二次确认门禁）**：
+   - 支持在分支右键、Push 完成提示条或 Agent 建议卡片发起创建；
+   - 由本地近期 Commit / Diff 生成可编辑标题与描述草稿，展示 **目标仓库、源分支 → 目标分支、标题正文、Draft 开关、合并后删除源分支** 确认弹窗；用户点击确认后才真正发出 `POST` 建单请求，严禁自动重试或免确认静默创建。
+3. **Local 一键检出同事 MR/PR 到隔离 Worktree**：
+   - 拉取目标 MR 远端 ref 并通过 [worktree.ts](../../services/git/worktree.ts) 创建独立临时 Worktree 目录，避免覆盖或打断用户当前工作区未提交的修改；评审完毕一键删去工作区即可。
+4. **Pipeline / Actions 状态轻感知**：仅作为代码合入门禁状态灯附着在 MR/分支上（不另建 CI 后台页面）。
+
+---
+
+### 场景四：分支卫生（Branch Hygiene）与 Squash / Rebase 合入精确识别
+
+#### 4.1 未授权 / 未配置 Token 时的兜底安全保证（零误删承诺）
+
+1. **绝不自动静默清理**：一切分支与 Worktree 删除（[CleanMergedBranchesModal.tsx](../../components/git/sidebar/CleanMergedBranchesModal.tsx)、[WorktreeModals.tsx](../../components/git/sidebar/WorktreeModals.tsx)）必须经由弹窗人工勾选确认；
+2. **不会误删有未合入新提交的分支**：仅凭 `git for-each-ref --merged=<primary>` 检测；Squash / Rebase 合入的分支因为祖先链断开，最多只是「未在推荐清理中提醒」，绝不会被误判成已合并；
+3. **保留所有固有安全红线**：始终排除当前 `HEAD` 分支、受保护主分支（`master`/`main`/`develop`）与脏 Worktree（`wt.dirty`）；启发式废弃分组默认不勾选（`defaultChecked: false`）。
+
+#### 4.2 已授权 OpenAPI 时的精确增强（4 重防误删校验）
+
+仅当用户**主动打开分支/Worktree 清理弹窗**且目标仓库所属域名已有有效授权 Token 时，针对本地 `--merged` 未命中的候选分支发起按需单仓 OpenAPI 核对，**必须同时满足全部 4 项门槛**才纳入「远端已合并（Squash / Rebase）」可清理推荐：
+
+1. **平台返回已合入**：该分支对应的最新 MR/PR 状态为 **`merged`**，且**当前不存在同源分支新开的 `open` 状态 MR/PR**（防止同分支名复开新需求）；
+2. **Tip Commit Hash 一致性校验（防止合并后本地续写了新提交未推送）**：
+   - 本地 `branch.tip === mr.headSha`；或经 git 校验本地相对 `mr.headSha` 新增领先提交数为 `0`；
+   - **一旦检测到本地分支在 MR 合入后又新增了未推送提交（`commitsAhead > 0`），严禁标记为可清理！**
+3. **保留全部既有保护线**：非当前分支、非主分支、关联工作区非脏（`!wt.dirty`）；
+4. **弹窗明确归因 + 人工勾选确认**：清理项注明 `已在远端通过 Squash 合入 !128`，待用户确认后安全清理。
+
+---
+
+## 4. 防封控、凭证安全与跨域隔离规范（保留并统一强制执行）
+
+1. **端侧/本机直连唯一主链路（严禁中心代理公网 API）**：
+   - Edge 模式下公网 `api.github.com` / `gitlab.com/api/v4` 100% 由浏览器直连发出；Cloud 构建与企业集中部署下彻底禁用服务端公网平台 API 代理；
+   - Local 模式下直接由本机 Node 进程或本机渲染层按个人出口 IP 发起请求，无多人共享 IP 风控问题。
+2. **企业自建 GitLab / GHE 跨域策略（CORS 优先 + 默认关闭的私有兜底）**：
+   - 企业内网部署标准方案为在 GitLab / GHE 反代配置 `Access-Control-Allow-Origin` 放行 Yggit 域名，保持全员浏览器直连；
+   - `/api/git-proxy`（[cors-proxy.ts](../../lib/git/cors-proxy.ts)）默认仅服务 Git Smart HTTP；同源 REST 代理兜底开关默认关闭，仅限自托管单机/小团队显式启用且目标域命中私有 `YGGIT_GIT_PROXY_ALLOWED_HOSTS` 白名单（禁止包含公网 `github.com` / `gitlab.com`），执行 CSRF 校验与 SSRF 防护。
+3. **零服务端持久存留与浏览器 WebCrypto Vault 隔离**：
+   - Edge PAT 仅存内存或浏览器 WebCrypto AES-GCM Vault（[edge-vault.ts](../../lib/security/edge-vault.ts)），绝不落盘至 Yggit 中心服务端；
+   - Local 优先复用 [projects.ts](../../services/git/projects.ts) 中对应 Host 的已有本机存储凭证，不私自读取未授权的外部敏感文件；
+   - 请求头中的 `Authorization`、`PRIVATE-TOKEN` 在客户端/服务端日志、报错提示及 Agent 上下文脱敏链路中强制掩码脱敏。
+4. **`ETag` 条件请求、缓存与 Rate Limit 熔断锁**：
+   - 对 GitHub 只读 `GET` 附带 `If-None-Match`，命中 `304` 复用缓存不扣配额；同一查询维护短时（60s）内存缓存与 Singleflight 去重；
+   - 响应检查 `x-ratelimit-remaining` / `x-ratelimit-reset` / `retry-after`，触发 `429` 或限流 `403` 立即记录冷却锁截止时间并多语言倒计时提示，**严禁循环重试**；遇 `401` 立即标记会话凭证失效并清理缓存，引导温和重授权；
+   - 写接口（`POST` 创建 MR）禁止配置自动重试。
+
+---
+
+## 5. 工程规范与验收标准
+
+1. **模块化与行数红线**：核心代码严格控制单文件 ≤ 600–800 行，复杂交互（`MergePerspectiveBar`、`MrSidebarSection`、`useMergeRequests` 等）独立拆文件，不膨胀既有的 `GitSidebar.tsx` / `GitCommitPanel.tsx` / `GitFileDiff.tsx`。
+2. **国际化与图标/日志规范**：所有可见文案、限流冷却、Squash 清理说明纳入 `lib/i18n/`；UI 图标全量使用 `react-icons`；系统诊断日志与异常信息全部使用英文。
+3. **测试隔离规范**：单元测试与集成验证通过 Mock HTTP 响应与本地临时 Git 仓执行，**严禁向真实公网 GitHub / GitLab API 发起写请求或消耗真实账号配额**。
+4. **核心验收条目**：
+   - **零授权核心可用**：未配任何 Token 时，历史 Merge Commit 四视角对比、冲突文件高亮、基础 Agent 评审及分支清理均 100% 正常工作，无强授权弹窗；
+   - **Local / Edge 同构复用**：同一套 OpenAPI 适配层在 Edge（浏览器 PAT）与 Local（Host Credential）均可正常查询 MR 列表、详情、Pipeline 状态及经确认创建 MR；
+   - **Squash 防误删验证**：Mock 返回 `MERGED` 且 `tip === headSha` 时正确入列；刻意将本地多推一个 commit（`tip !== headSha`）时坚决拒绝标为可清理；
+   - **防封护栏验证**：`304 ETag` 缓存复用、`429` 熔断停止重试、未点击确认卡片绝不发送 `POST`、全链路无明文 Token 泄漏；
+   - **质量门禁**：`pnpm ok:ci` 全量通过。
