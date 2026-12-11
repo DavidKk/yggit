@@ -1,9 +1,112 @@
 export type RouteDriverMode = 'edge' | 'local'
 
 export const LOCAL_ROUTE_PREFIX = '/local'
+export const DRIVER_MODE_COOKIE_NAME = 'yggit_driver_mode'
+export const DRIVER_MODE_COOKIE_MAX_AGE = 60 * 60 * 24 * 30
+
+const DUAL_MODE_WORKSPACE_PREFIXES = ['/git', '/workdesk', '/settings', '/import', '/privacy'] as const
 
 function isCloudBuild(): boolean {
   return process.env.NEXT_PUBLIC_YGGIT_TARGET === 'cloud' || process.env.NEXT_PUBLIC_CHAYA_TARGET === 'cloud'
+}
+
+function hasPathPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`)
+}
+
+/** Normalize raw cookie or string values into a valid `RouteDriverMode`. */
+export function normalizeDriverMode(value?: string | null): RouteDriverMode | undefined {
+  const normalized = value?.trim().toLowerCase()
+  if (normalized === 'local' || normalized === 'edge') return normalized
+  return undefined
+}
+
+/** Read the persisted driver mode from a browser `cookie` string (client-only helper). */
+export function parseDriverModeCookie(cookieHeader?: string | null): RouteDriverMode | undefined {
+  if (!cookieHeader) return undefined
+  for (const part of cookieHeader.split(';')) {
+    const eqIndex = part.indexOf('=')
+    if (eqIndex === -1) continue
+    if (part.slice(0, eqIndex).trim() !== DRIVER_MODE_COOKIE_NAME) continue
+    return normalizeDriverMode(part.slice(eqIndex + 1))
+  }
+  return undefined
+}
+
+/**
+ * Persist the active driver mode cookie so `proxy.ts` locks subsequent navigations
+ * until the user explicitly switches modes again.
+ */
+export function persistDriverModeCookie(mode: RouteDriverMode): void {
+  if (typeof document === 'undefined') return
+  const effectiveMode: RouteDriverMode = isCloudBuild() ? 'edge' : mode
+  try {
+    document.cookie = `${DRIVER_MODE_COOKIE_NAME}=${effectiveMode};path=/;max-age=${DRIVER_MODE_COOKIE_MAX_AGE};samesite=lax`
+  } catch {
+    // Ignore cookie write errors in restricted runtimes
+  }
+}
+
+/**
+ * Returns true when `pathname` belongs to a workspace route that exists in both
+ * Edge (`/git`, `/workdesk`, `/settings`, `/import`, `/privacy`) and `/local/...` namespaces.
+ * Landing (`/`), auth (`/login`, `/setup`), share (`/repo`), `/admin`, and `/dev` routes return false.
+ */
+export function isDualModeWorkspacePathname(pathname?: string | null): boolean {
+  const raw = pathname?.trim() || ''
+  if (!raw) return false
+  if (raw === LOCAL_ROUTE_PREFIX || raw === `${LOCAL_ROUTE_PREFIX}/`) return true
+  const logical = stripLocalPrefix(raw)
+  return DUAL_MODE_WORKSPACE_PREFIXES.some((prefix) => hasPathPrefix(logical, prefix))
+}
+
+export type DriverModeProxyDecision = { action: 'allow'; setCookieMode?: RouteDriverMode } | { action: 'redirect'; pathname: string; setCookieMode?: RouteDriverMode }
+
+function stripLocalWorkspacePath(pathname: string): string {
+  return pathname === LOCAL_ROUTE_PREFIX || pathname === `${LOCAL_ROUTE_PREFIX}/` ? '/git' : stripLocalPrefix(pathname)
+}
+
+/**
+ * Resolve entry-point mode gating for `proxy.ts`:
+ * - When `localAllowed` is false (cloud/remote target), any `/local` request redirects to Edge.
+ * - On dual-mode workspace routes, missing cookie initializes from landing URL; once set,
+ *   mismatched Edge vs `/local` URLs redirect immediately back to the locked mode.
+ */
+export function resolveDriverModeProxyAction(params: { pathname: string; cookieMode?: string | null; localAllowed: boolean }): DriverModeProxyDecision {
+  const { pathname, cookieMode, localAllowed } = params
+  const persisted = normalizeDriverMode(cookieMode)
+  const isLocalPath = isLocalModePathname(pathname)
+
+  if (!localAllowed) {
+    if (isLocalPath) {
+      return {
+        action: 'redirect',
+        pathname: stripLocalWorkspacePath(pathname),
+        ...(persisted === 'local' ? { setCookieMode: 'edge' as const } : {}),
+      }
+    }
+    return {
+      action: 'allow',
+      ...(persisted === 'local' ? { setCookieMode: 'edge' as const } : {}),
+    }
+  }
+
+  if (!isDualModeWorkspacePathname(pathname)) {
+    return { action: 'allow' }
+  }
+
+  const urlMode: RouteDriverMode = isLocalPath ? 'local' : 'edge'
+  if (!persisted) {
+    return { action: 'allow', setCookieMode: urlMode }
+  }
+
+  if (persisted === urlMode) {
+    return { action: 'allow' }
+  }
+
+  const targetPath = persisted === 'local' ? withDriverModePath(pathname, 'local') : stripLocalWorkspacePath(pathname)
+
+  return { action: 'redirect', pathname: targetPath }
 }
 
 /**

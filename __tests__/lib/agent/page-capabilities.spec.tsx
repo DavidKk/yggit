@@ -14,6 +14,7 @@ import { projectTurnTools } from '@/lib/agent/project-turn-tools'
 import type { AgentChatMessage, AgentPersistedSuggestionCard } from '@/lib/agent/types'
 import { publishAgentProject } from '@/lib/git/active-agent-project'
 import { getGitDriver } from '@/lib/git/driver'
+import { parseDriverModeCookie, persistDriverModeCookie } from '@/lib/git/route-mode'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
 
 jest.mock('next/navigation', () => ({
@@ -201,9 +202,12 @@ describe('Git branch audit across pages', () => {
       args: { kind: 'local', onlyMerged: true, patterns: ['*hotfix*'], mergedInto: 'test', notMergedInto: 'master' },
     })
 
+    persistDriverModeCookie('edge')
     const options = clickOptions(card)
     let mounted: ReturnType<typeof mountAudit> | undefined
+    let cookieAtNavigate: string | undefined
     const navigate = jest.fn((path: string) => {
+      cookieAtNavigate = parseDriverModeCookie(document.cookie)
       window.history.pushState(null, '', path)
       mounted = mountAudit()
       mounted.execute.mockResolvedValueOnce({
@@ -220,6 +224,7 @@ describe('Git branch audit across pages', () => {
     })
     try {
       await runPageCapabilityAction({ ...options, navigate })
+      expect(cookieAtNavigate).toBe('local')
       expect(navigate).toHaveBeenCalledWith('/local/git/l_admin-id')
       expect(mounted?.execute).toHaveBeenCalledWith({
         kind: 'local',
@@ -265,9 +270,12 @@ describe('Git branch audit across pages', () => {
       route: '/local/git/git.example.com/team/admin?remote=https%3A%2F%2Fgit.example.com%2Fteam%2Fadmin.git',
     })
 
+    persistDriverModeCookie('edge')
     const options = clickOptions(card)
     let mounted: ReturnType<typeof mountAudit> | undefined
+    let cookieAtNavigate: string | undefined
     const navigate = jest.fn((path: string) => {
+      cookieAtNavigate = parseDriverModeCookie(document.cookie)
       window.history.pushState(null, '', path)
       mounted = mountAudit()
       mounted.execute.mockResolvedValueOnce({
@@ -284,6 +292,7 @@ describe('Git branch audit across pages', () => {
     })
     try {
       await runPageCapabilityAction({ ...options, navigate })
+      expect(cookieAtNavigate).toBe('local')
       expect(navigate).toHaveBeenCalledWith('/local/git/git.example.com/team/admin?remote=https%3A%2F%2Fgit.example.com%2Fteam%2Fadmin.git')
       expect(options.message().suggestionCard?.status).toBe('triggered')
       expect(options.message().content).toContain('hotfix/v1')

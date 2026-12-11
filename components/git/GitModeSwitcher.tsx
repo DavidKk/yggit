@@ -6,7 +6,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { getGitDriver, useGitDriver } from '@/lib/git/driver'
 import { normalizeRemote } from '@/lib/git/identity'
-import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { persistDriverModeCookie, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { logInfo } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 
@@ -111,6 +111,8 @@ export function GitModeSwitcher({
         nextUrl,
       })
 
+      persistDriverModeCookie(nextMode)
+
       if (typeof window !== 'undefined' && `${window.location.pathname}${window.location.search}` !== nextUrl) {
         // Hard-navigate across /local <-> Edge URL prefixes so Local SSE/timers tear down cleanly before Edge mounts.
         window.location.assign(nextUrl)
@@ -124,6 +126,7 @@ export function GitModeSwitcher({
       }
     } catch {
       const fallbackUrl = withDriverModePath('/git', nextMode)
+      persistDriverModeCookie(nextMode)
       if (typeof window !== 'undefined' && window.location.pathname !== fallbackUrl && !stripLocalPrefix(window.location.pathname).startsWith('/settings')) {
         window.location.assign(fallbackUrl)
         return

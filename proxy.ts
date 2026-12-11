@@ -1,8 +1,19 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
 import { AUTH_COOKIE_NAME } from '@/lib/auth/session-cookie'
+import { DRIVER_MODE_COOKIE_MAX_AGE, DRIVER_MODE_COOKIE_NAME, resolveDriverModeProxyAction, type RouteDriverMode } from '@/lib/git/route-mode'
+import { canUseDisk } from '@/lib/service-mode/mode'
 
 const PUBLIC_AUTH_PATHS = new Set(['/login', '/setup'])
+
+function applyDriverModeCookie(response: NextResponse, mode?: RouteDriverMode): void {
+  if (!mode) return
+  response.cookies.set(DRIVER_MODE_COOKIE_NAME, mode, {
+    path: '/',
+    maxAge: DRIVER_MODE_COOKIE_MAX_AGE,
+    sameSite: 'lax',
+  })
+}
 
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname
@@ -20,13 +31,31 @@ export function proxy(request: NextRequest) {
     }
   }
 
+  const modeDecision = resolveDriverModeProxyAction({
+    pathname,
+    cookieMode: request.cookies.get(DRIVER_MODE_COOKIE_NAME)?.value,
+    localAllowed: canUseDisk(),
+  })
+
+  if (modeDecision.action === 'redirect') {
+    const redirectUrl = request.nextUrl.clone()
+    redirectUrl.pathname = modeDecision.pathname
+    const response = NextResponse.redirect(redirectUrl)
+    // Prevent browsers from caching mode-lock redirects across explicit mode switches.
+    response.headers.set('Cache-Control', 'no-store')
+    applyDriverModeCookie(response, modeDecision.setCookieMode)
+    return response
+  }
+
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-yggit-pathname', pathname)
-  return NextResponse.next({
+  const response = NextResponse.next({
     request: {
       headers: requestHeaders,
     },
   })
+  applyDriverModeCookie(response, modeDecision.setCookieMode)
+  return response
 }
 
 export const config = { matcher: ['/((?!api(?:/|$)|_next/|favicon.ico).*)'] }

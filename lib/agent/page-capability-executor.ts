@@ -1,7 +1,7 @@
 import { getActiveAgentProject } from '@/lib/git/active-agent-project'
 import { getGitDriver, type GitDriverMode } from '@/lib/git/driver'
 import { makeShareUrl } from '@/lib/git/resolver'
-import { driverModeFromPathname, extractRepoSlugFromPathname, withDriverModePath } from '@/lib/git/route-mode'
+import { driverModeFromPathname, extractRepoSlugFromPathname, persistDriverModeCookie, withDriverModePath } from '@/lib/git/route-mode'
 import { tNow } from '@/lib/i18n/current'
 
 import { extractSpotlightSnapshotFromToolResult } from './agent-message-spotlight'
@@ -139,11 +139,11 @@ export async function runPageCapabilityAction(params: {
   }
   running.add(card.id)
   try {
-    const canSwitchEdgeToLocal =
-      action.allowModeSwitch === true && target.mode === 'local' && driverModeFromPathname(window.location.pathname) === 'edge' && requiresLocalBranchAudit(args)
+    const sourceMode = driverModeFromPathname(window.location.pathname)
+    const canSwitchEdgeToLocal = action.allowModeSwitch === true && target.mode === 'local' && sourceMode === 'edge' && requiresLocalBranchAudit(args)
     if (
       (target.mode !== 'local' && target.mode !== 'edge') ||
-      (!canSwitchEdgeToLocal && driverModeFromPathname(window.location.pathname) !== target.mode) ||
+      (!canSwitchEdgeToLocal && sourceMode !== target.mode) ||
       !validBranchAuditInput(args) ||
       args.reusePreviousFilters === true ||
       (requiresLocalBranchAudit(args) && target.mode !== 'local') ||
@@ -160,8 +160,14 @@ export async function runPageCapabilityAction(params: {
       fail(tNow('gitAgent.branchAudit.projectUnavailable'))
       return
     }
+    if (canSwitchEdgeToLocal && window.location.href === source) {
+      persistDriverModeCookie(target.mode)
+    }
     const destination = window.location.href === source ? await waitForBranchAuditTool(target, project?.httpsUrl || target.remoteUrl || '', navigate) : null
     if (!destination) {
+      if (canSwitchEdgeToLocal && driverModeFromPathname(window.location.pathname) === sourceMode) {
+        persistDriverModeCookie(sourceMode)
+      }
       fail(tNow('gitAgent.branchAudit.navigationFailed'))
       return
     }
