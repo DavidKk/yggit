@@ -33,7 +33,7 @@ interface RawGitHubCheckRuns {
   }>
 }
 
-function githubHeaders(token?: string): Record<string, string> {
+export function githubHeaders(token?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
   }
@@ -249,5 +249,12 @@ export async function getGitHubPullRequestDetail(params: {
     pipelineWebUrl,
     failedJobs: failedJobs.length > 0 ? failedJobs.slice(0, 6) : undefined,
     description: raw.body?.trim() || undefined,
+    diffRefs:
+      baseSummary.baseSha && baseSummary.headSha
+        ? {
+            baseSha: baseSummary.baseSha,
+            headSha: baseSummary.headSha,
+          }
+        : undefined,
   }
 }

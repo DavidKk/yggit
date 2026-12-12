@@ -171,6 +171,13 @@ describe('git stash history', () => {
       query: targetHash.slice(0, 8),
     })
     expect(searchHash.commits.some((c) => c.hash === targetHash)).toBe(true)
+
+    const searchAuthor = await searchGitCommits({
+      repo,
+      query: 'test author',
+    })
+    expect(searchAuthor.commits.length).toBeGreaterThanOrEqual(1)
+    expect(searchAuthor.commits.every((c) => c.author === 'Test Author')).toBe(true)
   })
 
   it('marks non-protected local branches merged into primaryBranch inside readGitLog', async () => {

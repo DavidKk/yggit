@@ -3,11 +3,13 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
 import { DebugMenuProvider, type DebugRegistration, useDebugMenuEntries, useDebugMenuRegistration } from '@/components/debug/registry'
 import { EdgeGitAuthModal } from '@/components/git/EdgeGitAuthModal'
 import { EdgeHandleReauthModal } from '@/components/git/EdgeHandleReauthModal'
 import { GitRecoveryDebug } from '@/components/git/GitRecoveryDebug'
 import { LocalPermissionModal } from '@/components/git/LocalPermissionModal'
+import { requestEdgeGitAuth } from '@/lib/git/edge-auth'
 import { reauthorizeEdgeDirectoryHandle } from '@/lib/git/edge-permission'
 import { openEdgeHandleReauthModal } from '@/lib/git/edge-permission-ui'
 import { executeWithLocalRecovery, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
@@ -16,7 +18,7 @@ import { LocalActionRecoveryError } from '@/lib/git/recovery-types'
 // @ts-expect-error global react act flag
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-jest.mock('@/components/i18n/LocaleProvider', () => ({ useT: () => (key: string) => key }))
+jest.mock('@/components/i18n/LocaleProvider', () => ({ useT: () => (key: string) => key, useLocaleCode: () => 'en' }))
 jest.mock('@/lib/git/edge-permission', () => {
   const actual = jest.requireActual<typeof import('@/lib/git/edge-permission')>('@/lib/git/edge-permission')
   return {
@@ -25,10 +27,61 @@ jest.mock('@/lib/git/edge-permission', () => {
   }
 })
 jest.mock('@/components/sk', () => ({
+  ApiKeyInput: ({
+    configured,
+    value,
+    onChange,
+    unlocked,
+    onUnlockedChange,
+    id,
+    placeholder,
+    disabled,
+  }: {
+    configured: boolean
+    value: string
+    onChange: (value: string) => void
+    unlocked: boolean
+    onUnlockedChange: (unlocked: boolean) => void
+    id?: string
+    placeholder?: string
+    disabled?: boolean
+  }) => {
+    const sealed = configured && !unlocked
+    return (
+      <input
+        id={id}
+        type="text"
+        disabled={disabled}
+        placeholder={sealed ? undefined : placeholder}
+        value={sealed ? '••••••••' : value}
+        onFocus={() => {
+          if (sealed && !disabled) {
+            onUnlockedChange(true)
+            onChange('')
+          }
+        }}
+        onChange={(e) => {
+          if (!sealed && !disabled) onChange(e.target.value)
+        }}
+      />
+    )
+  },
+  resolveApiKeySaveAction: ({ unlocked, value }: { unlocked: boolean; value: string }) => {
+    const token = value.trim()
+    if (token) return { kind: 'set', token }
+    if (unlocked) return { kind: 'clear' }
+    return { kind: 'keep' }
+  },
   Button: ({ children, onClick, type = 'button', disabled }: { children: React.ReactNode; onClick?: () => void; type?: 'button' | 'submit'; disabled?: boolean }) => (
     <button type={type} onClick={onClick} disabled={disabled}>
       {children}
     </button>
+  ),
+  Checkbox: ({ checked, onCheckedChange, label }: { checked: boolean; onCheckedChange: (checked: boolean) => void; label?: React.ReactNode }) => (
+    <label>
+      <input type="checkbox" checked={checked} onChange={(e) => onCheckedChange(e.target.checked)} />
+      {label}
+    </label>
   ),
   Modal: ({ open, title, description, children }: { open: boolean; title?: string; description?: string; children: React.ReactNode }) =>
     open ? (
@@ -212,5 +265,172 @@ describe('LOCAL Keychain recovery, LocalPermissionModal, and EdgeHandleReauthMod
       )
     })
     expect(observedIds).toEqual(['early', 'git:recovery', 'late'])
+  })
+
+  it('lets user switch back from EdgeGitAuthModal token dialog to OAuth when canSwitchToOAuth is true', async () => {
+    await act(async () => {
+      root.render(<EdgeGitAuthModal />)
+    })
+
+    const pendingPromise = requestEdgeGitAuth({
+      id: 'switch-test',
+      mode: 'local',
+      protocol: 'https',
+      operation: 'fetch',
+      remoteName: 'origin',
+      remoteUrl: 'https://git.inshopline.com/org/repo.git',
+      origin: 'https://git.inshopline.com',
+      host: 'git.inshopline.com',
+      defaultUsername: 'git',
+      isRetry: false,
+      canSwitchToOAuth: true,
+    })
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const dialog = host.querySelector('[role="dialog"]')
+    const switchBtn = Array.from(dialog?.querySelectorAll('button') ?? []).find((b) => b.textContent?.includes('git.mr.tokenSwitchOAuthBtn'))
+    expect(switchBtn).toBeTruthy()
+    await act(async () => {
+      switchBtn?.click()
+    })
+    await expect(pendingPromise).resolves.toEqual({ cancelled: true, switchToOAuth: true })
+  })
+
+  it('remembers username + PAT via ApiKeyInput in EdgeGitAuthModal, disables revoke until authorized, and requires confirm to revoke & clear', async () => {
+    const onRevoke = jest.fn(async () => true)
+    globalThis.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        return { ok: true, json: async () => ({ ok: true, removed: true }) }
+      }
+      return { ok: true, json: async () => ({ ok: true, hasSavedToken: true, username: 'saved-pat-user' }) }
+    }) as unknown as typeof fetch
+
+    await act(async () => {
+      root.render(
+        <ConfirmProvider>
+          <EdgeGitAuthModal />
+        </ConfirmProvider>
+      )
+    })
+
+    const pendingPromise = requestEdgeGitAuth({
+      id: 'remember-pat-test',
+      mode: 'local',
+      protocol: 'https',
+      operation: 'fetch',
+      remoteName: 'origin',
+      remoteUrl: 'https://git.inshopline.com/org/repo.git',
+      origin: 'https://git.inshopline.com',
+      host: 'git.inshopline.com',
+      defaultUsername: 'git',
+      isRetry: false,
+      canSwitchToOAuth: true,
+    })
+
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const dialog = host.querySelector('[role="dialog"]')
+    const userInput = dialog?.querySelector<HTMLInputElement>('#edge-git-auth-username')
+    const tokenInput = dialog?.querySelector<HTMLInputElement>('#edge-git-auth-token')
+    expect(userInput?.value).toBe('saved-pat-user')
+    expect(tokenInput?.value).toBe('••••••••')
+
+    const unauthButtons = Array.from(dialog?.querySelectorAll<HTMLButtonElement>('form button') ?? [])
+    expect(unauthButtons.find((b) => b.textContent?.includes('git.mr.revokeAction'))).toBeUndefined()
+    expect(unauthButtons.find((b) => b.textContent?.includes('git.mr.tokenSwitchOAuthBtn'))?.disabled).toBe(false)
+
+    await act(async () => {
+      tokenInput?.focus()
+    })
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(userInput, 'custom-user')
+      userInput?.dispatchEvent(new Event('change', { bubbles: true }))
+      setter?.call(tokenInput, 'glpat-new-secret')
+      tokenInput?.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => {
+      dialog?.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await expect(pendingPromise).resolves.toMatchObject({
+      cancelled: false,
+      username: 'custom-user',
+      password: 'glpat-new-secret',
+      remember: true,
+    })
+    expect(localStorage.getItem('yggit.git.auth.username:git.inshopline.com')).toBe('custom-user')
+
+    const lockedPromise = requestEdgeGitAuth({
+      id: 'locked-pat-test',
+      mode: 'local',
+      protocol: 'https',
+      operation: 'fetch',
+      remoteName: 'origin',
+      remoteUrl: 'https://git.inshopline.com/org/repo.git',
+      origin: 'https://git.inshopline.com',
+      host: 'git.inshopline.com',
+      defaultUsername: 'git',
+      isRetry: false,
+      canSwitchToOAuth: true,
+      authorized: true,
+      onRevoke,
+    })
+
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const lockedDialog = host.querySelector('[role="dialog"]')
+    expect(lockedDialog?.querySelector('p')?.textContent).toBe('git.operations.edgeAuthHttpsDesc')
+    expect(lockedDialog?.querySelector<HTMLInputElement>('#edge-git-auth-username')?.disabled).toBe(true)
+    expect(lockedDialog?.querySelector<HTMLInputElement>('#edge-git-auth-token')?.disabled).toBe(true)
+    const lockedButtons = Array.from(lockedDialog?.querySelectorAll<HTMLButtonElement>('form button') ?? [])
+    const lockedRevokeBtn = lockedButtons.find((b) => b.textContent?.includes('git.mr.revokeAction'))
+    const lockedSwitchBtn = lockedButtons.find((b) => b.textContent?.includes('git.mr.tokenSwitchOAuthBtn'))
+    const lockedSubmitBtn = lockedButtons.find((b) => b.textContent?.includes('git.operations.edgeAuthSubmit'))
+    expect(lockedRevokeBtn?.disabled).toBe(false)
+    expect(lockedSwitchBtn?.disabled).toBe(true)
+    expect(lockedSubmitBtn?.disabled).toBe(true)
+
+    await act(async () => {
+      lockedRevokeBtn?.click()
+    })
+    const cancelBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'common.cancel')
+    expect(cancelBtn).toBeTruthy()
+    await act(async () => {
+      cancelBtn?.click()
+    })
+    expect(onRevoke).not.toHaveBeenCalled()
+
+    await act(async () => {
+      lockedRevokeBtn?.click()
+    })
+    const confirmBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'git.mr.revokeConfirmBtn')
+    expect(confirmBtn).toBeTruthy()
+    await act(async () => {
+      confirmBtn?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(onRevoke).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('yggit.git.auth.username:git.inshopline.com')).toBeNull()
+    expect(lockedDialog?.querySelector<HTMLInputElement>('#edge-git-auth-username')?.value).toBe('')
+    expect(lockedDialog?.querySelector<HTMLInputElement>('#edge-git-auth-token')?.value).toBe('')
+    expect(lockedDialog?.querySelector<HTMLInputElement>('#edge-git-auth-username')?.disabled).toBe(false)
+    expect(lockedSwitchBtn?.disabled).toBe(false)
+    expect(lockedSubmitBtn?.disabled).toBe(false)
+    expect(Array.from(lockedDialog?.querySelectorAll<HTMLButtonElement>('form button') ?? []).find((b) => b.textContent?.includes('git.mr.revokeAction'))).toBeUndefined()
+
+    await act(async () => {
+      lockedSwitchBtn?.click()
+    })
+    await expect(lockedPromise).resolves.toEqual({ cancelled: true, switchToOAuth: true })
   })
 })

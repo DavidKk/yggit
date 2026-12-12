@@ -312,20 +312,21 @@ export async function searchGitCommits(input: { repo?: string; ref?: string; que
       }
     }
 
-    // 2. Search message and author via git log --grep
-    let grepMatches: GitCommit[] = []
-    try {
-      const grepArgs = ['log', ...revisions, '--date-order', '-n', String(limit), '-i', `--grep=${clean}`, '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`]
-      const grepText = await git(repo, grepArgs)
-      grepMatches = parseGitLog(grepText)
-    } catch {
-      // Ignore
+    // 2. Search message and author separately (git treats --grep + --author in one invocation as AND).
+    const searchByFlag = async (flag: '--grep' | '--author'): Promise<GitCommit[]> => {
+      try {
+        const args = ['log', ...revisions, '--date-order', '-n', String(limit), '-i', `${flag}=${clean}`, '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`]
+        return parseGitLog(await git(repo, args))
+      } catch {
+        return []
+      }
     }
+    const [grepMatches, authorMatches] = await Promise.all([searchByFlag('--grep'), searchByFlag('--author')])
 
     // Combine & deduplicate by hash
     const seen = new Set<string>()
     const combined: GitCommit[] = []
-    for (const c of [...hashMatches, ...grepMatches]) {
+    for (const c of [...hashMatches, ...authorMatches, ...grepMatches]) {
       if (!seen.has(c.hash)) {
         seen.add(c.hash)
         combined.push(c)

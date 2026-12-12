@@ -1000,6 +1000,9 @@ export type GitMessages = {
     manageStatusEmpty: string
     manageOriginHint: string
     revokeAction: string
+    revokeConfirmTitle: string
+    revokeConfirmDesc: string
+    revokeConfirmBtn: string
     revokeSuccess: string
     revokeFailed: string
     authReasonHint: string
@@ -1024,9 +1027,15 @@ export type GitMessages = {
     oauthClientSecretLabel: string
     oauthClientSecretPlaceholder: string
     oauthClientSecretSavedPlaceholder: string
+    oauthSecretSavedBadge: string
+    oauthModifySavedSecret: string
     oauthClearSavedSecret: string
+    oauthClearConfigBtn: string
+    oauthConfigCleared: string
+    edgeAuthCleared: string
     oauthSubmitBtn: string
     oauthSwitchTokenBtn: string
+    tokenSwitchOAuthBtn: string
     oauthClientIdRequired: string
     oauthWaitingPopup: string
     oauthSuccess: string
@@ -1063,5 +1072,57 @@ export type GitMessages = {
     perspectiveConflict3Way: string
     previewConflictsHint: string
     previewCleanHint: string
+    oauthWriteScopeLabel: string
+    errInsufficientWriteScope: string
+    errInvalidLinePosition: string
+    quoteAndPostGeneralBtn: string
+    discussionsHeading: string
+    noDiscussions: string
+    addGeneralCommentPlaceholder: string
+    addInlineCommentPlaceholder: string
+    replyPlaceholder: string
+    replyAction: string
+    sendCommentAction: string
+    sendingComment: string
+    commentPostedSuccess: string
+    commentPostFailed: string
+    editCommentAction: string
+    deleteCommentAction: string
+    saveCommentAction: string
+    commentUpdatedSuccess: string
+    commentDeletedSuccess: string
+    deleteCommentConfirmTitle: string
+    deleteCommentConfirmDesc: string
+    deleteCommentConfirmBtn: string
+    resolvedBadge: string
+    resolveAction: string
+    unresolveAction: string
+    resolvedToggleSuccess: string
+    resolvedThreadSummary: string
+    outdatedThreadsHeading: string
+    outdatedBadge: string
+    inlineCommentTrigger: string
+    inlineLocationLabel: string
+    sideSourceLabel: string
+    sideTargetLabel: string
+    upgradeWriteAuthBtn: string
+    contextCommentLine: string
+    contextSuggestLine: string
+    contextSuggestRange: string
+    contextQuoteLineToAgent: string
+    contextQuoteRangeToAgent: string
+    contextCopyLine: string
+    contextCopySelection: string
+    contextCopyLocation: string
+    copiedCodeSuccess: string
+    copiedLocationSuccess: string
+    reviewStateApproved: string
+    reviewStateChangesRequested: string
+    reviewStateCommented: string
+    editorPreviewClickHint: string
+    aiPolishBtn: string
+    aiPolishing: string
+    aiPolishUnconfigured: string
+    aiPolishFailed: string
   }
 }

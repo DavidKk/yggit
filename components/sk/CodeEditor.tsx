@@ -1,7 +1,7 @@
 'use client'
 
-import Editor, { type BeforeMount, DiffEditor } from '@monaco-editor/react'
-import React, { type ReactNode, useEffect, useState } from 'react'
+import Editor, { type BeforeMount, DiffEditor, type OnMount } from '@monaco-editor/react'
+import React, { type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useState } from 'react'
 import { LuCheck, LuCodeXml, LuCopy, LuEraser, LuEye, LuWrapText } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -39,9 +39,25 @@ export type CodeEditorProps = {
   onWordWrapChange?: (next: CodeEditorWordWrap) => void
   /** Show Source / Markdown Preview view switch in the toolbar (defaults to true for `markdown`). */
   allowPreviewToggle?: boolean
+  /** Control visibility of the Source / Preview toggle buttons independently from preview support. */
+  showViewModeTabs?: boolean
+  /** Control Monaco line numbers visibility (`on` by default). */
+  lineNumbers?: 'on' | 'off'
   viewMode?: CodeEditorViewMode
   defaultViewMode?: CodeEditorViewMode
   onViewModeChange?: (next: CodeEditorViewMode) => void
+  /** Custom action controls placed at the right side of the toolbar. */
+  headerActions?: ReactNode
+  /** Custom footer rendered inside the unified editor border (replaces empty status bar). */
+  footerContent?: ReactNode
+  /** Click handler when viewing Markdown preview (e.g., click preview to switch back to Markdown source). */
+  onPreviewClick?: (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => void
+  previewHint?: string
+  sanitizePreview?: boolean
+  previewBreaks?: boolean
+  compactPreview?: boolean
+  onBlur?: (e: FocusEvent<HTMLDivElement>) => void
+  onEditorMount?: OnMount
   readOnly?: boolean
   disabled?: boolean
   height?: number | string
@@ -66,16 +82,27 @@ const registerYggitEditorThemes: BeforeMount = (monaco) => {
   monaco.editor.defineTheme(YGGIT_EDITOR_LIGHT_THEME, {
     base: 'vs',
     inherit: true,
-    rules: [],
+    rules: [
+      { token: 'keyword.md', foreground: '12a884', fontStyle: 'bold' },
+      { token: 'markup.heading', foreground: '0f7a60', fontStyle: 'bold' },
+      { token: 'string.link.md', foreground: '0284c7' },
+      { token: 'variable.md', foreground: '0f7a60' },
+      { token: 'strong.md', foreground: '1b232c', fontStyle: 'bold' },
+      { token: 'emphasis.md', foreground: '5b6673', fontStyle: 'italic' },
+    ],
     colors: {
       'editor.background': '#ffffff',
       'editor.foreground': '#1b232c',
+      'editorCursor.foreground': '#12a884',
+      'editor.selectionBackground': '#12a88426',
+      'editor.inactiveSelectionBackground': '#12a88414',
       'editorGutter.background': '#ffffff',
       'editorLineNumber.foreground': '#8b949e',
       'editorLineNumber.activeForeground': '#1b232c',
       'editor.lineHighlightBackground': '#00000000',
       'editor.lineHighlightBorder': '#00000000',
       focusBorder: '#00000000',
+      'editorWidget.background': '#f7f9fb',
       'editorWidget.border': '#d5dde8',
       'diffEditor.insertedTextBackground': '#2dd4a82e',
       'diffEditor.removedTextBackground': '#ec489929',
@@ -87,16 +114,27 @@ const registerYggitEditorThemes: BeforeMount = (monaco) => {
   monaco.editor.defineTheme(YGGIT_EDITOR_DARK_THEME, {
     base: 'vs-dark',
     inherit: true,
-    rules: [],
+    rules: [
+      { token: 'keyword.md', foreground: '3cd2a8', fontStyle: 'bold' },
+      { token: 'markup.heading', foreground: '3cd2a8', fontStyle: 'bold' },
+      { token: 'string.link.md', foreground: '38bdf8' },
+      { token: 'variable.md', foreground: '3cd2a8' },
+      { token: 'strong.md', foreground: 'e6edf3', fontStyle: 'bold' },
+      { token: 'emphasis.md', foreground: '8b949e', fontStyle: 'italic' },
+    ],
     colors: {
       'editor.background': '#14171c',
       'editor.foreground': '#e6edf3',
+      'editorCursor.foreground': '#3cd2a8',
+      'editor.selectionBackground': '#3cd2a82b',
+      'editor.inactiveSelectionBackground': '#3cd2a816',
       'editorGutter.background': '#14171c',
       'editorLineNumber.foreground': '#6e7681',
       'editorLineNumber.activeForeground': '#e6edf3',
       'editor.lineHighlightBackground': '#00000000',
       'editor.lineHighlightBorder': '#00000000',
       focusBorder: '#00000000',
+      'editorWidget.background': '#1b1f26',
       'editorWidget.border': '#232933',
       'diffEditor.insertedTextBackground': '#2dd4a82e',
       'diffEditor.removedTextBackground': '#ec489929',
@@ -152,9 +190,20 @@ export function CodeEditor({
   defaultWordWrap = 'on',
   onWordWrapChange,
   allowPreviewToggle,
+  showViewModeTabs,
+  lineNumbers = 'on',
   viewMode: controlledViewMode,
   defaultViewMode = 'source',
   onViewModeChange,
+  headerActions,
+  footerContent,
+  onPreviewClick,
+  previewHint,
+  sanitizePreview = false,
+  previewBreaks = false,
+  compactPreview = false,
+  onBlur,
+  onEditorMount,
   readOnly = false,
   disabled = false,
   height,
@@ -173,6 +222,7 @@ export function CodeEditor({
 
   const resolvedWordWrap = controlledWordWrap ?? internalWordWrap
   const supportsPreview = allowPreviewToggle ?? language.toLowerCase() === 'markdown'
+  const renderViewModeTabs = showViewModeTabs ?? supportsPreview
   const phase = inlineAssist?.phase ?? 'idle'
   // Always keep source canvas visible during active streaming generation
   const effectiveViewMode: CodeEditorViewMode = !supportsPreview || phase === 'generating' ? 'source' : (controlledViewMode ?? internalViewMode)
@@ -207,7 +257,7 @@ export function CodeEditor({
   const previewLabel = t('git.diff.preview') || 'Preview'
   const wrapLabel = resolvedWordWrap === 'on' ? t('git.diff.wrap') || 'Wrap' : t('git.diff.noWrap') || 'No wrap'
 
-  const showToolbar = Boolean(editorLabel || languageLabel || copyable || clearable || allowWordWrapToggle || supportsPreview)
+  const showToolbar = Boolean(editorLabel || languageLabel || copyable || clearable || allowWordWrapToggle || renderViewModeTabs || headerActions)
   const showClear = Boolean(clearable && !readOnly && !disabled && value.length > 0 && phase !== 'generating' && phase !== 'review' && onChange)
   const monacoTheme = themeMode === 'light' ? YGGIT_EDITOR_LIGHT_THEME : YGGIT_EDITOR_DARK_THEME
   const editorLoading = (
@@ -245,12 +295,10 @@ export function CodeEditor({
       style={height !== undefined ? { height } : undefined}
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
+      onBlur={onBlur}
     >
       {showToolbar && (
-        <div
-          data-slot="code-editor-toolbar"
-          className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--paper-2)]/55 px-3 dark:bg-panel/80"
-        >
+        <div data-slot="code-editor-toolbar" className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-line bg-panel-2/65 px-3 dark:bg-panel-2/55">
           <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink">
             <LuCodeXml className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
             <span className="truncate">{editorLabel || resolvedLanguageTag}</span>
@@ -275,7 +323,7 @@ export function CodeEditor({
               </Button>
             ) : null}
 
-            {supportsPreview && phase !== 'generating' ? (
+            {renderViewModeTabs && phase !== 'generating' ? (
               <div
                 role="group"
                 aria-label={t('git.diff.contentMode') || 'Editor view mode'}
@@ -312,7 +360,7 @@ export function CodeEditor({
               </div>
             ) : null}
 
-            {(copyable || showClear) && (allowWordWrapToggle || (supportsPreview && phase !== 'generating')) ? (
+            {(copyable || showClear) && (allowWordWrapToggle || (renderViewModeTabs && phase !== 'generating')) ? (
               <span className="mx-0.5 h-3.5 w-px bg-line/80" aria-hidden="true" />
             ) : null}
 
@@ -334,17 +382,57 @@ export function CodeEditor({
                 <LuEraser className="size-3.5" aria-hidden="true" />
               </Button>
             ) : null}
+            {headerActions}
           </div>
         </div>
       )}
 
       <div className="relative min-h-0 flex-1">
         {effectiveViewMode === 'preview' ? (
-          <CodeEditorMarkdownPreview value={activeContent} themeMode={themeMode} placeholder={placeholder} />
+          onPreviewClick ? (
+            <div
+              role="button"
+              tabIndex={0}
+              data-testid="code-editor-preview-trigger"
+              title={previewHint}
+              onClick={(e) => onPreviewClick(e)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onPreviewClick(e)
+                }
+              }}
+              className="h-full w-full cursor-text outline-none"
+            >
+              <CodeEditorMarkdownPreview
+                value={activeContent}
+                themeMode={themeMode}
+                placeholder={placeholder}
+                sanitize={sanitizePreview}
+                breaks={previewBreaks}
+                compact={compactPreview}
+              />
+            </div>
+          ) : (
+            <CodeEditorMarkdownPreview
+              value={activeContent}
+              themeMode={themeMode}
+              placeholder={placeholder}
+              sanitize={sanitizePreview}
+              breaks={previewBreaks}
+              compact={compactPreview}
+            />
+          )
         ) : (
           <>
             {placeholder && !value && phase !== 'generating' && phase !== 'review' && (
-              <span aria-hidden="true" className="pointer-events-none absolute top-[12px] left-[42px] right-4 z-[5] select-none font-mono text-xs leading-[20px] text-ink-soft/70">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute top-[12px] right-4 z-[5] select-none font-mono text-xs leading-[20px] text-ink-soft/70',
+                  lineNumbers === 'off' ? 'left-[12px]' : 'left-[42px]'
+                )}
+              >
                 {placeholder}
               </span>
             )}
@@ -360,6 +448,8 @@ export function CodeEditor({
                 loading={editorLoading}
                 options={{
                   ...SHARED_MONACO_OPTIONS,
+                  lineNumbers,
+                  ...(lineNumbers === 'off' ? { lineNumbersMinChars: 0, lineDecorationsWidth: 12 } : {}),
                   readOnly: true,
                   renderSideBySide: false,
                   renderOverviewRuler: false,
@@ -373,6 +463,7 @@ export function CodeEditor({
                 language={language}
                 theme={monacoTheme}
                 beforeMount={registerYggitEditorThemes}
+                onMount={onEditorMount}
                 value={phase === 'generating' && inlineAssist?.candidate ? inlineAssist.candidate : value}
                 onChange={(next) => {
                   if (!disabled && !readOnly && phase !== 'generating' && phase !== 'review') {
@@ -382,6 +473,8 @@ export function CodeEditor({
                 loading={editorLoading}
                 options={{
                   ...SHARED_MONACO_OPTIONS,
+                  lineNumbers,
+                  ...(lineNumbers === 'off' ? { lineNumbersMinChars: 0, lineDecorationsWidth: 12 } : {}),
                   wordWrap: resolvedWordWrap,
                   readOnly: readOnly || disabled || phase === 'generating',
                 }}
@@ -393,6 +486,14 @@ export function CodeEditor({
 
       {inlineAssist && !readOnly && !disabled ? <CodeEditorInlineAssistDrawer assist={inlineAssist} /> : null}
       <CodeEditorStatusBar assist={inlineAssist && !readOnly && !disabled ? inlineAssist : undefined} statsText={statsText} />
+      {footerContent ? (
+        <div
+          data-slot="code-editor-footer"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-panel-2/65 px-2.5 py-1.5 text-xs dark:bg-panel-2/55"
+        >
+          {footerContent}
+        </div>
+      ) : null}
     </div>
   )
 

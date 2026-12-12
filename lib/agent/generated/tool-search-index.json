@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-10T06:45:31.330Z",
-  "toolsHash": "sha256:29182f8120beae73fa8e08a4e842f15d2afd795d50cbb745a6e806bfb6c3b1a4",
+  "generatedAt": "2026-12-12T11:59:40.567Z",
+  "toolsHash": "sha256:14dd5f0e4c74f84f72902a7cc3d524dcc446a1a6a2748a08001a036c5daba1ef",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -606,6 +606,13 @@
       "contentHash": "sha256:3d493409c66f0565268044233324d4f5bcb3aba3eb62df9b15f66bdf964647ec"
     },
     {
+      "name": "yggit_post_mr_comment",
+      "description": "Post a Markdown review comment on a Merge Request / Pull Request: either a general discussion comment, a reply inside an existing discussion thread (replyToThreadId), or an inline code comment anchored to filePath + line.",
+      "parametersText": "repo: Repository identifier, path, or remote URL. Defaults to the currently selected repository.\nnumber: Merge Request IID (GitLab) or Pull Request number (GitHub). Omit to auto-resolve the active MR/PR for the current branch.\nbody: Markdown comment content to post.\nreplyToThreadId: Existing discussion thread ID to reply to (from yggit_read_mr_comments).\nfilePath: Relative file path for an inline diff comment (must be paired with line).\nline: 1-based line number on the specified filePath side for an inline comment.\nside: Line side for inline comments: source (new/MR head) or target (old/base). Defaults to source.: (source, target)",
+      "aliases": ["发表合并请求评论", "回复MR评论", "添加代码评审评论", "post mr comment", "reply pr review"],
+      "contentHash": "sha256:4cf2b7c057751c42a1fe12f9f91cc0717dfbd11688fde643ee4902e521bb802f"
+    },
+    {
       "name": "yggit_prune_worktrees",
       "description": "Clean up missing (prunable) Git worktree registrations. Requires confirmation in Yggit.",
       "parametersText": "ids",
@@ -625,6 +632,13 @@
       "parametersText": "branch\nremote\nsetUpstream\nexpectedHead",
       "aliases": ["推送分支", "git push", "push branch"],
       "contentHash": "sha256:397cb3a4d3b01043f2528d04c4e123a441f838e540d9af02edf46bd6ab40ccd8"
+    },
+    {
+      "name": "yggit_read_mr_comments",
+      "description": "Read review comments, inline diff threads, and general discussions on the current or specified Merge Request / Pull Request (GitLab/GitHub). If number is omitted, resolves the active open MR/PR for the current branch.",
+      "parametersText": "repo: Repository identifier, path, or remote URL. Defaults to the currently selected repository.\nnumber: Merge Request IID (GitLab) or Pull Request number (GitHub). Omit to auto-resolve the active MR/PR for the current branch.\nfilePath: Optional relative file path filter to narrow inline comments to a specific file.\nstate: Filter discussion threads by resolution state (default: all).: (all, unresolved, resolved)\nforceRefresh: Bypass cached remote comment responses and fetch the latest from GitLab/GitHub.",
+      "aliases": ["查看合并请求评论", "读取MR评论", "读取代码评审意见", "read mr comments", "pr review comments"],
+      "contentHash": "sha256:9182042a7dae173c3bc1ef80aeb1cc6eab7e38559657ebc0609d7d1b78303dc7"
     },
     {
       "name": "yggit_rebase_branch",

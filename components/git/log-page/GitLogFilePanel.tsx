@@ -9,6 +9,7 @@ import { GitFileBlameView } from '@/components/git/GitFileBlameView'
 import { GitFileDiff } from '@/components/git/GitFileDiff'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
 import type { useGitFileViewState } from '@/components/git/hooks/useGitFileViewState'
+import type { useMrReviewThreads } from '@/components/git/hooks/useMrReviewThreads'
 import { mergeConflictWithMrPreview } from '@/components/git/hooks/useSelectedMrContext'
 import { MrDetailView } from '@/components/git/mr/MrDetailView'
 import type { useT } from '@/components/i18n/LocaleProvider'
@@ -95,6 +96,7 @@ export function GitLogActiveFileViewer({
   onLocateCommit,
   bothTouchedFiles,
   mrDetail = null,
+  mrReviewState = null,
   mrLogNav = null,
   t,
 }: {
@@ -110,6 +112,7 @@ export function GitLogActiveFileViewer({
   onLocateCommit: (hash: string) => void
   bothTouchedFiles?: string[]
   mrDetail?: PlatformMergeRequestDetail | null
+  mrReviewState?: ReturnType<typeof useMrReviewThreads> | null
   mrLogNav?: MrDetailLogNavigation | null
   t: ReturnType<typeof useT>
 }) {
@@ -166,6 +169,25 @@ export function GitLogActiveFileViewer({
         <MrDetailView
           detail={mrDetail}
           logNavigation={mrLogNav}
+          threads={mrReviewState?.threads}
+          threadsLoading={mrReviewState?.loading}
+          currentUsername={mrReviewState?.currentUsername}
+          onJumpToInlineThread={(thread) => {
+            const targetPath = thread.position?.filePath
+            if (!targetPath) return
+            setMrViewActive(false)
+            if (effectiveConflict?.conflictFiles?.includes(targetPath)) {
+              onOpenConflictView(selected.hash, targetPath)
+              return
+            }
+            const matched = commitFiles.find((f) => f.path === targetPath)
+            fileView.selectCommitFile(targetPath, matched?.status || 'M', effectiveConflict)
+          }}
+          onReplyThread={mrReviewState ? (threadId, body) => mrReviewState.postComment({ body, replyToThreadId: threadId }) : undefined}
+          onToggleResolveThread={mrReviewState?.toggleResolveThread}
+          onEditNote={mrReviewState?.editNote}
+          onDeleteNote={mrReviewState?.deleteNote}
+          onPostGeneralComment={mrReviewState ? (body) => mrReviewState.postComment({ body }) : undefined}
           showConflictFiles={false}
           onOpenContentView={
             fallbackContentFile
@@ -233,6 +255,7 @@ export function GitLogActiveFileViewer({
       onLocateCommit={onLocateCommit}
       bothTouchedFiles={bothTouchedFiles}
       mrDetail={mrDetail}
+      mrReviewState={mrReviewState}
       onOpenMrView={mrDetail ? () => setMrViewActive(true) : undefined}
       onSelectConflictFile={(nextPath) => {
         setMrViewActive(false)

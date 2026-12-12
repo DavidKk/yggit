@@ -33,6 +33,8 @@ import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
 import { type GitFilePane, GitFilePreview } from '@/components/git/GitFilePreview'
 import { useGitFindShortcutLabel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
+import type { useMrReviewThreads } from '@/components/git/hooks/useMrReviewThreads'
+import { OutdatedThreadsBanner } from '@/components/git/mr/GitPaneReviewSlot'
 import { MrDetailView } from '@/components/git/mr/MrDetailView'
 import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -76,6 +78,7 @@ type Props = {
   onOpenFileBlame?: (path: string) => void
   bothTouchedFiles?: string[]
   mrDetail?: PlatformMergeRequestDetail | null
+  mrReviewState?: ReturnType<typeof useMrReviewThreads> | null
   onOpenMrView?: () => void
   onSelectConflictFile?: (path: string) => void
 }
@@ -111,6 +114,7 @@ export function GitFileDiff({
   onOpenFileBlame: _onOpenFileBlame,
   bothTouchedFiles,
   mrDetail = null,
+  mrReviewState = null,
   onOpenMrView,
   onSelectConflictFile,
 }: Props) {
@@ -119,6 +123,7 @@ export function GitFileDiff({
   const activeTab = initialTab ?? tabInternal
   const [mrTabSelected, setMrTabSelected] = useState(false)
   const [perspective, setPerspective] = useState<MergeComparisonPerspective>('merge-result')
+  const fileMrReview = useMemo(() => (mrDetail ? (mrReviewState?.buildFileBridge(path) ?? null) : null), [mrDetail, mrReviewState, path])
   const { changes, hunks, error, loading, loadingMore, loadMoreContent } = useGitFileChanges(repo, hash, path, {
     perspective,
     previewBase: mrDetail?.previewTargetTip,
@@ -501,6 +506,16 @@ export function GitFileDiff({
         onClose={onClose}
       />
       {!conflictActive && currentView === 'diff' ? <WorktreeScopeBanner enabled={partial.enabled} scope={partial.scope} hasChanges={activeHunks.length > 0} /> : null}
+      {!conflictActive && currentView === 'diff' && viewport !== 'split' && fileMrReview && fileMrReview.outdatedThreads.length > 0 ? (
+        <OutdatedThreadsBanner
+          threads={fileMrReview.outdatedThreads}
+          currentUsername={fileMrReview.currentUsername}
+          onReplyThread={fileMrReview.onReplyThread}
+          onToggleResolve={fileMrReview.onToggleResolve}
+          onEditNote={fileMrReview.onEditNote}
+          onDeleteNote={fileMrReview.onDeleteNote}
+        />
+      ) : null}
 
       {/* Floating Find Box in Detail View */}
       {showFind && !conflictActive && !(mode === 'diff' && viewport === 'split') ? (
@@ -523,6 +538,21 @@ export function GitFileDiff({
       {currentView === 'mr' && mrDetail ? (
         <MrDetailView
           detail={mrDetail}
+          threads={mrReviewState?.threads}
+          threadsLoading={mrReviewState?.loading}
+          currentUsername={mrReviewState?.currentUsername}
+          onJumpToInlineThread={(thread) => {
+            const targetPath = thread.position?.filePath
+            setMrTabSelected(false)
+            if (targetPath && targetPath !== path && onSelectConflictFile) {
+              onSelectConflictFile(targetPath)
+            }
+          }}
+          onReplyThread={mrReviewState ? (threadId, body) => mrReviewState.postComment({ body, replyToThreadId: threadId }) : undefined}
+          onToggleResolveThread={mrReviewState?.toggleResolveThread}
+          onEditNote={mrReviewState?.editNote}
+          onDeleteNote={mrReviewState?.deleteNote}
+          onPostGeneralComment={mrReviewState ? (body) => mrReviewState.postComment({ body }) : undefined}
           showConflictFiles={false}
           showTopBar={false}
           onOpenConflictFile={(conflictPath) => {
@@ -567,6 +597,7 @@ export function GitFileDiff({
           isVirtualPreview={isVirtualPreview}
           previewTargetLabel={mrDetail?.targetBranch}
           previewSourceLabel={mrDetail?.sourceBranch}
+          mrReview={fileMrReview}
         />
       ) : error ? (
         <p className="m-0 px-3 py-2 text-xs text-fail">{error}</p>
@@ -595,6 +626,7 @@ export function GitFileDiff({
             searchNeedle={needle}
             activeLineIndex={activeLineIndex}
             changeMarkers={fileChangeMarkers}
+            mrReview={fileMrReview}
           />
         </div>
       ) : resolvedKind === 'image' ? (
@@ -620,6 +652,7 @@ export function GitFileDiff({
             onLoadMore={() => void loadMoreContent()}
             searchNeedle={needle}
             activeLineIndex={activeLineIndex}
+            mrReview={fileMrReview}
           />
         </div>
       ) : (viewport === 'full' || viewport === 'split') && aligned.length === 0 ? (
@@ -634,6 +667,8 @@ export function GitFileDiff({
             wordWrap={wordWrap}
             beforeBlameMap={beforeBlameMap}
             afterBlameMap={afterBlameMap}
+            repoId={repo}
+            mrReview={fileMrReview}
           />
           {changes?.contentTruncated ? <LoadMoreSegmentBar content={changes.content} loadingMore={loadingMore} onLoadMore={() => void loadMoreContent()} /> : null}
         </div>
@@ -657,6 +692,8 @@ export function GitFileDiff({
                   wordWrap={wordWrap}
                   blameMap={afterBlameMap}
                   partialActions={partial.actions}
+                  repoId={repo}
+                  mrReview={fileMrReview}
                 />
                 {!useStagedContent && changes?.contentTruncated ? (
                   <LoadMoreSegmentBar content={changes.content} loadingMore={loadingMore} onLoadMore={() => void loadMoreContent()} />
@@ -675,6 +712,8 @@ export function GitFileDiff({
                     wordWrap={wordWrap}
                     blameMap={afterBlameMap}
                     partialActions={partial.actions}
+                    repoId={repo}
+                    mrReview={fileMrReview}
                   />
                 </div>
               ))

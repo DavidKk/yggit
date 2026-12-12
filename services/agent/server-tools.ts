@@ -1,5 +1,13 @@
 import { BRANCH_AUDIT_SERVER_TOOL } from '@/lib/agent/branch-audit-capability'
 import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
+import {
+  buildCreateMrCommentInput,
+  filterAndShapeMrComments,
+  MR_COMMENT_POST_TOOL_NAME,
+  MR_COMMENT_READ_TOOL_NAME,
+  parsePostMrCommentArgs,
+  parseReadMrCommentsArgs,
+} from '@/lib/agent/mr-comment-tools'
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
@@ -20,6 +28,7 @@ import {
 } from '@/services/git/agent-impact'
 import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
+import { createLocalMrComment, getLocalMrDetail, listLocalMrComments } from '@/services/git/platform-mr'
 import { listGitCatalog } from '@/services/git/projects'
 import { inspectLocalDeltaSnapshot } from '@/services/git/workdesk-delta-store'
 
@@ -175,6 +184,91 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
           }
         }
         return { ok: true, data: res as unknown as Record<string, unknown> }
+      }
+
+      case MR_COMMENT_READ_TOOL_NAME: {
+        const parsed = parseReadMrCommentsArgs(args)
+        const targetRepo = parsed.repo || repo
+        const summary = !parsed.number ? await getGitRepoSummary({ repo: targetRepo }).catch(() => null) : null
+        const detailRes = await getLocalMrDetail({
+          repo: targetRepo,
+          number: parsed.number,
+          branch: summary?.currentBranch,
+          forceRefresh: parsed.forceRefresh,
+        })
+        if (detailRes.status.state !== 'ready') {
+          return {
+            ok: false,
+            error:
+              detailRes.status.state === 'rate_limited'
+                ? `Platform rate limit active; retry in ${detailRes.status.retryAfterSec}s.`
+                : detailRes.status.state === 'unsupported'
+                  ? 'Repository has no supported GitLab/GitHub remote.'
+                  : 'Platform authorization is required before reading MR/PR comments.',
+          }
+        }
+        const mrNumber = parsed.number ?? detailRes.detail?.number
+        if (!mrNumber) {
+          return { ok: false, error: 'No open Merge Request / Pull Request found for the current branch. Specify number explicitly.' }
+        }
+        const { collection } = await listLocalMrComments({
+          repo: targetRepo,
+          number: mrNumber,
+          forceRefresh: parsed.forceRefresh,
+        })
+        return {
+          ok: true,
+          data: filterAndShapeMrComments({
+            mr: detailRes.detail,
+            number: mrNumber,
+            collection,
+            filePath: parsed.filePath,
+            state: parsed.state,
+          }),
+        }
+      }
+
+      case MR_COMMENT_POST_TOOL_NAME: {
+        const parsed = parsePostMrCommentArgs(args)
+        if (!parsed.ok) {
+          return { ok: false, error: parsed.error }
+        }
+        const targetRepo = parsed.value.repo || repo
+        const summary = !parsed.value.number ? await getGitRepoSummary({ repo: targetRepo }).catch(() => null) : null
+        const detailRes = await getLocalMrDetail({
+          repo: targetRepo,
+          number: parsed.value.number,
+          branch: summary?.currentBranch,
+        })
+        if (detailRes.status.state !== 'ready') {
+          return {
+            ok: false,
+            error:
+              detailRes.status.state === 'rate_limited'
+                ? `Platform rate limit active; retry in ${detailRes.status.retryAfterSec}s.`
+                : detailRes.status.state === 'unsupported'
+                  ? 'Repository has no supported GitLab/GitHub remote.'
+                  : 'Platform authorization is required before posting MR/PR comments.',
+          }
+        }
+        const mrNumber = parsed.value.number ?? detailRes.detail?.number
+        if (!mrNumber) {
+          return { ok: false, error: 'No open Merge Request / Pull Request found for the current branch. Specify number explicitly.' }
+        }
+        const input = buildCreateMrCommentInput(parsed.value, detailRes.detail?.diffRefs)
+        const posted = await createLocalMrComment({
+          repo: targetRepo,
+          number: mrNumber,
+          input,
+        })
+        return {
+          ok: true,
+          data: {
+            mrNumber,
+            thread: posted.thread,
+            note: posted.note,
+          },
+        }
       }
 
       default:

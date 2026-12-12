@@ -1,24 +1,27 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { LuCopy, LuExternalLink, LuKeyRound, LuShieldCheck } from 'react-icons/lu'
+import { useEffect, useRef, useState } from 'react'
+import { LuCopy, LuKeyRound, LuShieldCheck } from 'react-icons/lu'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { localizePlatformError } from '@/components/git/mr/localize-platform-error'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, Modal, PasswordInput, TextInput } from '@/components/sk'
+import { ApiKeyInput, Button, Checkbox, Modal, resolveApiKeySaveAction, TextInput } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { getDriverMode } from '@/lib/git/driver'
-import { defaultGitAuthUsername, getEdgeOAuthAppConfig, saveEdgeGitCredential, saveEdgeOAuthAppConfig } from '@/lib/git/edge-auth'
+import { clearEdgeGitCredential, clearEdgeOAuthAppConfig, defaultGitAuthUsername, getEdgeOAuthAppConfig, saveEdgeGitCredential, saveEdgeOAuthAppConfig } from '@/lib/git/edge-auth'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import type { PlatformRepoTarget } from '@/lib/git/platform-mr-types'
 
 interface Props {
   open: boolean
   target: PlatformRepoTarget | null
+  authorized?: boolean
   onClose: () => void
   onSuccess: () => Promise<void> | void
   onSwitchToToken: () => void
+  onRevoke?: () => Promise<boolean>
 }
 
 function clientIdStorageKey(host: string): string {
@@ -30,16 +33,21 @@ function clientIdStorageKey(host: string): string {
  * Zero secrets are persisted in browser storage; Local saves token to host credentials
  * while Edge keeps the received token solely inside WebCrypto Vault.
  */
-export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken }: Props) {
+export function MrOAuthModal({ open, target, authorized = false, onClose, onSuccess, onSwitchToToken, onRevoke }: Props) {
   const t = useT()
   const notify = useNotification()
+  const confirm = useOptionalConfirm()
+  const [confirmingRevoke, setConfirmingRevoke] = useState(false)
   const mode = getDriverMode()
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [hasSavedSecret, setHasSavedSecret] = useState(false)
-  const [clearSavedSecret, setClearSavedSecret] = useState(false)
+  const [secretUnlocked, setSecretUnlocked] = useState(false)
+  const edgeSavedSecretRef = useRef<string | undefined>(undefined)
   const [callbackUrl, setCallbackUrl] = useState('')
   const [waitingPopup, setWaitingPopup] = useState(false)
+  const [writeAccess, setWriteAccess] = useState(true)
+  const [clearing, setClearing] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -47,34 +55,36 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
     setError('')
     setClientSecret('')
     setHasSavedSecret(false)
-    setClearSavedSecret(false)
+    setSecretUnlocked(false)
+    edgeSavedSecretRef.current = undefined
     setWaitingPopup(false)
+    const activeMode = getDriverMode()
     const fallbackCallback = typeof window !== 'undefined' ? `${window.location.origin}/api/git/mr/oauth/callback` : ''
     setCallbackUrl(fallbackCallback)
     const rememberedId = typeof window !== 'undefined' ? localStorage.getItem(clientIdStorageKey(target.host)) || '' : ''
     if (rememberedId) setClientId(rememberedId)
 
     let cancelled = false
-    if (mode === 'edge') {
+    if (activeMode === 'edge') {
       void getEdgeOAuthAppConfig(target.origin)
         .then((vaultApp) => {
           if (cancelled || !vaultApp) return
           if (!rememberedId && vaultApp.clientId) setClientId(vaultApp.clientId)
           if (vaultApp.clientSecret) {
-            setClientSecret(vaultApp.clientSecret)
+            edgeSavedSecretRef.current = vaultApp.clientSecret
             setHasSavedSecret(true)
           }
         })
         .catch(() => {})
     }
 
-    void fetch(`/api/git/mr/oauth/config?provider=${encodeURIComponent(target.provider)}&origin=${encodeURIComponent(target.origin)}&mode=${mode}`)
+    void fetch(`/api/git/mr/oauth/config?provider=${encodeURIComponent(target.provider)}&origin=${encodeURIComponent(target.origin)}&mode=${activeMode}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((body: { ok?: boolean; defaultClientId?: string; hasSavedClientSecret?: boolean; callbackUrl?: string } | null) => {
         if (cancelled || !body?.ok) return
         if (body.callbackUrl) setCallbackUrl(body.callbackUrl)
         if (!rememberedId && body.defaultClientId) setClientId(body.defaultClientId)
-        if (mode === 'local' && body.hasSavedClientSecret) setHasSavedSecret(true)
+        if (activeMode === 'local' && body.hasSavedClientSecret) setHasSavedSecret(true)
       })
       .catch(() => {})
 
@@ -128,21 +138,25 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
   const handleStartOAuth = async (e: React.FormEvent) => {
     e.preventDefault()
     const cleanId = clientId.trim()
-    const cleanSecret = clientSecret.trim()
     if (!cleanId) {
       setError(t('git.mr.oauthClientIdRequired'))
       return
     }
+    const secretAction = resolveApiKeySaveAction({ unlocked: secretUnlocked, value: clientSecret })
+    const clearSecret = secretAction.kind === 'clear' && hasSavedSecret
     setError('')
     try {
       localStorage.setItem(clientIdStorageKey(target.host), cleanId)
     } catch {
       // Ignore storage failures
     }
-    if (mode === 'edge') {
+    const activeMode = getDriverMode()
+    if (activeMode === 'edge') {
+      const nextEdgeSecret = secretAction.kind === 'set' ? secretAction.token : secretAction.kind === 'clear' ? undefined : edgeSavedSecretRef.current
+      edgeSavedSecretRef.current = nextEdgeSecret
       await saveEdgeOAuthAppConfig(target.origin, {
         clientId: cleanId,
-        clientSecret: cleanSecret || undefined,
+        clientSecret: nextEdgeSecret,
       })
     }
 
@@ -153,10 +167,11 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
         provider: target.provider,
         origin: target.origin,
         host: target.host,
-        mode,
+        mode: activeMode,
         clientId: cleanId,
-        clientSecret: cleanSecret || undefined,
-        clearSavedSecret,
+        clientSecret: secretAction.kind === 'set' ? secretAction.token : undefined,
+        clearSavedSecret: clearSecret,
+        writeAccess: target.provider === 'gitlab' ? writeAccess : true,
       }),
     })
     const body = (await res.json().catch(() => null)) as { ok?: boolean; authorizeUrl?: string; error?: { message?: string } } | null
@@ -172,8 +187,74 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
     }
   }
 
+  const handleRevoke = async () => {
+    if (!authorized || clearing) return
+    setConfirmingRevoke(true)
+    const confirmed = await (
+      confirm
+        ? confirm({
+            title: t('git.mr.revokeConfirmTitle'),
+            description: t('git.mr.revokeConfirmDesc'),
+            confirmLabel: t('git.mr.revokeConfirmBtn'),
+            confirmVariant: 'fail',
+          })
+        : Promise.resolve(typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(t('git.mr.revokeConfirmDesc')) : true)
+    ).finally(() => setConfirmingRevoke(false))
+    if (!confirmed) return
+
+    setClearing(true)
+    setError('')
+    try {
+      try {
+        localStorage.removeItem(clientIdStorageKey(target.host))
+        localStorage.removeItem(`yggit.git.auth.username:${target.host}`)
+      } catch {
+        // Ignore storage failures
+      }
+      const activeMode = getDriverMode()
+      if (onRevoke) {
+        const ok = await onRevoke()
+        if (!ok) {
+          setError(t('git.mr.revokeFailed'))
+          return
+        }
+      } else if (activeMode === 'edge') {
+        await clearEdgeGitCredential(target.origin)
+        await clearEdgeOAuthAppConfig(target.origin)
+      } else {
+        const credSearch = new URLSearchParams({ host: target.provider, baseUrl: target.origin })
+        const credRes = await fetch(`/api/git/credentials?${credSearch.toString()}`, { method: 'DELETE' })
+        if (!credRes.ok) {
+          setError(t('git.mr.revokeFailed'))
+          return
+        }
+        await fetch(`/api/git/mr/oauth/config?provider=${encodeURIComponent(target.provider)}&origin=${encodeURIComponent(target.origin)}&mode=${activeMode}`, {
+          method: 'DELETE',
+        }).catch(() => undefined)
+      }
+      setClientId('')
+      setClientSecret('')
+      setHasSavedSecret(false)
+      setSecretUnlocked(false)
+      edgeSavedSecretRef.current = undefined
+      setWaitingPopup(false)
+      notify.success(t('git.mr.revokeSuccess'))
+    } catch {
+      setError(t('git.mr.revokeFailed'))
+    } finally {
+      setClearing(false)
+    }
+  }
+
   return (
-    <Modal open={open} title={t('git.mr.oauthModalTitle', { host: target.host })} description={t('git.mr.oauthModalDesc', { host: target.host })} onClose={onClose} userConfirmOnly>
+    <Modal
+      open={open}
+      title={t('git.mr.oauthModalTitle', { host: target.host })}
+      description={t('git.mr.oauthModalDesc')}
+      busy={confirmingRevoke || clearing}
+      onClose={onClose}
+      userConfirmOnly
+    >
       <form onSubmit={handleStartOAuth} className="flex flex-col gap-3.5 py-1 text-xs">
         {callbackUrl ? (
           <div className="flex flex-col gap-1">
@@ -200,6 +281,7 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
           <TextInput
             id="mr-oauth-client-id"
             value={clientId}
+            disabled={authorized}
             placeholder={t('git.mr.oauthClientIdPlaceholder')}
             onChange={(e) => {
               setClientId(e.target.value)
@@ -209,35 +291,22 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
         </div>
 
         <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-2">
-            <label className="font-medium text-ink" htmlFor="mr-oauth-client-secret">
-              {t('git.mr.oauthClientSecretLabel')}
-            </label>
-            {mode === 'local' && hasSavedSecret && !clearSavedSecret && !clientSecret ? (
-              <button
-                type="button"
-                className="cursor-pointer text-[11px] text-ink-soft hover:text-fail"
-                onClick={() => {
-                  setClearSavedSecret(true)
-                  setHasSavedSecret(false)
-                }}
-              >
-                {t('git.mr.oauthClearSavedSecret')}
-              </button>
-            ) : null}
-          </div>
-          <PasswordInput
+          <label className="font-medium text-ink" htmlFor="mr-oauth-client-secret">
+            {t('git.mr.oauthClientSecretLabel')}
+          </label>
+          <ApiKeyInput
             id="mr-oauth-client-secret"
+            configured={hasSavedSecret}
             value={clientSecret}
-            placeholder={
-              mode === 'local' && hasSavedSecret && !clearSavedSecret && !clientSecret ? t('git.mr.oauthClientSecretSavedPlaceholder') : t('git.mr.oauthClientSecretPlaceholder')
-            }
-            onChange={(e) => {
-              setClientSecret(e.target.value)
-              if (e.target.value.trim()) setClearSavedSecret(false)
-            }}
+            unlocked={secretUnlocked}
+            disabled={authorized}
+            onChange={setClientSecret}
+            onUnlockedChange={setSecretUnlocked}
+            placeholder={t('git.mr.oauthClientSecretPlaceholder')}
           />
         </div>
+
+        {target.provider === 'gitlab' ? <Checkbox checked={writeAccess} onCheckedChange={setWriteAccess} disabled={authorized} label={t('git.mr.oauthWriteScopeLabel')} /> : null}
 
         {waitingPopup ? (
           <div className="inline-flex items-center gap-1.5 rounded border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-accent">
@@ -248,11 +317,13 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
 
         {error ? <p className="m-0 text-xs text-fail">{localizePlatformError(error, t, 'git.mr.errStartOAuthFailed')}</p> : null}
 
-        <div className="mt-1 flex items-center justify-between gap-2">
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <Button
             variant="plain"
             size="sm"
             type="button"
+            disabled={authorized || clearing}
+            className="bg-panel-2 hover:enabled:bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] hover:enabled:text-accent"
             onClick={() => {
               onClose()
               onSwitchToToken()
@@ -262,11 +333,12 @@ export function MrOAuthModal({ open, target, onClose, onSuccess, onSwitchToToken
             <span>{t('git.mr.oauthSwitchTokenBtn')}</span>
           </Button>
           <div className="flex items-center gap-2">
-            <Button variant="plain" size="sm" type="button" onClick={onClose}>
-              {t('git.operations.edgeAuthCancel')}
-            </Button>
-            <Button variant="accent" size="sm" type="submit">
-              <LuExternalLink className="size-3.5" aria-hidden="true" />
+            {authorized ? (
+              <Button variant="default" size="sm" type="button" disabled={clearing} onClick={() => void handleRevoke()}>
+                <span>{t('git.mr.revokeAction')}</span>
+              </Button>
+            ) : null}
+            <Button variant="accent" size="sm" type="submit" disabled={authorized || waitingPopup}>
               <span>{t('git.mr.oauthSubmitBtn')}</span>
             </Button>
           </div>

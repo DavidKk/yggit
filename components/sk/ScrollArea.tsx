@@ -149,6 +149,12 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(function S
       commitHorizontalThumb(null)
       return
     }
+    // Expose visible viewport width so sticky horizontal children never stretch to w-max
+    if (el.clientWidth > 0) {
+      el.style.setProperty('--scroll-viewport-w', `${el.clientWidth}px`)
+    } else {
+      el.style.removeProperty('--scroll-viewport-w')
+    }
     commitVerticalThumb(showVertical ? computeVerticalThumb(el) : null)
     commitHorizontalThumb(showHorizontal ? computeHorizontalThumb(el) : null)
   }, [commitHorizontalThumb, commitVerticalThumb, showHorizontal, showVertical])

@@ -29,6 +29,7 @@ import { GIT_WORLD_TREE_BG_STYLE, GitLogActiveFileViewer, GitLogNoRepoState, Git
 import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
 import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
 import { type GitLogPageProps, highlightOf, isError, isGitSelection, selectionFor, SIDEBAR_MIN, syncApplyViewUrl, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
+import { MrAuthBridgeModals } from '@/components/git/mr/MrSidebarSection'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useGitSidebarWebMcp } from '@/components/git/sidebar/useGitSidebarWebMcp'
 import { useMergeConflicts } from '@/components/git/useMergeConflicts'
@@ -509,18 +510,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const highlight = view ? highlightOf(view, selection) : ''
   const scopeMiss = Boolean(view && commits.length === 0)
   const { commits: displayCommits, segments: displaySegments } = useGitHubCommitAvatars(view, commits, segments)
-  const {
-    mrDetail,
-    bothTouchedFiles,
-    setBothTouchedFiles,
-    effectiveConflictFiles,
-    effectiveConflictFileCounts,
-    effectiveConflictRecord,
-    handleSelectMr,
-    mrLogNav,
-    pendingLogFind,
-    consumePendingLogFind,
-  } = useSelectedMrContext({
+  const mr = useSelectedMrContext({
     view,
     commits,
     selected,
@@ -560,9 +550,11 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     refresh: refreshAfterMutation,
   })
 
-  const openCommitFilePanel = (type: 'history' | 'blame', path: string) => {
-    setSelectedFile(path)
-    setFilePanel({ type, path, hash: selected?.hash })
+  const closeRightFileTree = () => {
+    closeFileDiff()
+    setSelectedHash('')
+    setLineageHashes(null)
+    setFilePanel(null)
   }
 
   return (
@@ -615,7 +607,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
         ) : (
           <div ref={frameRef} className="relative flex min-h-0 flex-1 overflow-hidden" style={frameStyle}>
             {filePanel ||
-            (selected && (selectedFile || (mrViewActive && mrDetail) || (conflictViewActive && (conflicts[selected.hash] || mrDetail?.previewConflictFiles?.length)))) ? (
+            (selected && (selectedFile || (mrViewActive && mr.mrDetail) || (conflictViewActive && (conflicts[selected.hash] || mr.mrDetail?.previewConflictFiles?.length)))) ? (
               selected ? (
                 <GitLogActiveFileViewer
                   repo={view.repo}
@@ -628,9 +620,10 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   toggleConflictView={toggleConflictView}
                   onOpenConflictView={handleOpenConflictView}
                   onLocateCommit={handleLocateCommit}
-                  bothTouchedFiles={bothTouchedFiles}
-                  mrDetail={mrDetail}
-                  mrLogNav={mrLogNav}
+                  bothTouchedFiles={mr.bothTouchedFiles}
+                  mrDetail={mr.mrDetail}
+                  mrReviewState={mr.mrReviewState}
+                  mrLogNav={mr.mrLogNav}
                   t={t}
                 />
               ) : null
@@ -663,7 +656,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onBranchHoverEnd={handleBranchHoverEnd}
                   onRefresh={forceRefresh}
                   runWithGraphRollback={runWithGraphRollback}
-                  onSelectMr={(item) => void handleSelectMr(item)}
+                  onSelectMr={(item) => void mr.handleSelectMr(item)}
                 />
                 <PanelSplitter
                   label={t('git.splitter.sidebar')}
@@ -700,8 +693,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   conflicts={conflicts}
                   historyScrollRef={historyScrollRef}
                   focusRequest={focusRequest}
-                  pendingFind={pendingLogFind}
-                  onConsumePendingFind={consumePendingLogFind}
+                  pendingFind={mr.pendingLogFind}
+                  onConsumePendingFind={mr.consumePendingLogFind}
                   locateStatus={locateStatus}
                   soloBranch={soloBranch}
                   soloRemote={soloRemote}
@@ -760,27 +753,28 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   commit={selected}
                   width={treeWidth}
                   title={selectedIsWorktree ? t('git.panel.worktree') : t('git.panel.files')}
-                  conflictFiles={effectiveConflictFiles}
-                  conflictFileCounts={effectiveConflictFileCounts}
+                  conflictFiles={mr.effectiveConflictFiles}
+                  conflictFileCounts={mr.effectiveConflictFileCounts}
                   conflictFileResolutions={conflicts[selected.hash]?.fileResolutions}
                   defaultConflictsOnly={conflictViewActive}
                   selectedPath={filePanel ? filePanel.path : selectedFile}
                   selectedScope={selectedWorktreeScope}
                   onFilesLoaded={handleCommitFilesLoaded}
-                  onBothTouchedLoaded={setBothTouchedFiles}
+                  onBothTouchedLoaded={mr.setBothTouchedFiles}
                   onCommitSuccess={handleCommitSuccess}
                   onRefresh={forceRefresh}
-                  mrDetail={mrDetail}
+                  mrDetail={mr.mrDetail}
                   onOpenMrView={() => openMrView(selected.hash)}
-                  onSelect={(path, status, scope) => selectCommitFile(path, status, effectiveConflictRecord, scope)}
-                  onOpenFileHistory={(path) => openCommitFilePanel('history', path)}
-                  onOpenFileBlame={(path) => openCommitFilePanel('blame', path)}
-                  onClose={() => {
-                    closeFileDiff()
-                    setSelectedHash('')
-                    setLineageHashes(null)
-                    setFilePanel(null)
+                  onSelect={(path, status, scope) => selectCommitFile(path, status, mr.effectiveConflictRecord, scope)}
+                  onOpenFileHistory={(path) => {
+                    setSelectedFile(path)
+                    setFilePanel({ type: 'history', path, hash: selected?.hash })
                   }}
+                  onOpenFileBlame={(path) => {
+                    setSelectedFile(path)
+                    setFilePanel({ type: 'blame', path, hash: selected?.hash })
+                  }}
+                  onClose={closeRightFileTree}
                 />
               </>
             ) : null}
@@ -794,6 +788,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           rename={{ modal: renameModal, setModal: setRenameModal, execute: executeRenameBranch }}
           createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: executeCreateBranch }}
         />
+
+        {view && !isError(view) ? <MrAuthBridgeModals repo={view.repo} remoteUrl={view.remoteUrl} currentBranch={view.branch} /> : null}
       </div>
     </div>
   )

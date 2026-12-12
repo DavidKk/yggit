@@ -2,6 +2,7 @@ export { AffixedTextInput, type AffixedTextInputProps } from '@/components/sk/Af
 export { API_KEY_SEALED_MASK, ApiKeyInput, type ApiKeyInputProps, type ApiKeySaveAction, resolveApiKeySaveAction } from '@/components/sk/ApiKeyInput'
 export { Badge, type BadgeProps, type BadgeTone } from '@/components/sk/Badge'
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '@/components/sk/Button'
+export { Checkbox, type CheckboxProps, type CheckboxSize } from '@/components/sk/Checkbox'
 export { CodeEditor, type CodeEditorProps, type CodeEditorViewMode, type CodeEditorWordWrap } from '@/components/sk/CodeEditor'
 export type { CodeEditorInlineAssistConfig, CodeEditorInlineAssistLabels, CodeEditorInlinePhase, CodeEditorInlinePresetAction } from '@/components/sk/CodeEditorInlineAssist'
 export { Combobox, type ComboboxProps } from '@/components/sk/Combobox'

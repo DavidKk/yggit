@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { getDriverMode } from '@/lib/git/driver'
-import { clearEdgeGitCredential, defaultGitAuthUsername, getStoredEdgeGitCredential, requestEdgeGitAuth, saveEdgeGitCredential } from '@/lib/git/edge-auth'
+import { clearEdgeGitCredential, clearEdgeOAuthAppConfig, defaultGitAuthUsername, getStoredEdgeGitCredential, requestEdgeGitAuth, saveEdgeGitCredential } from '@/lib/git/edge-auth'
 import {
   buildMrDetailCacheKey,
   buildMrListCacheKey,
@@ -267,8 +267,38 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
     [repo, target, mode, remoteUrl]
   )
 
+  const revokeAuthorization = useCallback(async (): Promise<boolean> => {
+    if (!target) return false
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem(`yggit.mr.oauth.clientId:${target.host}`)
+        localStorage.removeItem(`yggit.git.auth.username:${target.host}`)
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    if (mode === 'local') {
+      const search = new URLSearchParams({ host: target.provider, baseUrl: target.origin })
+      const [credRes] = await Promise.all([
+        fetch(`/api/git/credentials?${search.toString()}`, { method: 'DELETE' }),
+        fetch(`/api/git/mr/oauth/config?provider=${encodeURIComponent(target.provider)}&origin=${encodeURIComponent(target.origin)}&mode=local`, {
+          method: 'DELETE',
+        }).catch(() => undefined),
+      ])
+      if (!credRes.ok) return false
+    } else {
+      await clearEdgeGitCredential(target.origin)
+      await clearEdgeOAuthAppConfig(target.origin).catch(() => undefined)
+    }
+    clearPlatformApiCache(`${target.origin}::`)
+    clearMrClientCache(repo)
+    setError('')
+    await loadList({ forceRefresh: true })
+    return true
+  }, [target, mode, repo, loadList])
+
   const authorize = useCallback(
-    async (reasonHint?: string, onError?: (message: string) => void): Promise<boolean> => {
+    async (reasonHint?: string, onError?: (message: string) => void, onSwitchToOAuth?: () => void, authorized = statusStateRef.current === 'ready'): Promise<boolean> => {
       if (!target) return false
       const response = await requestEdgeGitAuth({
         id: `platform-mr-${target.host}-${Date.now()}`,
@@ -283,8 +313,15 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
         defaultUsername: defaultGitAuthUsername(target.host),
         isRetry: false,
         reason: reasonHint,
+        canSwitchToOAuth: Boolean(onSwitchToOAuth),
+        authorized,
+        onRevoke: revokeAuthorization,
       })
-      if (response.cancelled || !response.password.trim()) return false
+      if (response.cancelled) {
+        if (response.switchToOAuth) onSwitchToOAuth?.()
+        return false
+      }
+      if (!response.reuseSaved && !response.password.trim()) return false
 
       if (mode === 'local') {
         const res = await fetch('/api/git/credentials', {
@@ -294,6 +331,8 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
             host: target.provider,
             baseUrl: target.origin,
             token: response.password.trim(),
+            username: response.username.trim(),
+            reuseSaved: Boolean(response.reuseSaved),
             hostOnly: true,
           }),
         })
@@ -313,24 +352,8 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
       await loadList({ forceRefresh: true })
       return true
     },
-    [target, mode, remoteUrl, repo, loadList]
+    [target, mode, remoteUrl, repo, loadList, revokeAuthorization]
   )
-
-  const revokeAuthorization = useCallback(async (): Promise<boolean> => {
-    if (!target) return false
-    if (mode === 'local') {
-      const search = new URLSearchParams({ host: target.provider, baseUrl: target.origin })
-      const res = await fetch(`/api/git/credentials?${search.toString()}`, { method: 'DELETE' })
-      if (!res.ok) return false
-    } else {
-      await clearEdgeGitCredential(target.origin)
-    }
-    clearPlatformApiCache(`${target.origin}::`)
-    clearMrClientCache(repo)
-    setError('')
-    await loadList({ forceRefresh: true })
-    return true
-  }, [target, mode, repo, loadList])
 
   return {
     supported: Boolean(target),

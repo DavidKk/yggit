@@ -49,6 +49,7 @@ type StoredCredential = {
   host: Exclude<GitProjectHost, 'local'>
   baseUrl: string
   label: string
+  username?: string
   token: string
   refreshToken?: string
   expiresAt?: number
@@ -586,20 +587,30 @@ function findCredential(host: Exclude<GitProjectHost, 'local'>, baseUrl: string)
   return readCredentials().find((item) => item.host === host && item.baseUrl.toLowerCase().replace(/\/$/, '') === root)
 }
 
+/** Resolve non-secret host credential status + remembered username for PAT authorization dialogs. */
+export function findLocalCredentialSummary(originUrl: string, host?: Exclude<GitProjectHost, 'local'>): { hasSavedToken: boolean; username?: string } {
+  const root = originUrl.trim().toLowerCase().replace(/\/$/, '')
+  if (!root) return { hasSavedToken: false }
+  const cred = readCredentials().find((item) => (!host || item.host === host) && item.baseUrl.toLowerCase().replace(/\/$/, '') === root)
+  if (!cred?.token) return { hasSavedToken: false }
+  return { hasSavedToken: true, username: cred.username || cred.label || undefined }
+}
+
 /** Resolve stored host token metadata for internal server-side OpenAPI adapters without exposing secrets to API responses. */
 export function findLocalHostCredential(
   host: Exclude<GitProjectHost, 'local'>,
   originUrl: string
-): { id: string; token: string; label: string; refreshToken?: string; expiresAt?: number } | null {
+): { id: string; token: string; label: string; username?: string; refreshToken?: string; expiresAt?: number } | null {
   const cred = findCredential(host, originUrl)
   if (!cred?.token) return null
-  return { id: cred.id, token: cred.token, label: cred.label, refreshToken: cred.refreshToken, expiresAt: cred.expiresAt }
+  return { id: cred.id, token: cred.token, label: cred.label, username: cred.username, refreshToken: cred.refreshToken, expiresAt: cred.expiresAt }
 }
 
 async function saveCredential(input: {
   host: Exclude<GitProjectHost, 'local'>
   baseUrl: string
   token: string
+  username?: string
   refreshToken?: string
   expiresAt?: number
 }): Promise<StoredCredential> {
@@ -620,6 +631,8 @@ async function saveCredential(input: {
   const credential: StoredCredential = existing || { id: projectId(`${input.host}:${baseUrl}:${Date.now()}`), host: input.host, baseUrl, label: '', token: '' }
   credential.token = token
   credential.label = user.username || user.login || baseUrl
+  const cleanUsername = input.username?.trim()
+  if (cleanUsername) credential.username = cleanUsername
   if (input.refreshToken !== undefined) credential.refreshToken = input.refreshToken || undefined
   else if (existing) delete credential.refreshToken
   if (input.expiresAt !== undefined) credential.expiresAt = input.expiresAt || undefined
@@ -633,25 +646,30 @@ export async function authorizeGitHostCredentialOnly(input: {
   host: Exclude<GitProjectHost, 'local'>
   baseUrl: string
   token: string
+  username?: string
+  reuseSaved?: boolean
   refreshToken?: string
   expiresAt?: number
 }): Promise<{ ok: true; host: Exclude<GitProjectHost, 'local'>; baseUrl: string; label: string }> {
   const baseUrl = input.baseUrl.trim().replace(/\/$/, '')
+  const existing = input.reuseSaved ? findCredential(input.host, baseUrl) : undefined
+  const resolvedToken = input.token.trim() || existing?.token || ''
   const credential = await saveCredential({
     host: input.host,
     baseUrl,
-    token: input.token,
-    refreshToken: input.refreshToken,
-    expiresAt: input.expiresAt,
+    token: resolvedToken,
+    username: input.username,
+    refreshToken: input.refreshToken ?? existing?.refreshToken,
+    expiresAt: input.expiresAt ?? existing?.expiresAt,
   })
   return { ok: true, host: credential.host, baseUrl: credential.baseUrl, label: credential.label }
 }
 
 /** Remove stored host-level credential for an origin without modifying imported project catalog entries. */
-export function revokeGitHostCredential(input: { host: Exclude<GitProjectHost, 'local'>; baseUrl: string }): { ok: true; removed: boolean } {
+export function revokeGitHostCredential(input: { host?: Exclude<GitProjectHost, 'local'>; baseUrl: string }): { ok: true; removed: boolean } {
   const root = input.baseUrl.trim().toLowerCase().replace(/\/$/, '')
   const credentials = readCredentials()
-  const next = credentials.filter((item) => !(item.host === input.host && item.baseUrl.toLowerCase().replace(/\/$/, '') === root))
+  const next = credentials.filter((item) => !((!input.host || item.host === input.host) && item.baseUrl.toLowerCase().replace(/\/$/, '') === root))
   const removed = next.length !== credentials.length
   if (removed) writeCredentials(next)
   return { ok: true, removed }

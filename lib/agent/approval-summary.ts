@@ -146,5 +146,38 @@ export function summarizeStructuredToolCall(toolName: string, args: Record<strin
     }
   }
 
+  if (toolName === 'yggit_read_mr_comments') {
+    const number = typeof args.number === 'number' || typeof args.number === 'string' ? String(args.number).trim() : ''
+    const filePath = readStr(args, 'filePath')
+    const targetLabel = number ? `#${number.replace(/^[#!]/, '')}` : 'current branch MR/PR'
+    return {
+      risk: 'readonly',
+      scope: 'local',
+      category: 'read_status_log',
+      commandPreview,
+      summary: filePath ? `Read MR/PR comments for ${targetLabel} (${filePath})` : `Read MR/PR comments for ${targetLabel}`,
+    }
+  }
+
+  if (toolName === 'yggit_post_mr_comment') {
+    const number = typeof args.number === 'number' || typeof args.number === 'string' ? String(args.number).trim() : ''
+    const targetLabel = number ? `#${number.replace(/^[#!]/, '')}` : 'current branch MR/PR'
+    const filePath = readStr(args, 'filePath')
+    const line = typeof args.line === 'number' ? args.line : Number(args.line)
+    const replyTo = readStr(args, 'replyToThreadId')
+    const detail = replyTo
+      ? `reply to thread ${replyTo.slice(0, 12)}`
+      : filePath && Number.isFinite(line) && line > 0
+        ? `inline at ${filePath}:${Math.trunc(line)}`
+        : 'general discussion'
+    return {
+      risk: 'write',
+      scope: 'remote',
+      category: 'remote_push',
+      commandPreview,
+      summary: `Post MR/PR comment on ${targetLabel} (${detail})`,
+    }
+  }
+
   return null
 }

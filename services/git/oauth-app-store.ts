@@ -66,3 +66,14 @@ export function saveLocalOAuthAppConfig(input: {
   if (!existing) apps.push(nextEntry)
   writeOAuthApps(apps)
 }
+
+/** Delete remembered host-side OAuth Client ID / Secret for an origin. */
+export function deleteLocalOAuthAppConfig(provider: Exclude<GitProjectHost, 'local'>, originUrl: string): boolean {
+  const root = originUrl.trim().toLowerCase().replace(/\/$/, '')
+  if (!root) return false
+  const apps = readOAuthApps()
+  const filtered = apps.filter((item) => !(item.provider === provider && item.origin.toLowerCase().replace(/\/$/, '') === root))
+  if (filtered.length === apps.length) return false
+  writeOAuthApps(filtered)
+  return true
+}

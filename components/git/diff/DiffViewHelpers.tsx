@@ -1,14 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { LuPencil } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
-import type { ThemedToken } from 'shiki'
 
-import { type DiffPartialActions, WorktreeHunkActionButtons, WorktreeLineActionButtons } from '@/components/git/diff/WorktreeDiffActions'
+import { type DiffPartialActions, WorktreeLineActionButtons } from '@/components/git/diff/WorktreeDiffActions'
 import { GitCodePane } from '@/components/git/GitCodePane'
 import type { GitFilePane } from '@/components/git/GitFilePreview'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
+import { CodeLineGutterReviewTrigger, GitRowReviewSlot, type MrCodeReviewBridge, SharedCodeContextMenu } from '@/components/git/mr/GitPaneReviewSlot'
+import { useDiffLineReview } from '@/components/git/mr/useDiffLineReview'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { Button } from '@/components/sk'
 import { countContentLines } from '@/lib/git/content-segments'
@@ -16,6 +17,8 @@ import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import { computeIntraDiff } from '@/lib/git/intra-diff'
 import { cn } from '@/lib/utils'
+
+export { HunkBlock } from '@/components/git/diff/DiffHunkBlock'
 
 export const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 
@@ -256,6 +259,8 @@ export function PlainRows({
   wordWrap,
   blameMap,
   partialActions,
+  repoId,
+  mrReview,
 }: {
   rows: AlignedRow[]
   path: string
@@ -265,9 +270,20 @@ export function PlainRows({
   wordWrap?: boolean
   blameMap?: Record<number, GitBlameLine>
   partialActions?: DiffPartialActions
+  repoId?: string
+  mrReview?: MrCodeReviewBridge | null
 }) {
+  const t = useT()
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
   const locale = useLocaleCode()
+  const { contextMenu, closeContextMenu, composer, openComposer, closeComposer, submitComposer, openContextMenu } = useDiffLineReview({
+    path,
+    containerRef,
+    mrReview,
+    defaultSide: 'source',
+    canComment: Boolean(mrReview?.canPostComments),
+  })
 
   const lineTargetMaps = useMemo(() => {
     if (!partialActions || !hunks) return null
@@ -325,14 +341,19 @@ export function PlainRows({
   let liveAt = 0
   let delAt = 0
   return (
-    <div onMouseLeave={() => setHoveredIdx(null)} className={wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max'}>
+    <div ref={containerRef} onMouseLeave={() => setHoveredIdx(null)} className={wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max'}>
       {enrichedRows.map((row, index) => {
         const tokens = row.kind === 'del' ? delTokens?.[delAt++] : liveTokens?.[liveAt++]
         const isActive = activeIndex === index
         const isHovered = hoveredIdx === index
         const isMatch = Boolean(searchNeedle && row.text.toLowerCase().includes(searchNeedle.toLowerCase()))
-        const lineNo = row.newNo ?? row.oldNo
-        const blame = lineNo ? blameMap?.[lineNo] : undefined
+        const lineSide = row.kind === 'del' ? ('target' as const) : ('source' as const)
+        const lineNo = lineSide === 'target' ? row.oldNo : (row.newNo ?? row.oldNo)
+        const blame = (row.newNo ?? row.oldNo) ? blameMap?.[row.newNo ?? row.oldNo!] : undefined
+        const lineThreads = lineNo ? (lineSide === 'target' ? mrReview?.targetThreadsByLine.get(lineNo) : mrReview?.sourceThreadsByLine.get(lineNo)) : undefined
+        const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
+        const sideLabel = lineSide === 'target' ? t('git.mr.sideTargetLabel') : t('git.mr.sideSourceLabel')
+        const showComposerHere = Boolean(composer && lineNo && composer.lineNo === lineNo && composer.side === lineSide)
         const partialTarget =
           lineTargetMaps && partialActions
             ? row.kind === 'add' && row.newNo !== undefined
@@ -342,48 +363,96 @@ export function PlainRows({
                 : undefined
             : undefined
         return (
-          <div
-            key={index}
-            data-diff-line-idx={index}
-            onMouseEnter={() => setHoveredIdx(index)}
-            className={cn(
-              'group/diffrow relative flex items-center transition-colors',
-              wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max',
-              row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#064e3b]/22 dark:text-ink border-l-2 border-emerald-500/70',
-              row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#881337]/22 dark:text-ink border-l-2 border-rose-500/70',
-              isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
-              !isActive && isMatch && 'bg-accent/5',
-              isHovered && !isActive && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
-            )}
-          >
-            <span className="w-12 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.newNo ?? row.oldNo ?? ''}</span>
-            <GitDiffCodeText kind={row.kind} text={row.text} tokens={tokens} searchNeedle={searchNeedle} isActiveLine={isActive} wrap={wordWrap} diffRanges={row.diffRanges} />
-            {blame && (
-              <span
-                className={cn(
-                  'pl-6 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic transition-opacity duration-150',
-                  isHovered ? 'opacity-100' : 'opacity-0 group-hover/diffrow:opacity-100'
-                )}
-                title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-              >
-                {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-              </span>
-            )}
-            {partialTarget && partialActions && (
-              <WorktreeLineActionButtons
-                scope={partialActions.scope}
-                hunkIndex={partialTarget.hunkIndex}
-                lineIndex={partialTarget.lineIndex}
-                busyKey={partialActions.busyKey}
-                visible={isHovered}
-                onStageLine={partialActions.onStageLine}
-                onUnstageLine={partialActions.onUnstageLine}
-                onDiscardLine={partialActions.onDiscardLine}
+          <div key={index}>
+            <div
+              data-diff-line-idx={index}
+              data-code-line-no={lineNo}
+              data-code-line-text={row.text}
+              onMouseEnter={() => setHoveredIdx(index)}
+              onContextMenu={(event) => {
+                openContextMenu(event, {
+                  lineNo,
+                  lineText: row.text,
+                  side: lineSide,
+                  canCommentLine: Boolean(mrReview?.canPostComments && lineNo),
+                  sideLabelOverride: sideLabel,
+                })
+              }}
+              className={cn(
+                'group/diffrow relative flex items-center transition-colors',
+                wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max',
+                row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#064e3b]/22 dark:text-ink border-l-2 border-emerald-500/70',
+                row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#881337]/22 dark:text-ink border-l-2 border-rose-500/70',
+                isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
+                !isActive && isMatch && 'bg-accent/5',
+                isHovered && !isActive && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
+              )}
+            >
+              <CodeLineGutterReviewTrigger
+                lineNo={lineNo}
+                threadsCount={lineThreads?.length ?? 0}
+                unresolvedCount={unresolvedCount}
+                canComment={Boolean(mrReview?.canPostComments && lineNo)}
+                isHovered={isHovered}
+                onOpenComposer={() => {
+                  if (lineNo) openComposer(lineNo, lineSide)
+                }}
               />
-            )}
+              <span className="w-12 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.newNo ?? row.oldNo ?? ''}</span>
+              <GitDiffCodeText kind={row.kind} text={row.text} tokens={tokens} searchNeedle={searchNeedle} isActiveLine={isActive} wrap={wordWrap} diffRanges={row.diffRanges} />
+              {blame && (
+                <span
+                  className={cn(
+                    'pl-6 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic transition-opacity duration-150',
+                    isHovered ? 'opacity-100' : 'opacity-0 group-hover/diffrow:opacity-100'
+                  )}
+                  title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
+                >
+                  {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
+                </span>
+              )}
+              {partialTarget && partialActions && (
+                <WorktreeLineActionButtons
+                  scope={partialActions.scope}
+                  hunkIndex={partialTarget.hunkIndex}
+                  lineIndex={partialTarget.lineIndex}
+                  busyKey={partialActions.busyKey}
+                  visible={isHovered}
+                  onStageLine={partialActions.onStageLine}
+                  onUnstageLine={partialActions.onUnstageLine}
+                  onDiscardLine={partialActions.onDiscardLine}
+                />
+              )}
+            </div>
+            <GitRowReviewSlot
+              filePath={path}
+              lineNo={lineNo}
+              sideLabel={sideLabel}
+              threads={lineThreads}
+              currentUsername={mrReview?.currentUsername}
+              composerDraft={showComposerHere ? (composer?.initialBody ?? '') : null}
+              onCloseComposer={closeComposer}
+              onSubmitComment={lineNo && mrReview ? (body) => submitComposer(lineNo, lineSide, body) : undefined}
+              onReplyThread={mrReview?.onReplyThread}
+              onPostGeneralComment={mrReview?.onPostGeneralComment}
+              onToggleResolve={mrReview?.onToggleResolve}
+              onEditNote={mrReview?.onEditNote}
+              onDeleteNote={mrReview?.onDeleteNote}
+            />
           </div>
         )
       })}
+      <SharedCodeContextMenu
+        context={contextMenu}
+        repoId={repoId}
+        branch={mrReview?.branch}
+        commitHash={mrReview?.commitHash}
+        mrNumber={mrReview?.mrNumber}
+        onClose={closeContextMenu}
+        onStartComment={({ lineNo, initialBody }) => {
+          openComposer(lineNo, contextMenu?.targetSide ?? 'source', initialBody ?? '')
+        }}
+      />
     </div>
   )
 }
@@ -449,6 +518,8 @@ export function SplitRows({
   wordWrap,
   beforeBlameMap,
   afterBlameMap,
+  repoId,
+  mrReview,
 }: {
   rows: AlignedRow[]
   path: string
@@ -457,6 +528,8 @@ export function SplitRows({
   wordWrap?: boolean
   beforeBlameMap?: Record<number, GitBlameLine>
   afterBlameMap?: Record<number, GitBlameLine>
+  repoId?: string
+  mrReview?: MrCodeReviewBridge | null
 }) {
   const t = useT()
   const pairs = useMemo(() => splitPairs(rows), [rows])
@@ -482,6 +555,7 @@ export function SplitRows({
       })),
     [pairs]
   )
+  const handleScrollSync = useCallback((next: number) => setScrollTop(next), [])
   return (
     <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 bg-paper p-2">
       <GitCodePane
@@ -489,180 +563,32 @@ export function SplitRows({
         path={path}
         rows={left}
         scrollTop={scrollTop}
-        onScroll={setScrollTop}
+        onScroll={handleScrollSync}
         targetLine={target < 0 ? undefined : target}
         targetSequence={targetSequence}
         wordWrap={wordWrap}
         blameMap={beforeBlameMap}
+        mrReview={mrReview}
+        reviewSide="target"
+        canComment={Boolean(mrReview?.canPostComments)}
+        repoId={repoId}
       />
       <GitCodePane
         label={t('git.diff.after')}
         path={path}
         rows={right}
         scrollTop={scrollTop}
-        onScroll={setScrollTop}
+        onScroll={handleScrollSync}
         targetLine={target < 0 ? undefined : target}
         targetSequence={targetSequence}
         wordWrap={wordWrap}
         blameMap={afterBlameMap}
+        mrReview={mrReview}
+        reviewSide="source"
+        canComment={Boolean(mrReview?.canPostComments)}
+        outdatedThreads={mrReview?.outdatedThreads}
+        repoId={repoId}
       />
-    </div>
-  )
-}
-
-export function HunkBlock({
-  hunk,
-  path,
-  hunkIndex,
-  lineOffset = 0,
-  activeIndex,
-  searchNeedle,
-  wordWrap,
-  blameMap,
-  partialActions,
-}: {
-  hunk: Hunk
-  path: string
-  hunkIndex?: number
-  lineOffset?: number
-  activeIndex?: number
-  searchNeedle?: string
-  wordWrap?: boolean
-  blameMap?: Record<number, GitBlameLine>
-  partialActions?: DiffPartialActions
-}) {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
-  const locale = useLocaleCode()
-
-  // Compute intra-diff for paired deletions and additions in hunk
-  const enrichedLines = useMemo(() => {
-    const result: Array<(typeof hunk.lines)[number] & { diffRanges?: Array<[number, number]> }> = []
-    let i = 0
-    while (i < hunk.lines.length) {
-      if (hunk.lines[i].kind === 'context' || hunk.lines[i].kind === 'meta') {
-        result.push(hunk.lines[i])
-        i++
-        continue
-      }
-      const dels: Array<(typeof hunk.lines)[number]> = []
-      const adds: Array<(typeof hunk.lines)[number]> = []
-      while (i < hunk.lines.length && hunk.lines[i].kind === 'del') {
-        dels.push(hunk.lines[i])
-        i++
-      }
-      while (i < hunk.lines.length && hunk.lines[i].kind === 'add') {
-        adds.push(hunk.lines[i])
-        i++
-      }
-      const pairCount = Math.min(dels.length, adds.length)
-      const delRangesMap = new Map<number, Array<[number, number]>>()
-      const addRangesMap = new Map<number, Array<[number, number]>>()
-      for (let k = 0; k < pairCount; k++) {
-        const { oldRanges, newRanges } = computeIntraDiff(dels[k].text, adds[k].text)
-        delRangesMap.set(k, oldRanges)
-        addRangesMap.set(k, newRanges)
-      }
-      dels.forEach((del, idx) => result.push({ ...del, diffRanges: delRangesMap.get(idx) }))
-      adds.forEach((add, idx) => result.push({ ...add, diffRanges: addRangesMap.get(idx) }))
-    }
-    return result
-  }, [hunk])
-
-  const oldLines = useMemo(() => enrichedLines.filter((line) => line.kind === 'context' || line.kind === 'del').map((line) => line.text), [enrichedLines])
-  const newLines = useMemo(() => enrichedLines.filter((line) => line.kind === 'context' || line.kind === 'add').map((line) => line.text), [enrichedLines])
-  const oldTokens = useGitLineTokens(oldLines, path)
-  const newTokens = useGitLineTokens(newLines, path)
-
-  const renderedLines = useMemo(() => {
-    let oldAt = 0
-    let newAt = 0
-    const result: Array<{ line: (typeof enrichedLines)[number]; tokens: ThemedToken[] | undefined }> = []
-    for (const line of enrichedLines) {
-      let tokens: ThemedToken[] | undefined
-      if (line.kind === 'del') {
-        tokens = oldTokens?.[oldAt]
-        oldAt += 1
-      } else if (line.kind === 'add') {
-        tokens = newTokens?.[newAt]
-        newAt += 1
-      } else if (line.kind === 'context') {
-        tokens = newTokens?.[newAt] ?? oldTokens?.[oldAt]
-        oldAt += 1
-        newAt += 1
-      }
-      result.push({ line, tokens })
-    }
-    return result
-  }, [enrichedLines, oldTokens, newTokens])
-
-  return (
-    <div onMouseLeave={() => setHoveredIdx(null)} className={wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max'}>
-      <div className="flex items-center justify-between gap-2 border-b border-line bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] px-3 py-0.5 text-ink-soft">
-        <span className="min-w-0 truncate">{hunk.header}</span>
-        {partialActions && hunkIndex !== undefined ? (
-          <span className="sticky right-2 z-10 ml-auto shrink-0">
-            <WorktreeHunkActionButtons
-              scope={partialActions.scope}
-              hunkIndex={hunkIndex}
-              busyKey={partialActions.busyKey}
-              onStageHunk={partialActions.onStageHunk}
-              onUnstageHunk={partialActions.onUnstageHunk}
-              onDiscardHunk={partialActions.onDiscardHunk}
-            />
-          </span>
-        ) : null}
-      </div>
-      {renderedLines.map(({ line, tokens }, index) => {
-        const lineIdx = lineOffset + index
-        const isActive = activeIndex === lineIdx
-        const isHovered = hoveredIdx === index
-        const isMatch = Boolean(searchNeedle && line.text.toLowerCase().includes(searchNeedle.toLowerCase()))
-        const lineNo = line.newNo ?? line.oldNo
-        const blame = lineNo ? blameMap?.[lineNo] : undefined
-        return (
-          <div
-            key={`${hunk.header}:${index}`}
-            data-diff-line-idx={lineIdx}
-            onMouseEnter={() => setHoveredIdx(index)}
-            className={cn(
-              'group/diffrow relative flex items-center transition-colors',
-              wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max',
-              line.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#064e3b]/22 dark:text-ink border-l-2 border-emerald-500/70',
-              line.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#881337]/22 dark:text-ink border-l-2 border-rose-500/70',
-              isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
-              !isActive && isMatch && 'bg-accent/5',
-              isHovered && !isActive && (line.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
-            )}
-          >
-            <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{line.oldNo ?? ''}</span>
-            <span className="w-10 shrink-0 border-r border-line pr-2 text-right text-ink-soft select-none font-mono">{line.newNo ?? ''}</span>
-            <GitDiffCodeText kind={line.kind} text={line.text} tokens={tokens} searchNeedle={searchNeedle} isActiveLine={isActive} wrap={wordWrap} diffRanges={line.diffRanges} />
-            {blame && (
-              <span
-                className={cn(
-                  'pl-6 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic transition-opacity duration-150',
-                  isHovered ? 'opacity-100' : 'opacity-0 group-hover/diffrow:opacity-100'
-                )}
-                title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-              >
-                {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-              </span>
-            )}
-            {partialActions && hunkIndex !== undefined && (line.kind === 'add' || line.kind === 'del') && (
-              <WorktreeLineActionButtons
-                scope={partialActions.scope}
-                hunkIndex={hunkIndex}
-                lineIndex={index}
-                busyKey={partialActions.busyKey}
-                visible={isHovered}
-                onStageLine={partialActions.onStageLine}
-                onUnstageLine={partialActions.onUnstageLine}
-                onDiscardLine={partialActions.onDiscardLine}
-              />
-            )}
-          </div>
-        )
-      })}
     </div>
   )
 }

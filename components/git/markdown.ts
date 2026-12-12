@@ -3,14 +3,15 @@ import { cn } from '@/lib/utils'
 /** Typography for rendered markdown. Tokens strictly following Yggdrasil world-tree palette. */
 export const markdownBody = cn(
   'min-w-0 text-[13.5px] leading-[1.75] text-ink',
-  // H1: primary anchor with world-tree emerald bar
-  '[&_h1]:mt-2 [&_h1]:mb-5 [&_h1]:border-l-[3.5px] [&_h1]:border-accent [&_h1]:pl-3.5 [&_h1]:font-display [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:tracking-tight [&_h1]:text-ink',
+  // H1: primary anchor with world-tree emerald bar in left gutter (text stays flush-left)
+  '[&_h1]:relative [&_h1]:mt-2 [&_h1]:mb-5 [&_h1]:font-display [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:tracking-tight [&_h1]:text-ink',
+  '[&_h1]:before:content-[""] [&_h1]:before:absolute [&_h1]:before:-left-[11px] [&_h1]:before:top-[0.18em] [&_h1]:before:h-[0.95em] [&_h1]:before:w-[3px] [&_h1]:before:rounded-full [&_h1]:before:bg-accent',
   // H2: organic branch gradient divider
   '[&_h2]:mt-9 [&_h2]:mb-3.5 [&_h2]:font-display [&_h2]:text-[17px] [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-ink',
   '[&_h2]:border-b-0 [&_h2]:relative [&_h2]:after:content-[""] [&_h2]:after:block [&_h2]:after:h-[1px] [&_h2]:after:w-full [&_h2]:after:mt-2 [&_h2]:after:bg-gradient-to-r [&_h2]:after:from-accent/45 [&_h2]:after:via-line [&_h2]:after:to-transparent',
-  // H3: subsection with emerald node dot
-  '[&_h3]:mt-6 [&_h3]:mb-2.5 [&_h3]:font-display [&_h3]:text-[14.5px] [&_h3]:font-semibold [&_h3]:text-ink [&_h3]:flex [&_h3]:items-center [&_h3]:gap-2',
-  '[&_h3]:before:content-[""] [&_h3]:before:inline-block [&_h3]:before:size-1.5 [&_h3]:before:rounded-full [&_h3]:before:bg-accent/75',
+  // H3: subsection with emerald node dot in left gutter (text stays flush-left)
+  '[&_h3]:relative [&_h3]:mt-6 [&_h3]:mb-2.5 [&_h3]:font-display [&_h3]:text-[14.5px] [&_h3]:font-semibold [&_h3]:text-ink',
+  '[&_h3]:before:content-[""] [&_h3]:before:absolute [&_h3]:before:-left-[10px] [&_h3]:before:top-1/2 [&_h3]:before:-translate-y-1/2 [&_h3]:before:size-1.5 [&_h3]:before:rounded-full [&_h3]:before:bg-accent/75',
   // H4, H5, H6
   '[&_h4]:mt-5 [&_h4]:mb-2 [&_h4]:text-[13.5px] [&_h4]:font-semibold [&_h4]:text-ink',
   // Paragraphs & Lists

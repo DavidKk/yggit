@@ -4,6 +4,7 @@ import { LuTriangleAlert } from 'react-icons/lu'
 
 import { ConflictTrunkContextBanner } from '@/components/git/diff/ConflictTrunkContextBanner'
 import { type CodePaneRow, GitCodePane } from '@/components/git/GitCodePane'
+import type { MrCodeReviewBridge } from '@/components/git/mr/GitPaneReviewSlot'
 import { useT } from '@/components/i18n/LocaleProvider'
 import type { ConflictRegion } from '@/lib/git/conflict-regions'
 import type { GitBlameLine } from '@/lib/git/driver/types'
@@ -38,6 +39,7 @@ interface Props {
   isVirtualPreview?: boolean
   previewTargetLabel?: string
   previewSourceLabel?: string
+  mrReview?: MrCodeReviewBridge | null
 }
 
 export function GitMergeConflictBody({
@@ -68,6 +70,7 @@ export function GitMergeConflictBody({
   isVirtualPreview = false,
   previewTargetLabel,
   previewSourceLabel,
+  mrReview,
 }: Props) {
   const t = useT()
 
@@ -100,6 +103,13 @@ export function GitMergeConflictBody({
               targetSequence={conflictNavigationSequence}
               wordWrap={wordWrap}
               blameMap={isVirtualPreview ? p2BlameMap : p1BlameMap}
+              mrReview={mrReview}
+              reviewSide={isVirtualPreview ? 'source' : 'target'}
+              canComment={Boolean(mrReview?.canPostComments)}
+              outdatedThreads={isVirtualPreview ? mrReview?.outdatedThreads : undefined}
+              repoId={repo}
+              branch={isVirtualPreview ? previewSourceLabel : previewTargetLabel}
+              commitHash={isVirtualPreview ? p2Hash : p1Hash}
             />
             <GitCodePane
               label={`${isVirtualPreview ? t('git.mr.targetBranchPane') : t('git.diff.parentTwo')} · ${
@@ -118,6 +128,13 @@ export function GitMergeConflictBody({
               targetSequence={conflictNavigationSequence}
               wordWrap={wordWrap}
               blameMap={isVirtualPreview ? p1BlameMap : p2BlameMap}
+              mrReview={mrReview}
+              reviewSide={isVirtualPreview ? 'target' : 'source'}
+              canComment={Boolean(mrReview?.canPostComments)}
+              outdatedThreads={isVirtualPreview ? undefined : mrReview?.outdatedThreads}
+              repoId={repo}
+              branch={isVirtualPreview ? previewTargetLabel : previewSourceLabel}
+              commitHash={isVirtualPreview ? p1Hash : p2Hash}
             />
           </div>
           <GitCodePane
@@ -129,6 +146,9 @@ export function GitMergeConflictBody({
             targetSequence={activeResultSequence}
             wordWrap={wordWrap}
             blameMap={resultBlameMap}
+            repoId={repo}
+            branch={mrReview?.branch}
+            commitHash={hash}
           />
         </div>
       ) : (
@@ -142,6 +162,9 @@ export function GitMergeConflictBody({
             targetSequence={conflictNavigationSequence}
             wordWrap={wordWrap}
             blameMap={resultBlameMap}
+            repoId={repo}
+            branch={mrReview?.branch}
+            commitHash={hash}
           />
         </div>
       )}

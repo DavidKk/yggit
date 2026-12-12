@@ -17,7 +17,7 @@ interface RawGitLabMr {
   has_conflicts?: boolean
   detailed_merge_status?: string | null
   merge_status?: string | null
-  diff_refs?: { head_sha?: string; base_sha?: string } | null
+  diff_refs?: { head_sha?: string; base_sha?: string; start_sha?: string } | null
   head_pipeline?: { status?: string; web_url?: string } | null
   author?: { username?: string; name?: string; avatar_url?: string } | null
   merged_by?: { username?: string; name?: string } | null
@@ -30,7 +30,7 @@ interface RawGitLabApprovals {
   approved_by?: Array<{ user?: { username?: string } }>
 }
 
-function gitlabHeaders(token?: string): Record<string, string> {
+export function gitlabHeaders(token?: string): Record<string, string> {
   const headers: Record<string, string> = {}
   const clean = token
     ?.trim()
@@ -235,5 +235,13 @@ export async function getGitLabMergeRequestDetail(params: {
         }
       : undefined,
     description: raw.description?.trim() || undefined,
+    diffRefs:
+      raw.diff_refs?.base_sha && raw.diff_refs?.head_sha
+        ? {
+            baseSha: raw.diff_refs.base_sha,
+            headSha: raw.diff_refs.head_sha,
+            startSha: raw.diff_refs.start_sha || undefined,
+          }
+        : undefined,
   }
 }

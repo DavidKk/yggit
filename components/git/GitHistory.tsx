@@ -261,13 +261,8 @@ export function GitHistory({
     return localHits.concat(extraHits)
   }, [commits, gitMatches, needle, stashes])
   const showFind = findOpen || Boolean(needle)
-  const matchPos =
-    needle && matches.length > 0
-      ? Math.max(
-          0,
-          matches.findIndex((commit) => commit.hash === selectedHash)
-        )
-      : -1
+  const rawMatchIndex = needle && matches.length > 0 ? matches.findIndex((commit) => commit.hash === selectedHash) : -1
+  const matchPos = needle && matches.length > 0 ? Math.max(0, rawMatchIndex) : -1
   const showFooterLoading = loadingMore || holdExplore
 
   const loadMore = useCallback(() => {
@@ -583,9 +578,9 @@ export function GitHistory({
 
   useEffect(() => {
     if (!needle || matches.length === 0) return
-    if (matchPos >= 0) return
+    if (rawMatchIndex >= 0) return
     handleSelectMatch(matches[0])
-  }, [needle, matches, matchPos, handleSelectMatch])
+  }, [needle, matches, rawMatchIndex, handleSelectMatch])
 
   useEffect(() => {
     if (!showFind || !selectedHash) return

@@ -4,7 +4,7 @@ import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 import { canUseDisk } from '@/lib/service-mode'
-import { findLocalOAuthAppConfig, saveLocalOAuthAppConfig } from '@/services/git/oauth-app-store'
+import { deleteLocalOAuthAppConfig, findLocalOAuthAppConfig, saveLocalOAuthAppConfig } from '@/services/git/oauth-app-store'
 import { authorizeGitHostCredentialOnly, findLocalHostCredential } from '@/services/git/projects'
 
 interface PendingOAuthSession {
@@ -109,6 +109,14 @@ export function getPlatformOAuthConfigInfo(params: { provider: PlatformProvider;
   }
 }
 
+export function clearPlatformOAuthAppConfig(params: { provider: PlatformProvider; origin: string; mode?: 'local' | 'edge' }): { cleared: boolean } {
+  const safeTarget = assertSafeOAuthOrigin(params.origin)
+  if (params.mode === 'local' && canUseDisk()) {
+    return { cleared: deleteLocalOAuthAppConfig(params.provider, safeTarget.origin) }
+  }
+  return { cleared: false }
+}
+
 export function startPlatformOAuth(params: {
   provider: PlatformProvider
   origin: string
@@ -118,6 +126,7 @@ export function startPlatformOAuth(params: {
   clientId?: string
   clientSecret?: string
   clearSavedSecret?: boolean
+  writeAccess?: boolean
 }): PlatformOAuthStartResult {
   cleanupExpiredSessions()
   const safeTarget = assertSafeOAuthOrigin(params.origin)
@@ -168,7 +177,7 @@ export function startPlatformOAuth(params: {
     authUrl.searchParams.set('client_id', clientId)
     authUrl.searchParams.set('redirect_uri', callbackUrl)
     authUrl.searchParams.set('response_type', 'code')
-    authUrl.searchParams.set('scope', 'read_api')
+    authUrl.searchParams.set('scope', params.writeAccess ? 'api' : 'read_api')
     authUrl.searchParams.set('state', state)
     authUrl.searchParams.set('code_challenge', codeChallenge)
     authUrl.searchParams.set('code_challenge_method', 'S256')

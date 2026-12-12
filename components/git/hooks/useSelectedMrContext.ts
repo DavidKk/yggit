@@ -3,6 +3,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useMergeRequests } from '@/components/git/hooks/useMergeRequests'
+import { useMrReviewThreads } from '@/components/git/hooks/useMrReviewThreads'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getDriverMode } from '@/lib/git/driver'
 import { buildMrDetailCacheKey, clearMrClientCache, isMrDetailCacheFresh, readCachedMrDetail } from '@/lib/git/mr-client-cache'
@@ -285,8 +286,15 @@ export function useSelectedMrContext({
     [handleLocateAuthorInLog, handleLocateBranchInLog, handleMarkInvolvedCommitsInLog, involvedCommitHashes]
   )
 
+  const mrReviewState = useMrReviewThreads({
+    repo: view?.repo || '',
+    mrDetail,
+    remoteUrl: view?.remoteUrl,
+  })
+
   return {
     mrDetail,
+    mrReviewState,
     bothTouchedFiles,
     setBothTouchedFiles,
     effectiveConflictFiles,

@@ -1,5 +1,6 @@
 import { buildMcpToolDefinitions, executeClientOrMcpTool, type ToolExecutionResponse } from '@/lib/agent/client-tool-handlers'
 import { DELTA_SNAPSHOT_TOOL_DEFINITION } from '@/lib/agent/delta-snapshot-tool'
+import { MR_COMMENT_AGENT_TOOLS } from '@/lib/agent/mr-comment-tools'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import type { AgentToolDefinition } from '@/lib/agent/types'
@@ -472,6 +473,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     },
   },
   DELTA_SNAPSHOT_TOOL_DEFINITION,
+  ...MR_COMMENT_AGENT_TOOLS,
   ...WORKDESK_AGENT_TOOLS,
 ]
 

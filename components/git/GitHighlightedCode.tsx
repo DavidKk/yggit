@@ -1,11 +1,13 @@
 'use client'
 
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { ThemedToken } from 'shiki'
 
 import type { FileChangeKind, FileChangeMarkers } from '@/components/git/diff/DiffViewHelpers'
 import { getCachedGitCodeTokens, highlightGitCode, highlightGitLines } from '@/components/git/gitHighlight'
-import { useLocaleCode } from '@/components/i18n/LocaleProvider'
+import { CodeLineGutterReviewTrigger, GitRowReviewSlot, type MrCodeReviewBridge, SharedCodeContextMenu } from '@/components/git/mr/GitPaneReviewSlot'
+import { useDiffLineReview } from '@/components/git/mr/useDiffLineReview'
+import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { useThemeMode } from '@/components/theme/ThemeProvider'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
@@ -19,6 +21,8 @@ type Props = {
   activeIndex?: number
   blameMap?: Record<number, GitBlameLine>
   changeMarkers?: FileChangeMarkers
+  repoId?: string
+  mrReview?: MrCodeReviewBridge | null
 }
 
 function highlightMatch(text: string, needle?: string, isActive = false): ReactNode {
@@ -231,6 +235,9 @@ export function useGitLineTokens(lines: string[], path: string, focusLine = 0): 
 function HighlightedCodeRow({
   index,
   lineNum,
+  lineText,
+  filePath,
+  sideLabel,
   isActive,
   isHovered,
   isMatch,
@@ -238,11 +245,20 @@ function HighlightedCodeRow({
   deletedBeforeCount,
   blame,
   locale,
+  mrReview,
+  composerDraft,
+  onOpenComposer,
+  onCloseComposer,
+  onSubmitComment,
+  onContextMenu,
   onMouseEnter,
   children,
 }: {
   index: number
   lineNum: number
+  lineText: string
+  filePath: string
+  sideLabel: string
   isActive: boolean
   isHovered: boolean
   isMatch: boolean
@@ -250,46 +266,82 @@ function HighlightedCodeRow({
   deletedBeforeCount?: number
   blame?: GitBlameLine
   locale: ReturnType<typeof useLocaleCode>
+  mrReview?: MrCodeReviewBridge | null
+  composerDraft: string | null
+  onOpenComposer: () => void
+  onCloseComposer: () => void
+  onSubmitComment?: (body: string) => Promise<void>
+  onContextMenu: (event: React.MouseEvent) => void
   onMouseEnter: () => void
   children: ReactNode
 }) {
+  const lineThreads = mrReview?.sourceThreadsByLine.get(lineNum)
+  const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
   return (
-    <div
-      data-diff-line-idx={index}
-      data-change-kind={changeKind}
-      data-deleted-before={deletedBeforeCount || undefined}
-      onMouseEnter={onMouseEnter}
-      className={cn(
-        'group/coderow relative flex min-w-full w-max items-center transition-colors',
-        deletedBeforeCount && 'border-t-2 border-rose-500/75',
-        changeKind === 'add' && 'border-l-2 border-emerald-500/80 bg-[#ecfdf5]/85 dark:bg-[#064e3b]/22',
-        changeKind === 'modify' && 'border-l-2 border-amber-500/85 bg-[#fffbeb]/85 dark:bg-amber-500/15',
-        isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
-        !isActive && isMatch && 'bg-accent/5',
-        isHovered && !isActive && (changeKind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
-      )}
-    >
-      <span className="inline-flex w-14 shrink-0 items-center justify-end gap-1 pr-2 text-right font-mono text-ink-soft select-none">
-        {deletedBeforeCount ? <span className="rounded bg-rose-500/15 px-1 text-[10px] leading-tight text-rose-600 dark:text-rose-400">-{deletedBeforeCount}</span> : null}
-        {changeKind ? (
-          <span className={cn('text-[10px] font-semibold', changeKind === 'add' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
-            {changeKind === 'add' ? '+' : '~'}
-          </span>
-        ) : null}
-        <span>{lineNum}</span>
-      </span>
-      {children}
-      {blame && (
-        <span
-          className={cn(
-            'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
-            isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
-          )}
-          title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-        >
-          {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
+    <div>
+      <div
+        data-diff-line-idx={index}
+        data-code-line-no={lineNum}
+        data-code-line-text={lineText}
+        data-change-kind={changeKind}
+        data-deleted-before={deletedBeforeCount || undefined}
+        onMouseEnter={onMouseEnter}
+        onContextMenu={onContextMenu}
+        className={cn(
+          'group/coderow relative flex min-w-full w-max items-center transition-colors',
+          deletedBeforeCount && 'border-t-2 border-rose-500/75',
+          changeKind === 'add' && 'border-l-2 border-emerald-500/80 bg-[#ecfdf5]/85 dark:bg-[#064e3b]/22',
+          changeKind === 'modify' && 'border-l-2 border-amber-500/85 bg-[#fffbeb]/85 dark:bg-amber-500/15',
+          isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
+          !isActive && isMatch && 'bg-accent/5',
+          isHovered && !isActive && (changeKind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
+        )}
+      >
+        <CodeLineGutterReviewTrigger
+          lineNo={lineNum}
+          threadsCount={lineThreads?.length ?? 0}
+          unresolvedCount={unresolvedCount}
+          canComment={Boolean(mrReview?.canPostComments)}
+          isHovered={isHovered}
+          onOpenComposer={onOpenComposer}
+        />
+        <span className="inline-flex w-14 shrink-0 items-center justify-end gap-1 pr-2 text-right font-mono text-ink-soft select-none">
+          {deletedBeforeCount ? <span className="rounded bg-rose-500/15 px-1 text-[10px] leading-tight text-rose-600 dark:text-rose-400">-{deletedBeforeCount}</span> : null}
+          {changeKind ? (
+            <span className={cn('text-[10px] font-semibold', changeKind === 'add' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
+              {changeKind === 'add' ? '+' : '~'}
+            </span>
+          ) : null}
+          <span>{lineNum}</span>
         </span>
-      )}
+        {children}
+        {blame && (
+          <span
+            className={cn(
+              'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
+              isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
+            )}
+            title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
+          >
+            {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
+          </span>
+        )}
+      </div>
+      <GitRowReviewSlot
+        filePath={filePath}
+        lineNo={lineNum}
+        sideLabel={sideLabel}
+        threads={lineThreads}
+        currentUsername={mrReview?.currentUsername}
+        composerDraft={composerDraft}
+        onCloseComposer={onCloseComposer}
+        onSubmitComment={onSubmitComment}
+        onReplyThread={mrReview?.onReplyThread}
+        onPostGeneralComment={mrReview?.onPostGeneralComment}
+        onToggleResolve={mrReview?.onToggleResolve}
+        onEditNote={mrReview?.onEditNote}
+        onDeleteNote={mrReview?.onDeleteNote}
+      />
     </div>
   )
 }
@@ -306,59 +358,23 @@ function TrailingDeletionMarker({ deletedAfterCount }: { deletedAfterCount?: num
   )
 }
 
-function PlainLines({
-  content,
-  searchNeedle,
-  activeIndex,
-  blameMap,
-  changeMarkers,
-  locale,
-}: {
-  content: string
-  searchNeedle?: string
-  activeIndex?: number
-  blameMap?: Record<number, GitBlameLine>
-  changeMarkers?: FileChangeMarkers
-  locale: ReturnType<typeof useLocaleCode>
-}) {
-  const lines = content.replace(/\n$/, '').split('\n')
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
-  return (
-    <div className="font-mono text-xs leading-5 pb-[calc(100vh-140px)]" onMouseLeave={() => setHoveredIndex(null)}>
-      {lines.map((line, index) => {
-        const lineNum = index + 1
-        const blame = blameMap?.[lineNum]
-        const isActive = activeIndex === index
-        const isHovered = hoveredIndex === index
-        const isMatch = Boolean(searchNeedle && line.toLowerCase().includes(searchNeedle.toLowerCase()))
-        return (
-          <HighlightedCodeRow
-            key={index}
-            index={index}
-            lineNum={lineNum}
-            isActive={isActive}
-            isHovered={isHovered}
-            isMatch={isMatch}
-            changeKind={changeMarkers?.lineKinds.get(lineNum)}
-            deletedBeforeCount={changeMarkers?.deletedBefore.get(lineNum)}
-            blame={blame}
-            locale={locale}
-            onMouseEnter={() => setHoveredIndex(index)}
-          >
-            <span className="shrink-0 whitespace-pre text-ink">{highlightMatch(line || ' ', searchNeedle, isActive)}</span>
-          </HighlightedCodeRow>
-        )
-      })}
-      <TrailingDeletionMarker deletedAfterCount={changeMarkers?.deletedBefore.get(lines.length + 1)} />
-    </div>
-  )
-}
-
-export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, blameMap, changeMarkers }: Props) {
+export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, blameMap, changeMarkers, repoId, mrReview }: Props) {
+  const t = useT()
   const theme = useThemeMode()
   const locale = useLocaleCode()
   const [tokens, setTokens] = useState<ThemedToken[][] | null>(() => getCachedGitCodeTokens?.(content, path) ?? null)
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const sideLabel = t('git.mr.sideSourceLabel')
+  const { contextMenu, closeContextMenu, composer, openComposer, closeComposer, submitComposer, openContextMenu } = useDiffLineReview({
+    path,
+    containerRef,
+    mrReview,
+    defaultSide: 'source',
+    sideLabel,
+    canComment: Boolean(mrReview?.canPostComments),
+  })
+  const lines = useMemo(() => content.replace(/\n$/, '').split('\n'), [content])
 
   useEffect(() => {
     let cancelled = false
@@ -380,21 +396,26 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
     }
   }, [content, path, theme])
 
-  if (!tokens) return <PlainLines content={content} searchNeedle={searchNeedle} activeIndex={activeIndex} blameMap={blameMap} changeMarkers={changeMarkers} locale={locale} />
+  const rowCount = tokens ? tokens.length : lines.length
 
   return (
-    <div className="font-mono text-xs leading-5 pb-[calc(100vh-140px)]" onMouseLeave={() => setHoveredIndex(null)}>
-      {tokens.map((line, index) => {
+    <div ref={containerRef} className="font-mono text-xs leading-5 pb-[calc(100vh-140px)]" onMouseLeave={() => setHoveredIndex(null)}>
+      {Array.from({ length: rowCount }, (_, index) => {
         const lineNum = index + 1
+        const rawText = lines[index] ?? (tokens?.[index] ? tokens[index].map((tk) => tk.content).join('') : '')
         const blame = blameMap?.[lineNum]
         const isActive = activeIndex === index
         const isHovered = hoveredIndex === index
-        const isMatch = Boolean(searchNeedle && line.some((t) => t.content.toLowerCase().includes(searchNeedle.toLowerCase())))
+        const isMatch = Boolean(searchNeedle && rawText.toLowerCase().includes(searchNeedle.toLowerCase()))
+        const tokenRow = tokens?.[index]
         return (
           <HighlightedCodeRow
             key={index}
             index={index}
             lineNum={lineNum}
+            lineText={rawText}
+            filePath={path}
+            sideLabel={sideLabel}
             isActive={isActive}
             isHovered={isHovered}
             isMatch={isMatch}
@@ -402,15 +423,39 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
             deletedBeforeCount={changeMarkers?.deletedBefore.get(lineNum)}
             blame={blame}
             locale={locale}
+            mrReview={mrReview}
+            composerDraft={composer && composer.lineNo === lineNum ? composer.initialBody : null}
+            onOpenComposer={() => openComposer(lineNum, 'source')}
+            onCloseComposer={closeComposer}
+            onSubmitComment={mrReview ? (body) => submitComposer(lineNum, 'source', body) : undefined}
+            onContextMenu={(event) => {
+              openContextMenu(event, {
+                lineNo: lineNum,
+                lineText: rawText,
+                side: 'source',
+                canCommentLine: Boolean(mrReview?.canPostComments),
+              })
+            }}
             onMouseEnter={() => setHoveredIndex(index)}
           >
             <span className="shrink-0 whitespace-pre text-ink">
-              <GitTokenSpans tokens={line} text="" searchNeedle={searchNeedle} isActiveLine={isActive} />
+              {tokenRow ? <GitTokenSpans tokens={tokenRow} text="" searchNeedle={searchNeedle} isActiveLine={isActive} /> : highlightMatch(rawText || ' ', searchNeedle, isActive)}
             </span>
           </HighlightedCodeRow>
         )
       })}
-      <TrailingDeletionMarker deletedAfterCount={changeMarkers?.deletedBefore.get(tokens.length + 1)} />
+      <TrailingDeletionMarker deletedAfterCount={changeMarkers?.deletedBefore.get(rowCount + 1)} />
+      <SharedCodeContextMenu
+        context={contextMenu}
+        repoId={repoId}
+        branch={mrReview?.branch}
+        commitHash={mrReview?.commitHash}
+        mrNumber={mrReview?.mrNumber}
+        onClose={closeContextMenu}
+        onStartComment={({ lineNo, initialBody }) => {
+          openComposer(lineNo, 'source', initialBody ?? '')
+        }}
+      />
     </div>
   )
 }

@@ -4,7 +4,7 @@ import { useCallback } from 'react'
 
 import { tNow } from '@/lib/i18n/current'
 
-export type AgentQuoteKind = 'branch' | 'commit' | 'file' | 'folder' | 'tag' | 'remote' | 'worktree' | 'stash' | 'task' | 'reply'
+export type AgentQuoteKind = 'branch' | 'commit' | 'file' | 'folder' | 'tag' | 'remote' | 'worktree' | 'stash' | 'task' | 'code' | 'reply'
 
 export type AgentQuoteTarget = 'sidebar' | 'bottom' | 'auto'
 
@@ -161,6 +161,48 @@ export function quoteStashToAgent(stashName: string, message?: string, repoId?: 
   quoteToAgent({ title, kind: 'stash', stash: stashName, summary: message, repoId, prompt })
 }
 
+export function quoteCodeLinesToAgent(params: {
+  filePath: string
+  startLine: number
+  endLine?: number
+  code: string
+  sideLabel?: string
+  branch?: string
+  commitHash?: string
+  mrNumber?: number
+  repoId?: string
+  target?: AgentQuoteTarget
+}) {
+  const start = Math.max(1, Math.floor(params.startLine))
+  const end = Math.max(start, Math.floor(params.endLine ?? start))
+  const rangeLabel = start === end ? `L${start}` : `L${start}-L${end}`
+  const title = `${params.filePath}:${rangeLabel}`
+  const trimmedCode = params.code.slice(0, 1600)
+  const metaParts = [
+    params.sideLabel,
+    params.branch ? `branch ${params.branch}` : undefined,
+    params.commitHash ? `commit ${params.commitHash.slice(0, 7)}` : undefined,
+    params.mrNumber ? `MR/PR #${params.mrNumber}` : undefined,
+  ].filter(Boolean)
+  const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : ''
+  const prompt = `请分析并评审 ${title}${metaSuffix} 这段代码：\n\`\`\`\n${trimmedCode}\n\`\`\``
+  quoteToAgent(
+    {
+      title,
+      kind: 'code',
+      path: params.filePath,
+      commit: params.commitHash,
+      branch: params.branch,
+      repoId: params.repoId,
+      context: trimmedCode,
+      startLine: start,
+      endLine: end,
+      prompt,
+    },
+    { target: params.target }
+  )
+}
+
 export function quoteWorkdeskTaskToAgent(params: {
   title: string
   prompt?: string
@@ -233,6 +275,10 @@ export function useAgentQuote() {
     quotePromptToAgent(prompt, target)
   }, [])
 
+  const quoteCode = useCallback((params: Parameters<typeof quoteCodeLinesToAgent>[0]) => {
+    quoteCodeLinesToAgent(params)
+  }, [])
+
   const quoteWorkdeskTask = useCallback((params: Parameters<typeof quoteWorkdeskTaskToAgent>[0]) => {
     quoteWorkdeskTaskToAgent(params)
   }, [])
@@ -249,6 +295,7 @@ export function useAgentQuote() {
     quoteWorktree,
     quoteStash,
     quotePrompt,
+    quoteCode,
     quoteWorkdeskTask,
   }
 }

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
 import { CommitPanelHeader } from '@/components/git/commit-panel/CommitPanelHeader'
 import { GitMergeConflictBody } from '@/components/git/diff/GitMergeConflictBody'
 import { MergePerspectiveBar } from '@/components/git/diff/MergePerspectiveBar'
@@ -12,10 +13,12 @@ import { localizePlatformError } from '@/components/git/mr/localize-platform-err
 import { MrAuthManageModal } from '@/components/git/mr/MrAuthManageModal'
 import { MrDetailHeader } from '@/components/git/mr/MrDetailHeader'
 import { MrDetailView } from '@/components/git/mr/MrDetailView'
+import { MrOAuthModal } from '@/components/git/mr/MrOAuthModal'
 import { MrSidebarCollapsibleSection, MrSidebarSection } from '@/components/git/mr/MrSidebarSection'
 import { MrViewTabs } from '@/components/git/mr/MrViewTabs'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { NotificationProvider } from '@/components/notification/NotificationProvider'
+import { Checkbox } from '@/components/sk'
 import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
 import { resolveApiAccessScope, resolveRequiredPermissionForPolicy } from '@/lib/auth/policy'
 import { buildRegionsFromConflictMarkers } from '@/lib/git/conflict-regions'
@@ -29,10 +32,14 @@ describe('MR/PR API fail-closed policy & UI components', () => {
     }
     expect(resolveApiAccessScope('get:/api/git/mr/oauth/config')).toBe('shared')
     expect(resolveRequiredPermissionForPolicy('get:/api/git/mr/oauth/config')).toBe('repo:read')
+    expect(resolveApiAccessScope('delete:/api/git/mr/oauth/config')).toBe('shared')
+    expect(resolveRequiredPermissionForPolicy('delete:/api/git/mr/oauth/config')).toBe('repo:write')
     expect(resolveApiAccessScope('post:/api/git/mr/oauth/start')).toBe('shared')
     expect(resolveRequiredPermissionForPolicy('post:/api/git/mr/oauth/start')).toBe('repo:write')
     expect(resolveApiAccessScope('get:/api/git/mr/oauth/callback')).toBe('shared')
     expect(resolveRequiredPermissionForPolicy('get:/api/git/mr/oauth/callback')).toBe('repo:read')
+    expect(resolveApiAccessScope('get:/api/git/credentials')).toBe('local-only')
+    expect(resolveRequiredPermissionForPolicy('get:/api/git/credentials')).toBe('repo:read')
     expect(resolveApiAccessScope('delete:/api/git/credentials')).toBe('local-only')
     expect(resolveRequiredPermissionForPolicy('delete:/api/git/credentials')).toBe('repo:write')
   })
@@ -177,6 +184,7 @@ describe('MR/PR API fail-closed policy & UI components', () => {
       const onAuthorizeOAuth = jest.fn()
       const onChooseToken = jest.fn()
       const onRevoke = jest.fn().mockResolvedValue(true)
+      const onCloseManage = jest.fn()
 
       act(() => {
         root.render(
@@ -203,7 +211,7 @@ describe('MR/PR API fail-closed policy & UI components', () => {
 
       const buttons = Array.from(container.querySelectorAll('button'))
       expect(buttons).toHaveLength(1)
-      expect(buttons[0]?.textContent).toContain('OAuth Authorize')
+      expect(buttons[0]?.textContent).toContain('OAuth Auth')
       act(() => {
         buttons[0]!.click()
       })
@@ -256,29 +264,31 @@ describe('MR/PR API fail-closed policy & UI components', () => {
         root.render(
           <LocaleProvider initialLocale="en">
             <NotificationProvider>
-              <MrSidebarCollapsibleSection repo="/tmp/demo" remoteUrl="https://git.example.com/team/repo.git" currentBranch="main" onSelectMr={jest.fn()} />
-              <MrAuthManageModal
-                open
-                target={{
-                  provider: 'gitlab',
-                  host: 'git.example.com',
-                  origin: 'https://git.example.com',
-                  apiBaseUrl: 'https://git.example.com/api/v4',
-                  repoSlug: 'team/repo',
-                }}
-                status={{
-                  state: 'ready',
-                  provider: 'gitlab',
-                  host: 'git.example.com',
-                  apiBaseUrl: 'https://git.example.com/api/v4',
-                  repoSlug: 'team/repo',
-                  username: 'alice',
-                }}
-                onClose={jest.fn()}
-                onChooseOAuth={onAuthorizeOAuth}
-                onChooseToken={onChooseToken}
-                onRevoke={onRevoke}
-              />
+              <ConfirmProvider>
+                <MrSidebarCollapsibleSection repo="/tmp/demo" remoteUrl="https://git.example.com/team/repo.git" currentBranch="main" onSelectMr={jest.fn()} />
+                <MrAuthManageModal
+                  open
+                  target={{
+                    provider: 'gitlab',
+                    host: 'git.example.com',
+                    origin: 'https://git.example.com',
+                    apiBaseUrl: 'https://git.example.com/api/v4',
+                    repoSlug: 'team/repo',
+                  }}
+                  status={{
+                    state: 'ready',
+                    provider: 'gitlab',
+                    host: 'git.example.com',
+                    apiBaseUrl: 'https://git.example.com/api/v4',
+                    repoSlug: 'team/repo',
+                    username: 'alice',
+                  }}
+                  onClose={onCloseManage}
+                  onChooseOAuth={onAuthorizeOAuth}
+                  onChooseToken={onChooseToken}
+                  onRevoke={onRevoke}
+                />
+              </ConfirmProvider>
             </NotificationProvider>
           </LocaleProvider>
         )
@@ -308,18 +318,66 @@ describe('MR/PR API fail-closed policy & UI components', () => {
       expect(persistedMineItem?.getAttribute('aria-checked')).toBe('true')
       window.localStorage.removeItem('yggit.git.ui.v1:git.mr.scope')
 
-      const dialogTokenBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Write Token'))
-      const dialogRevokeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Revoke Origin Authorization'))
-      expect(dialogTokenBtn).toBeTruthy()
-      expect(dialogRevokeBtn).toBeTruthy()
-      act(() => {
-        dialogTokenBtn!.click()
-      })
-      expect(onChooseToken).toHaveBeenCalledTimes(1)
+      const dialogOAuthBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.includes('OAuth Auth'))
+      const dialogTokenBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.includes('Token Auth'))
+      const dialogRevokeBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.includes('Revoke Authorization'))
+      expect(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).some((b) => b.textContent?.trim() === 'Close')).toBe(false)
+      expect(dialogOAuthBtn).toBeUndefined()
+      expect(dialogTokenBtn).toBeUndefined()
+      expect(dialogRevokeBtn?.className).toContain('hover:enabled:text-fail')
+      expect(dialogRevokeBtn?.disabled).toBe(false)
       await act(async () => {
         dialogRevokeBtn!.click()
       })
+      const confirmBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+        (b) => b.textContent?.trim() === 'Revoke Authorization' && b !== dialogRevokeBtn
+      )
+      expect(confirmBtn).toBeTruthy()
+      await act(async () => {
+        confirmBtn!.click()
+      })
       expect(onRevoke).toHaveBeenCalledTimes(1)
+      expect(onCloseManage).not.toHaveBeenCalled()
+
+      act(() => {
+        root.render(
+          <LocaleProvider initialLocale="en">
+            <NotificationProvider>
+              <ConfirmProvider>
+                <MrAuthManageModal
+                  open
+                  target={{
+                    provider: 'gitlab',
+                    host: 'git.example.com',
+                    origin: 'https://git.example.com',
+                    apiBaseUrl: 'https://git.example.com/api/v4',
+                    repoSlug: 'team/repo',
+                  }}
+                  status={{
+                    state: 'unauthenticated',
+                    provider: 'gitlab',
+                    host: 'git.example.com',
+                    apiBaseUrl: 'https://git.example.com/api/v4',
+                    repoSlug: 'team/repo',
+                  }}
+                  onClose={onCloseManage}
+                  onChooseOAuth={onAuthorizeOAuth}
+                  onChooseToken={onChooseToken}
+                  onRevoke={onRevoke}
+                />
+              </ConfirmProvider>
+            </NotificationProvider>
+          </LocaleProvider>
+        )
+      })
+      const unauthBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      expect(unauthBtns.some((b) => b.textContent?.includes('Revoke Authorization'))).toBe(false)
+      const unauthTokenBtn = unauthBtns.find((b) => b.textContent?.includes('Token Auth'))
+      expect(unauthTokenBtn).toBeTruthy()
+      act(() => {
+        unauthTokenBtn!.click()
+      })
+      expect(onChooseToken).toHaveBeenCalledTimes(1)
 
       const onSwitchToAllOpen = jest.fn()
       act(() => {
@@ -741,6 +799,173 @@ describe('MR/PR API fail-closed policy & UI components', () => {
       expect(container.querySelector('#git-mr-view [data-mr-updated-at]')?.textContent).toContain('Updated')
       expect(mdEl?.querySelector('h2')?.textContent).toBe('Summary')
       expect(mdEl?.querySelector('pre code')?.textContent).toContain('const apm = true')
+    })
+
+    it('renders explicit saved-secret status indicator in MrOAuthModal when local config has saved secret', async () => {
+      const onRevokeOAuth = jest.fn(async () => true)
+      const originalPath = window.location.pathname
+      const originalFetch = global.fetch
+      window.history.pushState({}, '', '/local/git/test')
+      global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') {
+          return { ok: true, json: async () => ({ ok: true }) }
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            provider: 'gitlab',
+            defaultClientId: 'saved-client-id',
+            hasSavedClientSecret: true,
+            callbackUrl: 'http://localhost:9009/api/git/mr/oauth/callback',
+          }),
+        }
+      }) as unknown as typeof fetch
+
+      try {
+        await act(async () => {
+          root.render(
+            <LocaleProvider initialLocale="en">
+              <NotificationProvider>
+                <ConfirmProvider>
+                  <MrOAuthModal
+                    open
+                    target={{
+                      provider: 'gitlab',
+                      host: 'git.inshopline.com',
+                      origin: 'https://git.inshopline.com',
+                      apiBaseUrl: 'https://git.inshopline.com/api/v4',
+                      repoSlug: 'shopline/repo',
+                    }}
+                    onClose={jest.fn()}
+                    onSuccess={jest.fn()}
+                    onSwitchToToken={jest.fn()}
+                    onRevoke={onRevokeOAuth}
+                  />
+                </ConfirmProvider>
+              </NotificationProvider>
+            </LocaleProvider>
+          )
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+
+        const clientInput = document.body.querySelector<HTMLInputElement>('#mr-oauth-client-id')
+        expect(clientInput?.value).toBe('saved-client-id')
+        const secretInput = document.body.querySelector<HTMLInputElement>('#mr-oauth-client-secret')
+        expect(secretInput).not.toBeNull()
+        expect(secretInput?.value).toBe('••••••••')
+
+        act(() => {
+          secretInput?.focus()
+        })
+        expect(secretInput?.value).toBe('')
+
+        const footerButtons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('form button'))
+        expect(footerButtons.some((b) => b.textContent?.trim() === 'Cancel')).toBe(false)
+        expect(footerButtons.some((b) => b.textContent?.trim() === 'Revoke Authorization')).toBe(false)
+        const switchBtn = footerButtons.find((b) => b.textContent?.includes('Token Auth'))
+        const submitIndex = footerButtons.findIndex((b) => b.textContent?.includes('Authorize'))
+        expect(switchBtn?.className).toContain('bg-panel-2')
+        expect(switchBtn?.disabled).toBe(false)
+        expect(submitIndex).toBeGreaterThan(-1)
+        expect(footerButtons[submitIndex]?.disabled).toBe(false)
+        expect(footerButtons[submitIndex]?.querySelector('svg')).toBeNull()
+
+        await act(async () => {
+          root.render(
+            <LocaleProvider initialLocale="en">
+              <NotificationProvider>
+                <ConfirmProvider>
+                  <MrOAuthModal
+                    open
+                    authorized
+                    target={{
+                      provider: 'gitlab',
+                      host: 'git.inshopline.com',
+                      origin: 'https://git.inshopline.com',
+                      apiBaseUrl: 'https://git.inshopline.com/api/v4',
+                      repoSlug: 'shopline/repo',
+                    }}
+                    onClose={jest.fn()}
+                    onSuccess={jest.fn()}
+                    onSwitchToToken={jest.fn()}
+                    onRevoke={onRevokeOAuth}
+                  />
+                </ConfirmProvider>
+              </NotificationProvider>
+            </LocaleProvider>
+          )
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        const authDialog = document.body.querySelector('[role="dialog"]')
+        expect(authDialog?.querySelector('h2')?.textContent).toBe('Remote Git Authentication · git.inshopline.com')
+        const descId = authDialog?.getAttribute('aria-describedby')
+        expect(descId).toBeTruthy()
+        expect(document.getElementById(descId!)?.textContent).not.toContain('git.inshopline.com')
+        expect(document.body.querySelector<HTMLInputElement>('#mr-oauth-client-id')?.disabled).toBe(true)
+        expect(document.body.querySelector<HTMLInputElement>('#mr-oauth-client-secret')?.disabled).toBe(true)
+        const lockedButtons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('form button'))
+        const lockedSwitchBtn = lockedButtons.find((b) => b.textContent?.includes('Token Auth'))
+        const lockedRevokeBtn = lockedButtons.find((b) => b.textContent?.trim() === 'Revoke Authorization')
+        const lockedSubmitBtn = lockedButtons.find((b) => b.textContent?.includes('Authorize'))
+        expect(lockedSwitchBtn?.disabled).toBe(true)
+        expect(lockedRevokeBtn?.disabled).toBe(false)
+        expect(lockedSubmitBtn?.disabled).toBe(true)
+
+        await act(async () => {
+          lockedRevokeBtn?.click()
+        })
+        const cancelConfirmBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'Cancel')
+        expect(cancelConfirmBtn).toBeTruthy()
+        await act(async () => {
+          cancelConfirmBtn?.click()
+        })
+        expect(onRevokeOAuth).not.toHaveBeenCalled()
+
+        await act(async () => {
+          lockedRevokeBtn?.click()
+        })
+        const confirmRevokeBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+          (b) => b.textContent?.trim() === 'Revoke Authorization' && b !== lockedRevokeBtn
+        )
+        expect(confirmRevokeBtn).toBeTruthy()
+        await act(async () => {
+          confirmRevokeBtn?.click()
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(onRevokeOAuth).toHaveBeenCalledTimes(1)
+        expect(document.body.querySelector<HTMLInputElement>('#mr-oauth-client-id')?.value).toBe('')
+        expect(document.body.querySelector<HTMLInputElement>('#mr-oauth-client-secret')?.value).toBe('')
+      } finally {
+        window.history.pushState({}, '', originalPath)
+        global.fetch = originalFetch
+      }
+    })
+
+    it('renders shared Checkbox component states and toggles via label/input click', () => {
+      const onCheckedChange = jest.fn()
+      act(() => {
+        root.render(<Checkbox checked={false} onCheckedChange={onCheckedChange} label="Remember token" />)
+      })
+
+      const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      const box = container.querySelector('[data-slot="checkbox-box"]')
+      expect(input?.checked).toBe(false)
+      expect(box?.getAttribute('data-state')).toBe('unchecked')
+
+      act(() => {
+        input?.click()
+      })
+      expect(onCheckedChange).toHaveBeenCalledWith(true)
+
+      act(() => {
+        root.render(<Checkbox checked indeterminate onCheckedChange={onCheckedChange} label="Partial" />)
+      })
+      expect(container.querySelector('[data-slot="checkbox-box"]')?.getAttribute('data-state')).toBe('indeterminate')
+      expect(container.querySelector('[data-slot="checkbox-box"] svg')).not.toBeNull()
     })
   })
 })

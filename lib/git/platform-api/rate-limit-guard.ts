@@ -101,6 +101,49 @@ export function clearPlatformApiCache(prefix?: string): void {
   }
 }
 
+async function throwForFailedResponse(params: { response: Response; origin: string; secretsToScrub: Array<string | undefined>; onUnauthorized?: () => void }): Promise<never> {
+  const { response, origin, secretsToScrub, onUnauthorized } = params
+
+  if (response.status === 401) {
+    clearPlatformApiCache(`${origin}::`)
+    onUnauthorized?.()
+    throw new PlatformApiError('Platform API authentication rejected (401)', { code: 'UNAUTHENTICATED', status: 401 })
+  }
+
+  const rateRemaining = response.headers.get('x-ratelimit-remaining')
+  if (response.status === 429 || (response.status === 403 && rateRemaining === '0')) {
+    const retryAfterSec = parseCooldownSeconds(response.headers)
+    const resetAt = Date.now() + retryAfterSec * 1000
+    cooldownUntilByOrigin.set(origin, resetAt)
+    throw new PlatformApiError(`Platform API rate limit exceeded (${response.status}), cooling down for ${retryAfterSec}s`, {
+      code: 'RATE_LIMITED',
+      status: response.status,
+      retryAfterSec,
+      resetAt,
+    })
+  }
+
+  const rawText = await response.text().catch(() => '')
+  const cleanText = scrubPlatformSecrets(rawText.slice(0, 240), secretsToScrub)
+
+  if (response.status === 403) {
+    const isScope = /insufficient_scope|scope|read_api|write|permission/i.test(cleanText)
+    throw new PlatformApiError(isScope ? 'INSUFFICIENT_WRITE_SCOPE' : 'Platform API access forbidden (403)', {
+      code: 'FORBIDDEN',
+      status: 403,
+    })
+  }
+
+  if (response.status === 404) {
+    throw new PlatformApiError('Platform API resource not found (404)', { code: 'NOT_FOUND', status: 404 })
+  }
+
+  throw new PlatformApiError(`Platform API request failed (${response.status})${cleanText ? `: ${cleanText}` : ''}`, {
+    code: 'HTTP_ERROR',
+    status: response.status,
+  })
+}
+
 export interface GuardedFetchOptions {
   origin: string
   url: string
@@ -114,7 +157,7 @@ export interface GuardedFetchOptions {
 }
 
 /**
- * Perform guarded GET request with ETag conditional caching, 60s TTL reuse,
+ * Perform guarded GET request with ETag conditional caching, 3m TTL reuse,
  * singleflight deduplication, and automatic Retry-After circuit breaking.
  */
 export async function guardedPlatformGet<T>(options: GuardedFetchOptions): Promise<T> {
@@ -170,40 +213,8 @@ export async function guardedPlatformGet<T>(options: GuardedFetchOptions): Promi
       return cached.data
     }
 
-    if (response.status === 401) {
-      clearPlatformApiCache(`${origin}::`)
-      onUnauthorized?.()
-      throw new PlatformApiError('Platform API authentication rejected (401)', { code: 'UNAUTHENTICATED', status: 401 })
-    }
-
-    const rateRemaining = response.headers.get('x-ratelimit-remaining')
-    if (response.status === 429 || (response.status === 403 && rateRemaining === '0')) {
-      const retryAfterSec = parseCooldownSeconds(response.headers)
-      const resetAt = Date.now() + retryAfterSec * 1000
-      cooldownUntilByOrigin.set(origin, resetAt)
-      throw new PlatformApiError(`Platform API rate limit exceeded (${response.status}), cooling down for ${retryAfterSec}s`, {
-        code: 'RATE_LIMITED',
-        status: response.status,
-        retryAfterSec,
-        resetAt,
-      })
-    }
-
-    if (response.status === 403) {
-      throw new PlatformApiError('Platform API access forbidden (403)', { code: 'FORBIDDEN', status: 403 })
-    }
-
-    if (response.status === 404) {
-      throw new PlatformApiError('Platform API resource not found (404)', { code: 'NOT_FOUND', status: 404 })
-    }
-
     if (!response.ok) {
-      const rawText = await response.text().catch(() => '')
-      const cleanText = scrubPlatformSecrets(rawText.slice(0, 200), secretsToScrub)
-      throw new PlatformApiError(`Platform API request failed (${response.status})${cleanText ? `: ${cleanText}` : ''}`, {
-        code: 'HTTP_ERROR',
-        status: response.status,
-      })
+      return throwForFailedResponse({ response, origin, secretsToScrub, onUnauthorized })
     }
 
     const data = (await response.json()) as T
@@ -220,4 +231,59 @@ export async function guardedPlatformGet<T>(options: GuardedFetchOptions): Promi
 
   inFlightRequests.set(cacheKey, requestTask)
   return requestTask
+}
+
+/** Perform guarded write request (POST/PUT/PATCH/DELETE) respecting active origin cooldowns and secret redaction. */
+export async function guardedPlatformMutate<T>(options: {
+  origin: string
+  url: string
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  headers?: Record<string, string>
+  body?: unknown
+  secretsToScrub?: Array<string | undefined>
+  onUnauthorized?: () => void
+  timeoutMs?: number
+}): Promise<T> {
+  const { origin, url, method, headers = {}, body, secretsToScrub = [], onUnauthorized, timeoutMs = 15_000 } = options
+
+  const remainingCooldown = getOriginCooldownRemainingSec(origin)
+  if (remainingCooldown > 0) {
+    throw new PlatformApiError(`Platform API cooldown active for ${origin} (${remainingCooldown}s remaining)`, {
+      code: 'RATE_LIMITED',
+      status: 429,
+      retryAfterSec: remainingCooldown,
+      resetAt: Date.now() + remainingCooldown * 1000,
+    })
+  }
+
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (error) {
+    const msg = scrubPlatformSecrets(error instanceof Error ? error.message : 'Network error', secretsToScrub)
+    throw new PlatformApiError(msg, { code: 'NETWORK_ERROR' })
+  }
+
+  if (!response.ok) {
+    return throwForFailedResponse({ response, origin, secretsToScrub, onUnauthorized })
+  }
+
+  if (response.status === 204) {
+    return undefined as T
+  }
+  if (typeof response.text === 'function') {
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  }
+  return (await response.json()) as T
 }

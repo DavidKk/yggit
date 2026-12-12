@@ -1,8 +1,21 @@
 import { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
 import { getGitHubPullRequestDetail, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
+import { createGitHubPrComment, deleteGitHubPrComment, listGitHubPrComments, updateGitHubPrComment } from '@/lib/git/platform-api/github-comments'
 import { getGitLabMergeRequestDetail, listGitLabMergeRequests, probeGitLabUser } from '@/lib/git/platform-api/gitlab-adapter'
+import { createGitLabMrComment, deleteGitLabMrComment, listGitLabMrDiscussions, resolveGitLabMrDiscussion, updateGitLabMrComment } from '@/lib/git/platform-api/gitlab-comments'
 import { getOriginCooldownRemainingSec, PlatformApiError } from '@/lib/git/platform-api/rate-limit-guard'
-import type { MrListScope, PlatformAuthStatus, PlatformMergeRequestDetail, PlatformMergeRequestSummary, PlatformProvider, PlatformRepoTarget } from '@/lib/git/platform-mr-types'
+import type {
+  CreateMrCommentInput,
+  MrListScope,
+  PlatformAuthStatus,
+  PlatformMergeRequestDetail,
+  PlatformMergeRequestSummary,
+  PlatformProvider,
+  PlatformRepoTarget,
+  PlatformReviewCommentCollection,
+  PlatformReviewNote,
+  PlatformReviewThread,
+} from '@/lib/git/platform-mr-types'
 
 export { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
 export { clearPlatformApiCache, getOriginCooldownRemainingSec, PlatformApiError, scrubPlatformSecrets } from '@/lib/git/platform-api/rate-limit-guard'
@@ -149,4 +162,146 @@ export async function getPlatformMergeRequestDetail(
         })
 
   return { target, detail }
+}
+
+export async function listPlatformMrComments(
+  options: PlatformClientRequestOptions & {
+    number: number
+  }
+): Promise<{ target: PlatformRepoTarget | null; collection: PlatformReviewCommentCollection }> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null, collection: { threads: [] } }
+
+  const collection =
+    target.provider === 'github'
+      ? await listGitHubPrComments({
+          target,
+          number: options.number,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+      : await listGitLabMrDiscussions({
+          target,
+          number: options.number,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+
+  return { target, collection }
+}
+
+export async function createPlatformMrComment(
+  options: PlatformClientRequestOptions & {
+    number: number
+    input: CreateMrCommentInput
+  }
+): Promise<{ target: PlatformRepoTarget | null; thread?: PlatformReviewThread; note?: PlatformReviewNote }> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null }
+
+  const result =
+    target.provider === 'github'
+      ? await createGitHubPrComment({
+          target,
+          number: options.number,
+          token: options.token,
+          input: options.input,
+          onUnauthorized: options.onUnauthorized,
+        })
+      : await createGitLabMrComment({
+          target,
+          number: options.number,
+          token: options.token,
+          input: options.input,
+          onUnauthorized: options.onUnauthorized,
+        })
+
+  return { target, ...result }
+}
+
+export async function resolvePlatformMrThread(
+  options: PlatformClientRequestOptions & {
+    number: number
+    threadId: string
+    resolved: boolean
+  }
+): Promise<{ target: PlatformRepoTarget | null; resolved: boolean }> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null, resolved: options.resolved }
+  if (target.provider !== 'gitlab') {
+    throw new PlatformApiError('Resolving individual review threads is only supported on GitLab', { code: 'HTTP_ERROR', status: 400 })
+  }
+  const result = await resolveGitLabMrDiscussion({
+    target,
+    number: options.number,
+    threadId: options.threadId,
+    resolved: options.resolved,
+    token: options.token,
+    onUnauthorized: options.onUnauthorized,
+  })
+  return { target, resolved: result.resolved }
+}
+
+export async function updatePlatformMrComment(
+  options: PlatformClientRequestOptions & {
+    number: number
+    noteId: string
+    body: string
+  }
+): Promise<{ target: PlatformRepoTarget | null; note?: PlatformReviewNote }> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null }
+
+  const result =
+    target.provider === 'github'
+      ? await updateGitHubPrComment({
+          target,
+          number: options.number,
+          noteId: options.noteId,
+          body: options.body,
+          token: options.token,
+          onUnauthorized: options.onUnauthorized,
+        })
+      : await updateGitLabMrComment({
+          target,
+          number: options.number,
+          noteId: options.noteId,
+          body: options.body,
+          token: options.token,
+          onUnauthorized: options.onUnauthorized,
+        })
+
+  return { target, note: result.note }
+}
+
+export async function deletePlatformMrComment(
+  options: PlatformClientRequestOptions & {
+    number: number
+    noteId: string
+  }
+): Promise<{ target: PlatformRepoTarget | null }> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null }
+
+  if (target.provider === 'github') {
+    await deleteGitHubPrComment({
+      target,
+      number: options.number,
+      noteId: options.noteId,
+      token: options.token,
+      onUnauthorized: options.onUnauthorized,
+    })
+  } else {
+    await deleteGitLabMrComment({
+      target,
+      number: options.number,
+      noteId: options.noteId,
+      token: options.token,
+      onUnauthorized: options.onUnauthorized,
+    })
+  }
+
+  return { target }
 }

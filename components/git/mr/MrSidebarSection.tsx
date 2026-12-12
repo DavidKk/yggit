@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuGitMerge, LuGitPullRequest, LuKeyRound, LuListFilter, LuShieldCheck, LuTriangleAlert } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
@@ -122,7 +122,7 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
                   <Tooltip content={t('git.mr.openInBrowser')}>
                     <button
                       type="button"
-                      className="rounded p-0.5 text-ink-soft hover:bg-paper hover:text-ink"
+                      className="cursor-pointer rounded p-0.5 text-ink-soft hover:bg-paper hover:text-ink"
                       aria-label={t('git.mr.openInBrowser')}
                       onClick={() => window.open(item.webUrl, '_blank', 'noopener,noreferrer')}
                     >
@@ -170,9 +170,13 @@ export function MrSidebarCollapsibleSection({ repo, remoteUrl, currentBranch, on
 
   const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor) || scope !== 'current'
   const handleAuthorizeToken = () =>
-    authorize(target ? t('git.mr.authReasonHint', { host: target.host }) : undefined, (rawErr) => {
-      notify.error(localizePlatformError(rawErr, t))
-    })
+    authorize(
+      undefined,
+      (rawErr) => {
+        notify.error(localizePlatformError(rawErr, t))
+      },
+      () => setOAuthOpen(true)
+    )
   const manageAuthLabel = status.state === 'ready' && status.username ? t('git.mr.manageAuthConnected', { username: status.username }) : t('git.mr.manageAuthAction')
   const scopeLabels: Record<MrListScope, string> = {
     current: t('git.mr.scopeCurrent'),
@@ -290,26 +294,125 @@ export function MrSidebarCollapsibleSection({ repo, remoteUrl, currentBranch, on
         />
       ) : null}
 
+      <MrAuthModalPair
+        target={target}
+        status={status}
+        manageAuthOpen={manageAuthOpen}
+        oauthOpen={oauthOpen}
+        onCloseManageAuth={() => setManageAuthOpen(false)}
+        onOpenOAuth={() => setOAuthOpen(true)}
+        onCloseOAuth={() => setOAuthOpen(false)}
+        onAuthorizeToken={() => void handleAuthorizeToken()}
+        onRefresh={() => {
+          void refresh()
+          window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+        }}
+        onRevoke={revokeAuthorization}
+      />
+    </section>
+  )
+}
+
+function MrAuthModalPair({
+  target,
+  status,
+  manageAuthOpen,
+  oauthOpen,
+  onCloseManageAuth,
+  onOpenOAuth,
+  onCloseOAuth,
+  onAuthorizeToken,
+  onRefresh,
+  onRevoke,
+}: {
+  target: ReturnType<typeof useMergeRequests>['target']
+  status: PlatformAuthStatus
+  manageAuthOpen: boolean
+  oauthOpen: boolean
+  onCloseManageAuth: () => void
+  onOpenOAuth: () => void
+  onCloseOAuth: () => void
+  onAuthorizeToken: () => void
+  onRefresh: () => void
+  onRevoke: () => Promise<boolean>
+}) {
+  return (
+    <>
       <MrAuthManageModal
         open={manageAuthOpen}
         target={target}
         status={status}
-        onClose={() => setManageAuthOpen(false)}
-        onChooseOAuth={() => setOAuthOpen(true)}
-        onChooseToken={() => void handleAuthorizeToken()}
-        onRevoke={revokeAuthorization}
+        onClose={onCloseManageAuth}
+        onChooseOAuth={onOpenOAuth}
+        onChooseToken={onAuthorizeToken}
+        onRevoke={onRevoke}
       />
 
       <MrOAuthModal
         open={oauthOpen}
         target={target}
-        onClose={() => setOAuthOpen(false)}
-        onSuccess={() => {
-          void refresh()
-          window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
-        }}
-        onSwitchToToken={() => void handleAuthorizeToken()}
+        authorized={status.state === 'ready'}
+        onClose={onCloseOAuth}
+        onSuccess={onRefresh}
+        onSwitchToToken={onAuthorizeToken}
+        onRevoke={onRevoke}
       />
-    </section>
+    </>
+  )
+}
+
+/**
+ * Workspace-root listener for `yggit:open_mr_auth` so Manage Auth modals open even
+ * when `GitSidebar` is unmounted inside full-screen diff or MR detail views.
+ */
+export function MrAuthBridgeModals({ repo, remoteUrl, currentBranch }: { repo: string; remoteUrl?: string; currentBranch?: string }) {
+  const t = useT()
+  const notify = useNotification()
+  const [manageAuthOpen, setManageAuthOpen] = useState(false)
+  const [oauthOpen, setOAuthOpen] = useState(false)
+  const { supported, target, status, refresh, authorize, revokeAuthorization } = useMergeRequests({
+    repo,
+    remoteUrl,
+    currentBranch,
+    enabled: Boolean(repo && (manageAuthOpen || oauthOpen)),
+  })
+
+  useEffect(() => {
+    const onOpenAuth = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ repo?: string }>).detail
+      if (detail?.repo && detail.repo !== repo) return
+      setManageAuthOpen(true)
+    }
+    window.addEventListener('yggit:open_mr_auth', onOpenAuth)
+    return () => window.removeEventListener('yggit:open_mr_auth', onOpenAuth)
+  }, [repo])
+
+  if (!supported) return null
+
+  const handleAuthorizeToken = () =>
+    authorize(
+      undefined,
+      (rawErr) => {
+        notify.error(localizePlatformError(rawErr, t))
+      },
+      () => setOAuthOpen(true)
+    )
+
+  return (
+    <MrAuthModalPair
+      target={target}
+      status={status}
+      manageAuthOpen={manageAuthOpen}
+      oauthOpen={oauthOpen}
+      onCloseManageAuth={() => setManageAuthOpen(false)}
+      onOpenOAuth={() => setOAuthOpen(true)}
+      onCloseOAuth={() => setOAuthOpen(false)}
+      onAuthorizeToken={() => void handleAuthorizeToken()}
+      onRefresh={() => {
+        void refresh()
+        window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+      }}
+      onRevoke={revokeAuthorization}
+    />
   )
 }

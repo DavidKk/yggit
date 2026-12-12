@@ -40,6 +40,12 @@ export function localizePlatformError(error: unknown, t: TranslateFn, fallbackKe
   if (/\b5\d\d\b|（5\d\d）/i.test(raw)) {
     return t('gitAgent.agentErrServer')
   }
+  if (/insufficient_write_scope/i.test(raw)) {
+    return t('git.mr.errInsufficientWriteScope')
+  }
+  if (/line_code|position.*invalid|must exist in the diff|not part of the diff|could not be resolved/i.test(raw)) {
+    return t('git.mr.errInvalidLinePosition')
+  }
   if (/access forbidden|insufficient_scope|\b403\b|（403）/i.test(raw)) {
     return t('git.mr.errForbidden')
   }

@@ -70,8 +70,67 @@ export interface PlatformMergeRequestSummary {
   descriptionSnippet?: string
 }
 
+export interface PlatformDiffRefs {
+  baseSha: string
+  headSha: string
+  startSha?: string
+}
+
+export type ReviewCommentSide = 'source' | 'target'
+
+export interface PlatformReviewPosition {
+  filePath: string
+  oldPath?: string
+  newLine?: number
+  oldLine?: number
+  side: ReviewCommentSide
+  outdated: boolean
+}
+
+export interface PlatformReviewNote {
+  id: string
+  author: { username: string; name?: string; avatarUrl?: string }
+  body: string
+  createdAt: string
+  updatedAt?: string
+  system?: boolean
+  webUrl?: string
+}
+
+export interface PlatformReviewThread {
+  id: string
+  provider: PlatformProvider
+  kind: 'inline' | 'general' | 'review'
+  reviewState?: string
+  resolved?: boolean
+  resolvable?: boolean
+  canReply: boolean
+  position?: PlatformReviewPosition
+  notes: PlatformReviewNote[]
+}
+
+export interface PlatformReviewCommentCollection {
+  diffRefs?: PlatformDiffRefs
+  threads: PlatformReviewThread[]
+}
+
+export interface CreateMrCommentInput {
+  body: string
+  replyToThreadId?: string
+  position?: {
+    filePath: string
+    oldPath?: string
+    line: number
+    oldLine?: number
+    newLine?: number
+    side: ReviewCommentSide
+    diffRefs?: PlatformDiffRefs
+  }
+}
+
 export interface PlatformMergeRequestDetail extends PlatformMergeRequestSummary {
   description?: string
+  diffRefs?: PlatformDiffRefs
   /** Local read-only virtual merge conflict preview files when local refs resolve. */
   previewConflictFiles?: string[]
   previewConflictFileCounts?: Record<string, number | null>

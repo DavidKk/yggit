@@ -1,21 +1,31 @@
 'use client'
 
 import { useMemo } from 'react'
-import { LuCheck, LuClock, LuFileWarning, LuGitCommitHorizontal, LuGitMerge, LuGitPullRequest, LuLoader, LuTriangleAlert, LuUser, LuX } from 'react-icons/lu'
+import { LuCheck, LuClock, LuFileText, LuFileWarning, LuGitCommitHorizontal, LuGitMerge, LuGitPullRequest, LuLoader, LuTriangleAlert, LuUser, LuX } from 'react-icons/lu'
 
 import { MrDescriptionMarkdown } from '@/components/git/mr/MrDescriptionMarkdown'
+import { MrDiscussionsSection } from '@/components/git/mr/MrDiscussionsSection'
 import { MrProviderIcon } from '@/components/git/mr/MrProviderIcon'
 import { MrViewTabs } from '@/components/git/mr/MrViewTabs'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, ScrollArea, Tooltip } from '@/components/sk'
+import { Badge, Button, EmptyState, ScrollArea, Tooltip } from '@/components/sk'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import type { MrDetailLogNavigation } from '@/lib/git/mr-links'
-import type { PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
+import type { PlatformMergeRequestDetail, PlatformReviewThread } from '@/lib/git/platform-mr-types'
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales'
 
 interface Props {
   detail: PlatformMergeRequestDetail
   logNavigation?: MrDetailLogNavigation | null
+  threads?: PlatformReviewThread[]
+  threadsLoading?: boolean
+  currentUsername?: string
+  onJumpToInlineThread?: (thread: PlatformReviewThread) => void
+  onReplyThread?: (threadId: string, body: string) => Promise<void>
+  onToggleResolveThread?: (threadId: string, resolved: boolean) => Promise<void>
+  onEditNote?: (threadId: string, noteId: string, body: string) => Promise<void>
+  onDeleteNote?: (threadId: string, noteId: string) => Promise<void>
+  onPostGeneralComment?: (body: string) => Promise<void>
   onOpenConflictFile?: (path: string) => void
   onOpenContentView?: () => void
   onClose?: () => void
@@ -29,7 +39,24 @@ interface Props {
  * Full-bleed flat Merge Request view following the standard Yggit file-viewer layout:
  * an `h-10` top toolbar aligned with the right panel header, followed by a divided content header and full description body.
  */
-export function MrDetailView({ detail, logNavigation = null, onOpenConflictFile, onOpenContentView, onClose, showConflictFiles = true, showTopBar = true }: Props) {
+export function MrDetailView({
+  detail,
+  logNavigation = null,
+  threads,
+  threadsLoading = false,
+  currentUsername,
+  onJumpToInlineThread,
+  onReplyThread,
+  onToggleResolveThread,
+  onEditNote,
+  onDeleteNote,
+  onPostGeneralComment,
+  onOpenConflictFile,
+  onOpenContentView,
+  onClose,
+  showConflictFiles = true,
+  showTopBar = true,
+}: Props) {
   const t = useT()
   const locale = useLocaleCode()
   const updatedDisplay = useMemo(() => {
@@ -78,7 +105,7 @@ export function MrDetailView({ detail, logNavigation = null, onOpenConflictFile,
           type="button"
           onClick={() => logNavigation.onLocateAuthor?.(authorName, detail.headSha)}
           data-mr-author={authorName}
-          className={`${className} text-ink-soft hover:text-accent hover:underline transition-colors`}
+          className={`${className} cursor-pointer text-ink-soft hover:text-accent hover:underline transition-colors`}
         >
           {content}
         </button>
@@ -94,7 +121,7 @@ export function MrDetailView({ detail, logNavigation = null, onOpenConflictFile,
           type="button"
           onClick={() => logNavigation.onLocateBranch?.(branch, kind)}
           data-mr-branch={branch}
-          className="text-ink-soft hover:text-accent hover:underline transition-colors"
+          className="cursor-pointer text-ink-soft hover:text-accent hover:underline transition-colors"
         >
           {branch}
         </button>
@@ -205,7 +232,7 @@ export function MrDetailView({ detail, logNavigation = null, onOpenConflictFile,
                             type="button"
                             onClick={() => logNavigation.onMarkInvolvedCommits?.(involvedCommits, detail.headSha)}
                             data-mr-involved-commits
-                            className="inline-flex items-center gap-1.5 border-l border-line pl-3 font-medium text-accent hover:underline transition-colors"
+                            className="inline-flex cursor-pointer items-center gap-1.5 border-l border-line pl-3 font-medium text-accent hover:underline transition-colors"
                           >
                             <LuGitCommitHorizontal className="size-3.5" aria-hidden="true" />
                             <span>{involvedLabel}</span>
@@ -246,9 +273,23 @@ export function MrDetailView({ detail, logNavigation = null, onOpenConflictFile,
               {detail.description?.trim() ? (
                 <MrDescriptionMarkdown value={detail.description} className="[&>*:first-child]:mt-0" />
               ) : (
-                <p className="m-0 text-xs text-ink-soft">{t('git.mr.noDescription')}</p>
+                <EmptyState density="compact" className="min-h-24 py-6" icon={<LuFileText className="size-5 opacity-60" aria-hidden="true" />} title={t('git.mr.noDescription')} />
               )}
             </div>
+            {threads !== undefined ? (
+              <MrDiscussionsSection
+                threads={threads}
+                loading={threadsLoading}
+                canPostGeneral={detail.state === 'open'}
+                currentUsername={currentUsername}
+                onJumpToInlineThread={onJumpToInlineThread}
+                onReplyThread={onReplyThread}
+                onToggleResolve={onToggleResolveThread}
+                onEditNote={onEditNote}
+                onDeleteNote={onDeleteNote}
+                onPostGeneralComment={onPostGeneralComment}
+              />
+            ) : null}
           </div>
         </ScrollArea>
 

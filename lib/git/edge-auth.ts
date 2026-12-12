@@ -27,16 +27,23 @@ export interface EdgeGitAuthRequest {
   suggestedHttpsUrl?: string
   isRetry: boolean
   reason?: string
+  /** True when the caller can re-open an OAuth authorization flow instead of Token entry. */
+  canSwitchToOAuth?: boolean
+  /** True when the platform is already authorized; modal opens read-only with controls disabled. */
+  authorized?: boolean
+  /** Optional revoke handler invoked after confirmation to clear MR/session auth state immediately. */
+  onRevoke?: () => Promise<boolean> | boolean
 }
 
 export type EdgeGitAuthResponse =
-  | { cancelled: true }
+  | { cancelled: true; switchToOAuth?: boolean }
   | {
       cancelled: false
       sshRetryOnly?: boolean
       username: string
       password: string
       remember: boolean
+      reuseSaved?: boolean
       overrideUrl?: string
     }
 
@@ -401,4 +408,16 @@ export async function getEdgeOAuthAppConfig(urlOrOrigin: string): Promise<Stored
   } catch {
     return null
   }
+}
+
+/** Delete stored Edge OAuth Client ID and Client Secret from WebCrypto Vault. */
+export async function clearEdgeOAuthAppConfig(urlOrOrigin: string): Promise<void> {
+  if (!isWebCryptoVaultSupported()) return
+  let origin = urlOrOrigin
+  try {
+    origin = new URL(urlOrOrigin).origin
+  } catch {
+    // Use caller string if already origin
+  }
+  await deleteEdgeSecret(oauthVaultKeyForOrigin(origin)).catch(() => undefined)
 }

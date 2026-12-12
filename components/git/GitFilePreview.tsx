@@ -10,6 +10,7 @@ import { renderMarkdownWithHighlight } from '@/components/git/gitHighlight'
 import { GitHighlightedCode } from '@/components/git/GitHighlightedCode'
 import { markdownBody } from '@/components/git/markdown'
 import { installTableResizers } from '@/components/git/markdownTableResizer'
+import type { MrCodeReviewBridge } from '@/components/git/mr/GitPaneReviewSlot'
 import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState, ScrollArea } from '@/components/sk'
@@ -34,6 +35,7 @@ type Props = {
   searchNeedle?: string
   activeLineIndex?: number
   changeMarkers?: FileChangeMarkers
+  mrReview?: MrCodeReviewBridge | null
 }
 
 function ImagePreview({ repo, hash, path }: { repo: string; hash: string; path: string }) {
@@ -175,6 +177,7 @@ export function GitFilePreview({
   searchNeedle,
   activeLineIndex,
   changeMarkers,
+  mrReview,
 }: Props) {
   const t = useT()
   const blameMap = useGitBlame(repo, path, hash)
@@ -217,7 +220,16 @@ export function GitFilePreview({
             <MarkdownPreview content={source} repo={repo} hash={hash} path={path} />
           )
         ) : (
-          <GitHighlightedCode content={source} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} changeMarkers={changeMarkers} />
+          <GitHighlightedCode
+            content={source}
+            path={path}
+            searchNeedle={searchNeedle}
+            activeIndex={activeLineIndex}
+            blameMap={blameMap}
+            changeMarkers={changeMarkers}
+            repoId={repo}
+            mrReview={mrReview}
+          />
         )}
         {truncated && pane === 'code' ? (
           onLoadMore ? (
@@ -244,7 +256,16 @@ export function GitFilePreview({
 
   return (
     <ScrollArea className="min-h-0 flex-1" indicator="both" reserveGutter={false}>
-      <GitHighlightedCode content={content || ''} path={path} searchNeedle={searchNeedle} activeIndex={activeLineIndex} blameMap={blameMap} changeMarkers={changeMarkers} />
+      <GitHighlightedCode
+        content={content || ''}
+        path={path}
+        searchNeedle={searchNeedle}
+        activeIndex={activeLineIndex}
+        blameMap={blameMap}
+        changeMarkers={changeMarkers}
+        repoId={repo}
+        mrReview={mrReview}
+      />
       {truncated ? (
         onLoadMore ? (
           <LoadMoreSegmentBar content={content} loadingMore={loadingMore} onLoadMore={onLoadMore} />

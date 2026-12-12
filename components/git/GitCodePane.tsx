@@ -6,6 +6,8 @@ import { LuBot, LuCircleAlert, LuInfo, LuOctagonAlert, LuSearch, LuTriangleAlert
 import { useGitFindPanel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
+import { CodeLineGutterReviewTrigger, GitRowReviewSlot, type MrCodeReviewBridge, OutdatedThreadsBanner, SharedCodeContextMenu } from '@/components/git/mr/GitPaneReviewSlot'
+import { useDiffLineReview } from '@/components/git/mr/useDiffLineReview'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { Button, ScrollArea, Spinner } from '@/components/sk'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
@@ -13,6 +15,7 @@ import { styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
 import type { ConflictSeverity } from '@/lib/git/conflict-types'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
+import type { PlatformReviewThread, ReviewCommentSide } from '@/lib/git/platform-mr-types'
 import { cn } from '@/lib/utils'
 
 export type CodePaneReviewAnnotation = {
@@ -166,6 +169,13 @@ export function GitCodePane({
   targetSequence,
   wordWrap = false,
   blameMap,
+  mrReview,
+  reviewSide,
+  canComment = false,
+  outdatedThreads,
+  repoId,
+  branch,
+  commitHash,
 }: {
   label: string
   path: string
@@ -177,6 +187,13 @@ export function GitCodePane({
   targetSequence?: number
   wordWrap?: boolean
   blameMap?: Record<number, GitBlameLine>
+  mrReview?: MrCodeReviewBridge | null
+  reviewSide?: ReviewCommentSide
+  canComment?: boolean
+  outdatedThreads?: PlatformReviewThread[]
+  repoId?: string
+  branch?: string
+  commitHash?: string
 }) {
   const t = useT()
   const locale = useLocaleCode()
@@ -218,8 +235,19 @@ export function GitCodePane({
   }, [])
   const needle = query.trim().toLowerCase()
   const lines = useMemo(() => rows.map((row) => row.text), [rows])
+  const threadsByLine = reviewSide === 'target' ? mrReview?.targetThreadsByLine : reviewSide === 'source' ? mrReview?.sourceThreadsByLine : undefined
+  const sideLabel = reviewSide === 'target' ? t('git.mr.sideTargetLabel') : reviewSide === 'source' ? t('git.mr.sideSourceLabel') : label
+  const { contextMenu, closeContextMenu, composer, openComposer, closeComposer, submitComposer, openContextMenu } = useDiffLineReview({
+    path,
+    containerRef: scroller,
+    mrReview,
+    defaultSide: reviewSide ?? 'source',
+    sideLabel,
+    canComment: Boolean(canComment && reviewSide && mrReview?.canPostComments),
+  })
   const hasReviewAnnotations = useMemo(() => rows.some((row) => Boolean(row.reviewAnnotation)), [rows])
-  const flowLayout = wordWrap || hasReviewAnnotations
+  const hasInlineThreads = Boolean(threadsByLine && threadsByLine.size > 0)
+  const flowLayout = wordWrap || hasReviewAnnotations || hasInlineThreads || composer !== null
   const focusLine = targetLine ?? Math.max(0, Math.floor(top / 20))
   const tokens = useGitLineTokens(lines, path, focusLine)
   const matches = useMemo(() => (needle ? rows.flatMap((row, index) => (row.text.toLowerCase().includes(needle) ? [index] : [])) : []), [rows, needle])
@@ -308,6 +336,107 @@ export function GitCodePane({
   }
   const start = Math.max(0, Math.floor(top / 20) - 15)
   const end = Math.min(rows.length, Math.ceil((top + height) / 20) + 15)
+  const allowCommentForRow = (row: CodePaneRow) => Boolean(canComment && reviewSide && mrReview?.canPostComments && row.number && row.kind !== 'meta')
+
+  const renderCodeRow = (row: CodePaneRow, index: number, wrapped: boolean) => {
+    const active = Boolean(showFind && needle && matches[match] === index)
+    const isHovered = hoveredLineIndex === index
+    const blame = row.number ? blameMap?.[row.number] : undefined
+    const isAgentLine = Boolean(
+      isMatchingFile && codeAnnotation && row.number && row.number >= codeAnnotation.startLine && row.number <= (codeAnnotation.endLine ?? codeAnnotation.startLine)
+    )
+    const lineThreads = row.number ? threadsByLine?.get(row.number) : undefined
+    const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
+    const canCommentLine = allowCommentForRow(row)
+    const showComposerHere = Boolean(composer && row.number && composer.lineNo === row.number)
+
+    const rowEl = (
+      <div
+        key={wrapped ? undefined : index}
+        data-code-line={index}
+        data-code-line-no={row.number}
+        data-code-line-text={row.text}
+        onMouseEnter={() => setHoveredLineIndex(index)}
+        onContextMenu={(event) => {
+          openContextMenu(event, {
+            lineNo: row.number,
+            lineText: row.text,
+            side: reviewSide,
+            canCommentLine,
+          })
+        }}
+        className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, wrapped)}
+      >
+        <CodeLineGutterReviewTrigger
+          lineNo={row.number}
+          threadsCount={lineThreads?.length ?? 0}
+          unresolvedCount={unresolvedCount}
+          canComment={canCommentLine}
+          isHovered={isHovered}
+          onOpenComposer={() => {
+            if (row.number && reviewSide) openComposer(row.number, reviewSide)
+          }}
+        />
+        <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
+        <GitDiffCodeText
+          kind={row.kind ?? 'context'}
+          text={row.text}
+          tokens={tokens?.[index]}
+          searchNeedle={needle}
+          isActiveLine={active}
+          wrap={wrapped}
+          diffRanges={row.diffRanges}
+        />
+        {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
+          <AgentCodeLineBadge
+            title={codeAnnotation.title}
+            message={codeAnnotation.message}
+            clearTitle={t('gitAgent.spotlightClear') || 'Clear'}
+            onClear={() => spotlight?.clearCodeAnnotation()}
+            selfStart={wrapped}
+          />
+        )}
+        {blame && !isAgentLine && (
+          <span
+            className={cn(
+              wrapped
+                ? 'ml-4 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic self-start leading-5 transition-opacity duration-150'
+                : 'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
+              isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
+            )}
+            title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
+          >
+            {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
+          </span>
+        )}
+      </div>
+    )
+
+    if (!wrapped) return rowEl
+
+    return (
+      <div key={index}>
+        {rowEl}
+        {row.reviewAnnotation ? <ReviewAnnotationCard note={row.reviewAnnotation} /> : null}
+        <GitRowReviewSlot
+          filePath={path}
+          lineNo={row.number}
+          sideLabel={sideLabel}
+          threads={lineThreads}
+          currentUsername={mrReview?.currentUsername}
+          composerDraft={showComposerHere ? (composer?.initialBody ?? '') : null}
+          onCloseComposer={closeComposer}
+          onSubmitComment={row.number && reviewSide ? (body) => submitComposer(row.number!, reviewSide, body) : undefined}
+          onReplyThread={mrReview?.onReplyThread}
+          onPostGeneralComment={mrReview?.onPostGeneralComment}
+          onToggleResolve={mrReview?.onToggleResolve}
+          onEditNote={mrReview?.onEditNote}
+          onDeleteNote={mrReview?.onDeleteNote}
+        />
+      </div>
+    )
+  }
+
   return (
     <section
       tabIndex={0}
@@ -380,6 +509,16 @@ export function GitCodePane({
           </div>
         </div>
       )}
+      {outdatedThreads && outdatedThreads.length > 0 ? (
+        <OutdatedThreadsBanner
+          threads={outdatedThreads}
+          currentUsername={mrReview?.currentUsername}
+          onReplyThread={mrReview?.onReplyThread}
+          onToggleResolve={mrReview?.onToggleResolve}
+          onEditNote={mrReview?.onEditNote}
+          onDeleteNote={mrReview?.onDeleteNote}
+        />
+      ) : null}
       <ScrollArea
         className="min-h-0 flex-1"
         scrollClassName="min-h-0 flex-1 overscroll-none font-mono text-xs leading-5 select-text"
@@ -411,55 +550,7 @@ export function GitCodePane({
             }
             onMouseLeave={() => setHoveredLineIndex(null)}
           >
-            {rows.map((row, index) => {
-              const active = Boolean(showFind && needle && matches[match] === index)
-              const isHovered = hoveredLineIndex === index
-              const blame = row.number ? blameMap?.[row.number] : undefined
-              const isAgentLine = Boolean(
-                isMatchingFile && codeAnnotation && row.number && row.number >= codeAnnotation.startLine && row.number <= (codeAnnotation.endLine ?? codeAnnotation.startLine)
-              )
-              return (
-                <div key={index}>
-                  <div
-                    data-code-line={index}
-                    onMouseEnter={() => setHoveredLineIndex(index)}
-                    className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, wordWrap)}
-                  >
-                    <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
-                    <GitDiffCodeText
-                      kind={row.kind ?? 'context'}
-                      text={row.text}
-                      tokens={tokens?.[index]}
-                      searchNeedle={needle}
-                      isActiveLine={active}
-                      wrap={wordWrap}
-                      diffRanges={row.diffRanges}
-                    />
-                    {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
-                      <AgentCodeLineBadge
-                        title={codeAnnotation.title}
-                        message={codeAnnotation.message}
-                        clearTitle={t('gitAgent.spotlightClear') || 'Clear'}
-                        onClear={() => spotlight?.clearCodeAnnotation()}
-                        selfStart
-                      />
-                    )}
-                    {blame && !isAgentLine && (
-                      <span
-                        className={cn(
-                          'ml-4 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 max-w-[45%] pointer-events-none truncate italic self-start leading-5 transition-opacity duration-150',
-                          isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
-                        )}
-                        title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-                      >
-                        {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-                      </span>
-                    )}
-                  </div>
-                  {row.reviewAnnotation ? <ReviewAnnotationCard note={row.reviewAnnotation} /> : null}
-                </div>
-              )
-            })}
+            {rows.map((row, index) => renderCodeRow(row, index, true))}
           </div>
         ) : (
           <div
@@ -477,57 +568,22 @@ export function GitCodePane({
                 paddingBottom: Math.max(0, (rows.length - end) * 20) + (rows.length > 0 ? Math.max(0, height - 20) : 0),
               }}
             >
-              {rows.slice(start, end).map((row, offset) => {
-                const index = start + offset
-                const active = Boolean(showFind && needle && matches[match] === index)
-                const isHovered = hoveredLineIndex === index
-                const blame = row.number ? blameMap?.[row.number] : undefined
-                const isAgentLine = Boolean(
-                  isMatchingFile && codeAnnotation && row.number && row.number >= codeAnnotation.startLine && row.number <= (codeAnnotation.endLine ?? codeAnnotation.startLine)
-                )
-                return (
-                  <div
-                    key={index}
-                    data-code-line={index}
-                    onMouseEnter={() => setHoveredLineIndex(index)}
-                    className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, false)}
-                  >
-                    <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
-                    <GitDiffCodeText
-                      kind={row.kind ?? 'context'}
-                      text={row.text}
-                      tokens={tokens?.[index]}
-                      searchNeedle={needle}
-                      isActiveLine={active}
-                      wrap={false}
-                      diffRanges={row.diffRanges}
-                    />
-                    {isAgentLine && codeAnnotation && row.number === codeAnnotation.startLine && (
-                      <AgentCodeLineBadge
-                        title={codeAnnotation.title}
-                        message={codeAnnotation.message}
-                        clearTitle={t('gitAgent.spotlightClear') || 'Clear'}
-                        onClear={() => spotlight?.clearCodeAnnotation()}
-                      />
-                    )}
-                    {blame && !isAgentLine && (
-                      <span
-                        className={cn(
-                          'ml-6 pl-1 pr-3 text-[11px] text-ink-soft/75 select-none font-sans shrink-0 pointer-events-none truncate italic transition-opacity duration-150',
-                          isHovered ? 'opacity-100' : 'opacity-0 group-hover/coderow:opacity-100'
-                        )}
-                        title={`${blame.author} (${blame.hash.slice(0, 7)}): ${blame.summary}`}
-                      >
-                        {blame.author}, {formatCommitAgo(blame.date, locale)} · {blame.summary}
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
+              {rows.slice(start, end).map((row, offset) => renderCodeRow(row, start + offset, false))}
             </div>
           </div>
         )}
       </ScrollArea>
+      <SharedCodeContextMenu
+        context={contextMenu}
+        repoId={repoId}
+        branch={branch ?? mrReview?.branch}
+        commitHash={commitHash ?? mrReview?.commitHash}
+        mrNumber={mrReview?.mrNumber}
+        onClose={closeContextMenu}
+        onStartComment={({ lineNo, initialBody }) => {
+          openComposer(lineNo, reviewSide ?? 'source', initialBody ?? '')
+        }}
+      />
     </section>
   )
 }
