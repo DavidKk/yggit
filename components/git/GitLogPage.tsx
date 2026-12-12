@@ -1,13 +1,12 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useAgentQuoteGlobalShortcut } from '@/components/git/agent/agentQuoteShortcut'
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitDebug } from '@/components/git/GitDebug'
-import { GIT_FIND_EVENT, useGitFindShortcut } from '@/components/git/gitFind'
-import { isEditableElement, isTerminalOrOverlayActive, matchBranchShortcut } from '@/components/git/gitShortcuts'
+import { useGitFindShortcut } from '@/components/git/gitFind'
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { useGitAgentSpotlightSync } from '@/components/git/hooks/useGitAgentSpotlightSync'
 import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
@@ -20,11 +19,13 @@ import { useGitLogNavigation } from '@/components/git/hooks/useGitLogNavigation'
 import { useGitLogPanelLayout } from '@/components/git/hooks/useGitLogPanelLayout'
 import { useGitLogRepoLoader } from '@/components/git/hooks/useGitLogRepoLoader'
 import { useGitLogWebMcpBridge } from '@/components/git/hooks/useGitLogWebMcpBridge'
+import { useGitLogWindowEvents } from '@/components/git/hooks/useGitLogWindowEvents'
 import { useGitProjectActions } from '@/components/git/hooks/useGitProjectActions'
 import { useOptimisticGitActions } from '@/components/git/hooks/useOptimisticGitActions'
 import { useSegmentedHistory } from '@/components/git/hooks/useSegmentedHistory'
+import { useSelectedMrContext } from '@/components/git/hooks/useSelectedMrContext'
 import { useSoloBranchQuerySync } from '@/components/git/hooks/useSoloBranchQuerySync'
-import { GitLogActiveFileViewer, GitLogBlockingOverlay, GitLogBranchModals, GitLogNoRepoState } from '@/components/git/log-page/GitLogFilePanel'
+import { GIT_WORLD_TREE_BG_STYLE, GitLogActiveFileViewer, GitLogNoRepoState, GitLogWorkspaceOverlays } from '@/components/git/log-page/GitLogFilePanel'
 import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
 import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
 import { type GitLogPageProps, highlightOf, isError, isGitSelection, selectionFor, SIDEBAR_MIN, syncApplyViewUrl, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
@@ -34,7 +35,7 @@ import { useMergeConflicts } from '@/components/git/useMergeConflicts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useInWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { useNotification } from '@/components/notification/useNotification'
-import { getDriverMode, getGitDriver, type GitDriverMode } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { buildPendingCommitPlaceholder } from '@/lib/git/history-segments'
 import { type GitHistoryBranch, gitSelectionHash } from '@/lib/git/scope'
 import {
@@ -103,7 +104,6 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedStatus,
     selectedWorktreeScope,
     setSelectedWorktreeScope,
-    setFileDetailTab,
     setCommitFiles,
     conflictViewActive,
     setConflictViewActive,
@@ -114,6 +114,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     closeFileDiff,
     toggleConflictView,
     openConflictView,
+    mrViewActive,
+    openMrView,
     shareView,
   } = fileView
   const [lineageHashes, setLineageHashes] = useState<string[] | null>(null)
@@ -210,23 +212,6 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     const result = await setBranchFilter(name ? [{ kind, name }] : [])
     if (!result.ok && result.error?.code !== 'context_stale') notification.error(t('git.page.noCommitsInRef'))
   }
-  useEffect(() => {
-    function onOpenProjectMenu() {
-      setMenuOpen(true)
-    }
-    window.addEventListener('yggit:open_project_menu', onOpenProjectMenu)
-    return () => window.removeEventListener('yggit:open_project_menu', onOpenProjectMenu)
-  }, [])
-  useEffect(() => {
-    const host = projectFindRef.current
-    if (!host) return
-    function onFind() {
-      setMenuOpen(true)
-      setProjectSearchRequest((tick) => tick + 1)
-    }
-    host.addEventListener(GIT_FIND_EVENT, onFind)
-    return () => host.removeEventListener(GIT_FIND_EVENT, onFind)
-  }, [])
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   const scopeRef = useRef('')
   const onPage = useCallback(
@@ -454,27 +439,6 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     t,
   })
 
-  useEffect(() => {
-    void refreshProjects()
-    function onDriverModeChanged(e: Event) {
-      const customEvent = e as CustomEvent<GitDriverMode | { mode: GitDriverMode; targetRepo?: string; targetUrl?: string }>
-      const detail = customEvent.detail
-      const targetRepo = typeof detail === 'object' && detail !== null ? detail.targetRepo : undefined
-      const repoToReload = targetRepo || viewRef.current?.repo || ''
-      if (repoToReload) void loadRef.current(repoToReload)
-      void refreshProjects()
-    }
-    function onProjectsUpdated() {
-      void refreshProjects()
-    }
-    window.addEventListener('yggit:driver_mode_changed', onDriverModeChanged)
-    window.addEventListener('yggit:projects_updated', onProjectsUpdated)
-    return () => {
-      window.removeEventListener('yggit:driver_mode_changed', onDriverModeChanged)
-      window.removeEventListener('yggit:projects_updated', onProjectsUpdated)
-    }
-  }, [refreshProjects, loadRef])
-
   const { runWithGraphRollback, handleCommitSuccess } = useOptimisticGitActions({
     viewRef,
     commitsRef,
@@ -506,20 +470,18 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     runWithGraphRollback,
   })
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (!view || busy || menuOpen || event.defaultPrevented) return
-      if (isEditableElement(event.target) || isTerminalOrOverlayActive(event.target)) return
-      if (document.querySelector('[data-git-sidebar]')) return
-      if (matchBranchShortcut(event) === 'createBranch') {
-        event.preventDefault()
-        event.stopPropagation()
-        handleCreateBranch('')
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [view, busy, menuOpen, handleCreateBranch])
+  useGitLogWindowEvents({
+    view,
+    viewRef,
+    loadRef,
+    projectFindRef,
+    busy,
+    menuOpen,
+    setMenuOpen,
+    setProjectSearchRequest,
+    refreshProjects,
+    handleCreateBranch,
+  })
 
   const { chooseFolder, addRemote, createFolder, moveProject, deleteFolder, renameFolder, clearFolder, setProjectLabel, removeProject, cloneProject } = useGitProjectActions({
     view,
@@ -547,6 +509,31 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const highlight = view ? highlightOf(view, selection) : ''
   const scopeMiss = Boolean(view && commits.length === 0)
   const { commits: displayCommits, segments: displaySegments } = useGitHubCommitAvatars(view, commits, segments)
+  const {
+    mrDetail,
+    bothTouchedFiles,
+    setBothTouchedFiles,
+    effectiveConflictFiles,
+    effectiveConflictFileCounts,
+    effectiveConflictRecord,
+    handleSelectMr,
+    mrLogNav,
+    pendingLogFind,
+    consumePendingLogFind,
+  } = useSelectedMrContext({
+    view,
+    commits,
+    selected,
+    selectedConflict: selected ? conflicts[selected.hash] : undefined,
+    onLocateCommit: handleLocateCommit,
+    onSelectHash: setSelectedHash,
+    onSelectFile: setSelectedFile,
+    onOpenConflictView: openConflictView,
+    onOpenMrView: openMrView,
+    onReturnToLog: closeFileDiff,
+    onSelectSelection: select,
+    onSetLineageHashes: setLineageHashes,
+  })
 
   useGitLogWebMcpBridge({
     webMcpScope,
@@ -573,17 +560,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     refresh: refreshAfterMutation,
   })
 
+  const openCommitFilePanel = (type: 'history' | 'blame', path: string) => {
+    setSelectedFile(path)
+    setFilePanel({ type, path, hash: selected?.hash })
+  }
+
   return (
-    <div
-      ref={worldRef}
-      data-git-world-tree
-      aria-busy={busy || undefined}
-      className="flex h-full min-h-0 flex-1 flex-col bg-paper text-ink"
-      style={{
-        backgroundImage:
-          'radial-gradient(ellipse 70% 45% at 12% -10%, color-mix(in oklab, var(--wt-primary) 12%, transparent), transparent 55%), radial-gradient(ellipse 50% 40% at 88% 110%, color-mix(in oklab, var(--wt-secondary) 14%, transparent), transparent 50%)',
-      }}
-    >
+    <div ref={worldRef} data-git-world-tree aria-busy={busy || undefined} className="flex h-full min-h-0 flex-1 flex-col bg-paper text-ink" style={GIT_WORLD_TREE_BG_STYLE}>
       {process.env.NODE_ENV === 'development' ? <GitDebug /> : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel/80">
         <GitLogHeader
@@ -631,7 +614,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           />
         ) : (
           <div ref={frameRef} className="relative flex min-h-0 flex-1 overflow-hidden" style={frameStyle}>
-            {filePanel || (selected && (selectedFile || (conflictViewActive && conflicts[selected.hash]))) ? (
+            {filePanel ||
+            (selected && (selectedFile || (mrViewActive && mrDetail) || (conflictViewActive && (conflicts[selected.hash] || mrDetail?.previewConflictFiles?.length)))) ? (
               selected ? (
                 <GitLogActiveFileViewer
                   repo={view.repo}
@@ -644,6 +628,9 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   toggleConflictView={toggleConflictView}
                   onOpenConflictView={handleOpenConflictView}
                   onLocateCommit={handleLocateCommit}
+                  bothTouchedFiles={bothTouchedFiles}
+                  mrDetail={mrDetail}
+                  mrLogNav={mrLogNav}
                   t={t}
                 />
               ) : null
@@ -676,6 +663,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onBranchHoverEnd={handleBranchHoverEnd}
                   onRefresh={forceRefresh}
                   runWithGraphRollback={runWithGraphRollback}
+                  onSelectMr={(item) => void handleSelectMr(item)}
                 />
                 <PanelSplitter
                   label={t('git.splitter.sidebar')}
@@ -712,6 +700,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   conflicts={conflicts}
                   historyScrollRef={historyScrollRef}
                   focusRequest={focusRequest}
+                  pendingFind={pendingLogFind}
+                  onConsumePendingFind={consumePendingLogFind}
                   locateStatus={locateStatus}
                   soloBranch={soloBranch}
                   soloRemote={soloRemote}
@@ -770,34 +760,25 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   commit={selected}
                   width={treeWidth}
                   title={selectedIsWorktree ? t('git.panel.worktree') : t('git.panel.files')}
-                  conflictFiles={conflicts[selected.hash]?.conflictFiles}
-                  conflictFileCounts={conflicts[selected.hash]?.conflictFileCounts}
+                  conflictFiles={effectiveConflictFiles}
+                  conflictFileCounts={effectiveConflictFileCounts}
                   conflictFileResolutions={conflicts[selected.hash]?.fileResolutions}
                   defaultConflictsOnly={conflictViewActive}
                   selectedPath={filePanel ? filePanel.path : selectedFile}
                   selectedScope={selectedWorktreeScope}
                   onFilesLoaded={handleCommitFilesLoaded}
+                  onBothTouchedLoaded={setBothTouchedFiles}
                   onCommitSuccess={handleCommitSuccess}
                   onRefresh={forceRefresh}
-                  onSelect={(path, status, scope) => {
-                    selectCommitFile(path, status, conflicts[selected.hash], scope)
-                  }}
-                  onOpenFileHistory={(path) => {
-                    setSelectedFile(path)
-                    setFilePanel({ type: 'history', path, hash: selected?.hash })
-                  }}
-                  onOpenFileBlame={(path) => {
-                    setSelectedFile(path)
-                    setFilePanel({ type: 'blame', path, hash: selected?.hash })
-                  }}
+                  mrDetail={mrDetail}
+                  onOpenMrView={() => openMrView(selected.hash)}
+                  onSelect={(path, status, scope) => selectCommitFile(path, status, effectiveConflictRecord, scope)}
+                  onOpenFileHistory={(path) => openCommitFilePanel('history', path)}
+                  onOpenFileBlame={(path) => openCommitFilePanel('blame', path)}
                   onClose={() => {
+                    closeFileDiff()
                     setSelectedHash('')
-                    setSelectedFile('')
-                    setSelectedStatus('')
-                    setSelectedWorktreeScope(undefined)
-                    setFileDetailTab('diff')
                     setLineageHashes(null)
-                    setConflictViewActive(false)
                     setFilePanel(null)
                   }}
                 />
@@ -806,15 +787,12 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           </div>
         )}
 
-        <GitLogBlockingOverlay busy={busy} progressStage={progressStage} t={t} />
-        <GitLogBranchModals
-          renameModal={renameModal}
-          setRenameModal={setRenameModal}
-          executeRenameBranch={executeRenameBranch}
-          createBranchModal={createBranchModal}
-          setCreateBranchModal={setCreateBranchModal}
-          executeCreateBranch={executeCreateBranch}
+        <GitLogWorkspaceOverlays
           busy={busy}
+          progressStage={progressStage}
+          t={t}
+          rename={{ modal: renameModal, setModal: setRenameModal, execute: executeRenameBranch }}
+          createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: executeCreateBranch }}
         />
       </div>
     </div>

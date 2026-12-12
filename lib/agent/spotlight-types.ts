@@ -10,6 +10,8 @@ export interface AgentSidebarAnnotation {
   id: string
   /** Optional external WebMCP id when distinct from internal DOM key (e.g. worktree-1). */
   itemId?: string
+  /** Optional commit/object hash used to track stash or ref existence across index shifts. */
+  hash?: string
   label?: string
   role: 'primary' | 'related' | 'candidate'
   evidenceGrade: 'Fact' | 'Derived' | 'Hypothesis'

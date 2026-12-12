@@ -9,10 +9,14 @@ import { GitFileBlameView } from '@/components/git/GitFileBlameView'
 import { GitFileDiff } from '@/components/git/GitFileDiff'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
 import type { useGitFileViewState } from '@/components/git/hooks/useGitFileViewState'
+import { mergeConflictWithMrPreview } from '@/components/git/hooks/useSelectedMrContext'
+import { MrDetailView } from '@/components/git/mr/MrDetailView'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { Button, EmptyState, Spinner, Tooltip } from '@/components/sk'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { useModeHref } from '@/lib/git/driver'
+import type { MrDetailLogNavigation } from '@/lib/git/mr-links'
+import type { PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
 import type { GitCommit } from '@/lib/git/types'
 
 export function GitLogFilePanel({
@@ -89,6 +93,9 @@ export function GitLogActiveFileViewer({
   toggleConflictView,
   onOpenConflictView,
   onLocateCommit,
+  bothTouchedFiles,
+  mrDetail = null,
+  mrLogNav = null,
   t,
 }: {
   repo: string
@@ -101,6 +108,9 @@ export function GitLogActiveFileViewer({
   toggleConflictView: (active: boolean) => void
   onOpenConflictView: (hash?: string, file?: string) => void
   onLocateCommit: (hash: string) => void
+  bothTouchedFiles?: string[]
+  mrDetail?: PlatformMergeRequestDetail | null
+  mrLogNav?: MrDetailLogNavigation | null
   t: ReturnType<typeof useT>
 }) {
   const {
@@ -122,6 +132,8 @@ export function GitLogActiveFileViewer({
     commitFiles,
     fileDetailTab,
     setFileDetailTab,
+    mrViewActive,
+    setMrViewActive,
   } = fileView
 
   if (filePanel) {
@@ -138,17 +150,57 @@ export function GitLogActiveFileViewer({
     )
   }
 
+  const effectiveConflict = mergeConflictWithMrPreview({
+    hash: selected.hash,
+    selectedConflict: conflicts[selected.hash],
+    previewConflictFiles: mrDetail?.previewConflictFiles,
+    previewConflictFileCounts: mrDetail?.previewConflictFileCounts,
+  })
+  const firstConflictFile = conflicts[selected.hash]?.conflictFiles?.[0] || mrDetail?.previewConflictFiles?.[0] || ''
+  const hasConflicts = Boolean(effectiveConflict?.hasConflict && effectiveConflict.conflictFiles?.length)
+  const fallbackContentFile = selectedFile || firstConflictFile || commitFiles[0]?.path || ''
+
+  if (mrViewActive && mrDetail) {
+    return (
+      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper" aria-label={t('git.mr.detailTabLabel')}>
+        <MrDetailView
+          detail={mrDetail}
+          logNavigation={mrLogNav}
+          showConflictFiles={false}
+          onOpenContentView={
+            fallbackContentFile
+              ? () => {
+                  setMrViewActive(false)
+                  if (hasConflicts) {
+                    const targetConflict = selectedFile && effectiveConflict?.conflictFiles?.includes(selectedFile) ? selectedFile : firstConflictFile
+                    onOpenConflictView(selected.hash, targetConflict)
+                  } else if (!selectedFile && commitFiles[0]) {
+                    fileView.selectCommitFile(commitFiles[0].path, commitFiles[0].status, effectiveConflict)
+                  }
+                }
+              : undefined
+          }
+          onClose={closeFileDiff}
+          onOpenConflictFile={(nextPath) => {
+            setMrViewActive(false)
+            onOpenConflictView(selected.hash, nextPath)
+          }}
+        />
+      </section>
+    )
+  }
+
   return (
     <GitFileDiff
       repo={repo}
       hash={selected.hash}
-      path={selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || ''}
+      path={selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || mrDetail?.previewConflictFiles?.[0] || ''}
       status={selectedStatus}
       worktreeScope={selectedWorktreeScope}
       onWorktreeScopeChange={setSelectedWorktreeScope}
       commit={selected}
       commits={commits}
-      conflict={conflicts[selected.hash]}
+      conflict={effectiveConflict}
       isConflictActive={conflictViewActive}
       onToggleConflict={toggleConflictView}
       conflictViewMode={conflictViewMode}
@@ -160,11 +212,12 @@ export function GitLogActiveFileViewer({
       onStickyConflictResolved={resolveStickyConflict}
       fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
       fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
-      onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, conflicts[selected.hash]) : undefined}
-      onNextFile={commitFiles.length > 1 ? () => stepFile(1, conflicts[selected.hash]) : undefined}
+      onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, effectiveConflict) : undefined}
+      onNextFile={commitFiles.length > 1 ? () => stepFile(1, effectiveConflict) : undefined}
       hasConflict={Boolean(
-        conflicts[selected.hash]?.hasConflict &&
-        (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))
+        (conflicts[selected.hash]?.hasConflict &&
+          (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))) ||
+        mrDetail?.previewConflictFiles?.includes(selectedFile)
       )}
       onOpenConflictView={() => onOpenConflictView(selected.hash, selectedFile)}
       initialTab={fileDetailTab}
@@ -178,6 +231,13 @@ export function GitLogActiveFileViewer({
         setFilePanel({ type: 'blame', path, hash: selected.hash })
       }}
       onLocateCommit={onLocateCommit}
+      bothTouchedFiles={bothTouchedFiles}
+      mrDetail={mrDetail}
+      onOpenMrView={mrDetail ? () => setMrViewActive(true) : undefined}
+      onSelectConflictFile={(nextPath) => {
+        setMrViewActive(false)
+        onOpenConflictView(selected.hash, nextPath)
+      }}
       onClose={closeFileDiff}
     />
   )
@@ -240,6 +300,48 @@ export function GitLogNoRepoState({ error, onChooseFolder, onOpenMenu, t }: { er
         </Button>
       </div>
     </EmptyState>
+  )
+}
+
+export const GIT_WORLD_TREE_BG_STYLE = {
+  backgroundImage:
+    'radial-gradient(ellipse 70% 45% at 12% -10%, color-mix(in oklab, var(--wt-primary) 12%, transparent), transparent 55%), radial-gradient(ellipse 50% 40% at 88% 110%, color-mix(in oklab, var(--wt-secondary) 14%, transparent), transparent 50%)',
+} as const
+
+export function GitLogWorkspaceOverlays({
+  busy,
+  progressStage,
+  t,
+  rename,
+  createBranch,
+}: {
+  busy: boolean
+  progressStage: string
+  t: ReturnType<typeof useT>
+  rename: {
+    modal: { open: boolean; oldName: string }
+    setModal: Dispatch<SetStateAction<{ open: boolean; oldName: string }>>
+    execute: (oldName: string, newName: string) => Promise<void>
+  }
+  createBranch: {
+    modal: { open: boolean; startPoint?: string; currentBranch?: string }
+    setModal: Dispatch<SetStateAction<{ open: boolean; startPoint?: string; currentBranch?: string }>>
+    execute: (name: string, startPoint?: string, checkout?: boolean) => Promise<void>
+  }
+}) {
+  return (
+    <>
+      <GitLogBlockingOverlay busy={busy} progressStage={progressStage} t={t} />
+      <GitLogBranchModals
+        renameModal={rename.modal}
+        setRenameModal={rename.setModal}
+        executeRenameBranch={rename.execute}
+        createBranchModal={createBranch.modal}
+        setCreateBranchModal={createBranch.setModal}
+        executeCreateBranch={createBranch.execute}
+        busy={busy}
+      />
+    </>
   )
 }
 

@@ -222,7 +222,25 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     expect(agentSidebar!.parentElement?.className).toContain('flex-row')
   })
 
-  it('renders auth control as a compact circular avatar to the right of Settings without text labels', async () => {
+  it('hides login control in local/personal mode and shows compact circular auth avatar when auth is enabled', async () => {
+    // Personal Edge (/git with authEnabled: false) and Local workspace (/local/git) hide login control
+    mockPathname = '/git'
+    mockSessionState = { authEnabled: false, user: null, needsSetup: false }
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    expect(host.querySelector('header a[href^="/login?"]')).toBeNull()
+
+    mockPathname = '/local/git'
+    mockSessionState = { authEnabled: true, user: null, needsSetup: false }
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    expect(host.querySelector('header a[href^="/login?"]')).toBeNull()
+
+    // Enterprise/auth-enabled non-local route shows compact Sign-In button and User Avatar when signed in
+    mockPathname = '/git'
+    mockSessionState = { authEnabled: true, user: null, needsSetup: false }
     await act(async () => {
       root.render(<Harness />)
     })

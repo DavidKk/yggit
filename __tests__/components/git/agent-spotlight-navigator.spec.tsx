@@ -163,10 +163,12 @@ describe('AgentSpotlightNavigator', () => {
     expect(mockFocusTarget).toHaveBeenCalledWith('1111111')
   })
 
-  it('automatically closes sidebar spotlight inspection when highlighted branches or stashes are deleted', () => {
+  it('keeps deleted branch and stash records visible in sidebar spotlight while marking them deleted and non-clickable', () => {
+    const locateHandler = jest.fn()
     let ctxRef: SpotlightContextValue | null = null
     function Capture() {
       ctxRef = useSpotlight()
+      React.useEffect(() => ctxRef?.registerSidebarLocateHandler?.(locateHandler), [])
       return <AgentSpotlightNavigator />
     }
 
@@ -195,7 +197,7 @@ describe('AgentSpotlightNavigator', () => {
     expect(host.querySelector('[role="region"]')).not.toBeNull()
     expect(host.textContent).toContain('1/2')
 
-    // Partial deletion keeps only surviving branch
+    // Deleting merge/a keeps both records (1/2), marks merge/a deleted, disables jump button, and blocks locate calls
     act(() => {
       ctxRef?.setSidebarBranches?.(
         [
@@ -206,20 +208,39 @@ describe('AgentSpotlightNavigator', () => {
       )
     })
     expect(host.querySelector('[role="region"]')).not.toBeNull()
-    expect(host.textContent).toContain('1/1')
-    expect(host.textContent).toContain('merge/b')
+    expect(host.textContent).toContain('1/2')
+    expect(host.textContent).toContain('merge/a')
+    expect(host.querySelector('[data-spotlight-deleted-badge]')).not.toBeNull()
+    const deletedJumpBtn = host.querySelector<HTMLButtonElement>('button[aria-label^="merge/a"]')
+    expect(deletedJumpBtn?.disabled).toBe(true)
+    locateHandler.mockClear()
+    act(() => {
+      deletedJumpBtn?.click()
+    })
+    expect(locateHandler).not.toHaveBeenCalled()
 
-    // Full deletion removes last highlighted branch -> pill closes automatically
+    // Stepping to surviving item (merge/b) keeps normal clickable jump enabled
+    act(() => {
+      ctxRef?.nextSidebarTarget?.()
+    })
+    expect(host.textContent).toContain('2/2')
+    expect(host.querySelector('[data-spotlight-deleted-badge]')).toBeNull()
+    const liveJumpBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Locate merge/b"]')
+    expect(liveJumpBtn?.disabled).toBe(false)
+    act(() => {
+      liveJumpBtn?.click()
+    })
+    expect(locateHandler).toHaveBeenCalledWith('local', 'merge/b')
+
+    // Even when all highlighted branches are deleted, the stepper remains visible with deleted badges
     act(() => {
       ctxRef?.setSidebarBranches?.([{ name: 'main', upstream: '', current: true, tip: '111' }], [])
     })
-    expect(host.querySelector('[role="region"]')).toBeNull()
+    expect(host.querySelector('[role="region"]')).not.toBeNull()
+    expect(host.textContent).toContain('2/2')
+    expect(host.querySelector('[data-spotlight-deleted-badge]')).not.toBeNull()
 
     // Tool result returning nested sidebarSpotlightTargets: [] clears inspection immediately
-    act(() => {
-      ctxRef?.setSidebarSpotlightTargets?.([{ section: 'local', id: 'main', label: 'main', role: 'primary', evidenceGrade: 'Fact', reason: 'test' }])
-    })
-    expect(host.querySelector('[role="region"]')).not.toBeNull()
     act(() => {
       applyToolExecutionSideEffects({
         toolExec: { ok: true, result: { deletedCount: 1, sidebarSpotlightTargets: [] } },
@@ -230,18 +251,23 @@ describe('AgentSpotlightNavigator', () => {
     })
     expect(host.querySelector('[role="region"]')).toBeNull()
 
-    // Dropping stashes clears stale stash inspection targets automatically
+    // Dropping stashes retains deleted stash record and marks it deleted + non-clickable
     act(() => {
       ctxRef?.setSidebarStashes?.([
         { name: 'stash@{0}', hash: 'aaa', base: '111', date: '2026-12-01', subject: 'wip 0' },
         { name: 'stash@{1}', hash: 'bbb', base: '111', date: '2026-12-01', subject: 'wip 1' },
       ])
-      ctxRef?.setSidebarSpotlightTargets?.([{ section: 'stash', id: 'stash@{1}', label: 'wip 1', role: 'primary', evidenceGrade: 'Fact', reason: 'stale' }])
+      ctxRef?.setSidebarSpotlightTargets?.([{ section: 'stash', id: 'stash@{1}', hash: 'bbb', label: 'wip 1', role: 'primary', evidenceGrade: 'Fact', reason: 'stale' }])
     })
     expect(host.querySelector('[role="region"]')).not.toBeNull()
     act(() => {
       ctxRef?.setSidebarStashes?.([{ name: 'stash@{0}', hash: 'aaa', base: '111', date: '2026-12-01', subject: 'wip 0' }])
     })
-    expect(host.querySelector('[role="region"]')).toBeNull()
+    expect(host.querySelector('[role="region"]')).not.toBeNull()
+    expect(host.textContent).toContain('1/1')
+    expect(host.textContent).toContain('stash@{1}')
+    expect(host.querySelector('[data-spotlight-deleted-badge]')).not.toBeNull()
+    const stashDeletedBtn = host.querySelector<HTMLButtonElement>('button[aria-label^="stash@{1}"]')
+    expect(stashDeletedBtn?.disabled).toBe(true)
   })
 })

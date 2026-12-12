@@ -10,6 +10,7 @@ import { EmptyState, VirtualList } from '@/components/sk'
 import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import type { ConflictSeverity, ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { getGitDriver } from '@/lib/git/driver'
+import type { PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 import { isBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 
@@ -59,9 +60,12 @@ type Props = {
   onOpenFileHistory?: (path: string) => void
   onOpenFileBlame?: (path: string) => void
   onFilesLoaded?: (files: GitFileChange[]) => void
+  onBothTouchedLoaded?: (files: string[]) => void
   onCommitSuccess?: (params: { hash?: string; subject: string; remainingFilesCount?: number }) => void
   onClose: () => void
   onRefresh?: () => Promise<void> | void
+  mrDetail?: PlatformMergeRequestDetail | null
+  onOpenMrView?: () => void
 }
 
 function GitCommitPanelInner({
@@ -79,9 +83,12 @@ function GitCommitPanelInner({
   onOpenFileHistory,
   onOpenFileBlame,
   onFilesLoaded,
+  onBothTouchedLoaded,
   onCommitSuccess,
   onClose,
   onRefresh,
+  mrDetail,
+  onOpenMrView,
 }: Props) {
   const t = useT()
   const notify = useNotification()
@@ -179,6 +186,8 @@ function GitCommitPanelInner({
   selectedPathRef.current = selectedPath
   const onFilesLoadedRef = useRef(onFilesLoaded)
   onFilesLoadedRef.current = onFilesLoaded
+  const onBothTouchedLoadedRef = useRef(onBothTouchedLoaded)
+  onBothTouchedLoadedRef.current = onBothTouchedLoaded
   const tRef = useRef(t)
   tRef.current = t
   const prevCommitHashRef = useRef(commit.hash)
@@ -215,6 +224,7 @@ function GitCommitPanelInner({
         }
         setChanges(body)
         onFilesLoadedRef.current?.(body.files || [])
+        onBothTouchedLoadedRef.current?.(body.bothTouchedFiles || [])
         setOpenPaths((prev) => mergeOpenPathsForFiles(prev, body.files, expandDefaultRef.current, selectedPathRef.current))
       })
       .catch((err) => {
@@ -592,6 +602,9 @@ function GitCommitPanelInner({
         }}
         selectedSeverities={selectedSeverities}
         onSeverityChange={setSelectedSeverities}
+        mrNumber={mrDetail?.number}
+        mrProvider={mrDetail?.provider}
+        onOpenMrView={onOpenMrView}
       />
 
       {/* Main Content Area */}

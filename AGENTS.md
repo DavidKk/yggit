@@ -5,6 +5,7 @@
 - User-facing text must support i18n (`lib/i18n/`).
 - Notifications & Logs Standard: User-facing notifications (`notify.success`, `notify.error`, toasts) must strictly support i18n (`lib/i18n/`, `t(...)` / `tr(...)` with English fallback). System diagnostics, service/process logs, and console messages must strictly be written in English.
 - Documentation index is located at `docs/README.md`.
+- Workbench UI layout, toolbar 3-zone grid (`1fr auto 1fr`), centered icon+tooltip view tabs, and platform icon rules are specified in `docs/ux/git-workbench-layout-spec.md` — follow them without requiring user reminders.
 - All UI icons must strictly use `react-icons` (e.g. `react-icons/lu`, `react-icons/io5`). Never use raw Unicode emojis for UI iconography.
 - Code file size limit: Files must not exceed 600-800 lines of code. Decompose oversized components and business logic into dedicated submodules, custom hooks, or utility files.
 

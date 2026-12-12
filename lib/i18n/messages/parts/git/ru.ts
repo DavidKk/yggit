@@ -385,6 +385,7 @@ export const gitRu: GitMessages = {
     associateAndOpen: 'Связать и открыть',
   },
   toolbar: gitEn.toolbar,
+  mr: gitEn.mr,
   operations: { ...gitEn.operations, ...gitOpsRu },
   caniuse: {
     title: 'Возможности браузера',

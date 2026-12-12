@@ -387,6 +387,7 @@ export const gitDe: GitMessages = {
     associateAndOpen: 'Zuordnen und öffnen',
   },
   toolbar: gitEn.toolbar,
+  mr: gitEn.mr,
   operations: { ...gitEn.operations, ...gitOpsDe },
   caniuse: {
     title: 'Browser-Funktionen',

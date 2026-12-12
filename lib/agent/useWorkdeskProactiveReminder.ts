@@ -458,10 +458,10 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
       actionLabel = t('gitAgent.proactiveActionReview') || '代码审查'
       agentPrompt = (t('gitAgent.proactiveReviewPrompt', { branch: branchName }) || '请协助对分支 {branch} 尚未推送的本地提交进行代码审查。').replace('{branch}', branchName)
     } else if (targetItem.cardId === 'worktree-parallel-dev') {
-      title = t('gitAgent.proactiveActionWorktree') || '工作树梳理建议'
-      message = t('gitAgent.proactiveWorktreeQuestion') || '检测到当前项目存在并行独立工作树，是否需要 Agent 协助梳理？'
+      title = t('gitAgent.proactiveActionWorktree') || '工作区梳理建议'
+      message = t('gitAgent.proactiveWorktreeQuestion') || '检测到当前项目存在并行独立工作区，是否需要 Agent 协助梳理？'
       actionLabel = t('gitAgent.proactiveActionWorktree') || '协助梳理'
-      agentPrompt = t('gitAgent.proactiveWorktreePrompt') || '请协助梳理当前项目的多个并行工作树状态。'
+      agentPrompt = t('gitAgent.proactiveWorktreePrompt') || '请协助梳理当前项目的多个并行工作区状态。'
     } else if (targetItem.cardId === 'standard-repo-hygiene') {
       title = t('gitAgent.proactiveActionHygiene') || '分支命名规范建议'
       message = (t('gitAgent.proactiveHygieneQuestion', { branch: branchName }) || '分支 {branch} 命名可能不符合规范，是否需要协助重命名？').replace('{branch}', branchName)

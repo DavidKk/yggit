@@ -81,10 +81,21 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
   const spotlight = useOptionalSpotlight()
   const resolvedStash = spotlight?.sidebarStashesMap?.get(stashId)
   const displayName = resolvedStash?.subject?.trim() || stashId
-  const ariaLabel = t('gitAgent.locateStashTooltip', { stash: stashId }) || `Locate ${stashId} in Stash panel`
-  const tooltipNode = resolvedStash ? <StashTooltipContent stash={resolvedStash} /> : ariaLabel
+  const isDeleted =
+    spotlight?.isSidebarTargetDeleted?.({
+      section: 'stash',
+      id: stashId,
+      role: 'related',
+      evidenceGrade: 'Fact',
+      reason: '',
+    }) ?? false
+  const deletedLabel = t('gitAgent.sidebarSpotlightDeleted') || 'Deleted'
+  const deletedTooltip = t('gitAgent.sidebarSpotlightDeletedTooltip') || 'Target has been deleted and cannot be located'
+  const ariaLabel = isDeleted ? `${stashId} (${deletedLabel})` : t('gitAgent.locateStashTooltip', { stash: stashId }) || `Locate ${stashId} in Stash panel`
+  const tooltipNode = isDeleted ? deletedTooltip : resolvedStash ? <StashTooltipContent stash={resolvedStash} /> : ariaLabel
 
   const handleClick = (e: React.MouseEvent) => {
+    if (isDeleted) return
     const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
     if (sel) return
     e.stopPropagation()
@@ -93,8 +104,19 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
 
   return (
     <Tooltip content={tooltipNode} placement="top">
-      <button type="button" onClick={handleClick} className={locateChipClassName(inlineCode, bold)} aria-label={ariaLabel}>
+      <button
+        type="button"
+        disabled={isDeleted}
+        onClick={handleClick}
+        className={
+          isDeleted
+            ? 'inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line/60 bg-panel-2/60 px-1 py-0.5 text-[11px] font-mono text-ink-soft/75 line-through cursor-not-allowed opacity-75'
+            : locateChipClassName(inlineCode, bold)
+        }
+        aria-label={ariaLabel}
+      >
         <span className="break-words [overflow-wrap:anywhere]">{displayName}</span>
+        {isDeleted ? <span className="no-underline text-[10px] font-sans text-fail">({deletedLabel})</span> : null}
       </button>
     </Tooltip>
   )
@@ -103,9 +125,20 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
 function BranchLocateChip({ branchName, section, bold = false, inlineCode = false }: { branchName: string; section: 'local' | 'remote'; bold?: boolean; inlineCode?: boolean }) {
   const t = useT()
   const spotlight = useOptionalSpotlight()
-  const ariaLabel = t('gitAgent.locateBranchTooltip', { branch: branchName }) || `Focus branch ${branchName} in sidebar`
+  const isDeleted =
+    spotlight?.isSidebarTargetDeleted?.({
+      section,
+      id: branchName,
+      role: 'related',
+      evidenceGrade: 'Fact',
+      reason: '',
+    }) ?? false
+  const deletedLabel = t('gitAgent.sidebarSpotlightDeleted') || 'Deleted'
+  const deletedTooltip = t('gitAgent.sidebarSpotlightDeletedTooltip') || 'Target has been deleted and cannot be located'
+  const ariaLabel = isDeleted ? `${branchName} (${deletedLabel})` : t('gitAgent.locateBranchTooltip', { branch: branchName }) || `Focus branch ${branchName} in sidebar`
 
   const handleClick = (e: React.MouseEvent) => {
+    if (isDeleted) return
     const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
     if (sel) return
     e.stopPropagation()
@@ -113,9 +146,20 @@ function BranchLocateChip({ branchName, section, bold = false, inlineCode = fals
   }
 
   return (
-    <Tooltip content={ariaLabel} placement="top">
-      <button type="button" onClick={handleClick} className={locateChipClassName(inlineCode, bold)} aria-label={ariaLabel}>
+    <Tooltip content={isDeleted ? deletedTooltip : ariaLabel} placement="top">
+      <button
+        type="button"
+        disabled={isDeleted}
+        onClick={handleClick}
+        className={
+          isDeleted
+            ? 'inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line/60 bg-panel-2/60 px-1 py-0.5 text-[11px] font-mono text-ink-soft/75 line-through cursor-not-allowed opacity-75'
+            : locateChipClassName(inlineCode, bold)
+        }
+        aria-label={ariaLabel}
+      >
         <span className="break-words [overflow-wrap:anywhere]">{branchName}</span>
+        {isDeleted ? <span className="no-underline text-[10px] font-sans text-fail">({deletedLabel})</span> : null}
       </button>
     </Tooltip>
   )

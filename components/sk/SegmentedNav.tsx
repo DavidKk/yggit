@@ -52,16 +52,19 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
     const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
     const active = nav.querySelector<HTMLElement>(`${LINK_SELECTOR}[data-nav-id="${escaped}"]`)
     if (!active) {
-      setIndicator((prev) => ({ ...prev, opacity: 0 }))
+      setIndicator((prev) => (prev.opacity === 0 ? prev : { ...prev, opacity: 0 }))
       return
     }
-    setIndicator(measureIndicator(nav, active))
+    const next = measureIndicator(nav, active)
+    setIndicator((prev) => (prev.left === next.left && prev.width === next.width && prev.opacity === next.opacity ? prev : next))
   }, [value])
+
+  const itemSignature = items.map((item) => item.id).join('\0')
 
   useLayoutEffect(() => {
     syncToActive()
-    setReady(true)
-  }, [syncToActive, items])
+    setReady((prev) => (prev ? prev : true))
+  }, [syncToActive, itemSignature])
 
   useEffect(() => {
     const nav = navRef.current

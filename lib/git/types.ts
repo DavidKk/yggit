@@ -1,4 +1,5 @@
 import type { GitCaseIssue, GitCaseIssueKind } from './case-sensitivity'
+import type { MergeComparisonPerspective } from './platform-mr-types'
 
 export type BranchMark = {
   direction: string
@@ -218,6 +219,12 @@ export type GitCommitChanges = {
   contentTruncated?: boolean
   firstParentEmpty?: boolean
   caseIssues?: GitCaseIssue[]
+  /** Active merge comparison perspective when inspecting a merge commit or MR preview. */
+  perspective?: MergeComparisonPerspective
+  /** Common ancestor SHA computed via merge-base for 2-parent merges / MR previews. */
+  mergeBaseHash?: string
+  /** Files modified on BOTH sides relative to mergeBase (cross-branch semantic risk). */
+  bothTouchedFiles?: string[]
 }
 
 /** Custom folder name in the project switcher (filesystem-style groups). */

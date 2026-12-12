@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { LuChevronsDownUp, LuChevronsUpDown, LuColumns2, LuFolderTree, LuList, LuPanelsTopLeft, LuRows2, LuTriangleAlert, LuX } from 'react-icons/lu'
+import { LuChevronsDownUp, LuChevronsUpDown, LuColumns2, LuFolderTree, LuGitPullRequest, LuList, LuPanelsTopLeft, LuRows2, LuTriangleAlert, LuX } from 'react-icons/lu'
 import { TbFileStack } from 'react-icons/tb'
 
 import { ConflictSeverityFilterPopover } from '@/components/git/ConflictSeverityFilterPopover'
@@ -40,6 +40,9 @@ export interface CommitPanelHeaderProps {
   setConflictsOnly: React.Dispatch<React.SetStateAction<boolean>>
   selectedSeverities: ConflictSeverity[]
   onSeverityChange: (next: ConflictSeverity[]) => void
+  mrNumber?: number
+  mrProvider?: 'github' | 'gitlab'
+  onOpenMrView?: () => void
 }
 
 export function CommitPanelHeader({
@@ -65,6 +68,9 @@ export function CommitPanelHeader({
   setConflictsOnly,
   selectedSeverities,
   onSeverityChange,
+  mrNumber,
+  mrProvider,
+  onOpenMrView,
 }: CommitPanelHeaderProps) {
   const t = useT()
   const worktreeShortcuts = useWorktreeShortcutLabels()
@@ -96,6 +102,23 @@ export function CommitPanelHeader({
             <Badge tone="neutral" size="mini" dot={false}>
               {badgeCount}
             </Badge>
+          ) : null}
+          {!isWorktree && mrNumber && onOpenMrView ? (
+            <Tooltip content={t('git.mr.openDetailAction')}>
+              <Button
+                variant="outline-accent"
+                size="mini"
+                aria-label={t('git.mr.openDetailAction')}
+                className="h-5 w-auto min-w-0 shrink-0 gap-1 px-1.5 font-mono text-[10px]"
+                onClick={onOpenMrView}
+              >
+                <LuGitPullRequest className="size-3 shrink-0" aria-hidden="true" />
+                <span>
+                  {mrProvider === 'gitlab' ? '!' : '#'}
+                  {mrNumber}
+                </span>
+              </Button>
+            </Tooltip>
           ) : null}
         </div>
         <div className="flex h-8 items-center justify-end gap-1 [&_button:not([data-severity-popover-trigger])]:size-6">

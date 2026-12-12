@@ -352,3 +352,53 @@ export async function prepareEdgeRemoteTransport(params: { operation: EdgeGitOpe
     callbacks,
   }
 }
+
+export interface StoredEdgeOAuthAppConfig {
+  clientId: string
+  clientSecret?: string
+}
+
+function oauthVaultKeyForOrigin(origin: string): string {
+  return `mr-oauth-app:${origin}`
+}
+
+/** Save Edge OAuth Client ID and optional Client Secret encrypted inside WebCrypto Vault. */
+export async function saveEdgeOAuthAppConfig(urlOrOrigin: string, config: StoredEdgeOAuthAppConfig): Promise<void> {
+  if (!isWebCryptoVaultSupported()) return
+  let origin = urlOrOrigin
+  try {
+    origin = new URL(urlOrOrigin).origin
+  } catch {
+    // Use caller string if already origin
+  }
+  const cleanId = config.clientId.trim()
+  if (!cleanId) return
+  const payload: StoredEdgeOAuthAppConfig = {
+    clientId: cleanId,
+    ...(config.clientSecret?.trim() ? { clientSecret: config.clientSecret.trim() } : {}),
+  }
+  await sealEdgeSecret(oauthVaultKeyForOrigin(origin), JSON.stringify(payload)).catch(() => undefined)
+}
+
+/** Load Edge OAuth Client ID and optional Client Secret from encrypted WebCrypto Vault. */
+export async function getEdgeOAuthAppConfig(urlOrOrigin: string): Promise<StoredEdgeOAuthAppConfig | null> {
+  if (!isWebCryptoVaultSupported()) return null
+  let origin = urlOrOrigin
+  try {
+    origin = new URL(urlOrOrigin).origin
+  } catch {
+    // Use caller string if already origin
+  }
+  try {
+    const raw = await openEdgeSecret(oauthVaultKeyForOrigin(origin))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredEdgeOAuthAppConfig>
+    if (!parsed.clientId) return null
+    return {
+      clientId: parsed.clientId,
+      clientSecret: parsed.clientSecret || undefined,
+    }
+  } catch {
+    return null
+  }
+}

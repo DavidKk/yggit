@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { fetchRemergeDiff, type MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { buildEnhancedRemergeRows, buildThreeWayConflictRows, pickDefaultConflictRegionIndex } from '@/lib/git/conflict-diff-rows'
-import { analyzeRemergePatch, fileRemergePatch } from '@/lib/git/conflict-regions'
+import { analyzeRemergePatch, buildRegionsFromConflictMarkers, fileRemergePatch } from '@/lib/git/conflict-regions'
 import { type ConflictSeverity, matchesSeverityFilter } from '@/lib/git/conflict-types'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { analyzeMergeTopology } from '@/lib/git/topology'
@@ -30,6 +30,8 @@ export function useGitConflictComparison({
   preferConflict,
   stickyConflictCheck,
   onStickyConflictResolved,
+  previewBase,
+  previewHead,
 }: {
   repo: string
   hash: string
@@ -43,10 +45,13 @@ export function useGitConflictComparison({
   preferConflict?: boolean
   stickyConflictCheck?: boolean
   onStickyConflictResolved?: (hasConflict: boolean) => void
+  previewBase?: string
+  previewHead?: string
 }) {
   const mode = getDriverMode()
   const t = useT()
-  const fileKey = JSON.stringify([mode, repo, hash, path])
+  const isVirtualPreview = Boolean((commit?.parents?.length ?? 0) < 2 && previewBase && previewHead)
+  const fileKey = JSON.stringify([mode, repo, hash, path, previewBase || '', previewHead || ''])
   const suggestedComparison = useRef('')
   const [conflictActiveInternal, setConflictActiveInternal] = useState(false)
   const conflictActive = isConflictActive !== undefined ? isConflictActive : conflictActiveInternal
@@ -56,8 +61,8 @@ export function useGitConflictComparison({
     else setConflictActiveInternal(active)
   }
 
-  const p1Hash = commit?.parents?.[0] || ''
-  const p2Hash = commit?.parents?.[1] || ''
+  const p1Hash = isVirtualPreview ? previewBase || '' : commit?.parents?.[0] || ''
+  const p2Hash = isVirtualPreview ? previewHead || '' : commit?.parents?.[1] || ''
   const canCompare = Boolean(p1Hash && p2Hash && path)
   const [conflictViewModeInternal, setConflictViewModeInternal] = useState<'3way' | 'remerge'>('3way')
   const conflictViewMode = conflictViewModeProp ?? conflictViewModeInternal
@@ -66,15 +71,22 @@ export function useGitConflictComparison({
     else setConflictViewModeInternal(nextMode)
   }
   const [blobs, setBlobs] = useState<{ key: string; contents: [string | null, string | null, string | null] }>()
-  const [remerge, setRemerge] = useState<{ key: string; diff: string; files: string[]; record: MergeConflictRecord | null }>()
+  const [remerge, setRemerge] = useState<{ key: string; diff: string; files: string[]; record: MergeConflictRecord | null; previewContent?: string }>()
   const [severityFilterState, setSeverityFilterState] = useState<{ key: string; severities: ConflictSeverity[] }>()
   const [navigation, setNavigation] = useState<{ key: string; index: number; sequence: number }>()
   const [extraTargetLine, setExtraTargetLine] = useState<{ key: string; line: number; sequence: number }>()
-  const conflictContents = blobs?.key === fileKey ? blobs.contents : emptyContents
   const remergeDiff = remerge?.key === fileKey ? remerge.diff : ''
   const remergeFiles = remerge?.key === fileKey ? remerge.files : emptyFiles
   const remergeRecord = remerge?.key === fileKey ? remerge.record : null
-  const conflictLoading = canCompare && blobs?.key !== fileKey
+  const previewResultContent = remerge?.key === fileKey ? remerge.previewContent : undefined
+  const conflictContents = useMemo<[string | null, string | null, string | null]>(() => {
+    const base = blobs?.key === fileKey ? blobs.contents : emptyContents
+    if (isVirtualPreview && previewResultContent !== undefined) {
+      return [base[0], base[1], previewResultContent]
+    }
+    return [base[0], base[1], base[2]]
+  }, [blobs, fileKey, isVirtualPreview, previewResultContent])
+  const conflictLoading = canCompare && (blobs?.key !== fileKey || (isVirtualPreview && remerge?.key !== fileKey))
   const remergeLoading = canCompare && remerge?.key !== fileKey
   const severityFilter = useMemo(() => (severityFilterState?.key === fileKey ? severityFilterState.severities : []), [severityFilterState, fileKey])
 
@@ -84,14 +96,18 @@ export function useGitConflictComparison({
   }, [commit, commits])
 
   const conflictPatch = useMemo(() => fileRemergePatch(remergeDiff, path), [remergeDiff, path])
-  const analysis = useMemo(
-    () =>
-      analyzeRemergePatch(conflictPatch, [conflictContents[0] ?? '', conflictContents[1] ?? ''], {
+  const analysis = useMemo(() => {
+    if (isVirtualPreview && previewResultContent) {
+      const markerAnalysis = buildRegionsFromConflictMarkers(previewResultContent, [conflictContents[0] ?? '', conflictContents[1] ?? ''], {
         filePath: path,
-        resultContent: conflictContents[2] ?? undefined,
-      }),
-    [conflictPatch, conflictContents, path]
-  )
+      })
+      if (markerAnalysis.regions.length > 0) return markerAnalysis
+    }
+    return analyzeRemergePatch(conflictPatch, [conflictContents[0] ?? '', conflictContents[1] ?? ''], {
+      filePath: path,
+      resultContent: conflictContents[2] ?? undefined,
+    })
+  }, [isVirtualPreview, previewResultContent, conflictPatch, conflictContents, path])
   const regions = analysis.regions
   const extraEditLines = analysis.extraEditLines
   const summary = analysis.summary
@@ -150,10 +166,10 @@ export function useGitConflictComparison({
         return null
       }
     }
-    const blobsTask = Promise.all([blob(p1Hash), blob(p2Hash), blob(hash)]).then((contents) => {
+    const blobsTask = Promise.all([blob(p1Hash), blob(p2Hash), isVirtualPreview ? Promise.resolve(null) : blob(hash)]).then((contents) => {
       if (!cancelled) setBlobs({ key: fileKey, contents })
     })
-    const remergeTask = fetchRemergeDiff(repo, hash, path)
+    const remergeTask = fetchRemergeDiff(repo, hash, path, isVirtualPreview ? { previewBase, previewHead } : undefined)
       .catch(() => ({ diff: '', files: [], record: null }))
       .then((diff) => {
         if (!cancelled) setRemerge({ key: fileKey, ...diff })
@@ -163,7 +179,7 @@ export function useGitConflictComparison({
       cancelled = true
       releaseForeground()
     }
-  }, [repo, hash, p1Hash, p2Hash, path, canCompare, fileKey, mode])
+  }, [repo, hash, p1Hash, p2Hash, path, canCompare, fileKey, mode, isVirtualPreview, previewBase, previewHead])
 
   useEffect(() => {
     if (!preferConflict || conflictActive || conflictLoading || remergeLoading || !regions.length || suggestedComparison.current === fileKey) return
@@ -208,6 +224,7 @@ export function useGitConflictComparison({
   return {
     conflictActive,
     setConflictActive,
+    isVirtualPreview,
     p1Hash,
     p2Hash,
     p1Commit,

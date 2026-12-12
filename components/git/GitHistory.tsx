@@ -12,6 +12,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
+import type { MrLogFindRequest } from '@/lib/git/mr-links'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
 
 type Props = {
@@ -33,6 +34,8 @@ type Props = {
   conflicts?: Record<string, MergeConflictRecord>
   scrollRef?: React.RefObject<HTMLDivElement | null>
   focusRequest?: { hash: string } | null
+  pendingFind?: MrLogFindRequest | null
+  onConsumePendingFind?: (nonce: number) => void
   locateStatus?: LocateStatusState | null
   onJumpToLocated?: (hash: string) => void
   onCancelLocate?: () => void
@@ -108,6 +111,8 @@ export function GitHistory({
   conflicts,
   scrollRef,
   focusRequest,
+  pendingFind,
+  onConsumePendingFind,
   locateStatus,
   onJumpToLocated,
   onCancelLocate,
@@ -176,6 +181,15 @@ export function GitHistory({
     lastRequestedSkipRef.current = -1
     lastRequestedPrevKeyRef.current = ''
   }, [repo, scope])
+
+  const appliedFindNonceRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!pendingFind || appliedFindNonceRef.current === pendingFind.nonce) return
+    appliedFindNonceRef.current = pendingFind.nonce
+    setFindOpen(true)
+    setQuery(pendingFind.query.trim())
+    onConsumePendingFind?.(pendingFind.nonce)
+  }, [pendingFind, onConsumePendingFind])
 
   useEffect(() => {
     function onClearSearches() {

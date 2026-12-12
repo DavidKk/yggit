@@ -153,7 +153,7 @@ describe('Agent permissions settings page, Local/Remote fine-grained rules, popo
     expect(host.textContent).toContain('工作区与分支')
     expect(host.textContent).toContain('暂存栈管理')
     expect(host.textContent).toContain('标签管理')
-    expect(host.textContent).toContain('工作树管理')
+    expect(host.textContent).toContain('工作区管理')
     expect(host.textContent).toContain('子模块管理')
     expect(host.textContent).toContain('远程仓库与网络同步')
 

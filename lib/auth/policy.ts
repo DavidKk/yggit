@@ -21,6 +21,9 @@ const SHARED_POLICY_IDS = new Set<string>([
   'post:/api/auth/config',
   'proxy:git',
   'post:/api/mcp/oauth/token',
+  'get:/api/git/mr/oauth/config',
+  'post:/api/git/mr/oauth/start',
+  'get:/api/git/mr/oauth/callback',
 ])
 
 const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
@@ -33,6 +36,12 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'get:/api/git/remote': 'repo:read',
   'get:/api/git/conflicts': 'repo:read',
   'get:/api/git/commit': 'repo:read',
+  'get:/api/git/mr/status': 'repo:read',
+  'get:/api/git/mr/list': 'repo:read',
+  'get:/api/git/mr/detail': 'repo:read',
+  'get:/api/git/mr/oauth/config': 'repo:read',
+  'post:/api/git/mr/oauth/start': 'repo:write',
+  'get:/api/git/mr/oauth/callback': 'repo:read',
   'get:/api/git/workdesk': 'repo:read',
   'get:/api/git/watch': 'repo:read',
   'get:/api/storage': 'repo:read',
@@ -46,6 +55,7 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'post:/api/git/worktree': 'repo:write',
   'post:/api/git/conflicts': 'repo:write',
   'post:/api/git/credentials': 'repo:write',
+  'delete:/api/git/credentials': 'repo:write',
   'post:/api/git/local-credentials': 'repo:write',
   'post:/api/git/projects': 'repo:write',
   'put:/api/git/marks': 'repo:write',

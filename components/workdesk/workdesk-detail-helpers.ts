@@ -143,10 +143,10 @@ export function getCrAnalysis(cardId: string, item: WorkItem, locale = 'zh'): Cr
           solution: '1. Verify worktree changes are committed or merged\n2. Click Clean Up Now or run git worktree remove / prune.',
         }
       : {
-          cause: '该独立 Worktree 对应目录已不存在，或绑定的分支已合并到主分支 / 长期废弃。',
-          risk: '失效或闲置的 Worktree 会持续占用磁盘空间与 Git 内部分支锁，妨碍日常分支清理。',
-          suggestion: '确认无未提交改动后，建议清理该 Worktree 记录或目录。',
-          solution: '1. 确认工作树改动已合入主分支或不再需要\n2. 点击「立即清理」或执行 git worktree remove / prune。',
+          cause: '该独立工作区对应目录已不存在，或绑定的分支已合并到主分支 / 长期废弃。',
+          risk: '失效或闲置的工作区会持续占用磁盘空间与 Git 内部分支锁，妨碍日常分支清理。',
+          suggestion: '确认无未提交改动后，建议清理该工作区记录或目录。',
+          solution: '1. 确认工作区改动已合入主分支或不再需要\n2. 点击「立即清理」或执行 git worktree remove / prune。',
         }
   }
 
@@ -176,11 +176,11 @@ export function getCrAnalysis(cardId: string, item: WorkItem, locale = 'zh'): Cr
             '1. Inspect development progress and untracked files in worktrees\n2. Remove delivered worktrees: git worktree remove <path>\n3. Run git worktree prune to clear stale metadata references.',
         }
       : {
-          cause: '先前为并行处理多需求或紧急补丁建立了独立 Worktree 工作树，在任务结束后未被及时注销或收拢。',
-          risk: '多工作树持续占用磁盘空间与 Git 内部分支锁；长时间闲置容易导致在过期工作目录中误改代码或误提变更。',
-          suggestion: '建议检查各个独立工作树的代码交付状态，若已合并上线请及时注销移除，保持工作区干净清爽。',
+          cause: '先前为并行处理多需求或紧急补丁建立了独立工作区，在任务结束后未被及时注销或收拢。',
+          risk: '多工作区持续占用磁盘空间与 Git 内部分支锁；长时间闲置容易导致在过期工作目录中误改代码或误提变更。',
+          suggestion: '建议检查各个独立工作区的代码交付状态，若已合并上线请及时注销移除，保持工作区干净清爽。',
           solution:
-            '1. 检查各个独立 Worktree 目录中的开发进度与未提交文件\n2. 对已完成交付的 Worktree 执行移除清理：git worktree remove <path>\n3. 运行 git worktree prune 清除失效的元数据引用。',
+            '1. 检查各个独立工作区目录中的开发进度与未提交文件\n2. 对已完成交付的工作区执行移除清理：git worktree remove <path>\n3. 运行 git worktree prune 清除失效的元数据引用。',
         }
   }
 

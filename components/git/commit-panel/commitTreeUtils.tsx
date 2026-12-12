@@ -221,6 +221,7 @@ export interface CommitPanelMemoComparable {
   conflictFileCounts?: Record<string, number | null>
   conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   defaultConflictsOnly?: boolean
+  mrDetail?: { number: number; headSha?: string } | null
 }
 
 export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(prev: T, next: T): boolean {
@@ -230,6 +231,7 @@ export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(pr
   if (prev.title !== next.title) return false
   if (prev.selectedPath !== next.selectedPath) return false
   if (Boolean(prev.defaultConflictsOnly) !== Boolean(next.defaultConflictsOnly)) return false
+  if (prev.mrDetail?.number !== next.mrDetail?.number || prev.mrDetail?.headSha !== next.mrDetail?.headSha) return false
   if (prev.commit.hash !== next.commit.hash || prev.commit.subject !== next.commit.subject) return false
   if (prev.commit.refs.length !== next.commit.refs.length || prev.commit.refs.some((r, i) => r !== next.commit.refs[i])) return false
   if (prev.conflictFiles !== next.conflictFiles) {

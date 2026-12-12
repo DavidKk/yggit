@@ -176,7 +176,7 @@ export function useWorktreeContextMenu({
           dividerBefore: multiItems.length > 0,
           onSelect: () => {
             const worktreeList = selectedWorktrees.map((w) => `- ${w.branch || t('git.sidebar.detached')} (${maskUserHomePath(w.path)})`).join('\n')
-            quotePromptToAgent(`请帮我分析以下 ${selectedWorktrees.length} 个 Worktree 的状态与清理建议：\n${worktreeList}`)
+            quotePromptToAgent(`请帮我分析以下 ${selectedWorktrees.length} 个工作区的状态与清理建议：\n${worktreeList}`)
           },
         },
         {

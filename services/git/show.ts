@@ -5,16 +5,17 @@ import { promisify } from 'node:util'
 
 import { looksBinaryBuffer } from '@/lib/git/binary'
 import { DEFAULT_CONTENT_SEGMENT_BYTES } from '@/lib/git/content-segments'
+import type { MergeComparisonPerspective } from '@/lib/git/platform-mr-types'
 import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 
 import { inspectLocalCaseIssues, mergeLocalCaseIssuesIntoChanges } from './case-sensitivity'
+import { computeBothTouchedFiles, inspectMergeEndpoints, parseGitNameStatus, readMergePerspectiveChanges } from './merge-perspective'
 import { resolveGitRepo } from './read'
 
 const execFileAsync = promisify(execFile)
 const HASH = /^[0-9a-f]{7,64}$/i
 const PATCH_LIMIT = DEFAULT_CONTENT_SEGMENT_BYTES
 const LOCAL_MAX_BUFFER = 32 * 1024 * 1024
-const STATUS = new Set(['A', 'M', 'D', 'R', 'C', 'T', 'U'])
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i
 
 function gitFailure(error: unknown): string {
@@ -47,18 +48,7 @@ function looksBinary(buf: Buffer): boolean {
   return looksBinaryBuffer(buf)
 }
 
-function parseNameStatus(text: string): GitFileChange[] {
-  const files: GitFileChange[] = []
-  for (const line of text.split('\n')) {
-    if (!line.includes('\t')) continue
-    const parts = line.split('\t')
-    const code = parts[0]?.[0] || ''
-    if (!STATUS.has(code) || !parts[1]) continue
-    if ((code === 'R' || code === 'C') && parts[2]) files.push({ status: code, path: parts[2], oldPath: parts[1] })
-    else files.push({ status: code, path: parts[1], oldPath: '' })
-  }
-  return files
-}
+const parseNameStatus = parseGitNameStatus
 
 function assertFilePath(input: string): string {
   const filePath = input.trim()
@@ -198,7 +188,20 @@ const commitChangesCache = new Map<string, GitCommitChanges>()
 const inFlightCommitChanges = new Map<string, Promise<GitCommitChanges>>()
 const MAX_SERVER_CACHE_SIZE = 300
 
-export async function readCommitChanges(repoInput: string | undefined, hash: string, filesOnly = false, filePath = '', allFiles = false): Promise<GitCommitChanges> {
+export interface ReadCommitChangesExtraOptions {
+  perspective?: MergeComparisonPerspective
+  previewBase?: string
+  previewHead?: string
+}
+
+export async function readCommitChanges(
+  repoInput: string | undefined,
+  hash: string,
+  filesOnly = false,
+  filePath = '',
+  allFiles = false,
+  extra?: ReadCommitChangesExtraOptions
+): Promise<GitCommitChanges> {
   const revision = hash.trim()
   const repo = await resolveGitRepo(repoInput)
   if (revision === GIT_WORKTREE_HASH) {
@@ -208,21 +211,41 @@ export async function readCommitChanges(repoInput: string | undefined, hash: str
       throw new Error(gitFailure(error))
     }
   }
-  if (!HASH.test(revision)) throw new Error('无效的提交')
+  const previewBase = extra?.previewBase?.trim() || ''
+  const previewHead = extra?.previewHead?.trim() || ''
+  const perspective: MergeComparisonPerspective = extra?.perspective || 'merge-result'
+  const isPreview = Boolean(previewBase && previewHead)
+  if (!isPreview && !HASH.test(revision)) throw new Error('无效的提交')
   const picked = filePath ? assertFilePath(filePath) : ''
 
-  const cacheKey = `${repo}:${revision}:${filesOnly ? 1 : 0}:${picked}:${allFiles ? 1 : 0}`
-  const cached = commitChangesCache.get(cacheKey)
+  const cacheable = !isPreview || (HASH.test(previewBase) && HASH.test(previewHead))
+  const cacheKey = `${repo}:${revision}:${filesOnly ? 1 : 0}:${picked}:${allFiles ? 1 : 0}:${perspective}:${previewBase}:${previewHead}`
+  const cached = cacheable ? commitChangesCache.get(cacheKey) : undefined
   if (cached) return cached
 
-  const inFlight = inFlightCommitChanges.get(cacheKey)
+  const inFlight = cacheable ? inFlightCommitChanges.get(cacheKey) : undefined
   if (inFlight) return inFlight
 
   const statusArgs = ['diff-tree', '--root', '--diff-merges=first-parent', '--no-commit-id', '--name-status', '-r', '--find-renames', revision]
   const task = (async () => {
     try {
+      const perspectiveResult =
+        perspective !== 'merge-result' || isPreview
+          ? await readMergePerspectiveChanges({
+              repo,
+              revision: isPreview ? previewHead : revision,
+              perspective,
+              filesOnly,
+              pickedFile: picked,
+              previewBase,
+              previewHead,
+            })
+          : null
+
       let result: GitCommitChanges
-      if (picked) {
+      if (perspectiveResult) {
+        result = perspectiveResult
+      } else if (picked) {
         const [patchText, blob] = await Promise.all([
           git(repo, ['show', '--format=', '--unified=3', '--diff-merges=first-parent', revision, '--', picked]),
           gitBuffer(repo, ['show', `${revision}:${picked}`]).then(
@@ -242,12 +265,28 @@ export async function readCommitChanges(repoInput: string | undefined, hash: str
           contentMissing: blob.missing,
           contentBinary: binary,
           contentTruncated: false,
+          perspective,
         }
       } else if (filesOnly) {
-        const statusText = await git(repo, statusArgs)
+        const [statusText, mergeMeta] = await Promise.all([
+          git(repo, statusArgs),
+          inspectMergeEndpoints({ repo, revision }).then(async (ep) => {
+            if (!ep) return null
+            const both = await computeBothTouchedFiles({ repo, ...ep })
+            return { mergeBaseHash: ep.mergeBaseHash, bothTouchedFiles: both }
+          }),
+        ])
         const changed = parseNameStatus(statusText)
         if (!allFiles) {
-          result = { hash: revision, files: changed, patch: '', truncated: false }
+          result = {
+            hash: revision,
+            files: changed,
+            patch: '',
+            truncated: false,
+            perspective,
+            ...(mergeMeta?.mergeBaseHash ? { mergeBaseHash: mergeMeta.mergeBaseHash } : {}),
+            ...(mergeMeta?.bothTouchedFiles?.length ? { bothTouchedFiles: mergeMeta.bothTouchedFiles } : {}),
+          }
         } else {
           const treeText = await git(repo, ['ls-tree', '-r', '--name-only', revision])
           const byPath = new Map(changed.map((file) => [file.path, file]))
@@ -260,32 +299,53 @@ export async function readCommitChanges(repoInput: string | undefined, hash: str
             if (file.status === 'D' && !files.some((item) => item.path === file.path)) files.push(file)
           }
           files.sort((left, right) => left.path.localeCompare(right.path))
-          result = { hash: revision, files, patch: '', truncated: false }
+          result = {
+            hash: revision,
+            files,
+            patch: '',
+            truncated: false,
+            perspective,
+            ...(mergeMeta?.mergeBaseHash ? { mergeBaseHash: mergeMeta.mergeBaseHash } : {}),
+            ...(mergeMeta?.bothTouchedFiles?.length ? { bothTouchedFiles: mergeMeta.bothTouchedFiles } : {}),
+          }
         }
       } else {
-        const [statusText, patchText] = await Promise.all([git(repo, statusArgs), git(repo, ['show', '--format=', '--unified=3', '--diff-merges=first-parent', revision])])
+        const [statusText, patchText, mergeMeta] = await Promise.all([
+          git(repo, statusArgs),
+          git(repo, ['show', '--format=', '--unified=3', '--diff-merges=first-parent', revision]),
+          inspectMergeEndpoints({ repo, revision }).then(async (ep) => {
+            if (!ep) return null
+            const both = await computeBothTouchedFiles({ repo, ...ep })
+            return { mergeBaseHash: ep.mergeBaseHash, bothTouchedFiles: both }
+          }),
+        ])
         const truncated = patchText.length > PATCH_LIMIT
         result = {
           hash: revision,
           files: parseNameStatus(statusText),
           patch: truncated ? patchText.slice(0, PATCH_LIMIT) : patchText,
           truncated,
+          perspective,
+          ...(mergeMeta?.mergeBaseHash ? { mergeBaseHash: mergeMeta.mergeBaseHash } : {}),
+          ...(mergeMeta?.bothTouchedFiles?.length ? { bothTouchedFiles: mergeMeta.bothTouchedFiles } : {}),
         }
       }
 
-      if (commitChangesCache.size >= MAX_SERVER_CACHE_SIZE) {
-        const firstKey = commitChangesCache.keys().next().value
-        if (firstKey) commitChangesCache.delete(firstKey)
+      if (cacheable) {
+        if (commitChangesCache.size >= MAX_SERVER_CACHE_SIZE) {
+          const firstKey = commitChangesCache.keys().next().value
+          if (firstKey) commitChangesCache.delete(firstKey)
+        }
+        commitChangesCache.set(cacheKey, result)
       }
-      commitChangesCache.set(cacheKey, result)
       return result
     } catch (error) {
       throw new Error(gitFailure(error))
     }
   })().finally(() => {
-    inFlightCommitChanges.delete(cacheKey)
+    if (cacheable) inFlightCommitChanges.delete(cacheKey)
   })
 
-  inFlightCommitChanges.set(cacheKey, task)
+  if (cacheable) inFlightCommitChanges.set(cacheKey, task)
   return task
 }

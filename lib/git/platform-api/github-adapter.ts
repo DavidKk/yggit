@@ -1,0 +1,253 @@
+import { guardedPlatformGet } from '@/lib/git/platform-api/rate-limit-guard'
+import type { MrListScope, PlatformMergeRequestDetail, PlatformMergeRequestSummary, PlatformRepoTarget } from '@/lib/git/platform-mr-types'
+
+interface RawGitHubPr {
+  number: number
+  title: string
+  body?: string | null
+  state: 'open' | 'closed'
+  draft?: boolean
+  merged_at?: string | null
+  merge_commit_sha?: string | null
+  mergeable?: boolean | null
+  mergeable_state?: string | null
+  head?: { ref?: string; sha?: string }
+  base?: { ref?: string; sha?: string }
+  user?: { login?: string; name?: string; avatar_url?: string } | null
+  merged_by?: { login?: string; name?: string } | null
+  html_url: string
+  updated_at: string
+}
+
+interface RawGitHubReview {
+  state?: string
+  user?: { login?: string } | null
+}
+
+interface RawGitHubCheckRuns {
+  check_runs?: Array<{
+    name: string
+    status: string
+    conclusion?: string | null
+    html_url?: string | null
+  }>
+}
+
+function githubHeaders(token?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+  }
+  if (token?.trim()) headers.Authorization = `Bearer ${token.trim()}`
+  return headers
+}
+
+function mapGitHubMergeable(raw: RawGitHubPr): PlatformMergeRequestSummary['mergeableStatus'] {
+  if (raw.merged_at || raw.state !== 'open') return 'unknown'
+  if (raw.mergeable === true) return 'mergeable'
+  if (raw.mergeable === false || raw.mergeable_state === 'dirty') return 'conflicting'
+  if (raw.mergeable_state === 'blocked') return 'blocked'
+  if (raw.mergeable === null || raw.mergeable_state === 'unknown') return 'checking'
+  return 'unknown'
+}
+
+function mapGitHubPr(raw: RawGitHubPr): PlatformMergeRequestSummary {
+  const isMerged = Boolean(raw.merged_at)
+  const state: PlatformMergeRequestSummary['state'] = isMerged ? 'merged' : raw.state === 'open' ? 'open' : 'closed'
+  return {
+    number: raw.number,
+    provider: 'github',
+    title: raw.title || `#${raw.number}`,
+    state,
+    isDraft: Boolean(raw.draft),
+    sourceBranch: raw.head?.ref || '',
+    targetBranch: raw.base?.ref || '',
+    headSha: raw.head?.sha || '',
+    baseSha: raw.base?.sha || undefined,
+    mergeCommitSha: raw.merge_commit_sha || undefined,
+    mergeableStatus: mapGitHubMergeable(raw),
+    author: {
+      username: raw.user?.login || 'unknown',
+      name: raw.user?.name || undefined,
+      avatarUrl: raw.user?.avatar_url || undefined,
+    },
+    mergedBy: raw.merged_by?.login || undefined,
+    webUrl: raw.html_url,
+    updatedAt: raw.updated_at || '',
+    descriptionSnippet: raw.body ? raw.body.trim().slice(0, 240) : undefined,
+  }
+}
+
+export async function probeGitHubUser(params: { target: PlatformRepoTarget; token?: string; onUnauthorized?: () => void }): Promise<string | undefined> {
+  const { target, token, onUnauthorized } = params
+  if (!token?.trim()) return undefined
+  const user = await guardedPlatformGet<{ login?: string }>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/user`,
+    cacheKey: `${target.origin}::gh-user`,
+    headers: githubHeaders(token),
+    ttlMs: 10 * 60_000,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+  return user.login || undefined
+}
+
+export async function listGitHubPullRequests(params: {
+  target: PlatformRepoTarget
+  token?: string
+  scope?: MrListScope
+  state?: 'open' | 'merged' | 'closed' | 'all'
+  branch?: string
+  query?: string
+  username?: string
+  forceRefresh?: boolean
+  onUnauthorized?: () => void
+}): Promise<PlatformMergeRequestSummary[]> {
+  const { target, token, scope = 'open', state = 'open', branch, query, username, forceRefresh, onUnauthorized } = params
+  const owner = target.owner || ''
+  const repo = target.repo || ''
+  if (!owner || !repo) return []
+
+  const apiState = state === 'merged' ? 'closed' : state
+  const search = new URLSearchParams({
+    state: apiState,
+    sort: 'updated',
+    direction: 'desc',
+    per_page: '30',
+  })
+  if (scope === 'current' && branch) {
+    search.set('head', branch.includes(':') ? branch : `${owner}:${branch}`)
+  }
+
+  const rawList = await guardedPlatformGet<RawGitHubPr[]>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?${search.toString()}`,
+    cacheKey: `${target.origin}::gh-pulls::${target.repoSlug}::${apiState}::${search.get('head') || 'all'}`,
+    headers: githubHeaders(token),
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+
+  let items = (Array.isArray(rawList) ? rawList : []).map(mapGitHubPr)
+  if (state === 'merged') {
+    items = items.filter((item) => item.state === 'merged')
+  }
+  if (scope === 'mine' && username) {
+    const lower = username.toLowerCase()
+    items = items.filter((item) => item.author.username.toLowerCase() === lower)
+  }
+  if (query?.trim()) {
+    const needle = query.trim().toLowerCase()
+    items = items.filter(
+      (item) => item.title.toLowerCase().includes(needle) || String(item.number) === needle.replace(/^#/, '') || item.sourceBranch.toLowerCase().includes(needle)
+    )
+  }
+  return items
+}
+
+export async function getGitHubPullRequestDetail(params: {
+  target: PlatformRepoTarget
+  token?: string
+  number?: number
+  commitHash?: string
+  branch?: string
+  forceRefresh?: boolean
+  onUnauthorized?: () => void
+}): Promise<PlatformMergeRequestDetail | null> {
+  const { target, token, number, commitHash, branch, forceRefresh, onUnauthorized } = params
+  const owner = target.owner || ''
+  const repo = target.repo || ''
+  if (!owner || !repo) return null
+
+  let resolvedNumber = number
+  if (!resolvedNumber && commitHash) {
+    const linked = await guardedPlatformGet<RawGitHubPr[]>({
+      origin: target.origin,
+      url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitHash)}/pulls`,
+      cacheKey: `${target.origin}::gh-commit-pulls::${target.repoSlug}::${commitHash}`,
+      headers: githubHeaders(token),
+      forceRefresh,
+      secretsToScrub: [token],
+      onUnauthorized,
+    }).catch(() => [])
+    if (Array.isArray(linked) && linked.length > 0) {
+      resolvedNumber = linked[0].number
+    }
+  }
+
+  if (!resolvedNumber && branch) {
+    const byBranch = await listGitHubPullRequests({
+      target,
+      token,
+      scope: 'current',
+      state: 'all',
+      branch,
+      forceRefresh,
+      onUnauthorized,
+    })
+    if (byBranch.length > 0) {
+      resolvedNumber = byBranch[0].number
+    }
+  }
+
+  if (!resolvedNumber) return null
+
+  const raw = await guardedPlatformGet<RawGitHubPr>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${resolvedNumber}`,
+    cacheKey: `${target.origin}::gh-pr::${target.repoSlug}::${resolvedNumber}`,
+    headers: githubHeaders(token),
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+
+  const baseSummary = mapGitHubPr(raw)
+  const [reviews, checkRuns] = await Promise.all([
+    guardedPlatformGet<RawGitHubReview[]>({
+      origin: target.origin,
+      url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${resolvedNumber}/reviews?per_page=50`,
+      cacheKey: `${target.origin}::gh-pr-reviews::${target.repoSlug}::${resolvedNumber}`,
+      headers: githubHeaders(token),
+      forceRefresh,
+      secretsToScrub: [token],
+      onUnauthorized,
+    }).catch(() => []),
+    baseSummary.headSha
+      ? guardedPlatformGet<RawGitHubCheckRuns>({
+          origin: target.origin,
+          url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(baseSummary.headSha)}/check-runs?per_page=30`,
+          cacheKey: `${target.origin}::gh-check-runs::${target.repoSlug}::${baseSummary.headSha}`,
+          headers: githubHeaders(token),
+          forceRefresh,
+          secretsToScrub: [token],
+          onUnauthorized,
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ])
+
+  const latestByReviewer = new Map<string, string>()
+  for (const r of Array.isArray(reviews) ? reviews : []) {
+    const reviewer = r.user?.login
+    if (reviewer && r.state && r.state !== 'COMMENTED') {
+      latestByReviewer.set(reviewer, r.state)
+    }
+  }
+  const approvedCount = [...latestByReviewer.values()].filter((s) => s === 'APPROVED').length
+
+  const runs = Array.isArray(checkRuns?.check_runs) ? checkRuns.check_runs : []
+  const failedJobs = runs.filter((r) => r.conclusion === 'failure' || r.conclusion === 'timed_out').map((r) => r.name)
+  const hasRunning = runs.some((r) => r.status !== 'completed')
+  const pipelineStatus: PlatformMergeRequestSummary['pipelineStatus'] = runs.length === 0 ? undefined : failedJobs.length > 0 ? 'failed' : hasRunning ? 'running' : 'success'
+  const pipelineWebUrl = runs.find((r) => r.html_url)?.html_url || undefined
+
+  return {
+    ...baseSummary,
+    approvals: { approved: approvedCount },
+    pipelineStatus,
+    pipelineWebUrl,
+    failedJobs: failedJobs.length > 0 ? failedJobs.slice(0, 6) : undefined,
+    description: raw.body?.trim() || undefined,
+  }
+}

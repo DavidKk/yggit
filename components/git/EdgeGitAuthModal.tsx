@@ -152,6 +152,8 @@ export function EdgeGitAuthModal() {
                 )}
               </span>
             </div>
+          ) : req?.reason ? (
+            <div className="rounded-md border border-line bg-panel-2 px-3 py-2 text-xs text-ink-soft break-words">{req.reason}</div>
           ) : null}
 
           {req?.suggestedHttpsUrl ? (

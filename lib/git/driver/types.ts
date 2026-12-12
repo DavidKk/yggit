@@ -1,5 +1,6 @@
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GitBlobSegment } from '@/lib/git/content-segments'
+import type { MergeComparisonPerspective } from '@/lib/git/platform-mr-types'
 import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectView, GitRemoteSource, GitWorktree } from '@/lib/git/types'
 
 export type GitDriverMode = 'edge' | 'local'
@@ -29,6 +30,9 @@ export interface ReadCommitDiffOptions {
   tree?: boolean
   file?: string
   all?: boolean
+  perspective?: MergeComparisonPerspective
+  previewBase?: string
+  previewHead?: string
 }
 
 export interface ReadBlobOptions {

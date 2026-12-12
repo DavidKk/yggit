@@ -46,6 +46,7 @@ export function useGitFileViewState({
   const [preferredFileMode, setPreferredFileMode] = useState<'file' | 'diff'>(() => (initialView === 'file' ? 'file' : 'diff'))
   const [pendingStickyConflictKey, setPendingStickyConflictKey] = useState<string | null>(null)
   const [filePanel, setFilePanel] = useState<{ type: 'history' | 'blame'; path: string; hash?: string } | null>(null)
+  const [mrViewActive, setMrViewActive] = useState(false)
 
   const fileStateKey = `${selectedHash}:${selectedFile}`
   const conflictViewMode = conflictModeState.key === fileStateKey ? conflictModeState.mode : '3way'
@@ -63,18 +64,21 @@ export function useGitFileViewState({
       setSelectedStatus(nextStatus)
       setSelectedWorktreeScope(nextScope)
       setFileDetailTab('diff')
+      setMrViewActive(false)
       if (filePanel) {
         setFilePanel((prev) => (prev ? { ...prev, path: nextPath } : null))
-      }
-      if (!conflictViewActive || nextPath === selectedFile) {
-        setPendingStickyConflictKey(null)
-        return
       }
       const listedConflict = Boolean(
         conflictRecord?.hasConflict && (conflictRecord.conflictFiles?.includes(nextPath) || conflictRecord.unresolvedConflictFiles?.includes(nextPath))
       )
       if (listedConflict) {
+        // Conflicting files automatically open directly in Conflict View so conflict points are visible immediately.
+        setConflictViewActive(true)
         setConflictModeState({ key: nextKey, mode: conflictViewMode })
+        setPendingStickyConflictKey(null)
+        return
+      }
+      if (!conflictViewActive || nextPath === selectedFile) {
         setPendingStickyConflictKey(null)
         return
       }
@@ -104,6 +108,7 @@ export function useGitFileViewState({
   const closeFileDiff = useCallback(() => {
     setConflictViewActive(false)
     setPendingStickyConflictKey(null)
+    setMrViewActive(false)
     setSelectedFile('')
     setSelectedStatus('')
     setSelectedWorktreeScope(undefined)
@@ -115,6 +120,7 @@ export function useGitFileViewState({
       setPendingStickyConflictKey(null)
       setConflictViewActive(active)
       if (active) {
+        setMrViewActive(false)
         setFileDetailTab('diff')
       } else {
         setFileViewState({ key: fileStateKey, mode: 'diff' })
@@ -146,7 +152,20 @@ export function useGitFileViewState({
       setSelectedFile(targetFile)
       setSelectedStatus('M')
     }
+    setMrViewActive(false)
+    setFileDetailTab('diff')
     setConflictViewActive(true)
+  }, [])
+
+  const openMrView = useCallback((hash?: string) => {
+    if (hash) {
+      setSelectedHash(hash)
+      setFocusRequest({ hash })
+    }
+    setConflictViewActive(false)
+    setPendingStickyConflictKey(null)
+    setFilePanel(null)
+    setMrViewActive(true)
   }, [])
 
   const shareView = useMemo(
@@ -193,6 +212,9 @@ export function useGitFileViewState({
     ),
     filePanel,
     setFilePanel,
+    mrViewActive,
+    setMrViewActive,
+    openMrView,
     currentFileIndex,
     selectCommitFile,
     stepFile,

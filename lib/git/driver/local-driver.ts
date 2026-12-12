@@ -86,8 +86,14 @@ export class LocalGitDriver implements IGitDriver {
   }
 
   async readCommitDiff(options: ReadCommitDiffOptions): Promise<GitCommitChanges> {
-    const isImmutable = Boolean(options.hash && options.hash !== GIT_WORKTREE_HASH)
-    const cacheKey = isImmutable ? `commit:${options.repo || ''}:${options.hash}:${options.tree ? '1' : '0'}:${options.file || ''}:${options.all ? '1' : '0'}` : null
+    const previewBase = options.previewBase || ''
+    const previewHead = options.previewHead || ''
+    const hasMutablePreviewRefs = Boolean(previewBase || previewHead) && !(/^[0-9a-f]{7,64}$/i.test(previewBase) && /^[0-9a-f]{7,64}$/i.test(previewHead))
+    const isImmutable = Boolean(options.hash && options.hash !== GIT_WORKTREE_HASH && !hasMutablePreviewRefs)
+    const perspective = options.perspective && options.perspective !== 'merge-result' ? options.perspective : ''
+    const cacheKey = isImmutable
+      ? `commit:${options.repo || ''}:${options.hash}:${options.tree ? '1' : '0'}:${options.file || ''}:${options.all ? '1' : '0'}:${perspective}:${previewBase}:${previewHead}`
+      : null
 
     if (cacheKey && commitDiffClientCache.has(cacheKey)) {
       return commitDiffClientCache.get(cacheKey)!
@@ -103,6 +109,9 @@ export class LocalGitDriver implements IGitDriver {
     if (options.tree) params.set('tree', '1')
     if (options.file) params.set('path', options.file)
     if (options.all) params.set('all', '1')
+    if (perspective) params.set('perspective', perspective)
+    if (previewBase) params.set('previewBase', previewBase)
+    if (previewHead) params.set('previewHead', previewHead)
 
     const fetchPromise = runWithForegroundPriority(async () => {
       const res = await fetch(`/api/git/commit?${params.toString()}`)

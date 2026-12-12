@@ -38,6 +38,7 @@ export function WorkspaceHeader() {
   const isAdmin = logicalPath.startsWith('/admin')
   const isDev = logicalPath.startsWith('/dev')
   const effectiveMode = isAdmin ? 'local' : mode
+  const showAuthControl = isAdmin || (effectiveMode !== 'local' && (session.authEnabled || Boolean(session.user)))
   const hideAgent = logicalPath.startsWith('/dev') || isAdmin
   const isSidebarOpen = dockMode !== 'collapsed'
   const sidebarTooltip = isSidebarOpen ? t('gitAgent.collapseYggi') || 'Collapse Yggi' : t('gitAgent.wakeYggi') || 'Wake Yggi'
@@ -119,49 +120,51 @@ export function WorkspaceHeader() {
           </Tooltip>
         ) : null}
 
-        {session.user ? (
-          <Menu.Root>
-            <Tooltip content={`${session.user.displayName} (${session.user.role})`} placement="bottom">
-              <Menu.Trigger
-                aria-label={session.user.displayName}
-                className={cn(
-                  dropdownTriggerClass,
-                  'size-7 justify-center rounded-full border-accent/35 bg-accent/15 px-0 text-xs font-semibold text-accent hover:border-accent/55 hover:bg-accent/20 hover:text-accent'
-                )}
+        {showAuthControl ? (
+          session.user ? (
+            <Menu.Root>
+              <Tooltip content={`${session.user.displayName} (${session.user.role})`} placement="bottom">
+                <Menu.Trigger
+                  aria-label={session.user.displayName}
+                  className={cn(
+                    dropdownTriggerClass,
+                    'size-7 justify-center rounded-full border-accent/35 bg-accent/15 px-0 text-xs font-semibold text-accent hover:border-accent/55 hover:bg-accent/20 hover:text-accent'
+                  )}
+                >
+                  {userInitial || <LuUser className="size-3.5 shrink-0" aria-hidden="true" />}
+                </Menu.Trigger>
+              </Tooltip>
+              <Menu.Portal>
+                <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
+                  <Menu.Popup aria-label={session.user.displayName} className={dropdownPopupClass}>
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                      <span className="max-w-36 truncate font-medium text-ink">{session.user.displayName}</span>
+                      <span className="rounded bg-mist px-1.5 py-0.5 text-[10px] text-ink-soft">{session.user.role}</span>
+                    </div>
+                    {session.user.source !== 'external' ? (
+                      <Menu.Item onClick={() => void logout()} className={dropdownItemClass}>
+                        <span className="inline-flex items-center gap-2">
+                          <LuLogOut className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                          {t('gitAgent.authLogoutBtn') || 'Sign Out'}
+                        </span>
+                      </Menu.Item>
+                    ) : null}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          ) : (
+            <Tooltip content={t('gitAgent.authLoginSubmit') || 'Sign In'} placement="bottom">
+              <Link
+                href={`/login?next=${encodeURIComponent(pathname || '/git')}`}
+                className={cn(dropdownTriggerClass, 'size-7 justify-center rounded-full border-line/70 bg-panel-2/80 px-0')}
+                aria-label={t('gitAgent.authLoginSubmit') || 'Sign In'}
               >
-                {userInitial || <LuUser className="size-3.5 shrink-0" aria-hidden="true" />}
-              </Menu.Trigger>
+                <LuUser className="size-3.5 shrink-0" aria-hidden="true" />
+              </Link>
             </Tooltip>
-            <Menu.Portal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
-                <Menu.Popup aria-label={session.user.displayName} className={dropdownPopupClass}>
-                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
-                    <span className="max-w-36 truncate font-medium text-ink">{session.user.displayName}</span>
-                    <span className="rounded bg-mist px-1.5 py-0.5 text-[10px] text-ink-soft">{session.user.role}</span>
-                  </div>
-                  {session.user.source !== 'external' ? (
-                    <Menu.Item onClick={() => void logout()} className={dropdownItemClass}>
-                      <span className="inline-flex items-center gap-2">
-                        <LuLogOut className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
-                        {t('gitAgent.authLogoutBtn') || 'Sign Out'}
-                      </span>
-                    </Menu.Item>
-                  ) : null}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
-        ) : (
-          <Tooltip content={t('gitAgent.authLoginSubmit') || 'Sign In'} placement="bottom">
-            <Link
-              href={`/login?next=${encodeURIComponent(pathname || '/git')}`}
-              className={cn(dropdownTriggerClass, 'size-7 justify-center rounded-full border-line/70 bg-panel-2/80 px-0')}
-              aria-label={t('gitAgent.authLoginSubmit') || 'Sign In'}
-            >
-              <LuUser className="size-3.5 shrink-0" aria-hidden="true" />
-            </Link>
-          </Tooltip>
-        )}
+          )
+        ) : null}
 
         {!hideAgent && (
           <Tooltip content={sidebarTooltip} placement="bottom">

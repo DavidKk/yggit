@@ -39,7 +39,7 @@ describe('workdesk-detail-helpers', () => {
 
     it('supports worktreeParallelDev card', () => {
       const crZh = getCrAnalysis('worktree-parallel-dev', dummyItem, 'zh')
-      expect(crZh.cause).toContain('Worktree')
+      expect(crZh.cause).toContain('独立工作区')
       const crEn = getCrAnalysis('worktree-parallel-dev', dummyItem, 'en')
       expect(crEn.cause).toContain('Separate worktrees')
     })

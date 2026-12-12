@@ -840,6 +840,8 @@ export type GitAgentMessages = {
   sidebarSpotlightPrev: string
   sidebarSpotlightNext: string
   sidebarSpotlightJump: string
+  sidebarSpotlightDeleted: string
+  sidebarSpotlightDeletedTooltip: string
   locateStashTooltip: string
   locateBranchTooltip: string
   locateCommitTooltip?: string

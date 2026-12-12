@@ -41,6 +41,7 @@ export function sanitizeSidebarSpotlightTargets(raw: unknown): AgentSidebarAnnot
       section: rec.section as SidebarSpotlightSection,
       id: rec.id,
       ...(typeof rec.itemId === 'string' && rec.itemId ? { itemId: rec.itemId } : {}),
+      ...(typeof rec.hash === 'string' && rec.hash ? { hash: rec.hash } : {}),
       ...(typeof rec.label === 'string' && rec.label ? { label: rec.label } : {}),
       role: VALID_ROLES.has(String(rec.role)) ? (rec.role as AgentSidebarAnnotation['role']) : 'related',
       evidenceGrade: VALID_GRADES.has(String(rec.evidenceGrade)) ? (rec.evidenceGrade as AgentSidebarAnnotation['evidenceGrade']) : 'Fact',

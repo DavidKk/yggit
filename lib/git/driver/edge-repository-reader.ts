@@ -250,8 +250,9 @@ export class EdgeRepositoryReader {
   }
 
   readChanges(options: ReadCommitDiffOptions): Promise<GitCommitChanges> {
-    const key = JSON.stringify([options.hash, options.tree, options.all, options.file])
-    if (!/^[a-f0-9]{40}$/i.test(options.hash)) return this.loadChanges(options)
+    const perspective = options.perspective || 'merge-result'
+    const key = JSON.stringify([options.hash, options.tree, options.all, options.file, perspective, options.previewBase || '', options.previewHead || ''])
+    if (!/^[a-f0-9]{40}$/i.test(options.hash) || options.previewBase || options.previewHead) return this.loadChanges(options)
     const hit = this.results.get(key)
     if (hit) {
       this.results.delete(key)
@@ -645,8 +646,27 @@ export class EdgeRepositoryReader {
     return { content: binary ? '' : new TextDecoder().decode(blob), binary }
   }
 
+  private async diffChangedPaths(leftRef: string, rightRef: string): Promise<Set<string>> {
+    const changed = new Set<string>()
+    await git.walk({
+      fs: this.fs,
+      dir: '/',
+      cache: this.cache,
+      trees: [git.TREE({ ref: leftRef }), git.TREE({ ref: rightRef })],
+      map: async (path, [before, after]) => {
+        const [beforeOid, afterOid] = await Promise.all([before?.oid(), after?.oid()])
+        if (beforeOid === afterOid) return null
+        const [beforeType, afterType] = await Promise.all([before?.type(), after?.type()])
+        if (beforeType === 'tree' || afterType === 'tree' || beforeType === 'commit' || afterType === 'commit') return
+        changed.add(path)
+      },
+    })
+    return changed
+  }
+
   private async loadChanges(options: ReadCommitDiffOptions): Promise<GitCommitChanges> {
     const { hash, file, all } = options
+    const perspective = options.perspective || 'merge-result'
     const { fs, cache } = this
     const worktree = hash === GIT_WORKTREE_HASH
     // Reuse the history refresh's file list; selected file bytes always come from disk.
@@ -656,14 +676,35 @@ export class EdgeRepositoryReader {
       return { hash, files, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
     }
     const commitParents = worktree ? [] : (await git.readCommit({ fs, dir: '/', oid: hash, cache })).commit.parent
-    const parent = worktree ? await this.head() : commitParents[0]
+    const isTwoParent = commitParents.length >= 2 && !worktree
+    let compareFromRef: string | undefined = worktree ? await this.head() : commitParents[0]
+    let compareToRef: string = hash
+    let mergeBaseHash: string | undefined
+    let bothTouchedFiles: string[] | undefined
+
+    if (isTwoParent) {
+      const bases = await this.findMergeBases(commitParents[0], commitParents[1]).catch(() => [])
+      mergeBaseHash = bases[0]
+      if (!file && mergeBaseHash) {
+        const [leftSet, rightSet] = await Promise.all([this.diffChangedPaths(mergeBaseHash, commitParents[0]), this.diffChangedPaths(mergeBaseHash, commitParents[1])])
+        bothTouchedFiles = [...rightSet].filter((p) => leftSet.has(p)).sort()
+      }
+      if (perspective === 'source-intent' && mergeBaseHash) {
+        compareFromRef = mergeBaseHash
+        compareToRef = commitParents[1]
+      } else if (perspective === 'target-concurrent' && mergeBaseHash) {
+        compareFromRef = mergeBaseHash
+        compareToRef = commitParents[0]
+      }
+    }
+
     if (file) {
       // Resolve only the selected path instead of walking the repository again.
-      const [initialBefore, after] = await Promise.all([parent ? this.blob(parent, file) : null, worktree ? this.diskBlob(file) : this.blob(hash, file)])
+      const [initialBefore, after] = await Promise.all([compareFromRef ? this.blob(compareFromRef, file) : null, worktree ? this.diskBlob(file) : this.blob(compareToRef, file)])
       let before = initialBefore
       let firstParentEmpty = false
       // For merge commits resolved identically to p1, fall back to comparing against another parent so diff views still show real changes.
-      if (!worktree && commitParents.length > 1 && blobsEqual(before, after)) {
+      if (!worktree && perspective === 'merge-result' && commitParents.length > 1 && blobsEqual(before, after)) {
         for (const altParent of commitParents.slice(1)) {
           const altBefore = await this.blob(altParent, file)
           if (!blobsEqual(altBefore, after)) {
@@ -703,6 +744,8 @@ export class EdgeRepositoryReader {
         contentBinary: binary,
         contentMissing: !after,
         contentTruncated,
+        perspective,
+        ...(mergeBaseHash ? { mergeBaseHash } : {}),
         ...(firstParentEmpty ? { firstParentEmpty: true } : {}),
       }
     }
@@ -712,7 +755,7 @@ export class EdgeRepositoryReader {
       fs,
       dir: '/',
       cache,
-      trees: [git.TREE({ ref: parent || EMPTY_TREE }), git.TREE({ ref: hash })],
+      trees: [git.TREE({ ref: compareFromRef || EMPTY_TREE }), git.TREE({ ref: compareToRef })],
       map: async (path, [before, after]) => {
         const [beforeOid, afterOid] = await Promise.all([before?.oid(), after?.oid()])
         if (!all && beforeOid === afterOid) return null
@@ -724,7 +767,15 @@ export class EdgeRepositoryReader {
       },
     })
     files.sort((a, b) => a.path.localeCompare(b.path))
-    return { hash, files, patch: '', truncated: false }
+    return {
+      hash,
+      files,
+      patch: '',
+      truncated: false,
+      perspective,
+      ...(mergeBaseHash ? { mergeBaseHash } : {}),
+      ...(bothTouchedFiles?.length ? { bothTouchedFiles } : {}),
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { LuChevronLeft, LuChevronRight, LuSparkles, LuX } from 'react-icons/lu'
+import { LuChevronLeft, LuChevronRight, LuSparkles, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
@@ -26,6 +26,7 @@ export function AgentSpotlightNavigator() {
     prevSidebarTarget,
     locateSidebarItem,
     clearSidebarSpotlight,
+    isCurrentSidebarTargetDeleted = false,
   } = useSpotlight()
 
   const hasCommitSpotlight = active && targets.length > 0
@@ -242,18 +243,49 @@ export function AgentSpotlightNavigator() {
             <>
               <div className="h-3.5 w-px shrink-0 bg-line/60" />
               <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
-                <Tooltip content={t('gitAgent.sidebarSpotlightJump') || 'Locate in sidebar panel'} placement="bottom">
+                <Tooltip
+                  content={
+                    isCurrentSidebarTargetDeleted
+                      ? t('gitAgent.sidebarSpotlightDeletedTooltip') || 'Target has been deleted and cannot be located'
+                      : t('gitAgent.sidebarSpotlightJump') || 'Locate in sidebar panel'
+                  }
+                  placement="bottom"
+                >
                   <button
                     type="button"
-                    onClick={() => locateSidebarItem?.(currentSidebarTarget.section, currentSidebarTarget.id)}
-                    style={{ cursor: 'pointer' }}
-                    className="h-5 shrink-0 inline-flex items-center rounded border border-accent/35 bg-accent/10 px-1.5 font-mono text-[10px] text-accent hover:bg-accent/18 active:scale-95 transition-all cursor-pointer"
-                    aria-label={`Locate ${currentSidebarTarget.id}`}
+                    disabled={isCurrentSidebarTargetDeleted}
+                    onClick={() => {
+                      if (!isCurrentSidebarTargetDeleted) {
+                        locateSidebarItem?.(currentSidebarTarget.section, currentSidebarTarget.id)
+                      }
+                    }}
+                    style={{ cursor: isCurrentSidebarTargetDeleted ? 'not-allowed' : 'pointer' }}
+                    className={cn(
+                      'h-5 shrink-0 inline-flex items-center rounded border px-1.5 font-mono text-[10px] transition-all',
+                      isCurrentSidebarTargetDeleted
+                        ? 'border-line/70 bg-panel-2/60 text-ink-soft line-through opacity-75 cursor-not-allowed'
+                        : 'border-accent/35 bg-accent/10 text-accent hover:bg-accent/18 active:scale-95 cursor-pointer'
+                    )}
+                    aria-label={
+                      isCurrentSidebarTargetDeleted ? `${currentSidebarTarget.id} (${t('gitAgent.sidebarSpotlightDeleted') || 'Deleted'})` : `Locate ${currentSidebarTarget.id}`
+                    }
                   >
                     {currentSidebarTarget.id}
                   </button>
                 </Tooltip>
-                <span className="truncate text-ink-soft text-xs" title={currentSidebarTarget.label || currentSidebarTarget.reason}>
+                {isCurrentSidebarTargetDeleted ? (
+                  <span
+                    data-spotlight-deleted-badge
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-fail/30 bg-fail/10 px-1.5 py-0.5 text-[10px] font-medium text-fail"
+                  >
+                    <LuTrash2 className="size-2.5 shrink-0" aria-hidden="true" />
+                    <span>{t('gitAgent.sidebarSpotlightDeleted') || 'Deleted'}</span>
+                  </span>
+                ) : null}
+                <span
+                  className={cn('truncate text-xs', isCurrentSidebarTargetDeleted ? 'text-ink-soft/70 line-through' : 'text-ink-soft')}
+                  title={currentSidebarTarget.label || currentSidebarTarget.reason}
+                >
                   {currentSidebarTarget.reason || currentSidebarTarget.label}
                 </span>
               </div>

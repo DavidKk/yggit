@@ -5,15 +5,25 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { countContentLines, DEFAULT_CONTENT_SEGMENT_BYTES, DEFAULT_CONTENT_SEGMENT_LINES, sliceContentSegment } from '@/lib/git/content-segments'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
+import type { MergeComparisonPerspective } from '@/lib/git/platform-mr-types'
 import { GIT_WORKTREE_HASH, type GitCommitChanges } from '@/lib/git/types'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
 import { parseHunks } from './DiffViewHelpers'
 
-export function useGitFileChanges(repo: string, hash: string, path: string) {
+export interface UseGitFileChangesOptions {
+  perspective?: MergeComparisonPerspective
+  previewBase?: string
+  previewHead?: string
+}
+
+export function useGitFileChanges(repo: string, hash: string, path: string, options?: UseGitFileChangesOptions) {
   const t = useT()
   const mode = getDriverMode()
-  const key = JSON.stringify([mode, repo, hash, path])
+  const rawPerspective = options?.perspective && options.perspective !== 'remerge-3way' ? options.perspective : 'merge-result'
+  const previewBase = options?.previewBase || ''
+  const previewHead = options?.previewHead || ''
+  const key = JSON.stringify([mode, repo, hash, path, rawPerspective, previewBase, previewHead])
   const [loaded, setLoaded] = useState<{ key: string; changes?: GitCommitChanges; error?: string }>()
   const [refreshNonce, setRefreshNonce] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -38,7 +48,15 @@ export function useGitFileChanges(repo: string, hash: string, path: string) {
     let cancelled = false
     setLoadingMore(false)
     const driver = getGitDriver(mode)
-    void runWithForegroundPriority(() => driver.readCommitDiff({ repo, hash, file: path })).then(
+    void runWithForegroundPriority(() =>
+      driver.readCommitDiff({
+        repo,
+        hash,
+        file: path,
+        perspective: rawPerspective,
+        ...(previewBase && previewHead ? { previewBase, previewHead } : {}),
+      })
+    ).then(
       (body) => {
         if (cancelled) return
         setLoaded(body && typeof body.patch === 'string' ? { key, changes: body } : { key })
@@ -50,7 +68,7 @@ export function useGitFileChanges(repo: string, hash: string, path: string) {
     return () => {
       cancelled = true
     }
-  }, [repo, hash, path, mode, key, refreshNonce])
+  }, [repo, hash, path, mode, key, refreshNonce, rawPerspective, previewBase, previewHead])
 
   const loadMoreContent = useCallback(async () => {
     if (loadingMore || !changes || !changes.contentTruncated) return

@@ -399,7 +399,12 @@ export function useGitLogAutoSync({
     }
   }, [silentRefresh, autoFetch, view?.repo, isMainOverview, driverMode, setView])
 
-  const forceRefresh = useCallback(() => silentRefresh({ force: true }), [silentRefresh])
+  const forceRefresh = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+    }
+    return silentRefresh({ force: true })
+  }, [silentRefresh])
 
   const refreshAfterMutation = useCallback(
     async (isActive: () => boolean) => {

@@ -38,12 +38,23 @@ export function useAnimatedCounter(
     const toVal = numericTarget
 
     if (fromVal === toVal) return
+    if (typeof document !== 'undefined' && document.hidden) {
+      setCurrentVal(toVal)
+      setIsAnimating(false)
+      return
+    }
 
     prevTargetRef.current = toVal
     setIsAnimating(true)
 
     const startTime = performance.now()
     let rafId: number
+    const settle = () => {
+      setCurrentVal(toVal)
+      setIsAnimating(false)
+    }
+    // Ensure occluded/throttled tabs never remain stuck before the final target value.
+    const fallbackTimer = window.setTimeout(settle, durationMs + 60)
 
     const tick = (now: number) => {
       const elapsed = now - startTime
@@ -57,13 +68,14 @@ export function useAnimatedCounter(
       if (t < 1) {
         rafId = requestAnimationFrame(tick)
       } else {
-        setCurrentVal(toVal)
-        setIsAnimating(false)
+        window.clearTimeout(fallbackTimer)
+        settle()
       }
     }
 
     rafId = requestAnimationFrame(tick)
     return () => {
+      window.clearTimeout(fallbackTimer)
       cancelAnimationFrame(rafId)
     }
   }, [numericTarget, durationMs])

@@ -382,11 +382,11 @@ export async function highlightGitLines(lines: string[], path: string): Promise<
 /**
  * Asynchronously parse markdown and highlight enclosed code fences using Shiki TextMate themes.
  */
-export async function renderMarkdownWithHighlight(content: string, themeMode?: 'light' | 'dark'): Promise<string> {
+export async function renderMarkdownWithHighlight(content: string, themeMode?: 'light' | 'dark', options?: { breaks?: boolean }): Promise<string> {
   if (!content) return ''
   const markedInstance = new Marked({
     gfm: true,
-    breaks: false,
+    breaks: options?.breaks ?? false,
     async: true,
   })
 

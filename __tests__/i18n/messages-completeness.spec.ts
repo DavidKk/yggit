@@ -112,4 +112,17 @@ describe('i18n message completeness', () => {
 
     expect(landingUntranslatedKeys).toEqual([])
   })
+
+  it('localizes Worktree section and actions in CJK locales using official terminology', () => {
+    expect(MESSAGES.zh.git.sidebar.sections.worktree).toBe('工作区')
+    expect(MESSAGES.zh.git.sidebar.empty.worktree).toBe('暂无工作区')
+    expect(MESSAGES.zh.git.operations.groupWorktree).toBe('工作区')
+    expect(MESSAGES.cht.git.sidebar.sections.worktree).toBe('工作區')
+    expect(MESSAGES.cht.git.sidebar.empty.worktree).toBe('尚無工作區')
+    expect(MESSAGES.cht.git.operations.groupWorktree).toBe('工作區')
+    expect(MESSAGES.ko.git.sidebar.sections.worktree).toBe('워크트리')
+    expect(MESSAGES.ko.git.sidebar.empty.worktree).toBe('워크트리 없음')
+    expect(MESSAGES.ja.git.sidebar.sections.worktree).toBe('ワークツリー')
+    expect(MESSAGES.ja.git.sidebar.empty.worktree).toBe('ワークツリーなし')
+  })
 })

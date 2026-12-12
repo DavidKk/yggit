@@ -851,6 +851,8 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     sidebarSpotlightPrev: 'Previous marked item',
     sidebarSpotlightNext: 'Next marked item',
     sidebarSpotlightJump: 'Locate in sidebar panel',
+    sidebarSpotlightDeleted: 'Deleted',
+    sidebarSpotlightDeletedTooltip: 'Target has been deleted and cannot be located',
     locateStashTooltip: 'Locate {stash} in Stash panel',
     locateBranchTooltip: 'Focus branch {branch} in sidebar',
     locateCommitTooltip: 'Jump to commit {commit}',

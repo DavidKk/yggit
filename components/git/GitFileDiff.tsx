@@ -1,35 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  LuAlignLeft,
-  LuChevronDown,
-  LuChevronUp,
-  LuCodeXml,
-  LuColumns2,
-  LuEye,
-  LuFileClock,
-  LuFileCode,
-  LuFileText,
-  LuFingerprint,
-  LuGitCompareArrows,
-  LuGitMerge,
-  LuListTree,
-  LuRows3,
-  LuSearch,
-  LuUser,
-  LuWrapText,
-  LuX,
-} from 'react-icons/lu'
+import { LuCodeXml, LuColumns2, LuEye, LuFileClock, LuFileText, LuFingerprint, LuGitCompareArrows, LuListTree, LuRows3 } from 'react-icons/lu'
 
-import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
-import { ConflictTrunkContextBanner } from '@/components/git/diff/ConflictTrunkContextBanner'
 import {
   alignFile,
   buildFileChangeMarkers,
   collectDiffChangeBlocks,
   countChanges,
-  CountMarks,
   fileStatus,
   HunkBlock,
   isBoolean,
@@ -41,23 +19,27 @@ import {
   SplitRows,
   type Viewport,
 } from '@/components/git/diff/DiffViewHelpers'
+import { type DiffHeaderViewMode, GitFileDiffHeader } from '@/components/git/diff/GitFileDiffHeader'
+import { GitMergeConflictBody } from '@/components/git/diff/GitMergeConflictBody'
+import { MergePerspectiveBar } from '@/components/git/diff/MergePerspectiveBar'
 import { useGitConflictComparison } from '@/components/git/diff/useGitConflictComparison'
 import { useGitDiffFind } from '@/components/git/diff/useGitDiffFind'
 import { useGitFileChanges } from '@/components/git/diff/useGitFileChanges'
 import { useWorktreePartialActions } from '@/components/git/diff/useWorktreePartialActions'
-import { WorktreeScopeBanner, WorktreeScopeControl } from '@/components/git/diff/WorktreeDiffActions'
+import { WorktreeScopeBanner } from '@/components/git/diff/WorktreeDiffActions'
 import { gitFileKind } from '@/components/git/fileKind'
-import { GitCodePane } from '@/components/git/GitCodePane'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
 import { type GitFilePane, GitFilePreview } from '@/components/git/GitFilePreview'
 import { useGitFindShortcutLabel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
+import { MrDetailView } from '@/components/git/mr/MrDetailView'
 import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, EmptyState, ScrollArea, SegmentedNav, Tooltip } from '@/components/sk'
+import { EmptyState, ScrollArea } from '@/components/sk'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
-import { GIT_WORKTREE_HASH, type GitCommit } from '@/lib/git/types'
+import type { MergeComparisonPerspective, PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
+import { type GitCommit } from '@/lib/git/types'
 import { useGitUiPref } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
 
@@ -92,6 +74,10 @@ type Props = {
   onLocateCommit?: (hash: string) => void
   onOpenFileHistory?: (path: string) => void
   onOpenFileBlame?: (path: string) => void
+  bothTouchedFiles?: string[]
+  mrDetail?: PlatformMergeRequestDetail | null
+  onOpenMrView?: () => void
+  onSelectConflictFile?: (path: string) => void
 }
 
 export function GitFileDiff({
@@ -123,11 +109,30 @@ export function GitFileDiff({
   onLocateCommit,
   onOpenFileHistory: _onOpenFileHistory,
   onOpenFileBlame: _onOpenFileBlame,
+  bothTouchedFiles,
+  mrDetail = null,
+  onOpenMrView,
+  onSelectConflictFile,
 }: Props) {
   const t = useT()
   const [tabInternal, setTabInternal] = useState<'diff' | 'history' | 'blame'>(initialTab || 'diff')
   const activeTab = initialTab ?? tabInternal
-  const { changes, hunks, error, loading, loadingMore, loadMoreContent } = useGitFileChanges(repo, hash, path)
+  const [mrTabSelected, setMrTabSelected] = useState(false)
+  const [perspective, setPerspective] = useState<MergeComparisonPerspective>('merge-result')
+  const { changes, hunks, error, loading, loadingMore, loadMoreContent } = useGitFileChanges(repo, hash, path, {
+    perspective,
+    previewBase: mrDetail?.previewTargetTip,
+    previewHead: mrDetail?.previewSourceTip,
+  })
+
+  useEffect(() => {
+    setPerspective('merge-result')
+    setMrTabSelected(false)
+  }, [repo, hash, path])
+
+  useEffect(() => {
+    if (!mrDetail) setMrTabSelected(false)
+  }, [mrDetail])
 
   useEffect(() => {
     if (initialTab) setTabInternal(initialTab)
@@ -149,6 +154,7 @@ export function GitFileDiff({
   const {
     conflictActive,
     setConflictActive,
+    isVirtualPreview,
     p1Hash,
     p2Hash,
     p1Commit,
@@ -184,9 +190,15 @@ export function GitFileDiff({
     onToggleConflict,
     conflictViewMode: conflictViewModeProp,
     onConflictViewModeChange,
-    preferConflict: !suppressAutoConflict && activeTab === 'diff' && mode === 'diff' && Boolean(changes) && (hunks.length === 0 || Boolean(changes?.firstParentEmpty)),
+    preferConflict:
+      !suppressAutoConflict &&
+      activeTab === 'diff' &&
+      Boolean(changes) &&
+      ((mode === 'diff' && (hunks.length === 0 || Boolean(changes?.firstParentEmpty))) || Boolean(mrDetail?.previewConflictFiles?.includes(path))),
     stickyConflictCheck,
     onStickyConflictResolved,
+    previewBase: mrDetail?.previewTargetTip,
+    previewHead: mrDetail?.previewSourceTip,
   })
 
   const p1BlameMap = useGitBlame(repo, path, p1Hash)
@@ -203,17 +215,30 @@ export function GitFileDiff({
   const mark = fileStatus(status, t)
   const StatusIcon = mark.Icon
 
-  type ViewMode = 'file' | 'diff' | 'history' | 'blame'
-
-  const currentView: ViewMode = useMemo(() => {
+  const currentView: DiffHeaderViewMode = useMemo(() => {
+    if (mrTabSelected && mrDetail) return 'mr'
     if (activeTab === 'history') return 'history'
     if (activeTab === 'blame') return 'blame'
     return mode === 'file' ? 'file' : 'diff'
-  }, [activeTab, mode])
+  }, [mrTabSelected, mrDetail, activeTab, mode])
+
+  const handleOpenMrView = useCallback(() => setMrTabSelected(true), [])
+  const handleConflictViewModeChange = useCallback(
+    (nextMode: '3way' | 'remerge') => {
+      setMrTabSelected(false)
+      setConflictViewMode(nextMode)
+    },
+    [setConflictViewMode]
+  )
 
   const handleViewChange = useCallback(
     (nextView: string) => {
-      const v = nextView as ViewMode
+      const v = nextView as DiffHeaderViewMode
+      if (v === 'mr') {
+        setMrTabSelected(true)
+        return
+      }
+      setMrTabSelected(false)
       if (v === 'file') {
         setMode('file')
         setTabInternal('diff')
@@ -241,6 +266,27 @@ export function GitFileDiff({
       { id: 'blame' as const, label: t('git.operations.fileBlame') || 'File Blame', icon: <LuFingerprint />, panelId: 'git-blame-view' },
     ],
     [t]
+  )
+  const hasMergePerspectives = Boolean(commit && commit.parents.length >= 2) || Boolean(mrDetail?.previewTargetTip && mrDetail?.previewSourceTip)
+  const fileConflictKnown = Boolean(
+    hasConflict || conflict?.hasConflict || remergeRecord?.hasConflict || remergeFiles.includes(path) || mrDetail?.previewConflictFiles?.includes(path) || regions.length > 0
+  )
+  const isBothTouched = Boolean(bothTouchedFiles?.includes(path) || mrDetail?.previewConflictFiles?.includes(path))
+  const headerPerspectiveBar = (
+    <MergePerspectiveBar
+      visible={hasMergePerspectives && (currentView === 'diff' || (conflictActive && currentView !== 'mr'))}
+      value={conflictActive ? 'remerge-3way' : perspective}
+      loading={loading}
+      onChange={(next) => {
+        setMrTabSelected(false)
+        setPerspective(next)
+        if (next === 'remerge-3way') {
+          setConflictActive(true)
+        } else if (conflictActive) {
+          setConflictActive(false)
+        }
+      }}
+    />
   )
   const paneItems = useMemo(
     () => [
@@ -393,203 +439,67 @@ export function GitFileDiff({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-panel outline-none"
       aria-label={t('git.diff.aria')}
     >
-      <header className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {conflictActive ? (
-            <Tooltip content={t('git.diff.conflictComparison') || 'Conflict'} placement="bottom">
-              <span className="inline-flex shrink-0 items-center" aria-label={t('git.diff.conflictComparison') || 'Conflict'}>
-                <LuGitMerge className="size-4 text-warn" aria-hidden />
-              </span>
-            </Tooltip>
-          ) : (
-            <StatusIcon className={cn('size-4 shrink-0', mark.className)} aria-label={mark.label} />
-          )}
-          {(() => {
-            const lastSlash = path.lastIndexOf('/')
-            const fileName = lastSlash >= 0 ? path.slice(lastSlash + 1) : path
-            return (
-              <Tooltip content={path} placement="bottom">
-                <h2 className="m-0 min-w-0 truncate text-xs font-semibold text-ink">{fileName}</h2>
-              </Tooltip>
-            )
-          })()}
-          {!conflictActive ? <CountMarks counts={counts} /> : null}
-          {commit && commit.hash !== GIT_WORKTREE_HASH && commit.author ? (
-            <span
-              className="hidden lg:inline-flex items-center gap-1 shrink-0 text-ink-soft text-[11px] font-normal border-l border-line pl-2"
-              title={`${commit.author} (${commit.short || commit.hash.slice(0, 7)}) · ${commit.date}`}
-            >
-              <LuUser className="size-3 text-ink-soft" />
-              <span className="truncate max-w-[100px]">{commit.author}</span>
-            </span>
-          ) : null}
-        </div>
-        <div className={cn('justify-self-center flex items-center min-w-0', conflictActive ? 'justify-center' : 'justify-start gap-2 sm:min-w-[310px]')}>
-          {conflictActive ? (
-            <SegmentedNav
-              aria-label={t('git.diff.conflictMode')}
-              size="mini"
-              value={conflictViewMode}
-              onChange={(val) => setConflictViewMode(val as '3way' | 'remerge')}
-              items={[
-                { id: '3way', label: t('git.diff.threeWay'), icon: <LuColumns2 /> },
-                { id: 'remerge', label: 'Remerge Diff', icon: <LuRows3 /> },
-              ]}
-            />
-          ) : (
-            <>
-              {/* Group 1: Content Mode (always present) */}
-              <SegmentedNav aria-label={t('git.diff.contentMode')} size="mini" value={currentView} onChange={handleViewChange} items={modeItems} />
-
-              {/* Group 2: Word Wrap Mode (always present, placed before contextual items to keep Group 1 & 2 position rock-solid) */}
-              <SegmentedNav
-                aria-label={t('git.diff.wrapMode')}
-                size="mini"
-                value={wordWrap ? 'wrap' : 'nowrap'}
-                onChange={(val) => setWordWrap(val === 'wrap')}
-                items={[
-                  { id: 'nowrap', label: t('git.diff.noWrap'), icon: <LuAlignLeft /> },
-                  { id: 'wrap', label: t('git.diff.wrap'), icon: <LuWrapText /> },
-                ]}
-              />
-
-              {/* Group 3: Contextual Diff Viewport or File Pane (Markdown/SVG preview) */}
-              {currentView === 'diff' && showDiffViewports ? (
-                <SegmentedNav aria-label={t('git.diff.viewport')} size="mini" value={viewport} onChange={setViewport} items={viewportItems} />
-              ) : null}
-              {currentView === 'diff' ? (
-                <WorktreeScopeControl
-                  enabled={partial.enabled}
-                  scope={partial.scope}
-                  hasBothScopes={partial.hasBothScopes}
-                  hasChanges={activeHunks.length > 0}
-                  onScopeChange={partial.setScope}
-                />
-              ) : null}
-              {showFilePane ? (
-                <SegmentedNav
-                  aria-label={resolvedKind === 'svg' ? t('git.diff.svgView') : t('git.diff.markdownView')}
-                  size="mini"
-                  value={pane}
-                  onChange={setPane}
-                  items={paneItems}
-                />
-              ) : null}
-            </>
-          )}
-        </div>
-        <div className="flex items-center justify-end gap-1">
-          {conflictActive ? (
-            <ConflictDiagnosticBanner
-              regions={regions}
-              extraEditLines={extraEditLines}
-              severityFilter={severityFilter}
-              onSeverityFilterChange={setSeverityFilter}
-              onJumpToExtraEdit={() => {
-                if (conflictViewMode === 'remerge') setConflictViewMode('3way')
-                jumpToExtraEdit()
-              }}
-            />
-          ) : null}
-          {/* Stepper count */}
-          <span className="min-w-[36px] text-center text-xs text-ink-soft tabular-nums font-mono select-none">
-            {conflictActive
-              ? filteredCount > 0
-                ? conflictNavigation.index >= 0
-                  ? `${conflictNavigation.index + 1}/${filteredCount}`
-                  : `${filteredCount}`
-                : ''
-              : activeChangeBlocks.length > 0
-                ? `${(((changeNavigation.index % activeChangeBlocks.length) + activeChangeBlocks.length) % activeChangeBlocks.length) + 1}/${activeChangeBlocks.length}`
-                : ''}
-          </span>
-
-          {/* Stepper navigation buttons (up/down) */}
-          <div className="flex items-center gap-0.5">
-            <Button
-              variant="plain"
-              size="mini"
-              disabled={conflictActive ? conflictLoading || !filteredCount : loading || activeChangeBlocks.length === 0}
-              aria-label={conflictActive ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
-              title={conflictActive ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
-              onClick={() => (conflictActive ? stepConflict(-1) : stepChange(-1))}
-            >
-              <LuChevronUp className="size-3.5" aria-hidden="true" />
-            </Button>
-            <Button
-              variant="plain"
-              size="mini"
-              disabled={conflictActive ? conflictLoading || !filteredCount : loading || activeChangeBlocks.length === 0}
-              aria-label={conflictActive ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
-              title={conflictActive ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
-              onClick={() => (conflictActive ? stepConflict(1) : stepChange(1))}
-            >
-              <LuChevronDown className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-
-          {/* Search Button (Diff Mode) */}
-          {!conflictActive ? (
-            <Button
-              variant={showFind ? 'default' : 'plain'}
-              size="mini"
-              aria-label={t('git.diff.searchContent')}
-              title={`${t('git.diff.searchContent')} (${findShortcut})`}
-              onClick={() => {
-                setShowFind((prev) => {
-                  const next = !prev
-                  if (next) setTimeout(() => findInputRef.current?.focus(), 50)
-                  return next
-                })
-              }}
-            >
-              <LuSearch className="size-3.5" aria-hidden />
-            </Button>
-          ) : null}
-
-          {/* Conflict / Changes toggle button */}
-          {hasConflict ||
-          Boolean(conflict?.hasConflict) ||
-          Boolean(remergeRecord?.hasConflict) ||
-          remergeFiles.includes(path) ||
-          regions.length > 0 ||
-          Boolean(commit && commit.parents.length > 1) ? (
-            <Tooltip
-              content={
-                !hasConflict && !conflict?.hasConflict && !remergeRecord?.hasConflict && !remergeFiles.includes(path) && regions.length === 0 && !conflictActive
-                  ? t('git.diff.noConflict') || 'No conflict in current file'
-                  : conflictActive
-                    ? t('git.diff.diffView') || 'Diff'
-                    : t('git.diff.conflictComparison') || 'Conflict'
-              }
-            >
-              <Button
-                variant="plain"
-                size="mini"
-                disabled={!hasConflict && !conflict?.hasConflict && !remergeRecord?.hasConflict && !remergeFiles.includes(path) && regions.length === 0 && !conflictActive}
-                className={
-                  !hasConflict && !conflict?.hasConflict && !remergeRecord?.hasConflict && !remergeFiles.includes(path) && regions.length === 0 && !conflictActive
-                    ? 'opacity-40 cursor-not-allowed'
-                    : ''
-                }
-                onClick={() => {
-                  if (hasConflict || conflict?.hasConflict || remergeRecord?.hasConflict || remergeFiles.includes(path) || regions.length > 0 || conflictActive) {
-                    setConflictActive(!conflictActive)
-                  }
-                }}
-                aria-label={conflictActive ? t('git.diff.diffView') : t('git.diff.conflictComparison')}
-              >
-                {conflictActive ? <LuFileCode className="size-3.5 text-accent" /> : <LuGitMerge className="size-3.5 text-warn" />}
-              </Button>
-            </Tooltip>
-          ) : null}
-
-          {/* Close button */}
-          <Button variant="plain" size="mini" aria-label={t('common.close')} onClick={onClose}>
-            <LuX className="size-3.5" aria-hidden />
-          </Button>
-        </div>
-      </header>
+      <GitFileDiffHeader
+        path={path}
+        statusIcon={<StatusIcon className={cn('size-4 shrink-0', mark.className)} aria-label={mark.label} />}
+        counts={counts}
+        commit={commit}
+        conflictActive={conflictActive}
+        conflictViewMode={conflictViewMode}
+        onConflictViewModeChange={handleConflictViewModeChange}
+        currentView={currentView}
+        onViewChange={handleViewChange}
+        modeItems={modeItems}
+        wordWrap={wordWrap}
+        onWordWrapChange={setWordWrap}
+        showDiffViewports={showDiffViewports}
+        viewport={viewport}
+        onViewportChange={setViewport}
+        viewportItems={viewportItems}
+        headerPerspectiveBar={headerPerspectiveBar}
+        partialEnabled={partial.enabled}
+        partialScope={partial.scope}
+        partialHasBothScopes={partial.hasBothScopes}
+        partialHasChanges={activeHunks.length > 0}
+        onPartialScopeChange={partial.setScope}
+        showFilePane={showFilePane}
+        resolvedKind={resolvedKind}
+        pane={pane}
+        onPaneChange={setPane}
+        paneItems={paneItems}
+        regions={regions}
+        extraEditLines={extraEditLines}
+        severityFilter={severityFilter}
+        onSeverityFilterChange={setSeverityFilter}
+        onJumpToExtraEdit={() => {
+          if (conflictViewMode === 'remerge') setConflictViewMode('3way')
+          jumpToExtraEdit()
+        }}
+        filteredCount={filteredCount}
+        conflictNavigationIndex={conflictNavigation.index}
+        conflictLoading={conflictLoading}
+        activeChangeBlocksCount={activeChangeBlocks.length}
+        changeNavigationIndex={changeNavigation.index}
+        loading={loading}
+        onStepConflict={stepConflict}
+        onStepChange={stepChange}
+        showFind={showFind}
+        findShortcut={findShortcut}
+        findInputRef={findInputRef}
+        onToggleFind={() => setShowFind((prev) => !prev)}
+        showConflictToggle={fileConflictKnown || Boolean(commit && commit.parents.length > 1) || hasMergePerspectives}
+        fileConflictKnown={fileConflictKnown}
+        onToggleConflict={() => {
+          if (fileConflictKnown || conflictActive) {
+            setMrTabSelected(false)
+            setConflictActive(!conflictActive)
+          }
+        }}
+        hasMrDetail={Boolean(mrDetail)}
+        bothTouched={isBothTouched}
+        onOpenMrView={onOpenMrView ?? handleOpenMrView}
+        onClose={onClose}
+      />
       {!conflictActive && currentView === 'diff' ? <WorktreeScopeBanner enabled={partial.enabled} scope={partial.scope} hasChanges={activeHunks.length > 0} /> : null}
 
       {/* Floating Find Box in Detail View */}
@@ -610,75 +520,54 @@ export function GitFileDiff({
         </div>
       ) : null}
 
-      {activeTab === 'history' ? (
+      {currentView === 'mr' && mrDetail ? (
+        <MrDetailView
+          detail={mrDetail}
+          showConflictFiles={false}
+          showTopBar={false}
+          onOpenConflictFile={(conflictPath) => {
+            setMrTabSelected(false)
+            if (conflictPath !== path && onSelectConflictFile) {
+              onSelectConflictFile(conflictPath)
+              return
+            }
+            setConflictActive(true)
+          }}
+        />
+      ) : activeTab === 'history' ? (
         <GitFileHistoryView repo={repo} path={path} currentHash={hash} wordWrap={wordWrap} searchQuery={findQuery} onLocateCommit={onLocateCommit} />
       ) : activeTab === 'blame' ? (
         <GitFileBlameView repo={repo} path={path} hash={hash} wordWrap={wordWrap} searchNeedle={needle} onLocateCommit={onLocateCommit} />
       ) : conflictActive ? (
-        <>
-          <ConflictTrunkContextBanner repo={repo} filePath={path} conflictActive={conflictActive} />
-          {conflictViewMode === '3way' ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-2 bg-paper p-2">
-              <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
-                <GitCodePane
-                  label={`${t('git.diff.parentOne')} · ${topology?.targetBranchHint || p1Hash.slice(0, 7)}${p1Commit?.author ? ` (${p1Commit.author})` : ''}${
-                    activeRegion?.droppedSide === 'ours'
-                      ? ` · ${t('git.diff.conflictDropped')}`
-                      : activeRegion?.droppedSide === 'theirs'
-                        ? ` · ${t('git.diff.conflictAdopted')}`
-                        : ''
-                  }`}
-                  path={path}
-                  rows={conflictRows[0]}
-                  loading={conflictLoading}
-                  targetLine={activeRegion?.parents[0]}
-                  targetSequence={conflictNavigation.sequence}
-                  wordWrap={wordWrap}
-                  blameMap={p1BlameMap}
-                />
-                <GitCodePane
-                  label={`${t('git.diff.parentTwo')} · ${topology?.sourceBranchHint || p2Hash.slice(0, 7)}${p2Commit?.author ? ` (${p2Commit.author})` : ''}${
-                    activeRegion?.droppedSide === 'theirs'
-                      ? ` · ${t('git.diff.conflictDropped')}`
-                      : activeRegion?.droppedSide === 'ours'
-                        ? ` · ${t('git.diff.conflictAdopted')}`
-                        : ''
-                  }`}
-                  path={path}
-                  rows={conflictRows[1]}
-                  loading={conflictLoading}
-                  targetLine={activeRegion?.parents[1]}
-                  targetSequence={conflictNavigation.sequence}
-                  wordWrap={wordWrap}
-                  blameMap={p2BlameMap}
-                />
-              </div>
-              <GitCodePane
-                label={`${t('git.diff.mergeResult')} · ${hash.slice(0, 7)}${commit?.author ? ` (${commit.author})` : ''}`}
-                path={path}
-                rows={conflictRows[2]}
-                loading={conflictLoading}
-                targetLine={activeResultTargetLine}
-                targetSequence={activeResultSequence}
-                wordWrap={wordWrap}
-                blameMap={resultBlameMap}
-              />
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col p-2 bg-paper">
-              <GitCodePane
-                label={`Remerge Diff · ${hash.slice(0, 7)}${commit?.author ? ` (${commit.author})` : ''}`}
-                path={path}
-                rows={patchRows}
-                loading={remergeLoading}
-                targetLine={activeRemergeTargetLine ?? activeRegion?.patch}
-                targetSequence={conflictNavigation.sequence}
-                wordWrap={wordWrap}
-                blameMap={resultBlameMap}
-              />
-            </div>
-          )}
-        </>
+        <GitMergeConflictBody
+          repo={repo}
+          hash={hash}
+          path={path}
+          commit={commit}
+          conflictActive={conflictActive}
+          conflictViewMode={conflictViewMode}
+          topology={topology}
+          p1Hash={p1Hash}
+          p2Hash={p2Hash}
+          p1Commit={p1Commit}
+          p2Commit={p2Commit}
+          activeRegion={activeRegion}
+          conflictRows={conflictRows}
+          patchRows={patchRows}
+          conflictLoading={conflictLoading}
+          remergeLoading={remergeLoading}
+          activeResultTargetLine={activeResultTargetLine}
+          activeResultSequence={activeResultSequence}
+          activeRemergeTargetLine={activeRemergeTargetLine}
+          conflictNavigationSequence={conflictNavigation.sequence}
+          wordWrap={wordWrap}
+          p1BlameMap={p1BlameMap}
+          p2BlameMap={p2BlameMap}
+          resultBlameMap={resultBlameMap}
+          isVirtualPreview={isVirtualPreview}
+          previewTargetLabel={mrDetail?.targetBranch}
+          previewSourceLabel={mrDetail?.sourceBranch}
+        />
       ) : error ? (
         <p className="m-0 px-3 py-2 text-xs text-fail">{error}</p>
       ) : loading ||

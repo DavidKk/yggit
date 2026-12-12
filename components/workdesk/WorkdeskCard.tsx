@@ -70,7 +70,7 @@ export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelec
       return {
         icon: <LuGitFork className="size-3 text-ink-muted" aria-hidden="true" />,
         display: count > 99 ? '99+' : count,
-        title: `${count} Worktrees`,
+        title: t('workdesk.scope.worktrees' as MessageKey, { count }),
       }
     }
 

@@ -1,0 +1,352 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import { getDriverMode } from '@/lib/git/driver'
+import { clearEdgeGitCredential, defaultGitAuthUsername, getStoredEdgeGitCredential, requestEdgeGitAuth, saveEdgeGitCredential } from '@/lib/git/edge-auth'
+import {
+  buildMrDetailCacheKey,
+  buildMrListCacheKey,
+  clearMrClientCache,
+  deduplicateMrDetailRequest,
+  isMrDetailCacheFresh,
+  isMrListCacheFresh,
+  readCachedMrDetail,
+  readCachedMrList,
+  writeCachedMrDetail,
+  writeCachedMrList,
+} from '@/lib/git/mr-client-cache'
+import {
+  clearPlatformApiCache,
+  getPlatformMergeRequestDetail,
+  listPlatformMergeRequests,
+  PlatformApiError,
+  probePlatformStatus,
+  resolvePlatformRepoTarget,
+} from '@/lib/git/platform-api'
+import type { MrListScope, PlatformAuthStatus, PlatformMergeRequestDetail, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
+import { useGitUiPref } from '@/lib/git/ui-prefs'
+
+function isMrListScope(value: unknown): value is MrListScope {
+  return value === 'current' || value === 'mine' || value === 'open'
+}
+
+export interface UseMergeRequestsOptions {
+  repo?: string
+  remoteUrl?: string
+  currentBranch?: string
+  /** Lazy load trigger: only fetches remote PR/MR list when true (e.g. sidebar section expanded). */
+  enabled?: boolean
+}
+
+export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = false }: UseMergeRequestsOptions) {
+  const mode = getDriverMode()
+  const [status, setStatus] = useState<PlatformAuthStatus>({ state: 'unsupported', reason: 'local_only' })
+  const [items, setItems] = useState<PlatformMergeRequestSummary[]>([])
+  const [totalCount, setTotalCount] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [scope, setScope] = useGitUiPref<MrListScope>('git.mr.scope', 'current', isMrListScope)
+  const [query, setQuery] = useState('')
+  const mountedRef = useRef(true)
+  const statusStateRef = useRef<PlatformAuthStatus['state']>(status.state)
+  statusStateRef.current = status.state
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const target = useMemo(() => resolvePlatformRepoTarget({ remoteUrl }), [remoteUrl])
+
+  const loadList = useCallback(
+    async (opts?: { forceRefresh?: boolean; nextScope?: MrListScope }) => {
+      if (!repo || process.env.NODE_ENV === 'test') return
+      const activeScope = opts?.nextScope ?? scope
+      const cacheKey = buildMrListCacheKey({ mode, repo, scope: activeScope, branch: currentBranch, query })
+      const cached = readCachedMrList(cacheKey)
+      if (cached && mountedRef.current) {
+        setStatus(cached.status)
+        setItems(cached.items)
+        setTotalCount(cached.totalCount)
+        setError('')
+        setLoading(false)
+      }
+      if (!opts?.forceRefresh && cached && isMrListCacheFresh(cached)) {
+        return
+      }
+      if (!target) {
+        if (mountedRef.current) {
+          setStatus({ state: 'unsupported', reason: remoteUrl ? 'unknown_remote' : 'local_only' })
+          setItems([])
+          setTotalCount(0)
+        }
+        return
+      }
+
+      if (!cached && mountedRef.current) setLoading(true)
+      setError('')
+      try {
+        if (mode === 'local') {
+          const search = new URLSearchParams({ repo, scope: activeScope })
+          if (activeScope === 'current' && currentBranch) search.set('branch', currentBranch)
+          if (query.trim()) search.set('q', query.trim())
+          if (opts?.forceRefresh) search.set('refresh', '1')
+          const res = await fetch(`/api/git/mr/list?${search.toString()}`)
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean
+            status?: PlatformAuthStatus
+            items?: PlatformMergeRequestSummary[]
+            totalCount?: number
+            error?: { message?: string }
+          } | null
+          if (!mountedRef.current) return
+          if (!res.ok || !body?.ok) {
+            setError(body?.error?.message || `HTTP ${res.status}`)
+            return
+          }
+          if (body.status) setStatus(body.status)
+          const nextItems = Array.isArray(body.items) ? body.items : []
+          const nextTotal = typeof body.totalCount === 'number' ? body.totalCount : nextItems.length
+          setItems(nextItems)
+          setTotalCount(nextTotal)
+          if (body.status?.state === 'ready') {
+            writeCachedMrList(cacheKey, { status: body.status, items: nextItems, totalCount: nextTotal })
+          } else if (body.status?.state === 'unauthenticated') {
+            clearMrClientCache(repo)
+          }
+          return
+        }
+
+        const cred = await getStoredEdgeGitCredential(target.origin)
+        const nextStatus = await probePlatformStatus({
+          remoteUrl,
+          token: cred?.password,
+          onUnauthorized: () => void clearEdgeGitCredential(target.origin),
+        })
+        if (!mountedRef.current) return
+        setStatus(nextStatus)
+        if (nextStatus.state !== 'ready') {
+          setItems([])
+          setTotalCount(0)
+          if (nextStatus.state === 'unauthenticated') clearMrClientCache(repo)
+          return
+        }
+
+        const needsTotalQuery = activeScope !== 'open' || Boolean(query.trim())
+        const [{ items: remoteItems }, allOpen] = await Promise.all([
+          listPlatformMergeRequests({
+            remoteUrl,
+            token: cred?.password,
+            scope: activeScope,
+            branch: activeScope === 'current' ? currentBranch : undefined,
+            query: query.trim() || undefined,
+            username: nextStatus.username,
+            forceRefresh: opts?.forceRefresh,
+            onUnauthorized: () => void clearEdgeGitCredential(target.origin),
+          }),
+          needsTotalQuery
+            ? listPlatformMergeRequests({
+                remoteUrl,
+                token: cred?.password,
+                scope: 'open',
+                state: 'open',
+                forceRefresh: opts?.forceRefresh,
+                onUnauthorized: () => void clearEdgeGitCredential(target.origin),
+              }).catch(() => null)
+            : Promise.resolve(null),
+        ])
+        if (mountedRef.current) {
+          const nextTotal = allOpen ? allOpen.items.length : remoteItems.length
+          setItems(remoteItems)
+          setTotalCount(nextTotal)
+          writeCachedMrList(cacheKey, { status: nextStatus, items: remoteItems, totalCount: nextTotal })
+        }
+      } catch (err) {
+        if (!mountedRef.current) return
+        if (err instanceof PlatformApiError && err.code === 'RATE_LIMITED' && target) {
+          setStatus({
+            state: 'rate_limited',
+            provider: target.provider,
+            host: target.host,
+            retryAfterSec: err.retryAfterSec ?? 60,
+            resetAt: err.resetAt ?? Date.now() + 60_000,
+          })
+          return
+        }
+        setError(err instanceof Error ? err.message : 'Failed to load PR/MR list')
+      } finally {
+        if (mountedRef.current) setLoading(false)
+      }
+    },
+    [repo, scope, target, mode, currentBranch, query, remoteUrl]
+  )
+
+  useEffect(() => {
+    if (!enabled) return
+    void loadList()
+    const onProjectsUpdated = () => {
+      clearMrClientCache(repo)
+      void loadList({ forceRefresh: true })
+    }
+    const onMrRefresh = (event: Event) => {
+      const force = Boolean((event as CustomEvent<{ force?: boolean }>).detail?.force)
+      if (force) clearMrClientCache(repo)
+      void loadList({ forceRefresh: force })
+    }
+    const autoInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && statusStateRef.current === 'ready') {
+        // Revalidate via server cache / ETag without bypassing rate-limit protection.
+        void loadList({ forceRefresh: false })
+      }
+    }, 300_000)
+    window.addEventListener('yggit:projects_updated', onProjectsUpdated)
+    window.addEventListener('yggit:mr_refresh', onMrRefresh)
+    return () => {
+      window.clearInterval(autoInterval)
+      window.removeEventListener('yggit:projects_updated', onProjectsUpdated)
+      window.removeEventListener('yggit:mr_refresh', onMrRefresh)
+    }
+  }, [enabled, loadList, repo])
+
+  const loadDetail = useCallback(
+    async (lookup: { number?: number; commitHash?: string; branch?: string; forceRefresh?: boolean }): Promise<PlatformMergeRequestDetail | null> => {
+      if (!repo || !target || process.env.NODE_ENV === 'test') return null
+      const detailKey = buildMrDetailCacheKey({
+        mode,
+        repo,
+        commitHash: lookup.commitHash,
+        number: lookup.number,
+        branch: lookup.branch,
+      })
+      const cached = readCachedMrDetail(detailKey)
+      if (!lookup.forceRefresh && cached && isMrDetailCacheFresh(cached)) {
+        return cached.detail
+      }
+      return deduplicateMrDetailRequest(lookup.forceRefresh ? `${detailKey}:force` : detailKey, async () => {
+        try {
+          if (mode === 'local') {
+            const search = new URLSearchParams({ repo })
+            if (lookup.number) search.set('number', String(lookup.number))
+            if (lookup.commitHash) search.set('commit', lookup.commitHash)
+            if (lookup.branch) search.set('branch', lookup.branch)
+            if (lookup.forceRefresh) search.set('refresh', '1')
+            const res = await fetch(`/api/git/mr/detail?${search.toString()}`)
+            const body = (await res.json().catch(() => null)) as {
+              ok?: boolean
+              status?: PlatformAuthStatus
+              detail?: PlatformMergeRequestDetail | null
+            } | null
+            if (body?.status && mountedRef.current) setStatus(body.status)
+            const nextDetail = body?.detail ?? null
+            if (body?.ok && body?.status?.state === 'ready') {
+              writeCachedMrDetail(detailKey, nextDetail)
+            } else if (body?.status?.state === 'unauthenticated') {
+              clearMrClientCache(repo)
+            }
+            return nextDetail
+          }
+
+          const cred = await getStoredEdgeGitCredential(target.origin)
+          if (!cred?.password) return null
+          const { detail } = await getPlatformMergeRequestDetail({
+            remoteUrl,
+            token: cred.password,
+            ...lookup,
+            onUnauthorized: () => void clearEdgeGitCredential(target.origin),
+          })
+          writeCachedMrDetail(detailKey, detail)
+          return detail
+        } catch {
+          return cached?.detail ?? null
+        }
+      })
+    },
+    [repo, target, mode, remoteUrl]
+  )
+
+  const authorize = useCallback(
+    async (reasonHint?: string, onError?: (message: string) => void): Promise<boolean> => {
+      if (!target) return false
+      const response = await requestEdgeGitAuth({
+        id: `platform-mr-${target.host}-${Date.now()}`,
+        mode,
+        protocol: target.origin.startsWith('http://') ? 'http' : 'https',
+        operation: 'fetch',
+        remoteName: 'origin',
+        remoteUrl: remoteUrl || target.origin,
+        origin: target.origin,
+        host: target.host,
+        path: target.repoSlug,
+        defaultUsername: defaultGitAuthUsername(target.host),
+        isRetry: false,
+        reason: reasonHint,
+      })
+      if (response.cancelled || !response.password.trim()) return false
+
+      if (mode === 'local') {
+        const res = await fetch('/api/git/credentials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            host: target.provider,
+            baseUrl: target.origin,
+            token: response.password.trim(),
+            hostOnly: true,
+          }),
+        })
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
+          const msg = body?.error?.message || 'Authorization failed'
+          setError(msg)
+          onError?.(msg)
+          return false
+        }
+      } else {
+        await saveEdgeGitCredential(target.origin, { username: response.username, password: response.password }, response.remember)
+      }
+
+      clearPlatformApiCache(`${target.origin}::`)
+      clearMrClientCache(repo)
+      await loadList({ forceRefresh: true })
+      return true
+    },
+    [target, mode, remoteUrl, repo, loadList]
+  )
+
+  const revokeAuthorization = useCallback(async (): Promise<boolean> => {
+    if (!target) return false
+    if (mode === 'local') {
+      const search = new URLSearchParams({ host: target.provider, baseUrl: target.origin })
+      const res = await fetch(`/api/git/credentials?${search.toString()}`, { method: 'DELETE' })
+      if (!res.ok) return false
+    } else {
+      await clearEdgeGitCredential(target.origin)
+    }
+    clearPlatformApiCache(`${target.origin}::`)
+    clearMrClientCache(repo)
+    setError('')
+    await loadList({ forceRefresh: true })
+    return true
+  }, [target, mode, repo, loadList])
+
+  return {
+    supported: Boolean(target),
+    target,
+    status,
+    items,
+    totalCount,
+    loading,
+    error,
+    scope,
+    setScope,
+    query,
+    setQuery,
+    refresh: () => loadList({ forceRefresh: true }),
+    loadDetail,
+    authorize,
+    revokeAuthorization,
+  }
+}

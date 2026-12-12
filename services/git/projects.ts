@@ -50,6 +50,8 @@ type StoredCredential = {
   baseUrl: string
   label: string
   token: string
+  refreshToken?: string
+  expiresAt?: number
 }
 
 type RemoteProject = {
@@ -492,16 +494,40 @@ function scrub(message: string, token: string): string {
 async function fetchJson(url: string, headers: Record<string, string>, token: string): Promise<unknown> {
   const safeUrl = await assertSafeOutboundUrl(url, { failClosedDns: true })
   const response = await fetch(safeUrl.toString(), { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
-  if (!response.ok) throw new Error(scrub(`授权失败（${response.status}）`, token))
+  if (!response.ok) {
+    const rawDetail = await response.text().catch(() => '')
+    const detail = scrub(rawDetail.slice(0, 160).trim(), token)
+    throw new Error(scrub(`授权失败（${response.status}）${detail ? `: ${detail}` : ''}`, token))
+  }
   return response.json()
 }
 
+function normalizeCleanToken(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim()
+}
+
+async function fetchGitLabJson(url: string, token: string): Promise<unknown> {
+  try {
+    return await fetchJson(url, { Authorization: `Bearer ${token}` }, token)
+  } catch (err) {
+    if (err instanceof Error && /（401）/.test(err.message)) {
+      return await fetchJson(url, { 'PRIVATE-TOKEN': token }, token)
+    }
+    throw err
+  }
+}
+
 async function listRemoteProjects(host: Exclude<GitProjectHost, 'local'>, baseUrl: string, token: string): Promise<RemoteProject[]> {
+  const cleanToken = normalizeCleanToken(token)
   const root = baseUrl.replace(/\/$/, '')
   const found: RemoteProject[] = []
   if (host === 'gitlab') {
     for (let page = 1; page <= 3; page += 1) {
-      const body = (await fetchJson(`${root}/api/v4/projects?membership=true&simple=true&per_page=50&page=${page}`, { 'PRIVATE-TOKEN': token }, token)) as Array<{
+      const body = (await fetchGitLabJson(`${root}/api/v4/projects?membership=true&simple=true&per_page=50&page=${page}`, cleanToken)) as Array<{
         name?: string
         path_with_namespace?: string
         http_url_to_repo?: string
@@ -527,8 +553,8 @@ async function listRemoteProjects(host: Exclude<GitProjectHost, 'local'>, baseUr
   for (let page = 1; page <= 3; page += 1) {
     const body = (await fetchJson(
       `${api}/user/repos?per_page=50&page=${page}&affiliation=owner,collaborator,organization_member`,
-      { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yggdrasil' },
-      token
+      { Authorization: `Bearer ${cleanToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yggdrasil' },
+      cleanToken
     )) as Array<{
       name?: string
       clone_url?: string
@@ -556,27 +582,79 @@ function baseUrlForHost(host: string): string {
 }
 
 function findCredential(host: Exclude<GitProjectHost, 'local'>, baseUrl: string): StoredCredential | undefined {
-  const root = baseUrl.replace(/\/$/, '')
-  return readCredentials().find((item) => item.host === host && item.baseUrl === root)
+  const root = baseUrl.toLowerCase().replace(/\/$/, '')
+  return readCredentials().find((item) => item.host === host && item.baseUrl.toLowerCase().replace(/\/$/, '') === root)
 }
 
-async function saveCredential(input: { host: Exclude<GitProjectHost, 'local'>; baseUrl: string; token: string }): Promise<StoredCredential> {
-  const token = input.token.trim()
+/** Resolve stored host token metadata for internal server-side OpenAPI adapters without exposing secrets to API responses. */
+export function findLocalHostCredential(
+  host: Exclude<GitProjectHost, 'local'>,
+  originUrl: string
+): { id: string; token: string; label: string; refreshToken?: string; expiresAt?: number } | null {
+  const cred = findCredential(host, originUrl)
+  if (!cred?.token) return null
+  return { id: cred.id, token: cred.token, label: cred.label, refreshToken: cred.refreshToken, expiresAt: cred.expiresAt }
+}
+
+async function saveCredential(input: {
+  host: Exclude<GitProjectHost, 'local'>
+  baseUrl: string
+  token: string
+  refreshToken?: string
+  expiresAt?: number
+}): Promise<StoredCredential> {
+  const token = normalizeCleanToken(input.token)
   const baseUrl = input.baseUrl.trim().replace(/\/$/, '')
   if (!token) throw new Error('填写 Access Token')
   if (!/^https:\/\//i.test(baseUrl)) throw new Error('服务地址需要以 https:// 开头')
   const userProbe = input.host === 'gitlab' ? `${baseUrl}/api/v4/user` : baseUrl === 'https://github.com' ? 'https://api.github.com/user' : `${baseUrl}/api/v3/user`
-  const headers: Record<string, string> =
-    input.host === 'gitlab' ? { 'PRIVATE-TOKEN': token } : { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yggdrasil' }
-  const user = (await fetchJson(userProbe, headers, token)) as { username?: string; login?: string }
+  const user = (
+    input.host === 'gitlab'
+      ? await fetchGitLabJson(userProbe, token)
+      : await fetchJson(userProbe, { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'yggdrasil' }, token)
+  ) as { username?: string; login?: string }
   const credentials = readCredentials()
-  const existing = findCredential(input.host, baseUrl)
+  const root = baseUrl.toLowerCase().replace(/\/$/, '')
+  // Mutate the matching entry from the same `credentials` array so re-authorization persists cleanly.
+  const existing = credentials.find((item) => item.host === input.host && item.baseUrl.toLowerCase().replace(/\/$/, '') === root)
   const credential: StoredCredential = existing || { id: projectId(`${input.host}:${baseUrl}:${Date.now()}`), host: input.host, baseUrl, label: '', token: '' }
   credential.token = token
   credential.label = user.username || user.login || baseUrl
+  if (input.refreshToken !== undefined) credential.refreshToken = input.refreshToken || undefined
+  else if (existing) delete credential.refreshToken
+  if (input.expiresAt !== undefined) credential.expiresAt = input.expiresAt || undefined
+  else if (existing) delete credential.expiresAt
   if (!existing) credentials.push(credential)
   writeCredentials(credentials)
   return credential
+}
+
+export async function authorizeGitHostCredentialOnly(input: {
+  host: Exclude<GitProjectHost, 'local'>
+  baseUrl: string
+  token: string
+  refreshToken?: string
+  expiresAt?: number
+}): Promise<{ ok: true; host: Exclude<GitProjectHost, 'local'>; baseUrl: string; label: string }> {
+  const baseUrl = input.baseUrl.trim().replace(/\/$/, '')
+  const credential = await saveCredential({
+    host: input.host,
+    baseUrl,
+    token: input.token,
+    refreshToken: input.refreshToken,
+    expiresAt: input.expiresAt,
+  })
+  return { ok: true, host: credential.host, baseUrl: credential.baseUrl, label: credential.label }
+}
+
+/** Remove stored host-level credential for an origin without modifying imported project catalog entries. */
+export function revokeGitHostCredential(input: { host: Exclude<GitProjectHost, 'local'>; baseUrl: string }): { ok: true; removed: boolean } {
+  const root = input.baseUrl.trim().toLowerCase().replace(/\/$/, '')
+  const credentials = readCredentials()
+  const next = credentials.filter((item) => !(item.host === input.host && item.baseUrl.toLowerCase().replace(/\/$/, '') === root))
+  const removed = next.length !== credentials.length
+  if (removed) writeCredentials(next)
+  return { ok: true, removed }
 }
 
 export async function authorizeGitHost(input: { host: Exclude<GitProjectHost, 'local'>; baseUrl: string; token: string }): Promise<GitProjectCatalog> {

@@ -562,7 +562,7 @@ function GitGraphComponent({
           {contextMenu ? (
             <FloatingMenu
               anchor={contextMenu.anchor}
-              ariaLabel={contextMenu.type === 'commit' ? contextMenu.commit.subject : contextMenu.type === 'stash' ? contextMenu.stash.name : 'Worktree'}
+              ariaLabel={contextMenu.type === 'commit' ? contextMenu.commit.subject : contextMenu.type === 'stash' ? contextMenu.stash.name : t('git.sidebar.sections.worktree')}
               color={contextMenu.color}
               onClose={() => setContextMenu(null)}
               items={

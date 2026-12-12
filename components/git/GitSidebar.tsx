@@ -6,6 +6,7 @@ import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown } fro
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
+import { MrSidebarCollapsibleSection } from '@/components/git/mr/MrSidebarSection'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { GitSidebarModalsBundle } from '@/components/git/sidebar/GitSidebarModalsBundle'
 import { type BatchDeleteBranchesModalState } from '@/components/git/sidebar/SidebarModals'
@@ -42,6 +43,7 @@ import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
 import { triggerFocusFlash } from '@/lib/git/focus-flash'
 import { useHygieneIgnore } from '@/lib/git/hygiene-ignore'
+import type { PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
@@ -79,6 +81,7 @@ type Props = {
   onBranchHoverEnd?: () => void
   onRefresh?: () => Promise<void> | void
   runWithGraphRollback?: RunWithGraphRollback
+  onSelectMr?: (item: PlatformMergeRequestSummary) => void
 }
 
 export function GitSidebar({
@@ -110,6 +113,7 @@ export function GitSidebar({
   onBranchHoverEnd,
   onRefresh,
   runWithGraphRollback,
+  onSelectMr,
 }: Props) {
   const t = useT()
   const ready = useGitUiReady()
@@ -135,38 +139,16 @@ export function GitSidebar({
   const [branchFocus, setBranchFocus] = useState<{ branch: GitHistoryBranch; rowId: string } | null>(null)
   const active = selectionKey(selection)
 
-  useEffect(() => {
-    function onClearSearches() {
-      setBranchFocus(null)
-      setQueries({})
-      setSearchMenuOpen({})
-    }
-    window.addEventListener('yggit:clear_searches', onClearSearches)
-    return () => window.removeEventListener('yggit:clear_searches', onClearSearches)
+  const clearAllSearches = useCallback(() => {
+    setBranchFocus(null)
+    setQueries({})
+    setSearchMenuOpen({})
   }, [setQueries])
 
   useEffect(() => {
     setQueries({})
     setSearchMenuOpen({})
   }, [prefRepo, setQueries])
-
-  useEffect(() => {
-    function onUiNavigate(e: Event) {
-      const customEvent = e as CustomEvent<{ target: string }>
-      const target = customEvent.detail?.target
-      if (target === 'panel_worktree') {
-        setOpen((prev) => ({ ...prev, worktree: true }))
-      } else if (target === 'panel_branches') {
-        setOpen((prev) => ({ ...prev, local: true, remote: true }))
-      } else if (target === 'panel_stash') {
-        setOpen((prev) => ({ ...prev, stash: true }))
-      } else if (target === 'panel_tags') {
-        setOpen((prev) => ({ ...prev, tag: true }))
-      }
-    }
-    window.addEventListener('yggit:ui_navigate', onUiNavigate)
-    return () => window.removeEventListener('yggit:ui_navigate', onUiNavigate)
-  }, [setOpen])
 
   const rawQuery = (id: SectionId) => (queries[id] || '').trim().toLowerCase()
 
@@ -628,6 +610,8 @@ export function GitSidebar({
     onLocateCurrentBranch: focusCurrentBranch,
     onAddRemote: () => setAddRemoteOpen(true),
     onAddWorktree,
+    onClearSearches: clearAllSearches,
+    setOpenSections: setOpen,
   })
 
   return (
@@ -760,6 +744,7 @@ export function GitSidebar({
             </section>
           )
         })}
+        <MrSidebarCollapsibleSection repo={view.repo} remoteUrl={view.remoteUrl} currentBranch={view.branch} onSelectMr={onSelectMr || (() => {})} />
       </nav>
       {contextMenu ? (
         <FloatingMenu anchor={contextMenu.anchor} ariaLabel={contextMenu.ariaLabel} color="var(--accent)" onClose={() => setContextMenu(null)} items={contextMenu.items} />

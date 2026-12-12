@@ -3,6 +3,7 @@ import { apiBadRequest, apiOk } from '@/initializer/response'
 import { summarizeCommitConflicts } from '@/lib/git/conflict-regions'
 import { CONFLICT_ANALYSIS_VERSION, detectMergeConflict, getRemergeDiff, type MergeConflictRecord, readCachedConflicts, writeCachedConflicts } from '@/services/git/conflicts'
 import { isEphemeralRepoPath } from '@/services/git/ephemeral'
+import { previewVirtualMergeFileDetail } from '@/services/git/merge-perspective'
 import { resolveGitRepo } from '@/services/git/read'
 
 export const runtime = 'nodejs'
@@ -71,6 +72,9 @@ export const GET = defineApiRoute('get:/api/git/conflicts', async ({ request }) 
   const url = new URL(request.url)
   const repoParam = url.searchParams.get('repo') || undefined
   const hash = url.searchParams.get('hash') || ''
+  const file = url.searchParams.get('file') || undefined
+  const previewBase = url.searchParams.get('previewBase') || undefined
+  const previewHead = url.searchParams.get('previewHead') || undefined
 
   if (!hash) {
     return apiBadRequest('缺少 commit hash')
@@ -78,6 +82,34 @@ export const GET = defineApiRoute('get:/api/git/conflicts', async ({ request }) 
 
   try {
     const repo = await resolveGitRepo(repoParam)
+    if (previewBase && previewHead) {
+      const preview = await previewVirtualMergeFileDetail({
+        repo,
+        targetRef: previewBase,
+        sourceRef: previewHead,
+        file,
+      })
+      const record: MergeConflictRecord = {
+        hash,
+        hasConflict: preview.conflictFiles.length > 0,
+        conflictFiles: preview.conflictFiles.length > 0 ? preview.conflictFiles : undefined,
+        conflictCount: preview.conflictFiles.length,
+        conflictFileCounts: preview.conflictFileCounts,
+        unresolvedConflictFiles: preview.conflictFiles,
+        parent1: previewBase,
+        parent2: previewHead,
+        status: preview.conflictFiles.length > 0 ? 'conflicted' : 'clean',
+        analyzedAt: Date.now(),
+      }
+      return apiOk({
+        hash,
+        record,
+        diff: preview.diffPatch,
+        files: preview.conflictFiles,
+        previewContent: preview.fileContent,
+      })
+    }
+
     const cached = readCachedConflicts(repo)
     let record = cached[hash]
 

@@ -385,6 +385,7 @@ export const gitEs: GitMessages = {
     associateAndOpen: 'Asociar y abrir',
   },
   toolbar: gitEn.toolbar,
+  mr: gitEn.mr,
   operations: { ...gitEn.operations, ...gitOpsEs },
   caniuse: {
     title: 'Capacidades del navegador',

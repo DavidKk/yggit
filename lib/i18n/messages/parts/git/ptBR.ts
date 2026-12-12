@@ -385,6 +385,7 @@ export const gitPtBR: GitMessages = {
     associateAndOpen: 'Associar e Abrir',
   },
   toolbar: gitEn.toolbar,
+  mr: gitEn.mr,
   operations: { ...gitEn.operations, ...gitOpsPtBr },
   caniuse: {
     title: 'Recursos do navegador',

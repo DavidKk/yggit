@@ -7,6 +7,7 @@ import type { AgentSidebarAnnotation } from './spotlight-context'
 
 export interface AuditedStashEntry {
   id: string
+  hash?: string
   date?: string
   ageDays: number | null
   subject?: string
@@ -135,6 +136,7 @@ export function evaluateAndFilterStashes(params: {
       const isHidden = hidden.length > 0 ? isStashHidden(hidden, stash) : false
       const audited: AuditedStashEntry = {
         id: stash.name,
+        ...(stash.hash ? { hash: stash.hash } : {}),
         date,
         ageDays,
         subject: stash.subject,
@@ -180,6 +182,7 @@ export function buildStashSidebarAnnotations(items: AuditedStashEntry[]): AgentS
     return {
       section: 'stash',
       id: item.id,
+      ...(item.hash ? { hash: item.hash } : {}),
       label: item.subject || item.id,
       role: isVeryOld || isOrphan ? 'primary' : 'candidate',
       evidenceGrade: 'Fact',

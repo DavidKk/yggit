@@ -663,3 +663,65 @@ export function summarizeCommitConflicts(params: {
     resolutionSummary: mergeConflictSummaries(Object.values(fileResolutions)),
   }
 }
+
+/**
+ * Analyze raw text containing balanced Git conflict markers (`<<<<<<<` / `=======` / `>>>>>>>`)
+ * against parent 1 & parent 2 file contents (used for virtual `merge-tree` conflict previews).
+ */
+export function buildRegionsFromConflictMarkers(content: string, parentContents: [string, string], options?: { filePath?: string }): RemergeAnalysisResult {
+  const blocks = findBalancedConflictBlocks(content)
+  if (blocks.length === 0) {
+    return { regions: [], extraEditLines: [], summary: createEmptyConflictSummary() }
+  }
+
+  const parents = parentContents.map((text) => text.replace(/\r?\n$/, '').split(/\r?\n/))
+  const cursors: [number, number] = [0, 0]
+  const locateBlockSide = (side: 0 | 1, seq: string[]): [number, number] => {
+    const source = parents[side]
+    if (source.length === 0 || seq.length === 0) {
+      const pos = Math.min(cursors[side], Math.max(0, source.length - 1))
+      return [pos, pos]
+    }
+    for (let index = cursors[side]; index <= source.length - seq.length; index++) {
+      if (seq.every((line, offset) => source[index + offset] === line)) {
+        cursors[side] = index + seq.length
+        return [index, index + seq.length - 1]
+      }
+    }
+    for (let index = 0; index < cursors[side] && index <= source.length - seq.length; index++) {
+      if (seq.every((line, offset) => source[index + offset] === line)) {
+        cursors[side] = index + seq.length
+        return [index, index + seq.length - 1]
+      }
+    }
+    const pos = Math.min(cursors[side], Math.max(0, source.length - 1))
+    return [pos, pos]
+  }
+
+  const regions: ConflictRegion[] = blocks.map((block) => {
+    const [p1Start, p1End] = locateBlockSide(0, block.oursLines)
+    const [p2Start, p2End] = locateBlockSide(1, block.theirsLines)
+    return {
+      parents: [p1Start, p2Start],
+      parentEndLines: [p1End, p2End],
+      result: block.startLine,
+      resultStartLine: block.startLine,
+      resultEndLine: block.endLine,
+      patch: block.startLine,
+      resolution: 'unresolved',
+      severity: 'critical',
+      diagnosticKind: 'unresolved',
+      sideLineCounts: [block.oursLines.length, block.theirsLines.length, block.rawLines.length],
+      extraLineCount: 0,
+      oursLines: block.oursLines,
+      theirsLines: block.theirsLines,
+      resolvedLines: block.rawLines,
+    }
+  })
+
+  return {
+    regions,
+    extraEditLines: [],
+    summary: summarizeAnalysis(regions, [], options?.filePath),
+  }
+}

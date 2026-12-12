@@ -10,6 +10,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState } from '@/components/sk'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
+import type { MrLogFindRequest } from '@/lib/git/mr-links'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView } from '@/lib/git/types'
 
@@ -37,6 +38,8 @@ interface GitLogHistoryPaneProps {
   conflicts: Record<string, MergeConflictRecord>
   historyScrollRef: RefObject<HTMLDivElement | null>
   focusRequest: { hash: string } | null
+  pendingFind?: MrLogFindRequest | null
+  onConsumePendingFind?: (nonce: number) => void
   locateStatus: LocateStatusState | null
   activeHoverBranch?: string | null
   soloBranch: GitHistoryBranch | null
@@ -98,6 +101,8 @@ export function GitLogHistoryPane({
   conflicts,
   historyScrollRef,
   focusRequest,
+  pendingFind,
+  onConsumePendingFind,
   locateStatus,
   activeHoverBranch,
   soloBranch,
@@ -170,6 +175,8 @@ export function GitLogHistoryPane({
           conflicts={conflicts}
           scrollRef={historyScrollRef}
           focusRequest={focusRequest}
+          pendingFind={pendingFind}
+          onConsumePendingFind={onConsumePendingFind}
           locateStatus={locateStatus}
           onJumpToLocated={onJumpToLocated}
           onCancelLocate={onCancelLocate}

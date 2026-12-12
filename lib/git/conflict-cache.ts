@@ -45,7 +45,7 @@ const EDGE_CONFLICT_CACHE_VERSION = 3
 export const CONFLICT_RECORD_UPDATED_EVENT = 'yggit:conflict_record_updated'
 
 const memoryCache = new Map<string, MergeConflictRecord>()
-type RemergeDiffResult = { diff: string; files: string[]; record: MergeConflictRecord | null }
+type RemergeDiffResult = { diff: string; files: string[]; record: MergeConflictRecord | null; previewContent?: string }
 const remergeCache = new Map<string, RemergeDiffResult>()
 const inFlightRemerge = new Map<string, Promise<RemergeDiffResult>>()
 const MAX_REMERGE_CACHE = 32
@@ -254,9 +254,11 @@ export async function queryConflictsBatch(repo: string, commits: Array<{ hash: s
   return cachedMap
 }
 
-export async function fetchRemergeDiff(repo: string, hash: string, path?: string): Promise<RemergeDiffResult> {
+export async function fetchRemergeDiff(repo: string, hash: string, path?: string, previewOpts?: { previewBase?: string; previewHead?: string }): Promise<RemergeDiffResult> {
   const mode = getDriverMode()
-  const key = JSON.stringify([cacheKey(repo, hash, mode), mode === 'edge' ? path : undefined])
+  const previewBase = previewOpts?.previewBase?.trim() || ''
+  const previewHead = previewOpts?.previewHead?.trim() || ''
+  const key = JSON.stringify([cacheKey(repo, hash, mode), mode === 'edge' || (previewBase && previewHead) ? path : undefined, previewBase, previewHead])
   const cached = remergeCache.get(key)
   if (cached) {
     remergeCache.delete(key)
@@ -280,6 +282,11 @@ export async function fetchRemergeDiff(repo: string, hash: string, path?: string
     const params = new URLSearchParams()
     if (repo) params.set('repo', repo)
     params.set('hash', hash)
+    if (previewBase && previewHead) {
+      params.set('previewBase', previewBase)
+      params.set('previewHead', previewHead)
+      if (path) params.set('file', path)
+    }
 
     const res = await fetch(`/api/git/conflicts?${params.toString()}`)
     if (!res.ok) {
@@ -289,7 +296,7 @@ export async function fetchRemergeDiff(repo: string, hash: string, path?: string
     return (await res.json()) as RemergeDiffResult
   })()
     .then((result) => {
-      if (result.record?.hasConflict) {
+      if (!previewBase && !previewHead && result.record?.hasConflict) {
         if ((!result.record.resolutionSummary || !result.record.fileResolutions || result.record.analysisVersion !== CONFLICT_ANALYSIS_VERSION) && result.diff) {
           const targetFiles = result.record.conflictFiles?.length ? result.record.conflictFiles : result.files
           if (targetFiles.length > 0) {

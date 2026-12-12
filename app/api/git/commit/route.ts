@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiErrorFromThrown, apiOk } from '@/initializer/response'
+import type { MergeComparisonPerspective } from '@/lib/git/platform-mr-types'
 import { isSensitiveCommitError } from '@/lib/workdesk/sensitive-commit-guard'
 import {
   gitApplyPatch,
@@ -29,10 +30,20 @@ import { readCommitChanges } from '@/services/git/show'
 
 export const runtime = 'nodejs'
 
+function parsePerspective(raw: string | null): MergeComparisonPerspective | undefined {
+  if (raw === 'merge-result' || raw === 'source-intent' || raw === 'target-concurrent' || raw === 'remerge-3way') {
+    return raw
+  }
+  return undefined
+}
+
 export const GET = defineApiRoute('get:/api/git/commit', async ({ request }) => {
   const url = new URL(request.url)
   const repo = url.searchParams.get('repo') || undefined
   const hash = url.searchParams.get('hash') || ''
+  const perspective = parsePerspective(url.searchParams.get('perspective'))
+  const previewBase = url.searchParams.get('previewBase') || undefined
+  const previewHead = url.searchParams.get('previewHead') || undefined
 
   try {
     if (repo && parseGitHubRepo(repo)) {
@@ -43,7 +54,11 @@ export const GET = defineApiRoute('get:/api/git/commit', async ({ request }) => 
       })
     }
 
-    return await readCommitChanges(repo, hash, url.searchParams.get('tree') === '1', url.searchParams.get('path') || '', url.searchParams.get('all') === '1')
+    return await readCommitChanges(repo, hash, url.searchParams.get('tree') === '1', url.searchParams.get('path') || '', url.searchParams.get('all') === '1', {
+      perspective,
+      previewBase,
+      previewHead,
+    })
   } catch (error) {
     return apiBadRequest(error instanceof Error ? error.message : 'git 失败')
   }
