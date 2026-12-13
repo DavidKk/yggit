@@ -1124,5 +1124,20 @@ export type GitMessages = {
     aiPolishing: string
     aiPolishUnconfigured: string
     aiPolishFailed: string
+    ciPendingShort: string
+    ciCanceledShort: string
+    branchCiFailedTooltip: string
+    branchCiRunningTooltip: string
+    branchCiPassedTooltip: string
+    branchCiLocalAheadNote: string
+    folderCiIssueTooltip: string
+    checksTitle: string
+    checksCategoryAction: string
+    checksCategoryMr: string
+    checksCategoryDeploy: string
+    checksOpenExternal: string
+    checksInspectConflict: string
+    checksBadgeSummary: string
+    checksHistoryHint: string
   }
 }

@@ -60,4 +60,5 @@
 2. **术语与国际化**：
    - 所有 UI 文案必须通过 `lib/i18n/` 提供多语言支持；Git 概念优先采用 Git 官方译名（如 `Worktree` 在简中统一为 `工作区`、繁中统一为 `工作區`、韩语为 `워크트리`、日语为 `ワークツリー`）。
    - 所有 UI 图标必须来自 `react-icons`（优先 `react-icons/lu` 保持线条一致），严禁使用原始 Emoji。
+   - 多源状态扩展展示遵循 [status-signals-display-formula.md](status-signals-display-formula.md)：列表区极简感知（正常态收敛、仅异常突出），详情与全量直达入口收拢至底部聚焦工具栏 [GitMergePanel.tsx](../../components/git/GitMergePanel.tsx)。
    - 全局反馈浮层（Toast / Notification）`z-index` 严格高于 Modal / Popover，禁止被弹窗遮挡。

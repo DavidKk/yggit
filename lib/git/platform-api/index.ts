@@ -1,10 +1,11 @@
 import { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
-import { getGitHubPullRequestDetail, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
+import { getGitHubPullRequestDetail, listGitHubBranchCiStatuses, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
 import { createGitHubPrComment, deleteGitHubPrComment, listGitHubPrComments, updateGitHubPrComment } from '@/lib/git/platform-api/github-comments'
-import { getGitLabMergeRequestDetail, listGitLabMergeRequests, probeGitLabUser } from '@/lib/git/platform-api/gitlab-adapter'
+import { getGitLabMergeRequestDetail, listGitLabBranchCiStatuses, listGitLabMergeRequests, probeGitLabUser } from '@/lib/git/platform-api/gitlab-adapter'
 import { createGitLabMrComment, deleteGitLabMrComment, listGitLabMrDiscussions, resolveGitLabMrDiscussion, updateGitLabMrComment } from '@/lib/git/platform-api/gitlab-comments'
 import { getOriginCooldownRemainingSec, PlatformApiError } from '@/lib/git/platform-api/rate-limit-guard'
 import type {
+  BranchCiStatusSummary,
   CreateMrCommentInput,
   MrListScope,
   PlatformAuthStatus,
@@ -304,4 +305,30 @@ export async function deletePlatformMrComment(
   }
 
   return { target }
+}
+
+export async function listPlatformBranchCiStatuses(options: PlatformClientRequestOptions): Promise<{
+  target: PlatformRepoTarget | null
+  branches: Record<string, BranchCiStatusSummary>
+  commits: Record<string, BranchCiStatusSummary>
+}> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null, branches: {}, commits: {} }
+
+  const res =
+    target.provider === 'github'
+      ? await listGitHubBranchCiStatuses({
+          target,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+      : await listGitLabBranchCiStatuses({
+          target,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+
+  return { target, branches: res.branches, commits: res.commits }
 }

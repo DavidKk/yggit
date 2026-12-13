@@ -11,10 +11,16 @@ import { applyLocalCaseStageFixes, inspectLocalCaseIssues, restoreDiskCaseRename
 import { runLocalGit, runLocalGitWithInput, runLocalRemoteGit } from './local-auth'
 import { LocalRecoveryHttpError } from './local-permission'
 import { resolveGitRepo } from './read'
+import { withLocalRepoWriteLock } from './repo-lock'
 import { inspectSensitiveCommitBeforeWrite } from './sensitive-scan'
 import { gitFetch, gitPull, gitPush, gitSyncBranch } from './sync-operations'
 
 const runGit = runLocalGit
+
+async function withResolvedRepoLock<T>(repoInput: string, fn: (repo: string) => Promise<T>): Promise<T> {
+  const repo = await resolveGitRepo(repoInput)
+  return withLocalRepoWriteLock(repo, () => fn(repo))
+}
 
 export { gitFetch, gitPull, gitPush, gitSyncBranch }
 
@@ -23,36 +29,28 @@ export async function gitCheckout(
   branch: string,
   options?: { create?: boolean; startPoint?: string; track?: boolean }
 ): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args: string[] = ['checkout']
-
-  if (options?.create) {
-    args.push('-b', branch)
-    if (options.startPoint) args.push(options.startPoint)
-  } else if (options?.track) {
-    // Remote branch tracking checkout
-    args.push('--track', branch)
-  } else {
-    args.push(branch)
-  }
-
-  const { stdout, stderr } = await runGit(repo, args)
-  return { ok: true, message: stdout || stderr || `已切换到分支 ${branch}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args: string[] = ['checkout']
+    if (options?.create) {
+      args.push('-b', branch)
+      if (options.startPoint) args.push(options.startPoint)
+    } else if (options?.track) {
+      args.push('--track', branch)
+    } else {
+      args.push(branch)
+    }
+    const { stdout, stderr } = await runGit(repo, args)
+    return { ok: true, message: stdout || stderr || `已切换到分支 ${branch}` }
+  })
 }
 
 export async function gitCreateBranch(repoInput: string, branch: string, startPoint?: string, checkout = true): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (checkout) {
-    const args = ['checkout', '-b', branch]
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args = checkout ? ['checkout', '-b', branch] : ['branch', branch]
     if (startPoint) args.push(startPoint)
     const { stdout, stderr } = await runGit(repo, args)
-    return { ok: true, message: stdout || stderr || `已创建并检出分支 ${branch}` }
-  }
-
-  const args = ['branch', branch]
-  if (startPoint) args.push(startPoint)
-  const { stdout, stderr } = await runGit(repo, args)
-  return { ok: true, message: stdout || stderr || `已创建分支 ${branch}` }
+    return { ok: true, message: stdout || stderr || (checkout ? `已创建并检出分支 ${branch}` : `已创建分支 ${branch}`) }
+  })
 }
 
 export async function gitDeleteBranch(
@@ -61,72 +59,75 @@ export async function gitDeleteBranch(
   force = false,
   options?: { isRemote?: boolean; remote?: string; ephemeralCredentialId?: string }
 ): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (options?.isRemote) {
-    const trimmed = branch.trim()
-    const explicitRemote = options.remote?.trim()
-    let remote = explicitRemote || ''
-    let remoteBranch = trimmed
-    if (explicitRemote) {
-      remoteBranch = trimmed.startsWith(`${explicitRemote}/`) ? trimmed.slice(explicitRemote.length + 1) : trimmed
-    } else {
-      const slashIdx = trimmed.indexOf('/')
-      if (slashIdx <= 0 || slashIdx >= trimmed.length - 1) {
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    if (options?.isRemote) {
+      const trimmed = branch.trim()
+      const explicitRemote = options.remote?.trim()
+      let remote = explicitRemote || ''
+      let remoteBranch = trimmed
+      if (explicitRemote) {
+        remoteBranch = trimmed.startsWith(`${explicitRemote}/`) ? trimmed.slice(explicitRemote.length + 1) : trimmed
+      } else {
+        const slashIdx = trimmed.indexOf('/')
+        if (slashIdx <= 0 || slashIdx >= trimmed.length - 1) {
+          throw new Error(`Invalid remote branch "${branch}"`)
+        }
+        remote = trimmed.slice(0, slashIdx)
+        remoteBranch = trimmed.slice(slashIdx + 1)
+      }
+      if (!remote || !remoteBranch) {
         throw new Error(`Invalid remote branch "${branch}"`)
       }
-      remote = trimmed.slice(0, slashIdx)
-      remoteBranch = trimmed.slice(slashIdx + 1)
+      const { stdout, stderr } = await runLocalRemoteGit({
+        repo,
+        args: ['push', remote, '--delete', remoteBranch],
+        operation: 'delete_remote_branch',
+        remoteName: remote,
+        ephemeralCredentialId: options.ephemeralCredentialId,
+      })
+      return { ok: true, message: stdout || stderr || `已删除远程分支 ${remote}/${remoteBranch}` }
     }
-    if (!remote || !remoteBranch) {
-      throw new Error(`Invalid remote branch "${branch}"`)
-    }
-    const { stdout, stderr } = await runLocalRemoteGit({
-      repo,
-      args: ['push', remote, '--delete', remoteBranch],
-      operation: 'delete_remote_branch',
-      remoteName: remote,
-      ephemeralCredentialId: options.ephemeralCredentialId,
-    })
-    return { ok: true, message: stdout || stderr || `已删除远程分支 ${remote}/${remoteBranch}` }
-  }
 
-  const args = ['branch', force ? '-D' : '-d', branch]
-  try {
-    const { stdout, stderr } = await runGit(repo, args)
-    return { ok: true, message: stdout || stderr || `已删除分支 ${branch}` }
-  } catch (err) {
-    // Only auto-prune when a stale/missing linked worktree (`prunable`) still pins this branch.
-    const worktreeOut = await runGit(repo, ['worktree', 'list', '--porcelain']).catch(() => ({ stdout: '', stderr: '' }))
-    const hasPrunableOwner = parseGitWorktrees(worktreeOut.stdout).some((entry) => entry.prunable && entry.branch === branch)
-    if (hasPrunableOwner) {
-      await runGit(repo, ['worktree', 'prune']).catch(() => undefined)
+    const args = ['branch', force ? '-D' : '-d', branch]
+    try {
       const { stdout, stderr } = await runGit(repo, args)
       return { ok: true, message: stdout || stderr || `已删除分支 ${branch}` }
+    } catch (err) {
+      // Only auto-prune when a stale/missing linked worktree (`prunable`) still pins this branch.
+      const worktreeOut = await runGit(repo, ['worktree', 'list', '--porcelain']).catch(() => ({ stdout: '', stderr: '' }))
+      const hasPrunableOwner = parseGitWorktrees(worktreeOut.stdout).some((entry) => entry.prunable && entry.branch === branch)
+      if (hasPrunableOwner) {
+        await runGit(repo, ['worktree', 'prune']).catch(() => undefined)
+        const { stdout, stderr } = await runGit(repo, args)
+        return { ok: true, message: stdout || stderr || `已删除分支 ${branch}` }
+      }
+      throw err
     }
-    throw err
-  }
+  })
 }
 
 export async function gitRenameBranch(repoInput: string, oldName: string, newName: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args = oldName ? ['branch', '-m', oldName, newName] : ['branch', '-m', newName]
-  const { stdout, stderr } = await runGit(repo, args)
-  return { ok: true, message: stdout || stderr || `已重命名分支为 ${newName}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args = oldName ? ['branch', '-m', oldName, newName] : ['branch', '-m', newName]
+    const { stdout, stderr } = await runGit(repo, args)
+    return { ok: true, message: stdout || stderr || `已重命名分支为 ${newName}` }
+  })
 }
 
 export async function gitMergeBranch(repoInput: string, branch: string): Promise<{ ok: boolean; message: string; conflict?: boolean }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args = ['merge', branch]
-  try {
-    const { stdout, stderr } = await runGit(repo, args)
-    return { ok: true, message: stdout || stderr || `已合并分支 ${branch}`, conflict: false }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('CONFLICT') || msg.includes('conflict')) {
-      return { ok: false, message: msg, conflict: true }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args = ['merge', branch]
+    try {
+      const { stdout, stderr } = await runGit(repo, args)
+      return { ok: true, message: stdout || stderr || `已合并分支 ${branch}`, conflict: false }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.includes('CONFLICT') || msg.includes('conflict')) {
+        return { ok: false, message: msg, conflict: true }
+      }
+      throw err
     }
-    throw err
-  }
+  })
 }
 
 export async function gitRebaseBranch(
@@ -134,15 +135,16 @@ export async function gitRebaseBranch(
   branch: string,
   options?: { abort?: boolean; continue?: boolean }
 ): Promise<{ ok: boolean; message: string; conflict?: boolean }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (options?.abort) {
-    await runGit(repo, ['rebase', '--abort'])
-    return { ok: true, message: '已中止变基 (Rebase Aborted)', conflict: false }
-  }
-  if (options?.continue) {
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    if (options?.abort) {
+      await runGit(repo, ['rebase', '--abort'])
+      return { ok: true, message: '已中止变基 (Rebase Aborted)', conflict: false }
+    }
+    const args = options?.continue ? ['rebase', '--continue'] : ['rebase', branch]
+    const okFallback = options?.continue ? '已继续变基' : `已将当前分支变基到 ${branch}`
     try {
-      const { stdout, stderr } = await runGit(repo, ['rebase', '--continue'])
-      return { ok: true, message: stdout || stderr || '已继续变基', conflict: false }
+      const { stdout, stderr } = await runGit(repo, args)
+      return { ok: true, message: stdout || stderr || okFallback, conflict: false }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       if (msg.includes('CONFLICT') || msg.includes('conflict')) {
@@ -150,18 +152,7 @@ export async function gitRebaseBranch(
       }
       throw err
     }
-  }
-  const args = ['rebase', branch]
-  try {
-    const { stdout, stderr } = await runGit(repo, args)
-    return { ok: true, message: stdout || stderr || `已将当前分支变基到 ${branch}`, conflict: false }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('CONFLICT') || msg.includes('conflict')) {
-      return { ok: false, message: msg, conflict: true }
-    }
-    throw err
-  }
+  })
 }
 
 export async function gitCherryPick(
@@ -169,15 +160,16 @@ export async function gitCherryPick(
   hash: string,
   options?: { abort?: boolean; continue?: boolean }
 ): Promise<{ ok: boolean; message: string; conflict?: boolean }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (options?.abort) {
-    await runGit(repo, ['cherry-pick', '--abort'])
-    return { ok: true, message: '已中止遴选 (Cherry-pick Aborted)', conflict: false }
-  }
-  if (options?.continue) {
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    if (options?.abort) {
+      await runGit(repo, ['cherry-pick', '--abort'])
+      return { ok: true, message: '已中止遴选 (Cherry-pick Aborted)', conflict: false }
+    }
+    const args = options?.continue ? ['cherry-pick', '--continue'] : ['cherry-pick', hash]
+    const okFallback = options?.continue ? '已继续遴选' : `已成功遴选提交 ${hash.slice(0, 7)}`
     try {
-      const { stdout, stderr } = await runGit(repo, ['cherry-pick', '--continue'])
-      return { ok: true, message: stdout || stderr || '已继续遴选', conflict: false }
+      const { stdout, stderr } = await runGit(repo, args)
+      return { ok: true, message: stdout || stderr || okFallback, conflict: false }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       if (msg.includes('CONFLICT') || msg.includes('conflict')) {
@@ -185,94 +177,86 @@ export async function gitCherryPick(
       }
       throw err
     }
-  }
-  const args = ['cherry-pick', hash]
-  try {
-    const { stdout, stderr } = await runGit(repo, args)
-    return { ok: true, message: stdout || stderr || `已成功遴选提交 ${hash.slice(0, 7)}`, conflict: false }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('CONFLICT') || msg.includes('conflict')) {
-      return { ok: false, message: msg, conflict: true }
-    }
-    throw err
-  }
+  })
 }
 
 export async function gitStage(repoInput: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (all || !files || files.length === 0) {
-    // Normalize case-only renames/collisions before `git add -A` so `core.ignorecase=true`
-    // on case-sensitive filesystems (e.g. Linux CI) cannot delete the old entry and skip the new casing.
-    await applyLocalCaseStageFixes(repo)
-    await runGit(repo, ['add', '-A'])
-    return { ok: true, message: '已暂存全部更改' }
-  }
-
-  const audit = await inspectLocalCaseIssues(repo)
-  const casePathSet = new Set(audit.issues.flatMap((issue) => issue.paths.map((p) => p.toLowerCase())))
-  const caseTargets: string[] = []
-  const normalTargets: string[] = []
-  for (const file of files) {
-    if (casePathSet.has(file.toLowerCase())) {
-      caseTargets.push(file)
-    } else {
-      normalTargets.push(file)
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    if (all || !files || files.length === 0) {
+      // Normalize case-only renames/collisions before `git add -A` so `core.ignorecase=true`
+      // on case-sensitive filesystems (e.g. Linux CI) cannot delete the old entry and skip the new casing.
+      await applyLocalCaseStageFixes(repo)
+      await runGit(repo, ['add', '-A'])
+      return { ok: true, message: '已暂存全部更改' }
     }
-  }
 
-  if (normalTargets.length > 0) {
-    await runGit(repo, ['add', '--', ...normalTargets])
-  }
-  if (caseTargets.length > 0) {
-    await applyLocalCaseStageFixes(repo, caseTargets)
-  }
-  return { ok: true, message: `已暂存 ${files.length} 个文件` }
+    const audit = await inspectLocalCaseIssues(repo)
+    const casePathSet = new Set(audit.issues.flatMap((issue) => issue.paths.map((p) => p.toLowerCase())))
+    const caseTargets: string[] = []
+    const normalTargets: string[] = []
+    for (const file of files) {
+      if (casePathSet.has(file.toLowerCase())) {
+        caseTargets.push(file)
+      } else {
+        normalTargets.push(file)
+      }
+    }
+
+    if (normalTargets.length > 0) {
+      await runGit(repo, ['add', '--', ...normalTargets])
+    }
+    if (caseTargets.length > 0) {
+      await applyLocalCaseStageFixes(repo, caseTargets)
+    }
+    return { ok: true, message: `已暂存 ${files.length} 个文件` }
+  })
 }
 
 export async function gitUnstage(repoInput: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (all || !files || files.length === 0) {
-    await runGit(repo, ['reset', 'HEAD'])
-    return { ok: true, message: '已取消全部暂存' }
-  }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    if (all || !files || files.length === 0) {
+      await runGit(repo, ['reset', 'HEAD'])
+      return { ok: true, message: '已取消全部暂存' }
+    }
 
-  const handledCase = await unstageLocalCasePaths(repo, files)
-  if (!handledCase) {
-    await runGit(repo, ['reset', 'HEAD', '--', ...files])
-  }
-  return { ok: true, message: `已取消暂存 ${files.length} 个文件` }
+    const handledCase = await unstageLocalCasePaths(repo, files)
+    if (!handledCase) {
+      await runGit(repo, ['reset', 'HEAD', '--', ...files])
+    }
+    return { ok: true, message: `已取消暂存 ${files.length} 个文件` }
+  })
 }
 
 export async function gitDiscard(repoInput: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const audit = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
-  const renames = audit.issues.filter((i) => i.kind === 'rename')
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const audit = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
+    const renames = audit.issues.filter((i) => i.kind === 'rename')
 
-  if (all || !files || files.length === 0) {
-    await runGit(repo, ['restore', '.']).catch(() => runGit(repo, ['checkout', '--', '.']))
-    await runGit(repo, ['clean', '-fd'])
-    for (const renameIssue of renames) {
+    if (all || !files || files.length === 0) {
+      await runGit(repo, ['restore', '.']).catch(() => runGit(repo, ['checkout', '--', '.']))
+      await runGit(repo, ['clean', '-fd'])
+      for (const renameIssue of renames) {
+        await restoreDiskCaseRename(repo, renameIssue.oldPath, renameIssue.newPath)
+      }
+      return { ok: true, message: '已撤销所有未提交更改' }
+    }
+
+    const targetLower = new Set(files.map((f) => f.toLowerCase()))
+    const matchedRenames = renames.filter((r) => targetLower.has(r.oldPath.toLowerCase()) || targetLower.has(r.newPath.toLowerCase()))
+    const restoreTargets = [...new Set([...files, ...matchedRenames.map((r) => r.oldPath)])]
+
+    // Restore tracked files, clean untracked files
+    try {
+      await runGit(repo, ['restore', '--', ...restoreTargets])
+    } catch {
+      await runGit(repo, ['checkout', '--', ...restoreTargets]).catch(() => null)
+    }
+    await runGit(repo, ['clean', '-fd', '--', ...files]).catch(() => null)
+    for (const renameIssue of matchedRenames) {
       await restoreDiskCaseRename(repo, renameIssue.oldPath, renameIssue.newPath)
     }
-    return { ok: true, message: '已撤销所有未提交更改' }
-  }
-
-  const targetLower = new Set(files.map((f) => f.toLowerCase()))
-  const matchedRenames = renames.filter((r) => targetLower.has(r.oldPath.toLowerCase()) || targetLower.has(r.newPath.toLowerCase()))
-  const restoreTargets = [...new Set([...files, ...matchedRenames.map((r) => r.oldPath)])]
-
-  // Restore tracked files, clean untracked files
-  try {
-    await runGit(repo, ['restore', '--', ...restoreTargets])
-  } catch {
-    await runGit(repo, ['checkout', '--', ...restoreTargets]).catch(() => null)
-  }
-  await runGit(repo, ['clean', '-fd', '--', ...files]).catch(() => null)
-  for (const renameIssue of matchedRenames) {
-    await restoreDiskCaseRename(repo, renameIssue.oldPath, renameIssue.newPath)
-  }
-  return { ok: true, message: `已撤销 ${files.length} 个文件的更改` }
+    return { ok: true, message: `已撤销 ${files.length} 个文件的更改` }
+  })
 }
 
 export type GitApplyPatchMode = 'stage' | 'unstage' | 'discard'
@@ -282,56 +266,58 @@ export async function gitApplyPatch(
   patch: string,
   options: { mode: GitApplyPatchMode; scope?: 'unstaged' | 'staged'; filePath?: string }
 ): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const normalizedPatch = patch.endsWith('\n') ? patch : `${patch}\n`
-  if (!normalizedPatch.trim()) {
-    throw new Error('补丁内容为空')
-  }
-
-  const baseApplyArgs = ['-c', 'core.ignorecase=false', 'apply', '--recount', '--whitespace=nowarn']
-  const { mode, scope, filePath } = options
-
-  if (mode === 'stage') {
-    await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
-    return { ok: true, message: '已暂存所选变更' }
-  }
-
-  if (mode === 'unstage') {
-    await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
-    return { ok: true, message: '已取消暂存所选变更' }
-  }
-
-  // Discard changes from working tree (and unstage first if triggered from the Staged view)
-  const isWholeNewFileDelete = Boolean(filePath) && normalizedPatch.includes('deleted file mode 100644') && normalizedPatch.includes('+++ /dev/null')
-  if (scope === 'staged') {
-    if (!isWholeNewFileDelete) {
-      // Pre-flight worktree check so a worktree conflict does not leave the index partially unstaged
-      await runLocalGitWithInput(repo, [...baseApplyArgs, '--check', '-'], normalizedPatch)
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const normalizedPatch = patch.endsWith('\n') ? patch : `${patch}\n`
+    if (!normalizedPatch.trim()) {
+      throw new Error('补丁内容为空')
     }
-    await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
-  }
 
-  if (isWholeNewFileDelete && filePath) {
-    const cleanRel = filePath.replace(/^\/+/, '')
-    const absTarget = path.resolve(repo, cleanRel)
-    if (absTarget.startsWith(`${repo}${path.sep}`) && fs.existsSync(absTarget)) {
-      await fs.promises.unlink(absTarget)
-      return { ok: true, message: '已撤销所选更改' }
+    const baseApplyArgs = ['-c', 'core.ignorecase=false', 'apply', '--recount', '--whitespace=nowarn']
+    const { mode, scope, filePath } = options
+
+    if (mode === 'stage') {
+      await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
+      return { ok: true, message: '已暂存所选变更' }
     }
-  }
 
-  await runLocalGitWithInput(repo, [...baseApplyArgs, '-'], normalizedPatch)
-  return { ok: true, message: '已撤销所选更改' }
+    if (mode === 'unstage') {
+      await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
+      return { ok: true, message: '已取消暂存所选变更' }
+    }
+
+    // Discard changes from working tree (and unstage first if triggered from the Staged view)
+    const isWholeNewFileDelete = Boolean(filePath) && normalizedPatch.includes('deleted file mode 100644') && normalizedPatch.includes('+++ /dev/null')
+    if (scope === 'staged') {
+      if (!isWholeNewFileDelete) {
+        // Pre-flight worktree check so a worktree conflict does not leave the index partially unstaged
+        await runLocalGitWithInput(repo, [...baseApplyArgs, '--check', '-'], normalizedPatch)
+      }
+      await runLocalGitWithInput(repo, [...baseApplyArgs, '--cached', '-'], normalizedPatch)
+    }
+
+    if (isWholeNewFileDelete && filePath) {
+      const cleanRel = filePath.replace(/^\/+/, '')
+      const absTarget = path.resolve(repo, cleanRel)
+      if (absTarget.startsWith(`${repo}${path.sep}`) && fs.existsSync(absTarget)) {
+        await fs.promises.unlink(absTarget)
+        return { ok: true, message: '已撤销所选更改' }
+      }
+    }
+
+    await runLocalGitWithInput(repo, [...baseApplyArgs, '-'], normalizedPatch)
+    return { ok: true, message: '已撤销所选更改' }
+  })
 }
 
 export async function gitFixCaseIssues(repoInput: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount: number }> {
-  const repo = await resolveGitRepo(repoInput)
-  const { fixedCount } = await applyLocalCaseStageFixes(repo, files)
-  return {
-    ok: true,
-    fixedCount,
-    message: fixedCount > 0 ? `已规范处理 ${fixedCount} 项大小写路径` : '未发现需要处理的索引大小写冲突',
-  }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const { fixedCount } = await applyLocalCaseStageFixes(repo, files)
+    return {
+      ok: true,
+      fixedCount,
+      message: fixedCount > 0 ? `已规范处理 ${fixedCount} 项大小写路径` : '未发现需要处理的索引大小写冲突',
+    }
+  })
 }
 
 export interface GitCommitExecOptions {
@@ -345,125 +331,128 @@ export interface GitCommitExecOptions {
 }
 
 export async function gitCommit(repoInput: string, message: string, options?: boolean | GitCommitExecOptions): Promise<{ ok: boolean; message: string; hash?: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const trimmed = message.trim()
-  if (!trimmed) throw new Error('提交信息不能为空')
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const trimmed = message.trim()
+    if (!trimmed) throw new Error('提交信息不能为空')
 
-  const opts: GitCommitExecOptions = typeof options === 'boolean' ? { stageAll: options } : options || {}
+    const opts: GitCommitExecOptions = typeof options === 'boolean' ? { stageAll: options } : options || {}
 
-  if (!opts.allowSensitiveCommit) {
-    const sensitiveFindings = await inspectSensitiveCommitBeforeWrite(repo, trimmed, Boolean(opts.stageAll))
-    if (sensitiveFindings.length > 0) {
-      throw new SensitiveCommitError(`检测到待提交内容包含疑似敏感信息：\n${formatSensitiveFindingsSummary(sensitiveFindings)}`, sensitiveFindings)
-    }
-  }
-
-  if (opts.stageAll) {
-    await gitStage(repoInput, [], true)
-  }
-
-  const auditAfterStage = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
-  const collisions = auditAfterStage.issues.filter((i) => i.kind === 'collision')
-  if (collisions.length > 0) {
-    if (opts.fixCaseIssues) {
-      await applyLocalCaseStageFixes(repo)
-    } else {
-      const sample = collisions.map((c) => c.paths.join(' / ')).join('; ')
-      throw new Error(`检测到 Git 索引大小写冲突文件（${sample}），在 Linux 或大小写敏感环境会导致重名。请先规范大小写后再提交。`)
-    }
-  }
-
-  const args = ['commit']
-  if (opts.amend) {
-    args.push('--amend')
-  }
-  if (opts.noVerify) {
-    args.push('--no-verify')
-  }
-  args.push('-m', trimmed)
-
-  const { stdout, stderr } = await runGit(repo, args)
-  let hash = ''
-  try {
-    const rev = await runGit(repo, ['rev-parse', 'HEAD'])
-    hash = rev.stdout.trim()
-  } catch {
-    // Ignore
-  }
-
-  let pushMsg = ''
-  if (opts.pushAfter) {
-    try {
-      const pushRes = await gitPush(repoInput, { ephemeralCredentialId: opts.ephemeralCredentialId })
-      pushMsg = `，${pushRes.message}`
-    } catch (e) {
-      if (e instanceof LocalRecoveryHttpError && (e.code === 'AUTH_REQUIRED' || e.code === 'SSH_AUTH_FAILED') && e.details.kind !== 'local_permission') {
-        throw new LocalRecoveryHttpError(e.status, e.code, e.message, { ...e.details, committedHash: hash || undefined })
+    if (!opts.allowSensitiveCommit) {
+      const sensitiveFindings = await inspectSensitiveCommitBeforeWrite(repo, trimmed, Boolean(opts.stageAll))
+      if (sensitiveFindings.length > 0) {
+        throw new SensitiveCommitError(`检测到待提交内容包含疑似敏感信息：\n${formatSensitiveFindingsSummary(sensitiveFindings)}`, sensitiveFindings)
       }
-      pushMsg = `，但推送失败: ${e instanceof Error ? e.message : String(e)}`
     }
-  }
 
-  return { ok: true, message: (stdout || stderr || '提交成功') + pushMsg, hash }
-}
+    if (opts.stageAll) {
+      await gitStage(repoInput, [], true)
+    }
 
-export async function gitUndoLastCommit(repoInput: string, soft = true): Promise<{ ok: boolean; message: string; undoneHash?: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  try {
-    const headRes = await runGit(repo, ['rev-parse', 'HEAD'])
-    const headHash = headRes.stdout.trim()
-    await runGit(repo, ['rev-parse', 'HEAD~1'])
+    const auditAfterStage = await inspectLocalCaseIssues(repo).catch(() => ({ coreIgnoreCase: false, issues: [] }))
+    const collisions = auditAfterStage.issues.filter((i) => i.kind === 'collision')
+    if (collisions.length > 0) {
+      if (opts.fixCaseIssues) {
+        await applyLocalCaseStageFixes(repo)
+      } else {
+        const sample = collisions.map((c) => c.paths.join(' / ')).join('; ')
+        throw new Error(`检测到 Git 索引大小写冲突文件（${sample}），在 Linux 或大小写敏感环境会导致重名。请先规范大小写后再提交。`)
+      }
+    }
 
-    // Save undone commit into a dedicated local ref so redo is always accurate
+    const args = ['commit']
+    if (opts.amend) {
+      args.push('--amend')
+    }
+    if (opts.noVerify) {
+      args.push('--no-verify')
+    }
+    args.push('-m', trimmed)
+
+    const { stdout, stderr } = await runGit(repo, args)
+    let hash = ''
     try {
-      await runGit(repo, ['update-ref', 'refs/yggit/last_undone_head', headHash])
+      const rev = await runGit(repo, ['rev-parse', 'HEAD'])
+      hash = rev.stdout.trim()
     } catch {
       // Ignore
     }
 
-    const args = ['reset', soft ? '--soft' : '--mixed', 'HEAD~1']
-    await runGit(repo, args)
-    return {
-      ok: true,
-      message: soft ? '已撤销上一次提交并保留在暂存区' : '已撤销上一次提交并保留在工作区',
-      undoneHash: headHash,
+    let pushMsg = ''
+    if (opts.pushAfter) {
+      try {
+        const pushRes = await gitPush(repoInput, { ephemeralCredentialId: opts.ephemeralCredentialId })
+        pushMsg = `，${pushRes.message}`
+      } catch (e) {
+        if (e instanceof LocalRecoveryHttpError && (e.code === 'AUTH_REQUIRED' || e.code === 'SSH_AUTH_FAILED') && e.details.kind !== 'local_permission') {
+          throw new LocalRecoveryHttpError(e.status, e.code, e.message, { ...e.details, committedHash: hash || undefined })
+        }
+        pushMsg = `，但推送失败: ${e instanceof Error ? e.message : String(e)}`
+      }
     }
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error)
-    if (msg.includes('unknown revision') || msg.includes('HEAD~1')) {
-      throw new Error('当前已经是初始提交，无法撤销 (Initial commit cannot be undone)')
+
+    return { ok: true, message: (stdout || stderr || '提交成功') + pushMsg, hash }
+  })
+}
+
+export async function gitUndoLastCommit(repoInput: string, soft = true): Promise<{ ok: boolean; message: string; undoneHash?: string }> {
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    try {
+      const headRes = await runGit(repo, ['rev-parse', 'HEAD'])
+      const headHash = headRes.stdout.trim()
+      await runGit(repo, ['rev-parse', 'HEAD~1'])
+
+      // Save undone commit into a dedicated local ref so redo is always accurate
+      try {
+        await runGit(repo, ['update-ref', 'refs/yggit/last_undone_head', headHash])
+      } catch {
+        // Ignore
+      }
+
+      const args = ['reset', soft ? '--soft' : '--mixed', 'HEAD~1']
+      await runGit(repo, args)
+      return {
+        ok: true,
+        message: soft ? '已撤销上一次提交并保留在暂存区' : '已撤销上一次提交并保留在工作区',
+        undoneHash: headHash,
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      if (msg.includes('unknown revision') || msg.includes('HEAD~1')) {
+        throw new Error('当前已经是初始提交，无法撤销 (Initial commit cannot be undone)')
+      }
+      throw error
     }
-    throw error
-  }
+  })
 }
 
 export async function gitRedoCommit(repoInput: string, soft = true): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  let targetRef = ''
-  try {
-    const res = await runGit(repo, ['rev-parse', '--verify', 'refs/yggit/last_undone_head'])
-    targetRef = res.stdout.trim()
-  } catch {
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    let targetRef = ''
     try {
-      const origRes = await runGit(repo, ['rev-parse', '--verify', 'ORIG_HEAD'])
-      targetRef = origRes.stdout.trim()
+      const res = await runGit(repo, ['rev-parse', '--verify', 'refs/yggit/last_undone_head'])
+      targetRef = res.stdout.trim()
     } catch {
+      try {
+        const origRes = await runGit(repo, ['rev-parse', '--verify', 'ORIG_HEAD'])
+        targetRef = origRes.stdout.trim()
+      } catch {
+        throw new Error('暂无可重做的提交 (No commit available to redo)')
+      }
+    }
+
+    if (!targetRef) {
       throw new Error('暂无可重做的提交 (No commit available to redo)')
     }
-  }
 
-  if (!targetRef) {
-    throw new Error('暂无可重做的提交 (No commit available to redo)')
-  }
-
-  const args = ['reset', soft ? '--soft' : '--mixed', targetRef]
-  const { stdout, stderr } = await runGit(repo, args)
-  try {
-    await runGit(repo, ['update-ref', '-d', 'refs/yggit/last_undone_head'])
-  } catch {
-    // Ignore
-  }
-  return { ok: true, message: stdout || stderr || '已恢复撤销的提交' }
+    const args = ['reset', soft ? '--soft' : '--mixed', targetRef]
+    const { stdout, stderr } = await runGit(repo, args)
+    try {
+      await runGit(repo, ['update-ref', '-d', 'refs/yggit/last_undone_head'])
+    } catch {
+      // Ignore
+    }
+    return { ok: true, message: stdout || stderr || '已恢复撤销的提交' }
+  })
 }
 
 export async function gitGetLastCommitMessage(repoInput: string): Promise<{ summary: string; description: string }> {
@@ -483,22 +472,8 @@ export async function gitGetLastCommitMessage(repoInput: string): Promise<{ summ
   }
 }
 
-const stashOperations = new Map<string, Promise<{ ok: boolean; message: string }>>()
-
 export async function gitStash(repoInput: string, options: GitStashOptions): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const { stdout: commonDir } = await runGit(repo, ['rev-parse', '--git-common-dir'])
-  const key = await fs.promises.realpath(path.resolve(repo, commonDir))
-  const previous = stashOperations.get(key)
-  const operation = Promise.resolve(previous)
-    .catch(() => undefined)
-    .then(() => runStashOperation(repo, options))
-  stashOperations.set(key, operation)
-  try {
-    return await operation
-  } finally {
-    if (stashOperations.get(key) === operation) stashOperations.delete(key)
-  }
+  return withResolvedRepoLock(repoInput, (repo) => runStashOperation(repo, options))
 }
 
 async function verifyStashTarget(repo: string, ref: string, expectedHash: string) {
@@ -633,100 +608,109 @@ export async function gitCreatePatch(repoInput: string, options?: { path?: strin
 }
 
 export async function gitIgnorePattern(repoInput: string, pattern: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const gitignorePath = path.join(repo, '.gitignore')
-  let content = ''
-  if (fs.existsSync(gitignorePath)) {
-    content = fs.readFileSync(gitignorePath, 'utf8')
-  }
-  const trimmed = pattern.trim()
-  const lines = content.split('\n').map((l) => l.trim())
-  if (!lines.includes(trimmed)) {
-    const newContent = content.endsWith('\n') || !content ? `${content}${trimmed}\n` : `${content}\n${trimmed}\n`
-    fs.writeFileSync(gitignorePath, newContent, 'utf8')
-  }
-  return { ok: true, message: `已将 ${trimmed} 加入 .gitignore` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const gitignorePath = path.join(repo, '.gitignore')
+    let content = ''
+    if (fs.existsSync(gitignorePath)) {
+      content = fs.readFileSync(gitignorePath, 'utf8')
+    }
+    const trimmed = pattern.trim()
+    const lines = content.split('\n').map((l) => l.trim())
+    if (!lines.includes(trimmed)) {
+      const newContent = content.endsWith('\n') || !content ? `${content}${trimmed}\n` : `${content}\n${trimmed}\n`
+      fs.writeFileSync(gitignorePath, newContent, 'utf8')
+    }
+    return { ok: true, message: `已将 ${trimmed} 加入 .gitignore` }
+  })
 }
 
 export async function gitCreateFile(repoInput: string, relativePath: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const fullPath = path.resolve(repo, relativePath)
-  if (!fullPath.startsWith(repo)) {
-    throw new Error('非法路径')
-  }
-  if (fs.existsSync(fullPath)) {
-    throw new Error('文件已存在')
-  }
-  const dir = path.dirname(fullPath)
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
-  fs.writeFileSync(fullPath, '', 'utf8')
-  return { ok: true, message: `已创建文件 ${relativePath}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const fullPath = path.resolve(repo, relativePath)
+    if (!fullPath.startsWith(repo)) {
+      throw new Error('非法路径')
+    }
+    if (fs.existsSync(fullPath)) {
+      throw new Error('文件已存在')
+    }
+    const dir = path.dirname(fullPath)
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
+    fs.writeFileSync(fullPath, '', 'utf8')
+    return { ok: true, message: `已创建文件 ${relativePath}` }
+  })
 }
 
 export async function gitDeleteFile(repoInput: string, relativePath: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const fullPath = path.resolve(repo, relativePath)
-  if (!fullPath.startsWith(repo)) {
-    throw new Error('非法路径')
-  }
-  if (fs.existsSync(fullPath)) {
-    try {
-      await runGit(repo, ['rm', '-f', '--', relativePath])
-    } catch {
-      fs.rmSync(fullPath, { recursive: true, force: true })
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const fullPath = path.resolve(repo, relativePath)
+    if (!fullPath.startsWith(repo)) {
+      throw new Error('非法路径')
     }
-  }
-  return { ok: true, message: `已删除 ${relativePath}` }
+    if (fs.existsSync(fullPath)) {
+      try {
+        await runGit(repo, ['rm', '-f', '--', relativePath])
+      } catch {
+        fs.rmSync(fullPath, { recursive: true, force: true })
+      }
+    }
+    return { ok: true, message: `已删除 ${relativePath}` }
+  })
 }
 
 export async function gitAddWorktree(repoInput: string, worktreePath: string, branch?: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args: string[] = ['worktree', 'add', worktreePath]
-  if (branch) args.push(branch)
-  const { stdout, stderr } = await runGit(repo, args)
-  return { ok: true, message: stdout || stderr || `已创建工作树 ${worktreePath}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args: string[] = ['worktree', 'add', worktreePath]
+    if (branch) args.push(branch)
+    const { stdout, stderr } = await runGit(repo, args)
+    return { ok: true, message: stdout || stderr || `已创建工作树 ${worktreePath}` }
+  })
 }
 
 export async function gitCreateTag(repoInput: string, tag: string, target?: string, message?: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args = ['tag']
-  if (message) {
-    args.push('-a', tag, '-m', message)
-  } else {
-    args.push(tag)
-  }
-  if (target) args.push(target)
-  const { stdout, stderr } = await runGit(repo, args)
-  return { ok: true, message: stdout || stderr || `已创建标签 ${tag}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args = ['tag']
+    if (message) {
+      args.push('-a', tag, '-m', message)
+    } else {
+      args.push(tag)
+    }
+    if (target) args.push(target)
+    const { stdout, stderr } = await runGit(repo, args)
+    return { ok: true, message: stdout || stderr || `已创建标签 ${tag}` }
+  })
 }
 
 export async function gitDeleteTag(repoInput: string, tag: string, options?: { remote?: string }): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  if (options?.remote) {
-    const { stdout, stderr } = await runGit(repo, ['push', options.remote, '--delete', tag])
-    return { ok: true, message: stdout || stderr || `已删除远程标签 ${options.remote}/${tag}` }
-  }
-  const { stdout, stderr } = await runGit(repo, ['tag', '-d', tag])
-  return { ok: true, message: stdout || stderr || `已删除本地标签 ${tag}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    if (options?.remote) {
+      const { stdout, stderr } = await runGit(repo, ['push', options.remote, '--delete', tag])
+      return { ok: true, message: stdout || stderr || `已删除远程标签 ${options.remote}/${tag}` }
+    }
+    const { stdout, stderr } = await runGit(repo, ['tag', '-d', tag])
+    return { ok: true, message: stdout || stderr || `已删除本地标签 ${tag}` }
+  })
 }
 
 export async function gitRestoreFile(repoInput: string, commitHash: string, filePath: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const { stdout, stderr } = await runGit(repo, ['checkout', commitHash, '--', filePath])
-  return { ok: true, message: stdout || stderr || `已从提交 ${commitHash.slice(0, 7)} 恢复 ${filePath}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const { stdout, stderr } = await runGit(repo, ['checkout', commitHash, '--', filePath])
+    return { ok: true, message: stdout || stderr || `已从提交 ${commitHash.slice(0, 7)} 恢复 ${filePath}` }
+  })
 }
 
 export async function gitReset(repoInput: string, target: string, mode: 'soft' | 'mixed' | 'hard' = 'mixed'): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const flag = mode === 'soft' ? '--soft' : mode === 'hard' ? '--hard' : '--mixed'
-  const { stdout, stderr } = await runGit(repo, ['reset', flag, target])
-  return { ok: true, message: stdout || stderr || `已重置到 ${target} (${mode})` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const flag = mode === 'soft' ? '--soft' : mode === 'hard' ? '--hard' : '--mixed'
+    const { stdout, stderr } = await runGit(repo, ['reset', flag, target])
+    return { ok: true, message: stdout || stderr || `已重置到 ${target} (${mode})` }
+  })
 }
 
 export async function gitRevert(repoInput: string, commit: string): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const { stdout, stderr } = await runGit(repo, ['revert', '--no-edit', commit])
-  return { ok: true, message: stdout || stderr || `已撤销提交 ${commit.slice(0, 7)}` }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const { stdout, stderr } = await runGit(repo, ['revert', '--no-edit', commit])
+    return { ok: true, message: stdout || stderr || `已撤销提交 ${commit.slice(0, 7)}` }
+  })
 }

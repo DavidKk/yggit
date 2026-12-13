@@ -11,6 +11,7 @@ import { branchAtCommits, type RefChip, refChips } from '@/components/git/RefChi
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { graphScene, ROW } from '@/lib/git/graph-scene'
+import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
 import { type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
@@ -43,6 +44,7 @@ export interface GraphSegmentViewProps {
   checkedOut: Set<string>
   currentBranch?: string
   conflicts?: Record<string, MergeConflictRecord>
+  ciBySha?: Map<string, BranchCiStatusSummary>
   contextMenu: GraphContextMenu | null
   hoveredHash: string | null
   hoveredNode: GraphOverlayHoverNode | null
@@ -97,6 +99,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   checkedOut,
   currentBranch,
   conflicts,
+  ciBySha,
   contextMenu,
   hoveredHash,
   hoveredNode,
@@ -269,6 +272,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               checkedOut={checkedOut}
               currentBranch={currentBranch}
               conflictRecord={conflicts?.[commit.hash]}
+              ciSummary={ciBySha?.get(commit.hash.toLowerCase())}
               onSelect={onSelect}
               onOpenConflictView={onOpenConflictView}
               onCheckoutBranch={onCheckoutBranch}

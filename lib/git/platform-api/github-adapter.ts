@@ -1,5 +1,12 @@
 import { guardedPlatformGet } from '@/lib/git/platform-api/rate-limit-guard'
-import type { MrListScope, PlatformMergeRequestDetail, PlatformMergeRequestSummary, PlatformRepoTarget } from '@/lib/git/platform-mr-types'
+import type {
+  BranchCiStatusSummary,
+  MrListScope,
+  PlatformMergeRequestDetail,
+  PlatformMergeRequestSummary,
+  PlatformPipelineStatus,
+  PlatformRepoTarget,
+} from '@/lib/git/platform-mr-types'
 
 interface RawGitHubPr {
   number: number
@@ -30,6 +37,23 @@ interface RawGitHubCheckRuns {
     status: string
     conclusion?: string | null
     html_url?: string | null
+  }>
+}
+
+interface RawGitHubWorkflowRuns {
+  workflow_runs?: Array<{
+    id: number
+    workflow_id?: number
+    name?: string | null
+    head_branch?: string | null
+    head_sha?: string | null
+    event?: string | null
+    status?: string | null
+    conclusion?: string | null
+    html_url?: string | null
+    run_attempt?: number | null
+    updated_at?: string | null
+    created_at?: string | null
   }>
 }
 
@@ -257,4 +281,120 @@ export async function getGitHubPullRequestDetail(params: {
           }
         : undefined,
   }
+}
+
+const CI_STATUS_PRIORITY: Record<PlatformPipelineStatus, number> = {
+  failed: 5,
+  running: 4,
+  pending: 3,
+  canceled: 2,
+  success: 1,
+}
+
+function mapGitHubWorkflowStatus(status?: string | null, conclusion?: string | null): PlatformPipelineStatus | undefined {
+  const cleanStatus = (status || '').toLowerCase()
+  const cleanConclusion = (conclusion || '').toLowerCase()
+  if (cleanStatus === 'in_progress') return 'running'
+  if (cleanStatus === 'queued' || cleanStatus === 'waiting' || cleanStatus === 'requested' || cleanStatus === 'pending') return 'pending'
+  if (cleanStatus === 'completed') {
+    if (cleanConclusion === 'failure' || cleanConclusion === 'timed_out' || cleanConclusion === 'action_required' || cleanConclusion === 'startup_failure') {
+      return 'failed'
+    }
+    if (cleanConclusion === 'cancelled' || cleanConclusion === 'canceled') return 'canceled'
+    if (cleanConclusion === 'success' || cleanConclusion === 'neutral' || cleanConclusion === 'skipped') return 'success'
+  }
+  return undefined
+}
+
+/**
+ * Fetches recent repository workflow runs in a single call and aggregates status per branch.
+ * For branches with multiple concurrent workflows on the latest head_sha, keeps the highest-severity status (failed > running > pending > canceled > success).
+ */
+export async function listGitHubBranchCiStatuses(params: {
+  target: PlatformRepoTarget
+  token?: string
+  forceRefresh?: boolean
+  onUnauthorized?: () => void
+}): Promise<{ branches: Record<string, BranchCiStatusSummary>; commits: Record<string, BranchCiStatusSummary> }> {
+  const { target, token, forceRefresh, onUnauthorized } = params
+  const owner = target.owner || ''
+  const repo = target.repo || ''
+  if (!owner || !repo) return { branches: {}, commits: {} }
+
+  const raw = await guardedPlatformGet<RawGitHubWorkflowRuns>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=50`,
+    cacheKey: `${target.origin}::gh-branch-ci::${target.repoSlug}`,
+    headers: githubHeaders(token),
+    ttlMs: 2 * 60_000,
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+
+  const latestShaByBranch = new Map<string, string>()
+  const seenWorkflowByBranch = new Map<string, Set<string>>()
+  const seenWorkflowByCommit = new Map<string, Set<string>>()
+  const byBranch: Record<string, BranchCiStatusSummary> = {}
+  const byCommit: Record<string, BranchCiStatusSummary> = {}
+
+  for (const run of Array.isArray(raw?.workflow_runs) ? raw.workflow_runs : []) {
+    if (run.event === 'pull_request_target') continue
+    const branch = run.head_branch?.trim()
+    if (!branch) continue
+
+    const mappedStatus = mapGitHubWorkflowStatus(run.status, run.conclusion)
+    if (!mappedStatus) continue
+
+    const sha = run.head_sha?.trim() || ''
+    const wfKey = run.workflow_id ? `id:${run.workflow_id}` : `name:${run.name || run.id}`
+    const summary: BranchCiStatusSummary = {
+      branch,
+      provider: 'github',
+      status: mappedStatus,
+      sha: sha || undefined,
+      webUrl: run.html_url || undefined,
+      workflowName: run.name || undefined,
+      updatedAt: run.updated_at || run.created_at || '',
+    }
+
+    const shaKey = sha.toLowerCase()
+    if (shaKey) {
+      let seenCommitWf = seenWorkflowByCommit.get(shaKey)
+      if (!seenCommitWf) {
+        seenCommitWf = new Set<string>()
+        seenWorkflowByCommit.set(shaKey, seenCommitWf)
+      }
+      if (!seenCommitWf.has(wfKey)) {
+        seenCommitWf.add(wfKey)
+        const existingCommit = byCommit[shaKey]
+        if (!existingCommit || CI_STATUS_PRIORITY[mappedStatus] > CI_STATUS_PRIORITY[existingCommit.status]) {
+          byCommit[shaKey] = summary
+        }
+      }
+    }
+
+    const firstSha = latestShaByBranch.get(branch)
+    if (firstSha === undefined) {
+      latestShaByBranch.set(branch, sha)
+    } else if (sha && firstSha && sha !== firstSha) {
+      // Ignore older commits once the latest head commit on this branch is already established
+      continue
+    }
+
+    let seenWf = seenWorkflowByBranch.get(branch)
+    if (!seenWf) {
+      seenWf = new Set<string>()
+      seenWorkflowByBranch.set(branch, seenWf)
+    }
+    if (seenWf.has(wfKey)) continue
+    seenWf.add(wfKey)
+
+    const existing = byBranch[branch]
+    if (!existing || CI_STATUS_PRIORITY[mappedStatus] > CI_STATUS_PRIORITY[existing.status]) {
+      byBranch[branch] = summary
+    }
+  }
+
+  return { branches: byBranch, commits: byCommit }
 }

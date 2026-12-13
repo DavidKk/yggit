@@ -220,9 +220,10 @@ export function GitLogHistoryPane({
           onRefresh={onRefresh}
         />
       )}
-      {selected && selected.parents && selected.parents.length >= 2 ? (
+      {selected && selected.hash !== GIT_WORKTREE_HASH ? (
         <GitMergePanel
           repo={view.repo}
+          remoteUrl={view.remoteUrl}
           commit={selected}
           commits={commits}
           conflict={conflicts[selected.hash]}

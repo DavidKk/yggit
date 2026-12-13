@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 
 import { type AgentOperationRisk, classifyLocalGitArgs } from '@/lib/agent/permissions'
 import { resolveGitRepo } from '@/services/git/read'
+import { withLocalRepoWriteLock } from '@/services/git/repo-lock'
 
 const execFileAsync = promisify(execFile)
 const MAX_OUTPUT_CHARS = 12_000
@@ -35,12 +36,15 @@ export async function executeAgentFallbackGitCommand(params: { repo?: string; ar
   }
 
   const resolvedRepo = await resolveGitRepo(params.repo)
-  try {
-    const { stdout, stderr } = await execFileAsync('git', ['--no-pager', '-C', resolvedRepo, ...classified.args], {
+  const runCommand = () =>
+    execFileAsync('git', ['--no-pager', '-C', resolvedRepo, ...classified.args], {
       maxBuffer: 4 * 1024 * 1024,
       timeout: 15_000,
       encoding: 'utf8',
     })
+  const needsWriteLock = classified.risk === 'write' || classified.risk === 'destructive'
+  try {
+    const { stdout, stderr } = needsWriteLock ? await withLocalRepoWriteLock(resolvedRepo, runCommand) : await runCommand()
 
     const combinedTruncated = stdout.length > MAX_OUTPUT_CHARS || stderr.length > 4_000
     return {

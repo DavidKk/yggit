@@ -1,12 +1,15 @@
 'use client'
 
-import { type CSSProperties, memo } from 'react'
+import { type CSSProperties, memo, useMemo } from 'react'
 
-import { CommitStatusBadge } from '@/components/git/CommitStatusBadge'
+import { CommitChecksBadge } from '@/components/git/graph/CommitChecksBadge'
 import { BADGE_H, commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
 import { type RefChip, RefChipsCell } from '@/components/git/RefChipsCell'
+import { useT } from '@/components/i18n/LocaleProvider'
+import { resolveCommitChecks } from '@/lib/git/commit-checks'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DOT, type graphScene, laneColor, xAt } from '@/lib/git/graph-scene'
+import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import type { GitCommit } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
@@ -36,6 +39,7 @@ export interface GraphCommitRowProps {
   checkedOut: Set<string>
   currentBranch?: string
   conflictRecord: MergeConflictRecord | undefined
+  ciSummary?: BranchCiStatusSummary
   onSelect?: (commit: GitCommit) => void
   onOpenConflictView?: (hash: string, file?: string) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
@@ -77,6 +81,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   checkedOut,
   currentBranch,
   conflictRecord,
+  ciSummary,
   onSelect,
   onOpenConflictView,
   onCheckoutBranch,
@@ -111,8 +116,22 @@ export const GraphCommitRow = memo(function GraphCommitRow({
           ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] ring-1 ring-inset ring-accent/35'
           : ''
   )
+  const t = useT()
   const isMerge = commit.parents.length > 1
   const isConflictedMerge = isMerge && Boolean(conflictRecord?.hasConflict)
+  const isActiveTip = isHead || chips.some((c) => c.kind !== 'tag') || commit.refs.some((r) => Boolean(r) && !r.startsWith('tag: '))
+  const checks = useMemo(
+    () =>
+      resolveCommitChecks({
+        commit,
+        isConflictedMerge,
+        conflictRecord,
+        ciSummary,
+        onOpenConflictView,
+        t,
+      }),
+    [ciSummary, commit, conflictRecord, isConflictedMerge, onOpenConflictView, t]
+  )
   const nodeRadius = isMerge ? (selected ? 8.5 : 4) : selected ? 12.5 : isHead ? 10 : 8
   const nodeX = xAt(point?.lane ?? 0)
 
@@ -264,7 +283,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
             openMenu('commit', event.clientX, event.clientY)
           }}
         >
-          {isConflictedMerge && <CommitStatusBadge commit={commit} conflict={conflictRecord} onOpenConflictView={onOpenConflictView} />}
+          {checks.length > 0 ? <CommitChecksBadge checks={checks} isActiveTip={isActiveTip} /> : null}
           <span
             className="block min-w-0 flex-1 truncate text-sm leading-[1.35] font-normal select-text cursor-pointer transition-colors duration-150 text-ink"
             title={`${commit.short || commit.hash.slice(0, 7)} · ${commit.author} (${commit.date})\n${commit.subject}`}

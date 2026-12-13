@@ -6,7 +6,9 @@ import { LuChevronDown, LuChevronRight, LuGitMerge, LuGitPullRequest, LuKeyRound
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { type FloatingAnchor, FloatingMenu, type FloatingMenuItem } from '@/components/git/FloatingMenu'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
 import { useMergeRequests } from '@/components/git/hooks/useMergeRequests'
+import { buildCiTooltip, formatPipelineStatusLabel } from '@/components/git/mr/BranchCiBadge'
 import { localizePlatformError } from '@/components/git/mr/localize-platform-error'
 import { MrAuthManageModal } from '@/components/git/mr/MrAuthManageModal'
 import { MrOAuthModal } from '@/components/git/mr/MrOAuthModal'
@@ -14,7 +16,7 @@ import { MrProviderIcon } from '@/components/git/mr/MrProviderIcon'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, EmptyState, Tooltip } from '@/components/sk'
-import type { MrListScope, PlatformAuthStatus, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
+import type { BranchCiStatusSummary, MrListScope, PlatformAuthStatus, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import { isBoolean, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
 
@@ -25,6 +27,7 @@ interface Props {
   error: string
   query?: string
   scope?: MrListScope
+  ciByBranch?: Map<string, BranchCiStatusSummary>
   onSwitchToAllOpen?: () => void
   onAuthorizeOAuth: () => void
   onSelectMr: (item: PlatformMergeRequestSummary) => void
@@ -41,7 +44,7 @@ function pipelineDotClass(status?: PlatformMergeRequestSummary['pipelineStatus']
  * Sidebar Merge Requests body aligned with sibling sidebar panels (32px row rhythm + panel EmptyState).
  * When unauthenticated, default OAuth trigger lives directly inside the EmptyState.
  */
-export function MrSidebarSection({ status, items, loading, error, query = '', scope, onSwitchToAllOpen, onAuthorizeOAuth, onSelectMr }: Props) {
+export function MrSidebarSection({ status, items, loading, error, query = '', scope, ciByBranch, onSwitchToAllOpen, onAuthorizeOAuth, onSelectMr }: Props) {
   const t = useT()
   const localizedError = error ? localizePlatformError(error, t) : ''
   const defaultOAuthAction = (
@@ -88,6 +91,12 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
         <div className="min-h-0 flex-1 overflow-y-auto pb-2">
           {items.map((item) => {
             const prefix = item.provider === 'gitlab' ? '!' : '#'
+            const branchCi = ciByBranch?.get(item.sourceBranch)
+            const matchedCi = branchCi && (!item.headSha || !branchCi.sha || branchCi.sha === item.headSha) ? branchCi : undefined
+            const effectiveStatus = item.pipelineStatus ?? matchedCi?.status
+            const effectiveUrl = item.pipelineWebUrl ?? matchedCi?.webUrl
+            const ciTooltip = matchedCi ? buildCiTooltip({ summary: matchedCi, t }) : effectiveStatus ? formatPipelineStatusLabel(effectiveStatus, t) : undefined
+            const dotNode = <span className={cn('size-1.5 shrink-0 rounded-full', pipelineDotClass(effectiveStatus))} />
             return (
               <div
                 key={`${item.provider}:${item.number}`}
@@ -103,7 +112,28 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
                 className="group flex h-8 cursor-pointer items-center justify-between gap-1.5 rounded px-2 hover:bg-[var(--overlay-08)]"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className={cn('size-1.5 shrink-0 rounded-full', pipelineDotClass(item.pipelineStatus))} />
+                  {ciTooltip && effectiveUrl ? (
+                    <Tooltip content={ciTooltip} placement="top">
+                      <button
+                        type="button"
+                        data-mr-ci-dot={effectiveStatus}
+                        aria-label={ciTooltip}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          window.open(effectiveUrl, '_blank', 'noopener,noreferrer')
+                        }}
+                        className="inline-flex size-3 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-[var(--overlay-08)]"
+                      >
+                        {dotNode}
+                      </button>
+                    </Tooltip>
+                  ) : ciTooltip ? (
+                    <Tooltip content={ciTooltip} placement="top">
+                      <span className="inline-flex size-3 shrink-0 items-center justify-center">{dotNode}</span>
+                    </Tooltip>
+                  ) : (
+                    dotNode
+                  )}
                   {item.state === 'merged' ? (
                     <LuGitMerge className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                   ) : (
@@ -165,6 +195,7 @@ export function MrSidebarCollapsibleSection({ repo, remoteUrl, currentBranch, on
     currentBranch,
     enabled: Boolean(repo),
   })
+  const { ciByBranch } = useBranchCiStatuses({ repo, remoteUrl })
 
   if (!supported) return null
 
@@ -288,6 +319,7 @@ export function MrSidebarCollapsibleSection({ repo, remoteUrl, currentBranch, on
           error={error}
           query={query}
           scope={scope}
+          ciByBranch={ciByBranch}
           onSwitchToAllOpen={() => setScope('open')}
           onAuthorizeOAuth={() => setOAuthOpen(true)}
           onSelectMr={onSelectMr}

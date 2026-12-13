@@ -6,6 +6,7 @@ import {
   createPlatformMrComment,
   deletePlatformMrComment,
   getPlatformMergeRequestDetail,
+  listPlatformBranchCiStatuses,
   listPlatformMergeRequests,
   listPlatformMrComments,
   PlatformApiError,
@@ -16,6 +17,7 @@ import {
 } from '@/lib/git/platform-api'
 import { resolveMrDiffLinePair } from '@/lib/git/platform-api/diff-line-mapper'
 import type {
+  BranchCiStatusSummary,
   CreateMrCommentInput,
   MrListScope,
   PlatformAuthStatus,
@@ -347,4 +349,39 @@ export async function deleteLocalMrComment(params: { repo?: string; number: numb
     onUnauthorized,
   })
   return { status }
+}
+
+export async function listLocalBranchCiStatuses(params: {
+  repo?: string
+  forceRefresh?: boolean
+}): Promise<{ status: PlatformAuthStatus; branches: Record<string, BranchCiStatusSummary>; commits: Record<string, BranchCiStatusSummary> }> {
+  const { repo, forceRefresh } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo)
+  if (status.state !== 'ready') {
+    return { status, branches: {}, commits: {} }
+  }
+  try {
+    const { branches, commits } = await listPlatformBranchCiStatuses({
+      remoteUrl,
+      token,
+      forceRefresh,
+      onUnauthorized,
+    })
+    return { status, branches, commits }
+  } catch (error) {
+    if (error instanceof PlatformApiError && error.code === 'RATE_LIMITED') {
+      return {
+        status: {
+          state: 'rate_limited',
+          provider: status.provider,
+          host: status.host,
+          retryAfterSec: error.retryAfterSec ?? 60,
+          resetAt: error.resetAt ?? Date.now() + 60_000,
+        },
+        branches: {},
+        commits: {},
+      }
+    }
+    return { status, branches: {}, commits: {} }
+  }
 }

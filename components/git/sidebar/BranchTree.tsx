@@ -3,9 +3,11 @@
 import React from 'react'
 import { LuChevronDown, LuChevronRight, LuFolder } from 'react-icons/lu'
 
+import { BranchCiBadge, FolderCiDot, resolveBranchCiSummary, summarizeFolderCiIssues } from '@/components/git/mr/BranchCiBadge'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
+import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
 import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +32,8 @@ export interface BranchTreeProps {
   parentId?: string
   repo?: string
   updateByName?: Map<string, GitRemoteProbe>
+  ciByBranch?: Map<string, BranchCiStatusSummary>
+  remoteSource?: string
   sidebarSpotlightMap?: Map<string, AgentSidebarAnnotation>
   onClearSidebarSpotlight?: () => void
   selectedBranches?: Set<string>
@@ -57,6 +61,8 @@ export function BranchTree({
   parentId,
   repo: _repo,
   updateByName,
+  ciByBranch,
+  remoteSource,
   sidebarSpotlightMap,
   onClearSidebarSpotlight,
   selectedBranches,
@@ -72,6 +78,7 @@ export function BranchTree({
         const folderId = `${idPrefix}:${node.id}`
         if (node.children.length === 0 && node.item) {
           const probe = updateByName?.get(node.item.name)
+          const ciSummary = resolveBranchCiSummary({ item: node.item, kind, ciByBranch, remoteSource })
           const itemKey = `${kind}:${node.item.name}`
           const spotlightTarget = sidebarSpotlightMap?.get(itemKey)
           const isSelected = Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}`
@@ -103,6 +110,7 @@ export function BranchTree({
               behind={node.item.behind}
               upstream={node.item.upstream}
               kind={kind}
+              rightSlot={ciSummary ? <BranchCiBadge summary={ciSummary} ahead={kind === 'local' ? node.item.ahead : undefined} /> : undefined}
               onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}
               onClick={(event) => {
                 if (onBranchClick) onBranchClick(event, node.item!, kind)
@@ -121,6 +129,8 @@ export function BranchTree({
         const branchActive = node.item ? Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}` : false
         const folderItemKey = node.item ? `${kind}:${node.item.name}` : undefined
         const folderSpotlight = folderItemKey ? sidebarSpotlightMap?.get(folderItemKey) : undefined
+        const folderBranchCi = node.item ? resolveBranchCiSummary({ item: node.item, kind, ciByBranch, remoteSource }) : undefined
+        const folderCiIssues = !expanded && !node.item ? summarizeFolderCiIssues(node, kind, ciByBranch, remoteSource) : { failedCount: 0, runningCount: 0 }
         return (
           <div key={folderId}>
             <div
@@ -226,9 +236,14 @@ export function BranchTree({
                       hoverVisibleClass="group-hover/folder:opacity-100"
                     />
                   )}
+                  {folderBranchCi ? <BranchCiBadge summary={folderBranchCi} ahead={kind === 'local' ? node.item.ahead : undefined} /> : null}
                   {soloBranch === node.item.name ? (
                     <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
                   ) : null}
+                </div>
+              ) : folderCiIssues.failedCount + folderCiIssues.runningCount > 0 ? (
+                <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
+                  <FolderCiDot failedCount={folderCiIssues.failedCount} runningCount={folderCiIssues.runningCount} />
                 </div>
               ) : null}
             </div>

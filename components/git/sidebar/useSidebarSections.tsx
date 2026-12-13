@@ -18,6 +18,7 @@ import {
 } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
+import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -166,6 +167,7 @@ export function useSidebarSections({
 }: UseSidebarSectionsOptions): SidebarSectionItem[] {
   const t = useT()
   const notify = useNotification()
+  const { ciByBranch } = useBranchCiStatuses({ repo: view.repo, remoteUrl: view.remoteUrl })
   const animatedStashes = useAnimatedStashList(filteredStashes, view.repo)
 
   const openWorktreeFolder = useCallback(
@@ -211,6 +213,7 @@ export function useSidebarSections({
                   soloBranch={soloBranch?.kind === 'local' ? soloBranch.name : null}
                   parentId={row.parentId}
                   repo={view.repo}
+                  ciByBranch={ciByBranch}
                   sidebarSpotlightMap={sidebarSpotlightMap}
                   onClearSidebarSpotlight={onClearSidebarSpotlight}
                   onBranchHoverStart={onBranchHoverStart}
@@ -344,6 +347,8 @@ export function useSidebarSections({
                           parentId={row.parentId}
                           repo={view.repo}
                           updateByName={updateByName}
+                          ciByBranch={ciByBranch}
+                          remoteSource={group.source}
                           sidebarSpotlightMap={sidebarSpotlightMap}
                           onClearSidebarSpotlight={onClearSidebarSpotlight}
                           onBranchHoverStart={onBranchHoverStart}
@@ -633,6 +638,7 @@ export function useSidebarSections({
       remoteUpdates,
       updatesByRemote,
       updateByName,
+      ciByBranch,
       filteredStashes,
       filteredTags,
       filteredWorktrees,

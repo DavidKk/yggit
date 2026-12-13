@@ -43,6 +43,18 @@ export type PlatformAuthStatus =
       reason: 'local_only' | 'unknown_remote'
     }
 
+export type PlatformPipelineStatus = 'success' | 'failed' | 'running' | 'pending' | 'canceled'
+
+export interface BranchCiStatusSummary {
+  branch: string
+  provider: PlatformProvider
+  status: PlatformPipelineStatus
+  sha?: string
+  webUrl?: string
+  workflowName?: string
+  updatedAt: string
+}
+
 export interface PlatformMergeRequestSummary {
   /** GitHub PR number or GitLab MR iid */
   number: number
@@ -59,7 +71,7 @@ export interface PlatformMergeRequestSummary {
   squashCommitSha?: string
   mergeMethod?: 'merge' | 'squash' | 'rebase'
   mergeableStatus: 'mergeable' | 'conflicting' | 'checking' | 'blocked' | 'unknown'
-  pipelineStatus?: 'success' | 'failed' | 'running' | 'pending' | 'canceled'
+  pipelineStatus?: PlatformPipelineStatus
   pipelineWebUrl?: string
   failedJobs?: string[]
   approvals?: { approved: number; required?: number }

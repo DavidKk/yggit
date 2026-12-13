@@ -12,6 +12,7 @@ import { BRANCH_DEFAULT, BRANCH_MIN, type GitGraphProps, GRAPH_DEFAULT_WIDTH, GR
 import { GraphSegmentView } from '@/components/git/graph/GraphSegmentView'
 import { useGraphPanning } from '@/components/git/graph/useGraphPanning'
 import { useGraphVirtualViewport } from '@/components/git/graph/useGraphVirtualViewport'
+import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
@@ -97,6 +98,7 @@ function GitGraphComponent({
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const storeHoverBranch = useBranchHoverPreview()
+  const { ciBySha } = useBranchCiStatuses({ repo, remoteUrl })
 
   const handleBranchPointerEnter = useCallback(
     (branchName: string) => {
@@ -530,6 +532,7 @@ function GitGraphComponent({
                   checkedOut={checkedOut}
                   currentBranch={currentBranch}
                   conflicts={conflicts}
+                  ciBySha={ciBySha}
                   contextMenu={contextMenu}
                   hoveredHash={hoveredHash}
                   hoveredNode={hoveredNode}

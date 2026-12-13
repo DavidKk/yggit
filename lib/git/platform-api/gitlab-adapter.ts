@@ -1,5 +1,12 @@
 import { guardedPlatformGet } from '@/lib/git/platform-api/rate-limit-guard'
-import type { MrListScope, PlatformMergeRequestDetail, PlatformMergeRequestSummary, PlatformRepoTarget } from '@/lib/git/platform-mr-types'
+import type {
+  BranchCiStatusSummary,
+  MrListScope,
+  PlatformMergeRequestDetail,
+  PlatformMergeRequestSummary,
+  PlatformPipelineStatus,
+  PlatformRepoTarget,
+} from '@/lib/git/platform-mr-types'
 
 interface RawGitLabMr {
   iid: number
@@ -49,7 +56,18 @@ function mapGitLabMergeable(raw: RawGitLabMr): PlatformMergeRequestSummary['merg
   return 'unknown'
 }
 
-function mapGitLabPipelineStatus(status?: string): PlatformMergeRequestSummary['pipelineStatus'] {
+interface RawGitLabPipeline {
+  id: number
+  ref?: string | null
+  sha?: string | null
+  status?: string | null
+  web_url?: string | null
+  tag?: boolean
+  updated_at?: string | null
+  created_at?: string | null
+}
+
+function mapGitLabPipelineStatus(status?: string | null): PlatformPipelineStatus | undefined {
   switch ((status || '').toLowerCase()) {
     case 'success':
       return 'success'
@@ -244,4 +262,69 @@ export async function getGitLabMergeRequestDetail(params: {
           }
         : undefined,
   }
+}
+
+const GITLAB_CI_PRIORITY: Record<PlatformPipelineStatus, number> = {
+  failed: 5,
+  running: 4,
+  pending: 3,
+  canceled: 2,
+  success: 1,
+}
+
+export async function listGitLabBranchCiStatuses(params: {
+  target: PlatformRepoTarget
+  token?: string
+  forceRefresh?: boolean
+  onUnauthorized?: () => void
+}): Promise<{ branches: Record<string, BranchCiStatusSummary>; commits: Record<string, BranchCiStatusSummary> }> {
+  const { target, token, forceRefresh, onUnauthorized } = params
+  const projectId = encodeURIComponent(target.repoSlug)
+  const search = new URLSearchParams({
+    per_page: '50',
+    order_by: 'updated_at',
+    sort: 'desc',
+  })
+
+  const rawPipelines = await guardedPlatformGet<RawGitLabPipeline[]>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/projects/${projectId}/pipelines?${search.toString()}`,
+    cacheKey: `${target.origin}::gl-branch-ci::${target.repoSlug}`,
+    headers: gitlabHeaders(token),
+    ttlMs: 2 * 60_000,
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+
+  const byBranch: Record<string, BranchCiStatusSummary> = {}
+  const byCommit: Record<string, BranchCiStatusSummary> = {}
+  for (const raw of Array.isArray(rawPipelines) ? rawPipelines : []) {
+    if (raw.tag) continue
+    const branch = raw.ref?.trim()
+    if (!branch) continue
+    const mappedStatus = mapGitLabPipelineStatus(raw.status)
+    if (!mappedStatus) continue
+
+    const entry: BranchCiStatusSummary = {
+      branch,
+      provider: 'gitlab',
+      status: mappedStatus,
+      sha: raw.sha || undefined,
+      webUrl: raw.web_url || undefined,
+      updatedAt: raw.updated_at || raw.created_at || '',
+    }
+
+    if (!byBranch[branch]) {
+      byBranch[branch] = entry
+    }
+    const shaKey = raw.sha?.trim().toLowerCase()
+    if (shaKey) {
+      const existing = byCommit[shaKey]
+      if (!existing || GITLAB_CI_PRIORITY[mappedStatus] > GITLAB_CI_PRIORITY[existing.status]) {
+        byCommit[shaKey] = entry
+      }
+    }
+  }
+  return { branches: byBranch, commits: byCommit }
 }

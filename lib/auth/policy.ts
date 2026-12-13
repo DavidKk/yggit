@@ -39,6 +39,7 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'get:/api/git/commit': 'repo:read',
   'get:/api/git/credentials': 'repo:read',
   'get:/api/git/mr/status': 'repo:read',
+  'get:/api/git/mr/ci': 'repo:read',
   'get:/api/git/mr/list': 'repo:read',
   'get:/api/git/mr/detail': 'repo:read',
   'get:/api/git/mr/comments': 'repo:read',

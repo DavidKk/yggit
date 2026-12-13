@@ -3,6 +3,12 @@ import { parseGitWorktrees } from '@/lib/git/parse'
 
 import { runLocalGit, runLocalRemoteGit } from './local-auth'
 import { resolveGitRepo } from './read'
+import { withLocalRepoWriteLock } from './repo-lock'
+
+async function withResolvedRepoLock<T>(repoInput: string, fn: (repo: string) => Promise<T>): Promise<T> {
+  const repo = await resolveGitRepo(repoInput)
+  return withLocalRepoWriteLock(repo, () => fn(repo))
+}
 
 async function getTargetRemote(repo: string, branch?: string, explicitRemote?: string): Promise<string> {
   if (explicitRemote?.trim()) return explicitRemote.trim()
@@ -37,53 +43,54 @@ export async function gitPush(
   repoInput: string,
   options?: { remote?: string; branch?: string; setUpstream?: boolean; force?: boolean; ephemeralCredentialId?: string }
 ): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args = ['push']
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args = ['push']
 
-  if (options?.force) {
-    args.push('--force-with-lease')
-  }
+    if (options?.force) {
+      args.push('--force-with-lease')
+    }
 
-  let currentBranch = ''
-  try {
-    const branchRes = await runLocalGit(repo, ['symbolic-ref', '--short', 'HEAD'])
-    currentBranch = branchRes.stdout.trim()
-  } catch {
-    currentBranch = ''
-  }
-
-  const targetBranch = options?.branch?.trim() || currentBranch
-  const targetRemote = await getTargetRemote(repo, targetBranch, options?.remote)
-
-  // Check if target branch has an upstream
-  let hasUpstream = false
-  if (targetBranch) {
+    let currentBranch = ''
     try {
-      await runLocalGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${targetBranch}@{u}`])
-      hasUpstream = true
+      const branchRes = await runLocalGit(repo, ['symbolic-ref', '--short', 'HEAD'])
+      currentBranch = branchRes.stdout.trim()
     } catch {
-      hasUpstream = false
+      currentBranch = ''
     }
-  }
 
-  if (targetBranch) {
-    if (!hasUpstream || options?.setUpstream) {
-      args.push('-u', targetRemote, targetBranch)
-    } else {
-      args.push(targetRemote, targetBranch)
+    const targetBranch = options?.branch?.trim() || currentBranch
+    const targetRemote = await getTargetRemote(repo, targetBranch, options?.remote)
+
+    // Check if target branch has an upstream
+    let hasUpstream = false
+    if (targetBranch) {
+      try {
+        await runLocalGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${targetBranch}@{u}`])
+        hasUpstream = true
+      } catch {
+        hasUpstream = false
+      }
     }
-  } else if (targetRemote) {
-    args.push(targetRemote)
-  }
 
-  const { stdout, stderr } = await runLocalRemoteGit({
-    repo,
-    args,
-    operation: 'push',
-    remoteName: targetRemote,
-    ephemeralCredentialId: options?.ephemeralCredentialId,
+    if (targetBranch) {
+      if (!hasUpstream || options?.setUpstream) {
+        args.push('-u', targetRemote, targetBranch)
+      } else {
+        args.push(targetRemote, targetBranch)
+      }
+    } else if (targetRemote) {
+      args.push(targetRemote)
+    }
+
+    const { stdout, stderr } = await runLocalRemoteGit({
+      repo,
+      args,
+      operation: 'push',
+      remoteName: targetRemote,
+      ephemeralCredentialId: options?.ephemeralCredentialId,
+    })
+    return { ok: true, message: cleanGitMessage(stdout || stderr, '推送成功') }
   })
-  return { ok: true, message: cleanGitMessage(stdout || stderr, '推送成功') }
 }
 
 async function getBranchPullRemoteConfig(repo: string, targetBranch?: string, explicitRemote?: string): Promise<{ targetRemote: string; remoteBranch?: string }> {
@@ -107,167 +114,184 @@ export async function gitPull(
   repoInput: string,
   options?: { remote?: string; branch?: string; rebase?: boolean; ffOnly?: boolean; ephemeralCredentialId?: string }
 ): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-
-  let currentBranch = ''
-  try {
-    const branchRes = await runLocalGit(repo, ['symbolic-ref', '--short', 'HEAD'])
-    currentBranch = branchRes.stdout.trim()
-  } catch {
-    currentBranch = ''
-  }
-
-  const rawBranch = options?.branch?.trim().replace(/^refs\/heads\//, '') || ''
-  const preliminaryRemote = options?.remote?.trim()
-  const normalizedWithoutPrefix = rawBranch.replace(/^refs\/remotes\/[^/]+\//, '')
-  const candidateBranch =
-    preliminaryRemote && normalizedWithoutPrefix.startsWith(`${preliminaryRemote}/`) ? normalizedWithoutPrefix.slice(preliminaryRemote.length + 1) : normalizedWithoutPrefix
-
-  const { targetRemote, remoteBranch: configuredRemoteBranch } = await getBranchPullRemoteConfig(repo, candidateBranch || currentBranch, preliminaryRemote)
-  const targetBranch = !preliminaryRemote && candidateBranch.startsWith(`${targetRemote}/`) ? candidateBranch.slice(targetRemote.length + 1) : candidateBranch
-  const remoteBranch = configuredRemoteBranch || targetBranch
-
-  // Updating a non-current local branch directly via `git pull <remote> <branch>` would wrongly merge into HEAD.
-  if (targetBranch && targetBranch !== currentBranch) {
-    let linkedWorktreePath = ''
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    let currentBranch = ''
     try {
-      const wtOut = await runLocalGit(repo, ['worktree', 'list', '--porcelain'])
-      const checkedOutWt = parseGitWorktrees(wtOut.stdout).find((wt) => !wt.bare && !wt.prunable && wt.branch === targetBranch && wt.path)
-      if (checkedOutWt?.path) {
-        linkedWorktreePath = checkedOutWt.path
-      }
+      const branchRes = await runLocalGit(repo, ['symbolic-ref', '--short', 'HEAD'])
+      currentBranch = branchRes.stdout.trim()
     } catch {
-      // Ignore worktree inspection error and attempt direct ref fast-forward
+      currentBranch = ''
     }
 
-    if (linkedWorktreePath) {
-      const wtArgs = ['pull']
-      if (options?.rebase) {
-        wtArgs.push('--rebase')
-      } else if (options?.ffOnly) {
-        wtArgs.push('--ff-only')
+    const rawBranch = options?.branch?.trim().replace(/^refs\/heads\//, '') || ''
+    const preliminaryRemote = options?.remote?.trim()
+    const normalizedWithoutPrefix = rawBranch.replace(/^refs\/remotes\/[^/]+\//, '')
+    const candidateBranch =
+      preliminaryRemote && normalizedWithoutPrefix.startsWith(`${preliminaryRemote}/`) ? normalizedWithoutPrefix.slice(preliminaryRemote.length + 1) : normalizedWithoutPrefix
+
+    const { targetRemote, remoteBranch: configuredRemoteBranch } = await getBranchPullRemoteConfig(repo, candidateBranch || currentBranch, preliminaryRemote)
+    const targetBranch = !preliminaryRemote && candidateBranch.startsWith(`${targetRemote}/`) ? candidateBranch.slice(targetRemote.length + 1) : candidateBranch
+    const remoteBranch = configuredRemoteBranch || targetBranch
+
+    // Updating a non-current local branch directly via `git pull <remote> <branch>` would wrongly merge into HEAD.
+    if (targetBranch && targetBranch !== currentBranch) {
+      let linkedWorktreePath = ''
+      try {
+        const wtOut = await runLocalGit(repo, ['worktree', 'list', '--porcelain'])
+        const checkedOutWt = parseGitWorktrees(wtOut.stdout).find((wt) => !wt.bare && !wt.prunable && wt.branch === targetBranch && wt.path)
+        if (checkedOutWt?.path) {
+          linkedWorktreePath = checkedOutWt.path
+        }
+      } catch {
+        // Ignore worktree inspection error and attempt direct ref fast-forward
       }
-      wtArgs.push(targetRemote, remoteBranch)
+
+      if (linkedWorktreePath) {
+        const wtArgs = ['pull']
+        if (options?.rebase) {
+          wtArgs.push('--rebase')
+        } else if (options?.ffOnly) {
+          wtArgs.push('--ff-only')
+        }
+        wtArgs.push(targetRemote, remoteBranch)
+        const { stdout, stderr } = await runLocalRemoteGit({
+          repo: linkedWorktreePath,
+          args: wtArgs,
+          operation: 'pull',
+          remoteName: targetRemote,
+          ephemeralCredentialId: options?.ephemeralCredentialId,
+        })
+        return { ok: true, message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 拉取成功`) }
+      }
+
+      if (options?.rebase) {
+        throw new Error(`非当前分支 ${targetBranch} 未检出，无法执行 rebase 拉取；请先切换分支或使用快进拉取`)
+      }
+
+      let beforeOid = ''
+      try {
+        const oidRes = await runLocalGit(repo, ['rev-parse', '--verify', `refs/heads/${targetBranch}`])
+        beforeOid = oidRes.stdout.trim()
+      } catch {
+        beforeOid = ''
+      }
+
       const { stdout, stderr } = await runLocalRemoteGit({
-        repo: linkedWorktreePath,
-        args: wtArgs,
+        repo,
+        args: ['fetch', targetRemote, `refs/heads/${remoteBranch}:refs/heads/${targetBranch}`, `+refs/heads/${remoteBranch}:refs/remotes/${targetRemote}/${remoteBranch}`],
         operation: 'pull',
         remoteName: targetRemote,
         ephemeralCredentialId: options?.ephemeralCredentialId,
       })
-      return { ok: true, message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 拉取成功`) }
+
+      let afterOid = ''
+      try {
+        const oidRes = await runLocalGit(repo, ['rev-parse', '--verify', `refs/heads/${targetBranch}`])
+        afterOid = oidRes.stdout.trim()
+      } catch {
+        afterOid = ''
+      }
+
+      if (beforeOid && afterOid && beforeOid === afterOid) {
+        return { ok: true, message: `分支 ${targetBranch} 已是最新 (${targetRemote}/${remoteBranch})` }
+      }
+      return {
+        ok: true,
+        message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 已快进更新至 ${targetRemote}/${remoteBranch}`),
+      }
     }
 
+    const args = ['pull']
     if (options?.rebase) {
-      throw new Error(`非当前分支 ${targetBranch} 未检出，无法执行 rebase 拉取；请先切换分支或使用快进拉取`)
+      args.push('--rebase')
+    } else if (options?.ffOnly) {
+      args.push('--ff-only')
     }
 
-    let beforeOid = ''
-    try {
-      const oidRes = await runLocalGit(repo, ['rev-parse', '--verify', `refs/heads/${targetBranch}`])
-      beforeOid = oidRes.stdout.trim()
-    } catch {
-      beforeOid = ''
+    if (targetBranch) {
+      args.push(targetRemote, remoteBranch)
+    } else if (options?.remote) {
+      args.push(targetRemote)
     }
 
     const { stdout, stderr } = await runLocalRemoteGit({
       repo,
-      args: ['fetch', targetRemote, `refs/heads/${remoteBranch}:refs/heads/${targetBranch}`, `+refs/heads/${remoteBranch}:refs/remotes/${targetRemote}/${remoteBranch}`],
+      args,
       operation: 'pull',
       remoteName: targetRemote,
       ephemeralCredentialId: options?.ephemeralCredentialId,
     })
-
-    let afterOid = ''
-    try {
-      const oidRes = await runLocalGit(repo, ['rev-parse', '--verify', `refs/heads/${targetBranch}`])
-      afterOid = oidRes.stdout.trim()
-    } catch {
-      afterOid = ''
-    }
-
-    if (beforeOid && afterOid && beforeOid === afterOid) {
-      return { ok: true, message: `分支 ${targetBranch} 已是最新 (${targetRemote}/${remoteBranch})` }
-    }
-    return {
-      ok: true,
-      message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 已快进更新至 ${targetRemote}/${remoteBranch}`),
-    }
-  }
-
-  const args = ['pull']
-  if (options?.rebase) {
-    args.push('--rebase')
-  } else if (options?.ffOnly) {
-    args.push('--ff-only')
-  }
-
-  if (targetBranch) {
-    args.push(targetRemote, remoteBranch)
-  } else if (options?.remote) {
-    args.push(targetRemote)
-  }
-
-  const { stdout, stderr } = await runLocalRemoteGit({
-    repo,
-    args,
-    operation: 'pull',
-    remoteName: targetRemote,
-    ephemeralCredentialId: options?.ephemeralCredentialId,
+    return { ok: true, message: cleanGitMessage(stdout || stderr, '拉取成功') }
   })
-  return { ok: true, message: cleanGitMessage(stdout || stderr, '拉取成功') }
 }
 
 export async function gitFetch(
   repoInput: string,
   options?: { remote?: string; all?: boolean; prune?: boolean; ephemeralCredentialId?: string }
 ): Promise<{ ok: boolean; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const args = ['fetch']
-  if (options?.prune !== false) {
-    args.push('--prune')
-  }
-  if (options?.all) {
-    args.push('--all')
-  } else if (options?.remote) {
-    args.push(options.remote)
-  }
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const args = ['fetch']
+    if (options?.prune !== false) {
+      args.push('--prune')
+    }
+    if (options?.all) {
+      args.push('--all')
+    } else if (options?.remote) {
+      args.push(options.remote)
+    }
 
-  const { stdout, stderr } = await runLocalRemoteGit({
-    repo,
-    args,
-    operation: 'fetch',
-    remoteName: options?.remote?.trim() || 'origin',
-    ephemeralCredentialId: options?.ephemeralCredentialId,
+    const { stdout, stderr } = await runLocalRemoteGit({
+      repo,
+      args,
+      operation: 'fetch',
+      remoteName: options?.remote?.trim() || 'origin',
+      ephemeralCredentialId: options?.ephemeralCredentialId,
+    })
+    return { ok: true, message: cleanGitMessage(stdout || stderr, '抓取完成') }
   })
-  return { ok: true, message: cleanGitMessage(stdout || stderr, '抓取完成') }
 }
 
 export async function gitSyncBranch(
   repoInput: string,
   options?: { branch?: string; remote?: string; ephemeralCredentialId?: string }
 ): Promise<{ ok: boolean; branch: string; remote: string; currentBranch: string; message: string }> {
-  const repo = await resolveGitRepo(repoInput)
-  const { stdout: headOut } = await runLocalGit(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  const currentBranch = headOut.trim()
-  const rawBranch = options?.branch?.trim().replace(/^refs\/heads\//, '') || (currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'master')
-  const remoteHint = options?.remote?.trim()
-  const normalizedBranch = remoteHint && rawBranch.startsWith(`${remoteHint}/`) ? rawBranch.slice(remoteHint.length + 1) : rawBranch.replace(/^refs\/remotes\/[^/]+\//, '')
-  const targetRemote = await getTargetRemote(repo, normalizedBranch, remoteHint)
-  const targetBranch = normalizedBranch.startsWith(`${targetRemote}/`) ? normalizedBranch.slice(targetRemote.length + 1) : normalizedBranch
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const { stdout: headOut } = await runLocalGit(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    const currentBranch = headOut.trim()
+    const rawBranch = options?.branch?.trim().replace(/^refs\/heads\//, '') || (currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'master')
+    const remoteHint = options?.remote?.trim()
+    const normalizedBranch = remoteHint && rawBranch.startsWith(`${remoteHint}/`) ? rawBranch.slice(remoteHint.length + 1) : rawBranch.replace(/^refs\/remotes\/[^/]+\//, '')
+    const targetRemote = await getTargetRemote(repo, normalizedBranch, remoteHint)
+    const targetBranch = normalizedBranch.startsWith(`${targetRemote}/`) ? normalizedBranch.slice(targetRemote.length + 1) : normalizedBranch
 
-  await runLocalRemoteGit({
-    repo,
-    args: ['fetch', '--prune', targetRemote],
-    operation: 'sync_branch',
-    remoteName: targetRemote,
-    ephemeralCredentialId: options?.ephemeralCredentialId,
-  })
+    await runLocalRemoteGit({
+      repo,
+      args: ['fetch', '--prune', targetRemote],
+      operation: 'sync_branch',
+      remoteName: targetRemote,
+      ephemeralCredentialId: options?.ephemeralCredentialId,
+    })
 
-  if (currentBranch === targetBranch) {
+    if (currentBranch === targetBranch) {
+      const { stdout, stderr } = await runLocalRemoteGit({
+        repo,
+        args: ['pull', '--ff-only', targetRemote, targetBranch],
+        operation: 'sync_branch',
+        remoteName: targetRemote,
+        ephemeralCredentialId: options?.ephemeralCredentialId,
+      })
+      return {
+        ok: true,
+        branch: targetBranch,
+        remote: targetRemote,
+        currentBranch,
+        message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 已与 ${targetRemote}/${targetBranch} 同步`),
+      }
+    }
+
     const { stdout, stderr } = await runLocalRemoteGit({
       repo,
-      args: ['pull', '--ff-only', targetRemote, targetBranch],
+      args: ['fetch', targetRemote, `${targetBranch}:${targetBranch}`],
       operation: 'sync_branch',
       remoteName: targetRemote,
       ephemeralCredentialId: options?.ephemeralCredentialId,
@@ -277,22 +301,7 @@ export async function gitSyncBranch(
       branch: targetBranch,
       remote: targetRemote,
       currentBranch,
-      message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 已与 ${targetRemote}/${targetBranch} 同步`),
+      message: cleanGitMessage(stdout || stderr, `本地分支 ${targetBranch} 已快进同步至 ${targetRemote}/${targetBranch}`),
     }
-  }
-
-  const { stdout, stderr } = await runLocalRemoteGit({
-    repo,
-    args: ['fetch', targetRemote, `${targetBranch}:${targetBranch}`],
-    operation: 'sync_branch',
-    remoteName: targetRemote,
-    ephemeralCredentialId: options?.ephemeralCredentialId,
   })
-  return {
-    ok: true,
-    branch: targetBranch,
-    remote: targetRemote,
-    currentBranch,
-    message: cleanGitMessage(stdout || stderr, `本地分支 ${targetBranch} 已快进同步至 ${targetRemote}/${targetBranch}`),
-  }
 }

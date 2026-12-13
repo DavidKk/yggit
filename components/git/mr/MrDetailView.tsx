@@ -1,8 +1,9 @@
 'use client'
 
 import { useMemo } from 'react'
-import { LuCheck, LuClock, LuFileText, LuFileWarning, LuGitCommitHorizontal, LuGitMerge, LuGitPullRequest, LuLoader, LuTriangleAlert, LuUser, LuX } from 'react-icons/lu'
+import { LuCheck, LuCircleX, LuClock, LuFileText, LuFileWarning, LuGitCommitHorizontal, LuGitMerge, LuGitPullRequest, LuLoader, LuTriangleAlert, LuUser, LuX } from 'react-icons/lu'
 
+import { formatPipelineStatusLabel } from '@/components/git/mr/BranchCiBadge'
 import { MrDescriptionMarkdown } from '@/components/git/mr/MrDescriptionMarkdown'
 import { MrDiscussionsSection } from '@/components/git/mr/MrDiscussionsSection'
 import { MrProviderIcon } from '@/components/git/mr/MrProviderIcon'
@@ -199,16 +200,38 @@ export function MrDetailView({
                           ) : null}
                         </>
                       ) : null}
-                      {detail.pipelineStatus ? (
-                        <Badge
-                          tone={detail.pipelineStatus === 'failed' ? 'fail' : detail.pipelineStatus === 'success' ? 'ok' : 'neutral'}
-                          className="inline-flex items-center gap-1 text-[11px]"
-                        >
-                          {detail.pipelineStatus === 'running' ? <LuLoader className="size-3 animate-spin" aria-hidden="true" /> : null}
-                          {detail.pipelineStatus === 'success' ? <LuCheck className="size-3" aria-hidden="true" /> : null}
-                          {detail.pipelineStatus === 'failed' ? t('git.mr.ciFailed') : detail.pipelineStatus === 'success' ? t('git.mr.ciPassed') : t('git.mr.ciRunning')}
-                        </Badge>
-                      ) : null}
+                      {detail.pipelineStatus
+                        ? (() => {
+                            const statusText = formatPipelineStatusLabel(detail.pipelineStatus, t)
+                            const ciBadge = (
+                              <Badge
+                                tone={detail.pipelineStatus === 'failed' ? 'fail' : detail.pipelineStatus === 'success' ? 'ok' : 'neutral'}
+                                className="inline-flex items-center gap-1 text-[11px]"
+                              >
+                                {detail.pipelineStatus === 'running' || detail.pipelineStatus === 'pending' ? (
+                                  <LuLoader className="size-3 animate-spin" aria-hidden="true" />
+                                ) : null}
+                                {detail.pipelineStatus === 'failed' ? <LuCircleX className="size-3" aria-hidden="true" /> : null}
+                                {detail.pipelineStatus === 'success' ? <LuCheck className="size-3" aria-hidden="true" /> : null}
+                                {statusText}
+                              </Badge>
+                            )
+                            if (detail.pipelineWebUrl) {
+                              return (
+                                <Tooltip content={`${statusText} · ${t('git.mr.openInBrowser')}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => window.open(detail.pipelineWebUrl, '_blank', 'noopener,noreferrer')}
+                                    className="inline-flex cursor-pointer items-center rounded transition-opacity hover:opacity-85"
+                                  >
+                                    {ciBadge}
+                                  </button>
+                                </Tooltip>
+                              )
+                            }
+                            return ciBadge
+                          })()
+                        : null}
                       {detail.approvals && detail.approvals.approved > 0 ? (
                         <span className="text-[11px] text-ink-soft">{t('git.mr.approvalsCount', { count: detail.approvals.approved })}</span>
                       ) : null}

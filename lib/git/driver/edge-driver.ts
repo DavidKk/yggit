@@ -47,6 +47,7 @@ import {
   setEdgeRemoteUrl,
 } from './edge-git-refs'
 import { commitEdgeChanges, fetchEdgeRepo, fixEdgeCaseIssues, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
+import { broadcastEdgeRepoMutation, subscribeEdgeRepoMutations, withEdgeRepoWriteLock } from './edge-repo-lock'
 import { EdgeRepositoryReader } from './edge-repository-reader'
 import {
   type AddProjectPayload,
@@ -80,6 +81,10 @@ export class EdgeGitDriver implements IGitDriver {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener(EDGE_HANDLE_UPDATED_EVENT, () => {
         this.clearCache()
+      })
+      subscribeEdgeRepoMutations((mutatedRepo) => {
+        this.prepareRefresh(mutatedRepo)
+        dispatchWorktreeChanged(mutatedRepo)
       })
     }
   }
@@ -437,33 +442,38 @@ export class EdgeGitDriver implements IGitDriver {
     }
   }
 
-  private async writableRepository(repo: string, action: string): Promise<EdgeRepositoryReader> {
+  private async withLockedRepo<T>(
+    repo: string,
+    fn: (reader: EdgeRepositoryReader) => Promise<T>,
+    opts?: { requireLocalAction?: string; invalidateLogs?: boolean; notifyWorktreeFiles?: string[] | null }
+  ): Promise<T> {
     const resolved = await this.resolveRepo(repo)
-    if (parseGitHubRepo(resolved) && !resolved.startsWith('edge_')) {
-      throw new Error(`${action} requires a mounted local folder in Edge mode`)
+    if (opts?.requireLocalAction && parseGitHubRepo(resolved) && !resolved.startsWith('edge_')) {
+      throw new Error(`${opts.requireLocalAction} requires a mounted local folder in Edge mode`)
     }
-    return this.repository(resolved)
+    return withEdgeRepoWriteLock(resolved, async () => {
+      const reader = await this.repository(resolved)
+      try {
+        const res = await fn(reader)
+        if (opts?.invalidateLogs) reader.invalidateLogCaches()
+        if (opts?.notifyWorktreeFiles !== undefined) dispatchWorktreeChanged(repo, opts.notifyWorktreeFiles ?? undefined)
+        return res
+      } finally {
+        broadcastEdgeRepoMutation(resolved)
+      }
+    })
   }
 
   async checkoutBranch(repo: string, branch: string, options?: GitCheckoutOptions): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.writableRepository(repo, 'Checking out branch')
-    const res = await checkoutEdgeBranch(reader, branch, options)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => checkoutEdgeBranch(reader, branch, options), { requireLocalAction: 'Checking out branch', invalidateLogs: true })
   }
 
   async createBranch(repo: string, branch: string, startPoint?: string, checkout = true): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.writableRepository(repo, 'Creating branch')
-    const res = await createEdgeBranch(reader, branch, startPoint, checkout)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => createEdgeBranch(reader, branch, startPoint, checkout), { requireLocalAction: 'Creating branch', invalidateLogs: true })
   }
 
   async deleteBranch(repo: string, branch: string, _force = false): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.writableRepository(repo, 'Deleting branch')
-    const res = await deleteEdgeBranch(reader, branch)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => deleteEdgeBranch(reader, branch), { requireLocalAction: 'Deleting branch', invalidateLogs: true })
   }
 
   private unsupportedInEdge(action: string): never {
@@ -487,10 +497,7 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async commit(repo: string, message: string, options?: boolean | GitCommitOptions): Promise<{ ok: boolean; message: string; hash?: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await commitEdgeChanges(reader, message, options)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => commitEdgeChanges(reader, message, options), { invalidateLogs: true })
   }
 
   async undo(_repo: string, _soft = true): Promise<{ ok: boolean; message: string; undoneHash?: string }> {
@@ -527,24 +534,15 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async stage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await stageEdgeFiles(reader, files, all)
-    dispatchWorktreeChanged(repo, files)
-    return res
+    return this.withLockedRepo(repo, (reader) => stageEdgeFiles(reader, files, all), { notifyWorktreeFiles: files ?? null })
   }
 
   async fixCaseIssues(repo: string, files?: string[]): Promise<{ ok: boolean; message: string; fixedCount?: number }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await fixEdgeCaseIssues(reader, files)
-    dispatchWorktreeChanged(repo, files)
-    return res
+    return this.withLockedRepo(repo, (reader) => fixEdgeCaseIssues(reader, files), { notifyWorktreeFiles: files ?? null })
   }
 
   async unstage(repo: string, files?: string[], all = false): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await unstageEdgeFiles(reader, files, all)
-    dispatchWorktreeChanged(repo, files)
-    return res
+    return this.withLockedRepo(repo, (reader) => unstageEdgeFiles(reader, files, all), { notifyWorktreeFiles: files ?? null })
   }
 
   async discard(_repo: string, _files?: string[], _all = false): Promise<{ ok: boolean; message: string }> {
@@ -552,24 +550,15 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async push(repo: string, options?: GitPushOptions): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await pushEdgeRepo(reader, options)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => pushEdgeRepo(reader, options), { invalidateLogs: true })
   }
 
   async pull(repo: string, options?: GitPullOptions): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await pullEdgeRepo(reader, options)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => pullEdgeRepo(reader, options), { invalidateLogs: true })
   }
 
   async fetch(repo: string, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await fetchEdgeRepo(reader, options)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => fetchEdgeRepo(reader, options), { invalidateLogs: true })
   }
 
   async stash(_repo: string, _options: GitStashOptions): Promise<{ ok: boolean; message: string }> {
@@ -593,17 +582,11 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async createTag(repo: string, tag: string, options?: { target?: string; message?: string }): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await createEdgeTag(reader, tag, options)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => createEdgeTag(reader, tag, options), { invalidateLogs: true })
   }
 
   async deleteTag(repo: string, tag: string): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    const res = await deleteEdgeTag(reader, tag)
-    reader.invalidateLogCaches()
-    return res
+    return this.withLockedRepo(repo, (reader) => deleteEdgeTag(reader, tag), { invalidateLogs: true })
   }
 
   async getRemotes(repo: string): Promise<GitRemoteSource[]> {
@@ -625,23 +608,19 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async addRemote(repo: string, name: string, url: string, _pushUrl?: string): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    return addEdgeRemote(reader, name, url)
+    return this.withLockedRepo(repo, (reader) => addEdgeRemote(reader, name, url))
   }
 
   async setRemoteUrl(repo: string, remote: string, url: string): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    return setEdgeRemoteUrl(reader, remote, url)
+    return this.withLockedRepo(repo, (reader) => setEdgeRemoteUrl(reader, remote, url))
   }
 
   async renameRemote(repo: string, oldName: string, newName: string): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    return renameEdgeRemote(reader, oldName, newName)
+    return this.withLockedRepo(repo, (reader) => renameEdgeRemote(reader, oldName, newName))
   }
 
   async removeRemote(repo: string, remote: string): Promise<{ ok: boolean; message: string }> {
-    const reader = await this.repository(await this.resolveRepo(repo))
-    return removeEdgeRemote(reader, remote)
+    return this.withLockedRepo(repo, (reader) => removeEdgeRemote(reader, remote))
   }
 
   async getProjects(): Promise<GitProjectCatalog> {
