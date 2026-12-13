@@ -16,6 +16,7 @@ import { MrProviderIcon } from '@/components/git/mr/MrProviderIcon'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, EmptyState, Tooltip } from '@/components/sk'
+import { isSafeHttpUrl, openSafeExternalUrl } from '@/lib/git/commit-checks'
 import type { BranchCiStatusSummary, MrListScope, PlatformAuthStatus, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import { isBoolean, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
@@ -95,6 +96,7 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
             const matchedCi = branchCi && (!item.headSha || !branchCi.sha || branchCi.sha === item.headSha) ? branchCi : undefined
             const effectiveStatus = item.pipelineStatus ?? matchedCi?.status
             const effectiveUrl = item.pipelineWebUrl ?? matchedCi?.webUrl
+            const safeEffectiveUrl = isSafeHttpUrl(effectiveUrl) ? effectiveUrl : ''
             const ciTooltip = matchedCi ? buildCiTooltip({ summary: matchedCi, t }) : effectiveStatus ? formatPipelineStatusLabel(effectiveStatus, t) : undefined
             const dotNode = <span className={cn('size-1.5 shrink-0 rounded-full', pipelineDotClass(effectiveStatus))} />
             return (
@@ -112,7 +114,7 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
                 className="group flex h-8 cursor-pointer items-center justify-between gap-1.5 rounded px-2 hover:bg-[var(--overlay-08)]"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  {ciTooltip && effectiveUrl ? (
+                  {ciTooltip && safeEffectiveUrl ? (
                     <Tooltip content={ciTooltip} placement="top">
                       <button
                         type="button"
@@ -120,7 +122,7 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
                         aria-label={ciTooltip}
                         onClick={(e) => {
                           e.stopPropagation()
-                          window.open(effectiveUrl, '_blank', 'noopener,noreferrer')
+                          openSafeExternalUrl(safeEffectiveUrl)
                         }}
                         className="inline-flex size-3 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-[var(--overlay-08)]"
                       >
@@ -129,10 +131,14 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
                     </Tooltip>
                   ) : ciTooltip ? (
                     <Tooltip content={ciTooltip} placement="top">
-                      <span className="inline-flex size-3 shrink-0 items-center justify-center">{dotNode}</span>
+                      <span data-mr-ci-dot={effectiveStatus ?? 'none'} className="inline-flex size-3 shrink-0 items-center justify-center">
+                        {dotNode}
+                      </span>
                     </Tooltip>
                   ) : (
-                    dotNode
+                    <span data-mr-ci-dot="none" className="inline-flex size-3 shrink-0 items-center justify-center">
+                      {dotNode}
+                    </span>
                   )}
                   {item.state === 'merged' ? (
                     <LuGitMerge className="size-3.5 shrink-0 text-accent" aria-hidden="true" />

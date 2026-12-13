@@ -269,7 +269,16 @@ describe('Branch CI/CD status indicators', () => {
                 />
                 <MrSidebarSection
                   status={{ state: 'ready', provider: 'github', host: 'github.com', apiBaseUrl: 'https://api.github.com', repoSlug: 'org/repo' }}
-                  items={[mrItem]}
+                  items={[
+                    mrItem,
+                    {
+                      ...mrItem,
+                      number: 43,
+                      title: 'No CI status item',
+                      sourceBranch: 'chore/no-ci',
+                      headSha: '',
+                    },
+                  ]}
                   loading={false}
                   error=""
                   ciByBranch={ciByBranch}
@@ -298,7 +307,11 @@ describe('Branch CI/CD status indicators', () => {
         expect(onSelectBranch).not.toHaveBeenCalled()
 
         const mrCiDot = container.querySelector('button[data-mr-ci-dot="running"]') as HTMLButtonElement | null
+        const mrNoCiDot = container.querySelector('span[data-mr-ci-dot="none"]') as HTMLSpanElement | null
         expect(mrCiDot).not.toBeNull()
+        expect(mrCiDot!.className).toContain('size-3')
+        expect(mrNoCiDot).not.toBeNull()
+        expect(mrNoCiDot!.className).toContain('size-3')
         await act(async () => {
           mrCiDot!.click()
         })
