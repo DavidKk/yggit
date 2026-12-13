@@ -69,11 +69,14 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
   }, [])
 
   const mrWebUrl = mrDetail?.webUrl
-  const effectiveRemoteUrl = remoteUrl || mrWebUrl
+  const effectiveRemoteUrl = remoteUrl || mrDetail?.remoteUrl || mrWebUrl
   const target = useMemo(() => resolvePlatformApiTargetSafe(effectiveRemoteUrl), [effectiveRemoteUrl])
   const mrNumber = mrDetail?.number
   const headSha = mrDetail?.headSha || mrDetail?.diffRefs?.headSha || ''
-  const cacheKey = useMemo(() => (repo && mrNumber ? buildMrCommentsCacheKey({ mode, repo, number: mrNumber, headSha }) : ''), [headSha, mode, mrNumber, repo])
+  const cacheKey = useMemo(
+    () => (repo && mrNumber ? buildMrCommentsCacheKey({ mode, repo, number: mrNumber, headSha, remoteUrl: effectiveRemoteUrl }) : ''),
+    [effectiveRemoteUrl, headSha, mode, mrNumber, repo]
+  )
 
   const loadComments = useCallback(
     async (opts?: { forceRefresh?: boolean }) => {
@@ -88,6 +91,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
           if (!currentUsername) {
             if (mode === 'local') {
               const s = new URLSearchParams({ repo })
+              if (effectiveRemoteUrl) s.set('remoteUrl', effectiveRemoteUrl)
               fetch(`/api/git/mr/status?${s.toString()}`)
                 .then((r) => (r.ok ? (r.json() as Promise<{ ok?: boolean; status?: PlatformAuthStatus }>) : null))
                 .then((b) => {
@@ -111,6 +115,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
         const next = await deduplicateMrCommentsRequest(opts?.forceRefresh ? `${cacheKey}:force` : cacheKey, async () => {
           if (mode === 'local') {
             const search = new URLSearchParams({ repo, number: String(mrNumber) })
+            if (effectiveRemoteUrl) search.set('remoteUrl', effectiveRemoteUrl)
             if (opts?.forceRefresh) search.set('refresh', '1')
             const res = await fetch(`/api/git/mr/comments?${search.toString()}`)
             const body = (await res.json().catch(() => null)) as { ok?: boolean; status?: PlatformAuthStatus; collection?: PlatformReviewCommentCollection } | null
@@ -181,7 +186,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
           const res = await fetch('/api/git/mr/comments', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repo, number: mrNumber, ...payloadInput }),
+            body: JSON.stringify({ repo, ...(effectiveRemoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}), number: mrNumber, ...payloadInput }),
           })
           const body = (await res.json().catch(() => null)) as {
             ok?: boolean
@@ -244,7 +249,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
           const res = await fetch('/api/git/mr/comments', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repo, number: mrNumber, threadId, resolved }),
+            body: JSON.stringify({ repo, ...(effectiveRemoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}), number: mrNumber, threadId, resolved }),
           })
           const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } } | null
           if (!res.ok || !body?.ok) {
@@ -286,7 +291,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
           const res = await fetch('/api/git/mr/comments', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repo, number: mrNumber, noteId, body: nextBody }),
+            body: JSON.stringify({ repo, ...(effectiveRemoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}), number: mrNumber, noteId, body: nextBody }),
           })
           const payload = (await res.json().catch(() => null)) as { ok?: boolean; note?: PlatformReviewNote; error?: { message?: string } } | null
           if (!res.ok || !payload?.ok) {
@@ -338,7 +343,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
           const res = await fetch('/api/git/mr/comments', {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repo, number: mrNumber, noteId }),
+            body: JSON.stringify({ repo, ...(effectiveRemoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}), number: mrNumber, noteId }),
           })
           const payload = (await res.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } } | null
           if (!res.ok || !payload?.ok) {

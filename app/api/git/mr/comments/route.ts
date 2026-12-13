@@ -8,13 +8,14 @@ export const runtime = 'nodejs'
 export const GET = defineApiRoute('get:/api/git/mr/comments', async ({ request }) => {
   const url = new URL(request.url)
   const repo = url.searchParams.get('repo') || undefined
+  const remoteUrl = url.searchParams.get('remoteUrl') || undefined
   const rawNumber = url.searchParams.get('number')
   if (!rawNumber || !/^\d+$/.test(rawNumber)) {
     return apiBadRequest('Merge request number is required')
   }
   const forceRefresh = url.searchParams.get('refresh') === '1'
   try {
-    const result = await listLocalMrComments({ repo, number: Number(rawNumber), forceRefresh })
+    const result = await listLocalMrComments({ repo, remoteUrl, number: Number(rawNumber), forceRefresh })
     return apiOk(result)
   } catch (error) {
     return apiErrorFromThrown(error, 'Failed to read merge request comments')
@@ -24,6 +25,7 @@ export const GET = defineApiRoute('get:/api/git/mr/comments', async ({ request }
 export const POST = defineApiRoute('post:/api/git/mr/comments', async ({ request }) => {
   const payload = (await request.json().catch(() => null)) as {
     repo?: unknown
+    remoteUrl?: unknown
     number?: unknown
     body?: unknown
     replyToThreadId?: unknown
@@ -71,6 +73,7 @@ export const POST = defineApiRoute('post:/api/git/mr/comments', async ({ request
   try {
     const result = await createLocalMrComment({
       repo: typeof payload?.repo === 'string' ? payload.repo : undefined,
+      remoteUrl: typeof payload?.remoteUrl === 'string' ? payload.remoteUrl : undefined,
       number,
       input,
     })
@@ -83,6 +86,7 @@ export const POST = defineApiRoute('post:/api/git/mr/comments', async ({ request
 export const PATCH = defineApiRoute('patch:/api/git/mr/comments', async ({ request }) => {
   const payload = (await request.json().catch(() => null)) as {
     repo?: unknown
+    remoteUrl?: unknown
     number?: unknown
     threadId?: unknown
     resolved?: unknown
@@ -92,13 +96,14 @@ export const PATCH = defineApiRoute('patch:/api/git/mr/comments', async ({ reque
 
   const number = typeof payload?.number === 'number' && Number.isInteger(payload.number) && payload.number > 0 ? payload.number : 0
   const repo = typeof payload?.repo === 'string' ? payload.repo : undefined
+  const remoteUrl = typeof payload?.remoteUrl === 'string' ? payload.remoteUrl : undefined
   const noteId = typeof payload?.noteId === 'string' ? payload.noteId.trim() : ''
   const commentBody = typeof payload?.body === 'string' ? payload.body.trim() : ''
 
   if (number && noteId) {
     if (!commentBody) return apiBadRequest('Comment body is required')
     try {
-      const result = await updateLocalMrComment({ repo, number, noteId, body: commentBody })
+      const result = await updateLocalMrComment({ repo, remoteUrl, number, noteId, body: commentBody })
       return apiOk(result)
     } catch (error) {
       return apiErrorFromThrown(error, 'Failed to update review comment')
@@ -113,6 +118,7 @@ export const PATCH = defineApiRoute('patch:/api/git/mr/comments', async ({ reque
   try {
     const result = await resolveLocalMrThread({
       repo,
+      remoteUrl,
       number,
       threadId,
       resolved: payload.resolved,
@@ -126,6 +132,7 @@ export const PATCH = defineApiRoute('patch:/api/git/mr/comments', async ({ reque
 export const DELETE = defineApiRoute('delete:/api/git/mr/comments', async ({ request }) => {
   const payload = (await request.json().catch(() => null)) as {
     repo?: unknown
+    remoteUrl?: unknown
     number?: unknown
     noteId?: unknown
   } | null
@@ -135,13 +142,14 @@ export const DELETE = defineApiRoute('delete:/api/git/mr/comments', async ({ req
   const number = typeof rawNumber === 'number' && Number.isInteger(rawNumber) && rawNumber > 0 ? rawNumber : 0
   const noteId = (typeof payload?.noteId === 'string' ? payload.noteId : url.searchParams.get('noteId') || '').trim()
   const repo = typeof payload?.repo === 'string' ? payload.repo : url.searchParams.get('repo') || undefined
+  const remoteUrl = typeof payload?.remoteUrl === 'string' ? payload.remoteUrl : url.searchParams.get('remoteUrl') || undefined
 
   if (!number || !noteId) {
     return apiBadRequest('Valid merge request number and noteId are required')
   }
 
   try {
-    const result = await deleteLocalMrComment({ repo, number, noteId })
+    const result = await deleteLocalMrComment({ repo, remoteUrl, number, noteId })
     return apiOk(result)
   } catch (error) {
     return apiErrorFromThrown(error, 'Failed to delete review comment')

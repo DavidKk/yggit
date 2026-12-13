@@ -8,6 +8,7 @@ import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getDriverMode } from '@/lib/git/driver'
 import { buildMrDetailCacheKey, clearMrClientCache, isMrDetailCacheFresh, readCachedMrDetail } from '@/lib/git/mr-client-cache'
 import { collectMrInvolvedCommits, type MrDetailLogNavigation, type MrLogFindRequest } from '@/lib/git/mr-links'
+import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
 import type { PlatformMergeRequestDetail, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitSelection } from '@/lib/git/types'
 
@@ -73,9 +74,19 @@ export function useSelectedMrContext({
   const [mrDetail, setMrDetail] = useState<PlatformMergeRequestDetail | null>(null)
   const mrDetailRef = useRef<PlatformMergeRequestDetail | null>(null)
   mrDetailRef.current = mrDetail
+  const [selectedMrRemote, setSelectedMrRemote] = useState<{ url?: string; name?: string }>({})
+  const selectedMrRemoteRef = useRef(selectedMrRemote)
+  selectedMrRemoteRef.current = selectedMrRemote
   const [bothTouchedFiles, setBothTouchedFiles] = useState<string[]>([])
   const [pendingLogFind, setPendingLogFind] = useState<MrLogFindRequest | null>(null)
   const findNonceRef = useRef(0)
+  const distinctPlatformRemotes = useMemo(
+    () => resolveDistinctPlatformRemotes({ remoteUrl: view?.remoteUrl, remoteSources: view?.remoteSources }),
+    [view?.remoteSources, view?.remoteUrl]
+  )
+  useEffect(() => {
+    setSelectedMrRemote({})
+  }, [view?.repo])
   const consumePendingLogFind = useCallback((nonce: number) => {
     setPendingLogFind((prev) => (prev && prev.nonce === nonce ? null : prev))
   }, [])
@@ -102,7 +113,13 @@ export function useSelectedMrContext({
     }
     let cancelled = false
     const mode = getDriverMode()
-    const detailKey = buildMrDetailCacheKey({ mode, repo: view.repo, commitHash: selectedHash })
+    const candidateRemotes =
+      distinctPlatformRemotes.length > 0
+        ? distinctPlatformRemotes
+        : [{ id: 'primary', remoteName: 'origin', aliasNames: ['origin'], remoteUrl: view.remoteUrl || '', target: null }]
+    const currentRemoteUrl = selectedMrRemoteRef.current.url
+    const preferredUrl = currentRemoteUrl || candidateRemotes[0]?.remoteUrl || view.remoteUrl
+    const detailKey = buildMrDetailCacheKey({ mode, repo: view.repo, remoteUrl: preferredUrl, commitHash: selectedHash })
     const cached = readCachedMrDetail(detailKey)
     const existing = mrDetailRef.current
     const alreadyMatched = Boolean(
@@ -112,17 +129,37 @@ export function useSelectedMrContext({
     if (cached && (cached.detail || !alreadyMatched)) {
       setMrDetail(cached.detail)
     }
+    const fetchAcrossRemotes = async (forceRefresh = false) => {
+      const activeRemoteUrl = selectedMrRemoteRef.current.url
+      const ordered =
+        activeRemoteUrl && candidateRemotes.some((r) => r.remoteUrl === activeRemoteUrl)
+          ? [...candidateRemotes.filter((r) => r.remoteUrl === activeRemoteUrl), ...candidateRemotes.filter((r) => r.remoteUrl !== activeRemoteUrl)]
+          : candidateRemotes
+      for (const candidate of ordered) {
+        if (cancelled) return
+        const detail = await loadDetail({
+          commitHash: selectedHash,
+          remoteUrl: candidate.remoteUrl || undefined,
+          remoteName: candidate.remoteName,
+          forceRefresh,
+        })
+        if (detail) {
+          if (!cancelled) {
+            setSelectedMrRemote({ url: detail.remoteUrl || candidate.remoteUrl || undefined, name: detail.remoteName || candidate.remoteName })
+            setMrDetail(detail)
+          }
+          return
+        }
+      }
+      if (!cancelled) setMrDetail(null)
+    }
     if (!alreadyMatched && (!cached || !isMrDetailCacheFresh(cached))) {
-      void loadDetail({ commitHash: selectedHash }).then((detail) => {
-        if (!cancelled) setMrDetail(detail)
-      })
+      void fetchAcrossRemotes(false)
     }
     const refreshDetail = (event?: Event) => {
       const force = Boolean((event as CustomEvent<{ force?: boolean }> | undefined)?.detail?.force)
       if (force) clearMrClientCache(view.repo)
-      void loadDetail({ commitHash: selectedHash, forceRefresh: force }).then((detail) => {
-        if (!cancelled) setMrDetail(detail)
-      })
+      void fetchAcrossRemotes(force)
     }
     window.addEventListener('yggit:mr_refresh', refreshDetail)
     window.addEventListener('yggit:projects_updated', refreshDetail)
@@ -131,7 +168,7 @@ export function useSelectedMrContext({
       window.removeEventListener('yggit:mr_refresh', refreshDetail)
       window.removeEventListener('yggit:projects_updated', refreshDetail)
     }
-  }, [view?.repo, selectedHash, loadDetail])
+  }, [view?.repo, view?.remoteUrl, selectedHash, loadDetail, distinctPlatformRemotes])
 
   const effectiveConflictFiles = useMemo(() => {
     const base = selectedConflict?.conflictFiles ?? []
@@ -161,15 +198,19 @@ export function useSelectedMrContext({
   const handleSelectMr = useCallback(
     async (item: PlatformMergeRequestSummary) => {
       if (!view) return
+      const targetRemoteUrl = item.remoteUrl || view.remoteUrl
+      const targetRemoteName = item.remoteName
+      setSelectedMrRemote({ url: targetRemoteUrl, name: targetRemoteName })
       const candidateTip =
         item.mergeCommitSha ||
         item.squashCommitSha ||
         item.headSha ||
         view.branches.find((b) => b.name === item.sourceBranch)?.tip ||
+        (targetRemoteName ? view.remotes.find((r) => r.remote === targetRemoteName && r.branch === item.sourceBranch)?.tip : undefined) ||
         view.remotes.find((r) => r.branch === item.sourceBranch)?.tip ||
         ''
 
-      const detail = await loadDetail({ number: item.number, branch: item.sourceBranch })
+      const detail = await loadDetail({ number: item.number, branch: item.sourceBranch, remoteUrl: targetRemoteUrl, remoteName: targetRemoteName })
       setMrDetail(detail)
       if (candidateTip) {
         onSelectHash(candidateTip)
@@ -289,7 +330,7 @@ export function useSelectedMrContext({
   const mrReviewState = useMrReviewThreads({
     repo: view?.repo || '',
     mrDetail,
-    remoteUrl: view?.remoteUrl,
+    remoteUrl: mrDetail?.remoteUrl || selectedMrRemote.url || view?.remoteUrl,
   })
 
   return {

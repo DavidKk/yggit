@@ -994,6 +994,9 @@ export type GitMessages = {
     authTooltip: string
     manageAuthAction: string
     manageAuthConnected: string
+    remoteAuthManageMenu: string
+    remoteAuthReadyTip: string
+    remoteAuthManageTip: string
     manageModalTitle: string
     manageModalDesc: string
     manageStatusReady: string

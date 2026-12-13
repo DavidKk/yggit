@@ -12,19 +12,22 @@ import {
   LuFolder,
   LuFolderGit2,
   LuGitBranch,
+  LuKeyRound,
   LuLogOut,
   LuTag,
   LuTriangleAlert,
 } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
-import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
+import { useMultiRemoteBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
+import { useRemoteHostAuthStates } from '@/components/git/hooks/useRemoteHostAuthStates'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Tooltip } from '@/components/sk'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { maskUserHomePath } from '@/lib/format-home-path'
+import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -167,7 +170,12 @@ export function useSidebarSections({
 }: UseSidebarSectionsOptions): SidebarSectionItem[] {
   const t = useT()
   const notify = useNotification()
-  const { ciByBranch } = useBranchCiStatuses({ repo: view.repo, remoteUrl: view.remoteUrl })
+  const distinctPlatformRemotes = useMemo(
+    () => resolveDistinctPlatformRemotes({ remoteUrl: view.remoteUrl, remoteSources: view.remoteSources }),
+    [view.remoteSources, view.remoteUrl]
+  )
+  const { ciByBranch, ciByRemoteName } = useMultiRemoteBranchCiStatuses({ repo: view.repo, sources: distinctPlatformRemotes })
+  const remoteAuthBySource = useRemoteHostAuthStates({ remoteUrl: view.remoteUrl, remoteSources: view.remoteSources })
   const animatedStashes = useAnimatedStashList(filteredStashes, view.repo)
 
   const openWorktreeFolder = useCallback(
@@ -257,6 +265,13 @@ export function useSidebarSections({
           const sourceId = `remote-source:${group.source}`
           const expanded = Boolean(remoteNeedle) || (openRemotes[group.source] ?? remoteDefault)
           const sourceUpdates = updatesByRemote.get(group.source) || 0
+          const authState = remoteAuthBySource.get(group.source)
+          const remoteCiByBranch = ciByRemoteName.get(group.source) ?? ciByBranch
+          const authTooltip = authState
+            ? authState.authorized
+              ? t('git.mr.remoteAuthReadyTip', { host: authState.host, username: authState.username || authState.host })
+              : t('git.mr.remoteAuthManageTip', { host: authState.host })
+            : ''
           return [
             {
               id: sourceId,
@@ -296,6 +311,29 @@ export function useSidebarSections({
                   <span data-git-sidebar-label className="min-w-0 flex-1 truncate whitespace-nowrap text-left text-xs select-text">
                     {group.source}
                   </span>
+                  {authState ? (
+                    <Tooltip content={authTooltip} placement="top">
+                      <button
+                        type="button"
+                        data-remote-auth-button={group.source}
+                        aria-label={authTooltip}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          window.dispatchEvent(
+                            new CustomEvent('yggit:open_mr_auth', {
+                              detail: { repo: view.repo, remoteUrl: authState.remoteUrl, remoteName: group.source },
+                            })
+                          )
+                        }}
+                        className={cn(
+                          'inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded transition-opacity hover:bg-[var(--overlay-08)] focus-visible:opacity-100',
+                          authState.authorized ? 'text-ok/85 hover:text-ok opacity-100' : 'text-ink-soft opacity-0 group-hover/remote:opacity-100 hover:text-ink'
+                        )}
+                      >
+                        <LuKeyRound className="size-3" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  ) : null}
                   {soloRemote === group.source ? (
                     <Badge tone="accent" size="mini" dot={false} className="shrink-0 select-none">
                       {t('git.operations.soloBadge') || 'Solo'}
@@ -347,7 +385,7 @@ export function useSidebarSections({
                           parentId={row.parentId}
                           repo={view.repo}
                           updateByName={updateByName}
-                          ciByBranch={ciByBranch}
+                          ciByBranch={remoteCiByBranch}
                           remoteSource={group.source}
                           sidebarSpotlightMap={sidebarSpotlightMap}
                           onClearSidebarSpotlight={onClearSidebarSpotlight}

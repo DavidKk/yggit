@@ -18,6 +18,7 @@ import {
   LuGitCommitHorizontal,
   LuGitMerge,
   LuHash,
+  LuKeyRound,
   LuPencil,
   LuText,
   LuTrash2,
@@ -32,6 +33,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteRemove, applyOptimisticTagDelete } from '@/lib/git/optimistic-updates'
+import { resolvePlatformRepoTarget } from '@/lib/git/platform-api'
 import type { GitLogView, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 
 import { type BranchNode, collectAllBranchItems, collectFolderIds } from './sidebarUtils'
@@ -409,6 +411,7 @@ export function useSidebarContextMenus({
 
     const remoteSource = view.remoteSources?.find((r) => r.name === group.source)
     const remoteUrl = remoteSource?.url || (group.source === 'origin' ? view.remoteUrl : '') || ''
+    const platformTarget = resolvePlatformRepoTarget({ remoteUrl })
 
     const items: FloatingMenuItem[] = [
       {
@@ -420,6 +423,22 @@ export function useSidebarContextMenus({
           quoteRemoteToAgent(group.source, remoteUrl, view.repo)
         },
       },
+      ...(platformTarget
+        ? [
+            {
+              key: 'manage-remote-auth',
+              label: t('git.mr.remoteAuthManageMenu', { host: platformTarget.host }),
+              icon: <LuKeyRound className="size-3.5 shrink-0 text-accent" />,
+              onSelect: () => {
+                window.dispatchEvent(
+                  new CustomEvent('yggit:open_mr_auth', {
+                    detail: { repo: view.repo, remoteUrl, remoteName: group.source },
+                  })
+                )
+              },
+            } satisfies FloatingMenuItem,
+          ]
+        : []),
       {
         key: 'fetch-remote',
         label: (t('git.operations.fetchRemoteActionSimple') || `Fetch ${group.source}`).replace('{remote}', group.source),

@@ -34,20 +34,25 @@ function isMrListScope(value: unknown): value is MrListScope {
 export interface UseMergeRequestsOptions {
   repo?: string
   remoteUrl?: string
+  remoteName?: string
   currentBranch?: string
+  scopeOverride?: MrListScope
+  queryOverride?: string
   /** Lazy load trigger: only fetches remote PR/MR list when true (e.g. sidebar section expanded). */
   enabled?: boolean
 }
 
-export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = false }: UseMergeRequestsOptions) {
+export function useMergeRequests({ repo, remoteUrl, remoteName, currentBranch, scopeOverride, queryOverride, enabled = false }: UseMergeRequestsOptions) {
   const mode = getDriverMode()
   const [status, setStatus] = useState<PlatformAuthStatus>({ state: 'unsupported', reason: 'local_only' })
   const [items, setItems] = useState<PlatformMergeRequestSummary[]>([])
   const [totalCount, setTotalCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [scope, setScope] = useGitUiPref<MrListScope>('git.mr.scope', 'current', isMrListScope)
-  const [query, setQuery] = useState('')
+  const [internalScope, setScope] = useGitUiPref<MrListScope>('git.mr.scope', 'current', isMrListScope)
+  const [internalQuery, setQuery] = useState('')
+  const scope = scopeOverride ?? internalScope
+  const query = queryOverride !== undefined ? queryOverride : internalQuery
   const mountedRef = useRef(true)
   const statusStateRef = useRef<PlatformAuthStatus['state']>(status.state)
   statusStateRef.current = status.state
@@ -65,7 +70,7 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
     async (opts?: { forceRefresh?: boolean; nextScope?: MrListScope }) => {
       if (!repo || process.env.NODE_ENV === 'test') return
       const activeScope = opts?.nextScope ?? scope
-      const cacheKey = buildMrListCacheKey({ mode, repo, scope: activeScope, branch: currentBranch, query })
+      const cacheKey = buildMrListCacheKey({ mode, repo, scope: activeScope, branch: currentBranch, query, remoteUrl })
       const cached = readCachedMrList(cacheKey)
       if (cached && mountedRef.current) {
         setStatus(cached.status)
@@ -91,6 +96,7 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
       try {
         if (mode === 'local') {
           const search = new URLSearchParams({ repo, scope: activeScope })
+          if (remoteUrl) search.set('remoteUrl', remoteUrl)
           if (activeScope === 'current' && currentBranch) search.set('branch', currentBranch)
           if (query.trim()) search.set('q', query.trim())
           if (opts?.forceRefresh) search.set('refresh', '1')
@@ -108,7 +114,12 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
             return
           }
           if (body.status) setStatus(body.status)
-          const nextItems = Array.isArray(body.items) ? body.items : []
+          const rawItems = Array.isArray(body.items) ? body.items : []
+          const nextItems = rawItems.map((item) => ({
+            ...item,
+            ...(remoteUrl && !item.remoteUrl ? { remoteUrl } : {}),
+            ...(remoteName && !item.remoteName ? { remoteName } : {}),
+          }))
           const nextTotal = typeof body.totalCount === 'number' ? body.totalCount : nextItems.length
           setItems(nextItems)
           setTotalCount(nextTotal)
@@ -159,10 +170,15 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
             : Promise.resolve(null),
         ])
         if (mountedRef.current) {
-          const nextTotal = allOpen ? allOpen.items.length : remoteItems.length
-          setItems(remoteItems)
+          const taggedItems = remoteItems.map((item) => ({
+            ...item,
+            ...(remoteUrl ? { remoteUrl } : {}),
+            ...(remoteName ? { remoteName } : {}),
+          }))
+          const nextTotal = allOpen ? allOpen.items.length : taggedItems.length
+          setItems(taggedItems)
           setTotalCount(nextTotal)
-          writeCachedMrList(cacheKey, { status: nextStatus, items: remoteItems, totalCount: nextTotal })
+          writeCachedMrList(cacheKey, { status: nextStatus, items: taggedItems, totalCount: nextTotal })
         }
       } catch (err) {
         if (!mountedRef.current) return
@@ -181,7 +197,7 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
         if (mountedRef.current) setLoading(false)
       }
     },
-    [repo, scope, target, mode, currentBranch, query, remoteUrl]
+    [repo, scope, target, mode, currentBranch, query, remoteUrl, remoteName]
   )
 
   useEffect(() => {
@@ -212,11 +228,22 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
   }, [enabled, loadList, repo])
 
   const loadDetail = useCallback(
-    async (lookup: { number?: number; commitHash?: string; branch?: string; forceRefresh?: boolean }): Promise<PlatformMergeRequestDetail | null> => {
-      if (!repo || !target || process.env.NODE_ENV === 'test') return null
+    async (lookup: {
+      number?: number
+      commitHash?: string
+      branch?: string
+      remoteUrl?: string
+      remoteName?: string
+      forceRefresh?: boolean
+    }): Promise<PlatformMergeRequestDetail | null> => {
+      const effectiveRemoteUrl = lookup.remoteUrl ?? remoteUrl
+      const effectiveRemoteName = lookup.remoteName ?? remoteName
+      const effectiveTarget = effectiveRemoteUrl ? resolvePlatformRepoTarget({ remoteUrl: effectiveRemoteUrl }) : target
+      if (!repo || !effectiveTarget || process.env.NODE_ENV === 'test') return null
       const detailKey = buildMrDetailCacheKey({
         mode,
         repo,
+        remoteUrl: effectiveRemoteUrl,
         commitHash: lookup.commitHash,
         number: lookup.number,
         branch: lookup.branch,
@@ -229,6 +256,7 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
         try {
           if (mode === 'local') {
             const search = new URLSearchParams({ repo })
+            if (effectiveRemoteUrl) search.set('remoteUrl', effectiveRemoteUrl)
             if (lookup.number) search.set('number', String(lookup.number))
             if (lookup.commitHash) search.set('commit', lookup.commitHash)
             if (lookup.branch) search.set('branch', lookup.branch)
@@ -239,8 +267,14 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
               status?: PlatformAuthStatus
               detail?: PlatformMergeRequestDetail | null
             } | null
-            if (body?.status && mountedRef.current) setStatus(body.status)
-            const nextDetail = body?.detail ?? null
+            if (body?.status && mountedRef.current && (!lookup.remoteUrl || lookup.remoteUrl === remoteUrl)) setStatus(body.status)
+            const nextDetail = body?.detail
+              ? {
+                  ...body.detail,
+                  ...(effectiveRemoteUrl && !body.detail.remoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}),
+                  ...(effectiveRemoteName && !body.detail.remoteName ? { remoteName: effectiveRemoteName } : {}),
+                }
+              : null
             if (body?.ok && body?.status?.state === 'ready') {
               writeCachedMrDetail(detailKey, nextDetail)
             } else if (body?.status?.state === 'unauthenticated') {
@@ -249,22 +283,32 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
             return nextDetail
           }
 
-          const cred = await getStoredEdgeGitCredential(target.origin)
+          const cred = await getStoredEdgeGitCredential(effectiveTarget.origin)
           if (!cred?.password) return null
           const { detail } = await getPlatformMergeRequestDetail({
-            remoteUrl,
+            remoteUrl: effectiveRemoteUrl,
             token: cred.password,
-            ...lookup,
-            onUnauthorized: () => void clearEdgeGitCredential(target.origin),
+            number: lookup.number,
+            commitHash: lookup.commitHash,
+            branch: lookup.branch,
+            forceRefresh: lookup.forceRefresh,
+            onUnauthorized: () => void clearEdgeGitCredential(effectiveTarget.origin),
           })
-          writeCachedMrDetail(detailKey, detail)
-          return detail
+          const taggedDetail = detail
+            ? {
+                ...detail,
+                ...(effectiveRemoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}),
+                ...(effectiveRemoteName ? { remoteName: effectiveRemoteName } : {}),
+              }
+            : null
+          writeCachedMrDetail(detailKey, taggedDetail)
+          return taggedDetail
         } catch {
           return cached?.detail ?? null
         }
       })
     },
-    [repo, target, mode, remoteUrl]
+    [repo, target, mode, remoteUrl, remoteName]
   )
 
   const revokeAuthorization = useCallback(async (): Promise<boolean> => {
@@ -305,7 +349,7 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
         mode,
         protocol: target.origin.startsWith('http://') ? 'http' : 'https',
         operation: 'fetch',
-        remoteName: 'origin',
+        remoteName: remoteName || 'origin',
         remoteUrl: remoteUrl || target.origin,
         origin: target.origin,
         host: target.host,
@@ -352,7 +396,7 @@ export function useMergeRequests({ repo, remoteUrl, currentBranch, enabled = fal
       await loadList({ forceRefresh: true })
       return true
     },
-    [target, mode, remoteUrl, repo, loadList, revokeAuthorization]
+    [target, mode, remoteUrl, remoteName, repo, loadList, revokeAuthorization]
   )
 
   return {

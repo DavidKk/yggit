@@ -59,6 +59,9 @@ export interface PlatformMergeRequestSummary {
   /** GitHub PR number or GitLab MR iid */
   number: number
   provider: PlatformProvider
+  /** Optional local git remote alias & URL this item originated from (multi-remote repos). */
+  remoteName?: string
+  remoteUrl?: string
   title: string
   state: 'open' | 'merged' | 'closed'
   isDraft: boolean

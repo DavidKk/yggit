@@ -744,7 +744,13 @@ export function GitSidebar({
             </section>
           )
         })}
-        <MrSidebarCollapsibleSection repo={view.repo} remoteUrl={view.remoteUrl} currentBranch={view.branch} onSelectMr={onSelectMr || (() => {})} />
+        <MrSidebarCollapsibleSection
+          repo={view.repo}
+          remoteUrl={view.remoteUrl}
+          remoteSources={view.remoteSources}
+          currentBranch={view.branch}
+          onSelectMr={onSelectMr || (() => {})}
+        />
       </nav>
       {contextMenu ? (
         <FloatingMenu anchor={contextMenu.anchor} ariaLabel={contextMenu.ariaLabel} color="var(--accent)" onClose={() => setContextMenu(null)} items={contextMenu.items} />

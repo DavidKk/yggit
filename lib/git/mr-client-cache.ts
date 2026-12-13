@@ -1,5 +1,6 @@
 'use client'
 
+import { normalizeRemoteCacheKey } from '@/lib/git/platform-api/remote-sources'
 import type { MrListScope, PlatformAuthStatus, PlatformMergeRequestDetail, PlatformMergeRequestSummary, PlatformReviewCommentCollection } from '@/lib/git/platform-mr-types'
 
 export const MR_LIST_FRESH_MS = 3 * 60_000
@@ -100,14 +101,14 @@ function ensureHydrated(): void {
   }
 }
 
-export function buildMrListCacheKey(params: { mode: string; repo: string; scope: MrListScope; branch?: string; query?: string }): string {
-  const { mode, repo, scope, branch = '', query = '' } = params
-  return JSON.stringify([mode, repo.trim(), scope, scope === 'current' ? branch.trim() : '', query.trim()])
+export function buildMrListCacheKey(params: { mode: string; repo: string; scope: MrListScope; branch?: string; query?: string; remoteUrl?: string }): string {
+  const { mode, repo, scope, branch = '', query = '', remoteUrl = '' } = params
+  return JSON.stringify([mode, repo.trim(), normalizeRemoteCacheKey(remoteUrl), scope, scope === 'current' ? branch.trim() : '', query.trim()])
 }
 
-export function buildMrDetailCacheKey(params: { mode: string; repo: string; commitHash?: string; number?: number; branch?: string }): string {
-  const { mode, repo, commitHash = '', number = 0, branch = '' } = params
-  return JSON.stringify([mode, repo.trim(), commitHash.trim(), number, branch.trim()])
+export function buildMrDetailCacheKey(params: { mode: string; repo: string; commitHash?: string; number?: number; branch?: string; remoteUrl?: string }): string {
+  const { mode, repo, commitHash = '', number = 0, branch = '', remoteUrl = '' } = params
+  return JSON.stringify([mode, repo.trim(), normalizeRemoteCacheKey(remoteUrl), commitHash.trim(), number, branch.trim()])
 }
 
 /** Read cached MR list entry for stale-while-revalidate display with zero loading flicker. */
@@ -158,9 +159,9 @@ export function writeCachedMrDetail(key: string, detail: PlatformMergeRequestDet
   writeStorageMap(DETAIL_STORAGE_KEY, detailMemoryCache, MAX_DETAIL_ENTRIES)
 }
 
-export function buildMrCommentsCacheKey(params: { mode: string; repo: string; number: number; headSha?: string }): string {
-  const { mode, repo, number, headSha = '' } = params
-  return JSON.stringify([mode, repo.trim(), number, headSha.trim()])
+export function buildMrCommentsCacheKey(params: { mode: string; repo: string; number: number; headSha?: string; remoteUrl?: string }): string {
+  const { mode, repo, number, headSha = '', remoteUrl = '' } = params
+  return JSON.stringify([mode, repo.trim(), normalizeRemoteCacheKey(remoteUrl), number, headSha.trim()])
 }
 
 export function readCachedMrComments(key: string): CachedMrCommentsEntry | null {

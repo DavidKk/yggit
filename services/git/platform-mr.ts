@@ -34,12 +34,7 @@ import { resolveGitRepo } from '@/services/git/read'
 
 const execFileAsync = promisify(execFile)
 
-async function resolvePrimaryRemoteUrl(repo: string): Promise<string> {
-  const originUrl = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', 'origin'], { timeout: 5000, encoding: 'utf8' })
-    .then((r) => r.stdout.trim())
-    .catch(() => '')
-  if (originUrl) return originUrl
-
+async function readRepoRemotes(repo: string): Promise<Array<{ name: string; url: string }>> {
   const remoteNames = await execFileAsync('git', ['-C', repo, 'remote'], { timeout: 5000, encoding: 'utf8' })
     .then((r) =>
       r.stdout
@@ -47,27 +42,57 @@ async function resolvePrimaryRemoteUrl(repo: string): Promise<string> {
         .map((line) => line.trim())
         .filter(Boolean)
     )
-    .catch(() => [])
-  for (const name of remoteNames) {
-    const candidate = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', name], { timeout: 5000, encoding: 'utf8' })
-      .then((r) => r.stdout.trim())
-      .catch(() => '')
-    if (candidate) return candidate
+    .catch((): string[] => [])
+  const ordered = remoteNames.includes('origin') ? ['origin', ...remoteNames.filter((n) => n !== 'origin')] : remoteNames
+  const entries = await Promise.all(
+    ordered.map(async (name) => {
+      const url = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', name], { timeout: 5000, encoding: 'utf8' })
+        .then((r) => r.stdout.trim())
+        .catch(() => '')
+      return url ? { name, url } : null
+    })
+  )
+  return entries.filter((item): item is { name: string; url: string } => Boolean(item))
+}
+
+function remoteIdentitySignature(remoteUrl: string): string {
+  const target = resolvePlatformRepoTarget({ remoteUrl })
+  if (target) return `${target.provider}::${target.origin.toLowerCase()}::${target.repoSlug.toLowerCase()}`
+  return remoteUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase()
+}
+
+async function resolveTargetRemote(repo: string, remoteUrlOverride?: string): Promise<{ remoteUrl: string; remoteName?: string }> {
+  const remotes = await readRepoRemotes(repo)
+  const requested = remoteUrlOverride?.trim()
+  if (requested) {
+    const requestedSig = remoteIdentitySignature(requested)
+    const matched = remotes.find((r) => r.url === requested || remoteIdentitySignature(r.url) === requestedSig)
+    if (!matched) {
+      throw new Error('Requested remoteUrl does not match any configured remote in this repository')
+    }
+    return { remoteUrl: matched.url, remoteName: matched.name }
   }
-  return ''
+  const primary = remotes[0]
+  return primary ? { remoteUrl: primary.url, remoteName: primary.name } : { remoteUrl: '' }
 }
 
 async function resolveRepoContext(
-  repoInput?: string
-): Promise<{ repo: string; remoteUrl: string; token?: string; refreshToken?: string; expiresAt?: number; provider?: 'github' | 'gitlab'; origin?: string }> {
+  repoInput?: string,
+  remoteUrlOverride?: string
+): Promise<{ repo: string; remoteUrl: string; remoteName?: string; token?: string; refreshToken?: string; expiresAt?: number; provider?: 'github' | 'gitlab'; origin?: string }> {
   const repo = await resolveGitRepo(repoInput)
-  const remoteUrl = await resolvePrimaryRemoteUrl(repo)
+  const { remoteUrl, remoteName } = await resolveTargetRemote(repo, remoteUrlOverride)
   const target = resolvePlatformRepoTarget({ remoteUrl })
-  if (!target) return { repo, remoteUrl }
+  if (!target) return { repo, remoteUrl, remoteName }
   const cred = findLocalHostCredential(target.provider, target.origin)
   return {
     repo,
     remoteUrl,
+    remoteName,
     token: cred?.token,
     refreshToken: cred?.refreshToken,
     expiresAt: cred?.expiresAt,
@@ -76,8 +101,8 @@ async function resolveRepoContext(
   }
 }
 
-async function resolveReadyContext(repoInput?: string) {
-  const ctx = await resolveRepoContext(repoInput)
+async function resolveReadyContext(repoInput?: string, remoteUrlOverride?: string) {
+  const ctx = await resolveRepoContext(repoInput, remoteUrlOverride)
   let token = ctx.token
   if (ctx.provider === 'gitlab' && ctx.origin && ctx.refreshToken && ctx.expiresAt && Date.now() >= ctx.expiresAt - 60_000) {
     const refreshed = await refreshGitLabOAuthCredential(ctx.origin)
@@ -97,21 +122,22 @@ async function resolveReadyContext(repoInput?: string) {
   return { ...ctx, token, status, onUnauthorized }
 }
 
-export async function getLocalMrStatus(repoInput?: string): Promise<PlatformAuthStatus> {
-  const { status } = await resolveReadyContext(repoInput)
+export async function getLocalMrStatus(repoInput?: string, remoteUrlOverride?: string): Promise<PlatformAuthStatus> {
+  const { status } = await resolveReadyContext(repoInput, remoteUrlOverride)
   return status
 }
 
 export async function listLocalMergeRequests(params: {
   repo?: string
+  remoteUrl?: string
   scope?: MrListScope
   state?: 'open' | 'merged' | 'closed' | 'all'
   branch?: string
   query?: string
   forceRefresh?: boolean
 }): Promise<{ status: PlatformAuthStatus; items: PlatformMergeRequestSummary[]; totalCount: number }> {
-  const { repo: repoInput, scope = 'open', state = 'open', branch, query, forceRefresh } = params
-  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repoInput)
+  const { repo: repoInput, remoteUrl: remoteUrlOverride, scope = 'open', state = 'open', branch, query, forceRefresh } = params
+  const { remoteUrl, remoteName, token, status, onUnauthorized } = await resolveReadyContext(repoInput, remoteUrlOverride)
   if (status.state !== 'ready') {
     return { status, items: [], totalCount: 0 }
   }
@@ -141,8 +167,13 @@ export async function listLocalMergeRequests(params: {
           }).catch(() => null)
         : Promise.resolve(null),
     ])
-    const totalCount = allOpen ? allOpen.items.length : items.length
-    return { status, items, totalCount }
+    const taggedItems = items.map((item) => ({
+      ...item,
+      remoteUrl,
+      ...(remoteName ? { remoteName } : {}),
+    }))
+    const totalCount = allOpen ? allOpen.items.length : taggedItems.length
+    return { status, items: taggedItems, totalCount }
   } catch (error) {
     if (error instanceof PlatformApiError && error.code === 'RATE_LIMITED') {
       return {
@@ -163,13 +194,14 @@ export async function listLocalMergeRequests(params: {
 
 export async function getLocalMrDetail(params: {
   repo?: string
+  remoteUrl?: string
   number?: number
   commitHash?: string
   branch?: string
   forceRefresh?: boolean
 }): Promise<{ status: PlatformAuthStatus; detail: PlatformMergeRequestDetail | null }> {
-  const { repo: repoInput, number, commitHash, branch, forceRefresh } = params
-  const { repo, remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repoInput)
+  const { repo: repoInput, remoteUrl: remoteUrlOverride, number, commitHash, branch, forceRefresh } = params
+  const { repo, remoteUrl, remoteName, token, status, onUnauthorized } = await resolveReadyContext(repoInput, remoteUrlOverride)
   if (status.state !== 'ready') {
     return { status, detail: null }
   }
@@ -186,33 +218,51 @@ export async function getLocalMrDetail(params: {
 
   if (!detail) return { status, detail: null }
 
-  if (detail.state === 'open') {
+  const enrichedDetail: PlatformMergeRequestDetail = {
+    ...detail,
+    remoteUrl,
+    ...(remoteName ? { remoteName } : {}),
+  }
+
+  if (enrichedDetail.state === 'open') {
+    const remotePrefix = remoteName || 'origin'
     const [targetTip, sourceTip] = await Promise.all([
-      resolveFirstValidGitRef(repo, [`origin/${detail.targetBranch}`, detail.targetBranch, detail.baseSha || '']),
-      resolveFirstValidGitRef(repo, [detail.headSha, `origin/${detail.sourceBranch}`, detail.sourceBranch]),
+      resolveFirstValidGitRef(repo, [
+        `${remotePrefix}/${enrichedDetail.targetBranch}`,
+        `origin/${enrichedDetail.targetBranch}`,
+        enrichedDetail.targetBranch,
+        enrichedDetail.baseSha || '',
+      ]),
+      resolveFirstValidGitRef(repo, [
+        enrichedDetail.headSha,
+        `${remotePrefix}/${enrichedDetail.sourceBranch}`,
+        `origin/${enrichedDetail.sourceBranch}`,
+        enrichedDetail.sourceBranch,
+      ]),
     ])
     if (targetTip && sourceTip) {
       const preview = await previewVirtualMergeConflicts(repo, targetTip, sourceTip).catch(() => null)
       if (preview) {
-        detail.previewConflictFiles = preview.conflictFiles
-        detail.previewConflictFileCounts = preview.conflictFileCounts
-        detail.previewMergeBase = preview.mergeBaseHash
-        detail.previewTargetTip = targetTip
-        detail.previewSourceTip = sourceTip
+        enrichedDetail.previewConflictFiles = preview.conflictFiles
+        enrichedDetail.previewConflictFileCounts = preview.conflictFileCounts
+        enrichedDetail.previewMergeBase = preview.mergeBaseHash
+        enrichedDetail.previewTargetTip = targetTip
+        enrichedDetail.previewSourceTip = sourceTip
       }
     }
   }
 
-  return { status, detail }
+  return { status, detail: enrichedDetail }
 }
 
 export async function listLocalMrComments(params: {
   repo?: string
+  remoteUrl?: string
   number: number
   forceRefresh?: boolean
 }): Promise<{ status: PlatformAuthStatus; collection: PlatformReviewCommentCollection }> {
-  const { repo, number, forceRefresh } = params
-  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo)
+  const { repo, remoteUrl: remoteUrlOverride, number, forceRefresh } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
   if (status.state !== 'ready') {
     return { status, collection: { threads: [] } }
   }
@@ -228,11 +278,12 @@ export async function listLocalMrComments(params: {
 
 export async function createLocalMrComment(params: {
   repo?: string
+  remoteUrl?: string
   number: number
   input: CreateMrCommentInput
 }): Promise<{ status: PlatformAuthStatus; thread?: PlatformReviewThread; note?: PlatformReviewNote }> {
-  const { repo: repoInput, number, input } = params
-  const { repo, remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repoInput)
+  const { repo: repoInput, remoteUrl: remoteUrlOverride, number, input } = params
+  const { repo, remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repoInput, remoteUrlOverride)
   if (status.state !== 'ready') {
     throw new PlatformApiError('Platform authorization is required before posting comments', {
       code: 'UNAUTHENTICATED',
@@ -284,12 +335,13 @@ export async function createLocalMrComment(params: {
 
 export async function resolveLocalMrThread(params: {
   repo?: string
+  remoteUrl?: string
   number: number
   threadId: string
   resolved: boolean
 }): Promise<{ status: PlatformAuthStatus; resolved: boolean }> {
-  const { repo, number, threadId, resolved } = params
-  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo)
+  const { repo, remoteUrl: remoteUrlOverride, number, threadId, resolved } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
   if (status.state !== 'ready') {
     throw new PlatformApiError('Platform authorization is required before updating threads', {
       code: 'UNAUTHENTICATED',
@@ -309,12 +361,13 @@ export async function resolveLocalMrThread(params: {
 
 export async function updateLocalMrComment(params: {
   repo?: string
+  remoteUrl?: string
   number: number
   noteId: string
   body: string
 }): Promise<{ status: PlatformAuthStatus; note?: PlatformReviewNote }> {
-  const { repo, number, noteId, body } = params
-  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo)
+  const { repo, remoteUrl: remoteUrlOverride, number, noteId, body } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
   if (status.state !== 'ready') {
     throw new PlatformApiError('Platform authorization is required before editing comments', {
       code: 'UNAUTHENTICATED',
@@ -332,9 +385,9 @@ export async function updateLocalMrComment(params: {
   return { status, note: result.note }
 }
 
-export async function deleteLocalMrComment(params: { repo?: string; number: number; noteId: string }): Promise<{ status: PlatformAuthStatus }> {
-  const { repo, number, noteId } = params
-  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo)
+export async function deleteLocalMrComment(params: { repo?: string; remoteUrl?: string; number: number; noteId: string }): Promise<{ status: PlatformAuthStatus }> {
+  const { repo, remoteUrl: remoteUrlOverride, number, noteId } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
   if (status.state !== 'ready') {
     throw new PlatformApiError('Platform authorization is required before deleting comments', {
       code: 'UNAUTHENTICATED',
@@ -353,10 +406,11 @@ export async function deleteLocalMrComment(params: { repo?: string; number: numb
 
 export async function listLocalBranchCiStatuses(params: {
   repo?: string
+  remoteUrl?: string
   forceRefresh?: boolean
 }): Promise<{ status: PlatformAuthStatus; branches: Record<string, BranchCiStatusSummary>; commits: Record<string, BranchCiStatusSummary> }> {
-  const { repo, forceRefresh } = params
-  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo)
+  const { repo, remoteUrl: remoteUrlOverride, forceRefresh } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
   if (status.state !== 'ready') {
     return { status, branches: {}, commits: {} }
   }

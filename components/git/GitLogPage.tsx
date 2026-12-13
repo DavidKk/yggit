@@ -789,7 +789,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: executeCreateBranch }}
         />
 
-        {view && !isError(view) ? <MrAuthBridgeModals repo={view.repo} remoteUrl={view.remoteUrl} currentBranch={view.branch} /> : null}
+        {view && !isError(view) ? <MrAuthBridgeModals repo={view.repo} remoteUrl={mr.mrDetail?.remoteUrl || view.remoteUrl} currentBranch={view.branch} /> : null}
       </div>
     </div>
   )

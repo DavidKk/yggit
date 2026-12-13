@@ -20,6 +20,7 @@ import type {
 
 export { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
 export { clearPlatformApiCache, getOriginCooldownRemainingSec, PlatformApiError, scrubPlatformSecrets } from '@/lib/git/platform-api/rate-limit-guard'
+export { buildPlatformTargetSignature, resolveDistinctPlatformRemotes, type ResolvedRemotePlatformSource } from '@/lib/git/platform-api/remote-sources'
 
 export interface PlatformClientRequestOptions {
   remoteUrl?: string
