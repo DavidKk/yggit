@@ -308,9 +308,28 @@ export function useSidebarSections({
                   >
                     {expanded ? <LuChevronDown className="size-3 shrink-0" aria-hidden /> : <LuChevronRight className="size-3 shrink-0" aria-hidden />}
                   </span>
-                  <span data-git-sidebar-label className="min-w-0 flex-1 truncate whitespace-nowrap text-left text-xs select-text">
-                    {group.source}
-                  </span>
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <span data-git-sidebar-label className="min-w-0 truncate whitespace-nowrap text-left text-xs select-text">
+                      {group.source}
+                    </span>
+                    <Badge tone="neutral" size="mini" dot={false} className="shrink-0 select-none">
+                      <AnimatedCounter value={group.count} max={999} />
+                    </Badge>
+                    {soloRemote === group.source ? (
+                      <Badge tone="accent" size="mini" dot={false} className="shrink-0 select-none">
+                        {t('git.operations.soloBadge') || 'Solo'}
+                      </Badge>
+                    ) : hiddenRemotes?.includes(group.source) ? (
+                      <span className="shrink-0 text-ink-soft/70 text-[10px] flex items-center gap-0.5" title={t('git.operations.remoteHiddenTip') || 'Hidden remote'}>
+                        <LuEyeOff className="size-3" />
+                        {t('git.operations.hiddenBadge') || 'Hidden'}
+                      </span>
+                    ) : sourceUpdates > 0 ? (
+                      <Badge tone="accent" size="mini" dot={false} className="shrink-0 select-none" title={t('git.sidebar.remoteBranchUpdates', { count: sourceUpdates })}>
+                        <AnimatedCounter value={sourceUpdates} max={99} />
+                      </Badge>
+                    ) : null}
+                  </div>
                   {authState ? (
                     <Tooltip content={authTooltip} placement="top">
                       <button
@@ -334,24 +353,6 @@ export function useSidebarSections({
                       </button>
                     </Tooltip>
                   ) : null}
-                  {soloRemote === group.source ? (
-                    <Badge tone="accent" size="mini" dot={false} className="shrink-0 select-none">
-                      {t('git.operations.soloBadge') || 'Solo'}
-                    </Badge>
-                  ) : hiddenRemotes?.includes(group.source) ? (
-                    <span className="shrink-0 text-ink-soft/70 text-[10px] flex items-center gap-0.5" title={t('git.operations.remoteHiddenTip') || 'Hidden remote'}>
-                      <LuEyeOff className="size-3" />
-                      {t('git.operations.hiddenBadge') || 'Hidden'}
-                    </span>
-                  ) : sourceUpdates > 0 ? (
-                    <Badge tone="accent" size="mini" dot={false} className="shrink-0 select-none" title={t('git.sidebar.remoteBranchUpdates', { count: sourceUpdates })}>
-                      <AnimatedCounter value={sourceUpdates} max={99} />
-                    </Badge>
-                  ) : (
-                    <span className="shrink-0 whitespace-nowrap tabular-nums text-[11px] select-none text-ink-soft">
-                      <AnimatedCounter value={group.count} />
-                    </span>
-                  )}
                 </div>
               ),
             },

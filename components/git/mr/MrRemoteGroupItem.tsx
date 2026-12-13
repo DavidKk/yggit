@@ -12,7 +12,7 @@ import { MrProviderIcon } from '@/components/git/mr/MrProviderIcon'
 import { MrSidebarSection } from '@/components/git/mr/MrSidebarListBody'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Tooltip } from '@/components/sk'
+import { Badge, Tooltip } from '@/components/sk'
 import type { ResolvedRemotePlatformSource } from '@/lib/git/platform-api'
 import type { MrListScope, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import { isBoolean, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
@@ -99,10 +99,15 @@ export function MrRemoteGroupItem({ repo, source, currentBranch, scope, query, o
           {effectiveExpanded ? <LuChevronDown className="size-3 shrink-0" aria-hidden="true" /> : <LuChevronRight className="size-3 shrink-0" aria-hidden="true" />}
         </span>
         <MrProviderIcon provider={source.target.provider} className="size-3.5 shrink-0 text-ink-soft" />
-        <span className="min-w-0 flex-1 truncate">
-          <span className="font-medium text-ink">{source.remoteName}</span>
-          <span className="ml-1 text-[11px] text-ink-soft">· {source.target.repoSlug}</span>
-        </span>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="min-w-0 truncate">
+            <span className="font-medium text-ink">{source.remoteName}</span>
+            <span className="ml-1 text-[11px] text-ink-soft">· {source.target.repoSlug}</span>
+          </span>
+          <Badge tone="neutral" size="mini" dot={false} className="shrink-0 select-none">
+            <AnimatedCounter value={totalCount} max={999} />
+          </Badge>
+        </div>
         <Tooltip content={authTooltip} placement="top">
           <button
             type="button"
@@ -120,9 +125,6 @@ export function MrRemoteGroupItem({ repo, source, currentBranch, scope, query, o
             <LuKeyRound className="size-3" aria-hidden="true" />
           </button>
         </Tooltip>
-        <span className="shrink-0 whitespace-nowrap tabular-nums text-[11px] text-ink-soft select-none">
-          <AnimatedCounter value={totalCount} max={999} />
-        </span>
       </div>
 
       {effectiveExpanded ? (

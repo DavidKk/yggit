@@ -6,10 +6,12 @@ import { createRoot } from 'react-dom/client'
 
 import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
 import { MrAuthBridgeModals, MrSidebarCollapsibleSection } from '@/components/git/mr/MrSidebarSection'
+import { useSidebarSections } from '@/components/git/sidebar/useSidebarSections'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { NotificationProvider } from '@/components/notification/NotificationProvider'
 import { buildMrCommentsCacheKey, buildMrDetailCacheKey, buildMrListCacheKey } from '@/lib/git/mr-client-cache'
 import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
+import type { GitLogView } from '@/lib/git/types'
 
 describe('Multi-remote MR normalization, cache isolation & grouped sidebar UI', () => {
   beforeEach(() => {
@@ -137,15 +139,152 @@ describe('Multi-remote MR normalization, cache isolation & grouped sidebar UI', 
     const upstreamGroup = container.querySelector('[data-mr-remote-group="upstream"]')
     expect(originGroup).not.toBeNull()
     expect(upstreamGroup).not.toBeNull()
+    expect(originGroup?.querySelector('span.rounded-full')?.textContent).toBe('0')
+    expect(upstreamGroup?.querySelector('span.rounded-full')?.textContent).toBe('0')
+
+    const upstreamAuthBtn = container.querySelector('[data-mr-group-auth="upstream"]') as HTMLButtonElement | null
     expect(container.querySelector('[data-mr-group-auth="origin"]')).not.toBeNull()
-    expect(container.querySelector('[data-mr-group-auth="upstream"]')).not.toBeNull()
+    expect(upstreamAuthBtn).not.toBeNull()
     // Ambiguous section-level key button is hidden in multi-remote mode in favor of per-group auth buttons.
     expect(container.querySelector('[data-git-section-tools="mr"] button[aria-label="Manage authorization"]')).toBeNull()
+
+    // Clicking upstream's key button opens the authorization dialog scoped to github.com (not git.example.com).
+    act(() => {
+      upstreamAuthBtn?.click()
+    })
+    expect(document.body.textContent).toContain('Remote Git Authentication · github.com')
 
     act(() => {
       root.unmount()
     })
     container.remove()
+  })
+
+  it('renders count badges and per-remote auth buttons inside the Remote sidebar section', () => {
+    function RemoteSectionHarness() {
+      const view: GitLogView = {
+        repo: '/tmp/demo-remote-sec',
+        displayPath: '/tmp/demo-remote-sec',
+        remoteUrl: 'https://git.example.com/team/repo.git',
+        head: 'main',
+        branch: 'main',
+        branches: [],
+        remotes: [],
+        remoteSources: [
+          { name: 'origin', url: 'https://git.example.com/team/repo.git' },
+          { name: 'upstream', url: 'https://github.com/org/repo.git' },
+        ],
+        tags: [],
+        stashes: [],
+        worktrees: [],
+        submodules: [],
+        commits: [],
+        hasMore: false,
+        marks: {},
+        worktree: null,
+      }
+      const sections = useSidebarSections({
+        view,
+        localMatchCount: 0,
+        localAllOpen: false,
+        localFolderIds: [],
+        toggleLocalAll: () => {},
+        localTree: [],
+        folderOpen: () => false,
+        toggleFolder: () => {},
+        setFolderOpen: () => {},
+        onSelect: () => {},
+        handleBranchContextMenu: () => {},
+        handleFolderContextMenu: () => {},
+        setSetUpstreamBranch: () => {},
+        remoteMatchCount: 322,
+        remoteUpdates: [],
+        remoteAllOpen: false,
+        remoteTrees: [
+          { source: 'origin', count: 280, tree: [], branches: [] },
+          { source: 'upstream', count: 42, tree: [], branches: [] },
+        ],
+        remoteFolderIds: [],
+        toggleRemoteAll: () => {},
+        remoteNeedle: '',
+        openRemotes: {},
+        remoteDefault: false,
+        updatesByRemote: new Map(),
+        setOpenRemotes: () => {},
+        handleRemoteGroupContextMenu: () => {},
+        updateByName: new Map(),
+        filteredStashes: [],
+        active: 'all',
+        handleStashContextMenu: () => {},
+        filteredTags: [],
+        handleTagContextMenu: () => {},
+        filteredWorktrees: [],
+        handleWorktreeContextMenu: () => {},
+        filteredSubmodules: [],
+        onOpenRepo: () => {},
+      })
+      const remoteSection = sections.find((s) => s.id === 'remote')
+      return (
+        <div>
+          {remoteSection?.rows.map((row) => (
+            <React.Fragment key={row.id}>{row.render()}</React.Fragment>
+          ))}
+        </div>
+      )
+    }
+
+    const receivedEvents: Array<{ repo?: string; remoteUrl?: string; remoteName?: string }> = []
+    const onOpenAuth = (ev: Event) => {
+      receivedEvents.push((ev as CustomEvent<{ repo?: string; remoteUrl?: string; remoteName?: string }>).detail)
+    }
+    window.addEventListener('yggit:open_mr_auth', onOpenAuth)
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    try {
+      act(() => {
+        root.render(
+          <LocaleProvider initialLocale="en">
+            <NotificationProvider>
+              <ConfirmProvider>
+                <RemoteSectionHarness />
+              </ConfirmProvider>
+            </NotificationProvider>
+          </LocaleProvider>
+        )
+      })
+
+      const originRow = container.querySelector('[data-git-tree-id="remote-source:origin"]')
+      const upstreamRow = container.querySelector('[data-git-tree-id="remote-source:upstream"]')
+      expect(originRow).not.toBeNull()
+      expect(upstreamRow).not.toBeNull()
+      expect(originRow?.querySelector('span.rounded-full')?.textContent).toBe('280')
+      expect(upstreamRow?.querySelector('span.rounded-full')?.textContent).toBe('42')
+
+      const upstreamKeyBtn = container.querySelector('[data-remote-auth-button="upstream"]') as HTMLButtonElement | null
+      expect(container.querySelector('[data-remote-auth-button="origin"]')).not.toBeNull()
+      expect(upstreamKeyBtn).not.toBeNull()
+
+      act(() => {
+        upstreamKeyBtn?.click()
+      })
+
+      expect(receivedEvents).toEqual([
+        {
+          repo: '/tmp/demo-remote-sec',
+          remoteUrl: 'https://github.com/org/repo.git',
+          remoteName: 'upstream',
+        },
+      ])
+    } finally {
+      window.removeEventListener('yggit:open_mr_auth', onOpenAuth)
+      act(() => {
+        root.unmount()
+      })
+      container.remove()
+    }
   })
 
   it('opens MrAuthBridgeModals scoped to the explicit remoteUrl dispatched by yggit:open_mr_auth', () => {
