@@ -136,6 +136,7 @@ export function resolveCommitChecks({
               : t('git.mr.ciPendingShort')
       const badgeTone: BadgeTone = ciSummary.status === 'failed' ? 'fail' : ciSummary.status === 'success' ? 'ok' : 'info'
       const target = ciSummary.workflowName || ciSummary.branch
+      const secondaryBranch = ciSummary.workflowName && ciSummary.branch && ciSummary.workflowName !== ciSummary.branch ? ciSummary.branch : undefined
       items.push({
         id: `ci:${ciSummary.provider}:${commit.hash}`,
         category: 'action',
@@ -144,7 +145,7 @@ export function resolveCommitChecks({
         badgeLabel: statusText,
         badgeTone,
         severityKind: ciSummary.status === 'failed' ? 'failure' : undefined,
-        summary: statusText,
+        summary: secondaryBranch,
         url: ciSummary.webUrl,
       })
     }

@@ -18,10 +18,10 @@ export interface CommitChecksBadgeProps {
 }
 
 const PILL_CLASS_BY_STATUS: Record<CommitCheckStatus, string> = {
-  error: 'px-1 gap-0.5 text-[10px] font-semibold tabular-nums border-fail/70 bg-fail/20 text-fail hover:bg-fail/30',
-  warn: 'px-1 gap-0.5 text-[10px] font-semibold tabular-nums border-warn/55 bg-warn/15 text-warn hover:bg-warn/25',
-  pending: 'px-1 gap-0.5 text-[10px] font-medium tabular-nums border-info/50 bg-info/10 text-info hover:bg-info/20',
-  pass: 'w-4 border-transparent bg-transparent text-ok/65 hover:border-ok/40 hover:bg-ok/10 hover:text-ok',
+  error: 'border-fail/55 bg-fail/15 text-fail hover:bg-fail/25',
+  warn: 'border-warn/55 bg-warn/15 text-warn hover:bg-warn/25',
+  pending: 'border-info/50 bg-info/15 text-info hover:bg-info/25',
+  pass: 'border-ok/45 bg-ok/15 text-ok hover:bg-ok/25',
 }
 
 function CheckRowStatusIcon({ status, severityKind }: { status: CommitCheckStatus; severityKind?: 'failure' | 'risk' }) {
@@ -43,8 +43,8 @@ function CheckRowStatusIcon({ status, severityKind }: { status: CommitCheckStatu
 
 /**
  * Single-slot aggregated status pill for commit rows.
- * Renders unambiguous anomaly counts (`× N`, `! N`), pending progress, or a muted hollow check (`✓`),
- * dims historical intermediate commits (`opacity-40`) unless hovered, and discloses all check items in a hover/click popover.
+ * Renders uniform `icon + count` pills (`× N`, `⚠ N`, `◔ N`, `✓ N`) without ambiguous `x/y` fractions,
+ * softly dims historical intermediate commits (`opacity-75`) unless hovered, and discloses all check items in a hover/click popover.
  */
 export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChecksBadgeProps) {
   const t = useT()
@@ -142,10 +142,13 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
     ) : summary.status === 'pending' ? (
       <>
         <LuLoaderCircle className="size-3 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        {summary.pendingCount > 1 ? <span>{summary.pendingCount}</span> : null}
+        <span>{summary.pendingCount}</span>
       </>
     ) : (
-      <LuCheck className="size-3 shrink-0" aria-hidden="true" />
+      <>
+        <LuCheck className="size-3 shrink-0" aria-hidden="true" />
+        <span>{summary.passCount}</span>
+      </>
     )
 
   const handleItemActivate = (item: CommitCheckItem) => {
@@ -253,9 +256,9 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
           }
         }}
         className={cn(
-          'relative z-20 inline-flex h-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[3.5px] border leading-none transition-all select-none',
+          'relative z-20 inline-flex h-[18px] min-w-[18px] shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-[3.5px] border px-1 text-[10px] leading-none font-semibold tabular-nums transition-all select-none',
           PILL_CLASS_BY_STATUS[summary.status],
-          !isActiveTip && !open ? 'opacity-40 group-hover/commit:opacity-100 group-focus-within/commit:opacity-100' : 'opacity-100',
+          !isActiveTip && !open ? 'opacity-75 group-hover/commit:opacity-100 group-focus-within/commit:opacity-100' : 'opacity-100',
           className
         )}
       >

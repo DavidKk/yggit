@@ -118,15 +118,21 @@ describe('CommitChecksBadge unified multi-source aggregation & historical decay'
     }
   })
 
-  it('dims historical intermediate commits with opacity-40 and renders muted hollow checkmark for pass-only checks', async () => {
+  it('renders unified bordered icon + count pill with subtle opacity-75 decay for historical pass-only checks', async () => {
     const passChecks: CommitCheckItem[] = [
       {
         id: 'ci:github:hist',
         category: 'action',
         label: 'GitHub · Tests',
         status: 'pass',
-        summary: 'Workflow passed',
         url: 'https://github.com/org/repo/actions/runs/10',
+      },
+      {
+        id: 'deploy:vercel:hist',
+        category: 'deploy',
+        label: 'Vercel · Preview',
+        status: 'pass',
+        url: 'https://vercel.com/org/proj/10',
       },
     ]
 
@@ -140,11 +146,12 @@ describe('CommitChecksBadge unified multi-source aggregation & historical decay'
 
     const pill = container.querySelector('button[data-commit-checks-status="pass"]') as HTMLButtonElement | null
     expect(pill).not.toBeNull()
-    expect(pill!.textContent).toBe('')
+    expect(pill!.textContent).toBe('2')
     expect(pill!.getAttribute('data-commit-checks-decay')).toBe('historical')
-    expect(pill!.className).toContain('opacity-40')
+    expect(pill!.className).toContain('opacity-75')
     expect(pill!.className).toContain('group-hover/commit:opacity-100')
-    expect(pill!.className).toContain('bg-transparent')
+    expect(pill!.className).toContain('border-ok/45')
+    expect(pill!.className).toContain('bg-ok/15')
   })
 
   it('renders ! N for warn-tier checks and triggers conflict callback cleanly from popover', async () => {
