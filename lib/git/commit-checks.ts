@@ -1,3 +1,4 @@
+import type { BadgeTone } from '@/components/sk/Badge'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { formatConflictBreakdown, pickHighestRiskConflictFile, resolveRecordSeverity } from '@/lib/git/conflict-severity-ui'
 import type { BranchCiStatusSummary, PlatformPipelineStatus } from '@/lib/git/platform-mr-types'
@@ -15,6 +16,11 @@ export interface CommitCheckItem {
   category: CommitCheckCategory
   label: string
   status: CommitCheckStatus
+  /** Semantic severity or state badge label displayed beside the check title inside the popover. */
+  badgeLabel?: string
+  badgeTone?: BadgeTone
+  /** Distinguishes true execution/blocking failures ('failure') from completed high-risk resolutions ('risk'). */
+  severityKind?: 'failure' | 'risk'
   summary?: string
   url?: string
   onAction?: () => void
@@ -26,6 +32,7 @@ export interface CommitChecksSummary {
   warnCount: number
   pendingCount: number
   passCount: number
+  hasFailure: boolean
   items: CommitCheckItem[]
 }
 
@@ -82,18 +89,35 @@ export function resolveCommitChecks({
     const severity = resolveRecordSeverity(conflictRecord) ?? 'medium'
     const unresolved = severity === 'critical'
     const count = unresolved ? conflictRecord.unresolvedConflictFiles!.length : conflictRecord.conflictCount || conflictRecord.conflictFiles?.length || 1
-    const headline = t(unresolved ? 'git.history.committedConflicts' : 'git.history.historicalConflicts', { count })
+    const headline =
+      severity === 'critical'
+        ? t('git.history.committedConflicts', { count })
+        : severity === 'high'
+          ? t('git.mr.checksHighRiskConflicts', { count })
+          : t('git.history.historicalConflicts', { count })
     const breakdown = formatConflictBreakdown(conflictRecord.resolutionSummary, t)
       .map((item) => item.label)
       .join(' · ')
     const status: CommitCheckStatus = severity === 'critical' || severity === 'high' ? 'error' : severity === 'medium' ? 'warn' : 'pass'
+    const badgeLabel =
+      severity === 'critical'
+        ? t('git.commit.severityCritical')
+        : severity === 'high'
+          ? t('git.commit.severityHigh')
+          : severity === 'medium'
+            ? t('git.commit.severityMedium')
+            : t('git.commit.severityLow')
+    const badgeTone: BadgeTone = severity === 'critical' || severity === 'high' ? 'fail' : severity === 'medium' ? 'warn' : 'ok'
 
     items.push({
       id: `mr-conflict:${commit.hash}`,
       category: 'mr',
       label: t('git.mr.checksCategoryMr'),
       status,
-      summary: breakdown ? `${headline} (${breakdown})` : headline,
+      badgeLabel,
+      badgeTone,
+      severityKind: severity === 'critical' ? 'failure' : severity === 'high' || severity === 'medium' ? 'risk' : undefined,
+      summary: breakdown ? `${headline} · ${breakdown}` : headline,
       onAction: onOpenConflictView ? () => onOpenConflictView(commit.hash, pickHighestRiskConflictFile(conflictRecord)) : undefined,
     })
   }
@@ -110,12 +134,16 @@ export function resolveCommitChecks({
             : ciSummary.status === 'running'
               ? t('git.mr.ciRunning')
               : t('git.mr.ciPendingShort')
+      const badgeTone: BadgeTone = ciSummary.status === 'failed' ? 'fail' : ciSummary.status === 'success' ? 'ok' : 'info'
       const target = ciSummary.workflowName || ciSummary.branch
       items.push({
         id: `ci:${ciSummary.provider}:${commit.hash}`,
         category: 'action',
         label: target ? `${provider} · ${target}` : t('git.mr.checksCategoryAction'),
         status: checkStatus,
+        badgeLabel: statusText,
+        badgeTone,
+        severityKind: ciSummary.status === 'failed' ? 'failure' : undefined,
         summary: statusText,
         url: ciSummary.webUrl,
       })
@@ -137,10 +165,15 @@ export function summarizeCommitChecks(items: CommitCheckItem[]): CommitChecksSum
   let warnCount = 0
   let pendingCount = 0
   let passCount = 0
+  let hasFailure = false
 
   for (const item of sorted) {
-    if (item.status === 'error') errorCount += 1
-    else if (item.status === 'warn') warnCount += 1
+    if (item.status === 'error') {
+      errorCount += 1
+      if (item.severityKind !== 'risk') {
+        hasFailure = true
+      }
+    } else if (item.status === 'warn') warnCount += 1
     else if (item.status === 'pending') pendingCount += 1
     else passCount += 1
   }
@@ -153,6 +186,7 @@ export function summarizeCommitChecks(items: CommitCheckItem[]): CommitChecksSum
     warnCount,
     pendingCount,
     passCount,
+    hasFailure,
     items: sorted,
   }
 }

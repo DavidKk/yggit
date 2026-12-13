@@ -1158,6 +1158,7 @@ export const gitCht: GitMessages = {
     checksCategoryAction: 'CI / Action',
     checksCategoryMr: '合併衝突',
     checksCategoryDeploy: '發佈部署',
+    checksHighRiskConflicts: '高危衝突解決（{count} 個檔案）',
     checksOpenExternal: '開啟原頁面',
     checksInspectConflict: '檢視衝突',
     checksBadgeSummary: '{count} 項檢查',

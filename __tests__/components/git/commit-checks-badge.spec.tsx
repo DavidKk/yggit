@@ -183,4 +183,65 @@ describe('CommitChecksBadge unified multi-source aggregation & historical decay'
     })
     expect(onConflict).toHaveBeenCalledTimes(1)
   })
+
+  it('distinguishes high-risk resolved conflicts from hard failures using red warning triangle, High risk Badge, and unwrapped summary', async () => {
+    const highRiskRecord: MergeConflictRecord = {
+      hash: mergeCommit.hash,
+      hasConflict: true,
+      conflictCount: 1,
+      conflictFiles: ['src/app.ts'],
+      analysisVersion: CONFLICT_ANALYSIS_VERSION,
+      status: 'conflicted',
+      resolutionSummary: {
+        critical: 0,
+        high: 1,
+        medium: 0,
+        low: 0,
+        unresolved: 0,
+        newEdit: 0,
+        keepOurs: 0,
+        keepTheirs: 1,
+        bothMerged: 0,
+        extraEdits: 11,
+        structural: 0,
+        highestSeverity: 'high',
+      },
+      analyzedAt: Date.now(),
+    }
+
+    const t = ((key: string, params?: Record<string, unknown>) => (params && 'count' in params ? `${key}(${params.count})` : key)) as never
+
+    const checks = resolveCommitChecks({
+      commit: mergeCommit,
+      isConflictedMerge: true,
+      conflictRecord: highRiskRecord,
+      t,
+    })
+
+    expect(checks[0].severityKind).toBe('risk')
+    expect(checks[0].badgeLabel).toBe('git.commit.severityHigh')
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="en">
+          <CommitChecksBadge checks={checks} isActiveTip />
+        </LocaleProvider>
+      )
+    })
+
+    const pill = container.querySelector('button[data-commit-checks-status="error"]') as HTMLButtonElement | null
+    expect(pill).not.toBeNull()
+    expect(pill!.textContent).toBe('1')
+    // Must render warning triangle icon (lucide triangle-alert has path starting with "m21.73") rather than X cross
+    expect(pill!.querySelector('svg')?.innerHTML).toContain('m21.73')
+
+    await act(async () => {
+      pill!.click()
+    })
+
+    const badge = document.body.querySelector('[data-check-item-badge="fail"]')
+    expect(badge?.textContent).toBe('git.commit.severityHigh')
+    expect(document.body.textContent).toContain('git.mr.checksHighRiskConflicts(1)')
+    expect(document.body.textContent).toContain('git.commit.kindExtraEdit(11)')
+  })
 })

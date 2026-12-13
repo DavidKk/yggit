@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { LuCheck, LuCircleCheck, LuCircleX, LuExternalLink, LuGitMerge, LuLoaderCircle, LuTriangleAlert, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Badge } from '@/components/sk'
 import { useFloatingPanel } from '@/components/sk/useFloatingPanel'
 import { type CommitCheckItem, type CommitCheckStatus, isSafeHttpUrl, openSafeExternalUrl, summarizeCommitChecks } from '@/lib/git/commit-checks'
 import { cn } from '@/lib/utils'
@@ -20,19 +21,23 @@ const PILL_CLASS_BY_STATUS: Record<CommitCheckStatus, string> = {
   error: 'px-1 gap-0.5 text-[10px] font-semibold tabular-nums border-fail/70 bg-fail/20 text-fail hover:bg-fail/30',
   warn: 'px-1 gap-0.5 text-[10px] font-semibold tabular-nums border-warn/55 bg-warn/15 text-warn hover:bg-warn/25',
   pending: 'px-1 gap-0.5 text-[10px] font-medium tabular-nums border-info/50 bg-info/10 text-info hover:bg-info/20',
-  pass: 'w-[18px] border-ok/30 bg-transparent text-ok/65 hover:border-ok/50 hover:bg-ok/10 hover:text-ok',
+  pass: 'w-4 border-transparent bg-transparent text-ok/65 hover:border-ok/40 hover:bg-ok/10 hover:text-ok',
 }
 
-function CheckRowStatusIcon({ status }: { status: CommitCheckStatus }) {
+function CheckRowStatusIcon({ status, severityKind }: { status: CommitCheckStatus; severityKind?: 'failure' | 'risk' }) {
   switch (status) {
     case 'error':
-      return <LuCircleX className="size-3.5 shrink-0 text-fail" aria-hidden="true" />
+      return severityKind === 'risk' ? (
+        <LuTriangleAlert className="mt-0.5 size-3.5 shrink-0 text-fail" aria-hidden="true" />
+      ) : (
+        <LuCircleX className="mt-0.5 size-3.5 shrink-0 text-fail" aria-hidden="true" />
+      )
     case 'warn':
-      return <LuTriangleAlert className="size-3.5 shrink-0 text-warn" aria-hidden="true" />
+      return <LuTriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden="true" />
     case 'pending':
-      return <LuLoaderCircle className="size-3.5 shrink-0 animate-spin text-info motion-reduce:animate-none" aria-hidden="true" />
+      return <LuLoaderCircle className="mt-0.5 size-3.5 shrink-0 animate-spin text-info motion-reduce:animate-none" aria-hidden="true" />
     case 'pass':
-      return <LuCircleCheck className="size-3.5 shrink-0 text-ok" aria-hidden="true" />
+      return <LuCircleCheck className="mt-0.5 size-3.5 shrink-0 text-ok" aria-hidden="true" />
   }
 }
 
@@ -126,7 +131,7 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
   const pillContent =
     summary.status === 'error' ? (
       <>
-        <LuX className="size-3 shrink-0" strokeWidth={2.4} aria-hidden="true" />
+        {summary.hasFailure ? <LuX className="size-3 shrink-0" strokeWidth={2.4} aria-hidden="true" /> : <LuTriangleAlert className="size-2.5 shrink-0" aria-hidden="true" />}
         <span>{summary.errorCount}</span>
       </>
     ) : summary.status === 'warn' ? (
@@ -167,7 +172,7 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
-            className="z-popover w-[272px] overflow-hidden rounded-md border border-line bg-panel shadow-lg"
+            className="z-popover w-[320px] overflow-hidden rounded-md border border-line bg-panel shadow-lg"
           >
             <div className="flex items-center justify-between gap-2 border-b border-line px-2.5 py-1.5 text-[11px] leading-4">
               <span className="font-semibold text-ink">{t('git.mr.checksTitle')}</span>
@@ -179,14 +184,21 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
                 const ActionIcon = isSafeHttpUrl(item.url) ? LuExternalLink : LuGitMerge
                 const rowInner = (
                   <>
-                    <CheckRowStatusIcon status={item.status} />
+                    <CheckRowStatusIcon status={item.status} severityKind={item.severityKind} />
                     <div className="min-w-0 flex-1 text-left">
-                      <div className="truncate text-xs font-medium text-ink">{item.label}</div>
-                      {item.summary ? <div className="truncate text-[11px] text-ink-soft">{item.summary}</div> : null}
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-medium text-ink">{item.label}</span>
+                        {item.badgeLabel ? (
+                          <Badge tone={item.badgeTone ?? 'neutral'} size="mini" dot={false} data-check-item-badge={item.badgeTone ?? 'neutral'}>
+                            {item.badgeLabel}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {item.summary ? <div className="mt-0.5 whitespace-normal break-words text-[11px] leading-snug text-ink-soft">{item.summary}</div> : null}
                     </div>
                     {interactive ? (
                       <ActionIcon
-                        className="size-3.5 shrink-0 text-ink-soft opacity-70 transition-opacity group-hover/check:opacity-100"
+                        className="mt-0.5 size-3.5 shrink-0 text-ink-soft opacity-70 transition-opacity group-hover/check:opacity-100"
                         aria-label={item.url ? t('git.mr.checksOpenExternal') : t('git.mr.checksInspectConflict')}
                       />
                     ) : null}
@@ -200,12 +212,12 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
                     data-check-item-status={item.status}
                     data-check-item-category={item.category}
                     onClick={() => handleItemActivate(item)}
-                    className="group/check flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 transition-colors hover:bg-[var(--overlay-08)]"
+                    className="group/check flex w-full cursor-pointer items-start gap-2 px-2.5 py-1.5 transition-colors hover:bg-[var(--overlay-08)]"
                   >
                     {rowInner}
                   </button>
                 ) : (
-                  <div key={item.id} data-check-item-status={item.status} data-check-item-category={item.category} className="flex items-center gap-2 px-2.5 py-1.5">
+                  <div key={item.id} data-check-item-status={item.status} data-check-item-category={item.category} className="flex items-start gap-2 px-2.5 py-1.5">
                     {rowInner}
                   </div>
                 )
@@ -241,7 +253,7 @@ export function CommitChecksBadge({ checks, isActiveTip, className }: CommitChec
           }
         }}
         className={cn(
-          'relative z-20 mr-1.5 inline-flex h-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[3.5px] border leading-none transition-all select-none',
+          'relative z-20 inline-flex h-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[3.5px] border leading-none transition-all select-none',
           PILL_CLASS_BY_STATUS[summary.status],
           !isActiveTip && !open ? 'opacity-40 group-hover/commit:opacity-100 group-focus-within/commit:opacity-100' : 'opacity-100',
           className

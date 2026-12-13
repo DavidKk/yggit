@@ -1156,6 +1156,7 @@ export const gitZh: GitMessages = {
     checksCategoryAction: 'CI / Action',
     checksCategoryMr: '合并冲突',
     checksCategoryDeploy: '发布部署',
+    checksHighRiskConflicts: '高危冲突解决（{count} 个文件）',
     checksOpenExternal: '打开原页面',
     checksInspectConflict: '查看冲突',
     checksBadgeSummary: '{count} 项检查',

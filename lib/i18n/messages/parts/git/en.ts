@@ -1157,6 +1157,7 @@ export const gitEn: GitMessages = {
     checksCategoryAction: 'CI / Action',
     checksCategoryMr: 'Merge Conflicts',
     checksCategoryDeploy: 'Deployment',
+    checksHighRiskConflicts: 'High-risk conflict resolution ({count} file(s))',
     checksOpenExternal: 'Open in browser',
     checksInspectConflict: 'Inspect conflict',
     checksBadgeSummary: '{count} check(s)',

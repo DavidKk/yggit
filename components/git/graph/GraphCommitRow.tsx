@@ -283,13 +283,13 @@ export const GraphCommitRow = memo(function GraphCommitRow({
             openMenu('commit', event.clientX, event.clientY)
           }}
         >
-          {checks.length > 0 ? <CommitChecksBadge checks={checks} isActiveTip={isActiveTip} /> : null}
           <span
-            className="block min-w-0 flex-1 truncate text-sm leading-[1.35] font-normal select-text cursor-pointer transition-colors duration-150 text-ink"
+            className="block min-w-0 truncate text-sm leading-[1.35] font-normal select-text cursor-pointer transition-colors duration-150 text-ink"
             title={`${commit.short || commit.hash.slice(0, 7)} · ${commit.author} (${commit.date})\n${commit.subject}`}
           >
             {commit.subject}
           </span>
+          {checks.length > 0 ? <CommitChecksBadge checks={checks} isActiveTip={isActiveTip} className="ml-2" /> : null}
         </span>
       </div>
     </li>

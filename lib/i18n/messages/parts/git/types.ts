@@ -1135,6 +1135,7 @@ export type GitMessages = {
     checksCategoryAction: string
     checksCategoryMr: string
     checksCategoryDeploy: string
+    checksHighRiskConflicts: string
     checksOpenExternal: string
     checksInspectConflict: string
     checksBadgeSummary: string
