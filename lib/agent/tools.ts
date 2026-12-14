@@ -1,10 +1,13 @@
 import { buildMcpToolDefinitions, executeClientOrMcpTool, type ToolExecutionResponse } from '@/lib/agent/client-tool-handlers'
+import { CROSS_SCOPE_AGENT_TOOLS } from '@/lib/agent/cross-scope-tools'
 import { DELTA_SNAPSHOT_TOOL_DEFINITION } from '@/lib/agent/delta-snapshot-tool'
 import { MR_APPROVAL_AGENT_TOOLS } from '@/lib/agent/mr-approval-tools'
 import { MR_COMMENT_AGENT_TOOLS } from '@/lib/agent/mr-comment-tools'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
+import { REMOTE_REPO_AGENT_TOOLS } from '@/lib/agent/remote-repo-tools'
 import { ROLLBACK_AGENT_TOOLS } from '@/lib/agent/rollback-tools'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
+import { executeClientDiscoverTools, TOOL_DISCOVER_DEFINITION, TOOL_DISCOVER_NAME } from '@/lib/agent/tool-discovery'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
 import { getDriverMode } from '@/lib/git/driver'
@@ -52,8 +55,41 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
             type: 'string',
             description: 'Remote name (e.g. "origin"). Optional.',
           },
+          repo: {
+            type: 'string',
+            description: 'Optional target repository ID/path (used when syncing across multiple repositories in a queue); defaults to active project.',
+          },
         },
         required: ['branch'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'check_repo_operability',
+      description:
+        'Read-only pre-flight operability check before switching branches or mutating a repository. Verifies whether the repository is resolving conflicts (MERGE_HEAD/REBASE_HEAD/CHERRY_PICK_HEAD/unmerged files), has .git/index.lock, or has unsafe dirty changes, so blocked repositories are skipped without destructive reset or checkout -- commands.',
+      parameters: {
+        type: 'object',
+        properties: {
+          repo: {
+            type: 'string',
+            description: 'Optional target repository ID/path; defaults to active project.',
+          },
+          targetBranch: {
+            type: 'string',
+            description: 'Optional target branch involved in checkout/sync.',
+          },
+          remote: {
+            type: 'string',
+            description: 'Optional remote name.',
+          },
+          requiresCheckout: {
+            type: 'boolean',
+            description: 'Set true when planning to checkout/switch branches.',
+          },
+        },
       },
     },
   },
@@ -478,8 +514,11 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
   DELTA_SNAPSHOT_TOOL_DEFINITION,
   ...MR_APPROVAL_AGENT_TOOLS,
   ...MR_COMMENT_AGENT_TOOLS,
+  ...REMOTE_REPO_AGENT_TOOLS,
   ...ROLLBACK_AGENT_TOOLS,
   ...WORKDESK_AGENT_TOOLS,
+  ...CROSS_SCOPE_AGENT_TOOLS,
+  TOOL_DISCOVER_DEFINITION,
 ]
 
 export { buildMcpToolDefinitions, type ToolExecutionResponse }
@@ -497,6 +536,9 @@ export async function executeAgentTool(
   const clientHandled = await executeClientOrMcpTool(toolName, args, traceId)
   if (clientHandled) {
     return clientHandled
+  }
+  if (toolName === TOOL_DISCOVER_NAME) {
+    return executeClientDiscoverTools(args, AGENT_GIT_TOOLS, buildMcpToolDefinitions, repo)
   }
 
   if (getDriverMode() !== 'local') return { ok: false, result: 'This Git tool requires the local runtime.' }
@@ -533,6 +575,14 @@ export async function executeAgentTool(
     if (typeof window !== 'undefined' && (toolName === 'yggit_approve_merge_request' || toolName === 'yggit_post_mr_comment')) {
       clearMrClientCache(repo)
       window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+    }
+    if (typeof window !== 'undefined' && toolName === 'execute_workdesk_batch' && data?.dryRun !== true && Array.isArray(data?.succeededItems)) {
+      const { workdeskEngine } = await import('@/lib/workdesk/engine')
+      for (const item of data.succeededItems as Array<{ repoId?: unknown; branch?: unknown }>) {
+        if (typeof item?.repoId === 'string' && item.repoId) {
+          workdeskEngine.markBranchSynced(item.repoId, typeof item.branch === 'string' ? item.branch : undefined)
+        }
+      }
     }
     // If the data returned spotlight targets, include them
     const spotlightTargets = Array.isArray(data.spotlightTargets) ? (data.spotlightTargets as SpotlightTarget[]) : undefined

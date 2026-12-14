@@ -140,6 +140,39 @@ describe('LOCAL git auth, Keychain helper, and OS permission classification', ()
     expect(() => consumeEphemeralAskpassEnv(saved.ephemeralTokenId)).toThrow(/expired/i)
   })
 
+  it('does not misclassify GitLab archived/forbidden 403 download refusals as credential auth retries and supports account passwords', async () => {
+    const archivedErr = await classifyRemoteAuthFailure({
+      error: new Error(
+        "remote: You are not allowed to download code from this project.\nfatal: unable to access 'https://git.example.com/group/browserless-runner-go.git/': The requested URL returned error: 403"
+      ),
+      operation: 'pull',
+      remoteUrlOverride: 'https://git.example.com/group/browserless-runner-go.git',
+    })
+    expect(archivedErr).toBeNull()
+
+    const unauthorizedErr = await classifyRemoteAuthFailure({
+      error: new Error(
+        "remote: HTTP Basic: Access denied. The provided password or token is incorrect.\nfatal: Authentication failed for 'https://git.example.com/group/repo.git/'"
+      ),
+      operation: 'pull',
+      remoteUrlOverride: 'https://git.example.com/group/repo.git',
+    })
+    expect(unauthorizedErr).toBeInstanceOf(LocalRecoveryHttpError)
+    expect(unauthorizedErr?.code).toBe('AUTH_REQUIRED')
+
+    const savedPwd = await saveLocalGitCredential({
+      protocol: 'https',
+      host: 'git.example.com',
+      username: 'alice',
+      password: 'plain-account-password',
+      remember: false,
+    })
+    const askpass = consumeEphemeralAskpassEnv(savedPwd.ephemeralTokenId)
+    expect(askpass.env.YGGIT_ASKPASS_USER).toBe('alice')
+    expect(askpass.env.YGGIT_ASKPASS_PASS).toBe('plain-account-password')
+    askpass.cleanup()
+  })
+
   it('detects Finder -1743 automation denial and EPERM directory permission denial', () => {
     expect(detectLocalPermissionScope(new Error('execution error: Not authorized to send Apple events to Finder. (-1743)'))).toBe('automation')
     expect(() => throwIfLocalPermissionError(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }), { targetPath: '/Users/demo/Desktop/repo' })).toThrow(

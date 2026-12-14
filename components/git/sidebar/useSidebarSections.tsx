@@ -20,8 +20,8 @@ import {
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { useMultiRemoteBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
-import { useMultiRemoteBranchGovernance } from '@/components/git/hooks/useBranchGovernance'
 import { useRemoteHostAuthStates } from '@/components/git/hooks/useRemoteHostAuthStates'
+import { RemoteArchivedBadge } from '@/components/git/mr/RemoteBranchGovernanceBadges'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -29,6 +29,7 @@ import { Badge, Tooltip } from '@/components/sk'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
+import type { PlatformBranchGovernance } from '@/lib/git/platform-mr-types'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -52,6 +53,7 @@ export interface SidebarSectionItem {
   icon: any
   rows: SidebarRowType[]
   notice?: number
+  headerStatus?: React.ReactNode
   expand?: { allOpen: boolean; disabled: boolean; onToggle: () => void }
   searchPlaceholder: string
 }
@@ -89,6 +91,7 @@ export interface UseSidebarSectionsOptions {
   openRemotes: Record<string, boolean>
   remoteDefault: boolean
   updatesByRemote: Map<string, number>
+  governanceByRemoteName?: Map<string, PlatformBranchGovernance>
   setOpenRemotes: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   handleRemoteGroupContextMenu: (e: React.MouseEvent, group: { source: string; count: number; tree: BranchNode[] }) => void
   soloRemote?: string | null
@@ -146,6 +149,7 @@ export function useSidebarSections({
   openRemotes,
   remoteDefault,
   updatesByRemote,
+  governanceByRemoteName,
   setOpenRemotes,
   handleRemoteGroupContextMenu,
   soloRemote,
@@ -176,9 +180,20 @@ export function useSidebarSections({
     [view.remoteSources, view.remoteUrl]
   )
   const { ciByBranch, ciByRemoteName } = useMultiRemoteBranchCiStatuses({ repo: view.repo, sources: distinctPlatformRemotes })
-  const { governanceByRemoteName } = useMultiRemoteBranchGovernance({ repo: view.repo, sources: distinctPlatformRemotes })
   const remoteAuthBySource = useRemoteHostAuthStates({ remoteUrl: view.remoteUrl, remoteSources: view.remoteSources })
   const animatedStashes = useAnimatedStashList(filteredStashes, view.repo)
+
+  const archivedRemoteHeaderStatus = useMemo(() => {
+    if (!governanceByRemoteName) return undefined
+    const archivedNames: string[] = []
+    let archivedGov: PlatformBranchGovernance | undefined
+    for (const [remoteAlias, gov] of governanceByRemoteName.entries()) {
+      if (!gov.archived && !gov.remoteMissing && !gov.repositoryDisabled) continue
+      if (!archivedGov) archivedGov = gov
+      if (!archivedNames.includes(remoteAlias)) archivedNames.push(remoteAlias)
+    }
+    return archivedGov ? <RemoteArchivedBadge governance={archivedGov} remoteNames={archivedNames} /> : undefined
+  }, [governanceByRemoteName])
 
   const openWorktreeFolder = useCallback(
     (targetPath: string) => openFolderInHost(targetPath, () => notify.error(t('git.errors.openFolder') || 'Could not open folder')),
@@ -259,6 +274,7 @@ export function useSidebarSections({
         icon: LuCloud,
         searchPlaceholder: t('git.sidebar.search.remote'),
         notice: remoteUpdates.length,
+        headerStatus: archivedRemoteHeaderStatus,
         expand: {
           allOpen: remoteAllOpen,
           disabled: remoteTrees.length === 0 && remoteFolderIds.length === 0,
@@ -270,7 +286,7 @@ export function useSidebarSections({
           const sourceUpdates = updatesByRemote.get(group.source) || 0
           const authState = remoteAuthBySource.get(group.source)
           const remoteCiByBranch = ciByRemoteName.get(group.source) ?? ciByBranch
-          const remoteGovernance = governanceByRemoteName.get(group.source)
+          const remoteGovernance = governanceByRemoteName?.get(group.source)
           const authTooltip = authState
             ? authState.authorized
               ? t('git.mr.remoteAuthReadyTip', { host: authState.host, username: authState.username || authState.host })
@@ -683,6 +699,8 @@ export function useSidebarSections({
       updatesByRemote,
       updateByName,
       ciByBranch,
+      governanceByRemoteName,
+      archivedRemoteHeaderStatus,
       filteredStashes,
       filteredTags,
       filteredWorktrees,

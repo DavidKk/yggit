@@ -1,4 +1,4 @@
-import { normalizeWatchCapabilities, type ParsedSkillMd, type SkillTriggerSpec, type SkillWatchContextCapability } from './types'
+import { normalizeWatchCapabilities, type ParsedSkillMd, type SkillExecutionScope, type SkillTriggerSpec, type SkillWatchContextCapability } from './types'
 
 function parseListValue(raw: string): string[] {
   const cleaned = raw.trim().replace(/^\[|\]$/g, '')
@@ -15,9 +15,19 @@ function assignTriggerKey(triggers: SkillTriggerSpec, key: string, values: strin
     triggers.keywords = [...(triggers.keywords ?? []), ...values]
   } else if (key === 'afterTools' || key === 'after_tools' || key === 'triggers.afterTools') {
     triggers.afterTools = [...(triggers.afterTools ?? []), ...values]
+  } else if (key === 'requiredTools' || key === 'required_tools' || key === 'triggers.requiredTools') {
+    triggers.requiredTools = [...(triggers.requiredTools ?? []), ...values]
+  } else if (key === 'mcpServers' || key === 'mcp_servers' || key === 'triggers.mcpServers') {
+    triggers.mcpServers = [...(triggers.mcpServers ?? []), ...values]
   } else if (key === 'actions' || key === 'triggers.actions') {
     triggers.actions = [...(triggers.actions ?? []), ...values]
   }
+}
+
+function normalizeSkillScope(raw: string): SkillExecutionScope | undefined {
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'workdesk' || normalized === 'repo' || normalized === 'global') return normalized
+  return undefined
 }
 
 /**
@@ -85,6 +95,12 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
             qualifiedKey === 'afterTools' ||
             qualifiedKey === 'after_tools' ||
             qualifiedKey === 'triggers.afterTools' ||
+            qualifiedKey === 'requiredTools' ||
+            qualifiedKey === 'required_tools' ||
+            qualifiedKey === 'triggers.requiredTools' ||
+            qualifiedKey === 'mcpServers' ||
+            qualifiedKey === 'mcp_servers' ||
+            qualifiedKey === 'triggers.mcpServers' ||
             qualifiedKey === 'actions' ||
             qualifiedKey === 'triggers.actions' ||
             qualifiedKey === 'contextCapabilities' ||
@@ -101,7 +117,10 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
         if (qualifiedKey === 'name') name = val
         else if (qualifiedKey === 'description') description = val
         else if (qualifiedKey === 'compactHint' || qualifiedKey === 'compact_hint') compactHint = val
-        else if (qualifiedKey === 'contextCapabilities' || qualifiedKey === 'context_capabilities') {
+        else if (qualifiedKey === 'scope' || qualifiedKey === 'triggers.scope') {
+          const parsedScope = normalizeSkillScope(val)
+          if (parsedScope) triggers.scope = parsedScope
+        } else if (qualifiedKey === 'contextCapabilities' || qualifiedKey === 'context_capabilities') {
           const items = parseListValue(rawVal)
           metadata[qualifiedKey] = items
           rawCapabilities.push(...items)
@@ -111,6 +130,12 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
           qualifiedKey === 'afterTools' ||
           qualifiedKey === 'after_tools' ||
           qualifiedKey === 'triggers.afterTools' ||
+          qualifiedKey === 'requiredTools' ||
+          qualifiedKey === 'required_tools' ||
+          qualifiedKey === 'triggers.requiredTools' ||
+          qualifiedKey === 'mcpServers' ||
+          qualifiedKey === 'mcp_servers' ||
+          qualifiedKey === 'triggers.mcpServers' ||
           qualifiedKey === 'actions' ||
           qualifiedKey === 'triggers.actions'
         ) {
@@ -145,7 +170,9 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
     }
   }
 
-  const hasTriggers = Boolean(triggers.keywords?.length || triggers.afterTools?.length || triggers.actions?.length)
+  const hasTriggers = Boolean(
+    triggers.keywords?.length || triggers.afterTools?.length || triggers.requiredTools?.length || triggers.mcpServers?.length || triggers.scope || triggers.actions?.length
+  )
   if (hasTriggers) metadata.triggers = triggers
   const contextCapabilities: SkillWatchContextCapability[] = normalizeWatchCapabilities(rawCapabilities)
   if (contextCapabilities.length > 0) metadata.contextCapabilities = contextCapabilities

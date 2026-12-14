@@ -8,6 +8,7 @@ import {
   deletePlatformMrComment,
   getPlatformBranchGovernance,
   getPlatformMergeRequestDetail,
+  getPlatformRemoteRepoMetadata,
   listPlatformBranchCiStatuses,
   listPlatformMergeRequests,
   listPlatformMrComments,
@@ -27,6 +28,7 @@ import type {
   PlatformBranchGovernance,
   PlatformMergeRequestDetail,
   PlatformMergeRequestSummary,
+  PlatformRemoteRepoMetadata,
   PlatformReviewCommentCollection,
   PlatformReviewNote,
   PlatformReviewThread,
@@ -69,7 +71,7 @@ function remoteIdentitySignature(remoteUrl: string): string {
     .toLowerCase()
 }
 
-async function resolveTargetRemote(repo: string, remoteUrlOverride?: string): Promise<{ remoteUrl: string; remoteName?: string }> {
+async function resolveTargetRemote(repo: string, remoteUrlOverride?: string, remoteNameOverride?: string): Promise<{ remoteUrl: string; remoteName?: string }> {
   const remotes = await readRepoRemotes(repo)
   const requested = remoteUrlOverride?.trim()
   if (requested) {
@@ -80,23 +82,41 @@ async function resolveTargetRemote(repo: string, remoteUrlOverride?: string): Pr
     }
     return { remoteUrl: matched.url, remoteName: matched.name }
   }
+  const requestedName = remoteNameOverride?.trim()
+  if (requestedName) {
+    const matchedByName = remotes.find((r) => r.name === requestedName)
+    if (matchedByName) return { remoteUrl: matchedByName.url, remoteName: matchedByName.name }
+  }
   const primary = remotes[0]
   return primary ? { remoteUrl: primary.url, remoteName: primary.name } : { remoteUrl: '' }
 }
 
 async function resolveRepoContext(
   repoInput?: string,
-  remoteUrlOverride?: string
-): Promise<{ repo: string; remoteUrl: string; remoteName?: string; token?: string; refreshToken?: string; expiresAt?: number; provider?: 'github' | 'gitlab'; origin?: string }> {
+  remoteUrlOverride?: string,
+  remoteNameOverride?: string
+): Promise<{
+  repo: string
+  remoteUrl: string
+  remoteName?: string
+  remotes?: Array<{ name: string; url: string }>
+  token?: string
+  refreshToken?: string
+  expiresAt?: number
+  provider?: 'github' | 'gitlab'
+  origin?: string
+}> {
   const repo = await resolveGitRepo(repoInput)
-  const { remoteUrl, remoteName } = await resolveTargetRemote(repo, remoteUrlOverride)
+  const remotes = await readRepoRemotes(repo)
+  const { remoteUrl, remoteName } = await resolveTargetRemote(repo, remoteUrlOverride, remoteNameOverride)
   const target = resolvePlatformRepoTarget({ remoteUrl })
-  if (!target) return { repo, remoteUrl, remoteName }
+  if (!target) return { repo, remoteUrl, remoteName, remotes }
   const cred = findLocalHostCredential(target.provider, target.origin)
   return {
     repo,
     remoteUrl,
     remoteName,
+    remotes,
     token: cred?.token,
     refreshToken: cred?.refreshToken,
     expiresAt: cred?.expiresAt,
@@ -519,5 +539,110 @@ export async function getLocalBranchGovernance(params: {
       }
     }
     return { status, governance: null }
+  }
+}
+
+export async function getLocalRepoRemoteMetadata(params: { repo?: string; remoteName?: string; remoteUrl?: string; forceRefresh?: boolean }): Promise<{
+  ok: boolean
+  repo: string
+  remoteName?: string
+  remoteUrl: string
+  remotes: Array<{ name: string; url: string }>
+  authState: PlatformAuthStatus['state']
+  metadata: PlatformRemoteRepoMetadata | null
+  errorCode?: string
+  errorMessage?: string
+}> {
+  const ctx = await resolveRepoContext(params.repo, params.remoteUrl, params.remoteName)
+  const target = resolvePlatformRepoTarget({ remoteUrl: ctx.remoteUrl })
+  if (!target) {
+    return {
+      ok: false,
+      repo: ctx.repo,
+      remoteName: ctx.remoteName,
+      remoteUrl: ctx.remoteUrl,
+      remotes: ctx.remotes || [],
+      authState: 'unsupported',
+      metadata: null,
+      errorCode: 'UNSUPPORTED_REMOTE',
+      errorMessage: ctx.remoteUrl ? 'Remote host is not recognized as GitHub or GitLab.' : 'Repository has no configured remote.',
+    }
+  }
+
+  let token = ctx.token
+  if (ctx.provider === 'gitlab' && ctx.origin && ctx.refreshToken && ctx.expiresAt && Date.now() >= ctx.expiresAt - 60_000) {
+    const refreshed = await refreshGitLabOAuthCredential(ctx.origin)
+    if (refreshed) token = refreshed
+  }
+
+  const onUnauthorized = () => {
+    if (ctx.origin) clearPlatformApiCache(`${ctx.origin}::`)
+  }
+
+  const attemptFetch = async (activeToken?: string) =>
+    getPlatformRemoteRepoMetadata({
+      remoteUrl: ctx.remoteUrl,
+      token: activeToken,
+      forceRefresh: params.forceRefresh,
+      onUnauthorized,
+    })
+
+  try {
+    const { metadata } = await attemptFetch(token)
+    return {
+      ok: Boolean(metadata),
+      repo: ctx.repo,
+      remoteName: ctx.remoteName,
+      remoteUrl: ctx.remoteUrl,
+      remotes: ctx.remotes || [],
+      authState: token ? 'ready' : 'unauthenticated',
+      metadata,
+    }
+  } catch (error) {
+    if (error instanceof PlatformApiError && error.code === 'UNAUTHENTICATED' && ctx.provider === 'gitlab' && ctx.origin && ctx.refreshToken) {
+      const refreshed = await refreshGitLabOAuthCredential(ctx.origin)
+      if (refreshed) {
+        try {
+          const { metadata } = await attemptFetch(refreshed)
+          return {
+            ok: Boolean(metadata),
+            repo: ctx.repo,
+            remoteName: ctx.remoteName,
+            remoteUrl: ctx.remoteUrl,
+            remotes: ctx.remotes || [],
+            authState: 'ready',
+            metadata,
+          }
+        } catch (retryError) {
+          error = retryError
+        }
+      }
+    }
+
+    if (error instanceof PlatformApiError) {
+      return {
+        ok: false,
+        repo: ctx.repo,
+        remoteName: ctx.remoteName,
+        remoteUrl: ctx.remoteUrl,
+        remotes: ctx.remotes || [],
+        authState: error.code === 'RATE_LIMITED' ? 'rate_limited' : error.code === 'UNAUTHENTICATED' ? 'unauthenticated' : token ? 'ready' : 'unauthenticated',
+        metadata: null,
+        errorCode: error.code,
+        errorMessage: error.message,
+      }
+    }
+
+    return {
+      ok: false,
+      repo: ctx.repo,
+      remoteName: ctx.remoteName,
+      remoteUrl: ctx.remoteUrl,
+      remotes: ctx.remotes || [],
+      authState: token ? 'ready' : 'unauthenticated',
+      metadata: null,
+      errorCode: 'HTTP_ERROR',
+      errorMessage: error instanceof Error ? error.message : String(error),
+    }
   }
 }

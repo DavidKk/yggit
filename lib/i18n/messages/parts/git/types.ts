@@ -765,6 +765,12 @@ export type GitMessages = {
     cleanStaleStashesReasonStale: string
     cleanStaleStashesSuccess: string
     cleanStaleStashesFailed: string
+    cleanArchivedRemotesAction: string
+    cleanArchivedRemotesConfirmTitle: string
+    cleanArchivedRemotesConfirmDesc: string
+    cleanArchivedRemotesConfirmBtn: string
+    cleanArchivedRemotesSuccess: string
+    cleanArchivedRemotesFailed: string
     reviewStaleBranchesAction: string
     reviewStaleBranchesConfirmTitle: string
     reviewStaleBranchesConfirmDesc: string
@@ -1166,6 +1172,8 @@ export type GitMessages = {
     protectedBranchForcePushAllowed: string
     protectedBranchForcePushBlocked: string
     upstreamGovernanceNote: string
+    remoteArchivedTooltip: string
+    remoteMissingTooltip: string
     checksTitle: string
     checksCategoryAction: string
     checksCategoryMr: string

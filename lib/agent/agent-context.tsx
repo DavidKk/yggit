@@ -16,6 +16,7 @@ import {
   resolveRetryTurnPayload,
   useOptionalPathname,
   useOptionalRouter,
+  useSessionLifecycleHandlers,
 } from './agent-context-types'
 import { dispatchSuggestionAction, runResolveApprovalCard } from './card-action-executors'
 import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
@@ -28,6 +29,8 @@ import {
   resolveClientSendPlan,
   shouldAttemptRemoteDispatch,
 } from './concurrent-chat-merge'
+import { resolveEpisodeScopeLabel } from './episode-distiller'
+import { recordRecentScopeVisit } from './episode-store'
 import { executeClientAgentTurn } from './execute-agent-turn'
 import { type AgentApprovalDecision, approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect } from './local-server-sync'
 import { formatReferencedUserMessage } from './message-reference'
@@ -37,6 +40,7 @@ import type { RedactionOptions, RedactionSession } from './redact/types'
 import { useOptionalSpotlight } from './spotlight-context'
 import { buildSteeredConversationHistory } from './steer-history'
 import { resolveSystemPromptForConfig } from './system-prompts'
+import { type AgentWorkspaceScope, resolveScopedAgentRepoTarget, resolveWorkspaceScope } from './tool-scope'
 import { AGENT_MAX_CONCURRENT_RUNS, type AgentChatMessage, type AgentDockMode, type AgentProjectGroupingCardData, type EphemeralAgentConfig } from './types'
 import { type AgentSessionTarget, useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
@@ -194,50 +198,29 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   }, [chatMode, refreshServerThread])
   const { globalActiveRuns, cancelGlobalRun } = useGlobalAgentRuns(chatMode, { pathname, notify, router, onWatchRunFinished })
 
+  useEffect(() => {
+    recordRecentScopeVisit({
+      projectKey: chatProjectKey,
+      scopeLabel: resolveEpisodeScopeLabel(chatProjectKey, activeRepo),
+      ...(activeRepo ? { repoPath: activeRepo } : {}),
+    })
+  }, [activeRepo, chatProjectKey])
+
   const resetRedactionAndSpotlight = useCallback(() => {
     redactionSessionRef.current = createRedactionSession()
     spotlightCtx?.clearSpotlight()
   }, [spotlightCtx])
 
-  const handleCreateNewSession = useCallback(() => {
-    createNewSession()
-    resetRedactionAndSpotlight()
-  }, [createNewSession, resetRedactionAndSpotlight])
-
-  const handleSwitchSession = useCallback(
-    (targetSessionId: string) => {
-      if (targetSessionId === sessionId && messagesRef.current.length > 0) return
-      switchSession(targetSessionId)
-      resetRedactionAndSpotlight()
-    },
-    [sessionId, messagesRef, switchSession, resetRedactionAndSpotlight]
-  )
-
-  const handleArchiveSession = useCallback(
-    (targetSessionId: string) => {
-      const archivingActive = targetSessionId === sessionId
-      archiveSession(targetSessionId)
-      if (archivingActive) resetRedactionAndSpotlight()
-    },
-    [archiveSession, sessionId, resetRedactionAndSpotlight]
-  )
-
-  const handleRestoreSession = useCallback(
-    (targetSessionId: string) => {
-      restoreSession(targetSessionId)
-      resetRedactionAndSpotlight()
-    },
-    [restoreSession, resetRedactionAndSpotlight]
-  )
-
-  const handleDeleteSession = useCallback(
-    (targetSessionId: string) => {
-      const deletingActive = targetSessionId === sessionId
-      deleteSession(targetSessionId)
-      if (deletingActive) resetRedactionAndSpotlight()
-    },
-    [deleteSession, sessionId, resetRedactionAndSpotlight]
-  )
+  const { handleCreateNewSession, handleSwitchSession, handleArchiveSession, handleRestoreSession, handleDeleteSession } = useSessionLifecycleHandlers({
+    sessionId,
+    messagesRef,
+    createNewSession,
+    switchSession,
+    archiveSession,
+    restoreSession,
+    deleteSession,
+    onResetState: resetRedactionAndSpotlight,
+  })
 
   const clearMessages = useCallback(() => {
     rejectPendingClientApproval(clientApprovalResolverRef, setClientPendingApproval)
@@ -260,7 +243,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       repo: string,
       explicitRunId?: string,
       resolvedSnapshot?: ResolvedProfileSnapshot,
-      turnTarget?: AgentSessionTarget
+      turnTarget?: AgentSessionTarget,
+      workspaceScope?: AgentWorkspaceScope
     ) => {
       const targetProj = turnTarget?.projectKey || chatProjectKey
       const targetSess = turnTarget?.sessionId || sessionId
@@ -270,10 +254,6 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       clientAbortControllersRef.current.set(clientRunKey, { scopeKey: targetScopeKey, controller: abortController })
       const isSuperseded = () => supersededControllersRef.current.has(abortController)
       const targetRef: AgentSessionTarget = { projectKey: targetProj, sessionId: targetSess }
-      const effectiveConfig = resolvedSnapshot?.config ?? config
-      const effectiveProfileId = resolvedSnapshot?.activeProfileId ?? activeProfileId
-      const effectiveProfileName = resolvedSnapshot?.activeProfile?.name ?? activeProfile?.name
-      const effectiveModelFilter = resolvedSnapshot?.modelFilter ?? modelFilter
       try {
         await executeClientAgentTurn({
           updatedHistory,
@@ -281,12 +261,13 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           initialAssistantId,
           repo,
           explicitRunId,
+          workspaceScope,
           abortSignal: abortController.signal,
           sessionId: targetSess,
-          config: effectiveConfig,
-          activeProfileId: effectiveProfileId,
-          activeProfileName: effectiveProfileName,
-          modelFilter: effectiveModelFilter,
+          config: resolvedSnapshot?.config ?? config,
+          activeProfileId: resolvedSnapshot?.activeProfileId ?? activeProfileId,
+          activeProfileName: resolvedSnapshot?.activeProfile?.name ?? activeProfile?.name,
+          modelFilter: resolvedSnapshot?.modelFilter ?? modelFilter,
           redactionOptions,
           redactionSession: redactionSessionRef.current,
           permissionConfig: permissionConfigRef.current,
@@ -360,15 +341,15 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const resolveRepoTarget = useCallback(
-    (repoPath?: string) => {
-      const wdCtx = getWorkdeskContext()
-      let repo = repoPath || getActiveAgentProject()?.repo || currentRepo || wdCtx?.repoIdentity || ''
-      if (!repo && typeof window !== 'undefined') {
-        repo = extractRepoSlugFromPathname(window.location.pathname)
-      }
-      return repo
-    },
-    [currentRepo]
+    (repoPath?: string) =>
+      resolveScopedAgentRepoTarget({
+        explicitRepo: repoPath,
+        pathname: typeof window !== 'undefined' ? window.location.pathname : pathname,
+        activeProjectRepo: getActiveAgentProject()?.repo,
+        currentRepo,
+        workdeskRepoIdentity: getWorkdeskContext()?.repoIdentity,
+      }),
+    [currentRepo, pathname]
   )
 
   const dispatchAgentTurn = useCallback(
@@ -386,10 +367,19 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         dispatchSeq?: number
         projectKey?: string
         sessionId?: string
+        workspaceScope?: AgentWorkspaceScope
       }
     ) => {
       const targetProj = dispatchOptions?.projectKey || chatProjectKey
       const targetSess = dispatchOptions?.sessionId || sessionId
+      const currentPathname = typeof window !== 'undefined' ? window.location.pathname : pathname
+      const effectiveWorkspaceScope =
+        dispatchOptions?.workspaceScope ??
+        resolveWorkspaceScope({
+          pathname: currentPathname,
+          projectKey: targetProj,
+          repo,
+        })
       const targetScopeKey = makeSessionScopeKey(targetProj, targetSess)
       const expectedSeq = dispatchOptions?.dispatchSeq ?? getScopeSeq(targetScopeKey)
       const isSteer = Boolean(dispatchOptions?.steer)
@@ -419,6 +409,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
           assistantWithIds,
           promptForLlm,
           repo,
+          workspaceScope: effectiveWorkspaceScope,
           activeBranch: activeBranch || undefined,
           effectiveConfig,
           effectiveProfileId: effectiveProfileId || undefined,
@@ -472,10 +463,19 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         title: promptForLlm.slice(0, 60),
         modelLabel: effectiveConfig.model,
       })
-      await executeAgentTurn(isolatedClientHistory, promptForLlm, assistantWithIds.id, repo, runId, snapshotWithPrompt, {
-        projectKey: targetProj,
-        sessionId: targetSess,
-      })
+      await executeAgentTurn(
+        isolatedClientHistory,
+        promptForLlm,
+        assistantWithIds.id,
+        repo,
+        runId,
+        snapshotWithPrompt,
+        {
+          projectKey: targetProj,
+          sessionId: targetSess,
+        },
+        effectiveWorkspaceScope
+      )
     },
     [
       chatMode,
@@ -495,6 +495,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       beginLocalTurn,
       executeAgentTurn,
       notify,
+      pathname,
     ]
   )
 
@@ -620,7 +621,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   const resolvePendingApproval = useCallback(
     async (approved: boolean, options?: { selectedIds?: string[] }) => {
       if (serverPendingApproval) {
-        await approveLocalServerRun(serverPendingApproval.runId, serverPendingApproval.id, approved)
+        await approveLocalServerRun(serverPendingApproval.runId, serverPendingApproval.id, approved, options)
         return
       }
       if (clientApprovalResolverRef.current) {

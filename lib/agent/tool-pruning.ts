@@ -8,16 +8,29 @@ import type { AgentChatMessage, AgentToolDefinition } from './types'
 
 const PREBUILT_SEARCH_INDEX = prebuiltSearchIndexJson as ToolSearchIndexFile
 
-export const CORE_ANCHOR_TOOLS = new Set(['yggit_get_project_context', 'run_subtask', 'query_session_logs', 'run_git_command', BRANCH_AUDIT_TOOL_NAME])
+export const CORE_ANCHOR_TOOLS = new Set([
+  'yggit_get_project_context',
+  'run_subtask',
+  'query_session_logs',
+  'check_repo_operability',
+  'run_git_command',
+  BRANCH_AUDIT_TOOL_NAME,
+  'yggit_discover_tools',
+])
 
 export const COMPACT_SYSTEM_PROMPT = `You are Yggi, an embedded Git assistant in Yggdrasil.
-- Facts via Tools: Call tools for repository/workspace facts, breaking complex questions into multiple steps when needed, and preserve exact ref names verbatim (e.g. \`feature/release-branch\`).
-- Explicit Action Boundary: Use read-only tools (\`yggit_audit_branches\`, \`get_merged_branches\`, \`get_unmerged_branches\`, \`check_branch_containment\`, \`find_commits\`, \`yggit_audit_stashes\`) for queries. NEVER call write, merge, sync, delete, cleanup, or \`navigate_ui\` tools on read-only checks, explanations, or negations.
+- Facts via Tools: Call tools for repository/workspace facts, breaking complex questions into multiple steps when needed (use \`run_subtask(mode="queue", concurrency=2..4)\` for independent multi-target batches, or \`execute_workdesk_batch\` for Workdesk task cards like \`sync-default-branches\` / \`clean-merged-branches\`), and preserve exact ref names verbatim (e.g. \`feature/release-branch\`).
+- Explicit Action & Operability Boundary: Use read-only tools (\`yggit_audit_branches\`, \`get_merged_branches\`, \`get_unmerged_branches\`, \`check_branch_containment\`, \`find_commits\`, \`yggit_audit_stashes\`, \`check_repo_operability\`) for queries and pre-flight checks. Before switching branches, ALWAYS confirm operability via \`check_repo_operability\` and STOP immediately if resolving conflicts or unsafe dirty state—NEVER run \`git reset\`, \`checkout --\`, \`restore\`, or \`--abort\`. NEVER call write, merge, sync, delete, cleanup, or \`navigate_ui\` tools on read-only checks, explanations, or negations.
 - Missing-Target Recovery: When a ref or commit returns matching candidates or prefixes, resolve user intent by querying those candidates (\`yggit_audit_branches\` with \`patterns\` + \`containsBranch\`, \`find_commits\`, \`get_commit_details\`); if still ambiguous or empty, present options via \`propose_follow_up_actions\` or invite the user to input the exact ref/commit rather than quitting immediately. Never finish with a stall filler like "Please wait..." without calling a tool.
 - Branch Scope Follow-ups: ${BRANCH_AUDIT_MODEL_GUIDANCE} Include both local and remote branches by default (\`includeRemote=true\` / \`kind="all"\`), and only use \`includeRemote=false\` / \`kind="local"\` when local-only is explicitly requested; never recycle stale counts or remote entries.
 - Concise Output: Reply factually in the user's query language (or the active supported UI language if unclear/unsupported), citing exact branch names, stash IDs, commit SHAs, and counts.`
 
 const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly string[] }> = [
+  {
+    pattern:
+      /刚才|剛剛|上一[页頁]|按照|跟.*?一样|参考|previous|earlier|just\s*now|same\s*(?:way|approach|as)|さっき|先ほど|방금|아까|vorhin|précédent|anterior|только\s*что|предыдущ|agora\s*mesmo|recall|episode|footprint|足迹/iu,
+    tools: ['list_recent_episodes', 'inspect_episode', 'open_project', 'list_projects', 'propose_follow_up_actions'],
+  },
   {
     pattern: /stash|暂存|스태시|スタッシュ|过期|旧/i,
     tools: [
@@ -41,10 +54,28 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
       'yggit_audit_branches',
       'yggit_cleanup_branches',
       'sync_branch',
+      'check_repo_operability',
+      'yggit_inspect_remote_repo',
       'yggit_focus_branch',
       'yggit_locate_current_branch',
       'propose_follow_up_actions',
       'run_git_command',
+    ],
+  },
+  {
+    pattern: /workdesk|工作台|队列|分批|批量|一次过|sync-default-branches|同步默认分支|clean-merged-branches|清理已合并本地分支|清理已合并分支|cardId/i,
+    tools: [
+      'list_workdesk_tasks',
+      'get_workdesk_task',
+      'get_task_results',
+      'execute_workdesk_batch',
+      'check_repo_operability',
+      'yggit_inspect_remote_repo',
+      'yggit_get_workdesk_state',
+      'yggit_list_workdesk_items',
+      'sync_branch',
+      'run_subtask',
+      'propose_follow_up_actions',
     ],
   },
   {
@@ -67,6 +98,10 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
   {
     pattern: /worktree|tag|标签|工作树|submodule|子模块/i,
     tools: ['yggit_list_sidebar_items', 'run_git_command'],
+  },
+  {
+    pattern: /archive|归档|只读|read.?only|403|401|权限|denied|拉取失败|同步失败|pull|fetch|remote|远端|凭证|token|密码/i,
+    tools: ['yggit_inspect_remote_repo', 'get_repo_summary', 'check_repo_operability'],
   },
   {
     pattern: /project|仓库|项目|打开|切换|open|switch|分组|整理/i,
@@ -92,6 +127,8 @@ const BROAD_FALLBACK_TOOLS = new Set([
   'run_git_command',
   'run_subtask',
   'query_session_logs',
+  'list_recent_episodes',
+  'inspect_episode',
 ])
 
 function buildRecentContextText(history?: AgentChatMessage[]): string {
@@ -124,8 +161,9 @@ function addIntentGroupMatches(text: string, target: Set<string>): boolean {
 /** Return only tools whose deterministic domain intent group matches the prompt or recent user turns. */
 export function selectDomainMatchedTools(prompt: string, tools: AgentToolDefinition[], history?: AgentChatMessage[]): AgentToolDefinition[] {
   const matched = new Set<string>()
+  const recent = buildRecentContextText(history)
   addIntentGroupMatches(prompt, matched)
-  addIntentGroupMatches(buildRecentContextText(history), matched)
+  addIntentGroupMatches(recent, matched)
   if (matched.size === 0) return []
   return tools.filter((tool) => matched.has(tool.function.name))
 }

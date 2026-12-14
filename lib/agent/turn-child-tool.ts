@@ -14,6 +14,7 @@ import { extractProjectGroupingExistingGroups, extractProjectGroupingPlan } from
 import type { projectTurnTools } from './project-turn-tools'
 import { executeClientSessionLogQuery, QUERY_SESSION_LOGS_TOOL_NAME } from './session-log-store'
 import type { useOptionalSpotlight } from './spotlight-context'
+import type { SubtaskBatchApprovalRequest, SubtaskChildExecContext } from './subtask-orchestrator'
 import { executeSuggestionCardTool, SUGGESTION_CARD_TOOL_NAME } from './suggestion-card-tool'
 import { completeTask, failTask } from './tasks/storage'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
@@ -42,19 +43,49 @@ export interface ChildToolRunnerDeps {
   onGroupingMutated: () => void
 }
 
+export function createClientBatchApprovalRequester(params: {
+  clientApprovalResolverRef: React.MutableRefObject<((decision: AgentApprovalDecision) => void) | null>
+  setClientPendingApproval: React.Dispatch<React.SetStateAction<ClientServerPendingApproval | null>>
+}): (req: SubtaskBatchApprovalRequest) => Promise<boolean> {
+  return async (req) => {
+    const decision = await new Promise<AgentApprovalDecision>((resolve) => {
+      params.clientApprovalResolverRef.current = resolve
+      params.setClientPendingApproval({
+        id: req.id,
+        tool: req.tool,
+        args: req.args,
+        commandPreview: req.commandPreview,
+        risk: req.risk,
+        scope: req.scope,
+        category: req.category,
+        summary: req.summary,
+        steps: req.steps,
+        createdAt: Date.now(),
+      })
+    })
+    return typeof decision === 'boolean' ? decision : decision.approved
+  }
+}
+
 /** Build the child tool dispatcher used by subtask stages and planned multi-stage splits. */
 export function createExecuteChildToolRunner(deps: ChildToolRunnerDeps) {
-  return async (toolName: string, input: Record<string, unknown>, resolveStashPreview?: ReturnType<typeof buildApprovalPreviewResolvers>['resolveStashPreview']) => {
+  return async (
+    toolName: string,
+    input: Record<string, unknown>,
+    resolveStashPreview?: ReturnType<typeof buildApprovalPreviewResolvers>['resolveStashPreview'],
+    repoContext?: SubtaskChildExecContext
+  ) => {
     const allowedToolNames = deps.getAllowedToolNames()
-    if (toolName === QUERY_SESSION_LOGS_TOOL_NAME) return executeClientSessionLogQuery(input, deps.sessionId)
+    const effectiveInput = repoContext?.repoOverride && typeof input.repo !== 'string' ? { ...input, repo: repoContext.repoOverride } : input
+    if (toolName === QUERY_SESSION_LOGS_TOOL_NAME) return executeClientSessionLogQuery(effectiveInput, deps.sessionId)
     if (toolName === SUGGESTION_CARD_TOOL_NAME) {
-      const cardOut = executeSuggestionCardTool(input, allowedToolNames)
+      const cardOut = executeSuggestionCardTool(effectiveInput, allowedToolNames)
       if (cardOut.ok && cardOut.suggestionCard && !deps.dismissedTitles.has(cardOut.suggestionCard.title)) {
         deps.onSuggestionCard(cardOut.suggestionCard)
       }
       return { ok: cardOut.ok, result: cardOut.result }
     }
-    const { parsedArgs, pageResult } = await deps.branchAudit.prepare(toolName, input, deps.getHistory(), allowedToolNames, deps.getNavigated())
+    const { parsedArgs, pageResult } = await deps.branchAudit.prepare(toolName, effectiveInput, deps.getHistory(), allowedToolNames, deps.getNavigated())
     if (pageResult) return pageResult
     if (!deps.branchAudit.validate(toolName, parsedArgs)) return { ok: false, result: { status: 'invalid_arguments' } }
     const { resolveBranchPreview } = buildApprovalPreviewResolvers({
@@ -68,6 +99,8 @@ export function createExecuteChildToolRunner(deps: ChildToolRunnerDeps) {
       calls: [{ toolName, parsedArgs }],
       navigated: deps.getNavigated(),
       permissionConfig: deps.permissionConfig,
+      batchGrant: repoContext?.batchGrant,
+      withApprovalLock: repoContext?.withApprovalLock,
       resolveStashPreview,
       resolveBranchPreview,
       executeCall: (call, _idx, options) => deps.session.execute(call.toolName, call.parsedArgs, deps.traceId, allowedToolNames, options),

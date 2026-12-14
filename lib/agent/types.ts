@@ -3,13 +3,14 @@
  */
 
 import { LOCAL_BROWSER_MODELS } from './local-models'
-import type { ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate } from './local-server-sync'
+import type { ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate, ClientServerPendingApprovalProjectCandidate } from './local-server-sync'
 import type { AgentSidebarAnnotation, SpotlightTarget } from './spotlight-types'
 
 export interface AgentApprovalCardCall {
   toolName: string
   parsedArgs: Record<string, unknown>
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
+  projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
 }
 
 export interface AgentPersistedApprovalCard {
@@ -19,6 +20,7 @@ export interface AgentPersistedApprovalCard {
   status: 'pending' | 'approved' | 'rejected' | 'error'
   selectedIds?: string[]
   resultSummary?: string
+  projectResults?: ClientServerPendingApprovalProjectCandidate[]
   resolvedAt?: number
 }
 
@@ -108,6 +110,7 @@ export interface AgentPersistedSuggestionCard {
   title: string
   reason?: string
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
+  projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
   branchFilterPrompt?: AgentBranchFilterPrompt
   branchTargetPicker?: AgentBranchTargetPicker
   projectGroupingPlan?: AgentProjectGroupingCardData

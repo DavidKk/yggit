@@ -2,8 +2,23 @@ import { tNow } from '@/lib/i18n/current'
 
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 import { BRANCH_CLEANUP_SELECTION, type BranchCleanupArgs, branchCleanupCandidateId, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
-import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalBranchCandidate, ClientServerPendingApprovalStashCandidate } from './local-server-sync'
-import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch, evaluateBranchCleanupDecision, runWithAgentBatchPreapproval } from './permissions'
+import type {
+  AgentApprovalDecision,
+  ClientServerPendingApproval,
+  ClientServerPendingApprovalBranchCandidate,
+  ClientServerPendingApprovalProjectCandidate,
+  ClientServerPendingApprovalStashCandidate,
+} from './local-server-sync'
+import {
+  type AgentPermissionMode,
+  type AgentRuntimePermissionConfig,
+  assessTransactionBatch,
+  evaluateBranchCleanupDecision,
+  isToolCoveredByBatchGrant,
+  runWithAgentBatchPreapproval,
+  type ScopedBatchApprovalGrant,
+} from './permissions'
+import { extractProjectCandidatesFromBatchReport } from './project-batch-card'
 import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { normalizeToolArgsForExecution } from './tool-pruning'
 import type { ToolExecutionResponse } from './tools'
@@ -41,6 +56,21 @@ function applySelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string
       const parsedArgs: BranchCleanupArgs = { ...call.parsedArgs, [BRANCH_CLEANUP_SELECTION]: approvedBranchTargets }
       return { ...call, parsedArgs }
     }
+    if (call.toolName === 'execute_workdesk_batch' && Array.isArray(call.projectCandidates) && call.projectCandidates.length > 0 && selectedIds) {
+      const approvedProjectTargets = call.projectCandidates.filter((candidate) => selectedSet.has(candidate.id))
+      if (approvedProjectTargets.length === 0) {
+        skippedIndices.add(idx)
+        return call
+      }
+      const repoIds = Array.from(new Set(approvedProjectTargets.map((candidate) => candidate.repoId).filter(Boolean)))
+      return {
+        ...call,
+        parsedArgs: {
+          ...call.parsedArgs,
+          ...(repoIds.length > 0 ? { repoIds } : {}),
+        },
+      }
+    }
     if (!selectedIds) return call
     if (call.toolName === 'yggit_cleanup_stale_stashes') {
       const ids = selectedIds.filter((id) => /^stash@\{\d+\}$/.test(id))
@@ -77,13 +107,28 @@ export async function executeTurnBatchWithApproval(params: {
   calls: TurnBatchCallInput[]
   navigated: boolean
   permissionConfig: AgentRuntimePermissionConfig
+  batchGrant?: ScopedBatchApprovalGrant
+  withApprovalLock?: <T>(fn: () => Promise<T>) => Promise<T>
   resolveStashPreview?: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
   resolveBranchPreview?: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
+  resolveProjectPreview?: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalProjectCandidate[] | undefined>
   onDeferApproval?: (payload: DeferredApprovalPayload) => void
   requestApproval?: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
-  const { calls, navigated, permissionConfig, resolveStashPreview, resolveBranchPreview, onDeferApproval, requestApproval, executeCall } = params
+  const {
+    calls,
+    navigated,
+    permissionConfig,
+    batchGrant,
+    withApprovalLock,
+    resolveStashPreview,
+    resolveBranchPreview,
+    resolveProjectPreview,
+    onDeferApproval,
+    requestApproval,
+    executeCall,
+  } = params
   if (calls.length === 0) return []
   if (navigated) {
     return calls.map(() => ({ ok: false, result: 'The active page changed. Start a new request on the destination page.' }))
@@ -106,61 +151,105 @@ export async function executeTurnBatchWithApproval(params: {
   // then mark steps pre-approved (`runWithAgentBatchPreapproval`) so underlying WebMCP handlers never pop up blocking modals.
   const hasBranchCleanup = calls.some((call) => call.toolName === 'yggit_cleanup_branches')
   const hasGroupingApply = calls.some((call) => call.toolName === 'apply_project_grouping')
-  const needsBatchGate = batch.requiresApproval || hasBranchCleanup || hasGroupingApply
+  const grantCoversBatch =
+    Boolean(batchGrant) &&
+    !hasBranchCleanup &&
+    !hasGroupingApply &&
+    batch.items.every((item) => item.decision !== 'ask' || isToolCoveredByBatchGrant(batchGrant, permissionConfig, item.tool, item))
+  const effectiveRequiresApproval = batch.requiresApproval && !grantCoversBatch
+  const needsBatchGate = effectiveRequiresApproval || hasBranchCleanup || hasGroupingApply
   const preparedCalls: TurnBatchCallInput[] = []
   const branchesById = new Map<string, ClientServerPendingApprovalBranchCandidate>()
+  const projectsById = new Map<string, ClientServerPendingApprovalProjectCandidate>()
   for (const call of calls) {
-    if (call.toolName !== 'yggit_cleanup_branches') {
-      preparedCalls.push(call)
+    if (call.toolName === 'yggit_cleanup_branches') {
+      const candidates = await resolveBranchPreview?.(call)
+      if (!candidates) return calls.map(() => ({ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') }))
+      preparedCalls.push({ ...call, branchCandidates: candidates })
+      for (const candidate of candidates) branchesById.set(candidate.id, candidate)
       continue
     }
-    const candidates = await resolveBranchPreview?.(call)
-    if (!candidates) return calls.map(() => ({ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') }))
-    preparedCalls.push({ ...call, branchCandidates: candidates })
-    for (const candidate of candidates) branchesById.set(candidate.id, candidate)
+    if (call.toolName === 'execute_workdesk_batch' && call.parsedArgs.dryRun !== true && needsBatchGate) {
+      const projectCandidates = await resolveProjectPreview?.(call).catch(() => undefined)
+      if (projectCandidates && projectCandidates.length > 0) {
+        preparedCalls.push({ ...call, projectCandidates })
+        for (const candidate of projectCandidates) projectsById.set(candidate.id, candidate)
+        continue
+      }
+    }
+    preparedCalls.push(call)
   }
   if (hasBranchCleanup && branchesById.size === 0) {
     return calls.map(() => ({ ok: true, result: tNow('gitAgent.branchAudit.cleanupNoCandidates') }))
   }
 
-  let batchApproved = !batch.requiresApproval
+  let batchApproved = !effectiveRequiresApproval
   let selectedIds: string[] | undefined
   if (needsBatchGate) {
-    const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
-    const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
-    const branchCandidates = [...branchesById.values()]
-    const approval: ClientServerPendingApproval = {
-      id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      tool: primaryAsk?.tool ?? calls[0].toolName,
-      args: primaryAsk?.args ?? calls[0].parsedArgs,
-      commandPreview: batch.commandPreview,
-      risk: batch.highestRisk,
-      scope: batch.effectiveScope,
-      category: primaryAsk?.category,
-      summary: batch.summary,
-      steps: batch.items.map((item) => ({
-        tool: item.tool,
-        commandPreview: item.commandPreview,
-        risk: item.risk,
-        scope: item.scope,
-        category: item.category,
-        decision: item.decision,
-        summary: item.summary,
-      })),
-      ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
-      ...(branchCandidates.length > 0 ? { branchCandidates } : {}),
-      createdAt: Date.now(),
+    const runGate = async () => {
+      // Re-check after acquiring lock in case an earlier parallel worker in the same batch already obtained approval.
+      const coveredAfterLock =
+        Boolean(batchGrant) &&
+        !hasBranchCleanup &&
+        !hasGroupingApply &&
+        batch.items.every((item) => item.decision !== 'ask' || isToolCoveredByBatchGrant(batchGrant, permissionConfig, item.tool, item))
+      if (coveredAfterLock) {
+        batchApproved = true
+        return true
+      }
+
+      const primaryAsk = batch.items.find((item) => item.decision === 'ask') ?? batch.items[0]
+      const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
+      const branchCandidates = [...branchesById.values()]
+      const projectCandidates = [...projectsById.values()]
+      const approval: ClientServerPendingApproval = {
+        id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        tool: primaryAsk?.tool ?? calls[0].toolName,
+        args: primaryAsk?.args ?? calls[0].parsedArgs,
+        commandPreview: batch.commandPreview,
+        risk: batch.highestRisk,
+        scope: batch.effectiveScope,
+        category: primaryAsk?.category,
+        summary: batch.summary,
+        steps: batch.items.map((item) => ({
+          tool: item.tool,
+          commandPreview: item.commandPreview,
+          risk: item.risk,
+          scope: item.scope,
+          category: item.category,
+          decision: item.decision,
+          summary: item.summary,
+        })),
+        ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
+        ...(branchCandidates.length > 0 ? { branchCandidates } : {}),
+        ...(projectCandidates.length > 0 ? { projectCandidates } : {}),
+        createdAt: Date.now(),
+      }
+
+      if (onDeferApproval) {
+        onDeferApproval({ approval, calls: preparedCalls })
+        return 'deferred' as const
+      }
+
+      const decision = requestApproval ? await requestApproval(approval) : false
+      batchApproved = typeof decision === 'boolean' ? decision : decision.approved
+      if (typeof decision === 'object' && decision !== null && Array.isArray(decision.selectedIds)) {
+        selectedIds = decision.selectedIds
+      }
+      if (batchApproved && batchGrant) {
+        for (const item of batch.items) {
+          if (item.decision === 'ask' && item.risk !== 'destructive') {
+            batchGrant.allowedTools.add(item.tool)
+            batchGrant.allowedCategories.add(item.category)
+          }
+        }
+      }
+      return batchApproved
     }
 
-    if (onDeferApproval) {
-      onDeferApproval({ approval, calls: preparedCalls })
+    const gateOutcome = withApprovalLock ? await withApprovalLock(runGate) : await runGate()
+    if (gateOutcome === 'deferred') {
       return calls.map(() => ({ ok: true, result: JSON.stringify({ ok: true, status: 'awaiting_confirmation' }) }))
-    }
-
-    const decision = requestApproval ? await requestApproval(approval) : false
-    batchApproved = typeof decision === 'boolean' ? decision : decision.approved
-    if (typeof decision === 'object' && decision !== null && Array.isArray(decision.selectedIds)) {
-      selectedIds = decision.selectedIds
     }
     if (!batchApproved) {
       return calls.map(() => ({ ok: false, result: 'User declined permission for this transaction batch.' }))
@@ -244,6 +333,7 @@ export function buildApprovalPreviewResolvers(params: {
 }): {
   resolveStashPreview: (calls: TurnBatchCallInput[]) => Promise<ClientServerPendingApprovalStashCandidate[] | undefined>
   resolveBranchPreview: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
+  resolveProjectPreview: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalProjectCandidate[] | undefined>
 } {
   const { allowedToolNames, traceId, permissionConfig, executeTool } = params
   const allowedMutable = new Set(allowedToolNames)
@@ -282,5 +372,14 @@ export function buildApprovalPreviewResolvers(params: {
     return items
   }
 
-  return { resolveStashPreview, resolveBranchPreview }
+  const resolveProjectPreview = async (call: TurnBatchCallInput) => {
+    if (call.toolName !== 'execute_workdesk_batch' || !allowedMutable.has('execute_workdesk_batch')) return undefined
+    const previewArgs = { ...call.parsedArgs, dryRun: true }
+    const preview = await executeTool('execute_workdesk_batch', previewArgs, traceId, allowedMutable, preApprovedOpts)
+    if (!preview.ok || !preview.result || typeof preview.result !== 'object') return undefined
+    const candidates = extractProjectCandidatesFromBatchReport(preview.result)
+    return candidates.length > 0 ? candidates : undefined
+  }
+
+  return { resolveStashPreview, resolveBranchPreview, resolveProjectPreview }
 }

@@ -1,4 +1,4 @@
-import { getGitHubBranchGovernance, getGitLabBranchGovernance } from '@/lib/git/platform-api/branch-governance'
+import { getGitHubBranchGovernance, getGitHubRepoMetadata, getGitLabBranchGovernance, getGitLabRepoMetadata } from '@/lib/git/platform-api/branch-governance'
 import { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
 import { approveGitHubPullRequest, getGitHubPullRequestDetail, listGitHubBranchCiStatuses, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
 import { createGitHubPrComment, deleteGitHubPrComment, listGitHubPrComments, updateGitHubPrComment } from '@/lib/git/platform-api/github-comments'
@@ -15,6 +15,7 @@ import type {
   PlatformMergeRequestDetail,
   PlatformMergeRequestSummary,
   PlatformProvider,
+  PlatformRemoteRepoMetadata,
   PlatformRepoTarget,
   PlatformReviewCommentCollection,
   PlatformReviewNote,
@@ -395,4 +396,35 @@ export async function getPlatformBranchGovernance(options: PlatformClientRequest
         })
 
   return { target, governance }
+}
+
+export async function getPlatformRemoteRepoMetadata(options: PlatformClientRequestOptions): Promise<{
+  target: PlatformRepoTarget | null
+  metadata: PlatformRemoteRepoMetadata | null
+}> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null, metadata: null }
+
+  const rawMetadata =
+    target.provider === 'github'
+      ? await getGitHubRepoMetadata({
+          target,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+      : await getGitLabRepoMetadata({
+          target,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+
+  return {
+    target,
+    metadata: {
+      ...rawMetadata,
+      ...(options.remoteUrl?.trim() ? { remoteUrl: options.remoteUrl.trim() } : {}),
+    },
+  }
 }

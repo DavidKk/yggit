@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T09:54:17.504Z",
-  "toolsHash": "sha256:e1f4667a1eb4ba4f672de9fd0bb63341ed024c7800a34b12d26b2f1d08b3e6af",
+  "generatedAt": "2026-12-14T15:43:06.948Z",
+  "toolsHash": "sha256:3e4ee5559b98ff8c21269c1decb57a01cd9af56b05aab6d764ca0fa3d947c497",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -25,6 +25,26 @@
       "contentHash": "sha256:aab0de07cfd29a54ebcfc1f06a84d6858bb7b5ccf51d515a1b0de255b1c1946f"
     },
     {
+      "name": "check_repo_operability",
+      "description": "Read-only pre-flight operability check before switching branches or mutating a repository. Verifies whether the repository is resolving conflicts (MERGE_HEAD/REBASE_HEAD/CHERRY_PICK_HEAD/unmerged files), has .git/index.lock, or has unsafe dirty changes, so blocked repositories are skipped without destructive reset or checkout -- commands.",
+      "parametersText": "repo: Optional target repository ID/path; defaults to active project.\ntargetBranch: Optional target branch involved in checkout/sync.\nremote: Optional remote name.\nrequiresCheckout: Set true when planning to checkout/switch branches.",
+      "aliases": [
+        "检查当前能否操作",
+        "解冲突保护检查",
+        "切换分支预检",
+        "檢查目前能否操作",
+        "check repo operability",
+        "操作可能か確認",
+        "작업 가능 여부 확인",
+        "vérifier l’opérabilité",
+        "Betriebsbereitschaft prüfen",
+        "comprobar operabilidad",
+        "проверить состояние репозитория",
+        "verificar operabilidade"
+      ],
+      "contentHash": "sha256:ebbd3278e5caa4b6fdd44620a1c836b5e8c665f61d7dca512bf949273f7d3cf7"
+    },
+    {
       "name": "create_agent_task",
       "description": "Create a new custom Workdesk watch task (`source=\"agent\"`) to monitor specific repos, branch patterns, or directory prefixes. Does not modify deterministic Git system detectors.",
       "parametersText": "title: Short task title.\ninstruction: What to watch for and highlight in briefings.\ndescription: Optional extended description.\ncategory: Workdesk lane category (default \"review\").: (branch, merge, standard, review)\npresetId: Optional presetId from list_task_presets.\nrepoFilter: Optional repository name/key wildcard patterns.\nbranchFilter: Optional branch patterns (e.g. [\"release/*\", \"main\"]).\npathFilter: Optional path prefix filters (e.g. [\"migrations/\", \"src/payment/\"]).\nenabled: Whether task is enabled initially (default true).",
@@ -33,10 +53,10 @@
     },
     {
       "name": "create_skill",
-      "description": "Create a new Agent Skill directly in the Skills catalog (`/settings/skills`), and optionally enable it as a Workdesk watch task with trigger timings and scope.",
-      "parametersText": "name: Concise Skill title. Required.\ndescription: Short 1-line summary of what the Skill checks or does. Required.\ninstruction: Markdown instructions / rules for this Skill. Required.\nawarenessEnabled: Mark this Skill as supporting proactive awareness so it appears in Workdesk Watch Rules.\nenableOnWorkdesk: When true, immediately enables this Skill on Workdesk (/workdesk).\ncategory: Target Workdesk board lane when enabled.: (branch, merge, standard, review)\nevents: Workdesk trigger timings (`revisit`, `rewrite`, `sync`).\nrepoFilter: Optional repo patterns.\nbranchFilter: Optional branch patterns (e.g. [\"release/*\", \"main\"]).\npathFilter: Optional path prefixes (e.g. [\"migrations/\", \"src/payment/\"]).\nalwaysInclude: Whether to always inject into incremental delta briefings when enabled.",
+      "description": "Create a new Agent Skill directly in the Skills catalog (`/settings/skills`) with optional execution scope and pinned tools/MCP servers, and optionally enable it as a Workdesk watch task.",
+      "parametersText": "name: Concise Skill title. Required.\ndescription: Short 1-line summary of what the Skill checks or does. Required.\ninstruction: Markdown SOP instructions / rules for this Skill. Required.\nscope: Execution scope boundary for this Skill: workdesk, repo, or global.: (workdesk, repo, global)\nrequiredTools: Built-in or MCP tool names (e.g. [\"execute_workdesk_batch\", \"mcp__jira__search\"]) to always pin when this Skill matches.\nmcpServers: Optional MCP server names or IDs (e.g. [\"jira\", \"gitlab\"]) whose enabled tools should be pinned when this Skill matches.\ncompactHint: Optional 1-2 line condensed SOP rule for compact small models; auto-distilled from instruction if omitted.\nawarenessEnabled: Mark this Skill as supporting proactive awareness so it appears in Workdesk Watch Rules.\nenableOnWorkdesk: When true, immediately enables this Skill on Workdesk (/workdesk).\ncategory: Target Workdesk board lane when enabled.: (branch, merge, standard, review)\nevents: Workdesk trigger timings (`revisit`, `rewrite`, `sync`).\nrepoFilter: Optional repo patterns.\nbranchFilter: Optional branch patterns (e.g. [\"release/*\", \"main\"]).\npathFilter: Optional path prefixes (e.g. [\"migrations/\", \"src/payment/\"]).\nalwaysInclude: Whether to always inject into incremental delta briefings when enabled.",
       "aliases": [],
-      "contentHash": "sha256:8a74be864bf55650d4b1aab44ad4f8fa520c8f9bf1671c039ec1a2d25782ffaa"
+      "contentHash": "sha256:81634ccf5ab108d810cf858403d958a55bbc3700d9a2f08883c1908d2c707fda"
     },
     {
       "name": "delete_agent_task",
@@ -51,6 +71,30 @@
       "parametersText": "action: Lifecycle action: start a rollback, continue after resolving conflicts, or abort cleanly.: (start, continue, abort)\nhash: Target commit hash to roll back (required when action is \"start\").\nstrategy: Chosen rollback strategy.: (safe_revert, isolated_revert_mr, cherry_pick_rebuild, file_3way_revert, local_reset)\nexportMode: For cherry_pick_rebuild: keep a new branch or generate a clean tree-sync PR branch onto current HEAD.: (new_branch, tree_sync_branch)\nincludeCommits: For cherry_pick_rebuild: ordered commit hashes to preserve on the rebuilt branch.\nfiles: For file_3way_revert: relative file paths to revert.\nresetMode: For local_reset: pointer reset mode.: (soft, mixed)",
       "aliases": ["执行安全回滚", "新建分支cherry-pick重建", "隔离分支回滚", "execute rollback strategy"],
       "contentHash": "sha256:32cf5be31fd5ea207af9e9e70aa08d1c483c77f52c440bab718b3e221d0748f4"
+    },
+    {
+      "name": "execute_workdesk_batch",
+      "description": "Execute a Workdesk task across all affected repositories via local pre-flight operability checks and an origin-paced staggered concurrent queue (2-4 workers, <=2 per remote host). Automatically previews operable/skipped projects in the interactive confirmation card, safely skips repos with conflicts, checked-out target branches, or unsafe dirty state without reset/checkout --, and returns exact succeeded count plus failed/skipped items and reasons.",
+      "parametersText": "taskId: Workdesk card/task ID (such as a batch-capable card returned by list_workdesk_tasks / get_workdesk_task). Required.\nconcurrency: Optional queue worker concurrency clamped to 2..4 (default 3).\nrepoIds: Optional subset of repository IDs/paths to process.\nlocale: Optional response summary locale (e.g. \"zh\" or \"en\").",
+      "aliases": [
+        "工作台批量执行",
+        "队列同步默认分支",
+        "一次过完成",
+        "分批处理",
+        "工作台批次執行",
+        "workdesk batch queue",
+        "sync-default-branches",
+        "clean-merged-branches",
+        "批量清理已合并本地分支",
+        "一括同期",
+        "배치 동기화",
+        "lot de synchronisation",
+        "Stapel-Synchronisierung",
+        "lote de sincronización",
+        "пакетная синхронизация",
+        "sincronização em lote"
+      ],
+      "contentHash": "sha256:120031a81b299fb10a6b020c43372ed9a6d1d86309d12f1f867be83905e048a5"
     },
     {
       "name": "find_commits",
@@ -96,10 +140,10 @@
     },
     {
       "name": "get_task_results",
-      "description": "Fetch the latest findings or evaluation matches for a specific Workdesk task or card ID, including deep links.",
-      "parametersText": "taskId: Task or card ID. Required.",
+      "description": "Fetch the latest findings or evaluation matches for a specific Workdesk task or card ID, including repoId, branch name, and deep links.",
+      "parametersText": "taskId: Task or card ID. Required.\noffset: Optional pagination offset (default 0).\nlimit: Optional page limit (default 50, max 100).",
       "aliases": [],
-      "contentHash": "sha256:a17be8d1717015e44446fef777e4df8e50c3e2691ac1f2f7ae5672533f2b4fbd"
+      "contentHash": "sha256:3bf2156a9c07886ebb3cdf0343881e6ebbe7e68583f21c8b797dbd1276ba7f6c"
     },
     {
       "name": "get_today_merges",
@@ -130,11 +174,54 @@
       "contentHash": "sha256:62fd5b148cbd3d5e1590fb42299649b844d77e4676010d1bbb7ea83486a83f55"
     },
     {
+      "name": "inspect_episode",
+      "description": "Read-only cross-scope drilldown: inspect the L1 summary, touched file pointers, tools used, and redacted excerpts for a specific episodeId or patternId before replicating practices in the active repository.",
+      "parametersText": "episodeId: Episode ID returned by list_recent_episodes or Recent Footprints.\nincludeMessages: Include concise redacted Q&A excerpts when true (default true).",
+      "aliases": [
+        "查看刚才详情",
+        "展开跨项目记忆详情",
+        "inspect episode details",
+        "earlier conclusion details",
+        "詳細な履歴を確認",
+        "이전 기록 상세",
+        "détails épisode",
+        "Episode prüfen",
+        "ver detalles del episodio",
+        "подробности сеанса",
+        "inspecionar episódio"
+      ],
+      "contentHash": "sha256:6fe80ce943b650525324c1991ba50e905bb3096d4e9f2b3f893f13974846a545"
+    },
+    {
       "name": "list_projects",
       "description": "List all registered repositories/projects in Yggdrasil, showing their names, paths, groups, and remote/local status. Call this tool when the user asks \"有哪些项目\", \"列出所有项目\", or when finding the exact project name before opening it.",
       "parametersText": "",
       "aliases": ["列出项目", "所有仓库", "list repositories"],
       "contentHash": "sha256:c4ca1eaecd97ab00d93ed06aaed90e5afc3e6c2570b8d57b6864207883cdd74a"
+    },
+    {
+      "name": "list_recent_episodes",
+      "description": "Read-only cross-scope recall: search recent Agent episodes (L0 catalog) and distilled procedural patterns across Workdesk and all Git repositories to answer \"just now\", \"previous page\", or \"follow X repo approach\" queries.",
+      "parametersText": "query: Optional keyword or topic filter in any supported language.\nrepo: Optional repository slug, alias, or projectKey filter (e.g. \"admin\", \"ticket-janitor\", \"Workdesk\").\nlimit: Maximum episodes to return (default 8, max 20).",
+      "aliases": [
+        "刚才做了什么",
+        "刚才那个结论",
+        "上一页结论",
+        "跟XX项目一样的做法",
+        "跨项目记忆",
+        "剛才做了什麼",
+        "recent episodes",
+        "previous repo conclusions",
+        "cross scope recall",
+        "さっきの確認結果",
+        "이전 작업 요약",
+        "épisodes récents",
+        "letzte Sitzungen",
+        "episodios recientes",
+        "недавние сеансы",
+        "episódios recentes"
+      ],
+      "contentHash": "sha256:d5041d2d0d28b83ffdc2719c985621ea85553f02396ca88b2b350eb5e787e82d"
     },
     {
       "name": "list_skills",
@@ -201,10 +288,23 @@
     },
     {
       "name": "run_subtask",
-      "description": "Plan and execute multi-stage sub-jobs (A -> B -> C -> D) sequentially in isolated short contexts. Emits live progress immediately after each stage completes and logs findings to the current session store so later stages can query them via query_session_logs.",
-      "parametersText": "goal: Single concrete sub-goal for one sub-job (use this or tasks[]).\ntoolNames: Optional whitelist of tool names needed for this sub-job.\ntasks: Ordered stage plan ({ goal, toolNames? }) executed step-by-step with immediate progress reporting after each completed stage.",
-      "aliases": [],
-      "contentHash": "sha256:e79b9d2864606cc733cfc85840daed405c9d7af7059f797d5cf05183efb15e68"
+      "description": "Plan and execute multi-stage sub-jobs sequentially (A -> B -> C) or in an origin-paced staggered concurrent queue (mode=\"queue\", concurrency 2..4, <=2 per remote host) in isolated short contexts. Ideal for both large and compact models when decomposing complex or multi-repository batch tasks with per-item failure reporting.",
+      "parametersText": "goal: Single concrete sub-goal for one sub-job (use this or tasks[]).\nmode: Execution mode: \"sequential\" (ordered dependent stages) or \"queue\" (rate-limit-safe origin-paced concurrent pool, 2..4 workers).: (sequential, queue)\nconcurrency: Queue mode concurrency clamped to 2..4 (default 3). Ignored in sequential mode.\nstaggerMs: Optional millisecond stagger interval between queued launches (default 300).\ntoolNames: Optional whitelist of tool names needed for this sub-job.\ntasks: Ordered or queued sub-job specs ({ goal, toolNames?, origin?, repo?, branch?, requiresCheckout? }). When mode=\"queue\", items execute with bounded per-origin concurrency and operability pre-checks.",
+      "aliases": [
+        "拆分任务",
+        "分批队列执行",
+        "多仓库并发队列",
+        "拆分子任務",
+        "run subtask queue",
+        "サブタスク並列キュー",
+        "하위 작업 큐",
+        "sous-tâches en file",
+        "Unteraufgaben-Warteschlange",
+        "subtareas en cola",
+        "очередь подзадач",
+        "fila de subtarefas"
+      ],
+      "contentHash": "sha256:bb815b77f721fc38cd9c0a50829553302f3d1f02b7c59aaa16dcf24ef23daa59"
     },
     {
       "name": "run_workdesk_task",
@@ -230,9 +330,9 @@
     {
       "name": "sync_branch",
       "description": "Fetch from remote and fast-forward sync a local branch (e.g. \"master\" or \"main\") with the latest remote commits, even when another branch is currently checked out. ALWAYS call this tool when the user asks to sync/update/pull a local branch such as master or main from remote (\"同步 master\", \"同步最新远程 master 代码\", \"更新本地 master 分支\").",
-      "parametersText": "branch: Exact local branch name to sync (e.g. \"master\", \"main\"). Required.\nremote: Remote name (e.g. \"origin\"). Optional.",
+      "parametersText": "branch: Exact local branch name to sync (e.g. \"master\", \"main\"). Required.\nremote: Remote name (e.g. \"origin\"). Optional.\nrepo: Optional target repository ID/path (used when syncing across multiple repositories in a queue); defaults to active project.",
       "aliases": ["同步分支", "更新master", "更新main", "拉取远程分支", "fast-forward sync branch"],
-      "contentHash": "sha256:d6a4ffa13a731c0ee14f96fe102bf3dc7b5b2fafdf972f1c10190c39d443a02a"
+      "contentHash": "sha256:dc4543eb1f4dfd5d5b0f8c40ef068da2c673d83de02cca02ddea2b96f0a05946"
     },
     {
       "name": "toggle_workdesk_task",
@@ -359,6 +459,13 @@
       "parametersText": "name\nremote",
       "aliases": ["删除标签", "delete tag"],
       "contentHash": "sha256:cdf8a2e2d15599a923a6115d09e54086a23e6acba20df2aba92f80fcef497638"
+    },
+    {
+      "name": "yggit_discover_tools",
+      "description": "Discover additional built-in Git/Workdesk tools and connected external MCP tools matching a task description when no suitable tool is currently active. Dynamically loads matching tools for immediate follow-up calls.",
+      "parametersText": "query: Task keywords, capability intent, or MCP server/tool name to search for. Required unless listing MCP tools.\nsource: Filter candidate tools by origin: all (default), builtin, or mcp.: (all, builtin, mcp)\nlimit: Maximum number of matching tools to return (default 8, max 20).",
+      "aliases": ["发现可用工具", "搜索工具", "查找MCP工具", "有哪些工具可用", "discover tools", "find mcp tools", "search capabilities"],
+      "contentHash": "sha256:30c178db832f677e26df7cbe1a7f554fe77daafc6cf5cad11dcd27ac6aeec2a2"
     },
     {
       "name": "yggit_drop_stash",
@@ -492,6 +599,13 @@
       "parametersText": "snapshotId: Snapshot handle ID from the L0 delta skeleton (e.g. \"snap_abc123_def\"). Required.\nview: Detail dimension to inspect: commits, files, authors, or anomaly evidence. Required.: (commits, files, authors, evidence)\nbranch: Optional branch name filter (e.g. \"feat/checkout\").\ngroupId: Optional L0 cluster groupId filter (e.g. \"grp_1\").\npathPrefix: Optional path prefix filter (e.g. \"src/payment/\").\nrefOrFindingId: Optional anomaly ID or ref name when view=\"evidence\".\nanomalyOnly: When true and view=\"commits\", return only rewrite/vanished commits.\noffset: Pagination offset (default 0).\nlimit: Page size (clamped to max 30, default 15).",
       "aliases": [],
       "contentHash": "sha256:bddeb07c62894028aac7060173bb2c5794bc6ba24208a8d78a5e504f256de294"
+    },
+    {
+      "name": "yggit_inspect_remote_repo",
+      "description": "Inspect remote GitLab/GitHub repository metadata via OpenAPI (archived/read-only status, disabled state, repository_access_level, visibility, access permissions, default branch, and local configured remotes). Use when pull/fetch/sync fails (e.g. 403 or \"You are not allowed to download code from this project.\") or to check whether one or more repositories are archived/read-only.",
+      "parametersText": "repo: Repository identifier, project name, path, or remote URL. Defaults to the active repository.\nrepos: Optional list of repository names/IDs/paths to inspect in one call.\nremoteName: Optional local Git remote alias (e.g. \"origin\", \"upstream\").\nremoteUrl: Optional explicit remote URL override for multi-remote repositories.\nforceRefresh: Bypass cached OpenAPI repository metadata and fetch fresh status.",
+      "aliases": ["检查远端仓库", "项目是否归档", "项目是否只读", "拉取失败原因", "403原因", "archived repository", "read-only project", "inspect remote repo"],
+      "contentHash": "sha256:f2726f7aabd4e1ab5375707e6b2470872eaeebf2e8280bee7ae239ccc3b9d550"
     },
     {
       "name": "yggit_inspect_stashes_files",

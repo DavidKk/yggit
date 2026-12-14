@@ -1,14 +1,53 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import React, { useMemo } from 'react'
+import React, { createContext, useContext, useMemo } from 'react'
+import { LuFolderGit2 } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
+import { mergeProjectLookups, resolveProjectToken, type SpotlightProjectTarget } from '@/lib/agent/project-route-resolver'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { useModeHref } from '@/lib/git/driver'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
+
+import { ProjectLocateChip } from './ProjectLocateChip'
+
+const ProjectHintsContext = createContext<{
+  explicit?: Map<string, SpotlightProjectTarget>
+  combined?: Map<string, SpotlightProjectTarget>
+}>({})
+
+type MessageLineTone = 'default' | 'fail' | 'warn'
+const LineToneContext = createContext<MessageLineTone>('default')
+
+function inferLineTone(line: string, explicitLookup?: Map<string, SpotlightProjectTarget>): MessageLineTone {
+  const trimmed = line.trim()
+  const isListItem = /^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)
+  if (!isListItem && /(?:成功\s*\d+|succeeded|passed|pre-flight)/i.test(trimmed)) {
+    return 'default'
+  }
+  if (explicitLookup && explicitLookup.size > 0) {
+    const codeMatch = /`([^`]+)`/.exec(trimmed)
+    if (codeMatch?.[1]) {
+      const hit = explicitLookup.get(codeMatch[1].trim().toLowerCase())
+      if (hit?.status === 'failed') return 'fail'
+      if (hit?.status === 'skipped') return 'warn'
+    }
+  }
+  if (
+    /同步失败|执行失败|失败[：:]|无拉取权限|远端仓库不存在|认证失效|网络连接异常|分支历史已分叉|分支被工作树占用|冲突或未提交改动|存在合并冲突|处于未完成的中间态|not allowed to download|could not be found|authentication|permission denied|配置无效|\bfailed\b/i.test(
+      trimmed
+    )
+  ) {
+    return 'fail'
+  }
+  if (/\bskipped\b|已跳过|暂不可操作|工作区有未提交改动|未配置任何远程仓库|触发频控限流/i.test(trimmed)) {
+    return 'warn'
+  }
+  return 'default'
+}
 
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
 const COMMIT_HASH_EXACT_RE = /^[0-9a-f]{7,40}$/i
@@ -22,7 +61,12 @@ const JSON_SUFFIX_RE = /(\{\s*"(?:ok|total|matching|returned|items|error|data)"\
 
 type BranchLookupTarget = { section: 'local' | 'remote'; name: string }
 
-function locateChipClassName(inlineCode: boolean, bold: boolean): string {
+function locateChipClassName(inlineCode: boolean, bold: boolean, neutral = false): string {
+  if (neutral) {
+    return inlineCode
+      ? 'mx-0.5 inline m-0 border-0 bg-[var(--overlay-10)] rounded px-1.5 py-0.5 text-left whitespace-normal break-words [overflow-wrap:anywhere] [box-decoration-clone] [font-size:inherit] [line-height:inherit] align-baseline font-medium text-ink underline decoration-ink/35 decoration-from-font underline-offset-2 hover:bg-[var(--overlay-12)] hover:decoration-ink transition-colors cursor-pointer'
+      : `inline m-0 border-0 bg-transparent p-0 text-left whitespace-normal break-words [overflow-wrap:anywhere] [font-size:inherit] [line-height:inherit] align-baseline ${bold ? 'font-semibold' : 'font-medium'} text-ink underline decoration-ink/35 decoration-from-font underline-offset-2 hover:text-ink/80 hover:decoration-ink transition-colors cursor-pointer`
+  }
   return inlineCode
     ? 'mx-0.5 inline m-0 border-0 bg-accent/12 rounded px-1.5 py-0.5 text-left whitespace-normal break-words [overflow-wrap:anywhere] [box-decoration-clone] [font-size:inherit] [line-height:inherit] align-baseline font-medium text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:bg-accent/20 hover:decoration-accent transition-colors cursor-pointer'
     : `inline m-0 border-0 bg-transparent p-0 text-left whitespace-normal break-words [overflow-wrap:anywhere] [font-size:inherit] [line-height:inherit] align-baseline ${bold ? 'font-semibold' : 'font-medium'} text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer`
@@ -79,6 +123,7 @@ function renderInlineWithOptionalJsonSuffix(text: string): React.ReactNode {
 function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashId: string; bold?: boolean; inlineCode?: boolean }) {
   const t = useT()
   const spotlight = useOptionalSpotlight()
+  const lineTone = useContext(LineToneContext)
   const resolvedStash = spotlight?.sidebarStashesMap?.get(stashId)
   const displayName = resolvedStash?.subject?.trim() || stashId
   const isDeleted =
@@ -111,7 +156,7 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
         className={
           isDeleted
             ? 'inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line/60 bg-panel-2/60 px-1 py-0.5 text-[11px] font-mono text-ink-soft/75 line-through cursor-not-allowed opacity-75'
-            : locateChipClassName(inlineCode, bold)
+            : locateChipClassName(inlineCode, bold, lineTone !== 'default')
         }
         aria-label={ariaLabel}
       >
@@ -125,6 +170,7 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
 function BranchLocateChip({ branchName, section, bold = false, inlineCode = false }: { branchName: string; section: 'local' | 'remote'; bold?: boolean; inlineCode?: boolean }) {
   const t = useT()
   const spotlight = useOptionalSpotlight()
+  const lineTone = useContext(LineToneContext)
   const isDeleted =
     spotlight?.isSidebarTargetDeleted?.({
       section,
@@ -154,7 +200,7 @@ function BranchLocateChip({ branchName, section, bold = false, inlineCode = fals
         className={
           isDeleted
             ? 'inline-flex max-w-full min-w-0 items-center gap-1 rounded border border-line/60 bg-panel-2/60 px-1 py-0.5 text-[11px] font-mono text-ink-soft/75 line-through cursor-not-allowed opacity-75'
-            : locateChipClassName(inlineCode, bold)
+            : locateChipClassName(inlineCode, bold, lineTone !== 'default')
         }
         aria-label={ariaLabel}
       >
@@ -211,6 +257,7 @@ function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
   const stripped = stripLocalPrefix(safe.href)
   const shouldScopeToMode = /^\/(?:workdesk|git|settings|import|privacy|admin)(?:\/|$|\?)/.test(stripped) || stripped === '/'
   const resolvedHref = shouldScopeToMode ? modeHref(safe.href) : safe.href
+  const isProjectLink = /^\/git(?:\/|$|\?)/.test(stripped)
 
   const handleInternalClick = (e: React.MouseEvent) => {
     const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
@@ -225,7 +272,16 @@ function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
   }
 
   return (
-    <a href={resolvedHref} onClick={handleInternalClick} className={locateChipClassName(false, false)}>
+    <a
+      href={resolvedHref}
+      onClick={handleInternalClick}
+      className={
+        isProjectLink
+          ? 'inline-flex max-w-full min-w-0 items-center gap-1 border-0 bg-transparent p-0 text-left align-baseline font-medium text-accent underline decoration-accent/40 decoration-from-font underline-offset-2 hover:text-accent/85 hover:decoration-accent transition-colors cursor-pointer'
+          : locateChipClassName(false, false)
+      }
+    >
+      {isProjectLink && <LuFolderGit2 className="size-3 shrink-0 text-accent/85" aria-hidden="true" />}
       <span>{label}</span>
     </a>
   )
@@ -261,12 +317,24 @@ function isCommitHashToken(token: string, prevDelim?: string, nextDelim?: string
 
 function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: boolean }) {
   const spotlight = useOptionalSpotlight()
+  const projectCtx = useContext(ProjectHintsContext)
+  const lineTone = useContext(LineToneContext)
   const branchLookup = spotlight?.sidebarBranchLookup
   const chunks = useMemo(() => text.split(STASH_TEXT_RE).filter(Boolean), [text])
+  const chipToneOverride = lineTone === 'fail' ? 'fail' : lineTone === 'warn' ? 'warn' : undefined
 
   const renderPlain = (keyPrefix: string, segment: string) => {
     const parts = segment.split(BRANCH_DELIM_RE).filter(Boolean)
     return parts.map((part, pIdx) => {
+      const explicitProjectHit = resolveProjectToken(part, projectCtx.explicit, { explicitMarkup: true })
+      if (explicitProjectHit) {
+        return (
+          <React.Fragment key={`${keyPrefix}-${pIdx}`}>
+            <ProjectLocateChip project={explicitProjectHit.match} bold={bold} tone={explicitProjectHit.match.status ? undefined : chipToneOverride} />
+            {explicitProjectHit.suffix}
+          </React.Fragment>
+        )
+      }
       const resolved = resolveBranchToken(part, branchLookup)
       if (resolved) {
         return (
@@ -276,11 +344,20 @@ function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: 
           </React.Fragment>
         )
       }
+      const catalogProjectHit = resolveProjectToken(part, projectCtx.combined, { explicitMarkup: bold })
+      if (catalogProjectHit) {
+        return (
+          <React.Fragment key={`${keyPrefix}-${pIdx}`}>
+            <ProjectLocateChip project={catalogProjectHit.match} bold={bold} tone={catalogProjectHit.match.status ? undefined : chipToneOverride} />
+            {catalogProjectHit.suffix}
+          </React.Fragment>
+        )
+      }
       if (isCommitHashToken(part, parts[pIdx - 1], parts[pIdx + 1])) {
         return <CommitLocateChip key={`${keyPrefix}-${pIdx}`} hash={part} bold={bold} />
       }
       return bold ? (
-        <strong key={`${keyPrefix}-${pIdx}`} className="font-semibold text-ink">
+        <strong key={`${keyPrefix}-${pIdx}`} className={`font-semibold ${lineTone === 'fail' ? 'text-fail' : lineTone === 'warn' ? 'text-warn' : 'text-ink'}`}>
           {part}
         </strong>
       ) : (
@@ -292,11 +369,14 @@ function TextWithInteractiveRefs({ text, bold = false }: { text: string; bold?: 
   return <>{chunks.map((chunk, idx) => (STASH_REF_EXACT_RE.test(chunk) ? <StashLocateChip key={idx} stashId={chunk} bold={bold} /> : renderPlain(`seg-${idx}`, chunk)))}</>
 }
 
-/** Formats inline bold, inline code, and clickable stash / branch / commit locate chips. */
+/** Formats inline bold, inline code, and clickable stash / branch / project / commit locate chips. */
 function InlineFormatted({ text }: { text: string }) {
   const spotlight = useOptionalSpotlight()
+  const projectCtx = useContext(ProjectHintsContext)
+  const lineTone = useContext(LineToneContext)
   const branchLookup = spotlight?.sidebarBranchLookup
   const tokens = useMemo(() => text.split(INLINE_TOKEN_RE).filter(Boolean), [text])
+  const chipToneOverride = lineTone === 'fail' ? 'fail' : lineTone === 'warn' ? 'warn' : undefined
 
   return (
     <>
@@ -307,15 +387,26 @@ function InlineFormatted({ text }: { text: string }) {
           if (STASH_REF_EXACT_RE.test(trimmedInner)) {
             return <StashLocateChip key={idx} stashId={trimmedInner} inlineCode />
           }
+          const explicitProjectHit = resolveProjectToken(trimmedInner, projectCtx.explicit, { explicitMarkup: true })
+          if (explicitProjectHit) {
+            return <ProjectLocateChip key={idx} project={explicitProjectHit.match} inlineCode tone={explicitProjectHit.match.status ? undefined : chipToneOverride} />
+          }
           const branchHit = branchLookup?.get(trimmedInner)
           if (branchHit) {
             return <BranchLocateChip key={idx} branchName={branchHit.name} section={branchHit.section} inlineCode />
+          }
+          const catalogProjectHit = resolveProjectToken(trimmedInner, projectCtx.combined, { explicitMarkup: true })
+          if (catalogProjectHit) {
+            return <ProjectLocateChip key={idx} project={catalogProjectHit.match} inlineCode tone={catalogProjectHit.match.status ? undefined : chipToneOverride} />
           }
           if (COMMIT_HASH_EXACT_RE.test(trimmedInner) && !/^20\d{6}$/.test(trimmedInner)) {
             return <CommitLocateChip key={idx} hash={trimmedInner} inlineCode />
           }
           return (
-            <code key={idx} className="rounded bg-[var(--overlay-10)] px-1 py-0.5 font-mono text-[11px] text-accent font-medium mx-0.5">
+            <code
+              key={idx}
+              className={`rounded bg-[var(--overlay-10)] px-1 py-0.5 font-mono text-[11px] font-medium mx-0.5 ${lineTone !== 'default' ? 'text-ink' : 'text-accent'}`}
+            >
               {inner}
             </code>
           )
@@ -336,8 +427,15 @@ function InlineFormatted({ text }: { text: string }) {
   )
 }
 
-/** Formats LLM responses with simple markdown parsing and clickable stash references. */
-export function AgentFormattedMessage({ content }: { content: string }) {
+/** Formats LLM responses with simple markdown parsing and clickable stash / branch / project / commit references. */
+export function AgentFormattedMessage({ content, projectHints }: { content: string; projectHints?: ReadonlyArray<SpotlightProjectTarget> }) {
+  const spotlight = useOptionalSpotlight()
+  const projectCtxValue = useMemo(() => {
+    const explicit = projectHints?.length ? mergeProjectLookups(undefined, projectHints) : undefined
+    const combined = mergeProjectLookups(spotlight?.sidebarProjectLookup, projectHints)
+    return { explicit, combined }
+  }, [spotlight?.sidebarProjectLookup, projectHints])
+
   const parts = useMemo(() => {
     const lines = content.split('\n')
     return lines.map((line, index) => {
@@ -348,22 +446,31 @@ export function AgentFormattedMessage({ content }: { content: string }) {
           </p>
         )
       }
+      const tone = inferLineTone(line, projectCtxValue.explicit)
+      const wrapTone = (node: React.ReactNode) =>
+        tone === 'default' ? (
+          node
+        ) : (
+          <LineToneContext.Provider key={index} value={tone}>
+            {node}
+          </LineToneContext.Provider>
+        )
       if (/^[-*]\s+/.test(line)) {
-        return (
+        return wrapTone(
           <li key={index} className="ml-3.5 list-disc my-0.5 break-words [overflow-wrap:anywhere]">
             {renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}
           </li>
         )
       }
       if (/^\d+\.\s+/.test(line)) {
-        return (
+        return wrapTone(
           <li key={index} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
             {renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}
           </li>
         )
       }
       if (/^#{1,3}\s+/.test(line)) {
-        return (
+        return wrapTone(
           <p key={index} className="font-semibold text-ink my-1 break-words [overflow-wrap:anywhere]">
             <InlineFormatted text={line.replace(/^#{1,3}\s+/, '')} />
           </p>
@@ -372,13 +479,17 @@ export function AgentFormattedMessage({ content }: { content: string }) {
       if (!line.trim()) {
         return <div key={index} className="h-1.5" />
       }
-      return (
+      return wrapTone(
         <p key={index} className="my-0.5 break-words [overflow-wrap:anywhere]">
           {renderInlineWithOptionalJsonSuffix(line)}
         </p>
       )
     })
-  }, [content])
+  }, [content, projectCtxValue.explicit])
 
-  return <div className="min-w-0 space-y-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">{parts}</div>
+  return (
+    <ProjectHintsContext.Provider value={projectCtxValue}>
+      <div className="min-w-0 space-y-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">{parts}</div>
+    </ProjectHintsContext.Provider>
+  )
 }

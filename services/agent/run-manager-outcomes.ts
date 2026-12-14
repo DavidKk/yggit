@@ -189,6 +189,7 @@ export async function resolveAndBuildCompletedOutcome(params: {
   t: TranslateFn
 }): Promise<{
   latestSuggestionCard: AgentPersistedSuggestionCard | null
+  resolvedContent: string
   apply: (prev: LocalServerAgentThread) => LocalServerAgentThread
 }> {
   const card = await finalizeBranchCleanupSuggestionCard({
@@ -220,6 +221,7 @@ export async function resolveAndBuildCompletedOutcome(params: {
   })
   return {
     latestSuggestionCard: withLinks,
+    resolvedContent,
     apply: (prev: LocalServerAgentThread) =>
       applyRunCompletedThread(prev, {
         activeAssistantId: params.activeAssistantId,

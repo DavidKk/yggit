@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { BranchCandidateChecklist } from './BranchCandidateChecklist'
 import { BranchFilterRefineForm, buildRefinedBranchAuditArgs } from './BranchFilterRefineForm'
 import { BranchTargetPickerList } from './BranchTargetPickerList'
+import { ProjectCandidateChecklist } from './ProjectCandidateChecklist'
 import { ProjectGroupingBoard } from './ProjectGroupingBoard'
 
 interface Props {
@@ -32,7 +33,12 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   const [runningActionId, setRunningActionId] = useState<string | null>(null)
   const [selectedProject, setSelectedProject] = useState('')
   const branchCandidates = useMemo(() => suggestionCard.branchCandidates ?? [], [suggestionCard.branchCandidates])
-  const allCandidateIds = useMemo(() => branchCandidates.map((item) => item.id), [branchCandidates])
+  const projectCandidates = useMemo(() => suggestionCard.projectCandidates ?? [], [suggestionCard.projectCandidates])
+  const selectableProjectIds = useMemo(() => {
+    const operable = projectCandidates.filter((item) => item.operable !== false)
+    return (operable.length > 0 ? operable : projectCandidates).map((item) => item.id)
+  }, [projectCandidates])
+  const allCandidateIds = useMemo(() => [...branchCandidates.map((item) => item.id), ...selectableProjectIds], [branchCandidates, selectableProjectIds])
   const candidateSignature = useMemo(() => allCandidateIds.join('\n'), [allCandidateIds])
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>(() => allCandidateIds)
   const filterPrompt = suggestionCard.branchFilterPrompt
@@ -69,6 +75,7 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
 
   const selectedSet = useMemo(() => new Set(selectedCandidateIds), [selectedCandidateIds])
   const hasBranchChecklist = branchCandidates.length > 0
+  const hasProjectChecklist = projectCandidates.length > 0
   const updatePlanInContext = agent?.updateSuggestionCardPlan
   const handleGroupingPlanChange = useCallback(
     (nextPlan: AgentProjectGroupingCardData) => {
@@ -152,7 +159,10 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         })
         return
       }
-      const options = hasBranchChecklist && toolName === 'yggit_cleanup_branches' ? { selectedIds: selectedCandidateIds } : undefined
+      const options =
+        (hasBranchChecklist && toolName === 'yggit_cleanup_branches') || (hasProjectChecklist && toolName === 'execute_workdesk_batch')
+          ? { selectedIds: selectedCandidateIds }
+          : undefined
       if (options) {
         await agent.triggerSuggestionAction(messageId, actionId, selectedProject || undefined, options)
       } else if (selectedProject) {
@@ -218,6 +228,16 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         />
       )}
 
+      {!isTriggered && hasProjectChecklist && (
+        <ProjectCandidateChecklist
+          candidates={projectCandidates}
+          selectedSet={selectedSet}
+          disabled={Boolean(runningActionId)}
+          onToggleAll={toggleAllCandidates}
+          onToggleItem={toggleCandidateId}
+        />
+      )}
+
       {!isTriggered && targetPicker && (
         <BranchTargetPickerList picker={targetPicker} selectedBranch={selectedTargetBranch} disabled={Boolean(runningActionId)} onSelect={setSelectedTargetBranch} />
       )}
@@ -270,6 +290,7 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
             const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
             const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
             const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
+            const noProjectsSelected = hasProjectChecklist && action.toolName === 'execute_workdesk_batch' && selectedCandidateIds.length === 0
             const noGroupingMoves = action.toolName === 'apply_project_grouping' && (!effectiveGroupingArgs || effectiveGroupingArgs.moves.length === 0)
             const actionLabel =
               !isTriggered && action.toolName === 'apply_project_grouping' && effectiveGroupingArgs
@@ -290,6 +311,7 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
                   isTriggered ||
                   Boolean(action.pageCapability?.requiresSelection && !selectedProject) ||
                   noBranchesSelected ||
+                  noProjectsSelected ||
                   noGroupingMoves ||
                   noTargetBranchSelected
                 }

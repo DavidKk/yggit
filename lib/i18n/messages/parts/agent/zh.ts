@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { branchAuditZh } from './branch-audit-locales'
 import { toolEmbeddingZh } from './embedding-locales'
+import { memoryZh } from './memory-locales'
 import { systemPromptZh } from './system-prompt-locales'
 
 export const gitAgentZh: { gitAgent: GitAgentMessages } = {
@@ -148,7 +149,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     copyAnswer: '复制回答',
     analyzing: '分析中...',
     analyzingLog: '正在分析 Git 仓库与提交记录...',
-    processingDefault: 'Yggi 正在思考并执行操作...',
+    processingDefault: '正在思考...',
     processingProject: '正在准备打开并加载项目...',
     processingBranch: '正在定位并聚焦目标分支...',
     processingSettings: '正在打开应用设置...',
@@ -235,6 +236,8 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     retry: '重试',
     toolStatusSync: '正在同步本地分支与远端代码...',
     toolStatusSyncBranch: '正在同步分支 {branch} 与远端代码...',
+    toolStatusWorkdeskBatch: '正在按同源队列分批执行工作台任务...',
+    toolStatusOperability: '正在预检仓库冲突与可操作状态...',
     toolStatusMerged: '正在检查已合并分支...',
     toolStatusUnmerged: '正在检查未合并分支...',
     toolStatusContainment: '正在验证分支合入状态...',
@@ -250,7 +253,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     toolStatusNavigate: '正在打开目标页面...',
     toolStatusTheme: '正在切换外观主题...',
     toolStatusInspectCode: '正在定位代码差异位置...',
-    toolStatusSynthesizing: '正在整理结果并生成回答...',
+    toolStatusSynthesizing: '正在整理回答...',
     toolStatusGeneric: '正在执行 {tool}...',
     edgeSecurityNoticeTitle: '密钥安全与隐私说明',
     edgeSecurityNoticeBody:
@@ -689,10 +692,12 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     approvalScopeRemote: '远程',
     approvalStashPreviewTitle: '待删除暂存（已选 {selected}/{total}）',
     approvalBranchPreviewTitle: '待删除分支（已选 {selected}/{total}）',
+    approvalProjectPreviewTitle: '涉及项目（已选 {selected}/{total}）',
     approvalStashSelectAll: '全选',
     approvalStashClearAll: '取消全选',
     approvalApproveSelected: '删除',
-    approvalCardPrompt: '已在下方生成确认操作卡片，请确认需要执行的项目（不影响后续对话）：',
+    approvalRunSelected: '执行所选',
+    approvalCardPrompt: '请在下方确认需要执行的操作（不影响后续对话）：',
     approvalCardStatusApproved: '已执行',
     approvalCardStatusRejected: '已拒绝',
     approvalCardStatusError: '执行失败',
@@ -855,7 +860,12 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     sidebarSpotlightDeletedTooltip: '对应目标已删除，无法点击跳转',
     locateStashTooltip: '点击定位到暂存面板中的 {stash}',
     locateBranchTooltip: '点击定位到分支面板中的 {branch}',
+    locateProjectTooltip: '点击切换到项目 {project}',
     locateCommitTooltip: '点击跳转到提交节点 {commit}',
+    projectStatusSucceeded: '已同步',
+    projectStatusUpToDate: '已是最新',
+    projectStatusSkipped: '已跳过',
+    projectStatusFailed: '失败',
     stashAuditCompleteHeader: '完整匹配暂存列表（共 {count} 条，以下补充未完整展示的 {omitted} 条）：',
     stashAuditSummaryHeader: '共查询到 {count} 条符合条件的暂存记录：',
     sessionMenuTooltip: '会话切换与 Session ID',
@@ -908,6 +918,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     concurrentRunningCount: '{count} 个进行中',
     taskPushbackTag: '后台任务结果',
     ...toolEmbeddingZh,
+    ...memoryZh,
     ...systemPromptZh,
   },
 }

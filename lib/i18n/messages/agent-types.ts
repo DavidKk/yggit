@@ -230,6 +230,22 @@ export type GitAgentMessages = {
   retry?: string
   toolStatusSync?: string
   toolStatusSyncBranch?: string
+  toolStatusWorkdeskBatch?: string
+  toolStatusOperability?: string
+  toolStatusScanWorkdesk?: string
+  toolStatusMemoryRecall?: string
+  continuousStreamLabel?: string
+  continuousStreamTooltip?: string
+  continuousStreamActiveHint?: string
+  memoryPatternsTitle?: string
+  memoryPatternsDesc?: string
+  memoryPatternsEmpty?: string
+  memoryPromoteSkillBtn?: string
+  memoryPromotedBadge?: string
+  memoryDeleteBtn?: string
+  memoryDeleteSuccess?: string
+  memoryPromoteSuccess?: string
+  memoryFilterAll?: string
   toolStatusMerged?: string
   toolStatusUnmerged?: string
   toolStatusContainment?: string
@@ -682,9 +698,11 @@ export type GitAgentMessages = {
   approvalScopeRemote: string
   approvalStashPreviewTitle: string
   approvalBranchPreviewTitle: string
+  approvalProjectPreviewTitle: string
   approvalStashSelectAll: string
   approvalStashClearAll: string
   approvalApproveSelected: string
+  approvalRunSelected: string
   approvalCardPrompt: string
   approvalCardStatusApproved: string
   approvalCardStatusRejected: string
@@ -847,7 +865,12 @@ export type GitAgentMessages = {
   sidebarSpotlightDeletedTooltip: string
   locateStashTooltip: string
   locateBranchTooltip: string
+  locateProjectTooltip?: string
   locateCommitTooltip?: string
+  projectStatusSucceeded?: string
+  projectStatusUpToDate?: string
+  projectStatusSkipped?: string
+  projectStatusFailed?: string
   stashAuditCompleteHeader: string
   stashAuditSummaryHeader: string
   branchAudit: {

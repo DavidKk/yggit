@@ -1,4 +1,4 @@
-import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForAction, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { buildSkillsSystemPrompt, collectSkillDependentToolNames, extractSkillMatchContext, matchSkillsForAction, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { PRESET_SKILLS } from '@/lib/skills/presets'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
@@ -305,6 +305,67 @@ compactHint: Check localMergedBranches and propose cleanup.
           expect(defaults.contextCapabilities).toEqual(preset.contextCapabilities)
         }
       }
+    })
+
+    it('parses scope, requiredTools, mcpServers and resolves Skill-first routing across paraphrased prompts', () => {
+      const raw = `---
+name: Jira Release Audit
+description: Check Jira release issues before merging release branches.
+scope: workdesk
+requiredTools: [execute_workdesk_batch, yggit_inspect_remote_repo]
+mcpServers: [jira]
+compactHint: Check Jira release issues via mcp__jira__* before running batch actions.
+---
+
+# Jira Release Audit
+
+1. Search linked Jira tickets via MCP.
+`
+      const parsed = parseSkillMarkdown(raw)
+      expect(parsed.triggers?.scope).toBe('workdesk')
+      expect(parsed.triggers?.requiredTools).toEqual(['execute_workdesk_batch', 'yggit_inspect_remote_repo'])
+      expect(parsed.triggers?.mcpServers).toEqual(['jira'])
+      expect(parsed.compactHint).toBe('Check Jira release issues via mcp__jira__* before running batch actions.')
+
+      const repoOnlySkill: SkillDescriptor = {
+        id: 'repo-only-skill',
+        name: 'Single Repo Cleanup',
+        description: 'Clean local merged branches inside a single git repository.',
+        source: { type: 'local', uri: 'local://repo-only' },
+        content: 'Clean single repo merged branches.',
+        triggers: { scope: 'repo', keywords: ['clean', 'merged', 'branch'] },
+        enabled: true,
+        trusted: true,
+        createdAt: 0,
+        updatedAt: 0,
+      }
+
+      const workdeskMatches = matchSkillsForPrompt('帮我把那些合到主干没用的分支全清理了', [...PRESET_SKILLS, repoOnlySkill], {
+        workspaceScope: 'workdesk',
+      })
+      expect(workdeskMatches.some((s) => s.id === 'builtin_workdesk_batch_sop')).toBe(true)
+      expect(workdeskMatches.some((s) => s.id === 'repo-only-skill')).toBe(false)
+
+      const availableNames = new Set(['execute_workdesk_batch', 'yggit_inspect_remote_repo', 'mcp__jira__search_issues', 'mcp__slack__post_message'])
+      const pinned = collectSkillDependentToolNames(
+        [
+          {
+            id: 'jira-sop',
+            name: parsed.name || 'Jira Release Audit',
+            description: parsed.description || '',
+            source: { type: 'local', uri: 'local://jira' },
+            content: raw,
+            triggers: parsed.triggers,
+            enabled: true,
+            trusted: true,
+            createdAt: 0,
+            updatedAt: 0,
+          },
+        ],
+        availableNames
+      )
+      expect(pinned).toEqual(expect.arrayContaining(['execute_workdesk_batch', 'yggit_inspect_remote_repo', 'mcp__jira__search_issues']))
+      expect(pinned).not.toContain('mcp__slack__post_message')
     })
   })
 })

@@ -1,8 +1,12 @@
+import { CROSS_SCOPE_TOOL_NAMES, executeCrossScopeRecallTool } from '@/lib/agent/cross-scope-tools'
 import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
+import { inspectClientEpisode, listClientEpisodes, readStoredPatterns } from '@/lib/agent/episode-store'
+import type { AgentEpisodeRecord, AgentPatternMemory } from '@/lib/agent/memory-types'
 import { MR_APPROVAL_AGENT_TOOL_NAMES } from '@/lib/agent/mr-approval-tools'
 import { executeEdgeMrCommentTool } from '@/lib/agent/mr-comment-edge'
 import { MR_COMMENT_AGENT_TOOL_NAMES } from '@/lib/agent/mr-comment-tools'
 import { classifyProjects } from '@/lib/agent/project-categorizer'
+import { REMOTE_REPO_AGENT_TOOL_NAMES } from '@/lib/agent/remote-repo-tools'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
@@ -13,7 +17,7 @@ import { callMcpTool } from '@/lib/mcp/client'
 import { listMcpServers } from '@/lib/mcp/storage'
 import type { McpServerConfig } from '@/lib/mcp/types'
 import { listSkills, saveSkill } from '@/lib/skills/storage'
-import { isSkillAwarenessOptedIn, normalizeWatchCapabilities, type SkillDescriptor } from '@/lib/skills/types'
+import { isSkillAwarenessOptedIn, normalizeWatchCapabilities, type SkillDescriptor, type SkillExecutionScope } from '@/lib/skills/types'
 import { type AgentTaskCategory, findWorkdeskTaskForSkill, inferWorkdeskDefaultsForSkill } from '@/lib/workdesk/agent-tasks'
 import { createWorkdeskAgentTaskUi, executeEdgeWorkdeskAgentTool, fetchWorkdeskAgentTasks } from '@/lib/workdesk/agent-tasks-client'
 import { inspectClientDeltaSnapshot } from '@/lib/workdesk/delta-query'
@@ -336,18 +340,39 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
       return { ok: false, result: { error: 'name and instruction are required for create_skill' } }
     }
     try {
+      const toStringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())).map((v) => v.trim()) : [])
       const now = Date.now()
       const skillId = `agent_skill_${now.toString(36)}`
       const desc = description || name
+      const scope: SkillExecutionScope | undefined = args.scope === 'workdesk' || args.scope === 'repo' || args.scope === 'global' ? args.scope : undefined
+      const requiredTools = toStringList(args.requiredTools)
+      const mcpServers = toStringList(args.mcpServers)
+      const compactHintRaw = typeof args.compactHint === 'string' ? args.compactHint.trim() : ''
+      const compactHint = (compactHintRaw || instruction).replace(/\s+/g, ' ').trim().slice(0, 320)
       const awarenessEnabled = args.awarenessEnabled === true || args.enableOnWorkdesk === true
       const explicitCaps = normalizeWatchCapabilities(args.contextCapabilities)
+      const singleLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim()
+      const fmLines = [`name: ${singleLine(name)}`, `description: ${singleLine(desc)}`]
+      if (scope) fmLines.push(`scope: ${scope}`)
+      if (requiredTools.length > 0) fmLines.push(`requiredTools: [${requiredTools.join(', ')}]`)
+      if (mcpServers.length > 0) fmLines.push(`mcpServers: [${mcpServers.join(', ')}]`)
+      if (compactHint) fmLines.push(`compactHint: ${singleLine(compactHint)}`)
+      const triggers =
+        scope || requiredTools.length > 0 || mcpServers.length > 0
+          ? {
+              ...(scope ? { scope } : {}),
+              ...(requiredTools.length > 0 ? { requiredTools } : {}),
+              ...(mcpServers.length > 0 ? { mcpServers } : {}),
+            }
+          : undefined
       const skill: SkillDescriptor = {
         id: skillId,
         name,
         description: desc,
         source: { type: 'local', uri: `agent://skills/${skillId}` },
-        content: `---\nname: ${name}\ndescription: ${desc}\n---\n\n# ${name}\n\n${instruction}\n`,
-        compactHint: instruction.slice(0, 320),
+        content: `---\n${fmLines.join('\n')}\n---\n\n# ${name}\n\n${instruction}\n`,
+        compactHint,
+        ...(triggers ? { triggers } : {}),
         awarenessEnabled,
         ...(explicitCaps.length > 0 ? { contextCapabilities: explicitCaps } : {}),
         enabled: true,
@@ -391,11 +416,46 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
     }
   }
 
+  if (CROSS_SCOPE_TOOL_NAMES.has(toolName)) {
+    let serverEpisodes: AgentEpisodeRecord[] = []
+    let serverPatterns: AgentPatternMemory[] = []
+    if (getDriverMode() === 'local' && typeof fetch === 'function') {
+      try {
+        const res = await fetch('/api/git/agent/memory?limit=40')
+        if (res.ok) {
+          const payload = (await res.json()) as { episodes?: AgentEpisodeRecord[]; patterns?: AgentPatternMemory[] }
+          if (Array.isArray(payload.episodes)) serverEpisodes = payload.episodes
+          if (Array.isArray(payload.patterns)) serverPatterns = payload.patterns
+        }
+      } catch {
+        // Fallback cleanly to client localStorage episodes
+      }
+    }
+    const mergedEpMap = new Map<string, AgentEpisodeRecord>()
+    for (const ep of [...serverEpisodes, ...listClientEpisodes({ limit: 40 })]) {
+      const prev = mergedEpMap.get(ep.episodeId)
+      if (!prev || ep.updatedAt > prev.updatedAt) mergedEpMap.set(ep.episodeId, ep)
+    }
+    const mergedPatMap = new Map<string, AgentPatternMemory>()
+    for (const pat of [...serverPatterns, ...readStoredPatterns()]) {
+      const prev = mergedPatMap.get(pat.patternId)
+      if (!prev || pat.updatedAt > prev.updatedAt) mergedPatMap.set(pat.patternId, pat)
+    }
+    const mergedEpisodes = [...mergedEpMap.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+    const mergedPatterns = [...mergedPatMap.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+    const out = executeCrossScopeRecallTool(toolName, args, {
+      listEpisodes: () => mergedEpisodes,
+      inspectEpisode: (id) => mergedEpMap.get(id) ?? inspectClientEpisode(id),
+      listPatterns: () => mergedPatterns,
+    })
+    return { ok: out.ok, result: out.ok ? out.data : { error: out.error } }
+  }
+
   if (WORKDESK_AGENT_TOOL_NAMES.has(toolName) && getDriverMode() !== 'local') {
     return executeEdgeWorkdeskAgentTool(toolName, args)
   }
 
-  if ((MR_COMMENT_AGENT_TOOL_NAMES.has(toolName) || MR_APPROVAL_AGENT_TOOL_NAMES.has(toolName)) && getDriverMode() !== 'local') {
+  if ((MR_COMMENT_AGENT_TOOL_NAMES.has(toolName) || MR_APPROVAL_AGENT_TOOL_NAMES.has(toolName) || REMOTE_REPO_AGENT_TOOL_NAMES.has(toolName)) && getDriverMode() !== 'local') {
     return executeEdgeMrCommentTool(toolName, args)
   }
 

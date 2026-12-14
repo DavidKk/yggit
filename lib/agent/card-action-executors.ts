@@ -11,11 +11,12 @@ import { BRANCH_AUDIT_TOOL_NAME, requiresLocalBranchAudit } from './branch-audit
 import { readBranchAuditReport } from './branch-audit-report'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, findZeroMatchFilterPrompt } from './branch-cleanup-card'
 import { buildDirectBranchContainmentReply, buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from './branch-reply-helper'
-import type { AgentApprovalDecision, ClientServerPendingApproval } from './local-server-sync'
+import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalProjectCandidate } from './local-server-sync'
 import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExecutions } from './navigation-cards'
 import { planBranchAudit } from './page-capabilities'
 import { runPageCapabilityAction } from './page-capability-executor'
 import type { AgentRuntimePermissionConfig } from './permissions'
+import { extractProjectCandidatesFromBatchReport, formatProjectBatchMarkdown } from './project-batch-card'
 import { buildApplyProjectGroupingArgs } from './project-grouping-card'
 import { projectTurnTools } from './project-turn-tools'
 import type { useOptionalSpotlight } from './spotlight-context'
@@ -83,8 +84,24 @@ export async function runResolveApprovalCard(params: {
   const allOk = results.every((r) => r.ok)
   const candidateLabels = new Map((card.approval.stashCandidates ?? []).map((c) => [c.id, formatConciseStashLabel(c.subject, c.sourceBranch, c.id)]))
   const summaries: string[] = []
+  const projectResults: ClientServerPendingApprovalProjectCandidate[] = []
   for (const r of results) {
     const resObj = r.result && typeof r.result === 'object' ? (r.result as Record<string, unknown>) : null
+    const nestedDetails = resObj?.details && typeof resObj.details === 'object' ? (resObj.details as Record<string, unknown>) : null
+    const batchProjects = extractProjectCandidatesFromBatchReport(nestedDetails ?? r.result)
+    if (batchProjects.length > 0) {
+      projectResults.push(...batchProjects)
+      const fallbackText =
+        typeof nestedDetails?.summaryText === 'string'
+          ? nestedDetails.summaryText
+          : typeof resObj?.summaryText === 'string'
+            ? resObj.summaryText
+            : typeof resObj?.error === 'string'
+              ? resObj.error
+              : undefined
+      summaries.push(formatProjectBatchMarkdown(nestedDetails ?? r.result, fallbackText))
+      continue
+    }
     if (resObj && Array.isArray(resObj.droppedNames)) {
       const names = (resObj.droppedNames as string[]).filter(Boolean)
       summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
@@ -98,8 +115,20 @@ export async function runResolveApprovalCard(params: {
       summaries.push(r.result.trim())
     } else if (resObj?.error && typeof resObj.error === 'object' && 'code' in resObj.error && resObj.error.code === 'branch_preview_stale') {
       summaries.push(tNow('gitAgent.branchAudit.cleanupPreviewUnavailable'))
+    } else if (resObj && typeof resObj.summaryText === 'string' && resObj.summaryText.trim()) {
+      summaries.push(resObj.summaryText.trim())
+    } else if (nestedDetails && typeof nestedDetails.reasonMessage === 'string' && nestedDetails.reasonMessage.trim()) {
+      const sug = typeof nestedDetails.suggestion === 'string' && nestedDetails.suggestion.trim() ? ` (${nestedDetails.suggestion.trim()})` : ''
+      summaries.push(`${nestedDetails.reasonMessage.trim()}${sug}`)
+    } else if (resObj && typeof resObj.reasonMessage === 'string' && resObj.reasonMessage.trim()) {
+      const sug = typeof resObj.suggestion === 'string' && resObj.suggestion.trim() ? ` (${resObj.suggestion.trim()})` : ''
+      summaries.push(`${resObj.reasonMessage.trim()}${sug}`)
     } else if (resObj && typeof resObj.message === 'string' && resObj.message.trim()) {
       summaries.push(resObj.message.trim())
+    } else if (resObj && typeof resObj.reason === 'string' && resObj.reason.trim()) {
+      summaries.push(resObj.reason.trim())
+    } else if (nestedDetails && typeof nestedDetails.error === 'string' && nestedDetails.error.trim()) {
+      summaries.push(nestedDetails.error.trim())
     } else if (resObj && typeof resObj.error === 'string' && resObj.error.trim()) {
       summaries.push(resObj.error.trim())
     } else if (resObj && resObj.error && typeof resObj.error === 'object' && typeof (resObj.error as { message?: unknown }).message === 'string') {
@@ -109,8 +138,12 @@ export async function runResolveApprovalCard(params: {
       summaries.push(toolName ? `${toolName}: failed` : tNow('gitAgent.approvalCardStatusError') || 'Execution failed')
     }
   }
-  const fallbackSummary = allOk ? tNow('gitAgent.approvalCardStatusApproved') || 'Executed' : tNow('gitAgent.approvalCardStatusError') || 'Execution failed'
-  const resultSummary = summaries.filter(Boolean).join(' · ') || fallbackSummary
+  const allProjectsFailed =
+    projectResults.length > 0 &&
+    !projectResults.some((item) => item.status === 'succeeded' || item.status === 'already_up_to_date') &&
+    projectResults.some((item) => item.status === 'failed')
+  const cardSucceeded = allOk && !allProjectsFailed
+  const resultSummary = summaries.filter(Boolean).join('\n\n') || undefined
 
   setMessages((prev) =>
     prev.map((m) =>
@@ -119,9 +152,10 @@ export async function runResolveApprovalCard(params: {
             ...m,
             approvalCard: {
               ...m.approvalCard,
-              status: allOk ? 'approved' : 'error',
+              status: cardSucceeded ? 'approved' : 'error',
               ...(selectedIds ? { selectedIds } : {}),
-              resultSummary,
+              ...(resultSummary ? { resultSummary } : {}),
+              ...(projectResults.length > 0 ? { projectResults } : {}),
               resolvedAt: Date.now(),
             },
           }
@@ -249,7 +283,11 @@ export async function runTriggerSuggestionAction(params: {
 
   const selectedSet = Array.isArray(selectedIds) ? new Set(selectedIds) : null
   const selectedCandidates = selectedSet && card.branchCandidates?.length ? card.branchCandidates.filter((c) => selectedSet.has(c.id)) : null
+  const selectedProjectCandidates = selectedSet && card.projectCandidates?.length ? card.projectCandidates.filter((c) => selectedSet.has(c.id)) : null
   if (action.toolName === 'yggit_cleanup_branches' && selectedCandidates && selectedCandidates.length === 0) {
+    return
+  }
+  if (action.toolName === 'execute_workdesk_batch' && selectedProjectCandidates && selectedProjectCandidates.length === 0) {
     return
   }
 
@@ -414,7 +452,7 @@ export async function runTriggerSuggestionAction(params: {
     const allowedNames = new Set(toolSession.definitions.map((d) => d.function.name))
     if (!allowedNames.has(resolvedToolName)) return
 
-    const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
+    const { resolveStashPreview, resolveBranchPreview, resolveProjectPreview } = buildApprovalPreviewResolvers({
       allowedToolNames: allowedNames,
       traceId: card.id,
       permissionConfig,
@@ -429,6 +467,12 @@ export async function runTriggerSuggestionAction(params: {
         ...effectiveToolArgs,
         kind: narrowedKind,
         names: Array.from(new Set(selectedCandidates.map((c) => c.name))),
+      }
+    }
+    if (resolvedToolName === 'execute_workdesk_batch' && selectedProjectCandidates) {
+      effectiveToolArgs = {
+        ...effectiveToolArgs,
+        repoIds: Array.from(new Set(selectedProjectCandidates.map((c) => c.repoId).filter(Boolean))),
       }
     }
 
@@ -448,6 +492,7 @@ export async function runTriggerSuggestionAction(params: {
       permissionConfig,
       resolveStashPreview,
       resolveBranchPreview: filteredResolveBranchPreview,
+      resolveProjectPreview,
       onDeferApproval: (payload) => {
         deferredPayload = payload
       },

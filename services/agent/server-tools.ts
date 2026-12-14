@@ -1,4 +1,5 @@
 import { BRANCH_AUDIT_SERVER_TOOL } from '@/lib/agent/branch-audit-capability'
+import { CROSS_SCOPE_TOOL_NAMES, executeCrossScopeRecallTool } from '@/lib/agent/cross-scope-tools'
 import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
 import { MR_APPROVE_TOOL_NAME, MR_LIST_TOOL_NAME, parseApproveMrArgs, parseListMergeRequestsArgs } from '@/lib/agent/mr-approval-tools'
 import {
@@ -9,12 +10,15 @@ import {
   parsePostMrCommentArgs,
   parseReadMrCommentsArgs,
 } from '@/lib/agent/mr-comment-tools'
+import { buildRemoteRepoDiagnosisSummary, parseInspectRemoteRepoArgs, REMOTE_REPO_INSPECT_TOOL_NAME } from '@/lib/agent/remote-repo-tools'
 import { ROLLBACK_EXEC_TOOL_NAME, ROLLBACK_PROBE_TOOL_NAME } from '@/lib/agent/rollback-tools'
+import { executeDiscoverTools, TOOL_DISCOVER_NAME } from '@/lib/agent/tool-discovery'
+import { filterToolsForWorkspaceScope, resolveWorkspaceScope } from '@/lib/agent/tool-scope'
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
 import type { CherryPickRebuildExportMode, RollbackStrategyId } from '@/lib/git/rollback-types'
-import { executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
+import { executeLocalServerWorkdeskBatchTool, executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
   checkBranchContainment,
@@ -31,12 +35,21 @@ import {
 } from '@/services/git/agent-impact'
 import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
-import { approveLocalMergeRequest, createLocalMrComment, getLocalMrDetail, listLocalMergeRequests, listLocalMrComments } from '@/services/git/platform-mr'
+import {
+  approveLocalMergeRequest,
+  createLocalMrComment,
+  getLocalMrDetail,
+  getLocalRepoRemoteMetadata,
+  listLocalMergeRequests,
+  listLocalMrComments,
+} from '@/services/git/platform-mr'
 import { listGitCatalog } from '@/services/git/projects'
+import { checkLocalRepoOperability } from '@/services/git/repo-operability'
 import { executeRollbackStrategy } from '@/services/git/rollback-exec'
 import { probeRollbackImpact } from '@/services/git/rollback-probe'
 import { inspectLocalDeltaSnapshot } from '@/services/git/workdesk-delta-store'
 
+import { inspectServerEpisode, listServerEpisodes, listServerPatterns } from './memory-store'
 import type { LocalAgentUiEffect } from './run-store'
 import { executeServerBranchAudit } from './server-branch-audit'
 
@@ -61,8 +74,27 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
   }
 
   try {
+    if (tool === 'execute_workdesk_batch') {
+      return await executeLocalServerWorkdeskBatchTool(args)
+    }
+
+    if (CROSS_SCOPE_TOOL_NAMES.has(tool)) {
+      const recall = executeCrossScopeRecallTool(tool, args, {
+        listEpisodes: (opts) => listServerEpisodes(opts),
+        inspectEpisode: (episodeId) => inspectServerEpisode(episodeId),
+        listPatterns: (opts) => listServerPatterns(opts),
+      })
+      return recall.ok ? { ok: true, data: recall.data } : { ok: false, error: recall.error }
+    }
+
     if (WORKDESK_AGENT_TOOL_NAMES.has(tool)) {
       return executeLocalServerWorkdeskTool(tool, args)
+    }
+
+    if (tool === TOOL_DISCOVER_NAME) {
+      const scoped = filterToolsForWorkspaceScope(getServerExecutableTools(), { workspaceScope: resolveWorkspaceScope({ repo }), repo })
+      const out = executeDiscoverTools(args, scoped)
+      return out.ok ? { ok: true, data: out.data } : { ok: false, error: out.error }
     }
 
     switch (tool) {
@@ -158,11 +190,25 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         return { ok: true, data: data as unknown as Record<string, unknown> }
       }
 
+      case 'check_repo_operability': {
+        const targetRepo = (typeof args.repo === 'string' && args.repo.trim() ? args.repo.trim() : '') || repo || ''
+        const targetBranch = typeof args.targetBranch === 'string' ? args.targetBranch.trim() : undefined
+        const explicitRemote = typeof args.remote === 'string' ? args.remote.trim() : undefined
+        const requiresCheckout = args.requiresCheckout === true
+        const data = await checkLocalRepoOperability(targetRepo, {
+          targetBranch,
+          explicitRemote,
+          requiresCheckout,
+        })
+        return { ok: true, data: data as unknown as Record<string, unknown> }
+      }
+
       case 'sync_branch': {
         const branch = typeof args.branch === 'string' ? args.branch.trim() : ''
         if (!branch) return { ok: false, error: 'branch is required for sync_branch' }
         const remote = typeof args.remote === 'string' ? args.remote : undefined
-        const data = await gitSyncBranch(repo || '', { branch, remote })
+        const targetRepo = (typeof args.repo === 'string' && args.repo.trim() ? args.repo.trim() : '') || repo || ''
+        const data = await gitSyncBranch(targetRepo, { branch, remote })
         return { ok: true, data: data as unknown as Record<string, unknown> }
       }
 
@@ -238,6 +284,59 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
             })),
           },
         }
+      }
+
+      case REMOTE_REPO_INSPECT_TOOL_NAME: {
+        const parsed = parseInspectRemoteRepoArgs(args)
+        const results = await Promise.all(
+          parsed.targets.map(async (targetArg) => {
+            const targetRepo = targetArg || repo
+            try {
+              const info = await getLocalRepoRemoteMetadata({
+                repo: targetRepo,
+                remoteName: parsed.remoteName,
+                remoteUrl: parsed.remoteUrl,
+                forceRefresh: parsed.forceRefresh,
+              })
+              return {
+                repo: targetRepo || info.repo,
+                resolvedRepoPath: info.repo,
+                remoteName: info.remoteName,
+                remoteUrl: info.remoteUrl,
+                remotes: info.remotes,
+                authState: info.authState,
+                provider: info.metadata?.provider,
+                host: info.metadata?.host,
+                repoSlug: info.metadata?.repoSlug,
+                webUrl: info.metadata?.webUrl,
+                defaultBranch: info.metadata?.defaultBranch,
+                archived: info.metadata?.archived ?? null,
+                disabled: info.metadata?.disabled ?? null,
+                readOnly: info.metadata?.readOnly ?? null,
+                readOnlyReason: info.metadata?.readOnlyReason ?? null,
+                visibility: info.metadata?.visibility ?? null,
+                repositoryAccessLevel: info.metadata?.repositoryAccessLevel ?? null,
+                accessLevel: info.metadata?.accessLevel ?? null,
+                canPull: info.metadata?.canPull ?? null,
+                canPush: info.metadata?.canPush ?? null,
+                errorCode: info.errorCode,
+                errorMessage: info.errorMessage,
+                diagnosisSummary: buildRemoteRepoDiagnosisSummary(info),
+              }
+            } catch (err) {
+              return {
+                repo: targetRepo,
+                errorCode: 'REPO_RESOLVE_FAILED',
+                errorMessage: err instanceof Error ? err.message : String(err),
+                diagnosisSummary: err instanceof Error ? err.message : String(err),
+              }
+            }
+          })
+        )
+        if (results.length === 1) {
+          return { ok: !results[0].errorCode || results[0].archived !== null, data: results[0] as unknown as Record<string, unknown> }
+        }
+        return { ok: true, data: { count: results.length, items: results } as unknown as Record<string, unknown> }
       }
 
       case MR_APPROVE_TOOL_NAME: {

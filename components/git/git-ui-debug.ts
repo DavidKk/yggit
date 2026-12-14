@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react'
 let holdExploreLoading = false
 let previewGapStrip = false
 let holdGapLoading = false
+let previewAgentBgRun = false
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -56,4 +57,18 @@ export function setGitUiDebugHoldGapLoading(next: boolean) {
 
 export function useGitUiDebugHoldGapLoading() {
   return useSyncExternalStore(subscribe, getGitUiDebugHoldGapLoading, getGitUiDebugHoldGapLoading)
+}
+
+export function getGitUiDebugPreviewAgentBgRun() {
+  return previewAgentBgRun
+}
+
+export function setGitUiDebugPreviewAgentBgRun(next: boolean) {
+  if (previewAgentBgRun === next) return
+  previewAgentBgRun = next
+  emit()
+}
+
+export function useGitUiDebugPreviewAgentBgRun() {
+  return useSyncExternalStore(subscribe, getGitUiDebugPreviewAgentBgRun, getGitUiDebugPreviewAgentBgRun)
 }

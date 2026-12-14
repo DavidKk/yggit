@@ -57,9 +57,10 @@ import { executeSuggestionCardTool, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, S
 import { shouldAllowAutoCompactPromptDowngrade } from './system-prompt'
 import { addStepToTask, completeTask, createTask } from './tasks/storage'
 import { applyCompactPromptIfNeeded } from './tool-pruning'
+import { type AgentWorkspaceScope } from './tool-scope'
 import { type ToolExecutionResponse } from './tools'
 import { type AgentTraceToolExecution, recordAgentTrace } from './trace-logger'
-import { createExecuteChildToolRunner, handleClientTurnFailure } from './turn-child-tool'
+import { createClientBatchApprovalRequester, createExecuteChildToolRunner, handleClientTurnFailure } from './turn-child-tool'
 import {
   executePlannedStagesAndSynthesize,
   expandActiveToolsOnLookupMiss,
@@ -67,14 +68,16 @@ import {
   recoverOverflowSplitStrategy,
   resolveTurnExecutionStrategy,
 } from './turn-context-strategy'
+import { buildClientCrossScopePromptSection, finalizeClientTurnMemory } from './turn-memory-hook'
 import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeTurnBatchWithApproval, prepareTurnToolCall } from './turn-tool-executor'
-import { AGENT_PRESETS, type AgentChatMessage, type AgentPersistedSuggestionCard, type EphemeralAgentConfig } from './types'
+import { AGENT_PRESETS, type AgentChatMessage, type AgentPersistedSuggestionCard, type AgentToolDefinition, type EphemeralAgentConfig } from './types'
 
 export interface ExecuteClientAgentTurnParams {
   updatedHistory: AgentChatMessage[]
   trimmed: string
   initialAssistantId: string
   repo: string
+  workspaceScope?: AgentWorkspaceScope
   explicitRunId?: string
   abortSignal?: AbortSignal
   sessionId: string
@@ -148,7 +151,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
   const mode = getDriverMode()
   const isCli = Boolean(AGENT_PRESETS[config.provider]?.isCli)
-  const session = projectTurnTools(mode, repo, isCli)
+  const session = projectTurnTools(mode, repo, isCli, params.workspaceScope)
   const branchAudit = createBranchAuditTurn(mode, session, isCli)
   const engine = redactionOptions.enabled ? new RedactionEngine(redactionOptions, redactionSession) : undefined
 
@@ -185,6 +188,8 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     prompt: trimmed,
     history: updatedHistory,
     baseTools,
+    workspaceScope: params.workspaceScope,
+    repo: session.repo || repo,
   })
   if (matchedSkills.length > 0) {
     if (activeTaskId) {
@@ -236,7 +241,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   let allowedToolNames = strategy.allowedToolNames
   const toolParamNames = new Map(combinedTools.map((tool) => [tool.function.name, Object.keys(tool.function.parameters?.properties || {})]))
   const buildSystemHistory = (history: AgentChatMessage[], tierOverride = budgetTier) => {
-    const baseMessages = buildAgentSystemMessages(history, skillsPrompt, effectiveConfig)
+    const crossScopeAnchor = buildClientCrossScopePromptSection({
+      prompt: trimmed,
+      repo: session.repo || repo,
+      budgetTier: tierOverride,
+    })
+    const combinedExtra = [skillsPrompt, crossScopeAnchor].filter(Boolean).join('\n\n')
+    const baseMessages = buildAgentSystemMessages(history, combinedExtra, effectiveConfig)
     const withSystem = shouldAllowAutoCompactPromptDowngrade(effectiveConfig) ? applyCompactPromptIfNeeded(baseMessages, tierOverride) : baseMessages
     return compactHistoryForModel(withSystem, tierOverride)
   }
@@ -337,38 +348,47 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       },
     })
 
+    const requestClientBatchApproval = createClientBatchApprovalRequester({ clientApprovalResolverRef, setClientPendingApproval })
+    const sharedSubtaskDeps = {
+      availableTools: combinedTools,
+      budgetTier,
+      signal: deadline.signal,
+      sessionId,
+      runId,
+      permissionConfig,
+      requestBatchApproval: requestClientBatchApproval,
+      t: tNow,
+      onLog: (entry: Parameters<typeof recordSessionLog>[0]) => recordSessionLog(entry),
+      onStageProgress: () => {
+        setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
+      },
+      runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }: { messages: AgentChatMessage[]; tools: AgentToolDefinition[]; signal: AbortSignal }) =>
+        sendAgentCompletion({
+          config: effectiveConfig,
+          profileId: activeProfileId,
+          cwd: session.cwd,
+          permissionMode: permissionConfig.mode,
+          permissionConfig,
+          messages: subMsgs,
+          tools: subTools,
+          redactionEngine: engine,
+          purpose: 'chat',
+          taskId: activeTaskId,
+          signal: subSignal,
+        }),
+    }
+
     const executePlannedStagesIfMultiTask = async (): Promise<Awaited<ReturnType<typeof sendAgentCompletion>> | null> => {
       if (!strategy.isSplit || !strategy.executionPlan || strategy.executionPlan.tasks.length <= 1) return null
       setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
       return executePlannedStagesAndSynthesize({
+        ...sharedSubtaskDeps,
         prompt: trimmed,
+        mode: strategy.executionPlan.mode,
+        concurrency: strategy.executionPlan.concurrency,
         tasks: strategy.executionPlan.tasks,
-        availableTools: combinedTools,
         allowedToolNames: strategy.allowedToolNames,
-        budgetTier,
-        signal: deadline.signal,
-        sessionId,
-        runId,
-        t: tNow,
-        onLog: (entry) => recordSessionLog(entry),
-        onStageProgress: () => {
-          setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
-        },
-        runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
-          sendAgentCompletion({
-            config: effectiveConfig,
-            profileId: activeProfileId,
-            cwd: session.cwd,
-            permissionMode: permissionConfig.mode,
-            permissionConfig,
-            messages: subMsgs,
-            tools: subTools,
-            redactionEngine: engine,
-            purpose: 'chat',
-            taskId: activeTaskId,
-            signal: subSignal,
-          }),
-        executeTool: executeChildTool,
+        executeTool: (name, args, ctx) => executeChildTool(name, args, undefined, ctx),
         runSynthesis: (synthMsgs) => runStreamedCompletion(assistantMsgId, synthMsgs, []),
       })
     }
@@ -433,7 +453,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     let latestBranchAuditRecord: { filters: Record<string, unknown>; repoKey: string } | undefined
     let deferredApproval: DeferredApprovalPayload | null = null
     const branchToolRecords: BranchToolRecord[] = []
-    const { resolveStashPreview, resolveBranchPreview } = buildApprovalPreviewResolvers({
+    const { resolveStashPreview, resolveBranchPreview, resolveProjectPreview } = buildApprovalPreviewResolvers({
       allowedToolNames,
       traceId: traceLog.traceId,
       permissionConfig,
@@ -504,6 +524,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
               permissionConfig,
               resolveStashPreview,
               resolveBranchPreview,
+              resolveProjectPreview,
               onDeferApproval: (payload) => {
                 deferredApproval = payload
                 deferredProse = effectiveContent
@@ -544,32 +565,9 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           }
           setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
           return executeSubtaskOrchestration({
+            ...sharedSubtaskDeps,
             args: parsedArgs,
-            availableTools: combinedTools,
-            budgetTier,
-            signal: deadline.signal,
-            sessionId,
-            runId,
-            t: tNow,
-            onLog: (entry) => recordSessionLog(entry),
-            onStageProgress: () => {
-              setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)))
-            },
-            runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
-              sendAgentCompletion({
-                config: effectiveConfig,
-                profileId: activeProfileId,
-                cwd: session.cwd,
-                permissionMode: permissionConfig.mode,
-                permissionConfig,
-                messages: subMsgs,
-                tools: subTools,
-                redactionEngine: engine,
-                purpose: 'chat',
-                taskId: activeTaskId,
-                signal: subSignal,
-              }),
-            executeTool: (name, args) => executeChildTool(name, args, resolveStashPreview),
+            executeTool: (name, args, ctx) => executeChildTool(name, args, resolveStashPreview, ctx),
           })
         })
       )
@@ -815,9 +813,13 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       visibleContent: cleanedContent,
       tokenUsage: usage,
     })
-    if (!pageCard && toolExecutions.length === 0 && session.isActive()) {
-      dispatchFallbackUiNavigation(trimmed, res.content || '', mode, router)
-    }
+    const {
+      runId: rId,
+      userPrompt: uP,
+      ...memRest
+    } = { runId, userPrompt: trimmed, repo: session.repo || repo, sessionId, assistantReply: cleanedContent, toolExecutions, hasDeferredApproval: Boolean(resolvedDeferred) }
+    finalizeClientTurnMemory({ ...memRest, runId: rId, userPrompt: uP })
+    if (!pageCard && toolExecutions.length === 0 && session.isActive()) dispatchFallbackUiNavigation(trimmed, res.content || '', mode, router)
   } catch (err) {
     await handleClientTurnFailure({
       err,

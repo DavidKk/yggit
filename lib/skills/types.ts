@@ -14,9 +14,14 @@ export interface SkillSource {
 
 export type AgentSkillAction = 'branch_naming' | 'commit_message' | 'review_comment' | (string & {})
 
+export type SkillExecutionScope = 'workdesk' | 'repo' | 'global'
+
 export interface SkillTriggerSpec {
   keywords?: string[]
   afterTools?: string[]
+  requiredTools?: string[]
+  mcpServers?: string[]
+  scope?: SkillExecutionScope
   actions?: AgentSkillAction[]
 }
 

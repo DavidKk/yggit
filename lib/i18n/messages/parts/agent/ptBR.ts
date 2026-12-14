@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
 import { generalMenusPtBr } from './general-menus-locales-west'
+import { memoryPtBr } from './memory-locales'
 import { permissionsPtBr } from './permissions-locales-west'
 import { systemPromptPtBR } from './system-prompt-locales-west'
 
@@ -22,8 +23,11 @@ export const gitAgentPtBR: { gitAgent: GitAgentMessages } = {
     deepDiscussion: 'Fixar para discutir',
     welcomeTitle: 'Bem-vindo ao Yggi',
     welcomeDesc: 'Pergunte sobre estatísticas de branches, detecção de merges, histórico de commits ou diagnósticos.',
+    toolStatusWorkdeskBatch: 'Executando fila Workdesk controlada por origem...',
+    toolStatusOperability: 'Verificando operabilidade e conflitos do repositório...',
     ...generalMenusPtBr,
     ...permissionsPtBr,
+    ...memoryPtBr,
     ...systemPromptPtBR,
   },
 }

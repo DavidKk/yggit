@@ -3,10 +3,12 @@ import path from 'node:path'
 
 import embeddingManifestJson from '@/lib/agent/generated/embedding-manifest.json'
 import toolSearchIndexJson from '@/lib/agent/generated/tool-search-index.json'
-import { rankToolsWithBm25 } from '@/lib/agent/tool-bm25'
+import { rankToolsWithBm25, tokenizeForToolSearch } from '@/lib/agent/tool-bm25'
 import { selectRelevantTools } from '@/lib/agent/tool-pruning'
 import { type EmbeddingManifestFile, TOOL_EMBEDDING_MODEL_SPEC, type ToolSearchIndexFile } from '@/lib/agent/tool-retrieval-types'
 import type { AgentToolDefinition } from '@/lib/agent/types'
+import { LOCALES } from '@/lib/i18n/locales'
+import { formatWorkdeskBatchSummary } from '@/lib/workdesk/batch-queue-types'
 import { collectBuiltInToolCatalog, computeCatalogToolsHash } from '@/scripts/embedding/collect-tool-catalog'
 
 function makeTool(name: string, description = ''): AgentToolDefinition {
@@ -88,5 +90,64 @@ describe('WebMCP prebuilt L0 catalog & BM25 retrieval', () => {
     expect(selected).toContain('mcp_jira_search_issues')
     expect(selected).not.toContain('mcp_billing_list_invoices')
     expect(selected).not.toContain('mcp_figma_export_frames')
+  })
+
+  it('tokenizes and retrieves tools across all 10 supported Yggit languages including Cyrillic and accented Latin', () => {
+    const indexJson = toolSearchIndexJson as ToolSearchIndexFile
+    const tools: AgentToolDefinition[] = indexJson.entries.map((entry) => makeTool(entry.name, entry.description))
+
+    // Russian Cyrillic & French/German/Spanish/Portuguese diacritics must tokenize without truncation or dropping
+    expect(tokenizeForToolSearch('пакетная синхронизация')).toContain('пакетная')
+    expect(tokenizeForToolSearch('búsqueda')).toEqual(expect.arrayContaining(['búsqueda', 'busqueda']))
+    expect(tokenizeForToolSearch('vérifier l’opérabilité')).toEqual(expect.arrayContaining(['verifier', 'operabilite']))
+    expect(tokenizeForToolSearch('sincronização')).toEqual(expect.arrayContaining(['sincronização', 'sincronizacao']))
+    expect(tokenizeForToolSearch('Betriebsbereitschaft prüfen')).toEqual(expect.arrayContaining(['betriebsbereitschaft', 'prufen']))
+
+    const multilingualQueries: Array<{ locale: string; query: string; expectedTool: string }> = [
+      { locale: 'en', query: 'workdesk batch queue', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'zh', query: '队列同步默认分支', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'cht', query: '工作台批次執行', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'ja', query: '操作可能か確認', expectedTool: 'check_repo_operability' },
+      { locale: 'ko', query: '작업 가능 여부 확인', expectedTool: 'check_repo_operability' },
+      { locale: 'fr', query: 'lot de synchronisation', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'de', query: 'Stapel-Synchronisierung', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'es', query: 'lote de sincronizacion', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'ru', query: 'пакетная синхронизация', expectedTool: 'execute_workdesk_batch' },
+      { locale: 'pt-BR', query: 'sincronizacao em lote', expectedTool: 'execute_workdesk_batch' },
+    ]
+
+    for (const { query, expectedTool } of multilingualQueries) {
+      const top5 = rankToolsWithBm25(query, tools, indexJson.entries)
+        .slice(0, 5)
+        .map((item) => item.name)
+      expect(top5).toContain(expectedTool)
+    }
+
+    // Batch summaries localize cleanly for every locale declared in LOCALES
+    for (const locale of LOCALES) {
+      const text = formatWorkdeskBatchSummary(
+        {
+          taskId: 'sync-default-branches',
+          operation: 'sync_default_branch',
+          dryRun: false,
+          concurrency: 3,
+          perOriginConcurrency: 2,
+          staggerMs: 0,
+          total: 2,
+          succeededCount: 2,
+          alreadyUpToDateCount: 0,
+          skippedCount: 0,
+          failedCount: 0,
+          rateLimitedCount: 0,
+          durationMs: 1000,
+          interruptedByRateLimit: false,
+          succeededItems: [],
+          unresolvedItems: [],
+        },
+        locale
+      )
+      expect(text).toContain('sync-default-branches')
+      expect(text).toContain('2 / 2')
+    }
   })
 })

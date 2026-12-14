@@ -4,6 +4,7 @@ import { webMcpError } from '@/lib/mcp/register-page-tools'
 import type { WebMcpToolDefinition } from '@/lib/mcp/webmcp'
 import { type AgentTaskCategory, resolveAgentTaskOrigin, WORKDESK_TASK_PRESETS, type WorkdeskAgentTask, type WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
+import { appendHandoffQueryParam, recordWorkdeskHandoffEpisode } from '@/lib/workdesk/handoff'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 export const WORKDESK_LANES = ['branch', 'merge', 'standard', 'review'] as const
@@ -255,11 +256,13 @@ export function buildWorkdeskTools(getContext: () => WorkdeskToolContext | null)
           const targetItemId = (typeof input?.itemId === 'string' && input.itemId.trim()) || activeItemId || cardFirstItemId || ''
           const item = targetItemId ? itemsMap[targetItemId] : undefined
           if (!item) return webMcpError('item_not_found', 'Specify a valid itemId to open its repository in the Git view.')
-          const url = makeShareUrl(item.repoId, {
+          const handoffEpisodeId = recordWorkdeskHandoffEpisode({ cardId: fallbackCardId || item.cardId, item })
+          const baseUrl = makeShareUrl(item.repoId, {
             hash: item.commit || undefined,
           })
+          const url = appendHandoffQueryParam(baseUrl, handoffEpisodeId)
           navigateGitRepo(url)
-          return { ok: true, action, itemId: item.id, repo: item.repoId, url }
+          return { ok: true, action, itemId: item.id, repo: item.repoId, handoffEpisodeId, url }
         }
 
         return webMcpError('invalid_input', 'Unsupported Workdesk management action.')

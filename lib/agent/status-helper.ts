@@ -33,7 +33,7 @@ export function getAgentProcessingStatus(userPrompt?: string, t?: (key: any, par
   ) {
     return t ? t('gitAgent.analyzingLog') || '正在分析 Git 仓库与提交记录...' : '正在分析 Git 仓库与提交记录...'
   }
-  return t ? t('gitAgent.processingDefault') || 'Agent 正在思考并执行操作...' : 'Agent 正在思考并执行操作...'
+  return t ? t('gitAgent.processingDefault') || '正在思考...' : '正在思考...'
 }
 
 /**
@@ -54,6 +54,10 @@ export function getToolExecutionStatus(toolName: string, args?: Record<string, u
       return branch
         ? tr('gitAgent.toolStatusSyncBranch', `Syncing branch "${branch}" with remote...`, { branch })
         : tr('gitAgent.toolStatusSync', 'Syncing local and remote branches...')
+    case 'execute_workdesk_batch':
+      return tr('gitAgent.toolStatusWorkdeskBatch', 'Running origin-paced Workdesk batch queue...')
+    case 'check_repo_operability':
+      return tr('gitAgent.toolStatusOperability', 'Checking repository operability and conflicts...')
     case 'get_unmerged_branches':
       return tr('gitAgent.toolStatusUnmerged', 'Checking unmerged branches...')
     case 'get_merged_branches':
@@ -86,7 +90,16 @@ export function getToolExecutionStatus(toolName: string, args?: Record<string, u
       return tr('gitAgent.toolStatusInspectCode', 'Locating code diff...')
     case 'propose_follow_up_actions':
       return tr('gitAgent.toolStatusSuggestionCard', 'Preparing follow-up recommendation...')
+    case 'yggit_scan_workdesk':
+      return tr('gitAgent.toolStatusScanWorkdesk', 'Scanning Workdesk diagnostic status...')
+    case 'yggit_inspect_remote_repo':
+      return tr('gitAgent.toolStatusInspectRemoteRepo', 'Inspecting remote repository status...')
+    case 'yggit_discover_tools':
+      return tr('gitAgent.toolStatusDiscoverTools', 'Discovering available workspace tools...')
+    case 'list_recent_episodes':
+    case 'inspect_episode':
+      return tr('gitAgent.toolStatusMemoryRecall', 'Recalling recent cross-scope context...')
     default:
-      return tr('gitAgent.toolStatusGeneric', `Running ${toolName}...`, { tool: toolName })
+      return tr('gitAgent.toolStatusGeneric', 'Running workspace operation...')
   }
 }

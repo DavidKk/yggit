@@ -6,22 +6,20 @@ import {
   type ToolExecutionSummary,
   translateForLocale,
 } from '@/lib/agent/agent-reply-fallback'
-import { type BranchToolRecord, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
+import { type BranchToolRecord } from '@/lib/agent/branch-cleanup-card'
 import { appendStallNudgeMessages, recordCompletedRoundSignature, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
-import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec } from '@/lib/agent/context-compaction'
+import { getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { formatReferencedUserMessage } from '@/lib/agent/message-reference'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig, assessTransactionBatch } from '@/lib/agent/permissions'
 import { createRedactionSession, RedactionEngine } from '@/lib/agent/redact/engine'
 import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from '@/lib/agent/redact/types'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
-import { QUERY_SESSION_LOGS_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_NAME } from '@/lib/agent/session-log-store'
-import { executeSubtaskOrchestration, SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
-import { PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION, SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
-import { shouldAllowAutoCompactPromptDowngrade } from '@/lib/agent/system-prompt'
-import { applyCompactPromptIfNeeded, normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
+import { QUERY_SESSION_LOGS_TOOL_DEFINITION } from '@/lib/agent/session-log-store'
+import { SUBTASK_TOOL_DEFINITION, SUBTASK_TOOL_NAME } from '@/lib/agent/subtask-orchestrator'
+import { PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION } from '@/lib/agent/suggestion-card-tool'
+import { type AgentWorkspaceScope, filterToolsForWorkspaceScope, resolveWorkspaceScope } from '@/lib/agent/tool-scope'
 import {
-  executePlannedStagesAndSynthesize,
   expandActiveToolsOnLookupMiss,
   learnOverflowContextLimit,
   recoverOverflowSplitStrategy,
@@ -31,7 +29,13 @@ import {
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall, EphemeralAgentConfig } from '@/lib/agent/types'
 
 import { cancelRegisteredGlobalRun, unregisterGlobalActiveRun, updateGlobalActiveRun } from './active-runs-registry'
-import { buildBlockedBatchToolMessages, requestServerBatchApproval } from './run-manager-approval'
+import {
+  buildBlockedBatchToolMessages,
+  createServerSubtaskBatchExecutor,
+  executeServerPreparedBatchCalls,
+  type PendingApprovalWaiter,
+  requestServerBatchApproval,
+} from './run-manager-approval'
 import {
   appendConcurrentTurnToThread,
   applyRunBackgroundDetachedState,
@@ -49,7 +53,8 @@ import {
   resolveRunPermissionConfig,
   writeCanonicalThread,
 } from './run-manager-concurrent'
-import { applyRunFailureThread, applyRunLimitFallbackThread, buildStepAdvanceMessages, finalizeMessagesForRun, resolveAndBuildCompletedOutcome } from './run-manager-outcomes'
+import { applyRunFailureThread, applyRunLimitFallbackThread, buildStepAdvanceMessages, finalizeMessagesForRun } from './run-manager-outcomes'
+import { completeAndRecordServerRun, executeServerPlannedStages, prepareServerRunSystemMessages } from './run-memory-hook'
 import {
   deleteServerAgentThread,
   type LocalAgentRunRecord,
@@ -60,7 +65,7 @@ import {
 } from './run-store'
 import { callServerLlmStep, type ServerLlmStepOptions } from './server-llm'
 import { executeBackgroundRunTool, getServerExecutableTools } from './server-tools'
-import { appendServerSessionLog, executeServerSessionLogQuery } from './session-logs'
+import { executeServerSessionLogQuery } from './session-logs'
 import type { TurnRoutingDecisionKind } from './turn-topic-router'
 
 export interface StartServerAgentRunInput {
@@ -70,6 +75,8 @@ export interface StartServerAgentRunInput {
   config: EphemeralAgentConfig
   profileId?: string
   repo?: string
+  workspaceScope?: AgentWorkspaceScope
+  matchedSkillTools?: string[]
   branch?: string
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
@@ -84,11 +91,6 @@ export interface StartServerAgentRunInput {
   locale?: string
   dataDir?: string
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<Awaited<ReturnType<typeof callServerLlmStep>>>
-}
-
-interface PendingApprovalWaiter {
-  approvalId: string
-  resolve: (approved: boolean) => void
 }
 
 interface ActiveRunHandle {
@@ -182,13 +184,13 @@ export function cancelServerAgentRun(runId: string): boolean {
 }
 
 /** Resolve a pending interactive approval on an awaiting LOCAL background run. */
-export function resolveServerAgentApproval(runId: string, approvalId: string, approved: boolean): boolean {
+export function resolveServerAgentApproval(runId: string, approvalId: string, approved: boolean, selectedIds?: string[]): boolean {
   const waiter = pendingApprovals.get(runId)
   if (!waiter || (approvalId && waiter.approvalId !== approvalId)) {
     return false
   }
   pendingApprovals.delete(runId)
-  waiter.resolve(approved)
+  waiter.resolve(Array.isArray(selectedIds) ? { approved, selectedIds } : approved)
   return true
 }
 
@@ -340,7 +342,13 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
     dataDir,
   })
   const runLlm = llmRunner ?? callServerLlmStep
-  const allTools = [...getServerExecutableTools(), SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
+  const workspaceScope = resolveWorkspaceScope({
+    explicitScope: input.workspaceScope,
+    projectKey: input.projectKey,
+    repo,
+  })
+  const rawAllTools = [...getServerExecutableTools(), SUBTASK_TOOL_DEFINITION, QUERY_SESSION_LOGS_TOOL_DEFINITION, PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION]
+  const allTools = filterToolsForWorkspaceScope(rawAllTools, { workspaceScope, repo })
   const ownTurnMessages = seedThread.messages.filter((m) => !m.runId || m.runId === resolvedRunId || m.id === assistantMsgId)
   const latestUserMessage = ownTurnMessages
     .slice()
@@ -389,6 +397,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       history: isolatedInitialHistory,
       systemMessagesForEstimation: estimationMessages,
       availableTools: allTools,
+      matchedSkillToolNames: input.matchedSkillTools,
       signal: deadline.signal,
       runPlannerStep,
     }))
@@ -425,6 +434,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
   try {
     let loopHistory = isolatedInitialHistory
     let hitLoopGuard = false
+    let hadRejectedOrBlocked = false
     let latestSuggestionCard: AgentPersistedSuggestionCard | null = null
     const branchToolRecords: BranchToolRecord[] = []
     const seenRoundSignatures = new Set<string>()
@@ -454,72 +464,66 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       return { res, streamed: deltaBuf }
     }
 
-    const executeSubStageServerTool = async (childName: string, childArgs: Record<string, unknown>) => {
-      const resolvedKey = sessionId || 'default'
-      if (childName === QUERY_SESSION_LOGS_TOOL_NAME) {
-        return { ok: true, result: executeServerSessionLogQuery(childArgs, resolvedKey, dataDir).data }
-      }
-      const decision = assessTransactionBatch([{ toolName: childName, args: childArgs }], permissionConfig)
-      if (decision.requiresApproval || decision.hasBlockedOrDenied) {
-        return { ok: false, result: 'Tool requires interactive main-thread approval.' }
-      }
-      const res = await executeBackgroundRunTool(childName, childArgs, repo)
-      return { ok: res.ok, result: res.ok ? (res.data ?? { ok: true }) : res.data ? { error: res.error || 'Tool error', ...res.data } : res.error || 'Tool error' }
-    }
+    const { requestServerSubtaskBatchApproval, executeSubStageServerTool } = createServerSubtaskBatchExecutor({
+      sessionId,
+      repo,
+      dataDir,
+      signal: deadline.signal,
+      assistantMsgId: activeAssistantId,
+      permissionConfig,
+      pendingApprovals,
+      commitThread,
+      executeSessionLogQuery: executeServerSessionLogQuery,
+      executeBackgroundTool: executeBackgroundRunTool,
+    })
 
-    const runMultiTaskIfPlanned = async (): Promise<{ res: Awaited<ReturnType<typeof runLlm>>; streamed: string } | null> => {
-      if (!strategy.isSplit || !strategy.executionPlan || strategy.executionPlan.tasks.length <= 1) return null
-      let synthStreamed = ''
-      const res = await executePlannedStagesAndSynthesize({
+    const runMultiTaskIfPlanned = () =>
+      executeServerPlannedStages({
+        isSplit: strategy.isSplit,
+        executionPlan: strategy.executionPlan,
         prompt: latestPrompt,
-        tasks: strategy.executionPlan.tasks,
-        availableTools: allTools,
+        allTools,
         allowedToolNames: strategy.allowedToolNames,
         budgetTier,
         signal: deadline.signal,
         sessionId,
         runId: resolvedRunId,
+        permissionConfig,
+        requestBatchApproval: requestServerSubtaskBatchApproval,
         t,
-        onLog: (entry) => appendServerSessionLog(entry, { dataDir }),
-        onStageProgress: () => {
+        dataDir,
+        config,
+        profileId,
+        repo,
+        redactionEngine,
+        runLlm,
+        executeTool: executeSubStageServerTool,
+        onStageProgress: () =>
           commitThread((prev) => ({
             ...prev,
             messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
-          }))
-        },
-        runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSignal }) =>
-          runLlm({
-            config,
-            profileId,
-            messages: subMsgs,
-            tools: subTools,
-            redactionEngine,
-            signal: subSignal,
-            cwd: repo || undefined,
-            permissionMode: permissionConfig.mode,
-            permissionConfig,
-          }),
-        executeTool: executeSubStageServerTool,
-        runSynthesis: async (synthMsgs) => {
-          const out = await runStepStreamed(synthMsgs, [])
-          synthStreamed = out.streamed
-          return out.res
-        },
+          })),
+        runStepStreamed,
       })
-      return { res, streamed: synthStreamed }
-    }
 
-    const prepareSystemMessages = (historySlice: AgentChatMessage[], tier: typeof budgetTier) => {
-      const built = buildSystemMessagesForRun(historySlice, repo, branch, extraSystemPrompt, config)
-      const maybeCompact = shouldAllowAutoCompactPromptDowngrade(config) ? applyCompactPromptIfNeeded(built, tier) : built
-      return compactHistoryForModel(maybeCompact, tier)
-    }
+    const prepareSystemMessages = (historySlice: AgentChatMessage[], tier: typeof budgetTier) =>
+      prepareServerRunSystemMessages({
+        history: historySlice,
+        prompt: latestPrompt,
+        projectKey: runHandle.projectKey,
+        repo,
+        branch,
+        extraSystemPrompt,
+        config,
+        tier,
+        dataDir,
+      })
 
     let stallRetries = 0
 
     for (let step = 0; !deadline.signal.aborted; step += 1) {
       updateGlobalActiveRun(assistantMsgId, {
-        phaseLabel: `Step ${step + 1} · Calling ${config.model || config.provider}…`,
+        phaseLabel: t('gitAgent.analyzing') || 'Analyzing...',
       })
       let systemMessages = prepareSystemMessages(loopHistory, budgetTier)
       let stepResult: { res: Awaited<ReturnType<typeof runLlm>>; streamed: string }
@@ -593,7 +597,7 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
           loopHistory = appendStallNudgeMessages(loopHistory, rawContent)
           continue
         }
-        const outcome = await resolveAndBuildCompletedOutcome({
+        await completeAndRecordServerRun({
           cleaned,
           stalled,
           rawContent,
@@ -603,15 +607,21 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
           branchToolRecords,
           toolExecutions,
           allowedToolNames,
+          projectKey: runHandle.projectKey,
           repo,
+          branch,
           sessionId,
           runId: resolvedRunId,
           assistantMsgId,
           activeAssistantId,
+          hadRejectedOrBlocked,
+          config,
+          profileId,
+          locale,
+          dataDir,
           t,
+          commitThread,
         })
-        latestSuggestionCard = outcome.latestSuggestionCard
-        commitThread(outcome.apply, { forceDisk: true })
         return
       }
 
@@ -658,8 +668,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
       })
 
       if (batch.hasBlockedOrDenied && batch.deniedItem) {
+        hadRejectedOrBlocked = true
         toolMessages.push(...buildBlockedBatchToolMessages(preparedCalls, batch))
       } else {
+        let selectedBatchRepoIds: string[] | undefined
         const batchApproved = batch.requiresApproval
           ? await requestServerBatchApproval({
               batch,
@@ -668,10 +680,14 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
               assistantMsgId,
               pendingApprovals,
               commitThread,
+              onSelectedIds: (ids) => {
+                selectedBatchRepoIds = ids
+              },
             })
           : true
 
         if (!batchApproved) {
+          hadRejectedOrBlocked = true
           for (const { tc } of preparedCalls) {
             toolMessages.push({
               id: `tool_${tc.id}_${Date.now()}`,
@@ -682,98 +698,42 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
             })
           }
         } else {
-          for (const { tc, parsedArgs } of preparedCalls) {
-            if (signal.aborted) throw new Error('Run cancelled by user')
-            const toolBranch = typeof parsedArgs.branchName === 'string' ? parsedArgs.branchName : typeof parsedArgs.branch === 'string' ? parsedArgs.branch : undefined
-            commitThread(
-              (prev) => ({
-                ...prev,
-                messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, statusTool: { name: tc.function.name, branch: toolBranch } } : m)),
-              }),
-              { forceDisk: true }
-            )
-
-            const normalizedToolArgs = normalizeToolArgsForExecution(parsedArgs, toolDefByName.get(tc.function.name))
-            const resolvedSessionKey = sessionId || 'default'
-            const execRes =
-              tc.function.name === QUERY_SESSION_LOGS_TOOL_NAME
-                ? executeServerSessionLogQuery(normalizedToolArgs, resolvedSessionKey, dataDir)
-                : tc.function.name === SUGGESTION_CARD_TOOL_NAME
-                  ? runServerSuggestionCardTool({
-                      args: normalizedToolArgs,
-                      allowedToolNames,
-                      hasRepo: Boolean(repo),
-                      dismissedTitles,
-                      onCard: (c) => {
-                        latestSuggestionCard = c
-                      },
-                    })
-                  : tc.function.name === SUBTASK_TOOL_NAME
-                    ? await executeSubtaskOrchestration({
-                        args: normalizedToolArgs,
-                        availableTools: allTools,
-                        budgetTier,
-                        signal: deadline.signal,
-                        sessionId: resolvedSessionKey,
-                        runId: resolvedRunId,
-                        t,
-                        onLog: (entry) => appendServerSessionLog(entry, { dataDir }),
-                        onStageProgress: () => {
-                          commitThread((prev) => ({
-                            ...prev,
-                            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: '', statusTool: { name: SUBTASK_TOOL_NAME } } : m)),
-                          }))
-                        },
-                        runLlmStep: ({ messages: subMsgs, tools: subTools, signal: subSig }) =>
-                          runLlm({
-                            config,
-                            profileId,
-                            messages: subMsgs,
-                            tools: subTools,
-                            redactionEngine,
-                            signal: subSig,
-                            cwd: repo || undefined,
-                            permissionMode: permissionConfig.mode,
-                            permissionConfig,
-                          }),
-                        executeTool: executeSubStageServerTool,
-                      })
-                    : await executeBackgroundRunTool(tc.function.name, normalizedToolArgs, repo)
-            if ('uiEffect' in execRes && execRes.uiEffect) {
-              newEffects.push({
-                id: `eff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                ...execRes.uiEffect,
-                createdAt: Date.now(),
-              })
-            }
-
-            const rawResultObj =
-              'result' in execRes ? execRes.result : execRes.ok ? (execRes.data ?? { ok: true }) : { ok: false, error: execRes.error || 'Tool error', ...(execRes.data ?? {}) }
-            recordBranchToolResult(branchToolRecords, tc.function.name, normalizedToolArgs, execRes.ok, rawResultObj)
-            roundToolOutcomes.push({ ok: execRes.ok, result: rawResultObj })
-            const shapedText = compactToolResultForModel(rawResultObj, budgetSpec.maxToolResultChars)
-            toolExecutions.push({ name: tc.function.name, ok: execRes.ok, outputPreview: compactTracePreview(shapedText) })
-            roundExecutedCalls.push({ toolName: tc.function.name, args: parsedArgs, ok: execRes.ok })
-            appendServerSessionLog(
-              {
-                sessionId: resolvedSessionKey,
-                runId: resolvedRunId,
-                kind: 'tool_call',
-                ok: execRes.ok,
-                toolName: tc.function.name,
-                message: shapedText.slice(0, 300),
-              },
-              { dataDir }
-            )
-            toolMessages.push({
-              id: `tool_${tc.id}_${Date.now()}`,
-              role: 'tool',
-              name: tc.function.name,
-              content: shapedText,
-              tool_call_id: tc.id,
-              createdAt: Date.now(),
-            })
-          }
+          const { roundToolOutcomes: batchOutcomes, roundExecutedCalls: batchExecutedCalls } = await executeServerPreparedBatchCalls({
+            preparedCalls,
+            selectedBatchRepoIds,
+            signal,
+            sessionId,
+            resolvedRunId,
+            activeAssistantId,
+            repo,
+            dataDir,
+            allowedToolNames,
+            allTools,
+            toolDefByName,
+            budgetTier,
+            maxToolResultChars: budgetSpec.maxToolResultChars,
+            permissionConfig,
+            config,
+            profileId,
+            redactionEngine,
+            dismissedTitles,
+            t,
+            requestServerSubtaskBatchApproval,
+            executeSubStageServerTool,
+            executeBackgroundTool: executeBackgroundRunTool,
+            executeSessionLogQuery: executeServerSessionLogQuery,
+            runLlm,
+            commitThread,
+            onSuggestionCard: (c) => {
+              latestSuggestionCard = c
+            },
+            newEffects,
+            branchToolRecords,
+            toolExecutions,
+            toolMessages,
+          })
+          roundToolOutcomes.push(...batchOutcomes)
+          roundExecutedCalls.push(...batchExecutedCalls)
         }
       }
 

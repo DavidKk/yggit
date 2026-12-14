@@ -1,9 +1,14 @@
+import { getToolSearchAliases } from '@/lib/agent/tool-aliases'
+import { tokenizeForToolSearch } from '@/lib/agent/tool-bm25'
+
 import { parseSkillMarkdown } from './parser'
-import type { SkillDescriptor } from './types'
+import type { SkillDescriptor, SkillExecutionScope, SkillTriggerSpec } from './types'
 
 export interface SkillMatchContext {
   recentUserPrompts?: string[]
   recentToolNames?: string[]
+  workspaceScope?: SkillExecutionScope
+  maxMatched?: number
 }
 
 export type SkillPromptInjectionMode = 'full' | 'compact'
@@ -59,8 +64,83 @@ function getLegacyFallbackKeywords(nameLower: string, descLower: string): string
   return keywords
 }
 
+function resolveEffectiveTriggers(skill: SkillDescriptor): SkillTriggerSpec | undefined {
+  if (skill.triggers) return skill.triggers
+  return skill.content ? parseSkillMarkdown(skill.content).triggers : undefined
+}
+
+function isSkillCompatibleWithScope(triggers: SkillTriggerSpec | undefined, workspaceScope?: SkillExecutionScope): boolean {
+  const skillScope = triggers?.scope
+  if (!skillScope || skillScope === 'global') return true
+  if (!workspaceScope || workspaceScope === 'global') return true
+  return skillScope === workspaceScope
+}
+
+function scoreSkillTokenOverlap(queryTokens: string[], skill: SkillDescriptor, triggers: SkillTriggerSpec | undefined): number {
+  if (queryTokens.length === 0) return 0
+  const toolAliasTerms = [...(triggers?.requiredTools ?? []), ...(triggers?.afterTools ?? [])].flatMap((toolName) => getToolSearchAliases(toolName))
+  const corpusText = [
+    skill.name,
+    skill.description,
+    ...(triggers?.keywords ?? []),
+    ...toolAliasTerms,
+    skill.compactHint || '',
+    skill.content ? skill.content.slice(0, 1200) : '',
+  ].join(' ')
+  const docTokens = tokenizeForToolSearch(corpusText)
+  if (docTokens.length === 0) return 0
+
+  const tf = new Map<string, number>()
+  for (const tok of docTokens) tf.set(tok, (tf.get(tok) || 0) + 1)
+
+  const uniqueQuery = Array.from(new Set(queryTokens))
+  let weightedHits = 0
+  for (const q of uniqueQuery) {
+    const count = tf.get(q) || 0
+    if (count > 0) {
+      // Longer tokens / CJK bigrams carry stronger semantic signal than single CJK chars.
+      const weight = q.length >= 2 ? 1.5 : 0.4
+      weightedHits += weight * Math.min(2, count)
+    }
+  }
+  return weightedHits / Math.sqrt(uniqueQuery.length + 1)
+}
+
 /**
- * Matches enabled skills against user input, prior turn prompts, and recently executed tools.
+ * Collect explicit tool names declared by matched Skills (`requiredTools`, `afterTools`, and matching `mcp_*` tools).
+ */
+export function collectSkillDependentToolNames(matchedSkills: SkillDescriptor[], availableToolNames?: ReadonlySet<string>): string[] {
+  const picked = new Set<string>()
+  for (const skill of matchedSkills) {
+    const triggers = resolveEffectiveTriggers(skill)
+    for (const toolName of [...(triggers?.requiredTools ?? []), ...(triggers?.afterTools ?? [])]) {
+      const clean = toolName.trim()
+      if (!clean) continue
+      if (!availableToolNames || availableToolNames.has(clean)) picked.add(clean)
+    }
+    for (const server of triggers?.mcpServers ?? []) {
+      const cleanServer = server.trim().toLowerCase()
+      if (!cleanServer) continue
+      const singlePrefix = cleanServer.startsWith('mcp_') ? cleanServer : `mcp_${cleanServer}_`
+      const doublePrefix = cleanServer.startsWith('mcp__') ? cleanServer : `mcp__${cleanServer}__`
+      if (availableToolNames) {
+        for (const name of availableToolNames) {
+          const lower = name.toLowerCase()
+          if (lower.startsWith(doublePrefix) || lower.startsWith(singlePrefix)) {
+            picked.add(name)
+          }
+        }
+      } else {
+        picked.add(`mcpServer:${cleanServer}`)
+      }
+    }
+  }
+  return Array.from(picked)
+}
+
+/**
+ * Matches enabled skills against workspace scope, user input, prior turn prompts, recent tools,
+ * and multilingual token/BM25 similarity fallback (independent of rigid keyword phrasing).
  */
 export function matchSkillsForPrompt(prompt: string, skills: SkillDescriptor[], context?: SkillMatchContext): SkillDescriptor[] {
   const enabledSkills = skills.filter((s) => s.enabled)
@@ -68,26 +148,29 @@ export function matchSkillsForPrompt(prompt: string, skills: SkillDescriptor[], 
 
   const searchTexts = [prompt, ...(context?.recentUserPrompts ?? [])].map((text) => text.trim().toLowerCase()).filter(Boolean)
   const recentTools = new Set((context?.recentToolNames ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))
+  const queryTokens = tokenizeForToolSearch(prompt || searchTexts[0] || '')
+  const maxMatched = context?.maxMatched && context.maxMatched > 0 ? context.maxMatched : 4
 
-  const matched: SkillDescriptor[] = []
+  const scored: Array<{ skill: SkillDescriptor; score: number }> = []
 
   for (const s of enabledSkills) {
+    const triggers = resolveEffectiveTriggers(s)
+    if (!isSkillCompatibleWithScope(triggers, context?.workspaceScope)) {
+      continue
+    }
+
     const nameLower = s.name.toLowerCase()
     const descLower = s.description.toLowerCase()
 
     // 1. Direct skill name mention
     if (searchTexts.some((text) => text.includes(nameLower))) {
-      matched.push(s)
+      scored.push({ skill: s, score: 100 })
       continue
     }
 
-    // Resolve triggers from structured fields or SKILL.md frontmatter fallback
-    const parsedMeta = !s.triggers && s.content ? parseSkillMarkdown(s.content) : null
-    const triggers = s.triggers ?? parsedMeta?.triggers
-
     // 2. Post-tool activation (keeps domain advisory active on concise follow-up turns)
     if (triggers?.afterTools?.some((toolName) => recentTools.has(toolName.trim().toLowerCase()))) {
-      matched.push(s)
+      scored.push({ skill: s, score: 80 })
       continue
     }
 
@@ -99,11 +182,22 @@ export function matchSkillsForPrompt(prompt: string, skills: SkillDescriptor[], 
         return Boolean(kwLower) && searchTexts.some((text) => text.includes(kwLower))
       })
     ) {
-      matched.push(s)
+      scored.push({ skill: s, score: 60 })
+      continue
+    }
+
+    // 4. Multilingual token/semantic similarity fallback so paraphrased prompts still recall SOP Skills
+    const semanticScore = scoreSkillTokenOverlap(queryTokens, s, triggers)
+    const scopeBonus = triggers?.scope && context?.workspaceScope && triggers.scope === context.workspaceScope ? 0.4 : 0
+    if (semanticScore + scopeBonus >= 1.8) {
+      scored.push({ skill: s, score: semanticScore + scopeBonus })
     }
   }
 
-  return matched
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxMatched)
+    .map((entry) => entry.skill)
 }
 
 /**

@@ -5,6 +5,7 @@ export const WORKDESK_AGENT_TOOL_NAMES = new Set([
   'list_task_presets',
   'get_workdesk_task',
   'get_task_results',
+  'execute_workdesk_batch',
   'create_agent_task',
   'update_workdesk_task',
   'toggle_workdesk_task',
@@ -55,11 +56,31 @@ export const WORKDESK_AGENT_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'get_task_results',
-      description: 'Fetch the latest findings or evaluation matches for a specific Workdesk task or card ID, including deep links.',
+      description: 'Fetch the latest findings or evaluation matches for a specific Workdesk task or card ID, including repoId, branch name, and deep links.',
       parameters: {
         type: 'object',
         properties: {
           taskId: { type: 'string', description: 'Task or card ID. Required.' },
+          offset: { type: 'integer', description: 'Optional pagination offset (default 0).' },
+          limit: { type: 'integer', description: 'Optional page limit (default 50, max 100).' },
+        },
+        required: ['taskId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'execute_workdesk_batch',
+      description:
+        'Execute a Workdesk task across all affected repositories via local pre-flight operability checks and an origin-paced staggered concurrent queue (2-4 workers, <=2 per remote host). Automatically previews operable/skipped projects in the interactive confirmation card, safely skips repos with conflicts, checked-out target branches, or unsafe dirty state without reset/checkout --, and returns exact succeeded count plus failed/skipped items and reasons.',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'Workdesk card/task ID (such as a batch-capable card returned by list_workdesk_tasks / get_workdesk_task). Required.' },
+          concurrency: { type: 'integer', description: 'Optional queue worker concurrency clamped to 2..4 (default 3).' },
+          repoIds: { type: 'array', items: { type: 'string' }, description: 'Optional subset of repository IDs/paths to process.' },
+          locale: { type: 'string', description: 'Optional response summary locale (e.g. "zh" or "en").' },
         },
         required: ['taskId'],
       },
@@ -164,13 +185,32 @@ export const WORKDESK_AGENT_TOOLS: AgentToolDefinition[] = [
     function: {
       name: 'create_skill',
       description:
-        'Create a new Agent Skill directly in the Skills catalog (`/settings/skills`), and optionally enable it as a Workdesk watch task with trigger timings and scope.',
+        'Create a new Agent Skill directly in the Skills catalog (`/settings/skills`) with optional execution scope and pinned tools/MCP servers, and optionally enable it as a Workdesk watch task.',
       parameters: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Concise Skill title. Required.' },
           description: { type: 'string', description: 'Short 1-line summary of what the Skill checks or does. Required.' },
-          instruction: { type: 'string', description: 'Markdown instructions / rules for this Skill. Required.' },
+          instruction: { type: 'string', description: 'Markdown SOP instructions / rules for this Skill. Required.' },
+          scope: {
+            type: 'string',
+            enum: ['workdesk', 'repo', 'global'],
+            description: 'Execution scope boundary for this Skill: workdesk, repo, or global.',
+          },
+          requiredTools: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Built-in or MCP tool names (e.g. ["execute_workdesk_batch", "mcp__jira__search"]) to always pin when this Skill matches.',
+          },
+          mcpServers: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional MCP server names or IDs (e.g. ["jira", "gitlab"]) whose enabled tools should be pinned when this Skill matches.',
+          },
+          compactHint: {
+            type: 'string',
+            description: 'Optional 1-2 line condensed SOP rule for compact small models; auto-distilled from instruction if omitted.',
+          },
           awarenessEnabled: { type: 'boolean', description: 'Mark this Skill as supporting proactive awareness so it appears in Workdesk Watch Rules.' },
           enableOnWorkdesk: { type: 'boolean', description: 'When true, immediately enables this Skill on Workdesk (/workdesk).' },
           category: { type: 'string', enum: ['branch', 'merge', 'standard', 'review'], description: 'Target Workdesk board lane when enabled.' },

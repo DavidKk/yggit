@@ -1,7 +1,7 @@
 import type { GitDriverMode } from '@/lib/git/driver'
 import { currentLocale, tNow } from '@/lib/i18n/current'
 import { openEdgeSecret } from '@/lib/security/edge-vault'
-import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { buildSkillsSystemPrompt, collectSkillDependentToolNames, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { listSkills } from '@/lib/skills/storage'
 
 import { resolveDispatchTransport } from './agent-context-types'
@@ -23,6 +23,7 @@ import type { AgentPermissionMode, AgentRuntimePermissionConfig } from './permis
 import type { RedactionOptions } from './redact/types'
 import { type AgentSessionSnapshot, deriveAgentSessionTitle, listStoredAgentSessions, upsertStoredAgentSession } from './session-history'
 import { finalizeStreamingChatMessages, shouldAcceptExternalThreadUpdate } from './steer-history'
+import { type AgentWorkspaceScope } from './tool-scope'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 import { AGENT_MAX_CONCURRENT_RUNS } from './types'
 import { extractMessagesSessionId } from './use-agent-session-actions'
@@ -173,6 +174,7 @@ export async function tryDispatchRemoteAgentTurn(params: {
   assistantWithIds: AgentChatMessage
   promptForLlm: string
   repo: string
+  workspaceScope?: AgentWorkspaceScope
   activeBranch?: string
   effectiveConfig: EphemeralAgentConfig
   effectiveProfileId?: string
@@ -215,11 +217,16 @@ export async function tryDispatchRemoteAgentTurn(params: {
   }
 
   let extraSystemPrompt = ''
+  let matchedSkillTools: string[] = []
   try {
     const allSkills = await listSkills()
-    const matched = matchSkillsForPrompt(params.promptForLlm, allSkills, extractSkillMatchContext(params.baseHistory))
+    const matched = matchSkillsForPrompt(params.promptForLlm, allSkills, {
+      ...extractSkillMatchContext(params.baseHistory),
+      workspaceScope: params.workspaceScope,
+    })
     const tier = resolveModelBudgetTier(params.effectiveConfig)
     extraSystemPrompt = buildSkillsSystemPrompt(matched, tier === 'compact' ? 'compact' : 'full')
+    matchedSkillTools = collectSkillDependentToolNames(matched)
   } catch {
     // Ignore skill lookup failure
   }
@@ -236,6 +243,8 @@ export async function tryDispatchRemoteAgentTurn(params: {
       config: params.effectiveConfig,
       profileId: params.effectiveProfileId || undefined,
       repo: params.repo,
+      ...(params.workspaceScope ? { workspaceScope: params.workspaceScope } : {}),
+      ...(matchedSkillTools.length > 0 ? { matchedSkillTools } : {}),
       branch: params.activeBranch || undefined,
       redactionOptions: params.redactionOptions,
       extraSystemPrompt: extraSystemPrompt || undefined,

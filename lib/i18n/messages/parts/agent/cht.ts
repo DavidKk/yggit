@@ -3,6 +3,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 import { branchAuditCht } from './branch-audit-locales'
 import { toolEmbeddingCht } from './embedding-locales'
 import { generalMenusCht } from './general-menus-locales-cjk'
+import { memoryCht } from './memory-locales'
 import { permissionsCht } from './permissions-locales-cjk'
 import { systemPromptCht } from './system-prompt-locales'
 import { gitAgentZh } from './zh'
@@ -138,6 +139,8 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     proactiveDismiss: '稍後再說',
     toolStatusSync: '正在同步本地分支與遠端代碼...',
     toolStatusSyncBranch: '正在同步分支 {branch} 與遠端代碼...',
+    toolStatusWorkdeskBatch: '正在依同源佇列分批執行工作台任務...',
+    toolStatusOperability: '正在預檢倉庫衝突與可操作狀態...',
     toolStatusMerged: '正在檢查已合併分支...',
     toolStatusUnmerged: '正在檢查未合併分支...',
     toolStatusContainment: '正在驗證分支合入狀態...',
@@ -153,7 +156,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     toolStatusNavigate: '正在打開目標頁面...',
     toolStatusTheme: '正在切換外觀主題...',
     toolStatusInspectCode: '正在定位代碼差異位置...',
-    toolStatusSynthesizing: '正在整理結果並生成回答...',
+    toolStatusSynthesizing: '正在整理回答...',
     toolStatusGeneric: '正在執行 {tool}...',
     browserAiTitle: '瀏覽器內建 AI 狀態',
     browserAiSharedNote: '跨站點共享快取，已下載過可直接使用。',
@@ -425,6 +428,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     ...generalMenusCht,
     ...permissionsCht,
     ...toolEmbeddingCht,
+    ...memoryCht,
     ...systemPromptCht,
   },
 }

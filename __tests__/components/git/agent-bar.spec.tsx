@@ -929,7 +929,7 @@ describe('GitAgentBar', () => {
     }
   })
 
-  it('renders resolved approval operation commandPreview alongside failure details', () => {
+  it('hides raw tool commandPreview noise on resolved or rejected cards while keeping readable summary and result details', () => {
     const mockContext: AgentContextValue = {
       config: DEFAULT_MODEL_PROFILE.config,
       profiles: [DEFAULT_MODEL_PROFILE],
@@ -983,8 +983,8 @@ describe('GitAgentBar', () => {
                 createdAt: 100,
               },
               calls: [{ toolName: 'yggit_manage_workdesk_card', parsedArgs: { action: 'dismiss', cardId: 'card_1' } }],
-              status: 'error',
-              resultSummary: 'Card "card_1" is unavailable.',
+              status: 'rejected',
+              resultSummary: 'User cancelled this operation.',
             }}
           />
         </AgentContext.Provider>
@@ -992,8 +992,120 @@ describe('GitAgentBar', () => {
     })
 
     expect(host.textContent).toContain('Dismiss Workdesk card "card_1"')
-    expect(host.textContent).toContain('yggit_manage_workdesk_card(action=dismiss, cardId=card_1)')
-    expect(host.textContent).toContain('Card "card_1" is unavailable.')
+    expect(host.textContent).not.toContain('yggit_manage_workdesk_card(action=dismiss, cardId=card_1)')
+    expect(host.textContent).toContain('User cancelled this operation.')
+  })
+
+  it('hides raw structured JSON invocation preview on pending structured tool approvals while keeping readable summary', () => {
+    const mockContext: AgentContextValue = {
+      config: DEFAULT_MODEL_PROFILE.config,
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: DEFAULT_MODEL_PROFILE.id,
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_all',
+      setPermissionMode: jest.fn(),
+      pendingApproval: {
+        id: 'app_batch_pending',
+        source: 'client',
+        tool: 'execute_workdesk_batch',
+        args: { taskId: 'sync-default-branches', repoIds: ['admin'] },
+        commandPreview: 'execute_workdesk_batch({"taskId":"sync-default-branches","repoIds":["admin"]})',
+        risk: 'write',
+        scope: 'remote',
+        summary: 'Batch Sync default branches (admin)',
+        createdAt: 200,
+      },
+      resolvePendingApproval: jest.fn(async () => {}),
+      dockMode: 'collapsed',
+      setDockMode: jest.fn(),
+      sessionId: 'sess_1',
+      sessions: [],
+      createNewSession: jest.fn(),
+      switchSession: jest.fn(),
+      renameSession: jest.fn(),
+      messages: [],
+      isProcessing: false,
+      sendMessage: jest.fn(async () => {}),
+      stopRun: jest.fn(),
+      retryMessage: jest.fn(async () => {}),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      activeBranch: '',
+      setActiveBranch: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <AgentApprovalBanner />
+        </AgentContext.Provider>
+      )
+    })
+
+    expect(host.textContent).toContain('Batch Sync default branches (admin)')
+    expect(host.textContent).not.toContain('execute_workdesk_batch(')
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider
+          value={{
+            ...mockContext,
+            pendingApproval: {
+              id: 'app_legacy_raw',
+              source: 'client',
+              tool: 'yggit_scan_workdesk',
+              args: {},
+              commandPreview: 'yggit_scan_workdesk({})',
+              risk: 'readonly',
+              scope: 'local',
+              summary: 'Execute yggit_scan_workdesk',
+              createdAt: 201,
+            },
+          }}
+        >
+          <AgentApprovalBanner />
+        </AgentContext.Provider>
+      )
+    })
+
+    expect(host.textContent).not.toContain('Execute yggit_scan_workdesk')
+    expect(host.textContent).toContain('Workdesk')
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <AgentApprovalBanner
+            messageId="msg_dup"
+            approvalCard={{
+              status: 'approved',
+              calls: [],
+              resultSummary: 'gitAgent.approvalCardStatusApproved',
+              approval: {
+                id: 'app_dup',
+                tool: 'execute_workdesk_batch',
+                args: { taskId: 'sync-default-branches' },
+                commandPreview: 'execute_workdesk_batch({})',
+                risk: 'write',
+                scope: 'remote',
+                summary: '分批执行：同步默认分支',
+                createdAt: 202,
+              },
+            }}
+          />
+        </AgentContext.Provider>
+      )
+    })
+
+    expect(host.textContent?.match(/gitAgent\.approvalCardStatusApproved/g)?.length ?? 0).toBe(1)
   })
 
   it('keeps AgentWorkspace input enabled during background_detached runs and scopes inline stop to runId', async () => {
@@ -1059,15 +1171,17 @@ describe('GitAgentBar', () => {
     const textarea = host.querySelector('textarea')!
     expect(textarea).not.toBeNull()
     expect(textarea.disabled).toBe(false)
-    expect(host.textContent).toContain('gitAgent.backgroundDetachedBadge')
+    expect(host.textContent).not.toContain('gitAgent.backgroundDetachedBadge')
+    expect(host.textContent).not.toContain('gpt-4o-mini')
 
-    // Click inline per-run Stop button for run_bg_1
-    const stopBtn = host.querySelector('button[aria-label="gitAgent.stopRun"]') as HTMLButtonElement | null
-    expect(stopBtn).not.toBeNull()
+    // Inline status bubble omits duplicate stop button; stopping is handled by the bottom composer button
+    expect(host.querySelector('button[aria-label="gitAgent.stopRun"]')).toBeNull()
+    const bottomStopBtn = host.querySelector('button[aria-label="gitAgent.stop"]') as HTMLButtonElement | null
+    expect(bottomStopBtn).not.toBeNull()
     act(() => {
-      stopBtn?.click()
+      bottomStopBtn?.click()
     })
-    expect(stopRun).toHaveBeenCalledWith('run_bg_1')
+    expect(stopRun).toHaveBeenCalledTimes(1)
 
     // Type a new concurrent question and submit directly while background task runs
     await act(async () => {

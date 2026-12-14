@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuShieldCheck, LuStar } from 'react-icons/lu'
+import { LuArchive, LuShieldCheck, LuStar, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
@@ -90,5 +90,31 @@ export function RemoteBranchGovernanceBadges({
         </Tooltip>
       ) : null}
     </span>
+  )
+}
+
+/**
+ * Compact archived/missing status icon rendered right after the Remote section title/count.
+ */
+export function RemoteArchivedBadge({ governance, remoteNames }: { governance?: PlatformBranchGovernance; remoteNames?: string[] }) {
+  const t = useT()
+  if (!governance || (!governance.archived && !governance.remoteMissing && !governance.repositoryDisabled)) return null
+
+  const provider = governance.provider === 'github' ? 'GitHub' : 'GitLab'
+  const baseTooltip = governance.remoteMissing ? t('git.mr.remoteMissingTooltip', { provider }) : t('git.mr.remoteArchivedTooltip', { provider })
+  const cleanNames = remoteNames?.map((name) => name.trim()).filter(Boolean) || []
+  const tooltip = cleanNames.length > 0 ? `${baseTooltip} (${cleanNames.join(', ')})` : baseTooltip
+  const Icon = governance.remoteMissing ? LuTriangleAlert : LuArchive
+
+  return (
+    <Tooltip content={tooltip} placement="top">
+      <span
+        data-remote-archived={governance.remoteMissing ? 'missing' : 'true'}
+        aria-label={tooltip}
+        className="inline-flex shrink-0 items-center justify-center text-warn select-none"
+      >
+        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      </span>
+    </Tooltip>
   )
 }

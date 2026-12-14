@@ -89,6 +89,20 @@ export function getOriginCooldownRemainingSec(origin: string): number {
   return remaining
 }
 
+/**
+ * Record an active rate-limit cooldown window (in seconds) for a remote origin host.
+ */
+export function setOriginCooldown(origin: string, seconds = DEFAULT_COOLDOWN_SEC): void {
+  const normalized = origin.trim().toLowerCase()
+  if (!normalized || normalized === 'local') return
+  const boundedSec = Math.max(1, Math.min(Math.ceil(seconds), 3600))
+  const nextUntil = Date.now() + boundedSec * 1000
+  const prevUntil = cooldownUntilByOrigin.get(normalized) ?? 0
+  if (nextUntil > prevUntil) {
+    cooldownUntilByOrigin.set(normalized, nextUntil)
+  }
+}
+
 export function clearPlatformApiCache(prefix?: string): void {
   if (!prefix) {
     responseCache.clear()

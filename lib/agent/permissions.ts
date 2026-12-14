@@ -1,4 +1,5 @@
-import { summarizeStructuredToolCall } from './approval-summary'
+import { formatGenericApprovalSummary, formatReadonlyApprovalSummary, summarizeStructuredToolCall } from './approval-summary'
+import { APPROVAL_COPY, resolveApprovalCopyLocale } from './approval-summary-copy'
 import { branchCleanupKind } from './branch-audit-helper'
 import { type ClassifiedGitCommand, classifyLocalGitArgs } from './git-command-classifier'
 
@@ -396,10 +397,23 @@ const READONLY_TOOL_NAMES = new Set([
   'list_task_presets',
   'get_workdesk_task',
   'get_task_results',
+  'check_repo_operability',
   'list_skills',
   'probe_rollback_impact',
   'yggit_probe_rollback_impact',
   'yggit_check_remerge_loss',
+  'yggit_scan_workdesk',
+  'yggit_compare_with_worktree',
+  'yggit_highlight_merge_lineage',
+  'yggit_step_commit_file',
+  'yggit_set_branch_history_filter',
+  'yggit_set_graph_branch_state',
+  'yggit_export_commit_share_card',
+  'yggit_export_diagnostic_report',
+  'yggit_inspect_remote_repo',
+  'list_recent_episodes',
+  'inspect_episode',
+  'yggit_discover_tools',
 ])
 
 const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {
@@ -421,6 +435,7 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_rebase_branch: { risk: 'write', category: 'branch_merge_rebase' },
   yggit_rebase_continue: { risk: 'write', category: 'branch_merge_rebase' },
   yggit_cherry_pick: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_cherry_pick_commit: { risk: 'write', category: 'branch_merge_rebase' },
   yggit_cherry_pick_continue: { risk: 'write', category: 'branch_merge_rebase' },
   yggit_revert_commit: { risk: 'write', category: 'branch_merge_rebase' },
   execute_rollback_strategy: { risk: 'destructive', category: 'workspace_reset_clean' },
@@ -438,6 +453,7 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_approve_merge_request: { risk: 'write', category: 'remote_push' },
   yggit_post_mr_comment: { risk: 'write', category: 'remote_push' },
   sync_branch: { risk: 'write', category: 'remote_fetch_pull' },
+  execute_workdesk_batch: { risk: 'write', category: 'remote_fetch_pull' },
   apply_project_grouping: { risk: 'write', category: 'branch_create_rename' },
   create_skill: { risk: 'write', category: 'branch_create_rename' },
   create_agent_task: { risk: 'write', category: 'branch_create_rename' },
@@ -468,16 +484,20 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
         summary: classified.reason,
       }
     }
+    const c = APPROVAL_COPY[resolveApprovalCopyLocale(typeof args.locale === 'string' ? args.locale : undefined)]
     return {
       risk: classified.risk,
       scope: classified.scope,
       category: classified.category,
       commandPreview: classified.commandPreview,
-      summary: `Execute fallback command: ${classified.commandPreview}`,
+      summary: c.fallbackGitCommand(classified.commandPreview),
     }
   }
 
-  if (READONLY_TOOL_NAMES.has(toolName) || /^yggit_(get|list|audit|inspect|search|select|focus|locate|filter|mark|read|open|close|switch)_/.test(toolName)) {
+  if (
+    READONLY_TOOL_NAMES.has(toolName) ||
+    /^yggit_(get|list|audit|inspect|search|select|focus|locate|filter|mark|read|open|close|switch|scan|compare|highlight|step|export)_/.test(toolName)
+  ) {
     const readonlyCategory: AgentPermissionCategory = toolName.includes('stash')
       ? 'stash_read'
       : toolName.includes('tag')
@@ -487,12 +507,13 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
           : toolName.includes('submodule')
             ? 'submodule_read'
             : 'read_status_log'
+    const structuredReadonly = summarizeStructuredToolCall(toolName, args)
     return {
       risk: 'readonly',
       scope: 'local',
       category: readonlyCategory,
       commandPreview: `${toolName}(${JSON.stringify(args)})`,
-      summary: `Inspect or navigate using ${toolName}`,
+      summary: structuredReadonly?.summary ?? formatReadonlyApprovalSummary(typeof args.locale === 'string' ? args.locale : undefined),
     }
   }
 
@@ -598,7 +619,7 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
       scope: mapped.category.startsWith('remote_') ? 'remote' : 'local',
       category: mapped.category,
       commandPreview: fallbackPreview,
-      summary: `Execute ${toolName}`,
+      summary: formatGenericApprovalSummary(mapped.category, args),
     }
   }
 
@@ -607,7 +628,7 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
     scope: 'local',
     category: 'branch_create_rename',
     commandPreview: fallbackPreview,
-    summary: `Execute ${toolName}`,
+    summary: formatGenericApprovalSummary('branch_create_rename', args),
   }
 }
 
@@ -615,6 +636,41 @@ export interface TransactionBatchItem extends AssessedAgentToolCall {
   tool: string
   args: Record<string, unknown>
   decision: AgentRuleAction
+}
+
+export interface ScopedBatchApprovalGrant {
+  batchId: string
+  allowedTools: Set<string>
+  allowedCategories: Set<AgentPermissionCategory>
+  allowDestructive: boolean
+}
+
+export function createScopedBatchApprovalGrant(batchId = `batch_${Date.now()}`): ScopedBatchApprovalGrant {
+  return {
+    batchId,
+    allowedTools: new Set<string>(),
+    allowedCategories: new Set<AgentPermissionCategory>(),
+    allowDestructive: false,
+  }
+}
+
+/**
+ * Determine whether a tool call inside an approved multi-target batch can reuse the batch grant
+ * without popping redundant per-item confirmation prompts. Never bypasses blocked or denied policies.
+ */
+export function isToolCoveredByBatchGrant(
+  grant: ScopedBatchApprovalGrant | undefined,
+  configOrMode: AgentRuntimePermissionConfig | AgentPermissionMode,
+  toolName: string,
+  assessment: AssessedAgentToolCall
+): boolean {
+  if (!grant) return false
+  if (assessment.risk === 'blocked') return false
+  const policyDecision = evaluateAgentOperationDecision(configOrMode, assessment.risk, assessment.category)
+  if (policyDecision === 'deny') return false
+  if (assessment.risk === 'readonly' || policyDecision === 'allow') return true
+  if (assessment.risk === 'destructive' && !grant.allowDestructive) return false
+  return grant.allowedTools.has(toolName) || grant.allowedCategories.has(assessment.category)
 }
 
 export function evaluateBranchCleanupDecision(configOrMode: AgentRuntimePermissionConfig | AgentPermissionMode, args: Record<string, unknown>): AgentRuleAction {
@@ -665,8 +721,7 @@ export function assessTransactionBatch(
 
   const commandPreview = items.length > 1 ? items.map((item, idx) => `${idx + 1}. ${item.commandPreview}`).join('\n') : (items[0]?.commandPreview ?? '')
   const askCount = items.filter((item) => item.decision === 'ask').length
-  const summary =
-    items.length > 1 ? `Transaction batch (${items.length} steps, ${askCount} requiring approval): ${items.map((item) => item.tool).join(' → ')}` : (items[0]?.summary ?? '')
+  const summary = items.length > 1 ? `${items.map((item) => item.summary).join(' → ')} (${askCount}/${items.length})` : (items[0]?.summary ?? '')
 
   return {
     items,

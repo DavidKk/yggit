@@ -3,11 +3,14 @@
 import { type Ref, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown } from 'react-icons/lu'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
+import { useMultiRemoteBranchGovernance } from '@/components/git/hooks/useBranchGovernance'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { MrSidebarCollapsibleSection } from '@/components/git/mr/MrSidebarSection'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
+import { confirmAndCleanArchivedRemotes } from '@/components/git/sidebar/cleanArchivedRemotes'
 import { GitSidebarModalsBundle } from '@/components/git/sidebar/GitSidebarModalsBundle'
 import { type BatchDeleteBranchesModalState } from '@/components/git/sidebar/SidebarModals'
 import { SidebarCleanupTools, SidebarSectionTools } from '@/components/git/sidebar/SidebarSectionTools'
@@ -43,6 +46,7 @@ import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
 import { triggerFocusFlash } from '@/lib/git/focus-flash'
 import { useHygieneIgnore } from '@/lib/git/hygiene-ignore'
+import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
 import type { PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
@@ -118,6 +122,7 @@ export function GitSidebar({
   const t = useT()
   const ready = useGitUiReady()
   const { isEdge } = useGitDriver()
+  const confirmModal = useOptionalConfirm()
   const [deleteFolderModal, setDeleteFolderModal] = useState<BatchDeleteBranchesModalState | null>(null)
   const [editRemoteState, setEditRemoteState] = useState<{ open: boolean; remote: string; url: string }>({ open: false, remote: '', url: '' })
   const [addRemoteOpen, setAddRemoteOpen] = useState(false)
@@ -391,6 +396,35 @@ export function GitSidebar({
   }, [remoteUpdates])
 
   const notify = useNotification()
+  const distinctPlatformRemotes = useMemo(
+    () => resolveDistinctPlatformRemotes({ remoteUrl: view.remoteUrl, remoteSources: view.remoteSources }),
+    [view.remoteSources, view.remoteUrl]
+  )
+  const { governanceByRemoteName } = useMultiRemoteBranchGovernance({ repo: view.repo, sources: distinctPlatformRemotes })
+
+  const cleanableRemotes = useMemo(() => {
+    const names = Array.from(new Set(remoteTrees.map((g) => g.source)))
+    return names.flatMap((source) => {
+      const gov = governanceByRemoteName.get(source)
+      if (!gov || (!gov.archived && !gov.remoteMissing && !gov.repositoryDisabled)) return []
+      const group = remoteTrees.find((g) => g.source === source)
+      return [{ remote: source, branchCount: group?.count ?? 0 }]
+    })
+  }, [governanceByRemoteName, remoteTrees])
+
+  const handleCleanArchivedRemotes = useCallback(
+    () =>
+      confirmAndCleanArchivedRemotes({
+        repo: view.repo,
+        cleanableRemotes,
+        confirmModal,
+        runWithGraphRollback,
+        onRefresh,
+        notify,
+        t,
+      }),
+    [cleanableRemotes, confirmModal, notify, onRefresh, runWithGraphRollback, t, view.repo]
+  )
   const [contextMenu, setContextMenu] = useState<{
     anchor: { x: number; y: number }
     ariaLabel: string
@@ -577,6 +611,7 @@ export function GitSidebar({
     openRemotes,
     remoteDefault,
     updatesByRemote,
+    governanceByRemoteName,
     setOpenRemotes,
     handleRemoteGroupContextMenu,
     soloRemote,
@@ -669,6 +704,7 @@ export function GitSidebar({
                       <AnimatedCounter value={section.notice} max={99} />
                     </Badge>
                   ) : null}
+                  {section.headerStatus}
                 </Button>
                 <div
                   data-git-section-tools={section.id}
@@ -683,9 +719,11 @@ export function GitSidebar({
                     sectionId={section.id}
                     isEdge={isEdge}
                     cleanLocalCount={cleanableMergedBranches.length + staleDivergedBranches.length}
+                    cleanRemoteCount={cleanableRemotes.length}
                     cleanStashCount={cleanableStashes.length}
                     cleanWorktreeCount={cleanableWorktrees.length}
                     onOpenCleanLocal={() => setCleanMergedOpen(true)}
+                    onOpenCleanRemotes={() => void handleCleanArchivedRemotes()}
                     onOpenCleanStashes={() => setCleanStaleStashesOpen(true)}
                     onOpenCleanWorktrees={() => setPruneWorktreesOpen(true)}
                   />

@@ -125,4 +125,24 @@ describe('Workdesk clusterFindingsToCards', () => {
     const { cards } = clusterFindingsToCards([resolvedFinding])
     expect(cards).toHaveLength(0)
   })
+
+  it('excludes legacy open default-branch-sync findings that are local-only ahead (behind === 0)', () => {
+    const legacyLocalAheadFinding: Finding = {
+      ...sampleSyncFinding1,
+      id: 'f-local-ahead',
+      evidence: {
+        ruleId: 'default-branch-sync',
+        commits: ['c2', 'c1'],
+        details: {
+          ahead: 2,
+          behind: 0,
+          upstream: 'origin/main',
+          stateKind: 'warn',
+          conclusion: '本地领先，包含未推送提交',
+        },
+      },
+    }
+    const { cards } = clusterFindingsToCards([legacyLocalAheadFinding])
+    expect(cards).toHaveLength(0)
+  })
 })

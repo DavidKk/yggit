@@ -44,7 +44,7 @@ export function localizeAgentError(error: unknown, t: TranslateFn, options?: { d
   if (/\bforbidden\b|permission denied|\bhttp\s*403\b/i.test(raw)) {
     return t('gitAgent.agentErrForbidden')
   }
-  if (/not found|no such model|unknown model|model_not_found|\bhttp\s*404\b/i.test(raw)) {
+  if (/\bno such model\b|\bunknown model\b|\bmodel_not_found\b|\bhttp\s*404\b|\bstatus\s*404\b|(?:model|endpoint|route)\s+not\s+found/i.test(raw)) {
     return t('gitAgent.agentErrNotFound')
   }
   if (/rate.?limit|too many requests|insufficient_quota|quota exceeded|\bhttp\s*429\b/i.test(raw)) {

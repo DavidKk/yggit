@@ -13,21 +13,48 @@ import {
   shouldSplitTurnExecution,
   type SplitTurnDecision,
 } from './model-context-window'
+import type { AgentRuntimePermissionConfig } from './permissions'
 import type { RecordSessionLogInput } from './session-log-store'
-import { executeSubtaskOrchestration } from './subtask-orchestrator'
+import { executeSubtaskOrchestration, type SubtaskBatchApprovalRequest, type SubtaskChildExecContext } from './subtask-orchestrator'
 import { CORE_ANCHOR_TOOLS, selectDomainMatchedTools } from './tool-pruning'
 import { rankToolsHybridAsync } from './tool-retrieval'
 import type { AgentChatMessage, AgentCompletionResponse, AgentToolDefinition, EphemeralAgentConfig } from './types'
 
-function collectMatchedSkillToolNames(matchedSkills: SkillDescriptor[] | undefined, allowedSet: ReadonlySet<string>): Set<string> {
+function matchesMcpServerName(candidateToolName: string, serverName: string): boolean {
+  const clean = serverName.trim().toLowerCase()
+  if (!clean) return false
+  const candidate = candidateToolName.toLowerCase()
+  const singlePrefix = clean.startsWith('mcp_') ? clean : `mcp_${clean}_`
+  const doublePrefix = clean.startsWith('mcp__') ? clean : `mcp__${clean}__`
+  return candidate.startsWith(doublePrefix) || candidate.startsWith(singlePrefix)
+}
+
+function collectMatchedSkillToolNames(matchedSkills: SkillDescriptor[] | undefined, allowedSet: ReadonlySet<string>, explicitMatchedSkillToolNames?: string[]): Set<string> {
   const picked = new Set<string>()
+  for (const rawName of explicitMatchedSkillToolNames ?? []) {
+    const clean = rawName.trim()
+    if (!clean) continue
+    if (clean.startsWith('mcpServer:')) {
+      const server = clean.slice('mcpServer:'.length)
+      for (const candidate of allowedSet) {
+        if (matchesMcpServerName(candidate, server)) picked.add(candidate)
+      }
+      continue
+    }
+    if (allowedSet.has(clean)) picked.add(clean)
+  }
   if (!matchedSkills || matchedSkills.length === 0) return picked
   for (const skill of matchedSkills) {
     const parsedMeta = !skill.triggers && skill.content ? parseSkillMarkdown(skill.content) : null
-    const afterTools = skill.triggers?.afterTools ?? parsedMeta?.triggers?.afterTools ?? []
-    for (const name of afterTools) {
+    const triggers = skill.triggers ?? parsedMeta?.triggers
+    for (const name of [...(triggers?.afterTools ?? []), ...(triggers?.requiredTools ?? [])]) {
       const trimmed = name.trim()
       if (trimmed && allowedSet.has(trimmed)) picked.add(trimmed)
+    }
+    for (const server of triggers?.mcpServers ?? []) {
+      for (const candidate of allowedSet) {
+        if (matchesMcpServerName(candidate, server)) picked.add(candidate)
+      }
     }
     const hintText = `${skill.compactHint || parsedMeta?.compactHint || ''}`
     if (hintText) {
@@ -83,6 +110,7 @@ export async function resolveTurnExecutionStrategy(params: {
   systemMessagesForEstimation: AgentChatMessage[]
   availableTools: AgentToolDefinition[]
   matchedSkills?: SkillDescriptor[]
+  matchedSkillToolNames?: string[]
   forceSplit?: boolean
   signal: AbortSignal
   runPlannerStep: (messages: AgentChatMessage[], signal: AbortSignal) => Promise<AgentCompletionResponse>
@@ -90,7 +118,7 @@ export async function resolveTurnExecutionStrategy(params: {
   const syncPassthrough = resolvePassthroughStrategySync(params)
   if (syncPassthrough) return syncPassthrough
 
-  const { config, prompt, history, systemMessagesForEstimation, availableTools, matchedSkills, forceSplit, signal, runPlannerStep } = params
+  const { config, prompt, history, systemMessagesForEstimation, availableTools, matchedSkills, matchedSkillToolNames, forceSplit, signal, runPlannerStep } = params
   const decision = shouldSplitTurnExecution({
     config,
     messages: systemMessagesForEstimation,
@@ -103,7 +131,7 @@ export async function resolveTurnExecutionStrategy(params: {
 
   // Narrow oversized built-in + external MCP tool catalogs using L0/L2 retrieval + matched skill/domain hints.
   const allAvailableNames = new Set(availableTools.map((t) => t.function.name))
-  const skillToolNames = collectMatchedSkillToolNames(matchedSkills, allAvailableNames)
+  const skillToolNames = collectMatchedSkillToolNames(matchedSkills, allAvailableNames, matchedSkillToolNames)
   const domainTools = selectDomainMatchedTools(prompt, availableTools, history)
 
   let plannerTools = availableTools
@@ -141,7 +169,7 @@ export async function resolveTurnExecutionStrategy(params: {
   const allowMutating = plan.intent === 'cleanup_or_delete' || plan.intent === 'mutate'
   const safePool = allowMutating ? availableTools : availableTools.filter((t) => !DESTRUCTIVE_OR_MUTATING_TOOLS.has(t.function.name))
   const safePoolNames = new Set(safePool.map((t) => t.function.name))
-  const safeSkillToolNames = collectMatchedSkillToolNames(matchedSkills, safePoolNames)
+  const safeSkillToolNames = collectMatchedSkillToolNames(matchedSkills, safePoolNames, matchedSkillToolNames)
 
   let activeTools: AgentToolDefinition[]
   if (plan.intent === 'chat' && plan.tasks.length === 0) {
@@ -187,19 +215,37 @@ export function expandActiveToolsOnLookupMiss(params: {
   allowedToolNames: ReadonlySet<string>
   toolResults: ReadonlyArray<{ ok: boolean; result: unknown }>
 }): AgentToolDefinition[] | null {
-  const missedLookup = params.toolResults.some((item) => {
-    if (item.ok || !item.result || typeof item.result !== 'object') return false
-    const code = (item.result as { code?: unknown }).code
-    return typeof code === 'string' && LOOKUP_MISS_RECOVERY_CODES.has(code)
-  })
-  if (!missedLookup) return null
+  const discoveredNames = new Set<string>()
+  let missedLookup = false
+  for (const item of params.toolResults) {
+    if (item.ok && item.result && typeof item.result === 'object') {
+      const discovered = (item.result as { discoveredToolNames?: unknown }).discoveredToolNames
+      if (Array.isArray(discovered)) {
+        for (const name of discovered) {
+          if (typeof name === 'string' && name.trim()) discoveredNames.add(name.trim())
+        }
+      }
+      continue
+    }
+    if (!item.ok && item.result && typeof item.result === 'object') {
+      const code = (item.result as { code?: unknown }).code
+      if (typeof code === 'string' && LOOKUP_MISS_RECOVERY_CODES.has(code)) {
+        missedLookup = true
+      }
+    }
+  }
+  if (!missedLookup && discoveredNames.size === 0) return null
 
   const existing = new Set(params.activeTools.map((tool) => tool.function.name))
   const additions: AgentToolDefinition[] = []
-  for (const name of LOOKUP_MISS_RECOVERY_TOOLS) {
+  const candidates = [...(missedLookup ? LOOKUP_MISS_RECOVERY_TOOLS : []), ...discoveredNames]
+  for (const name of candidates) {
     if (existing.has(name) || !params.allowedToolNames.has(name)) continue
     const found = params.availableTools.find((tool) => tool.function.name === name)
-    if (found) additions.push(found)
+    if (found) {
+      existing.add(name)
+      additions.push(found)
+    }
   }
   return additions.length > 0 ? [...params.activeTools, ...additions] : null
 }
@@ -234,6 +280,7 @@ export async function recoverOverflowSplitStrategy(params: {
   systemMessagesForEstimation: AgentChatMessage[]
   availableTools: AgentToolDefinition[]
   matchedSkills?: SkillDescriptor[]
+  matchedSkillToolNames?: string[]
   runPlannerStep: (messages: AgentChatMessage[], signal: AbortSignal) => Promise<AgentCompletionResponse>
 }): Promise<{ learnedLimit: number; strategy: TurnExecutionStrategy } | null> {
   if (params.isAlreadySplit || params.signal.aborted) return null
@@ -251,6 +298,7 @@ export async function recoverOverflowSplitStrategy(params: {
     systemMessagesForEstimation: params.systemMessagesForEstimation,
     availableTools: params.availableTools,
     matchedSkills: params.matchedSkills,
+    matchedSkillToolNames: params.matchedSkillToolNames,
     forceSplit: true,
     signal: params.signal,
     runPlannerStep: params.runPlannerStep,
@@ -277,6 +325,8 @@ export function buildMultiStageSynthMessages(userPrompt: string, subtaskResult: 
 
 export async function executePlannedStagesAndSynthesize(params: {
   prompt: string
+  mode?: 'sequential' | 'queue'
+  concurrency?: number
   tasks: PlannedSubtaskStep[]
   availableTools: AgentToolDefinition[]
   allowedToolNames: Set<string>
@@ -284,22 +334,30 @@ export async function executePlannedStagesAndSynthesize(params: {
   signal: AbortSignal
   sessionId?: string
   runId?: string
+  permissionConfig?: AgentRuntimePermissionConfig
+  requestBatchApproval?: (request: SubtaskBatchApprovalRequest) => Promise<boolean>
   t: TranslateFn
   onLog?: (entry: RecordSessionLogInput) => void
   onStageProgress?: (markdownProgress: string) => void
   runLlmStep: (opts: { messages: AgentChatMessage[]; tools: AgentToolDefinition[]; signal: AbortSignal }) => Promise<AgentCompletionResponse>
-  executeTool: (name: string, parsedArgs: Record<string, unknown>) => Promise<{ ok: boolean; result: unknown }>
+  executeTool: (name: string, parsedArgs: Record<string, unknown>, context?: SubtaskChildExecContext) => Promise<{ ok: boolean; result: unknown }>
   runSynthesis: (messages: AgentChatMessage[]) => Promise<AgentCompletionResponse>
 }): Promise<AgentCompletionResponse> {
   const stagePool = params.availableTools.filter((tool) => params.allowedToolNames.has(tool.function.name))
   const subOut = await executeSubtaskOrchestration({
-    args: { tasks: params.tasks },
+    args: {
+      tasks: params.tasks,
+      ...(params.mode === 'queue' ? { mode: 'queue' } : {}),
+      ...(typeof params.concurrency === 'number' ? { concurrency: params.concurrency } : {}),
+    },
     parentPrompt: params.prompt,
     availableTools: stagePool,
     budgetTier: params.budgetTier,
     signal: params.signal,
     sessionId: params.sessionId,
     runId: params.runId,
+    permissionConfig: params.permissionConfig,
+    requestBatchApproval: params.requestBatchApproval,
     t: params.t,
     onLog: params.onLog,
     onStageProgress: params.onStageProgress ? (md) => params.onStageProgress?.(md) : undefined,

@@ -216,6 +216,19 @@ describe('Agent permissions, 18 per-operation Local/Remote rules, batch assessme
       scope: 'remote',
       category: 'remote_force_delete',
     })
+    expect(assessAgentToolCall('yggit_scan_workdesk', {})).toMatchObject({
+      risk: 'readonly',
+      scope: 'local',
+      category: 'read_status_log',
+    })
+    expect(assessAgentToolCall('yggit_compare_with_worktree', {})).toMatchObject({ risk: 'readonly', category: 'worktree_read' })
+    expect(assessAgentToolCall('yggit_set_branch_history_filter', {})).toMatchObject({ risk: 'readonly', category: 'read_status_log' })
+    expect(assessAgentToolCall('yggit_export_diagnostic_report', {})).toMatchObject({ risk: 'readonly', category: 'read_status_log' })
+    expect(assessAgentToolCall('list_recent_episodes', {})).toMatchObject({ risk: 'readonly', category: 'read_status_log' })
+    expect(assessAgentToolCall('inspect_episode', { episodeId: 'ep_1' })).toMatchObject({ risk: 'readonly', category: 'read_status_log' })
+    const cherryPickAssessment = assessAgentToolCall('yggit_cherry_pick_commit', { commitHash: 'abc1234' })
+    expect(cherryPickAssessment).toMatchObject({ risk: 'write', category: 'branch_merge_rebase' })
+    expect(cherryPickAssessment.summary).not.toMatch(/^Execute\s+yggit_/i)
   })
 
   it('maps permission configs onto CLI flags for supported adapters', () => {

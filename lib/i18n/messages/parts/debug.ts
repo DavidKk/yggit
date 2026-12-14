@@ -22,6 +22,8 @@ export type DebugMessages = {
   gitExploreLoading: string
   gitGapPreview: string
   gitGapLoading: string
+  agentTitle: string
+  agentBgRunPreview: string
   caniuseTitle: string
   caniuseObserverUnsupported: string
   caniuseBrowserUnsupported: string
@@ -61,6 +63,8 @@ export const debugZh: DebugMessages = {
   gitExploreLoading: '根系 Loading',
   gitGapPreview: '折叠间隙行',
   gitGapLoading: '折叠行 Loading',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: '预览后台运行态气泡',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: '模拟不支持实时监听',
   caniuseBrowserUnsupported: '模拟旧版/非 Chromium 浏览器',
@@ -100,6 +104,8 @@ export const debugEn: DebugMessages = {
   gitExploreLoading: 'Root loading',
   gitGapPreview: 'Gap fold row',
   gitGapLoading: 'Gap row loading',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'Preview Background Run Bubble',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: 'Mock Watcher Unsupported',
   caniuseBrowserUnsupported: 'Mock Legacy Browser',
@@ -139,6 +145,8 @@ export const debugJa: DebugMessages = {
   gitExploreLoading: '根系 Loading',
   gitGapPreview: '折りたたみ行プレビュー',
   gitGapLoading: '折りたたみ行 Loading',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'バックグラウンド実行バブル',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: '監視 API 非対応を模擬',
   caniuseBrowserUnsupported: '非対応ブラウザを模擬',
@@ -178,6 +186,8 @@ export const debugKo: DebugMessages = {
   gitExploreLoading: '뿌리 Loading',
   gitGapPreview: '접힘 간격 행',
   gitGapLoading: '접힘 행 Loading',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: '백그라운드 실행 버블 미리보기',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: '실시간 감시 미지원 모의',
   caniuseBrowserUnsupported: '구형 브라우저 모의',
@@ -217,6 +227,8 @@ export const debugCht: DebugMessages = {
   gitExploreLoading: '根系 Loading',
   gitGapPreview: '折疊間隙列',
   gitGapLoading: '折疊列 Loading',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: '預覽背景執行態氣泡',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: '模擬不支援即時監聽',
   caniuseBrowserUnsupported: '模擬舊版瀏覽器',
@@ -256,6 +268,8 @@ export const debugDe: DebugMessages = {
   gitExploreLoading: 'Wurzel-Loading',
   gitGapPreview: 'Lücken-Faltzeile',
   gitGapLoading: 'Faltzeilen-Loading',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'Hintergrund-Statusblase',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: 'Watcher nicht unterstützt',
   caniuseBrowserUnsupported: 'Veralteten Browser simulieren',
@@ -295,6 +309,8 @@ export const debugEs: DebugMessages = {
   gitExploreLoading: 'Loading raíces',
   gitGapPreview: 'Fila de hueco',
   gitGapLoading: 'Loading fila de hueco',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'Vista previa burbuja en segundo plano',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: 'Simular observador no compatible',
   caniuseBrowserUnsupported: 'Simular navegador antiguo',
@@ -334,6 +350,8 @@ export const debugFr: DebugMessages = {
   gitExploreLoading: 'Loading racines',
   gitGapPreview: 'Ligne d’intervalle',
   gitGapLoading: 'Loading intervalle',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'Aperçu bulle en arrière-plan',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: 'Simuler observateur non supporté',
   caniuseBrowserUnsupported: 'Simuler ancien navigateur',
@@ -373,6 +391,8 @@ export const debugRu: DebugMessages = {
   gitExploreLoading: 'Loading корней',
   gitGapPreview: 'Строка пропуска',
   gitGapLoading: 'Loading строки пропуска',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'Предпросмотр фонового статуса',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: 'Имитация без FileSystemObserver',
   caniuseBrowserUnsupported: 'Имитация старого браузера',
@@ -412,6 +432,8 @@ export const debugPtBR: DebugMessages = {
   gitExploreLoading: 'Loading raízes',
   gitGapPreview: 'Linha de lacuna',
   gitGapLoading: 'Loading linha de lacuna',
+  agentTitle: 'Yggi Agent',
+  agentBgRunPreview: 'Prévia do balão em segundo plano',
   caniuseTitle: 'CanIUse',
   caniuseObserverUnsupported: 'Simular observador sem suporte',
   caniuseBrowserUnsupported: 'Simular navegador legado',

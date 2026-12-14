@@ -1,4 +1,6 @@
 import { WORKDESK_TASK_PRESETS } from '@/lib/workdesk/agent-tasks'
+import type { WorkdeskBatchTargetItem } from '@/lib/workdesk/batch-queue-types'
+import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
 import {
   createServerAgentTask,
   deleteServerAgentTask,
@@ -8,6 +10,7 @@ import {
   runServerAgentWorkdeskTask,
   updateServerAgentTask,
 } from '@/services/git/workdesk-agent-tasks-store'
+import { executeWorkdeskBatchTask } from '@/services/git/workdesk-batch-executor'
 
 export interface ServerWorkdeskToolResult {
   ok: boolean
@@ -47,20 +50,31 @@ export function executeLocalServerWorkdeskTool(tool: string, args: Record<string
         }
       }
       const store = readServerWorkdeskStore(baseDir)
-      const items = (store?.items || []).filter((item) => item.cardId === taskId)
+      const allStoreItems =
+        Array.isArray(store?.items) && store.items.length > 0
+          ? store.items
+          : Array.isArray(store?.findings) && store.findings.length > 0
+            ? Object.values(clusterFindingsToCards(store.findings).items)
+            : []
+      const items = allStoreItems.filter((item) => item.cardId === taskId)
+      const offset = typeof args.offset === 'number' && Number.isInteger(args.offset) && args.offset >= 0 ? args.offset : 0
+      const limit = typeof args.limit === 'number' && Number.isInteger(args.limit) && args.limit >= 1 ? Math.min(100, args.limit) : 50
       return {
         ok: true,
         data: {
           taskId,
           source: detail.source,
           total: items.length,
-          results: items.slice(0, 30).map((item) => ({
+          offset,
+          results: items.slice(offset, offset + limit).map((item) => ({
             id: item.id,
             cardId: item.cardId,
+            repoId: item.repoId,
             repoAlias: item.repoAlias,
             name: item.name,
             state: item.state,
             summary: item.summary,
+            meta: item.meta,
             detailsUrl: `/workdesk/tasks/${encodeURIComponent(item.cardId)}/items/${encodeURIComponent(item.id)}`,
           })),
         },
@@ -129,5 +143,41 @@ export function executeLocalServerWorkdeskTool(tool: string, args: Record<string
 
     default:
       return { ok: false, error: `Unsupported workdesk server tool: ${tool}` }
+  }
+}
+
+/**
+ * Execute async queue-paced Workdesk batch tools on the local server.
+ */
+export async function executeLocalServerWorkdeskBatchTool(args: Record<string, unknown> = {}, baseDir?: string): Promise<ServerWorkdeskToolResult> {
+  const taskId = typeof args.taskId === 'string' ? args.taskId.trim() : ''
+  if (!taskId) {
+    return { ok: false, error: 'taskId is required for execute_workdesk_batch' }
+  }
+
+  const concurrency = typeof args.concurrency === 'number' ? args.concurrency : undefined
+  const dryRun = args.dryRun === true
+  const locale = typeof args.locale === 'string' ? args.locale : undefined
+  const repoIds = Array.isArray(args.repoIds) ? args.repoIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined
+  const items = Array.isArray(args.items) ? (args.items as WorkdeskBatchTargetItem[]) : undefined
+
+  const report = await executeWorkdeskBatchTask({
+    taskId,
+    concurrency,
+    dryRun,
+    repoIds,
+    items,
+    locale,
+    baseDir,
+  })
+  const noMatchedTargets = Boolean(repoIds?.length) && report.total === 0
+  return {
+    ok: !noMatchedTargets && report.unresolvedItems.every((item) => item.reasonCode !== 'unsupported_task'),
+    data: report as unknown as Record<string, unknown>,
+    ...(noMatchedTargets
+      ? { error: report.summaryText || `No matching open Workdesk items found for: ${repoIds?.join(', ')}` }
+      : report.unresolvedItems.some((item) => item.reasonCode === 'unsupported_task')
+        ? { error: report.unresolvedItems[0]?.reasonMessage || `Unsupported batch task: ${taskId}` }
+        : {}),
   }
 }

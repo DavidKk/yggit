@@ -170,9 +170,37 @@ export interface PlatformProtectedBranchRule {
 export interface PlatformBranchGovernance {
   provider: PlatformProvider
   defaultBranch?: string
+  /** True when hosting OpenAPI marks the repository/project as archived. */
+  archived?: boolean
+  /** True when OpenAPI returned 404 Not Found for the remote repository itself. */
+  remoteMissing?: boolean
+  /** True when repository access/download is disabled or archived remotely. */
+  repositoryDisabled?: boolean
+  /** True when the remote project is archived, disabled, or read-only for the authenticated token. */
+  readOnly?: boolean
   /** Exact protected branch names returned by hosting APIs (GitHub/GitLab). */
   protectedBranches: string[]
   /** Protected branch rules (including GitLab wildcard patterns like `release/*`). */
   protectedRules: PlatformProtectedBranchRule[]
+  fetchedAt: number
+}
+
+export interface PlatformRemoteRepoMetadata {
+  provider: PlatformProvider
+  host: string
+  repoSlug: string
+  remoteUrl?: string
+  webUrl?: string
+  defaultBranch?: string
+  archived: boolean
+  disabled?: boolean
+  /** True when the remote repository is read-only (archived, disabled, repository_disabled, or lacking write access). */
+  readOnly: boolean
+  readOnlyReason?: 'archived' | 'disabled' | 'repository_disabled' | 'access_read_only'
+  visibility?: string
+  repositoryAccessLevel?: string
+  accessLevel?: number
+  canPull?: boolean
+  canPush?: boolean
   fetchedAt: number
 }

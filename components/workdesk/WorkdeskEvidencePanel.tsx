@@ -15,6 +15,7 @@ import type { MessageKey, MessageParams } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
+import { recordWorkdeskHandoffEpisode } from '@/lib/workdesk/handoff'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { getCrAnalysis, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
@@ -256,6 +257,7 @@ export function WorkdeskEvidencePanel({
                 <div className="flex min-w-0 flex-1 items-center">
                   <Link
                     href={modeHref(`/git/${encodeURIComponent(activeItem.repoId)}`)}
+                    onClick={() => recordWorkdeskHandoffEpisode({ cardId: card.id, cardTitle: card.title, item: activeItem })}
                     className="truncate font-semibold text-ink hover:text-accent hover:underline transition-colors"
                     title={activeItem.repoAlias}
                   >
@@ -272,6 +274,7 @@ export function WorkdeskEvidencePanel({
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   <Link
                     href={modeHref(`/git/${encodeURIComponent(activeItem.repoId)}/branch/${encodeURIComponent(activeItem.name)}`)}
+                    onClick={() => recordWorkdeskHandoffEpisode({ cardId: card.id, cardTitle: card.title, item: activeItem })}
                     className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink hover:text-accent hover:underline transition-colors break-all select-all"
                     title={activeItem.name}
                   >

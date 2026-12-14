@@ -280,6 +280,53 @@ Follow open-source Git branch naming standards (Conventional Branch & GitHub Flo
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
   },
+  {
+    id: 'builtin_workdesk_batch_sop',
+    presetId: 'builtin_workdesk_batch_sop',
+    presetVersion: 1,
+    name: 'Workdesk Batch Execution & Diagnosis SOP',
+    description: 'Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup) and diagnosing remote 403/archived failures.',
+    triggers: {
+      scope: 'workdesk',
+      keywords: ['workdesk', 'sync-default-branches', 'clean-merged-branches', 'batch', 'merged branch', 'default branch', 'archived'],
+      requiredTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch', 'check_repo_operability', 'yggit_inspect_remote_repo'],
+      afterTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch'],
+    },
+    compactHint:
+      'In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch directly so the interactive project checklist opens. On 403 or remote access failures, call yggit_inspect_remote_repo to inspect archived/read-only state. Never run reset/checkout --.',
+    source: {
+      type: 'builtin',
+      uri: 'builtin://skills/workdesk-batch-sop',
+    },
+    content: `---
+name: Workdesk Batch Execution & Diagnosis SOP
+description: Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup) and diagnosing remote 403/archived failures.
+scope: workdesk
+keywords: [workdesk, sync-default-branches, clean-merged-branches, batch, archived]
+requiredTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch, check_repo_operability, yggit_inspect_remote_repo]
+afterTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch]
+compactHint: In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch directly. On 403/download failures, call yggit_inspect_remote_repo. Never run reset/checkout --.
+---
+
+# Workdesk Batch Execution & Diagnosis SOP
+
+Follow this deterministic SOP whenever operating on Workdesk multi-repository tasks:
+
+1. **Discover Task Scope & Capability**:
+   - Inspect \`get_workdesk_task\` / \`get_task_results\` when needed to check item counts and \`supportsBatchQueue\`.
+   - For read-only questions, report the affected repositories and summaries cleanly without invoking mutations.
+2. **Execute Batch Safely via Queue Gate**:
+   - When the user wants to sync, clean, or process a batch-capable Workdesk task (\`supportsBatchQueue: true\`), invoke \`execute_workdesk_batch(taskId=...)\` directly.
+   - The runtime performs local operability pre-flight checks automatically (preserving conflicts, dirty checkouts, and currently checked-out branches) and presents the multi-project selection confirmation card before queue execution.
+   - NEVER use destructive recovery commands (\`git reset\`, \`git checkout --\`, \`restore\`, \`--abort\`).
+3. **Diagnose Remote 403 / Permission / Archived Failures**:
+   - When \`execute_workdesk_batch\` or a remote pull/fetch fails with \`403\`, \`You are not allowed to download code from this project\`, or \`not found\`, invoke \`yggit_inspect_remote_repo\` for those repositories to check OpenAPI \`archived\`, \`readOnly\`, \`repositoryAccessLevel\`, and permission state, then state the exact cause in the summary.
+`,
+    enabled: true,
+    trusted: true,
+    createdAt: 1700000000000,
+    updatedAt: 1700000000000,
+  },
   ...SEMANTIC_AND_AUTHORING_PRESET_SKILLS,
 ]
 

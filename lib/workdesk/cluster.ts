@@ -155,7 +155,18 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
   const openFindings = findings.filter((f) => f.lifecycle === 'open')
 
   // --- Group 1: Default Branch Sync (Lane: branch) ---
-  const syncFindings = openFindings.filter((f) => f.evidence?.ruleId === 'default-branch-sync')
+  const syncFindings = openFindings.filter((f) => {
+    if (f.evidence?.ruleId !== 'default-branch-sync') return false
+    const details = f.evidence?.details as Record<string, unknown> | undefined
+    const ahead = typeof details?.ahead === 'number' ? details.ahead : undefined
+    const behind = typeof details?.behind === 'number' ? details.behind : undefined
+    const upstream = typeof details?.upstream === 'string' ? details.upstream : ''
+    // Local-only ahead branches with an upstream and zero incoming commits do not need pull sync
+    if (behind === 0 && ahead !== undefined && ahead > 0 && upstream) {
+      return false
+    }
+    return true
+  })
   if (syncFindings.length > 0) {
     const cardId = 'sync-default-branches'
     const itemIds: string[] = []

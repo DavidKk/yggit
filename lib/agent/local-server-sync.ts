@@ -2,6 +2,7 @@
 
 import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from './permissions'
 import type { RedactionOptions } from './redact/types'
+import type { AgentWorkspaceScope } from './tool-scope'
 import type { AgentChatMessage, EphemeralAgentConfig } from './types'
 
 export interface ClientServerUiEffect {
@@ -41,6 +42,22 @@ export interface ClientServerPendingApprovalBranchCandidate {
   mergedIntoTarget?: boolean | null
 }
 
+export interface ClientServerPendingApprovalProjectCandidate {
+  id: string
+  repoId: string
+  name: string
+  branch?: string
+  remote?: string
+  origin?: string
+  remoteUrl?: string
+  localPath?: string
+  operable?: boolean
+  status?: 'operable' | 'skipped' | 'succeeded' | 'already_up_to_date' | 'failed'
+  reasonCode?: string
+  reasonMessage?: string
+  suggestion?: string
+}
+
 export type AgentApprovalDecision = boolean | { approved: boolean; selectedIds?: string[] }
 
 export interface ClientServerPendingApproval {
@@ -55,6 +72,7 @@ export interface ClientServerPendingApproval {
   steps?: ClientServerPendingApprovalStep[]
   stashCandidates?: ClientServerPendingApprovalStashCandidate[]
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
+  projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
   createdAt: number
 }
 
@@ -154,6 +172,8 @@ export async function startLocalServerRun(params: {
   config: EphemeralAgentConfig
   profileId?: string
   repo?: string
+  workspaceScope?: AgentWorkspaceScope
+  matchedSkillTools?: string[]
   branch?: string
   redactionOptions?: RedactionOptions
   extraSystemPrompt?: string
@@ -254,13 +274,17 @@ export async function cancelLocalServerRun(runId: string): Promise<boolean> {
 }
 
 /** Approve or reject an awaiting LOCAL server background run tool step. */
-export async function approveLocalServerRun(runId: string, approvalId: string, approved: boolean): Promise<boolean> {
+export async function approveLocalServerRun(runId: string, approvalId: string, approved: boolean, options?: { selectedIds?: string[] }): Promise<boolean> {
   if (typeof fetch !== 'function' || !runId || !approvalId) return false
   try {
     const res = await fetch(`/api/git/agent/runs/${encodeURIComponent(runId)}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ approvalId, approved }),
+      body: JSON.stringify({
+        approvalId,
+        approved,
+        ...(Array.isArray(options?.selectedIds) ? { selectedIds: options.selectedIds } : {}),
+      }),
     })
     return res.ok
   } catch {

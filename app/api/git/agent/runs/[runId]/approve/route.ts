@@ -13,13 +13,14 @@ export const POST = defineApiRoute('post:/api/git/agent/runs/[runId]/approve', a
   const runId = typeof resolvedParams?.runId === 'string' ? resolvedParams.runId : ''
   if (!runId) return apiBadRequest('runId is required')
 
-  const body = (await request.json().catch(() => ({}))) as { approvalId?: string; approved?: boolean }
+  const body = (await request.json().catch(() => ({}))) as { approvalId?: string; approved?: boolean; selectedIds?: unknown }
   const approvalId = typeof body.approvalId === 'string' ? body.approvalId.trim() : ''
   if (typeof body.approved !== 'boolean') {
     return apiBadRequest('approved boolean is required')
   }
+  const selectedIds = Array.isArray(body.selectedIds) ? body.selectedIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined
 
-  const resolved = resolveServerAgentApproval(runId, approvalId, body.approved)
+  const resolved = resolveServerAgentApproval(runId, approvalId, body.approved, selectedIds)
   if (!resolved) {
     return apiNotFound('Pending approval was not found or already resolved')
   }

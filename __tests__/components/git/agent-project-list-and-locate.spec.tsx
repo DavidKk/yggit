@@ -1,0 +1,375 @@
+/** @jest-environment jsdom */
+
+import React, { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+import { AgentApprovalBanner } from '@/components/git/agent/AgentApprovalBanner'
+import { AgentFormattedMessage } from '@/components/git/agent/AgentFormattedMessage'
+import { LocaleProvider } from '@/components/i18n/LocaleProvider'
+import { AgentContext, type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from '@/lib/agent/agent-context'
+import { DEFAULT_MODEL_FILTER } from '@/lib/agent/model-filter'
+import { DEFAULT_MODEL_PROFILE } from '@/lib/agent/model-profiles'
+import { buildRuntimePermissionConfig, DEFAULT_AGENT_PERMISSION_MODE, defaultAgentPermissionStore } from '@/lib/agent/permissions'
+import { extractProjectCandidatesFromBatchReport, formatProjectBatchMarkdown } from '@/lib/agent/project-batch-card'
+import { buildProjectLookupMap, resolveProjectToken } from '@/lib/agent/project-route-resolver'
+import { SpotlightContext, type SpotlightContextValue } from '@/lib/agent/spotlight-context'
+import { executeDeferredApprovalCalls, executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
+
+// @ts-expect-error global flag for react act
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+const mockRouterPush = jest.fn()
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockRouterPush, replace: jest.fn(), back: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
+  usePathname: () => '/local/workdesk',
+}))
+
+function buildAgentCtx(overrides: Partial<AgentContextValue> = {}): AgentContextValue {
+  const defaultStore = defaultAgentPermissionStore()
+  return {
+    config: DEFAULT_MODEL_PROFILE.config,
+    profiles: [DEFAULT_MODEL_PROFILE],
+    activeProfileId: DEFAULT_MODEL_PROFILE.id,
+    saveProfile: jest.fn(),
+    deleteProfile: jest.fn(),
+    selectProfile: jest.fn(),
+    toggleProfileEnabled: jest.fn(),
+    redactionOptions: DEFAULT_REDACTION_OPTIONS,
+    setRedactionOptions: jest.fn(),
+    permissionMode: 'ask_dangerous',
+    setPermissionMode: jest.fn(),
+    permissionConfig: defaultStore.local,
+    permissionStore: defaultStore,
+    setPermissionRule: jest.fn(),
+    setPermissionScopeQuickAction: jest.fn(),
+    pendingApproval: null,
+    resolvePendingApproval: jest.fn(async () => {}),
+    dockMode: 'dock-right',
+    setDockMode: jest.fn(),
+    messages: [],
+    isProcessing: false,
+    sendMessage: jest.fn(async () => {}),
+    retryMessage: jest.fn(async () => {}),
+    clearMessages: jest.fn(),
+    activeResultSummary: null,
+    activeRepo: '977fe75d9c61d905',
+    setActiveRepo: jest.fn(),
+    modelFilter: DEFAULT_MODEL_FILTER,
+    setModelFilter: jest.fn(),
+    sessionId: 'sess-proj-test',
+    sessions: [],
+    switchSession: jest.fn(),
+    createNewSession: jest.fn(),
+    renameSession: jest.fn(),
+    deleteSession: jest.fn(),
+    resolveApprovalCard: jest.fn(async () => {}),
+    triggerSuggestionAction: jest.fn(async () => {}),
+    dismissSuggestionCard: jest.fn(),
+    updateSuggestionCardPlan: jest.fn(),
+    ...overrides,
+  }
+}
+
+function buildSpotlightCtx(overrides: Partial<SpotlightContextValue> = {}): SpotlightContextValue {
+  return {
+    active: false,
+    targets: [],
+    targetsMap: new Map(),
+    currentIndex: 0,
+    currentTarget: null,
+    focusedHash: null,
+    codeAnnotation: null,
+    setSpotlightTargets: jest.fn(),
+    clearSpotlight: jest.fn(),
+    nextTarget: jest.fn(),
+    prevTarget: jest.fn(),
+    focusTarget: jest.fn(),
+    setFocusedHash: jest.fn(),
+    setCodeAnnotation: jest.fn(),
+    clearCodeAnnotation: jest.fn(),
+    registerNavigateHandler: jest.fn(() => () => {}),
+    sidebarBranchLookup: new Map([['master', { section: 'local', name: 'master' }]]),
+    sidebarProjectLookup: buildProjectLookupMap([
+      {
+        id: 'repo-runner',
+        name: 'browserless-runner-go',
+        label: 'browserless-runner-go',
+        group: '',
+        host: 'gitlab',
+        httpsUrl: 'https://git.inshopline.com/shopline/center-1/website/ops/browserless-runner-go.git',
+        localPath: '/repos/browserless-runner-go',
+        local: true,
+        remote: true,
+        authorized: true,
+      },
+      {
+        id: 'repo-admin',
+        name: 'admin',
+        label: 'admin',
+        group: '',
+        host: 'gitlab',
+        httpsUrl: 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git',
+        localPath: '/repos/admin',
+        local: true,
+        remote: true,
+        authorized: true,
+      },
+      {
+        id: 'repo-test',
+        name: 'test',
+        label: 'test',
+        group: '',
+        host: 'github',
+        httpsUrl: '',
+        localPath: '/repos/test',
+        local: true,
+        remote: false,
+        authorized: true,
+      },
+    ]),
+    ...overrides,
+  }
+}
+
+describe('Project list checklist, Markdown project chips, and auto-switch navigation', () => {
+  let root: Root
+  let host: HTMLDivElement
+
+  beforeEach(() => {
+    mockRouterPush.mockClear()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    host.remove()
+  })
+
+  it('extracts selectable project candidates and formats Markdown result bullets from batch reports', () => {
+    const preflightReport = {
+      dryRun: true,
+      summaryText: '本地安全预检完成',
+      succeededItems: [{ repoId: 'repo-1', repoAlias: 'browserless-runner-go', branch: 'master', remote: 'origin', reasonMessage: '本地状态安全，可执行同步' }],
+      unresolvedItems: [{ repoId: 'repo-2', repoAlias: 'admin', branch: 'master', status: 'skipped', reasonMessage: '当前分支存在冲突', suggestion: '请先处理冲突' }],
+    }
+
+    const candidates = extractProjectCandidatesFromBatchReport(preflightReport)
+    expect(candidates).toHaveLength(2)
+    expect(candidates[0]).toMatchObject({ id: 'repo-1', repoId: 'repo-1', name: 'browserless-runner-go', branch: 'master', operable: true, status: 'operable' })
+    expect(candidates[1]).toMatchObject({ id: 'repo-2', repoId: 'repo-2', name: 'admin', operable: false, status: 'skipped' })
+
+    const execReport = {
+      dryRun: false,
+      summaryText: '已通过安全队列完成任务【sync-default-branches】：成功 1 个，未完成（失败/跳过）1 个：',
+      succeededItems: [{ repoId: 'repo-1', repoAlias: 'browserless-runner-go', branch: 'master', status: 'succeeded', reasonMessage: '分支 master 已同步' }],
+      unresolvedItems: [{ repoId: 'repo-2', repoAlias: 'shopline-cli-v2', branch: 'main', status: 'failed', reasonMessage: '同步失败：无权限' }],
+    }
+    const markdown = formatProjectBatchMarkdown(execReport)
+    expect(markdown).toContain('- `browserless-runner-go` (`master`) · 分支 master 已同步')
+    expect(markdown).toContain('- `shopline-cli-v2` (`main`) · **同步失败**：无权限')
+  })
+
+  it('resolves projectCandidates before deferral and filters execute_workdesk_batch repoIds after selection', async () => {
+    let deferred: Parameters<NonNullable<Parameters<typeof executeTurnBatchWithApproval>[0]['onDeferApproval']>>[0] | null = null
+    const executedCalls: Array<{ toolName: string; parsedArgs: Record<string, unknown> }> = []
+
+    await executeTurnBatchWithApproval({
+      calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'sync-default-branches', repoIds: ['repo-1', 'repo-2'] } }],
+      navigated: false,
+      permissionConfig: buildRuntimePermissionConfig(DEFAULT_AGENT_PERMISSION_MODE),
+      resolveProjectPreview: async () => [
+        { id: 'repo-1', repoId: 'repo-1', name: 'browserless-runner-go', branch: 'master', operable: true, status: 'operable' },
+        { id: 'repo-2', repoId: 'repo-2', name: 'shopline-cli-v2', branch: 'main', operable: true, status: 'operable' },
+      ],
+      onDeferApproval: (payload) => {
+        deferred = payload
+      },
+      executeCall: async (call) => ({ ok: true, result: { call } }),
+    })
+
+    expect(deferred).not.toBeNull()
+    expect(deferred!.approval.projectCandidates).toHaveLength(2)
+
+    await executeDeferredApprovalCalls({
+      calls: deferred!.calls,
+      selectedIds: ['repo-2'],
+      execOptions: { permissionMode: 'skip_all', permissionConfig: buildRuntimePermissionConfig(DEFAULT_AGENT_PERMISSION_MODE), approved: true },
+      executeCall: async (call) => {
+        executedCalls.push({ toolName: call.toolName, parsedArgs: call.parsedArgs })
+        return { ok: true, result: { ok: true } }
+      },
+    })
+
+    expect(executedCalls).toHaveLength(1)
+    expect(executedCalls[0]?.parsedArgs.repoIds).toEqual(['repo-2'])
+  })
+
+  it('renders pre-execution selectable project checklist and post-execution Markdown project links in AgentApprovalBanner', async () => {
+    const resolvePendingApproval = jest.fn(async () => {})
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider
+              value={buildAgentCtx({
+                pendingApproval: {
+                  id: 'app-proj-1',
+                  source: 'client',
+                  tool: 'execute_workdesk_batch',
+                  args: { taskId: 'sync-default-branches' },
+                  commandPreview: 'execute_workdesk_batch({"taskId":"sync-default-branches"})',
+                  risk: 'write',
+                  scope: 'remote',
+                  category: 'remote_fetch_pull',
+                  summary: '分批执行：同步默认分支 (2 个仓库)',
+                  projectCandidates: [
+                    { id: 'repo-runner', repoId: 'repo-runner', name: 'browserless-runner-go', branch: 'master', operable: true, status: 'operable', reasonMessage: '可安全快进' },
+                    { id: 'repo-admin', repoId: 'repo-admin', name: 'admin', branch: 'master', operable: true, status: 'operable', reasonMessage: '可安全快进' },
+                  ],
+                  createdAt: Date.now(),
+                },
+                resolvePendingApproval,
+              })}
+            >
+              <AgentApprovalBanner />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('涉及项目（已选 2/2）')
+    const runBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('执行所选'))
+    expect(runBtn).toBeDefined()
+    expect(host.textContent).not.toContain('删除')
+
+    // Click project chip -> automatically switches route to that project
+    const projectBtn = host.querySelector<HTMLButtonElement>('button[data-project-id="repo-runner"]')
+    expect(projectBtn?.textContent).toContain('browserless-runner-go')
+    await act(async () => {
+      projectBtn!.click()
+    })
+    expect(mockRouterPush).toHaveBeenCalledWith(expect.stringContaining('/git/git.inshopline.com/shopline/center-1/website/ops/browserless-runner-go'))
+
+    // Uncheck first project checkbox, then approve -> forwards narrowed selectedIds
+    const checkboxes = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+    expect(checkboxes.length).toBeGreaterThanOrEqual(3) // selectAll + 2 rows
+    await act(async () => {
+      checkboxes[1]!.click()
+    })
+    expect(host.textContent).toContain('涉及项目（已选 1/2）')
+
+    await act(async () => {
+      runBtn!.click()
+    })
+    expect(resolvePendingApproval).toHaveBeenCalledWith(true, { selectedIds: ['repo-admin'] })
+
+    // Post-execution card renders Markdown result list with clickable project chips
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx()}>
+              <AgentApprovalBanner
+                messageId="msg-exec-1"
+                approvalCard={{
+                  approval: {
+                    id: 'app-proj-done',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'sync-default-branches' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'write',
+                    summary: '分批执行：同步默认分支 (2 个仓库)',
+                    createdAt: Date.now(),
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'sync-default-branches' } }],
+                  status: 'approved',
+                  projectResults: [
+                    { id: 'repo-runner', repoId: 'repo-runner', name: 'browserless-runner-go', branch: 'master', status: 'failed', reasonMessage: '无权限下载' },
+                    { id: 'repo-admin', repoId: 'repo-admin', name: 'admin', branch: 'master', status: 'succeeded', reasonMessage: '分支 master 已同步' },
+                  ],
+                  resultSummary: '已通过安全队列完成任务【sync-default-branches】：\n- `browserless-runner-go` (`master`) — 无权限下载\n- `admin` (`master`) — 分支 master 已同步',
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const bullets = host.querySelectorAll('li')
+    expect(bullets).toHaveLength(2)
+    // Partial failure (1 failed + 1 succeeded) must NOT use green ok badge
+    expect(host.textContent).toContain('已执行')
+    const failedChip = host.querySelector<HTMLButtonElement>('button[data-project-id="repo-runner"]')
+    expect(failedChip?.getAttribute('data-project-tone')).toBe('fail')
+    expect(failedChip?.className).toContain('text-fail')
+    expect(failedChip?.className).not.toContain('text-accent')
+
+    const adminChip = host.querySelector<HTMLButtonElement>('button[data-project-id="repo-admin"]')
+    expect(adminChip?.getAttribute('data-project-tone')).toBe('accent')
+    expect(adminChip).not.toBeNull()
+    mockRouterPush.mockClear()
+    await act(async () => {
+      adminChip!.click()
+    })
+    expect(mockRouterPush).toHaveBeenCalledWith(expect.stringContaining('/git/git.inshopline.com/shopline/center-1/website/backend/admin'))
+
+    // All-failed batch card must show failed badge and red project chips (never green)
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx()}>
+              <AgentApprovalBanner
+                messageId="msg-exec-all-fail"
+                approvalCard={{
+                  approval: {
+                    id: 'app-proj-fail',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'sync-default-branches' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'write',
+                    summary: '分批执行：同步默认分支 (1 个仓库)',
+                    createdAt: Date.now(),
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'sync-default-branches' } }],
+                  status: 'approved',
+                  projectResults: [{ id: 'repo-runner', repoId: 'repo-runner', name: 'browserless-runner-go', branch: 'master', status: 'failed', reasonMessage: '无权限下载' }],
+                  resultSummary: '已通过安全队列完成任务【sync-default-branches】：成功 0 个，未完成 1 个：\n- `browserless-runner-go` (`master`) — 同步失败：无权限下载',
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+    expect(host.textContent).toContain('执行失败')
+    expect(host.textContent).not.toContain('已执行')
+    expect(host.querySelector('button[data-project-id="repo-runner"]')?.getAttribute('data-project-tone')).toBe('fail')
+  })
+
+  it('renders inline project markers in AgentFormattedMessage without false-matching common words like test', async () => {
+    const spotlightCtx = buildSpotlightCtx()
+    expect(resolveProjectToken('test', spotlightCtx.sidebarProjectLookup, { explicitMarkup: false })).toBeNull()
+    expect(resolveProjectToken('browserless-runner-go', spotlightCtx.sidebarProjectLookup, { explicitMarkup: false })?.match.id).toBe('repo-runner')
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={spotlightCtx}>
+            <AgentFormattedMessage content={'请先检查 **admin** 和 `browserless-runner-go`，另外这里的 test 只是一个普通词。'} />
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.querySelector('button[data-project-id="repo-admin"]')).not.toBeNull()
+    expect(host.querySelector('button[data-project-id="repo-runner"]')).not.toBeNull()
+    expect(host.querySelector('button[data-project-id="repo-test"]')).toBeNull()
+  })
+})

@@ -1,10 +1,20 @@
 import { githubHeaders } from '@/lib/git/platform-api/github-adapter'
 import { gitlabHeaders } from '@/lib/git/platform-api/gitlab-adapter'
 import { guardedPlatformGet, PlatformApiError } from '@/lib/git/platform-api/rate-limit-guard'
-import type { PlatformBranchGovernance, PlatformProtectedBranchRule, PlatformRepoTarget } from '@/lib/git/platform-mr-types'
+import type { PlatformBranchGovernance, PlatformProtectedBranchRule, PlatformRemoteRepoMetadata, PlatformRepoTarget } from '@/lib/git/platform-mr-types'
 
 interface RawGitHubRepo {
   default_branch?: string
+  archived?: boolean
+  disabled?: boolean
+  visibility?: string
+  html_url?: string
+  permissions?: {
+    pull?: boolean
+    push?: boolean
+    admin?: boolean
+  }
+  __notFound?: boolean
 }
 
 interface RawGitHubBranch {
@@ -14,6 +24,15 @@ interface RawGitHubBranch {
 
 interface RawGitLabProject {
   default_branch?: string
+  archived?: boolean
+  visibility?: string
+  web_url?: string
+  repository_access_level?: string
+  permissions?: {
+    project_access?: { access_level?: number } | null
+    group_access?: { access_level?: number } | null
+  }
+  __notFound?: boolean
 }
 
 interface RawGitLabAccessLevel {
@@ -71,6 +90,107 @@ function isIgnorableGovernanceError(error: unknown): boolean {
   return error instanceof PlatformApiError && (error.code === 'FORBIDDEN' || error.code === 'NOT_FOUND')
 }
 
+function buildGitHubRepoMetadata(target: PlatformRepoTarget, raw: RawGitHubRepo): PlatformRemoteRepoMetadata {
+  const archived = raw.archived === true
+  const disabled = raw.disabled === true
+  const canPull = typeof raw.permissions?.pull === 'boolean' ? raw.permissions.pull : undefined
+  const canPush = archived || disabled ? false : typeof raw.permissions?.push === 'boolean' ? raw.permissions.push : undefined
+  const accessReadOnly = canPull === true && canPush === false
+  const readOnly = archived || disabled || accessReadOnly
+  const readOnlyReason = archived ? 'archived' : disabled ? 'disabled' : accessReadOnly ? 'access_read_only' : undefined
+  return {
+    provider: 'github',
+    host: target.host,
+    repoSlug: target.repoSlug,
+    webUrl: raw.html_url?.trim() || undefined,
+    defaultBranch: raw.default_branch?.trim() || undefined,
+    archived,
+    ...(disabled ? { disabled: true } : {}),
+    readOnly,
+    ...(readOnlyReason ? { readOnlyReason } : {}),
+    visibility: raw.visibility?.trim() || undefined,
+    ...(canPull !== undefined ? { canPull } : {}),
+    ...(canPush !== undefined ? { canPush } : {}),
+    fetchedAt: Date.now(),
+  }
+}
+
+function resolveGitLabAccessLevel(raw: RawGitLabProject): number | undefined {
+  const proj = raw.permissions?.project_access?.access_level
+  const group = raw.permissions?.group_access?.access_level
+  const candidates = [proj, group].filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+  return candidates.length > 0 ? Math.max(...candidates) : undefined
+}
+
+function buildGitLabRepoMetadata(target: PlatformRepoTarget, raw: RawGitLabProject): PlatformRemoteRepoMetadata {
+  const archived = raw.archived === true
+  const repositoryAccessLevel = raw.repository_access_level?.trim() || undefined
+  const repoDisabled = repositoryAccessLevel === 'disabled'
+  const visibility = raw.visibility?.trim() || undefined
+  const accessLevel = resolveGitLabAccessLevel(raw)
+  const canPull = repoDisabled ? false : visibility === 'private' && accessLevel !== undefined && accessLevel < 20 ? false : undefined
+  const canPush = archived || repoDisabled ? false : accessLevel !== undefined ? accessLevel >= 30 : undefined
+  const accessReadOnly = accessLevel !== undefined && accessLevel > 0 && accessLevel < 30
+  const readOnly = archived || repoDisabled || accessReadOnly
+  const readOnlyReason = archived ? 'archived' : repoDisabled ? 'repository_disabled' : accessReadOnly ? 'access_read_only' : undefined
+  return {
+    provider: 'gitlab',
+    host: target.host,
+    repoSlug: target.repoSlug,
+    webUrl: raw.web_url?.trim() || undefined,
+    defaultBranch: raw.default_branch?.trim() || undefined,
+    archived,
+    readOnly,
+    ...(readOnlyReason ? { readOnlyReason } : {}),
+    visibility,
+    ...(repositoryAccessLevel ? { repositoryAccessLevel } : {}),
+    ...(accessLevel !== undefined ? { accessLevel } : {}),
+    ...(canPull !== undefined ? { canPull } : {}),
+    ...(canPush !== undefined ? { canPush } : {}),
+    fetchedAt: Date.now(),
+  }
+}
+
+export async function getGitHubRepoMetadata(params: {
+  target: PlatformRepoTarget
+  token?: string
+  forceRefresh?: boolean
+  onUnauthorized?: () => void
+}): Promise<PlatformRemoteRepoMetadata> {
+  const { target, token, forceRefresh, onUnauthorized } = params
+  const repoPath = encodeGitHubRepoPath(target.repoSlug)
+  const raw = await guardedPlatformGet<RawGitHubRepo>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/repos/${repoPath}`,
+    cacheKey: `${target.origin}::gh::repo-meta::${target.repoSlug}`,
+    headers: githubHeaders(token),
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+  return buildGitHubRepoMetadata(target, raw)
+}
+
+export async function getGitLabRepoMetadata(params: {
+  target: PlatformRepoTarget
+  token?: string
+  forceRefresh?: boolean
+  onUnauthorized?: () => void
+}): Promise<PlatformRemoteRepoMetadata> {
+  const { target, token, forceRefresh, onUnauthorized } = params
+  const projectId = encodeGitLabProjectPath(target.repoSlug)
+  const raw = await guardedPlatformGet<RawGitLabProject>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/projects/${projectId}`,
+    cacheKey: `${target.origin}::gl::project-meta::${target.repoSlug}`,
+    headers: gitlabHeaders(token),
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  })
+  return buildGitLabRepoMetadata(target, raw)
+}
+
 export async function getGitHubBranchGovernance(params: {
   target: PlatformRepoTarget
   token?: string
@@ -91,6 +211,7 @@ export async function getGitHubBranchGovernance(params: {
     secretsToScrub,
     onUnauthorized,
   }).catch((error) => {
+    if (error instanceof PlatformApiError && error.code === 'NOT_FOUND') return { __notFound: true } as RawGitHubRepo
     if (isIgnorableGovernanceError(error)) return {} as RawGitHubRepo
     throw error
   })
@@ -109,7 +230,9 @@ export async function getGitHubBranchGovernance(params: {
   })
 
   const [repoMeta, rawProtectedBranches] = await Promise.all([repoPromise, protectedPromise])
-  const defaultBranch = repoMeta.default_branch?.trim() || undefined
+  const parsedMeta = buildGitHubRepoMetadata(target, repoMeta)
+  const remoteMissing = repoMeta.__notFound === true
+  const repositoryDisabled = Boolean(parsedMeta.disabled)
 
   const protectedNames: string[] = []
   const protectedRules: PlatformProtectedBranchRule[] = []
@@ -124,7 +247,11 @@ export async function getGitHubBranchGovernance(params: {
 
   return {
     provider: 'github',
-    defaultBranch,
+    defaultBranch: parsedMeta.defaultBranch,
+    ...(parsedMeta.archived ? { archived: true } : {}),
+    ...(remoteMissing ? { remoteMissing: true } : {}),
+    ...(repositoryDisabled ? { repositoryDisabled: true } : {}),
+    ...(parsedMeta.readOnly ? { readOnly: true } : {}),
     protectedBranches: protectedNames,
     protectedRules,
     fetchedAt: Date.now(),
@@ -151,6 +278,7 @@ export async function getGitLabBranchGovernance(params: {
     secretsToScrub,
     onUnauthorized,
   }).catch((error) => {
+    if (error instanceof PlatformApiError && error.code === 'NOT_FOUND') return { __notFound: true } as RawGitLabProject
     if (isIgnorableGovernanceError(error)) return {} as RawGitLabProject
     throw error
   })
@@ -170,7 +298,9 @@ export async function getGitLabBranchGovernance(params: {
   })
 
   const [projectMeta, rawProtected] = await Promise.all([projectPromise, protectedPromise])
-  const defaultBranch = projectMeta.default_branch?.trim() || undefined
+  const parsedMeta = buildGitLabRepoMetadata(target, projectMeta)
+  const remoteMissing = projectMeta.__notFound === true
+  const repositoryDisabled = parsedMeta.repositoryAccessLevel === 'disabled'
 
   const protectedBranches: string[] = []
   const protectedRules: PlatformProtectedBranchRule[] = []
@@ -193,7 +323,11 @@ export async function getGitLabBranchGovernance(params: {
 
   return {
     provider: 'gitlab',
-    defaultBranch,
+    defaultBranch: parsedMeta.defaultBranch,
+    ...(parsedMeta.archived ? { archived: true } : {}),
+    ...(remoteMissing ? { remoteMissing: true } : {}),
+    ...(repositoryDisabled ? { repositoryDisabled: true } : {}),
+    ...(parsedMeta.readOnly ? { readOnly: true } : {}),
     protectedBranches,
     protectedRules,
     fetchedAt: Date.now(),

@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
 import { generalMenusRu } from './general-menus-locales-west'
+import { memoryRu } from './memory-locales'
 import { permissionsRu } from './permissions-locales-west'
 import { systemPromptRu } from './system-prompt-locales-west'
 
@@ -22,8 +23,11 @@ export const gitAgentRu: { gitAgent: GitAgentMessages } = {
     deepDiscussion: 'Закрепить для обсуждения',
     welcomeTitle: 'Добро пожаловать в Yggi',
     welcomeDesc: 'Спрашивайте о статистике веток, проверке слияний, истории коммитов и диагностике репозитория.',
+    toolStatusWorkdeskBatch: 'Выполнение пакетной очереди Workdesk с защитой источника...',
+    toolStatusOperability: 'Проверка состояния репозитория и активных конфликтов...',
     ...generalMenusRu,
     ...permissionsRu,
+    ...memoryRu,
     ...systemPromptRu,
   },
 }

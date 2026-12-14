@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation'
 import type React from 'react'
+import { useCallback } from 'react'
 
 import { type GitDriverMode } from '@/lib/git/driver'
 import { withDriverModePath } from '@/lib/git/route-mode'
@@ -21,6 +22,7 @@ import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types
 import type { AgentSessionSnapshot } from './session-history'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation, SpotlightContextValue } from './spotlight-context'
 import { type SystemPromptConfigHint, withSystemPrompt } from './system-prompt'
+import { type AgentWorkspaceScope, filterToolsForWorkspaceScope } from './tool-scope'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
 import {
   AGENT_PRESETS,
@@ -314,7 +316,13 @@ export interface AgentContextValue {
   cancelGlobalRun?: (runId: string) => Promise<boolean>
 }
 
-export async function loadClientTurnSkillsAndMcp(params: { prompt: string; history: AgentChatMessage[]; baseTools: AgentToolDefinition[] }): Promise<{
+export async function loadClientTurnSkillsAndMcp(params: {
+  prompt: string
+  history: AgentChatMessage[]
+  baseTools: AgentToolDefinition[]
+  workspaceScope?: AgentWorkspaceScope
+  repo?: string
+}): Promise<{
   matchedSkills: Awaited<ReturnType<typeof listSkills>>
   matchedSkillNames: string[]
   combinedTools: AgentToolDefinition[]
@@ -323,7 +331,10 @@ export async function loadClientTurnSkillsAndMcp(params: { prompt: string; histo
   let matchedSkills: Awaited<ReturnType<typeof listSkills>> = []
   try {
     const skills = await listSkills()
-    matchedSkills = matchSkillsForPrompt(params.prompt, skills, extractSkillMatchContext(params.history))
+    matchedSkills = matchSkillsForPrompt(params.prompt, skills, {
+      ...extractSkillMatchContext(params.history),
+      workspaceScope: params.workspaceScope,
+    })
     matchedSkillNames = matchedSkills.map((s) => s.name)
   } catch {
     // Fallback cleanly if local skill store is unavailable.
@@ -340,7 +351,11 @@ export async function loadClientTurnSkillsAndMcp(params: { prompt: string; histo
     // Fallback cleanly if MCP storage is unavailable.
   }
 
-  return { matchedSkills, matchedSkillNames, combinedTools }
+  return {
+    matchedSkills,
+    matchedSkillNames,
+    combinedTools: filterToolsForWorkspaceScope(combinedTools, { workspaceScope: params.workspaceScope, repo: params.repo }),
+  }
 }
 
 export function applyClientTurnSuccessMessage(
@@ -464,4 +479,53 @@ export function resolveRetryTurnPayload(
       createdAt: Date.now() + 1,
     },
   }
+}
+
+export function useSessionLifecycleHandlers(params: {
+  sessionId: string
+  messagesRef: React.MutableRefObject<AgentChatMessage[]>
+  createNewSession: () => void
+  switchSession: (id: string) => void
+  archiveSession: (id: string) => void
+  restoreSession: (id: string) => void
+  deleteSession: (id: string) => void
+  onResetState: () => void
+}) {
+  const { sessionId, messagesRef, createNewSession, switchSession, archiveSession, restoreSession, deleteSession, onResetState } = params
+  const handleCreateNewSession = useCallback(() => {
+    createNewSession()
+    onResetState()
+  }, [createNewSession, onResetState])
+  const handleSwitchSession = useCallback(
+    (targetSessionId: string) => {
+      if (targetSessionId === sessionId && messagesRef.current.length > 0) return
+      switchSession(targetSessionId)
+      onResetState()
+    },
+    [sessionId, messagesRef, switchSession, onResetState]
+  )
+  const handleArchiveSession = useCallback(
+    (targetSessionId: string) => {
+      const archivingActive = targetSessionId === sessionId
+      archiveSession(targetSessionId)
+      if (archivingActive) onResetState()
+    },
+    [archiveSession, sessionId, onResetState]
+  )
+  const handleRestoreSession = useCallback(
+    (targetSessionId: string) => {
+      restoreSession(targetSessionId)
+      onResetState()
+    },
+    [restoreSession, onResetState]
+  )
+  const handleDeleteSession = useCallback(
+    (targetSessionId: string) => {
+      const deletingActive = targetSessionId === sessionId
+      deleteSession(targetSessionId)
+      if (deletingActive) onResetState()
+    },
+    [deleteSession, sessionId, onResetState]
+  )
+  return { handleCreateNewSession, handleSwitchSession, handleArchiveSession, handleRestoreSession, handleDeleteSession }
 }

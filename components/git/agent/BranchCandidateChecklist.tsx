@@ -1,9 +1,10 @@
 'use client'
 
-import React, { useEffect, useRef } from 'react'
+import React from 'react'
 import { LuCloud, LuGitBranch } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Checkbox } from '@/components/sk'
 import type { ClientServerPendingApprovalBranchCandidate } from '@/lib/agent/local-server-sync'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { cn } from '@/lib/utils'
@@ -46,13 +47,13 @@ export function BranchCandidateRows({ candidates, selectedSet, disabled = false,
 
         return (
           <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
-            <input
-              type="checkbox"
+            <Checkbox
+              size="sm"
               checked={checked}
               disabled={disabled}
-              onChange={() => onToggleItem(item.id)}
+              onCheckedChange={() => onToggleItem(item.id)}
               aria-label={`${item.name} (${t(`git.sidebar.sections.${item.kind}`)})`}
-              className="mt-0.5 size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+              className="mt-0.5 shrink-0"
             />
             <div className="min-w-0 flex-1 leading-tight">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -93,29 +94,23 @@ interface BranchCandidateChecklistProps {
 /** Standalone bordered checklist box with select-all header for suggestion cards. */
 export function BranchCandidateChecklist({ candidates, selectedSet, disabled = false, onToggleAll, onToggleItem }: BranchCandidateChecklistProps) {
   const t = useT()
-  const selectAllRef = useRef<HTMLInputElement | null>(null)
   const selectedCount = candidates.filter((item) => selectedSet.has(item.id)).length
   const allSelected = candidates.length > 0 && selectedCount === candidates.length
-
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = selectedCount > 0 && selectedCount < candidates.length
-    }
-  }, [candidates.length, selectedCount])
+  const indeterminate = selectedCount > 0 && selectedCount < candidates.length
 
   if (candidates.length === 0) return null
 
   return (
     <div className="rounded-md border border-line/70 bg-panel overflow-hidden">
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--overlay-04)] border-b border-line/60 text-[11px]">
-        <label className={cn('inline-flex items-center gap-2 font-medium text-ink select-none', disabled ? 'cursor-default' : 'cursor-pointer')}>
-          <input
-            ref={selectAllRef}
-            type="checkbox"
+        <div className="inline-flex items-center gap-2 font-medium text-ink">
+          <Checkbox
+            size="sm"
             checked={allSelected}
+            indeterminate={indeterminate}
             disabled={disabled}
-            onChange={onToggleAll}
-            className="size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+            onCheckedChange={onToggleAll}
+            aria-label={t('gitAgent.approvalStashSelectAll')}
           />
           <span className="inline-flex items-center gap-1.5">
             <LuGitBranch className="size-3 text-ink" aria-hidden="true" />
@@ -126,7 +121,7 @@ export function BranchCandidateChecklist({ candidates, selectedSet, disabled = f
               })}
             </span>
           </span>
-        </label>
+        </div>
         <button type="button" disabled={disabled} onClick={onToggleAll} className="text-[10.5px] font-medium text-accent hover:underline cursor-pointer disabled:opacity-50">
           {allSelected ? t('gitAgent.approvalStashClearAll') || 'Clear' : t('gitAgent.approvalStashSelectAll') || 'Select all'}
         </button>

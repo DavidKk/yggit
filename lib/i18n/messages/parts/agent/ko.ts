@@ -3,6 +3,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 import { toolEmbeddingKo } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusKo } from './general-menus-locales-cjk'
+import { memoryKo } from './memory-locales'
 import { permissionsKo } from './permissions-locales-cjk'
 import { systemPromptKo } from './system-prompt-locales-cjk'
 
@@ -436,6 +437,8 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     toolStatusSummary: '저장소 요약을 읽는 중...',
     toolStatusSync: '로컬 및 원격 브랜치를 동기화하는 중...',
     toolStatusSyncBranch: '"{branch}" 브랜치를 원격과 동기화하는 중...',
+    toolStatusWorkdeskBatch: '동일 호스트 속도 제어 대기열로 Workdesk 작업을 일괄 처리하는 중...',
+    toolStatusOperability: '저장소 충돌 및 작업 가능 상태를 확인하는 중...',
     toolStatusSynthesizing: '최종 답변을 정리하는 중...',
     toolStatusTheme: '테마를 전환하는 중...',
     toolStatusMerged: '머지된 브랜치를 확인하는 중...',
@@ -459,6 +462,7 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     ...generalMenusKo,
     ...permissionsKo,
     ...toolEmbeddingKo,
+    ...memoryKo,
     ...systemPromptKo,
   },
 }

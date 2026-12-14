@@ -4,6 +4,7 @@ import { branchAuditJa } from './branch-audit-locales'
 import { toolEmbeddingJa } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusJa } from './general-menus-locales-cjk'
+import { memoryJa } from './memory-locales'
 import { permissionsJa } from './permissions-locales-cjk'
 import { systemPromptJa } from './system-prompt-locales-cjk'
 
@@ -226,6 +227,8 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     skillPinCodeView: 'Code 表示を固定',
     skillUnpinCodeView: 'Code 表示の固定を解除',
     toolStatusSuggestionCard: 'おすすめアクションカードを作成中...',
+    toolStatusWorkdeskBatch: '同一ホスト制御キューで Workdesk タスクを一括処理中...',
+    toolStatusOperability: 'リポジトリの競合と操作可能状態を確認中...',
     suggestionDismissBtn: 'おすすめを閉じる',
     suggestionDismissedLabel: '無視済み',
     mcpSectionDesc: '外部 HTTP MCP Server ツールサービスを設定・管理します。',
@@ -271,6 +274,7 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     ...generalMenusJa,
     ...permissionsJa,
     ...toolEmbeddingJa,
+    ...memoryJa,
     ...systemPromptJa,
   },
 }

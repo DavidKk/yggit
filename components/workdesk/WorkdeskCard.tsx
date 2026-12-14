@@ -4,12 +4,12 @@ import Link from 'next/link'
 import React, { useMemo } from 'react'
 import { LuArchive, LuBot, LuFolderGit2, LuGitBranch, LuGitFork } from 'react-icons/lu'
 
-import { useT } from '@/components/i18n/LocaleProvider'
+import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
-import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { dispatchWorkdeskCardQuote } from '@/lib/workdesk/agent-quote'
 import { WORKDESK_PRESET_I18N_KEYS } from '@/lib/workdesk/agent-tasks'
 import { PROGRAM_CARD_I18N_MAP } from '@/lib/workdesk/program-tasks'
 import type { WorkCard } from '@/lib/workdesk/types'
@@ -39,6 +39,7 @@ export function getAgentWatchCardClasses(hasMatches: boolean, layer: 'main' | 'b
 
 export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelect }: WorkdeskCardProps) {
   const t = useT()
+  const { locale } = useLocale()
   const modeHref = useModeHref()
 
   const i18nKey = CARD_I18N_MAP[card.id]
@@ -186,13 +187,7 @@ export function WorkdeskCard({ card, className, noWrapperMargin = false, onSelec
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                const prompt = `请协助分析并处理工作台任务【${title}】（涉及 ${card.scope}）。`
-                quoteWorkdeskTaskToAgent({
-                  title,
-                  taskId: card.id,
-                  scope: card.scope,
-                  prompt,
-                })
+                dispatchWorkdeskCardQuote({ card, cardTitle: title, locale })
               }}
               className="flex size-5 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-0 group-hover:opacity-100 hover:bg-accent/15 hover:text-accent transition-all duration-150 cursor-pointer"
               aria-label={t('git.operations.quoteToAgent') || 'Quote to Yggi'}

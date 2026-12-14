@@ -103,4 +103,14 @@ describe('DefaultBranchSyncDetector', () => {
     expect(finding?.lifecycle).toBe('resolved')
     expect(finding?.evidence?.details?.conclusion).toBe('已与远程保持同步')
   })
+
+  it('marks as resolved when local is ahead of remote with zero incoming commits', () => {
+    const logView = createLogView({ ahead: 2, behind: 0 })
+    const finding = detectDefaultBranchSync({ project: baseProject, logView })
+
+    expect(finding).not.toBeNull()
+    expect(finding?.lifecycle).toBe('resolved')
+    expect(finding?.evidence?.details?.stateKind).toBe('safe')
+    expect(finding?.evidence?.details?.conclusion).toBe('本地领先，包含未推送提交')
+  })
 })

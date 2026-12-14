@@ -428,6 +428,33 @@ describe('Workdesk Components', () => {
     dispatchSpy.mockRestore()
   })
 
+  it('dispatches yggit:agent_open when detail header Quote to Yggi button is clicked', () => {
+    const dispatchSpy = jest.spyOn(window, 'dispatchEvent')
+    act(() => {
+      root.render(<WorkdeskTaskDetailView taskId="sync-default-branches" initialCard={sampleCard} initialItems={[sampleItem]} initialItemId="item1" />)
+    })
+
+    const detailAgentBtn = host.querySelector('[data-testid="workdesk-detail-agent-btn"]') as HTMLButtonElement | null
+    expect(detailAgentBtn).not.toBeNull()
+
+    act(() => {
+      detailAgentBtn?.click()
+    })
+
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'yggit:agent_open',
+        detail: expect.objectContaining({
+          reference: expect.objectContaining({
+            title: '同步默认分支',
+            taskId: 'sync-default-branches',
+          }),
+        }),
+      })
+    )
+    dispatchSpy.mockRestore()
+  })
+
   it('shows trash dropzone on card drag and supports discarding and undoing cards', () => {
     act(() => {
       root.render(<WorkdeskBoard initialCards={[sampleCard]} />)

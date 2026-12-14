@@ -8,6 +8,7 @@ import {
   parsePostMrCommentArgs,
   parseReadMrCommentsArgs,
 } from '@/lib/agent/mr-comment-tools'
+import { buildRemoteRepoDiagnosisSummary, parseInspectRemoteRepoArgs, REMOTE_REPO_INSPECT_TOOL_NAME } from '@/lib/agent/remote-repo-tools'
 import { getGitDriver } from '@/lib/git/driver'
 import { clearEdgeGitCredential, getStoredEdgeGitCredential } from '@/lib/git/edge-auth'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
@@ -15,6 +16,7 @@ import {
   approvePlatformMergeRequest,
   createPlatformMrComment,
   getPlatformMergeRequestDetail,
+  getPlatformRemoteRepoMetadata,
   listPlatformMergeRequests,
   listPlatformMrComments,
   resolvePlatformRepoTarget,
@@ -276,6 +278,50 @@ export async function executeEdgeMrCommentTool(toolName: string, args: Record<st
       }
     } catch (err) {
       return { ok: false, result: { error: err instanceof Error ? err.message : 'Failed to post MR comment' } }
+    }
+  }
+
+  if (toolName === REMOTE_REPO_INSPECT_TOOL_NAME) {
+    const parsed = parseInspectRemoteRepoArgs(args)
+    const items = await Promise.all(
+      parsed.targets.map(async (targetArg) => {
+        const targetRepo = targetArg || repoArg
+        try {
+          const itemRemoteUrl = parsed.remoteUrl || (await resolveEdgeRemoteUrl(targetRepo))
+          const itemTarget = resolvePlatformRepoTarget({ remoteUrl: itemRemoteUrl })
+          if (!itemTarget) {
+            return {
+              repo: targetRepo,
+              remoteUrl: itemRemoteUrl,
+              diagnosisSummary: itemRemoteUrl ? 'Remote host is not recognized as GitHub or GitLab.' : 'Repository has no configured HTTPS remote.',
+            }
+          }
+          const itemCred = await getStoredEdgeGitCredential(itemTarget.origin)
+          const res = await getPlatformRemoteRepoMetadata({
+            remoteUrl: itemRemoteUrl,
+            token: itemCred?.password,
+            forceRefresh: parsed.forceRefresh,
+            onUnauthorized: () => void clearEdgeGitCredential(itemTarget.origin),
+          })
+          return {
+            repo: targetRepo,
+            remoteUrl: itemRemoteUrl,
+            ...res.metadata,
+            diagnosisSummary: buildRemoteRepoDiagnosisSummary({ metadata: res.metadata }),
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          return {
+            repo: targetRepo,
+            errorMessage: msg,
+            diagnosisSummary: msg,
+          }
+        }
+      })
+    )
+    return {
+      ok: true,
+      result: items.length === 1 ? items[0] : { count: items.length, items },
     }
   }
 

@@ -12,6 +12,7 @@ import {
   LuFileText,
   LuFolderGit2,
   LuGitBranch,
+  LuLayers,
   LuReply,
   LuSearch,
   LuSend,
@@ -20,12 +21,18 @@ import {
   LuX,
 } from 'react-icons/lu'
 
+import { type DebugRegistration, useDebugMenuRegistration } from '@/components/debug/registry'
+import { setGitUiDebugPreviewAgentBgRun, useGitUiDebugPreviewAgentBgRun } from '@/components/git/git-ui-debug'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { resolveAgentChatProjectKey } from '@/lib/agent/chat-storage'
+import { collectContinuousTimelineMessages } from '@/lib/agent/continuous-timeline'
+import { resolveEpisodeScopeLabel } from '@/lib/agent/episode-distiller'
+import { readContinuousStreamPreference, writeContinuousStreamPreference } from '@/lib/agent/episode-store'
 import { getQuotedMessage } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
@@ -45,6 +52,7 @@ import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { AnimatedStatusText } from './AnimatedStatusText'
+import { ContinuousTimelineList } from './ContinuousTimelineList'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -73,6 +81,31 @@ const SIDEBAR_WIDTH_STORAGE_KEY = 'yggit.agent.sidebar-width'
 const DEFAULT_SIDEBAR_WIDTH = 440
 const MIN_SIDEBAR_WIDTH = 320
 const MAX_SIDEBAR_WIDTH = 720
+
+function AgentStatusBubbleDebug() {
+  const t = useT()
+  const previewBgRun = useGitUiDebugPreviewAgentBgRun()
+
+  const registration = useMemo<DebugRegistration>(
+    () => ({
+      id: 'agent:ui',
+      order: 20,
+      title: t('debug.agentTitle') || 'Yggi Agent',
+      actions: [
+        {
+          id: 'agent-bg-run-preview',
+          label: t('debug.agentBgRunPreview') || 'Preview Background Run Bubble',
+          active: previewBgRun,
+          run: () => setGitUiDebugPreviewAgentBgRun(!previewBgRun),
+        },
+      ],
+    }),
+    [previewBgRun, t]
+  )
+
+  useDebugMenuRegistration(registration)
+  return null
+}
 
 function clampSidebarWidth(width: number): number {
   const viewportMax = typeof window !== 'undefined' ? Math.max(MIN_SIDEBAR_WIDTH, Math.floor(window.innerWidth * 0.65)) : MAX_SIDEBAR_WIDTH
@@ -103,6 +136,51 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [continuousStream, setContinuousStream] = useState(false)
+  useEffect(() => {
+    setContinuousStream(readContinuousStreamPreference())
+  }, [])
+  const toggleContinuousStream = useCallback(() => {
+    setContinuousStream((prev) => {
+      const next = !prev
+      writeContinuousStreamPreference(next)
+      return next
+    })
+  }, [])
+  const rawPreviewBgRun = useGitUiDebugPreviewAgentBgRun()
+  const previewBgRun = process.env.NODE_ENV === 'development' && rawPreviewBgRun
+  const renderedMessages = useMemo(() => {
+    if (!previewBgRun) return messages
+    return [
+      ...messages,
+      {
+        id: '__debug_bg_run_msg__',
+        role: 'assistant' as const,
+        content: '',
+        runId: '__debug_bg_run__',
+        isStreaming: true,
+        executionMode: 'background_detached' as const,
+        statusTool: { name: '__synthesizing__' },
+        createdAt: 0,
+      },
+    ]
+  }, [messages, previewBgRun])
+  const renderedActiveRuns = useMemo(() => {
+    if (!previewBgRun) return activeRuns
+    return [
+      ...activeRuns,
+      {
+        scopeKey: 'debug:preview',
+        projectKey: 'debug:preview',
+        sessionId: sessionId || 'default',
+        runId: '__debug_bg_run__',
+        status: 'running' as const,
+        executionMode: 'background_detached' as const,
+        modelLabel: 'workbuddy-ai/deepseek-v4.1-flash-preview',
+        startedAt: 0,
+      },
+    ]
+  }, [activeRuns, previewBgRun, sessionId])
   const capabilities: AgentCapability[] = useMemo(
     () => [
       {
@@ -273,6 +351,20 @@ export function AgentWorkspace({ repoPath, className }: Props) {
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0">
+              <Tooltip content={t('gitAgent.continuousStreamTooltip') || 'Continuous cross-repo stream'} placement="bottom">
+                <button
+                  type="button"
+                  onClick={toggleContinuousStream}
+                  aria-pressed={continuousStream}
+                  aria-label={t('gitAgent.continuousStreamLabel') || 'Continuous stream'}
+                  className={cn(
+                    'flex size-6 items-center justify-center rounded transition-all cursor-pointer active:scale-95',
+                    continuousStream ? 'bg-accent/15 text-accent' : 'text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink'
+                  )}
+                >
+                  <LuLayers className="size-3.5" />
+                </button>
+              </Tooltip>
               <ActiveModelRunsPopover runs={globalActiveRuns} onCancelRun={cancelGlobalRun} side="bottom" align="end" compact className="mr-1" />
               {sessionId && <AgentSessionPopover />}
 
@@ -295,7 +387,17 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
           {/* Message List */}
           <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 select-text">
-            {messages.length === 0 ? (
+            {continuousStream ? (
+              <ContinuousTimelineList
+                activeProjectKey={resolveAgentChatProjectKey(effectiveRepo)}
+                activeScopeLabel={resolveEpisodeScopeLabel(resolveAgentChatProjectKey(effectiveRepo), effectiveRepo)}
+                messages={collectContinuousTimelineMessages({
+                  activeProjectKey: resolveAgentChatProjectKey(effectiveRepo),
+                  activeMessages: renderedMessages,
+                  activeRepo: effectiveRepo,
+                })}
+              />
+            ) : renderedMessages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center px-2 py-6">
                 <AgentFairyIcon className="size-10" active={isProcessing} />
                 <div className="space-y-1 max-w-sm">
@@ -325,7 +427,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                 </div>
               </div>
             ) : (
-              messages.map((m, index) => {
+              renderedMessages.map((m, index) => {
                 const isUser = m.role === 'user'
                 const isTool = m.role === 'tool'
 
@@ -334,7 +436,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                 }
 
                 // Do not render intermediate assistant tool-call turns that lack cards or already have a follow-up assistant reply
-                const hasLaterAssistant = messages.slice(index + 1).some((later) => later.role === 'assistant')
+                const hasLaterAssistant = renderedMessages.slice(index + 1).some((later) => later.role === 'assistant')
                 if (
                   !isUser &&
                   !m.isError &&
@@ -356,48 +458,25 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                       ? t('gitAgent.agentFallbackEmptyResponse')
                       : ''
                 const isRetryableFallback = !isUser && !isError && !m.isStreaming && (Boolean(m.isFallback) || isFallbackAssistantMessage(m.content))
-                const matchedActiveRun = !isUser && m.runId ? activeRuns.find((r) => r.runId === m.runId) : undefined
-                const runStopTargetId = matchedActiveRun?.runId || m.runId
+                const matchedActiveRun = !isUser && m.runId ? renderedActiveRuns.find((r) => r.runId === m.runId) : undefined
                 const isBackgroundDetached = !isUser && (m.executionMode === 'background_detached' || matchedActiveRun?.executionMode === 'background_detached')
+                const rawPhaseLabel = matchedActiveRun?.phaseLabel?.trim() || ''
+                const cleanPhaseLabel = rawPhaseLabel && !/^Step\s+\d+\s+·\s+Calling\s+/i.test(rawPhaseLabel) ? rawPhaseLabel : ''
                 const inlineStatusText =
-                  matchedActiveRun?.phaseLabel ||
+                  cleanPhaseLabel ||
                   (m.statusTool
                     ? getToolExecutionStatus(m.statusTool.name, m.statusTool.branch ? { branch: m.statusTool.branch } : undefined, t)
                     : getAgentProcessingStatus(
-                        messages
+                        renderedMessages
                           .slice(0, index)
                           .reverse()
                           .find((item) => item.role === 'user')?.content,
                         t
                       ))
                 const inlineRunBar = m.isStreaming ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-ink-soft py-0.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <Spinner className="size-3 text-accent shrink-0" />
-                      <AnimatedStatusText text={inlineStatusText} />
-                      {isBackgroundDetached && (
-                        <span className="inline-flex shrink-0 items-center rounded border border-accent/25 bg-accent/10 px-1 py-px text-[10px] font-medium text-accent">
-                          {t('gitAgent.backgroundDetachedBadge') || 'Background'}
-                        </span>
-                      )}
-                      {matchedActiveRun?.modelLabel && (
-                        <span className="hidden sm:inline-flex shrink-0 truncate max-w-[120px] rounded bg-[var(--overlay-06)] px-1 py-px text-[10px] text-ink-muted">
-                          {matchedActiveRun.modelLabel}
-                        </span>
-                      )}
-                    </div>
-                    {runStopTargetId && stopRun && (
-                      <Tooltip content={t('gitAgent.stopRun') || 'Stop this task'} placement="top">
-                        <button
-                          type="button"
-                          onClick={() => stopRun(runStopTargetId)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-panel px-1.5 py-0.5 text-[10px] font-medium text-ink-muted hover:border-fail/40 hover:text-fail transition-colors cursor-pointer"
-                          aria-label={t('gitAgent.stopRun') || 'Stop this task'}
-                        >
-                          <LuSquare className="size-2.5 fill-current" />
-                        </button>
-                      </Tooltip>
-                    )}
+                  <div className="flex min-w-0 max-w-full items-center gap-1.5 py-0.5 leading-snug text-ink-soft">
+                    <Spinner className="size-3 shrink-0 text-accent" />
+                    <AnimatedStatusText text={inlineStatusText} />
                   </div>
                 ) : null
 
@@ -501,7 +580,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                                   title: preview || t('gitAgent.quoteReply') || 'Quote',
                                   summary: m.content || matchedActiveRun?.phaseLabel || '',
                                   quotedMessageId: m.id,
-                                  quotedRunId: runStopTargetId,
+                                  quotedRunId: matchedActiveRun?.runId || m.runId,
                                   quotedRole: m.role,
                                 })
                                 setTimeout(() => inputRef.current?.focus(), 0)
@@ -634,6 +713,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
             </div>
           </form>
         </div>
+        {process.env.NODE_ENV === 'development' ? <AgentStatusBubbleDebug /> : null}
       </aside>
     </>
   )

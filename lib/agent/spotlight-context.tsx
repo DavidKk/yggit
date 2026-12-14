@@ -1,12 +1,15 @@
 'use client'
 
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
+import { getGitDriver } from '@/lib/git/driver'
+import { driverModeFromPathname } from '@/lib/git/route-mode'
 import type { GitBranch, GitRemoteBranch, GitStash, GitSubmodule, GitTag, GitWorktreeEntry } from '@/lib/git/types'
 
+import { buildProjectLookupMap, type SpotlightProjectTarget } from './project-route-resolver'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation, SidebarSpotlightSection, SpotlightTarget } from './spotlight-types'
 
-export type { AgentCodeAnnotation, AgentSidebarAnnotation, SidebarSpotlightSection, SpotlightTarget }
+export type { AgentCodeAnnotation, AgentSidebarAnnotation, SidebarSpotlightSection, SpotlightProjectTarget, SpotlightTarget }
 
 export interface SpotlightContextValue {
   active: boolean
@@ -33,6 +36,7 @@ export interface SpotlightContextValue {
   sidebarStashes?: GitStash[]
   sidebarStashesMap?: Map<string, GitStash>
   sidebarBranchLookup?: Map<string, { section: 'local' | 'remote'; name: string }>
+  sidebarProjectLookup?: Map<string, SpotlightProjectTarget>
   setSidebarSpotlightTargets?: (targets: AgentSidebarAnnotation[]) => void
   clearSidebarSpotlight?: () => void
   nextSidebarTarget?: () => void
@@ -69,6 +73,27 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const [hasSyncedExtra, setHasSyncedExtra] = useState(false)
   const lastSyncedStashesRef = useRef<GitStash[] | null>(null)
   const lastSyncedBranchesRef = useRef<{ local: GitBranch[]; remotes: GitRemoteBranch[] } | null>(null)
+  const [sidebarProjectLookup, setSidebarProjectLookup] = useState<Map<string, SpotlightProjectTarget>>(() => new Map())
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return
+    let cancelled = false
+    const mode = driverModeFromPathname(window.location.pathname)
+    try {
+      void getGitDriver(mode)
+        .getProjects()
+        .then((catalog) => {
+          if (cancelled || !catalog || !Array.isArray(catalog.projects)) return
+          setSidebarProjectLookup(buildProjectLookupMap(catalog.projects))
+        })
+        .catch(() => undefined)
+    } catch {
+      // Ignore catalog fetch failures in isolated render/test environments
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const setSidebarStashes = useCallback((nextStashes: GitStash[]) => {
     const prev = lastSyncedStashesRef.current
@@ -416,6 +441,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       sidebarStashes,
       sidebarStashesMap,
       sidebarBranchLookup,
+      sidebarProjectLookup,
       setSidebarSpotlightTargets,
       clearSidebarSpotlight,
       nextSidebarTarget,
@@ -452,6 +478,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       sidebarStashes,
       sidebarStashesMap,
       sidebarBranchLookup,
+      sidebarProjectLookup,
       setSidebarSpotlightTargets,
       clearSidebarSpotlight,
       nextSidebarTarget,

@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
 import { generalMenusDe } from './general-menus-locales-west'
+import { memoryDe } from './memory-locales'
 import { permissionsDe } from './permissions-locales-west'
 import { systemPromptDe } from './system-prompt-locales-west'
 
@@ -22,8 +23,11 @@ export const gitAgentDe: { gitAgent: GitAgentMessages } = {
     deepDiscussion: 'Andocken zum Diskutieren',
     welcomeTitle: 'Willkommen bei Yggi',
     welcomeDesc: 'Fragen Sie nach Branch-Statistiken, Merge-Prüfungen, Commit-Logs oder Repository-Diagnosen.',
+    toolStatusWorkdeskBatch: 'Origin-gesteuerte Workdesk-Warteschlange wird ausgeführt...',
+    toolStatusOperability: 'Repository-Status und Konflikte werden geprüft...',
     ...generalMenusDe,
     ...permissionsDe,
+    ...memoryDe,
     ...systemPromptDe,
   },
 }

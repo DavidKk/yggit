@@ -32,8 +32,8 @@ describe('getAgentProcessingStatus', () => {
   })
 
   it('returns default fallback status for general inquiries', () => {
-    expect(getAgentProcessingStatus('你好')).toBe('Agent 正在思考并执行操作...')
-    expect(getAgentProcessingStatus('')).toBe('Agent 正在思考并执行操作...')
+    expect(getAgentProcessingStatus('你好')).toBe('正在思考...')
+    expect(getAgentProcessingStatus('')).toBe('正在思考...')
   })
 
   it('shows concise analyzing status for orchestrated subtasks without leaking internal progress', () => {

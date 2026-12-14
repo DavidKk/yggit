@@ -16,6 +16,7 @@ import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/type
 import { cn } from '@/lib/utils'
 import { findWorkdeskTaskForSkill, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 
+import { MemoryPatternsSection } from './MemoryPatternsSection'
 import { SettingsSectionCard } from './SettingsSectionCard'
 import { useSkillsWebMcp } from './useSkillsWebMcp'
 
@@ -187,6 +188,7 @@ export function SkillsSettingsSection() {
           })}
         </div>
       </SettingsSectionCard>
+      <MemoryPatternsSection />
     </div>
   )
 }

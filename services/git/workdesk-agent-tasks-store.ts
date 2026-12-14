@@ -14,8 +14,10 @@ import {
   WORKDESK_TASK_PRESETS,
   type WorkdeskAgentTask,
 } from '@/lib/workdesk/agent-tasks'
+import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
 import type { DeltaSkeletonL0 } from '@/lib/workdesk/delta-types'
-import type { WorkdeskStoreData } from '@/lib/workdesk/types'
+import { isWorkdeskBatchCapableTask } from '@/lib/workdesk/task-registry'
+import type { WorkCard, WorkdeskStoreData, WorkItem } from '@/lib/workdesk/types'
 import { findGlobalActiveRunById } from '@/services/agent/active-runs-registry'
 import { listLatestStagedDeltaBundles, readStagedDeltaBundle } from '@/services/git/workdesk-delta-store'
 
@@ -52,6 +54,14 @@ export function readServerWorkdeskStore(baseDir?: string): WorkdeskStoreData | n
   } catch {
     return null
   }
+}
+
+export function writeServerWorkdeskStore(payload: WorkdeskStoreData, baseDir?: string): void {
+  const filePath = getWorkdeskStoreFilePath(baseDir)
+  ensureDir(path.dirname(filePath))
+  const tmpPath = `${filePath}.tmp-${process.pid}`
+  fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8')
+  fs.renameSync(tmpPath, filePath)
 }
 
 function readRawAgentStoreFile(baseDir?: string): AgentTaskStoreFile | null {
@@ -132,6 +142,24 @@ export function isSystemWorkdeskTaskId(taskId: string, baseDir?: string): boolea
   return /^(sync-default-branches|standard-repo-hygiene|standard-project-organization|code-review-pending-push|worktree-parallel-dev|merge-diverged-branches)$/.test(taskId.trim())
 }
 
+function hydrateServerStoreCardsAndItems(store: WorkdeskStoreData | null): { cards: WorkCard[]; items: WorkItem[] } {
+  if (!store) return { cards: [], items: [] }
+  const hasExplicitCards = Array.isArray(store.cards) && store.cards.length > 0
+  const hasExplicitItems = Array.isArray(store.items) && store.items.length > 0
+  if (hasExplicitCards && hasExplicitItems) {
+    return { cards: store.cards!, items: store.items! }
+  }
+  const findings = Array.isArray(store.findings) ? store.findings : []
+  if (findings.length > 0) {
+    const clustered = clusterFindingsToCards(findings)
+    return {
+      cards: hasExplicitCards ? store.cards! : clustered.cards,
+      items: hasExplicitItems ? store.items! : Object.values(clustered.items),
+    }
+  }
+  return { cards: store.cards || [], items: store.items || [] }
+}
+
 export function listAllWorkdeskTasksForAgent(
   filter?: { source?: 'all' | 'git' | 'agent'; category?: string },
   baseDir?: string
@@ -143,11 +171,11 @@ export function listAllWorkdeskTasksForAgent(
   const catFilter = filter?.category?.trim().toLowerCase()
   const agentTasks = srcFilter === 'git' ? [] : listServerAgentTasks(baseDir).filter((t) => !catFilter || t.category.toLowerCase() === catFilter)
 
-  const store = readServerWorkdeskStore(baseDir)
+  const { cards } = hydrateServerStoreCardsAndItems(readServerWorkdeskStore(baseDir))
   const systemCards =
     srcFilter === 'agent'
       ? []
-      : (store?.cards || [])
+      : cards
           .filter((c) => !catFilter || c.categoryId.toLowerCase() === catFilter)
           .map((c) => ({
             id: c.id,
@@ -157,6 +185,7 @@ export function listAllWorkdeskTasksForAgent(
             categoryId: c.categoryId,
             state: c.state,
             itemCount: c.itemIds.length,
+            supportsBatchQueue: isWorkdeskBatchCapableTask(c.id),
             updatedAt: c.updatedAt,
           }))
 
@@ -169,12 +198,13 @@ export function getWorkdeskTaskDetailForAgent(taskId: string, baseDir?: string):
   if (agentTask) {
     return { source: 'agent', task: agentTask }
   }
-  const store = readServerWorkdeskStore(baseDir)
-  const card = store?.cards?.find((c) => c.id === trimmed)
+  const { cards, items: allItems } = hydrateServerStoreCardsAndItems(readServerWorkdeskStore(baseDir))
+  const card = cards.find((c) => c.id === trimmed)
   if (!card) return null
-  const items = (store?.items || []).filter((item) => item.cardId === card.id)
+  const items = allItems.filter((item) => item.cardId === card.id)
   return {
     source: card.categorySource === 'rule' ? 'rule' : 'git',
+    supportsBatchQueue: isWorkdeskBatchCapableTask(card.id),
     card,
     items: items.slice(0, 30),
     totalItems: items.length,

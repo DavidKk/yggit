@@ -4,6 +4,7 @@ import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
 import type { AgentPermissionMode, AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import type { RedactionOptions } from '@/lib/agent/redact/types'
+import type { AgentWorkspaceScope } from '@/lib/agent/tool-scope'
 import type { AgentChatMessage, EphemeralAgentConfig } from '@/lib/agent/types'
 import { isLocale, LOCALE_COOKIE_KEY } from '@/lib/i18n/locales'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
@@ -120,6 +121,8 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       config?: EphemeralAgentConfig
       profileId?: string
       repo?: string
+      workspaceScope?: AgentWorkspaceScope
+      matchedSkillTools?: string[]
       branch?: string
       redactionOptions?: RedactionOptions
       extraSystemPrompt?: string
@@ -166,6 +169,8 @@ export const POST = defineApiRoute('post:/api/git/agent/runs', async ({ request 
       config: body.config,
       profileId: body.profileId,
       repo: body.repo,
+      workspaceScope: body.workspaceScope === 'workdesk' || body.workspaceScope === 'repo' || body.workspaceScope === 'global' ? body.workspaceScope : undefined,
+      matchedSkillTools: Array.isArray(body.matchedSkillTools) ? body.matchedSkillTools.filter((v): v is string => typeof v === 'string') : undefined,
       branch: body.branch,
       redactionOptions: body.redactionOptions,
       extraSystemPrompt: body.extraSystemPrompt,

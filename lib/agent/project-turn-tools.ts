@@ -6,6 +6,7 @@ import { getLivePageTools } from '@/lib/mcp/live-page-tools'
 
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 import { branchAuditCapabilityDefinition } from './page-capabilities'
+import { type AgentWorkspaceScope, filterToolsForWorkspaceScope } from './tool-scope'
 import { AGENT_GIT_TOOLS, executeAgentTool, type ToolExecutionResponse } from './tools'
 import type { AgentToolDefinition } from './types'
 
@@ -18,6 +19,15 @@ const applicationTools = new Set([
   'apply_project_grouping',
   'spotlight_commits',
   'inspect_code_issue',
+  'list_workdesk_tasks',
+  'get_workdesk_task',
+  'get_task_results',
+  'execute_workdesk_batch',
+  'check_repo_operability',
+  'yggit_inspect_remote_repo',
+  'yggit_discover_tools',
+  'list_recent_episodes',
+  'inspect_episode',
 ])
 
 function matchesRequestedRepo(active: NonNullable<ReturnType<typeof getActiveAgentProject>>, requestedRepo: string): boolean {
@@ -36,7 +46,7 @@ function matchesRequestedRepo(active: NonNullable<ReturnType<typeof getActiveAge
   return false
 }
 
-export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isCli: boolean) {
+export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isCli: boolean, workspaceScope?: AgentWorkspaceScope) {
   const active = getActiveAgentProject()
   const project = active?.mode === mode && matchesRequestedRepo(active, requestedRepo) ? active : null
   const localReads = Boolean(project?.cwd && !isCli)
@@ -65,7 +75,10 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
       },
     })
   }
-  if (!isCli) definitions.push(branchAuditCapabilityDefinition(hasBranchAudit, mode))
+  if (!isCli && !(workspaceScope === 'workdesk' && !repo)) {
+    definitions.push(branchAuditCapabilityDefinition(hasBranchAudit, mode))
+  }
+  const scopedDefinitions = filterToolsForWorkspaceScope(definitions, { workspaceScope, repo })
 
   function resolveLiveProject() {
     if (getDriverMode() !== mode) return null
@@ -119,5 +132,5 @@ export function projectTurnTools(mode: GitDriverMode, requestedRepo: string, isC
     return { ok: !(result && typeof result === 'object' && 'ok' in result && result.ok === false), result }
   }
 
-  return { cwd: project?.cwd, definitions, execute, hasBranchAudit, isActive, repo }
+  return { cwd: project?.cwd, definitions: scopedDefinitions, execute, hasBranchAudit, isActive, repo }
 }

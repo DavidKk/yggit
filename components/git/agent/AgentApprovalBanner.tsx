@@ -1,25 +1,48 @@
 'use client'
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { LuArchive, LuCheck, LuGitBranch, LuShieldAlert, LuShieldCheck, LuTerminal } from 'react-icons/lu'
+import React, { useEffect, useMemo, useState } from 'react'
+import { LuArchive, LuCheck, LuFolderGit2, LuGitBranch, LuShieldAlert, LuShieldCheck, LuTerminal } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Spinner, Tooltip } from '@/components/sk'
+import { Badge, Button, Checkbox, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
+import { formatReadonlyApprovalSummary, summarizeStructuredToolCall } from '@/lib/agent/approval-summary'
+import type { SpotlightProjectTarget } from '@/lib/agent/project-route-resolver'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { formatConciseStashLabel } from '@/lib/agent/stash-audit-helper'
 import type { AgentPersistedApprovalCard } from '@/lib/agent/types'
 import type { GitStash } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
+import { formatBatchItemMarkdownLine } from '@/lib/workdesk/batch-queue-types'
 
+import { AgentFormattedMessage } from './AgentFormattedMessage'
 import { BranchCandidateRows } from './BranchCandidateChecklist'
+import { ProjectCandidateRows } from './ProjectCandidateChecklist'
 
 interface Props {
   compact?: boolean
   className?: string
   messageId?: string
   approvalCard?: AgentPersistedApprovalCard
+}
+
+function isStructuredToolPreview(preview?: string): boolean {
+  const trimmed = typeof preview === 'string' ? preview.trim() : ''
+  if (!trimmed) return false
+  return /^[a-z][a-z0-9_]*\([\s\S]*\)$/i.test(trimmed)
+}
+
+function resolveDisplayApprovalSummary(summary: string, tool?: string, args?: Record<string, unknown>): string {
+  const trimmed = typeof summary === 'string' ? summary.trim() : ''
+  if (!trimmed || /^Execute\s+[a-z0-9_]+$/i.test(trimmed)) {
+    if (tool) {
+      const summarized = summarizeStructuredToolCall(tool, args ?? {})
+      if (summarized?.summary) return summarized.summary
+    }
+    return formatReadonlyApprovalSummary()
+  }
+  return trimmed
 }
 
 export function AgentApprovalBanner({ compact = false, className, messageId, approvalCard }: Props) {
@@ -32,9 +55,16 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
   const cardStatus = approvalCard?.status ?? 'pending'
   const stashCandidates = useMemo(() => activeApproval?.stashCandidates ?? [], [activeApproval?.stashCandidates])
   const branchCandidates = useMemo(() => activeApproval?.branchCandidates ?? [], [activeApproval?.branchCandidates])
-  const allCandidateIds = useMemo(() => [...stashCandidates, ...branchCandidates].map((item) => item.id), [branchCandidates, stashCandidates])
+  const projectCandidates = useMemo(() => activeApproval?.projectCandidates ?? [], [activeApproval?.projectCandidates])
+  const selectableProjectIds = useMemo(() => {
+    const operable = projectCandidates.filter((item) => item.operable !== false)
+    return (operable.length > 0 ? operable : projectCandidates).map((item) => item.id)
+  }, [projectCandidates])
+  const allCandidateIds = useMemo(
+    () => [...stashCandidates.map((item) => item.id), ...branchCandidates.map((item) => item.id), ...selectableProjectIds],
+    [branchCandidates, selectableProjectIds, stashCandidates]
+  )
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([])
-  const selectAllRef = useRef<HTMLInputElement | null>(null)
   const selectedSet = new Set(selectedCandidateIds)
   const totalCandidates = allCandidateIds.length
   const selectedCount = allCandidateIds.filter((id) => selectedSet.has(id)).length
@@ -45,12 +75,6 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     setSelectedCandidateIds(approvalCard?.selectedIds ?? allCandidateIds)
   }, [activeApproval?.id, allCandidateIds, approvalCard?.selectedIds])
 
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = partiallySelected
-    }
-  }, [partiallySelected])
-
   if (!activeApproval) return null
 
   const isDestructive = activeApproval.risk === 'destructive'
@@ -60,7 +84,8 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
   const askCount = steps ? steps.filter((step) => step.decision === 'ask').length : 1
   const hasStashChecklist = stashCandidates.length > 0
   const hasBranchChecklist = branchCandidates.length > 0
-  const hasChecklist = hasStashChecklist || hasBranchChecklist
+  const hasProjectChecklist = projectCandidates.length > 0
+  const hasChecklist = hasStashChecklist || hasBranchChecklist || hasProjectChecklist
   const missingBranchPreview = (activeApproval.tool === 'yggit_cleanup_branches' || steps?.some((step) => step.tool === 'yggit_cleanup_branches')) && !hasBranchChecklist
 
   const toggleCandidateId = (id: string) => {
@@ -94,24 +119,58 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     }
   }
 
+  const displaySummary = resolveDisplayApprovalSummary(activeApproval.summary, activeApproval.tool, activeApproval.args)
+
   if (isPersistedCard && cardStatus !== 'pending') {
-    const statusTone = cardStatus === 'approved' ? 'ok' : cardStatus === 'rejected' ? 'neutral' : 'fail'
-    const statusLabel =
-      cardStatus === 'approved'
-        ? t('gitAgent.approvalCardStatusApproved') || 'Executed'
-        : cardStatus === 'rejected'
-          ? t('gitAgent.approvalCardStatusRejected') || 'Rejected'
-          : t('gitAgent.approvalCardStatusError') || 'Failed'
+    const projectResultsList = approvalCard?.projectResults ?? []
+    const hasSucceededProject = projectResultsList.some((p) => p.status === 'succeeded' || p.status === 'already_up_to_date')
+    const hasFailedProject = projectResultsList.some((p) => p.status === 'failed')
+    const hasSkippedProject = projectResultsList.some((p) => p.status === 'skipped')
+    const rawResultSummary = approvalCard?.resultSummary?.trim() || ''
+    const summaryIndicatesAllFailed =
+      projectResultsList.length === 0 &&
+      /(?:成功\s*0\s*个|0\s+succeeded)/i.test(rawResultSummary) &&
+      /(?:失败|failed|无效|无拉取权限|远端仓库不存在|认证失效|网络连接异常|分支历史已分叉|not allowed)/i.test(rawResultSummary)
+
+    const effectiveError = cardStatus === 'error' || (hasFailedProject && !hasSucceededProject) || summaryIndicatesAllFailed
+    const effectivePartialWarn = !effectiveError && cardStatus === 'approved' && (hasFailedProject || hasSkippedProject)
+    const statusTone = effectiveError ? 'fail' : effectivePartialWarn ? 'warn' : cardStatus === 'rejected' ? 'neutral' : 'ok'
+    const statusLabel = effectiveError
+      ? t('gitAgent.approvalCardStatusError') || 'Failed'
+      : cardStatus === 'rejected'
+        ? t('gitAgent.approvalCardStatusRejected') || 'Rejected'
+        : t('gitAgent.approvalCardStatusApproved') || 'Executed'
     const selectedSetResolved = new Set(approvalCard?.selectedIds ?? allCandidateIds)
     const resolvedStashItems = cardStatus === 'approved' ? stashCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
     const resolvedBranchItems = cardStatus === 'approved' ? branchCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
+    const resolvedProjectHints: SpotlightProjectTarget[] = (projectResultsList.length > 0 ? projectResultsList : projectCandidates).map((item) => ({
+      id: item.repoId || item.id,
+      name: item.name,
+      ...(item.remoteUrl ? { httpsUrl: item.remoteUrl } : {}),
+      ...(item.localPath ? { localPath: item.localPath } : {}),
+      ...(item.status ? { status: item.status } : {}),
+    }))
+    const fallbackProjectMarkdown =
+      !rawResultSummary && cardStatus !== 'rejected' && projectResultsList.length > 0
+        ? projectResultsList
+            .map((item) =>
+              formatBatchItemMarkdownLine({
+                repoAlias: item.name,
+                branch: item.branch,
+                reasonMessage: item.reasonMessage,
+                suggestion: item.suggestion,
+              })
+            )
+            .join('\n')
+        : ''
+    const displayResultContent = rawResultSummary || fallbackProjectMarkdown || (effectiveError ? t('gitAgent.agentErrGeneric') : '')
     return (
       <div className={cn('flex min-w-0 max-w-full flex-col gap-1.5 overflow-hidden rounded-xl border border-line/80 bg-panel-2/60 p-2.5 text-xs', className)}>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink">
             <LuShieldCheck className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
-            <span className="truncate" title={activeApproval.summary}>
-              {activeApproval.summary}
+            <span className="truncate" title={displaySummary}>
+              {displaySummary}
             </span>
           </div>
           <Badge className="shrink-0" tone={statusTone}>
@@ -134,16 +193,11 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
               </li>
             ))}
           </ul>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {activeApproval.commandPreview && (
-              <div className="rounded border border-line/60 bg-panel/70 px-2 py-1 font-mono text-[10px] text-ink-muted break-all">{activeApproval.commandPreview}</div>
-            )}
-            {approvalCard?.resultSummary && (
-              <p className={cn('text-[11px] break-words [overflow-wrap:anywhere]', cardStatus === 'error' ? 'text-fail' : 'text-ink-soft')}>{approvalCard.resultSummary}</p>
-            )}
+        ) : displayResultContent && displayResultContent !== statusLabel.trim() ? (
+          <div className={cn('text-[11px] leading-relaxed', effectiveError && projectResultsList.length === 0 && !summaryIndicatesAllFailed ? 'text-fail' : 'text-ink-soft')}>
+            <AgentFormattedMessage content={displayResultContent} projectHints={resolvedProjectHints} />
           </div>
-        )}
+        ) : null}
       </div>
     )
   }
@@ -182,7 +236,7 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
         <p className="text-[11px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{t('gitAgent.branchAudit.cleanupPreviewUnavailable')}</p>
       ) : steps || !hasBranchChecklist ? (
         <p className="text-[11px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">
-          {steps ? t('gitAgent.approvalBatchSummary', { count: steps.length, askCount }) : activeApproval.summary}
+          {steps ? t('gitAgent.approvalBatchSummary', { count: steps.length, askCount }) : displaySummary}
         </p>
       ) : null}
 
@@ -195,20 +249,18 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
       {hasChecklist && (
         <div className="overflow-hidden rounded-lg border border-line/70 bg-panel">
           <div className="flex items-center justify-between border-b border-line bg-panel-2/60 px-2.5 py-1.5 text-[11px] text-ink-soft">
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none font-medium text-ink">
-              <input
-                ref={selectAllRef}
-                type="checkbox"
-                checked={allCandidatesSelected}
-                disabled={submitting !== null}
-                aria-label={t('gitAgent.approvalStashSelectAll')}
-                className="size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
-                onChange={() => {
-                  setSelectedCandidateIds(allCandidatesSelected ? [] : allCandidateIds)
-                }}
-              />
-              <span>{t('gitAgent.approvalStashSelectAll')}</span>
-            </label>
+            <Checkbox
+              size="sm"
+              checked={allCandidatesSelected}
+              indeterminate={partiallySelected}
+              disabled={submitting !== null}
+              aria-label={t('gitAgent.approvalStashSelectAll')}
+              label={t('gitAgent.approvalStashSelectAll')}
+              labelClassName="font-medium text-ink text-[11px]"
+              onCheckedChange={() => {
+                setSelectedCandidateIds(allCandidatesSelected ? [] : allCandidateIds)
+              }}
+            />
             <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-ink">
               {hasStashChecklist && (
                 <>
@@ -223,6 +275,17 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
                   <LuGitBranch className="size-3 text-ink" aria-hidden="true" />
                   <span>
                     {t('gitAgent.approvalBranchPreviewTitle', { selected: branchCandidates.filter((item) => selectedSet.has(item.id)).length, total: branchCandidates.length })}
+                  </span>
+                </>
+              )}
+              {hasProjectChecklist && (
+                <>
+                  <LuFolderGit2 className="size-3 text-ink" aria-hidden="true" />
+                  <span>
+                    {t('gitAgent.approvalProjectPreviewTitle', {
+                      selected: selectableProjectIds.filter((id) => selectedSet.has(id)).length,
+                      total: selectableProjectIds.length,
+                    })}
                   </span>
                 </>
               )}
@@ -245,13 +308,13 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
               const locateAria = t('gitAgent.locateStashTooltip', { stash: item.id }) || `Locate ${item.id} in Stash panel`
               return (
                 <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    size="sm"
                     checked={checked}
                     disabled={submitting !== null}
-                    onChange={() => toggleCandidateId(item.id)}
+                    onCheckedChange={() => toggleCandidateId(item.id)}
                     aria-label={displayName}
-                    className="mt-0.5 size-3.5 shrink-0 accent-[var(--fail)] cursor-pointer rounded"
+                    className="mt-0.5 shrink-0"
                   />
                   <div className="min-w-0 flex-1 leading-tight">
                     <Tooltip content={<StashTooltipContent stash={tooltipStash} />} placement="left">
@@ -270,6 +333,7 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
               )
             })}
             <BranchCandidateRows candidates={branchCandidates} selectedSet={selectedSet} disabled={submitting !== null} onToggleItem={toggleCandidateId} />
+            <ProjectCandidateRows candidates={projectCandidates} selectedSet={selectedSet} disabled={submitting !== null} onToggleItem={toggleCandidateId} />
           </div>
         </div>
       )}
@@ -279,6 +343,8 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
           {steps.map((step, idx) => {
             const stepRiskTone = step.risk === 'destructive' ? 'fail' : step.risk === 'readonly' ? 'accent' : 'warn'
             const isAskStep = step.decision === 'ask'
+            const stepLabel =
+              step.tool === 'run_git_command' || !isStructuredToolPreview(step.commandPreview) ? step.commandPreview || step.summary : step.summary || step.commandPreview
             return (
               <li
                 key={`${step.tool}-${idx}`}
@@ -287,9 +353,9 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
                   isAskStep ? 'border-warn/50 bg-warn/10' : 'border-line/50 bg-panel-2/60'
                 )}
               >
-                <div className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-ink break-all">
+                <div className={cn('flex min-w-0 flex-1 items-center gap-1.5 text-ink break-words', !isStructuredToolPreview(stepLabel) && 'font-mono')}>
                   <span className="font-semibold text-ink">{idx + 1}.</span>
-                  <span className="truncate">{step.commandPreview}</span>
+                  <span className="truncate">{stepLabel}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <Badge tone={step.scope === 'remote' ? 'warn' : 'neutral'}>
@@ -301,12 +367,12 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
             )
           })}
         </ol>
-      ) : (
+      ) : activeApproval.commandPreview && !isStructuredToolPreview(activeApproval.commandPreview) && activeApproval.commandPreview !== activeApproval.summary ? (
         <div className="flex items-start gap-1.5 rounded-md border border-line/70 bg-panel px-2.5 py-1.5 font-mono text-[11px] text-ink break-all">
           <LuTerminal className="mt-0.5 size-3.5 shrink-0 text-ink" aria-hidden="true" />
           <span>{activeApproval.commandPreview}</span>
         </div>
-      )}
+      ) : null}
 
       <div className="flex items-center justify-end gap-2 pt-0.5">
         <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(false)}>
@@ -320,7 +386,11 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
           onClick={() => void handleDecision(true)}
         >
           {hasChecklist ? (
-            <span>{t('gitAgent.approvalApproveSelected') || 'Delete'}</span>
+            <span>
+              {hasProjectChecklist && !hasStashChecklist && !hasBranchChecklist && !isDestructive
+                ? t('gitAgent.approvalRunSelected') || 'Run selected'
+                : t('gitAgent.approvalApproveSelected') || 'Delete'}
+            </span>
           ) : (
             <>
               {submitting === 'approve' ? <Spinner className="size-3" /> : <LuCheck className="size-3.5" aria-hidden="true" />}

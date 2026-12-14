@@ -14,24 +14,28 @@ interface SidebarCleanupToolsProps {
   sectionId: SectionId
   isEdge: boolean
   cleanLocalCount: number
+  cleanRemoteCount?: number
   cleanStashCount: number
   cleanWorktreeCount: number
   onOpenCleanLocal: () => void
+  onOpenCleanRemotes?: () => void
   onOpenCleanStashes: () => void
   onOpenCleanWorktrees: () => void
 }
 
 /**
- * Renders a unified leftmost cleanup button per cleanable section (`local`, `stash`, `worktree`),
+ * Renders a unified leftmost cleanup button per cleanable section (`local`, `remote`, `stash`, `worktree`),
  * shown on section hover.
  */
 export function SidebarCleanupTools({
   sectionId,
   isEdge,
   cleanLocalCount,
+  cleanRemoteCount = 0,
   cleanStashCount,
   cleanWorktreeCount,
   onOpenCleanLocal,
+  onOpenCleanRemotes,
   onOpenCleanStashes,
   onOpenCleanWorktrees,
 }: SidebarCleanupToolsProps) {
@@ -48,6 +52,24 @@ export function SidebarCleanupTools({
         onClick={(e) => {
           e.stopPropagation()
           onOpenCleanLocal()
+        }}
+      >
+        <LuEraser className="size-3.5" aria-hidden />
+      </Button>
+    )
+  }
+
+  if (sectionId === 'remote' && cleanRemoteCount > 0 && onOpenCleanRemotes) {
+    return (
+      <Button
+        variant="plain"
+        size="icon"
+        className="size-6 shrink-0 text-warn hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-fail"
+        aria-label={t('git.operations.cleanArchivedRemotesAction', { count: cleanRemoteCount }) || `Clean archived or missing remotes (${cleanRemoteCount})`}
+        tooltip={t('git.operations.cleanArchivedRemotesAction', { count: cleanRemoteCount }) || `Clean archived or missing remotes (${cleanRemoteCount})`}
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpenCleanRemotes()
         }}
       >
         <LuEraser className="size-3.5" aria-hidden />

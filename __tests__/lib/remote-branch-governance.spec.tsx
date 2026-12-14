@@ -7,7 +7,9 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { formatCompactRepoSlug } from '@/components/git/mr/MrRemoteGroupItem'
 import { MrSidebarSection } from '@/components/git/mr/MrSidebarListBody'
+import { RemoteArchivedBadge } from '@/components/git/mr/RemoteBranchGovernanceBadges'
 import { BranchTree } from '@/components/git/sidebar/BranchTree'
+import { SidebarCleanupTools } from '@/components/git/sidebar/SidebarSectionTools'
 import type { BranchNode } from '@/components/git/sidebar/sidebarUtils'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { resolveApiAccessScope, resolveRequiredPermissionForPolicy } from '@/lib/auth/policy'
@@ -450,6 +452,112 @@ describe('Remote branch default and protected indicators', () => {
 
     expect(container.textContent).toContain('404')
     expect(container.querySelector('button')).toBeNull()
+
+    await act(async () => {
+      root?.unmount()
+    })
+    container.remove()
+  })
+
+  it('renders an archived status icon on the remote source when OpenAPI governance marks archived', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    let root: Root | null = null
+
+    await act(async () => {
+      root = createRoot(container)
+      root.render(
+        <LocaleProvider initialLocale="en">
+          <div data-testid="archived">
+            <RemoteArchivedBadge
+              governance={{
+                provider: 'gitlab',
+                defaultBranch: 'master',
+                archived: true,
+                readOnly: true,
+                protectedBranches: [],
+                protectedRules: [],
+                fetchedAt: Date.now(),
+              }}
+              remoteNames={['origin']}
+            />
+          </div>
+          <div data-testid="active">
+            <RemoteArchivedBadge
+              governance={{
+                provider: 'gitlab',
+                defaultBranch: 'main',
+                archived: false,
+                protectedBranches: [],
+                protectedRules: [],
+                fetchedAt: Date.now(),
+              }}
+            />
+          </div>
+        </LocaleProvider>
+      )
+    })
+
+    const archivedEl = container.querySelector('[data-testid="archived"] [data-remote-archived="true"]')
+    expect(archivedEl).not.toBeNull()
+    expect(archivedEl?.getAttribute('aria-label')).toBe('GitLab remote repository is archived (read-only) (origin)')
+    expect(container.querySelector('[data-testid="active"] [data-remote-archived="true"]')).toBeNull()
+
+    await act(async () => {
+      root?.unmount()
+    })
+    container.remove()
+  })
+
+  it('marks remoteMissing on 404 project metadata and exposes clean button in SidebarCleanupTools', async () => {
+    clearPlatformApiCache()
+    global.fetch = jest.fn(async () => mockResponse({ message: '404 Project Not Found' }, 404)) as unknown as typeof fetch
+
+    const res = await getPlatformBranchGovernance({
+      remoteUrl: 'https://git.inshopline.com/group/deleted-repo.git',
+      token: 'glpat_token',
+    })
+    expect(res.governance).toMatchObject({
+      provider: 'gitlab',
+      remoteMissing: true,
+    })
+
+    const onOpenCleanRemotes = jest.fn()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    let root: Root | null = null
+
+    await act(async () => {
+      root = createRoot(container)
+      root.render(
+        <LocaleProvider initialLocale="en">
+          <RemoteArchivedBadge governance={res.governance ?? undefined} remoteNames={['origin']} />
+          <SidebarCleanupTools
+            sectionId="remote"
+            isEdge={false}
+            cleanLocalCount={0}
+            cleanRemoteCount={1}
+            cleanStashCount={0}
+            cleanWorktreeCount={0}
+            onOpenCleanLocal={() => {}}
+            onOpenCleanRemotes={onOpenCleanRemotes}
+            onOpenCleanStashes={() => {}}
+            onOpenCleanWorktrees={() => {}}
+          />
+        </LocaleProvider>
+      )
+    })
+
+    const missingBadge = container.querySelector('[data-remote-archived="missing"]')
+    expect(missingBadge).not.toBeNull()
+    expect(missingBadge?.getAttribute('aria-label')).toBe('GitLab remote repository could not be found or is unavailable (origin)')
+
+    const cleanBtn = container.querySelector('button[aria-label="Clean archived or missing remotes (1)"]') as HTMLButtonElement | null
+    expect(cleanBtn).not.toBeNull()
+    await act(async () => {
+      cleanBtn?.click()
+    })
+    expect(onOpenCleanRemotes).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       root?.unmount()

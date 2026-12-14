@@ -31,6 +31,25 @@ const HTTPS_AUTH_ERROR_PATTERNS = [
   'fatal: unable to access',
 ]
 
+// Explicit server policy/archive refusals where retrying credentials in the auth modal cannot help.
+const NON_CREDENTIAL_FORBIDDEN_PATTERNS = [
+  'you are not allowed to download code from this project',
+  'this project is archived',
+  'repository is archived',
+  'repository is read-only',
+]
+
+const EXPLICIT_CREDENTIAL_FAILURE_PATTERNS = [
+  'could not read username',
+  'terminal prompts disabled',
+  'authentication failed',
+  'invalid username or token',
+  'invalid username or password',
+  'http basic: access denied',
+  'the requested url returned error: 401',
+  '401 unauthorized',
+]
+
 const SSH_AUTH_ERROR_PATTERNS = [
   'permission denied (publickey',
   'permission denied (keyboard-interactive',
@@ -272,8 +291,9 @@ export async function classifyRemoteAuthFailure(params: {
 
   const looksHttpsFailure = HTTPS_AUTH_ERROR_PATTERNS.some((p) => lower.includes(p))
   const looksSshFailure = SSH_AUTH_ERROR_PATTERNS.some((p) => lower.includes(p))
+  const isNonCredentialForbidden = NON_CREDENTIAL_FORBIDDEN_PATTERNS.some((p) => lower.includes(p)) && !EXPLICIT_CREDENTIAL_FAILURE_PATTERNS.some((p) => lower.includes(p))
 
-  if (parsed?.kind === 'ssh' && (looksSshFailure || looksHttpsFailure)) {
+  if (parsed?.kind === 'ssh' && (looksSshFailure || (looksHttpsFailure && !isNonCredentialForbidden))) {
     const details: LocalAuthRequiredDetails = {
       kind: 'ssh_auth',
       operation: params.operation,
@@ -290,7 +310,7 @@ export async function classifyRemoteAuthFailure(params: {
     return new LocalRecoveryHttpError(401, 'SSH_AUTH_FAILED', text.trim() || 'SSH authentication failed', details)
   }
 
-  if (parsed?.kind === 'http' && (looksHttpsFailure || lower.includes('permission denied'))) {
+  if (parsed?.kind === 'http' && !isNonCredentialForbidden && (looksHttpsFailure || lower.includes('permission denied'))) {
     const useHttpPath = params.repo ? await readUseHttpPath(params.repo, parsed.origin) : false
     const details: LocalAuthRequiredDetails = {
       kind: 'https_auth',

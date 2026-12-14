@@ -1,6 +1,46 @@
 import type { AgentToolCall } from './types'
 
 const UNFENCED_TOOL_CALL_RE = /^(?:Tool(?:\s*\([^)\n]+\))?\s*:\s*)?(\{\s*"(?:name|tool)"\s*:\s*"[^"]+"[^\n]*\})\s*$/gm
+const DSML_INVOKE_RE = /<[｜|]?\s*DSML\s*[｜|]?\s*invoke\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/[｜|]?\s*DSML\s*[｜|]?\s*invoke>/gi
+const DSML_PARAM_RE = /<[｜|]?\s*DSML\s*[｜|]?\s*parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?[^>]*>([\s\S]*?)<\/[｜|]?\s*DSML\s*[｜|]?\s*parameter>/gi
+const DSML_WRAPPER_RE = /<[｜|]?\s*DSML\s*[｜|]?\s*(?:function_)?calls[^>]*>([\s\S]*?)<\/[｜|]?\s*DSML\s*[｜|]?\s*(?:function_)?calls>/gi
+const DSML_ANY_TAG_RE = /<[｜|]?\s*DSML\s*[｜|]?[\s\S]*?(?:<\/[｜|]?\s*DSML\s*[｜|]?\s*(?:function_)?(?:calls|invoke|parameter)>|$)/gi
+
+function parseDsmlInvokes(body: string, allowedToolNames: Set<string>, startIndex: number): AgentToolCall[] {
+  const results: AgentToolCall[] = []
+  DSML_INVOKE_RE.lastIndex = 0
+  let invokeMatch: RegExpExecArray | null
+  while ((invokeMatch = DSML_INVOKE_RE.exec(body)) !== null) {
+    const name = invokeMatch[1]?.trim()
+    const inner = invokeMatch[2] || ''
+    if (!name || !allowedToolNames.has(name)) continue
+    const args: Record<string, unknown> = {}
+    DSML_PARAM_RE.lastIndex = 0
+    let paramMatch: RegExpExecArray | null
+    while ((paramMatch = DSML_PARAM_RE.exec(inner)) !== null) {
+      const key = paramMatch[1]?.trim()
+      const isStringFlag = paramMatch[2]
+      const rawVal = paramMatch[3] ?? ''
+      if (!key) continue
+      if (isStringFlag === 'false') {
+        const trimmed = rawVal.trim()
+        try {
+          args[key] = JSON.parse(trimmed) as unknown
+        } catch {
+          args[key] = trimmed
+        }
+      } else {
+        args[key] = rawVal
+      }
+    }
+    results.push({
+      id: `fallback_dsml_${Date.now()}_${startIndex + results.length}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    })
+  }
+  return results
+}
 
 /**
  * Extracts structured tool calls from fenced text blocks (e.g. `tool_code`, `tool_call`, `json`)
@@ -44,7 +84,26 @@ export function parseFallbackToolCalls(
     return fullMatch
   })
 
-  const cleaned = afterUnclosedFence
+  // Handle DeepSeek DSML XML invoke blocks emitted as plain text (<｜DSML｜ calls> ... <｜DSML｜ invoke ...>)
+  const afterDsml = afterUnclosedFence
+    .replace(DSML_WRAPPER_RE, (fullMatch, body: string) => {
+      const dsmlCalls = parseDsmlInvokes(body, allowedToolNames, toolCalls.length)
+      if (dsmlCalls.length > 0) {
+        toolCalls.push(...dsmlCalls)
+        return ''
+      }
+      return fullMatch
+    })
+    .replace(DSML_INVOKE_RE, (fullMatch, name: string, inner: string) => {
+      const dsmlCalls = parseDsmlInvokes(`<｜DSML｜ invoke name="${name}">${inner}</｜DSML｜ invoke>`, allowedToolNames, toolCalls.length)
+      if (dsmlCalls.length > 0) {
+        toolCalls.push(...dsmlCalls)
+        return ''
+      }
+      return fullMatch
+    })
+
+  const cleaned = afterDsml
     .replace(UNFENCED_TOOL_CALL_RE, (fullMatch, jsonBody: string) => {
       const parsedFromLine = parseToolBlockBody(jsonBody.trim(), allowedToolNames, toolCalls.length, toolParamNames)
       if (parsedFromLine.length > 0) {
@@ -67,6 +126,7 @@ export function stripToolCodeBlocks(content: string): string {
   return content
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*?```/gi, '')
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*$/i, '')
+    .replace(DSML_ANY_TAG_RE, '')
     .replace(/^\s*Tool(?:\s*\([^)\n]+\))?\s*:\s*\{\s*"(?:name|tool)"\s*:[^\n]*$/gm, '')
     .replace(/^\s*(?:Assistant|助理|助手)\s*[:：]\s*/i, '')
     .trim()

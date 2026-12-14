@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { DATA_DIR } from '@/constants/paths'
+import type { ClientServerPendingApprovalProjectCandidate } from '@/lib/agent/local-server-sync'
 import { MAX_AGENT_REFERENCE_CHARS } from '@/lib/agent/message-reference'
 import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { AGENT_CHAT_MAX_MESSAGES, AGENT_MAX_CONCURRENT_RUNS, type AgentChatMessage } from '@/lib/agent/types'
@@ -34,6 +35,7 @@ export interface LocalAgentPendingApproval {
   category?: AgentPermissionCategory
   summary: string
   steps?: LocalAgentPendingApprovalStep[]
+  projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
   createdAt: number
 }
 

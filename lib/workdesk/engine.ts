@@ -168,6 +168,14 @@ class WorkdeskEngine {
 
   private notify(result: ScanResult) {
     this.cachedResult = result
+    const registryHost = globalThis as typeof globalThis & { __yggitWorkdeskRepoAliases?: Map<string, string> }
+    const aliases = (registryHost.__yggitWorkdeskRepoAliases ??= new Map<string, string>())
+    for (const f of result.findings) {
+      if (f.repoId && f.repoAlias) aliases.set(f.repoId, f.repoAlias)
+    }
+    for (const item of Object.values(result.items)) {
+      if (item.repoId && item.repoAlias) aliases.set(item.repoId, item.repoAlias)
+    }
     for (const listener of this.listeners) {
       try {
         listener(result)

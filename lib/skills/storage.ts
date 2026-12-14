@@ -219,13 +219,14 @@ export async function saveSkill(skill: SkillDescriptor): Promise<void> {
     await persistSkillsBatch([updated], db)
   }
 
-  if (memorySkills) {
-    const idx = memorySkills.findIndex((s) => s.id === updated.id)
-    if (idx !== -1) {
-      memorySkills[idx] = updated
-    } else {
-      memorySkills.push(updated)
-    }
+  if (!memorySkills) {
+    memorySkills = reconcilePresetSkills([...PRESET_SKILLS], readDismissedPresetIds()).merged
+  }
+  const idx = memorySkills.findIndex((s) => s.id === updated.id)
+  if (idx !== -1) {
+    memorySkills[idx] = updated
+  } else {
+    memorySkills.push(updated)
   }
 
   notifyListeners()

@@ -82,16 +82,17 @@ export function detectDefaultBranchSync(ctx: BranchSyncDetectorContext): Finding
       conclusion = '远程领先，可安全快进'
     }
   } else if (ahead > 0) {
-    // Local ahead
+    // Local ahead only (no incoming remote commits to pull; surfaced under pending commit review instead)
     severity = 'info'
-    stateKind = 'warn'
+    stateKind = 'safe'
     conclusion = '本地领先，包含未推送提交'
   }
 
-  // A branch is fully synchronized if there are no incoming commits (behind === 0),
-  // no outgoing unpushed commits (ahead === 0), it has an upstream tracking branch, and is not locked elsewhere.
-  // Uncommitted working tree files alone do NOT constitute a remote branch sync finding when behind === 0.
-  const isFullySynchronized = ahead === 0 && behind === 0 && Boolean(upstream) && !isCheckedOutElsewhere
+  // A branch is resolved for remote pull sync when there are no incoming remote commits (behind === 0)
+  // and an upstream tracking branch exists. Local unpushed commits (ahead > 0) do not require a pull,
+  // and uncommitted working tree files alone do not constitute a remote branch sync finding when behind === 0.
+  const isFullySynchronized = ahead === 0 && behind === 0 && Boolean(upstream)
+  const isNoPullNeeded = behind === 0 && Boolean(upstream)
   if (isFullySynchronized) {
     severity = 'info'
     stateKind = 'safe'
@@ -118,7 +119,7 @@ export function detectDefaultBranchSync(ctx: BranchSyncDetectorContext): Finding
     kind: 'sync',
     source: 'git',
     severity,
-    lifecycle: isFullySynchronized ? 'resolved' : 'open',
+    lifecycle: isNoPullNeeded ? 'resolved' : 'open',
     freshness,
     target: { name: branchName, oid: localTip },
     sources: upstream ? [{ name: upstream, oid: remoteTip }] : [],

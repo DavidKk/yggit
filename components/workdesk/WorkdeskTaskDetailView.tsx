@@ -13,7 +13,7 @@ import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { withReturnTo } from '@/lib/navigation/detail-return'
 import { cn } from '@/lib/utils'
-import { dispatchWorkdeskTaskToAgent } from '@/lib/workdesk/agent-quote'
+import { dispatchWorkdeskCardQuote, dispatchWorkdeskTaskToAgent } from '@/lib/workdesk/agent-quote'
 import { WORKDESK_PRESET_I18N_KEYS, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import { dismissCard, undoDismissCard } from '@/lib/workdesk/storage'
@@ -510,6 +510,17 @@ export function WorkdeskTaskDetailView({
               <span className="rounded-full bg-line/60 px-1.5 py-0.2 text-[10px] font-semibold text-ink-muted">{taskItems.length}</span>
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              <Tooltip content={t('git.operations.quoteToAgent') || 'Quote to Yggi'} placement="bottom">
+                <button
+                  type="button"
+                  onClick={() => dispatchWorkdeskCardQuote({ card: effectiveCard, cardTitle, locale })}
+                  className="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-accent/15 hover:text-accent active:scale-95 transition-colors cursor-pointer outline-hidden"
+                  aria-label={t('git.operations.quoteToAgent') || 'Quote to Yggi'}
+                  data-testid="workdesk-detail-agent-btn"
+                >
+                  <LuBot className="size-3.5" aria-hidden="true" />
+                </button>
+              </Tooltip>
               {matchedAgentTask && (
                 <Tooltip content={t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules'} placement="bottom">
                   <Link

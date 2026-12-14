@@ -101,4 +101,22 @@ describe('parseFallbackToolCalls', () => {
     expect(JSON.parse(res3.toolCalls[0].function.arguments)).toEqual({ kind: 'all', mergedInto: 'master' })
     expect(res3.cleanedContent).toBe('')
   })
+
+  it('extracts DeepSeek DSML invoke blocks and strips DSML fragments from text and streaming buffers', () => {
+    const workdeskAllowed = new Set(['yggit_list_workdesk_items'])
+    const rawDsml =
+      '正在列出待办：\n<｜DSML｜ calls> <｜DSML｜ invoke name="yggit_list_workdesk_items"> <｜DSML｜ parameter name="cardId" string="true">sync-default-branches</｜DSML｜ parameter> <｜DSML｜ parameter name="includeAnalysis" string="false">true</｜DSML｜ parameter> <｜DSML｜ parameter name="limit" string="false">10</｜DSML｜ parameter> </｜DSML｜ invoke> </｜DSML｜ calls>'
+    const { toolCalls, cleanedContent } = parseFallbackToolCalls(rawDsml, workdeskAllowed)
+
+    expect(toolCalls).toHaveLength(1)
+    expect(toolCalls[0].function.name).toBe('yggit_list_workdesk_items')
+    expect(JSON.parse(toolCalls[0].function.arguments)).toEqual({
+      cardId: 'sync-default-branches',
+      includeAnalysis: true,
+      limit: 10,
+    })
+    expect(cleanedContent).toBe('正在列出待办：')
+
+    expect(stripToolCodeBlocks('已分析完成。\n<｜DSML｜ calls> <｜DSML｜ invoke name="unknown_tool">')).toBe('已分析完成。')
+  })
 })

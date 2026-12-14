@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { branchAuditEn } from './branch-audit-locales'
 import { toolEmbeddingEn } from './embedding-locales'
+import { memoryEn } from './memory-locales'
 import { systemPromptEn } from './system-prompt-locales'
 
 export const gitAgentEn: { gitAgent: GitAgentMessages } = {
@@ -149,7 +150,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     copyAnswer: 'Copy answer',
     analyzing: 'Analyzing...',
     analyzingLog: 'Analyzing Git repository and commits...',
-    processingDefault: 'Yggi is thinking and processing...',
+    processingDefault: 'Thinking...',
     processingProject: 'Opening and loading project...',
     processingBranch: 'Locating and focusing branch...',
     processingSettings: 'Opening application settings...',
@@ -236,6 +237,8 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     retry: 'Retry',
     toolStatusSync: 'Syncing local and remote branches...',
     toolStatusSyncBranch: 'Syncing branch "{branch}" with remote...',
+    toolStatusWorkdeskBatch: 'Running origin-paced Workdesk batch queue...',
+    toolStatusOperability: 'Checking repository operability and conflicts...',
     toolStatusMerged: 'Checking merged branches...',
     toolStatusUnmerged: 'Checking unmerged branches...',
     toolStatusContainment: 'Verifying branch merge status...',
@@ -251,7 +254,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     toolStatusNavigate: 'Opening target page...',
     toolStatusTheme: 'Switching appearance theme...',
     toolStatusInspectCode: 'Locating code diff...',
-    toolStatusSynthesizing: 'Synthesizing final response...',
+    toolStatusSynthesizing: 'Preparing response...',
     toolStatusGeneric: 'Running {tool}...',
     edgeSecurityNoticeTitle: 'API Key Security & Privacy',
     edgeSecurityNoticeBody:
@@ -692,9 +695,11 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     approvalScopeRemote: 'Remote',
     approvalStashPreviewTitle: 'Stashes to drop ({selected}/{total})',
     approvalBranchPreviewTitle: 'Branches to delete ({selected}/{total})',
+    approvalProjectPreviewTitle: 'Target projects ({selected}/{total})',
     approvalStashSelectAll: 'Select all',
     approvalStashClearAll: 'Clear selection',
     approvalApproveSelected: 'Delete',
+    approvalRunSelected: 'Run selected',
     approvalCardPrompt: 'Prepared the action card below for confirmation. You can confirm, cancel, or continue chatting:',
     approvalCardStatusApproved: 'Executed',
     approvalCardStatusRejected: 'Cancelled',
@@ -858,7 +863,12 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     sidebarSpotlightDeletedTooltip: 'Target has been deleted and cannot be located',
     locateStashTooltip: 'Locate {stash} in Stash panel',
     locateBranchTooltip: 'Focus branch {branch} in sidebar',
+    locateProjectTooltip: 'Switch to project {project}',
     locateCommitTooltip: 'Jump to commit {commit}',
+    projectStatusSucceeded: 'Synced',
+    projectStatusUpToDate: 'Up to date',
+    projectStatusSkipped: 'Skipped',
+    projectStatusFailed: 'Failed',
     stashAuditCompleteHeader: 'Complete matching stash entries ({count} total, including {omitted} additional entries):',
     stashAuditSummaryHeader: 'Found {count} matching stash entries:',
     sessionMenuTooltip: 'Sessions & Session ID',
@@ -911,6 +921,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     concurrentRunningCount: '{count} running',
     taskPushbackTag: 'Background result',
     ...toolEmbeddingEn,
+    ...memoryEn,
     ...systemPromptEn,
   },
 }
