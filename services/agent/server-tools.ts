@@ -1,5 +1,6 @@
 import { BRANCH_AUDIT_SERVER_TOOL } from '@/lib/agent/branch-audit-capability'
 import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
+import { MR_APPROVE_TOOL_NAME, MR_LIST_TOOL_NAME, parseApproveMrArgs, parseListMergeRequestsArgs } from '@/lib/agent/mr-approval-tools'
 import {
   buildCreateMrCommentInput,
   filterAndShapeMrComments,
@@ -30,7 +31,7 @@ import {
 } from '@/services/git/agent-impact'
 import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
-import { createLocalMrComment, getLocalMrDetail, listLocalMrComments } from '@/services/git/platform-mr'
+import { approveLocalMergeRequest, createLocalMrComment, getLocalMrDetail, listLocalMergeRequests, listLocalMrComments } from '@/services/git/platform-mr'
 import { listGitCatalog } from '@/services/git/projects'
 import { executeRollbackStrategy } from '@/services/git/rollback-exec'
 import { probeRollbackImpact } from '@/services/git/rollback-probe'
@@ -188,6 +189,145 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
           }
         }
         return { ok: true, data: res as unknown as Record<string, unknown> }
+      }
+
+      case MR_LIST_TOOL_NAME: {
+        const parsed = parseListMergeRequestsArgs(args)
+        const targetRepo = parsed.repo || repo
+        const summary = parsed.scope === 'current' ? await getGitRepoSummary({ repo: targetRepo }).catch(() => null) : null
+        const listed = await listLocalMergeRequests({
+          repo: targetRepo,
+          remoteUrl: parsed.remoteUrl,
+          scope: parsed.scope,
+          branch: summary?.currentBranch,
+          query: parsed.query,
+          forceRefresh: parsed.forceRefresh,
+        })
+        if (listed.status.state !== 'ready') {
+          return {
+            ok: false,
+            error:
+              listed.status.state === 'rate_limited'
+                ? `Platform rate limit active; retry in ${listed.status.retryAfterSec}s.`
+                : listed.status.state === 'unsupported'
+                  ? 'Repository has no supported GitLab/GitHub remote.'
+                  : 'Platform authorization is required before listing Merge Requests / Pull Requests.',
+          }
+        }
+        return {
+          ok: true,
+          data: {
+            repo: targetRepo,
+            scope: parsed.scope,
+            totalCount: listed.totalCount,
+            items: listed.items.map((item) => ({
+              number: item.number,
+              provider: item.provider,
+              title: item.title,
+              state: item.state,
+              isDraft: item.isDraft,
+              sourceBranch: item.sourceBranch,
+              targetBranch: item.targetBranch,
+              mergeableStatus: item.mergeableStatus,
+              pipelineStatus: item.pipelineStatus,
+              approvals: item.approvals,
+              author: item.author?.username,
+              remoteName: item.remoteName,
+              remoteUrl: item.remoteUrl,
+              webUrl: item.webUrl,
+            })),
+          },
+        }
+      }
+
+      case MR_APPROVE_TOOL_NAME: {
+        const parsed = parseApproveMrArgs(args, repo)
+        if (!parsed.ok) {
+          return { ok: false, error: parsed.error }
+        }
+        const results: Array<{
+          ok: boolean
+          repo?: string
+          number?: number
+          approved?: boolean
+          unapprove?: boolean
+          approvals?: { approved: number; required?: number; approvedBy?: string[] }
+          error?: string
+        }> = []
+
+        for (const item of parsed.targets) {
+          const itemRepo = item.repo || repo
+          try {
+            let resolvedNumber = item.number
+            let headSha: string | undefined
+            if (!resolvedNumber) {
+              const summary = await getGitRepoSummary({ repo: itemRepo }).catch(() => null)
+              const detailRes = await getLocalMrDetail({
+                repo: itemRepo,
+                remoteUrl: item.remoteUrl,
+                branch: summary?.currentBranch,
+              })
+              if (detailRes.status.state !== 'ready') {
+                throw new Error(
+                  detailRes.status.state === 'rate_limited'
+                    ? `Platform rate limit active; retry in ${detailRes.status.retryAfterSec}s.`
+                    : detailRes.status.state === 'unsupported'
+                      ? 'Repository has no supported GitLab/GitHub remote.'
+                      : 'Platform authorization is required before approving MR/PR.'
+                )
+              }
+              resolvedNumber = detailRes.detail?.number
+              headSha = detailRes.detail?.headSha
+              if (!resolvedNumber) {
+                throw new Error('No open Merge Request / Pull Request found for the current branch. Specify number explicitly.')
+              }
+            }
+            const approvedRes = await approveLocalMergeRequest({
+              repo: itemRepo,
+              remoteUrl: item.remoteUrl,
+              number: resolvedNumber,
+              sha: headSha,
+              body: item.body,
+              unapprove: item.unapprove,
+            })
+            results.push({
+              ok: true,
+              repo: itemRepo,
+              number: resolvedNumber,
+              approved: approvedRes.approved,
+              unapprove: item.unapprove,
+              approvals: approvedRes.approvals,
+            })
+          } catch (err) {
+            results.push({
+              ok: false,
+              repo: itemRepo,
+              number: item.number,
+              unapprove: item.unapprove,
+              error: err instanceof Error ? err.message : 'Failed to approve merge request',
+            })
+          }
+        }
+
+        if (results.length === 1) {
+          const single = results[0]
+          return single.ok
+            ? { ok: true, data: single as unknown as Record<string, unknown> }
+            : { ok: false, error: single.error, data: single as unknown as Record<string, unknown> }
+        }
+
+        const succeeded = results.filter((r) => r.ok).length
+        const failed = results.length - succeeded
+        return {
+          ok: succeeded > 0,
+          data: {
+            total: results.length,
+            succeeded,
+            failed,
+            results,
+          },
+          ...(succeeded === 0 ? { error: results[0]?.error || 'Batch MR/PR approval failed' } : {}),
+        }
       }
 
       case MR_COMMENT_READ_TOOL_NAME: {

@@ -1,4 +1,5 @@
 import type { ToolExecutionResponse } from '@/lib/agent/client-tool-handlers'
+import { MR_APPROVE_TOOL_NAME, MR_LIST_TOOL_NAME, parseApproveMrArgs, parseListMergeRequestsArgs } from '@/lib/agent/mr-approval-tools'
 import {
   buildCreateMrCommentInput,
   filterAndShapeMrComments,
@@ -10,7 +11,14 @@ import {
 import { getGitDriver } from '@/lib/git/driver'
 import { clearEdgeGitCredential, getStoredEdgeGitCredential } from '@/lib/git/edge-auth'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
-import { createPlatformMrComment, getPlatformMergeRequestDetail, listPlatformMrComments, resolvePlatformRepoTarget } from '@/lib/git/platform-api'
+import {
+  approvePlatformMergeRequest,
+  createPlatformMrComment,
+  getPlatformMergeRequestDetail,
+  listPlatformMergeRequests,
+  listPlatformMrComments,
+  resolvePlatformRepoTarget,
+} from '@/lib/git/platform-api'
 import { projectOpenTarget, remoteIdentity } from '@/lib/git/project-access'
 
 async function resolveEdgeRemoteUrl(repoArg?: string): Promise<string> {
@@ -48,6 +56,95 @@ async function resolveEdgeRemoteUrl(repoArg?: string): Promise<string> {
  */
 export async function executeEdgeMrCommentTool(toolName: string, args: Record<string, unknown>): Promise<ToolExecutionResponse> {
   const repoArg = typeof args.repo === 'string' && args.repo.trim() ? args.repo.trim() : undefined
+  if (toolName === MR_APPROVE_TOOL_NAME) {
+    const parsed = parseApproveMrArgs(args, repoArg)
+    if (!parsed.ok) {
+      return { ok: false, result: { error: parsed.error } }
+    }
+    const results: Array<{
+      ok: boolean
+      repo?: string
+      number?: number
+      approved?: boolean
+      unapprove?: boolean
+      approvals?: { approved: number; required?: number; approvedBy?: string[] }
+      error?: string
+    }> = []
+
+    for (const item of parsed.targets) {
+      try {
+        const itemRemoteUrl = item.remoteUrl || (await resolveEdgeRemoteUrl(item.repo))
+        const itemTarget = resolvePlatformRepoTarget({ remoteUrl: itemRemoteUrl })
+        if (!itemTarget) throw new Error('No supported GitLab/GitHub remote repository found.')
+        const itemCred = await getStoredEdgeGitCredential(itemTarget.origin)
+        const itemToken = itemCred?.password
+        if (!itemToken) throw new Error('Platform authorization is required before approving MR/PR.')
+        let resolvedNumber = item.number
+        let headSha: string | undefined
+        if (!resolvedNumber) {
+          const driver = getGitDriver()
+          const log = await driver.readLog({ repo: item.repo || itemRemoteUrl, take: 1 }).catch(() => null)
+          const branch = log?.branches?.find((b) => b.current)?.name
+          const { detail } = await getPlatformMergeRequestDetail({
+            remoteUrl: itemRemoteUrl,
+            token: itemToken,
+            branch,
+            onUnauthorized: () => void clearEdgeGitCredential(itemTarget.origin),
+          })
+          resolvedNumber = detail?.number
+          headSha = detail?.headSha
+          if (!resolvedNumber) {
+            throw new Error('No open Merge Request / Pull Request found for the current branch. Specify number explicitly.')
+          }
+        }
+        const approvedRes = await approvePlatformMergeRequest({
+          remoteUrl: itemRemoteUrl,
+          token: itemToken,
+          number: resolvedNumber,
+          sha: headSha,
+          body: item.body,
+          unapprove: item.unapprove,
+          onUnauthorized: () => void clearEdgeGitCredential(itemTarget.origin),
+        })
+        results.push({
+          ok: true,
+          repo: item.repo,
+          number: resolvedNumber,
+          approved: approvedRes.approved,
+          unapprove: item.unapprove,
+          approvals: approvedRes.approvals,
+        })
+      } catch (err) {
+        results.push({
+          ok: false,
+          repo: item.repo,
+          number: item.number,
+          unapprove: item.unapprove,
+          error: err instanceof Error ? err.message : 'Failed to approve merge request',
+        })
+      }
+    }
+
+    clearMrClientCache()
+    if (typeof window !== 'undefined' && results.some((r) => r.ok)) {
+      window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+    }
+
+    if (results.length === 1) {
+      return { ok: results[0].ok, result: results[0] }
+    }
+    const succeeded = results.filter((r) => r.ok).length
+    return {
+      ok: succeeded > 0,
+      result: {
+        total: results.length,
+        succeeded,
+        failed: results.length - succeeded,
+        results,
+      },
+    }
+  }
+
   const remoteUrl = await resolveEdgeRemoteUrl(repoArg)
   const target = resolvePlatformRepoTarget({ remoteUrl })
   if (!target) {
@@ -76,6 +173,38 @@ export async function executeEdgeMrCommentTool(toolName: string, args: Record<st
       onUnauthorized,
     })
     return detail
+  }
+
+  if (toolName === MR_LIST_TOOL_NAME) {
+    const parsed = parseListMergeRequestsArgs(args)
+    try {
+      let branch: string | undefined
+      if (parsed.scope === 'current') {
+        const driver = getGitDriver()
+        const log = await driver.readLog({ repo: parsed.repo || remoteUrl, take: 1 }).catch(() => null)
+        branch = log?.branches?.find((b) => b.current)?.name
+      }
+      const { items } = await listPlatformMergeRequests({
+        remoteUrl: parsed.remoteUrl || remoteUrl,
+        token,
+        scope: parsed.scope,
+        branch,
+        query: parsed.query,
+        username: cred?.username,
+        forceRefresh: parsed.forceRefresh,
+        onUnauthorized,
+      })
+      return {
+        ok: true,
+        result: {
+          scope: parsed.scope,
+          totalCount: items.length,
+          items,
+        },
+      }
+    } catch (err) {
+      return { ok: false, result: { error: err instanceof Error ? err.message : 'Failed to list merge requests' } }
+    }
   }
 
   if (toolName === MR_COMMENT_READ_TOOL_NAME) {

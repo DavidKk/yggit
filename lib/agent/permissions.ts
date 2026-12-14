@@ -435,6 +435,7 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_remove_worktree: { risk: 'destructive', category: 'worktree_remove' },
   yggit_prune_worktrees: { risk: 'destructive', category: 'worktree_remove' },
   yggit_pull_branch: { risk: 'write', category: 'remote_fetch_pull' },
+  yggit_approve_merge_request: { risk: 'write', category: 'remote_push' },
   yggit_post_mr_comment: { risk: 'write', category: 'remote_push' },
   sync_branch: { risk: 'write', category: 'remote_fetch_pull' },
   apply_project_grouping: { risk: 'write', category: 'branch_create_rename' },

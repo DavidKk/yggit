@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 import {
+  approvePlatformMergeRequest,
   clearPlatformApiCache,
   createPlatformMrComment,
   deletePlatformMrComment,
@@ -21,6 +22,7 @@ import type {
   BranchCiStatusSummary,
   CreateMrCommentInput,
   MrListScope,
+  PlatformApprovalResult,
   PlatformAuthStatus,
   PlatformBranchGovernance,
   PlatformMergeRequestDetail,
@@ -400,6 +402,34 @@ export async function updateLocalMrComment(params: {
     onUnauthorized,
   })
   return { status, note: result.note }
+}
+
+export async function approveLocalMergeRequest(params: {
+  repo?: string
+  remoteUrl?: string
+  number: number
+  sha?: string
+  body?: string
+  unapprove?: boolean
+}): Promise<{ status: PlatformAuthStatus } & PlatformApprovalResult> {
+  const { repo, remoteUrl: remoteUrlOverride, number, sha, body, unapprove = false } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
+  if (status.state !== 'ready') {
+    throw new PlatformApiError('Platform authorization is required before approving merge requests', {
+      code: 'UNAUTHENTICATED',
+      status: 401,
+    })
+  }
+  const result = await approvePlatformMergeRequest({
+    remoteUrl,
+    token,
+    number,
+    sha,
+    body,
+    unapprove,
+    onUnauthorized,
+  })
+  return { status, approved: result.approved, approvals: result.approvals }
 }
 
 export async function deleteLocalMrComment(params: { repo?: string; remoteUrl?: string; number: number; noteId: string }): Promise<{ status: PlatformAuthStatus }> {

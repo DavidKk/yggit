@@ -967,5 +967,62 @@ describe('MR/PR API fail-closed policy & UI components', () => {
       expect(container.querySelector('[data-slot="checkbox-box"]')?.getAttribute('data-state')).toBe('indeterminate')
       expect(container.querySelector('[data-slot="checkbox-box"] svg')).not.toBeNull()
     })
+
+    it('renders Approve / Approved toggle actions in MrDetailView for open MRs and PRs', async () => {
+      const onApprove = jest.fn(async () => {})
+      const gitlabDetail = {
+        number: 1937,
+        provider: 'gitlab' as const,
+        title: 'feat(editor): update theme preview',
+        state: 'open' as const,
+        isDraft: false,
+        sourceBranch: 'feat/theme',
+        targetBranch: 'main',
+        headSha: 'abc1234',
+        mergeableStatus: 'mergeable' as const,
+        approvals: { approved: 0, required: 1, approvedBy: [] as string[] },
+        author: { username: 'alice', name: 'Alice' },
+        webUrl: 'https://git.inshopline.com/org/repo/-/merge_requests/1937',
+        updatedAt: '2026-12-14T08:00:00Z',
+      }
+
+      act(() => {
+        root.render(
+          <LocaleProvider initialLocale="zh">
+            <NotificationProvider>
+              <MrDetailView detail={gitlabDetail} currentUsername="david" onApprove={onApprove} showTopBar={false} />
+            </NotificationProvider>
+          </LocaleProvider>
+        )
+      })
+
+      const approveBtn = container.querySelector<HTMLButtonElement>('[data-mr-approve-btn]')
+      expect(approveBtn).not.toBeNull()
+      expect(approveBtn?.getAttribute('aria-label')).toContain('Approve')
+      expect(approveBtn?.getAttribute('aria-pressed')).toBe('false')
+      await act(async () => {
+        approveBtn?.click()
+      })
+      expect(onApprove).toHaveBeenCalledWith({ unapprove: false })
+
+      act(() => {
+        root.render(
+          <LocaleProvider initialLocale="zh">
+            <NotificationProvider>
+              <MrDetailView detail={{ ...gitlabDetail, approvals: { approved: 1, required: 1, approvedBy: ['david'] } }} currentUsername="david" onApprove={onApprove} />
+            </NotificationProvider>
+          </LocaleProvider>
+        )
+      })
+
+      const approvedBtn = container.querySelector<HTMLButtonElement>('[data-mr-approve-btn]')
+      expect(approvedBtn?.getAttribute('aria-pressed')).toBe('true')
+      expect(approvedBtn?.getAttribute('aria-label')).toContain('已批准')
+      expect(approvedBtn?.disabled).toBe(false)
+      await act(async () => {
+        approvedBtn?.click()
+      })
+      expect(onApprove).toHaveBeenCalledWith({ unapprove: true })
+    })
   })
 })

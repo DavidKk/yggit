@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-13T15:47:18.492Z",
-  "toolsHash": "sha256:2fac81a2cd2748c5ecfeb76c78546994c5a809953d26c3acd2fcffa0d2ce68aa",
+  "generatedAt": "2026-12-14T09:54:17.504Z",
+  "toolsHash": "sha256:e1f4667a1eb4ba4f672de9fd0bb63341ed024c7800a34b12d26b2f1d08b3e6af",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -270,6 +270,13 @@
       "contentHash": "sha256:12039dcb188213a91f86120975c2f3886f2b82fa597e95be60bb371ffb44ef61"
     },
     {
+      "name": "yggit_approve_merge_request",
+      "description": "Approve (agree/sign-off on) a single Merge Request / Pull Request OR a batch of MRs/PRs on GitLab/GitHub. Omit number to auto-resolve the current branch MR, pass numbers[] for batch approvals in one repo, or pass items[] for cross-repo batch approvals.",
+      "parametersText": "repo: Repository identifier, path, or remote URL. Defaults to the currently selected repository.\nremoteUrl: Optional remote URL to disambiguate multi-remote repositories.\nnumber: Single Merge Request IID (GitLab) or Pull Request number (GitHub). Omit to resolve the active MR/PR for the current branch.\nnumbers: Optional batch array of MR IIDs / PR numbers within repo to approve in one operation.\nitems: Optional batch array supporting cross-repository MR/PR targets and per-item approval comments.\nbody: Optional approval review comment (supported on GitHub PR reviews).\nunapprove: Revoke an existing approval instead of approving (supported on GitLab).",
+      "aliases": ["同意合并请求", "审批MR", "批准PR", "批量审批MR", "approve merge request", "approve pull request", "batch approve mr"],
+      "contentHash": "sha256:81910ee4792978d2da35fcdbc4d378c1565838409d1b4b5e01f6e69b8ef9a476"
+    },
+    {
       "name": "yggit_audit_branches",
       "description": "Audit local and remote branch refs by kind, author, prefix, multi-glob patterns, age, merge status, or names. Supports pagination and sidebar highlights. When yggit_audit_branches is available, use it for branch listings with multiple filters. Put each requested merge condition in its own field: mergedInto for branches merged INTO a target, notMergedInto for exclusion, and containsBranch for target branches (e.g. patterns=[\"*release*\",\"master\"]) containing a specific source branch (git --contains). Use patterns=[\"feat/*\",\"feature/*\"] (OR matching with * and ?) when a naming category spans multiple prefixes or wildcards like \"*hotfix*\". Default to kind=\"all\" (both local and remote) unless the user explicitly specifies local-only or remote-only; if 0 matches return, inspect suggestedPrefixes/hint before concluding none exist. For a scope-only follow-up, pass kind + reusePreviousFilters=true. Treat the current tool result as evidence.",
       "parametersText": "kind: (local, remote, all)\nminAgeDays\nmaxAgeDays\nprefix: Branch prefix or wildcard pattern (e.g. \"merge/\", \"feat/*\", or \"feat/*,feature/*\").\npatterns: Multiple branch prefixes or glob patterns matching ANY (OR, case-insensitive, supports * and ?, e.g. [\"feat/*\", \"feature/*\"] or [\"*hotfix*\", \"*fix*\"]).\nauthor: Filter by tip commit author name (case-insensitive substring).\nquery: Case-insensitive keyword matching branch name, upstream, remote, or commit author.\nonlyMerged\nmergedInto\nnotMergedInto: Exclude branches already merged into this ref (e.g. \"master\" or \"main\").\ncontainsBranch: Filter branches containing this ref (git --contains, e.g. \"feature/xyz\"). Combine with patterns=[\"*release*\",\"master\"] to check which target branches include a feature/hotfix branch.\nexcludeCurrent\nforce\nnames\nreusePreviousFilters: Reapply the last successful audit filters with the requested kind. Only use for scope-only follow-ups.\noffset\nlimit",
@@ -506,6 +513,13 @@
       "parametersText": "offset\nlimit\nonlyMerges\nonlyConflicts",
       "aliases": [],
       "contentHash": "sha256:df4de6d863aac9073c1d79d3e3a8b89dbe2f298a93ab4d0179561fd0a0cd10fd"
+    },
+    {
+      "name": "yggit_list_merge_requests",
+      "description": "List Merge Requests / Pull Requests for the active or specified repository (open, authored/mine, or current branch). Use before batch approval to inspect MR numbers, titles, CI status, and existing approvals.",
+      "parametersText": "repo: Repository identifier, path, or remote URL. Defaults to the currently selected repository.\nremoteUrl: Optional remote URL to select a specific host/origin in multi-remote repositories.\nscope: Which MR/PR set to list: open (default), mine (authored by current user), or current (current checked-out branch).: (open, mine, current)\nquery: Optional filter text matching title, branch, number, or author.\nforceRefresh: Bypass cached MR/PR list responses and fetch the latest from GitLab/GitHub.",
+      "aliases": ["查看合并请求列表", "待审批MR", "待审批PR", "list merge requests", "list pull requests"],
+      "contentHash": "sha256:44dfacf0184204a00e21198c26e6668e29d4e0da2f83028f9ebaefc829a86967"
     },
     {
       "name": "yggit_list_projects",

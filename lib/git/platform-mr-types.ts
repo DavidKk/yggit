@@ -77,7 +77,7 @@ export interface PlatformMergeRequestSummary {
   pipelineStatus?: PlatformPipelineStatus
   pipelineWebUrl?: string
   failedJobs?: string[]
-  approvals?: { approved: number; required?: number }
+  approvals?: { approved: number; required?: number; approvedBy?: string[] }
   author: { username: string; name?: string; avatarUrl?: string }
   mergedBy?: string
   webUrl: string
@@ -127,6 +127,11 @@ export interface PlatformReviewThread {
 export interface PlatformReviewCommentCollection {
   diffRefs?: PlatformDiffRefs
   threads: PlatformReviewThread[]
+}
+
+export interface PlatformApprovalResult {
+  approved: boolean
+  approvals?: { approved: number; required?: number; approvedBy?: string[] }
 }
 
 export interface CreateMrCommentInput {

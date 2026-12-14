@@ -1,14 +1,15 @@
 import { getGitHubBranchGovernance, getGitLabBranchGovernance } from '@/lib/git/platform-api/branch-governance'
 import { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
-import { getGitHubPullRequestDetail, listGitHubBranchCiStatuses, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
+import { approveGitHubPullRequest, getGitHubPullRequestDetail, listGitHubBranchCiStatuses, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
 import { createGitHubPrComment, deleteGitHubPrComment, listGitHubPrComments, updateGitHubPrComment } from '@/lib/git/platform-api/github-comments'
-import { getGitLabMergeRequestDetail, listGitLabBranchCiStatuses, listGitLabMergeRequests, probeGitLabUser } from '@/lib/git/platform-api/gitlab-adapter'
+import { approveGitLabMergeRequest, getGitLabMergeRequestDetail, listGitLabBranchCiStatuses, listGitLabMergeRequests, probeGitLabUser } from '@/lib/git/platform-api/gitlab-adapter'
 import { createGitLabMrComment, deleteGitLabMrComment, listGitLabMrDiscussions, resolveGitLabMrDiscussion, updateGitLabMrComment } from '@/lib/git/platform-api/gitlab-comments'
 import { getOriginCooldownRemainingSec, PlatformApiError } from '@/lib/git/platform-api/rate-limit-guard'
 import type {
   BranchCiStatusSummary,
   CreateMrCommentInput,
   MrListScope,
+  PlatformApprovalResult,
   PlatformAuthStatus,
   PlatformBranchGovernance,
   PlatformMergeRequestDetail,
@@ -308,6 +309,41 @@ export async function deletePlatformMrComment(
   }
 
   return { target }
+}
+
+export async function approvePlatformMergeRequest(
+  options: PlatformClientRequestOptions & {
+    number: number
+    sha?: string
+    body?: string
+    unapprove?: boolean
+  }
+): Promise<{ target: PlatformRepoTarget | null } & PlatformApprovalResult> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target) return { target: null, approved: false }
+  if (target.provider === 'github') {
+    if (options.unapprove) {
+      throw new PlatformApiError('Revoking a submitted approval directly is only supported on GitLab', { code: 'HTTP_ERROR', status: 400 })
+    }
+    const res = await approveGitHubPullRequest({
+      target,
+      number: options.number,
+      token: options.token,
+      body: options.body,
+      sha: options.sha,
+      onUnauthorized: options.onUnauthorized,
+    })
+    return { target, ...res }
+  }
+  const res = await approveGitLabMergeRequest({
+    target,
+    number: options.number,
+    token: options.token,
+    sha: options.sha,
+    unapprove: options.unapprove,
+    onUnauthorized: options.onUnauthorized,
+  })
+  return { target, ...res }
 }
 
 export async function listPlatformBranchCiStatuses(options: PlatformClientRequestOptions): Promise<{

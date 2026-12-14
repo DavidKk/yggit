@@ -8,8 +8,16 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { getDriverMode } from '@/lib/git/driver'
 import { clearEdgeGitCredential, getStoredEdgeGitCredential } from '@/lib/git/edge-auth'
-import { buildMrCommentsCacheKey, deduplicateMrCommentsRequest, isMrCommentsCacheFresh, readCachedMrComments, writeCachedMrComments } from '@/lib/git/mr-client-cache'
 import {
+  buildMrCommentsCacheKey,
+  clearMrClientCache,
+  deduplicateMrCommentsRequest,
+  isMrCommentsCacheFresh,
+  readCachedMrComments,
+  writeCachedMrComments,
+} from '@/lib/git/mr-client-cache'
+import {
+  approvePlatformMergeRequest,
   createPlatformMrComment,
   deletePlatformMrComment,
   listPlatformMrComments,
@@ -59,6 +67,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
   const [collection, setCollection] = useState<PlatformReviewCommentCollection>({ threads: [] })
   const [currentUsername, setCurrentUsername] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(false)
+  const [approving, setApproving] = useState(false)
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -378,6 +387,57 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
     [effectiveRemoteUrl, mode, mrNumber, notify, repo, t, target, updateCollection]
   )
 
+  const approveMr = useCallback(
+    async (opts?: { unapprove?: boolean; body?: string }) => {
+      if (!repo || !mrNumber || approving) return
+      const unapprove = Boolean(opts?.unapprove)
+      setApproving(true)
+      try {
+        if (mode === 'local') {
+          const res = await fetch('/api/git/mr/approve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              repo,
+              ...(effectiveRemoteUrl ? { remoteUrl: effectiveRemoteUrl } : {}),
+              number: mrNumber,
+              ...(headSha ? { sha: headSha } : {}),
+              ...(unapprove ? { unapprove: true } : {}),
+              ...(opts?.body?.trim() ? { body: opts.body.trim() } : {}),
+            }),
+          })
+          const payload = (await res.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } } | null
+          if (!res.ok || !payload?.ok) {
+            throw new Error(payload?.error?.message || `Request failed (${res.status})`)
+          }
+        } else {
+          if (!target) throw new Error(t('git.mr.errGeneric'))
+          const cred = await getStoredEdgeGitCredential(target.origin)
+          if (!cred?.password) throw new Error(t('git.mr.errAuth'))
+          await approvePlatformMergeRequest({
+            remoteUrl: effectiveRemoteUrl,
+            token: cred.password,
+            number: mrNumber,
+            sha: headSha || undefined,
+            body: opts?.body,
+            unapprove,
+            onUnauthorized: () => void clearEdgeGitCredential(target.origin),
+          })
+        }
+        clearMrClientCache(repo)
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+        }
+        notify.success(unapprove ? t('git.mr.unapproveSuccess') : t('git.mr.approveSuccess'))
+      } catch (err) {
+        notify.error(localizePlatformError(err, t))
+      } finally {
+        if (mountedRef.current) setApproving(false)
+      }
+    },
+    [approving, effectiveRemoteUrl, headSha, mode, mrNumber, notify, repo, t, target]
+  )
+
   const getThreadsForFile = useCallback(
     (filePath: string) => {
       const targetPath = normalizePath(filePath)
@@ -465,6 +525,7 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
     threads: collection.threads,
     diffRefs: effectiveDiffRefs,
     loading,
+    approving,
     currentUsername,
     unresolvedCountByFile,
     refreshComments: () => loadComments({ forceRefresh: true }),
@@ -474,5 +535,6 @@ export function useMrReviewThreads({ repo, mrDetail, remoteUrl }: { repo: string
     toggleResolveThread,
     editNote,
     deleteNote,
+    approveMr,
   }
 }

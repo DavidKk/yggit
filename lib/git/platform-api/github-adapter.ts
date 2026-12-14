@@ -1,7 +1,8 @@
-import { guardedPlatformGet } from '@/lib/git/platform-api/rate-limit-guard'
+import { clearPlatformApiCache, guardedPlatformGet, guardedPlatformMutate } from '@/lib/git/platform-api/rate-limit-guard'
 import type {
   BranchCiStatusSummary,
   MrListScope,
+  PlatformApprovalResult,
   PlatformMergeRequestDetail,
   PlatformMergeRequestSummary,
   PlatformPipelineStatus,
@@ -258,7 +259,8 @@ export async function getGitHubPullRequestDetail(params: {
       latestByReviewer.set(reviewer, r.state)
     }
   }
-  const approvedCount = [...latestByReviewer.values()].filter((s) => s === 'APPROVED').length
+  const approvedBy = [...latestByReviewer.entries()].filter(([, state]) => state === 'APPROVED').map(([reviewer]) => reviewer)
+  const approvedCount = approvedBy.length
 
   const runs = Array.isArray(checkRuns?.check_runs) ? checkRuns.check_runs : []
   const failedJobs = runs.filter((r) => r.conclusion === 'failure' || r.conclusion === 'timed_out').map((r) => r.name)
@@ -268,7 +270,7 @@ export async function getGitHubPullRequestDetail(params: {
 
   return {
     ...baseSummary,
-    approvals: { approved: approvedCount },
+    approvals: { approved: approvedCount, approvedBy },
     pipelineStatus,
     pipelineWebUrl,
     failedJobs: failedJobs.length > 0 ? failedJobs.slice(0, 6) : undefined,
@@ -280,6 +282,41 @@ export async function getGitHubPullRequestDetail(params: {
             headSha: baseSummary.headSha,
           }
         : undefined,
+  }
+}
+
+export async function approveGitHubPullRequest(params: {
+  target: PlatformRepoTarget
+  number: number
+  token?: string
+  body?: string
+  sha?: string
+  onUnauthorized?: () => void
+}): Promise<PlatformApprovalResult> {
+  const { target, number, token, body, sha, onUnauthorized } = params
+  const [slugOwner = '', slugRepo = ''] = (target.repoSlug || '').split('/')
+  const owner = target.owner || slugOwner
+  const repo = target.repo || slugRepo
+  if (!owner || !repo) throw new Error('Invalid GitHub repository target')
+  try {
+    await guardedPlatformMutate({
+      origin: target.origin,
+      url: `${target.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}/reviews`,
+      method: 'POST',
+      headers: githubHeaders(token),
+      body: {
+        event: 'APPROVE',
+        ...(body?.trim() ? { body: body.trim() } : {}),
+        ...(sha?.trim() ? { commit_id: sha.trim() } : {}),
+      },
+      secretsToScrub: [token],
+      onUnauthorized,
+    })
+    return { approved: true }
+  } finally {
+    clearPlatformApiCache(`${target.origin}::gh-pr-reviews::${target.repoSlug}::${number}`)
+    clearPlatformApiCache(`${target.origin}::gh-pr::${target.repoSlug}::${number}`)
+    clearPlatformApiCache(`${target.origin}::gh-prs::${target.repoSlug}`)
   }
 }
 

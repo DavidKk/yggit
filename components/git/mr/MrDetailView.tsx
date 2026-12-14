@@ -1,7 +1,21 @@
 'use client'
 
 import { useMemo } from 'react'
-import { LuCheck, LuCircleX, LuClock, LuFileText, LuFileWarning, LuGitCommitHorizontal, LuGitMerge, LuGitPullRequest, LuLoader, LuTriangleAlert, LuUser, LuX } from 'react-icons/lu'
+import {
+  LuCheck,
+  LuCircleX,
+  LuClock,
+  LuFileText,
+  LuFileWarning,
+  LuGitCommitHorizontal,
+  LuGitMerge,
+  LuGitPullRequest,
+  LuLoader,
+  LuThumbsUp,
+  LuTriangleAlert,
+  LuUser,
+  LuX,
+} from 'react-icons/lu'
 
 import { formatPipelineStatusLabel } from '@/components/git/mr/BranchCiBadge'
 import { MrDescriptionMarkdown } from '@/components/git/mr/MrDescriptionMarkdown'
@@ -27,6 +41,8 @@ interface Props {
   onEditNote?: (threadId: string, noteId: string, body: string) => Promise<void>
   onDeleteNote?: (threadId: string, noteId: string) => Promise<void>
   onPostGeneralComment?: (body: string) => Promise<void>
+  onApprove?: (opts?: { unapprove?: boolean; body?: string }) => Promise<void>
+  approving?: boolean
   onOpenConflictFile?: (path: string) => void
   onOpenContentView?: () => void
   onClose?: () => void
@@ -52,6 +68,8 @@ export function MrDetailView({
   onEditNote,
   onDeleteNote,
   onPostGeneralComment,
+  onApprove,
+  approving = false,
   onOpenConflictFile,
   onOpenContentView,
   onClose,
@@ -130,8 +148,44 @@ export function MrDetailView({
     ) : (
       <span className="text-ink-soft">{branch}</span>
     )
+  const approvedByMe = Boolean(currentUsername && detail.approvals?.approvedBy?.some((username) => username.toLowerCase() === currentUsername.toLowerCase()))
+  const canToggleUnapprove = detail.provider === 'gitlab'
   const linkActions = (
     <div className="flex shrink-0 items-center gap-1">
+      {detail.state === 'open' && onApprove ? (
+        approvedByMe ? (
+          <Button
+            variant="plain"
+            size="mini"
+            data-mr-approve-btn
+            aria-label={canToggleUnapprove ? t('git.mr.unapproveAction') : t('git.mr.approvedByMe')}
+            aria-pressed={true}
+            tooltip={canToggleUnapprove ? t('git.mr.unapproveAction') : t('git.mr.approvedByMe')}
+            loading={approving}
+            disabled={!canToggleUnapprove}
+            className="bg-[color-mix(in_oklab,var(--ok)_14%,transparent)] text-ok hover:enabled:bg-[color-mix(in_oklab,var(--ok)_22%,transparent)] disabled:opacity-90"
+            onClick={() => {
+              if (canToggleUnapprove) void onApprove({ unapprove: true })
+            }}
+          >
+            <LuThumbsUp className="size-3.5" aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button
+            variant="plain"
+            size="mini"
+            data-mr-approve-btn
+            aria-label={t('git.mr.approveAction')}
+            aria-pressed={false}
+            tooltip={approving ? t('git.mr.approvingAction') : t('git.mr.approveAction')}
+            loading={approving}
+            className="text-ink-soft hover:enabled:bg-[color-mix(in_oklab,var(--ok)_12%,transparent)] hover:enabled:text-ok"
+            onClick={() => void onApprove({ unapprove: false })}
+          >
+            <LuThumbsUp className="size-3.5" aria-hidden="true" />
+          </Button>
+        )
+      ) : null}
       <Tooltip content={t('git.mr.openInBrowser')}>
         <Button variant="plain" size="mini" aria-label={t('git.mr.openInBrowser')} onClick={() => window.open(detail.webUrl, '_blank', 'noopener,noreferrer')}>
           <MrProviderIcon provider={detail.provider} className="size-3.5" />
@@ -233,7 +287,16 @@ export function MrDetailView({
                           })()
                         : null}
                       {detail.approvals && detail.approvals.approved > 0 ? (
-                        <span className="text-[11px] text-ink-soft">{t('git.mr.approvalsCount', { count: detail.approvals.approved })}</span>
+                        detail.approvals.approvedBy && detail.approvals.approvedBy.length > 0 ? (
+                          <Tooltip content={t('git.mr.approvedByList', { users: detail.approvals.approvedBy.join(', ') })}>
+                            <span className="inline-flex items-center gap-1 text-[11px] text-ok font-medium">
+                              <LuThumbsUp className="size-3" aria-hidden="true" />
+                              {t('git.mr.approvalsCount', { count: detail.approvals.approved })}
+                            </span>
+                          </Tooltip>
+                        ) : (
+                          <span className="text-[11px] text-ink-soft">{t('git.mr.approvalsCount', { count: detail.approvals.approved })}</span>
+                        )
                       ) : null}
                     </div>
                   ) : null}

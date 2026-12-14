@@ -1,4 +1,5 @@
 import { DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
+import { MR_APPROVAL_AGENT_TOOL_NAMES } from '@/lib/agent/mr-approval-tools'
 import { executeEdgeMrCommentTool } from '@/lib/agent/mr-comment-edge'
 import { MR_COMMENT_AGENT_TOOL_NAMES } from '@/lib/agent/mr-comment-tools'
 import { classifyProjects } from '@/lib/agent/project-categorizer'
@@ -394,7 +395,7 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
     return executeEdgeWorkdeskAgentTool(toolName, args)
   }
 
-  if (MR_COMMENT_AGENT_TOOL_NAMES.has(toolName) && getDriverMode() !== 'local') {
+  if ((MR_COMMENT_AGENT_TOOL_NAMES.has(toolName) || MR_APPROVAL_AGENT_TOOL_NAMES.has(toolName)) && getDriverMode() !== 'local') {
     return executeEdgeMrCommentTool(toolName, args)
   }
 

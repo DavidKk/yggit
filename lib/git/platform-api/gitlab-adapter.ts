@@ -1,7 +1,8 @@
-import { guardedPlatformGet } from '@/lib/git/platform-api/rate-limit-guard'
+import { clearPlatformApiCache, guardedPlatformGet, guardedPlatformMutate } from '@/lib/git/platform-api/rate-limit-guard'
 import type {
   BranchCiStatusSummary,
   MrListScope,
+  PlatformApprovalResult,
   PlatformMergeRequestDetail,
   PlatformMergeRequestSummary,
   PlatformPipelineStatus,
@@ -250,6 +251,7 @@ export async function getGitLabMergeRequestDetail(params: {
       ? {
           approved: Array.isArray(approvals.approved_by) ? approvals.approved_by.length : 0,
           required: approvals.approvals_required,
+          approvedBy: Array.isArray(approvals.approved_by) ? approvals.approved_by.map((entry) => entry.user?.username).filter((name): name is string => Boolean(name)) : [],
         }
       : undefined,
     description: raw.description?.trim() || undefined,
@@ -261,6 +263,46 @@ export async function getGitLabMergeRequestDetail(params: {
             startSha: raw.diff_refs.start_sha || undefined,
           }
         : undefined,
+  }
+}
+
+export async function approveGitLabMergeRequest(params: {
+  target: PlatformRepoTarget
+  number: number
+  token?: string
+  sha?: string
+  unapprove?: boolean
+  onUnauthorized?: () => void
+}): Promise<PlatformApprovalResult> {
+  const { target, number, token, sha, unapprove = false, onUnauthorized } = params
+  const projectId = encodeURIComponent(target.repoSlug)
+  const action = unapprove ? 'unapprove' : 'approve'
+  try {
+    const res = await guardedPlatformMutate<RawGitLabApprovals>({
+      origin: target.origin,
+      url: `${target.apiBaseUrl}/projects/${projectId}/merge_requests/${number}/${action}`,
+      method: 'POST',
+      headers: gitlabHeaders(token),
+      body: !unapprove && sha?.trim() ? { sha: sha.trim() } : undefined,
+      secretsToScrub: [token],
+      onUnauthorized,
+    })
+    const approvedBy = Array.isArray(res?.approved_by) ? res.approved_by.map((entry) => entry.user?.username).filter((name): name is string => Boolean(name)) : undefined
+    return {
+      approved: !unapprove,
+      approvals:
+        res && (approvedBy !== undefined || res.approvals_required !== undefined)
+          ? {
+              approved: approvedBy ? approvedBy.length : 0,
+              required: res.approvals_required,
+              approvedBy,
+            }
+          : undefined,
+    }
+  } finally {
+    clearPlatformApiCache(`${target.origin}::gl-mr-approvals::${target.repoSlug}::${number}`)
+    clearPlatformApiCache(`${target.origin}::gl-mr::${target.repoSlug}::${number}`)
+    clearPlatformApiCache(`${target.origin}::gl-mrs::${target.repoSlug}`)
   }
 }
 

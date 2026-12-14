@@ -73,6 +73,8 @@ export const TOOL_SEARCH_ALIASES: Record<string, readonly string[]> = {
   set_ui_theme: ['切换主题', '深色模式', '浅色模式', 'dark mode', 'light mode'],
   run_git_command: ['执行git命令', '只读git排查', 'run git cli'],
   query_session_logs: ['查询本会话前序阶段结果', 'session log query'],
+  yggit_list_merge_requests: ['查看合并请求列表', '待审批MR', '待审批PR', 'list merge requests', 'list pull requests'],
+  yggit_approve_merge_request: ['同意合并请求', '审批MR', '批准PR', '批量审批MR', 'approve merge request', 'approve pull request', 'batch approve mr'],
   yggit_read_mr_comments: ['查看合并请求评论', '读取MR评论', '读取代码评审意见', 'read mr comments', 'pr review comments'],
   yggit_post_mr_comment: ['发表合并请求评论', '回复MR评论', '添加代码评审评论', 'post mr comment', 'reply pr review'],
   propose_follow_up_actions: ['生成后续建议卡片', '快捷操作建议', 'follow up actions card'],

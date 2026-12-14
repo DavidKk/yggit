@@ -1074,6 +1074,14 @@ export type GitMessages = {
     ciFailed: string
     ciRunning: string
     approvalsCount: string
+    approvedByList: string
+    approveAction: string
+    approvedByMe: string
+    unapproveAction: string
+    approvingAction: string
+    approveSuccess: string
+    unapproveSuccess: string
+    approveFailed: string
     openInBrowser: string
     locateBranchInLog: string
     locateAuthorInLog: string

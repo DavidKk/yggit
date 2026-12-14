@@ -146,6 +146,32 @@ export function summarizeStructuredToolCall(toolName: string, args: Record<strin
     }
   }
 
+  if (toolName === 'yggit_list_merge_requests') {
+    const scope = readStr(args, 'scope') || 'open'
+    return {
+      risk: 'readonly',
+      scope: 'local',
+      category: 'read_status_log',
+      commandPreview,
+      summary: `List ${scope} merge/pull requests`,
+    }
+  }
+
+  if (toolName === 'yggit_approve_merge_request') {
+    const itemCount = Array.isArray(args.items) ? args.items.length : Array.isArray(args.numbers) ? args.numbers.length : 1
+    const unapprove = args.unapprove === true
+    const verb = unapprove ? 'Revoke approval on' : 'Approve'
+    const singleNumber = typeof args.number === 'number' || typeof args.number === 'string' ? String(args.number).trim() : ''
+    const detail = itemCount > 1 ? `${itemCount} MR/PR items` : singleNumber ? `#${singleNumber.replace(/^[#!]/, '')}` : 'current branch MR/PR'
+    return {
+      risk: 'write',
+      scope: 'remote',
+      category: 'remote_push',
+      commandPreview,
+      summary: `${verb} ${detail}`,
+    }
+  }
+
   if (toolName === 'yggit_read_mr_comments') {
     const number = typeof args.number === 'number' || typeof args.number === 'string' ? String(args.number).trim() : ''
     const filePath = readStr(args, 'filePath')

@@ -1,5 +1,6 @@
 import { buildMcpToolDefinitions, executeClientOrMcpTool, type ToolExecutionResponse } from '@/lib/agent/client-tool-handlers'
 import { DELTA_SNAPSHOT_TOOL_DEFINITION } from '@/lib/agent/delta-snapshot-tool'
+import { MR_APPROVAL_AGENT_TOOLS } from '@/lib/agent/mr-approval-tools'
 import { MR_COMMENT_AGENT_TOOLS } from '@/lib/agent/mr-comment-tools'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
 import { ROLLBACK_AGENT_TOOLS } from '@/lib/agent/rollback-tools'
@@ -7,6 +8,7 @@ import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
 import { getDriverMode } from '@/lib/git/driver'
+import { clearMrClientCache } from '@/lib/git/mr-client-cache'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { GET_BRANCHES_TOOL_PROPERTIES } from './branch-pattern-matcher'
@@ -474,6 +476,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     },
   },
   DELTA_SNAPSHOT_TOOL_DEFINITION,
+  ...MR_APPROVAL_AGENT_TOOLS,
   ...MR_COMMENT_AGENT_TOOLS,
   ...ROLLBACK_AGENT_TOOLS,
   ...WORKDESK_AGENT_TOOLS,
@@ -527,6 +530,10 @@ export async function executeAgentTool(
     }
 
     const data = await res.json()
+    if (typeof window !== 'undefined' && (toolName === 'yggit_approve_merge_request' || toolName === 'yggit_post_mr_comment')) {
+      clearMrClientCache(repo)
+      window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+    }
     // If the data returned spotlight targets, include them
     const spotlightTargets = Array.isArray(data.spotlightTargets) ? (data.spotlightTargets as SpotlightTarget[]) : undefined
     const sidebarSpotlightTargets = Array.isArray(data.sidebarSpotlightTargets) ? (data.sidebarSpotlightTargets as AgentSidebarAnnotation[]) : undefined

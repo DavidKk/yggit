@@ -188,6 +188,8 @@ export function GitLogActiveFileViewer({
           onEditNote={mrReviewState?.editNote}
           onDeleteNote={mrReviewState?.deleteNote}
           onPostGeneralComment={mrReviewState ? (body) => mrReviewState.postComment({ body }) : undefined}
+          onApprove={mrReviewState?.approveMr}
+          approving={mrReviewState?.approving}
           showConflictFiles={false}
           onOpenContentView={
             fallbackContentFile
