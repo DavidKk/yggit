@@ -1,11 +1,43 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
-import { assertSafeGitRemoteUrl } from '@/lib/security/ssrf'
+import { parseGitRemoteLocation } from '@/lib/git/remote-location'
+import { assertSafeGitRemoteUrl, isLoopbackHostname } from '@/lib/security/ssrf'
+import { getServiceMode } from '@/lib/service-mode'
 
+import { findLocalCredentialSummary, getProjectRemotes } from './projects'
 import { withLocalRepoWriteLock } from './repo-lock'
 
 const execFileAsync = promisify(execFile)
+
+async function resolveGitRemoteValidationOptions(repo: string, rawUrl: string): Promise<{ allowLan?: boolean }> {
+  if (getServiceMode() === 'remote') return {}
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl.trim())
+  } catch {
+    return {}
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return {}
+  const targetHost = parsed.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '')
+  if (!targetHost || isLoopbackHostname(targetHost)) return {}
+
+  // Allow LAN resolution in local/app mode only when the host is already trusted via saved credentials or configured remotes in this repo.
+  if (findLocalCredentialSummary(parsed.origin).hasSavedToken) {
+    return { allowLan: true }
+  }
+  const existingRemotes = await getProjectRemotes(repo).catch(() => [])
+  for (const item of existingRemotes) {
+    const loc = parseGitRemoteLocation(item.url)
+    if ((loc.kind === 'http' || loc.kind === 'ssh') && loc.host.toLowerCase() === targetHost) {
+      return { allowLan: true }
+    }
+  }
+  return {}
+}
 
 function assertValidRemoteName(name: string): string {
   const clean = name.trim()
@@ -33,7 +65,8 @@ export async function gitGetRemoteUrl(repo: string, remote: string): Promise<str
  */
 export async function gitSetRemoteUrl(repo: string, remote: string, newUrl: string): Promise<{ ok: boolean; message: string }> {
   const cleanRemote = assertValidRemoteName(remote)
-  const safeUrl = await assertSafeGitRemoteUrl(newUrl)
+  const validationOpts = await resolveGitRemoteValidationOptions(repo, newUrl)
+  const safeUrl = await assertSafeGitRemoteUrl(newUrl, validationOpts)
   return withLocalRepoWriteLock(repo, async () => {
     try {
       await execFileAsync('git', ['-C', repo, 'remote', 'set-url', '--', cleanRemote, safeUrl], { timeout: 8000, encoding: 'utf8' })
@@ -81,8 +114,11 @@ export async function gitRemoveRemote(repo: string, remote: string): Promise<{ o
  */
 export async function gitAddRemote(repo: string, name: string, pullUrl: string, pushUrl?: string): Promise<{ ok: boolean; message: string }> {
   const trimmedName = assertValidRemoteName(name)
-  const safePull = await assertSafeGitRemoteUrl(pullUrl)
-  const safePush = pushUrl && pushUrl.trim() && pushUrl.trim() !== safePull ? await assertSafeGitRemoteUrl(pushUrl) : ''
+  const pullOpts = await resolveGitRemoteValidationOptions(repo, pullUrl)
+  const safePull = await assertSafeGitRemoteUrl(pullUrl, pullOpts)
+  const hasDistinctPush = Boolean(pushUrl && pushUrl.trim() && pushUrl.trim() !== safePull)
+  const pushOpts = hasDistinctPush ? await resolveGitRemoteValidationOptions(repo, pushUrl!) : {}
+  const safePush = hasDistinctPush ? await assertSafeGitRemoteUrl(pushUrl!, pushOpts) : ''
   return withLocalRepoWriteLock(repo, async () => {
     try {
       await execFileAsync('git', ['-C', repo, 'remote', 'add', '--', trimmedName, safePull], { timeout: 8000, encoding: 'utf8' })

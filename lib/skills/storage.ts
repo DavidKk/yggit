@@ -84,11 +84,16 @@ export function reconcilePresetSkills(
       continue
     }
 
-    if (current.isCustomized) continue
+    const legacyBuiltinSnapshot =
+      (presetKey === 'builtin_branch_hygiene_advisory' &&
+        (current.content.includes('Guides merged/unmerged branch follow-ups') || current.content.includes('本地的分支有哪些？'))) ||
+      (presetKey.startsWith('builtin_') && /[\u4e00-\u9fff]/.test(current.content) && current.updatedAt === current.createdAt)
+
+    if (current.isCustomized && !legacyBuiltinSnapshot) continue
 
     const currentVersion = current.presetVersion ?? 0
     const nextVersion = preset.presetVersion ?? 1
-    if (currentVersion < nextVersion || !current.triggers || !current.compactHint || (preset.awareness && !current.awareness)) {
+    if (legacyBuiltinSnapshot || currentVersion < nextVersion || !current.triggers || !current.compactHint || (preset.awareness && !current.awareness)) {
       const updated: SkillDescriptor = {
         ...current,
         name: preset.name,
@@ -131,15 +136,21 @@ function openSkillsDb(): Promise<IDBDatabase | null> {
 
 async function persistSkillsBatch(items: SkillDescriptor[], db: IDBDatabase | null): Promise<void> {
   if (!db || items.length === 0) return
-  try {
-    const tx = db.transaction('skills', 'readwrite')
-    const store = tx.objectStore('skills')
-    for (const item of items) {
-      store.put(item)
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction('skills', 'readwrite')
+      const store = tx.objectStore('skills')
+      for (const item of items) {
+        store.put(item)
+      }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+      tx.onabort = () => resolve()
+    } catch {
+      // Fallback cleanly in constrained browser contexts
+      resolve()
     }
-  } catch {
-    // Fallback cleanly in constrained browser contexts
-  }
+  })
 }
 
 export async function listSkills(): Promise<SkillDescriptor[]> {

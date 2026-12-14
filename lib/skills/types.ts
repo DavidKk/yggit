@@ -12,9 +12,12 @@ export interface SkillSource {
   directory?: string
 }
 
+export type AgentSkillAction = 'branch_naming' | 'commit_message' | 'review_comment' | (string & {})
+
 export interface SkillTriggerSpec {
   keywords?: string[]
   afterTools?: string[]
+  actions?: AgentSkillAction[]
 }
 
 export type AwarenessEventKind = 'revisit' | 'rewrite' | 'sync'

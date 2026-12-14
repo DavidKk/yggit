@@ -29,6 +29,13 @@ interface MrRemoteGroupItemProps {
   onCountChange: (sourceId: string, count: number) => void
 }
 
+/** Keep the distinctive trailing segments visible for deeply nested GitLab subgroups. */
+export function formatCompactRepoSlug(repoSlug: string): string {
+  const parts = repoSlug.split('/').filter(Boolean)
+  if (parts.length <= 2) return repoSlug
+  return `…/${parts.slice(-2).join('/')}`
+}
+
 /**
  * Single remote repository sub-group inside the Merge Requests sidebar section.
  * Holds isolated MR list loading, authorization state/modals, and CI badges per `(provider, origin, repoSlug)`.
@@ -102,7 +109,7 @@ export function MrRemoteGroupItem({ repo, source, currentBranch, scope, query, o
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="min-w-0 truncate">
             <span className="font-medium text-ink">{source.remoteName}</span>
-            <span className="ml-1 text-[11px] text-ink-soft">· {source.target.repoSlug}</span>
+            <span className="ml-1 text-[11px] text-ink-soft">· {formatCompactRepoSlug(source.target.repoSlug)}</span>
           </span>
           <Badge tone="neutral" size="mini" dot={false} className="shrink-0 select-none">
             <AnimatedCounter value={totalCount} max={999} />

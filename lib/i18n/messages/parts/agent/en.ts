@@ -419,6 +419,8 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     skillResetPresetConfirmTitle: 'Reset Preset Skill',
     skillResetPresetConfirmDesc: 'Discard custom edits and restore this preset Skill to its default specification?',
     skillResetPresetSuccess: 'Preset skill restored to default',
+    skillPinCodeView: 'Pin Code view',
+    skillUnpinCodeView: 'Unpin Code view',
     toolStatusSuggestionCard: 'Preparing recommendation card...',
     suggestionDismissBtn: 'Dismiss recommendation',
     suggestionDismissedLabel: 'Ignored',

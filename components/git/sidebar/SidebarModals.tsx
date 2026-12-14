@@ -112,15 +112,16 @@ export function SidebarModals({
 
   const handleSaveRemote = async (oldName: string, newName: string, newUrl: string) => {
     const repo = view.repo
-    const prevUrl = editRemoteState.url
+    const prevUrl = editRemoteState.url.trim()
+    const nextUrl = newUrl.trim()
     if (runWithGraphRollback) {
       setEditRemoteState({ open: false, remote: '', url: '' })
-      await runWithGraphRollback(
-        (state) => applyOptimisticRemoteUpdate(state, oldName, newName, newUrl),
+      const updated = await runWithGraphRollback(
+        (state) => applyOptimisticRemoteUpdate(state, oldName, newName, nextUrl),
         async () => {
           const driver = getGitDriver()
-          if (newUrl !== prevUrl) {
-            await driver.setRemoteUrl(repo, oldName, newUrl)
+          if (nextUrl !== prevUrl) {
+            await driver.setRemoteUrl(repo, oldName, nextUrl)
           }
           if (newName !== oldName) {
             await driver.renameRemote(repo, oldName, newName)
@@ -128,19 +129,30 @@ export function SidebarModals({
         },
         'Failed to update remote'
       )
+      if (updated) {
+        await onRefresh?.()
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('yggit:projects_updated'))
+          window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+        }
+      }
       return
     }
     setEditRemoteBusy(true)
     try {
       const driver = getGitDriver()
-      if (newUrl !== prevUrl) {
-        await driver.setRemoteUrl(repo, oldName, newUrl)
+      if (nextUrl !== prevUrl) {
+        await driver.setRemoteUrl(repo, oldName, nextUrl)
       }
       if (newName !== oldName) {
         await driver.renameRemote(repo, oldName, newName)
       }
       setEditRemoteState({ open: false, remote: '', url: '' })
       await onRefresh?.()
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('yggit:projects_updated'))
+        window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
+      }
     } catch (err) {
       notify.error(err instanceof Error ? err.message : 'Failed to update remote')
     } finally {

@@ -61,6 +61,10 @@ describe('SSRF & anti-zombie hardening for local server and desktop app modes', 
     await expect(assertSafeGitRemoteUrl('http://169.254.169.254/latest/meta-data')).rejects.toThrow(/metadata/)
     await expect(assertSafeGitRemoteUrl('http://127.0.0.1:6379/repo.git')).rejects.toThrow(/private or reserved/)
     await expect(assertSafeGitRemoteUrl('https://github.com/org/repo.git')).resolves.toBe('https://github.com/org/repo.git')
+
+    process.env.YGGIT_OUTBOUND_ALLOWED_HOSTS = '10.89.71.7'
+    await expect(assertSafeGitRemoteUrl('https://10.89.71.7/group/repo.git')).resolves.toBe('https://10.89.71.7/group/repo.git')
+    await expect(assertSafeGitRemoteUrl('https://10.89.71.8/group/repo.git')).rejects.toThrow(/private or reserved/)
   })
 
   it('enforces loopback Host pinning in Electron app mode and rejects cross-site mutations', () => {

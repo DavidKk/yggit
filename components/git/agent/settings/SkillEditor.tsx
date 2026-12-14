@@ -3,17 +3,18 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowLeft, LuBookOpen, LuCheck, LuClock, LuCode, LuEye, LuFolderOpen, LuGithub, LuPlus, LuRadar, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
+import { LuArrowLeft, LuBookOpen, LuCheck, LuClock, LuFolderOpen, LuGithub, LuPlus, LuRadar, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Badge, Button, Form, FormActions, FormField, PasswordInput, SwitchToggle, Textarea, TextInput } from '@/components/sk'
+import { Badge, Button, Form, FormActions, FormField, PasswordInput, SwitchToggle, TextInput } from '@/components/sk'
 import { useWorkdeskAgentTasks } from '@/components/workdesk/useWorkdeskAgentTasks'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { withReturnTo } from '@/lib/navigation/detail-return'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
+import { PRESET_SKILL_BY_ID } from '@/lib/skills/presets'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
 import { deleteSkill, listSkills, resetPresetSkill, saveSkill, toggleSkill } from '@/lib/skills/storage'
 import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
@@ -21,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { findWorkdeskTaskForSkill } from '@/lib/workdesk/agent-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
-import { SkillMarkdownEditor, SkillMarkdownPreview } from './SkillMarkdownEditor'
+import { SkillMarkdownComposer } from './SkillMarkdownComposer'
 
 interface SkillEditorProps {
   skillId: string
@@ -44,7 +45,6 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   const [loading, setLoading] = useState(!isNew)
   const [isUpdating, setIsUpdating] = useState(false)
   const [editedContent, setEditedContent] = useState('')
-  const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview')
   const [awarenessOptIn, setAwarenessOptIn] = useState(false)
 
   const linkedWorkdeskTask = useMemo(() => (skill ? findWorkdeskTaskForSkill(skill, agentTasks) : undefined), [agentTasks, skill])
@@ -244,13 +244,16 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     if (!skill) return
     const parsed = parseSkillMarkdown(editedContent)
     const isPreset = Boolean(skill.presetId || skill.source.type === 'builtin')
+    const presetKey = skill.presetId || skill.id
+    const factoryPreset = isPreset ? PRESET_SKILL_BY_ID.get(presetKey) : undefined
+    const isActuallyCustomized = isPreset ? editedContent.trim() !== (factoryPreset?.content || '').trim() : undefined
     const updated: SkillDescriptor = {
       ...skill,
       name: parsed.name || skill.name,
       description: parsed.description || skill.description,
       ...(parsed.triggers ? { triggers: parsed.triggers } : {}),
       ...(parsed.compactHint ? { compactHint: parsed.compactHint } : {}),
-      ...(isPreset ? { presetId: skill.presetId || skill.id, isCustomized: true } : {}),
+      ...(isPreset ? { presetId: presetKey, isCustomized: Boolean(isActuallyCustomized) } : {}),
       awarenessEnabled: awarenessOptIn,
       content: editedContent,
       updatedAt: Date.now(),
@@ -400,13 +403,12 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
               </FormField>
 
               <FormField layout="vertical" label="SKILL.md Specification & Instructions">
-                <Textarea
-                  fullWidth
-                  rows={12}
-                  placeholder={`---\nname: my-skill\ndescription: How agent solves specific problems\n---\n\n# Workflow Instructions\n1. Review diff impact.\n2. Verify concurrency safety.`}
+                <SkillMarkdownComposer
+                  id="new-skill-markdown-composer"
                   value={localContent}
-                  onChange={(e) => setLocalContent(e.target.value)}
-                  className="font-mono"
+                  onChange={setLocalContent}
+                  height={320}
+                  placeholder={`---\nname: my-skill\ndescription: How agent solves specific problems\n---\n\n# Workflow Instructions\n1. Review diff impact.\n2. Verify concurrency safety.`}
                 />
               </FormField>
 
@@ -533,50 +535,34 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         }
       >
         <div className="flex flex-col gap-3">
-          {/* View mode switcher (Preview / Code) + GitHub sync button */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center rounded-md border border-line bg-paper-2 p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode('preview')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  viewMode === 'preview' ? 'bg-panel text-accent font-semibold shadow-xs' : 'text-ink-soft hover:text-ink'
-                )}
-              >
-                <LuEye className="size-3.5" aria-hidden="true" />
-                <span>Preview</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('code')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  viewMode === 'code' ? 'bg-panel text-accent font-semibold shadow-xs' : 'text-ink-soft hover:text-ink'
-                )}
-              >
-                <LuCode className="size-3.5" aria-hidden="true" />
-                <span>Code</span>
-              </button>
-            </div>
-
-            {isGitHub && (
-              <Button
-                variant="default"
-                size="sm"
-                disabled={isUpdating}
-                loading={isUpdating}
-                onClick={() => void handleCheckUpdate()}
-                title="Check and sync latest version from GitHub"
-              >
-                <LuRefreshCw className={cn('size-3.5 mr-1', isUpdating && 'animate-spin')} />
-                <span>Check for Updates</span>
-              </Button>
-            )}
-          </div>
-
-          {/* Unboxed Preview or Highlighted Code Editor */}
-          {viewMode === 'preview' ? <SkillMarkdownPreview value={activeContent} /> : <SkillMarkdownEditor value={activeContent} onChange={setEditedContent} height={420} />}
+          {/* Comment-style Markdown composer: compact Preview at rest, click anywhere to edit raw SKILL.md */}
+          <SkillMarkdownComposer
+            key={skill?.id}
+            id="skill-detail-markdown-composer"
+            value={activeContent}
+            onChange={setEditedContent}
+            height={420}
+            headerActions={
+              isGitHub ? (
+                <>
+                  <span className="mx-0.5 h-3.5 w-px bg-line/80" aria-hidden="true" />
+                  <Button
+                    type="button"
+                    variant="plain"
+                    size="mini"
+                    disabled={isUpdating}
+                    loading={isUpdating}
+                    onClick={() => void handleCheckUpdate()}
+                    tooltip="Check and sync latest version from GitHub"
+                    aria-label="Check for Updates"
+                  >
+                    <LuRefreshCw className={cn('size-3.5', isUpdating && 'animate-spin')} aria-hidden="true" />
+                    <span>Check for Updates</span>
+                  </Button>
+                </>
+              ) : undefined
+            }
+          />
 
           {/* Opt-in switch deciding whether this Skill appears in Workdesk Watch Rules */}
           <FormField

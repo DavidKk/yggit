@@ -369,6 +369,7 @@ export const gitKo: GitMessages = {
     revealInFinder: 'Finder / 파일 탐색기에서 보기',
     copyRepoUrl: '저장소 URL 복사',
     openInBrowser: '브라우저에서 원격 열기',
+    openInNewTab: '새 탭에서 열기',
     removeFromSwitcher: '프로젝트 전환기에서 제거',
     groupAction: '작업',
     groupCopy: '복사',

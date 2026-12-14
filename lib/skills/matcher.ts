@@ -107,6 +107,21 @@ export function matchSkillsForPrompt(prompt: string, skills: SkillDescriptor[], 
 }
 
 /**
+ * Matches enabled skills bound to an inline Agent writing/editing action (e.g. `branch_naming`, `commit_message`, `review_comment`).
+ */
+export function matchSkillsForAction(action: string, skills: SkillDescriptor[]): SkillDescriptor[] {
+  const target = action.trim().toLowerCase()
+  if (!target) return []
+
+  return skills.filter((skill) => {
+    if (!skill.enabled) return false
+    const actions = skill.triggers?.actions ?? (skill.content ? parseSkillMarkdown(skill.content).triggers?.actions : undefined)
+    if (!actions || actions.length === 0) return false
+    return actions.some((entry) => entry.trim().toLowerCase() === target)
+  })
+}
+
+/**
  * Builds instructions prompt injected into agent's system message.
  * Uses compact summaries for low-budget browser models and full Markdown for standard/large models.
  */

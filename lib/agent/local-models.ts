@@ -108,15 +108,15 @@ export async function inspectLocalModelCache(repository?: string): Promise<Local
     const keys = await cache.keys()
     const matching = repository ? keys.filter((req) => req.url.includes(`/${repository}/`)) : keys
 
-    let bytes = 0
-    for (const req of matching) {
-      const res = await cache.match(req)
-      const len = res?.headers.get('content-length')
-      if (len) {
-        const parsed = Number.parseInt(len, 10)
-        if (Number.isFinite(parsed) && parsed > 0) bytes += parsed
-      }
-    }
+    const lengths = await Promise.all(
+      matching.map(async (req) => {
+        const res = await cache.match(req)
+        const len = res?.headers.get('content-length')
+        const parsed = len ? Number.parseInt(len, 10) : 0
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+      })
+    )
+    const bytes = lengths.reduce((acc, cur) => acc + cur, 0)
     return { supported: true, fileCount: matching.length, bytes }
   } catch {
     return { supported: false, fileCount: 0, bytes: 0 }

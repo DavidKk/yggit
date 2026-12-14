@@ -98,26 +98,31 @@ export function buildCiTooltip({ summary, ahead, t }: { summary: BranchCiStatusS
 }
 
 /**
- * Compact sidebar CI indicator shown inline beside branch status badges.
- * Displays only failed and running/pending states to keep clean branches free of visual clutter,
- * and opens the native GitLab/GitHub pipeline URL directly in a new tab on click.
+ * Compact sidebar CI dot indicator placed in the left gutter of branch rows (`BranchTree`),
+ * matching the MR list status dots and FolderCiDot visual language.
+ * Displays only failed and running/pending states and opens the pipeline URL on click.
  */
-export function BranchCiBadge({ summary, ahead, className }: { summary?: BranchCiStatusSummary; ahead?: number; className?: string }) {
+export function BranchCiBadge({ summary, ahead, className, style }: { summary?: BranchCiStatusSummary; ahead?: number; className?: string; style?: React.CSSProperties }) {
   const t = useT()
   if (!summary) return null
   if (summary.status !== 'failed' && summary.status !== 'running' && summary.status !== 'pending') return null
 
   const isFailed = summary.status === 'failed'
   const tooltipText = buildCiTooltip({ summary, ahead, t })
-  const iconNode = isFailed ? <LuCircleX className="size-3.5 shrink-0" aria-hidden="true" /> : <LuLoaderCircle className="size-3 shrink-0 animate-spin" aria-hidden="true" />
+  const dotNode = <span className={cn('size-1.5 rounded-full', isFailed ? 'bg-fail' : 'animate-pulse bg-warn')} />
 
   const safeWebUrl = isSafeHttpUrl(summary.webUrl) ? summary.webUrl : ''
 
   if (!safeWebUrl) {
     return (
       <Tooltip content={tooltipText} placement="top">
-        <span className={cn('inline-flex items-center', isFailed ? 'text-fail' : 'text-warn', className)} aria-label={tooltipText}>
-          {iconNode}
+        <span
+          data-branch-ci-status={summary.status}
+          aria-label={tooltipText}
+          style={style}
+          className={cn('inline-flex size-3 shrink-0 items-center justify-center select-none', className)}
+        >
+          {dotNode}
         </span>
       </Tooltip>
     )
@@ -129,24 +134,21 @@ export function BranchCiBadge({ summary, ahead, className }: { summary?: BranchC
         type="button"
         data-branch-ci-status={summary.status}
         aria-label={tooltipText}
+        style={style}
         onClick={(e) => {
           e.stopPropagation()
           openSafeExternalUrl(safeWebUrl)
         }}
-        className={cn(
-          'inline-flex cursor-pointer items-center justify-center rounded p-0.5 transition-colors hover:bg-[var(--overlay-08)]',
-          isFailed ? 'text-fail hover:text-fail' : 'text-warn hover:text-warn',
-          className
-        )}
+        className={cn('inline-flex size-3 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--overlay-08)]', className)}
       >
-        {iconNode}
+        {dotNode}
       </button>
     </Tooltip>
   )
 }
 
-/** Aggregated dot shown on collapsed branch folders when one or more child branches have failed/running builds. */
-export function FolderCiDot({ failedCount, runningCount }: { failedCount: number; runningCount: number }) {
+/** Aggregated dot shown in the left gutter of collapsed branch folders when one or more child branches have failed/running builds. */
+export function FolderCiDot({ failedCount, runningCount, className, style }: { failedCount: number; runningCount: number; className?: string; style?: React.CSSProperties }) {
   const t = useT()
   const total = failedCount + runningCount
   if (total === 0) return null
@@ -156,8 +158,11 @@ export function FolderCiDot({ failedCount, runningCount }: { failedCount: number
       <span
         data-folder-ci-dot={failedCount > 0 ? 'failed' : 'running'}
         aria-label={label}
-        className={cn('size-1.5 shrink-0 rounded-full select-none', failedCount > 0 ? 'bg-fail' : 'animate-pulse bg-warn')}
-      />
+        style={style}
+        className={cn('inline-flex size-3 shrink-0 items-center justify-center select-none', className)}
+      >
+        <span className={cn('size-1.5 rounded-full', failedCount > 0 ? 'bg-fail' : 'animate-pulse bg-warn')} />
+      </span>
     </Tooltip>
   )
 }

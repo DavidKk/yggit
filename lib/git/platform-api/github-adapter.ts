@@ -306,9 +306,25 @@ function mapGitHubWorkflowStatus(status?: string | null, conclusion?: string | n
   return undefined
 }
 
+function isActiveWorkflowStatus(status: PlatformPipelineStatus): boolean {
+  return status === 'running' || status === 'pending'
+}
+
+function shouldReplaceGitHubCi(existing: BranchCiStatusSummary | undefined, next: BranchCiStatusSummary): boolean {
+  if (!existing) return true
+  // Prefer an active run over an older completed failure when a newer run/re-run is already executing.
+  if (isActiveWorkflowStatus(next.status) && !isActiveWorkflowStatus(existing.status) && next.updatedAt >= existing.updatedAt) {
+    return true
+  }
+  if (isActiveWorkflowStatus(existing.status) && !isActiveWorkflowStatus(next.status) && existing.updatedAt >= next.updatedAt) {
+    return false
+  }
+  return CI_STATUS_PRIORITY[next.status] > CI_STATUS_PRIORITY[existing.status]
+}
+
 /**
  * Fetches recent repository workflow runs in a single call and aggregates status per branch.
- * For branches with multiple concurrent workflows on the latest head_sha, keeps the highest-severity status (failed > running > pending > canceled > success).
+ * For branches with multiple concurrent workflows on the latest head_sha, keeps active runs over older failures and otherwise picks highest severity.
  */
 export async function listGitHubBranchCiStatuses(params: {
   target: PlatformRepoTarget
@@ -368,7 +384,7 @@ export async function listGitHubBranchCiStatuses(params: {
       if (!seenCommitWf.has(wfKey)) {
         seenCommitWf.add(wfKey)
         const existingCommit = byCommit[shaKey]
-        if (!existingCommit || CI_STATUS_PRIORITY[mappedStatus] > CI_STATUS_PRIORITY[existingCommit.status]) {
+        if (shouldReplaceGitHubCi(existingCommit, summary)) {
           byCommit[shaKey] = summary
         }
       }
@@ -391,7 +407,7 @@ export async function listGitHubBranchCiStatuses(params: {
     seenWf.add(wfKey)
 
     const existing = byBranch[branch]
-    if (!existing || CI_STATUS_PRIORITY[mappedStatus] > CI_STATUS_PRIORITY[existing.status]) {
+    if (shouldReplaceGitHubCi(existing, summary)) {
       byBranch[branch] = summary
     }
   }

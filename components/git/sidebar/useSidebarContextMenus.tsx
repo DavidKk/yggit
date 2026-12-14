@@ -141,29 +141,14 @@ export function useSidebarContextMenus({
 
     const items: FloatingMenuItem[] = [
       {
-        key: 'fast-forward-tag',
-        label: t('git.operations.fastForwardTagTo', { tag: tag.name, branch: currentBranch }) || `Fast-forward ${tag.name} to ${currentBranch}`,
+        key: 'merge-tag-into-current',
+        label: t('git.operations.mergeTagIntoBranch', { tag: tag.name, branch: currentBranch }) || `Merge ${tag.name} into ${currentBranch}`,
         icon: <LuGitMerge className="size-3.5 shrink-0 text-accent" />,
         onSelect: async () => {
           try {
             const driver = getGitDriver()
             await driver.mergeBranch(view.repo, tag.name)
-            notify.success(`Fast-forwarded ${tag.name} to ${currentBranch}`)
-            await onRefresh?.()
-          } catch (err) {
-            notify.error(err instanceof Error ? err.message : 'Fast-forward failed')
-          }
-        },
-      },
-      {
-        key: 'merge-into-tag',
-        label: t('git.operations.mergeBranchIntoTag', { branch: currentBranch, tag: tag.name }) || `Merge ${currentBranch} into ${tag.name}`,
-        icon: <LuGitMerge className="size-3.5 shrink-0 text-ink-soft" />,
-        onSelect: async () => {
-          try {
-            const driver = getGitDriver()
-            await driver.mergeBranch(view.repo, tag.tip)
-            notify.success(`Merged ${currentBranch} into ${tag.name}`)
+            notify.success(`Merged ${tag.name} into ${currentBranch}`)
             await onRefresh?.()
           } catch (err) {
             notify.error(err instanceof Error ? err.message : 'Merge failed')

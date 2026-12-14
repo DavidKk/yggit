@@ -414,11 +414,7 @@ export async function assertSafeGitRemoteUrl(rawUrl: string, options?: OutboundU
   }
 
   if (/^https?:\/\//i.test(trimmed)) {
-    await assertSafeOutboundUrl(trimmed, {
-      ...options,
-      allowLan: options?.allowLan ?? (getServiceMode() !== 'remote' && process.env.YGGIT_ALLOW_PRIVATE_NETWORK === '1'),
-      allowLoopback: options?.allowLoopback ?? (getServiceMode() !== 'remote' && process.env.YGGIT_ALLOW_LOOPBACK === '1'),
-    })
+    await assertSafeOutboundUrl(trimmed, options)
     return trimmed
   }
 

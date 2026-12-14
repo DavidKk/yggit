@@ -20,6 +20,7 @@ import {
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { useMultiRemoteBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
+import { useMultiRemoteBranchGovernance } from '@/components/git/hooks/useBranchGovernance'
 import { useRemoteHostAuthStates } from '@/components/git/hooks/useRemoteHostAuthStates'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -175,6 +176,7 @@ export function useSidebarSections({
     [view.remoteSources, view.remoteUrl]
   )
   const { ciByBranch, ciByRemoteName } = useMultiRemoteBranchCiStatuses({ repo: view.repo, sources: distinctPlatformRemotes })
+  const { governanceByRemoteName } = useMultiRemoteBranchGovernance({ repo: view.repo, sources: distinctPlatformRemotes })
   const remoteAuthBySource = useRemoteHostAuthStates({ remoteUrl: view.remoteUrl, remoteSources: view.remoteSources })
   const animatedStashes = useAnimatedStashList(filteredStashes, view.repo)
 
@@ -222,6 +224,7 @@ export function useSidebarSections({
                   parentId={row.parentId}
                   repo={view.repo}
                   ciByBranch={ciByBranch}
+                  governanceByRemoteName={governanceByRemoteName}
                   sidebarSpotlightMap={sidebarSpotlightMap}
                   onClearSidebarSpotlight={onClearSidebarSpotlight}
                   onBranchHoverStart={onBranchHoverStart}
@@ -267,6 +270,7 @@ export function useSidebarSections({
           const sourceUpdates = updatesByRemote.get(group.source) || 0
           const authState = remoteAuthBySource.get(group.source)
           const remoteCiByBranch = ciByRemoteName.get(group.source) ?? ciByBranch
+          const remoteGovernance = governanceByRemoteName.get(group.source)
           const authTooltip = authState
             ? authState.authorized
               ? t('git.mr.remoteAuthReadyTip', { host: authState.host, username: authState.username || authState.host })
@@ -308,7 +312,7 @@ export function useSidebarSections({
                   >
                     {expanded ? <LuChevronDown className="size-3 shrink-0" aria-hidden /> : <LuChevronRight className="size-3 shrink-0" aria-hidden />}
                   </span>
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                     <span data-git-sidebar-label className="min-w-0 truncate whitespace-nowrap text-left text-xs select-text">
                       {group.source}
                     </span>
@@ -387,6 +391,7 @@ export function useSidebarSections({
                           repo={view.repo}
                           updateByName={updateByName}
                           ciByBranch={remoteCiByBranch}
+                          governance={remoteGovernance}
                           remoteSource={group.source}
                           sidebarSpotlightMap={sidebarSpotlightMap}
                           onClearSidebarSpotlight={onClearSidebarSpotlight}

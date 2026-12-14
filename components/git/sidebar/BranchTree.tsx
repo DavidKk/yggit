@@ -4,15 +4,17 @@ import React from 'react'
 import { LuChevronDown, LuChevronRight, LuFolder } from 'react-icons/lu'
 
 import { BranchCiBadge, FolderCiDot, resolveBranchCiSummary, summarizeFolderCiIssues } from '@/components/git/mr/BranchCiBadge'
+import { RemoteBranchGovernanceBadges } from '@/components/git/mr/RemoteBranchGovernanceBadges'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
-import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
+import { resolveBranchGovernanceForItem } from '@/lib/git/branch-governance'
+import type { BranchCiStatusSummary, PlatformBranchGovernance } from '@/lib/git/platform-mr-types'
 import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 import { LocalBranchStatusBadges, SidebarRow } from './SidebarRow'
-import { type BranchItem, type BranchNode, sidebarRowStateClass } from './sidebarUtils'
+import { type BranchItem, type BranchNode, resolveSidebarLeftDotLayout, sidebarRowStateClass } from './sidebarUtils'
 
 export interface BranchTreeProps {
   nodes: BranchNode[]
@@ -33,6 +35,8 @@ export interface BranchTreeProps {
   repo?: string
   updateByName?: Map<string, GitRemoteProbe>
   ciByBranch?: Map<string, BranchCiStatusSummary>
+  governance?: PlatformBranchGovernance
+  governanceByRemoteName?: Map<string, PlatformBranchGovernance>
   remoteSource?: string
   sidebarSpotlightMap?: Map<string, AgentSidebarAnnotation>
   onClearSidebarSpotlight?: () => void
@@ -62,6 +66,8 @@ export function BranchTree({
   repo: _repo,
   updateByName,
   ciByBranch,
+  governance,
+  governanceByRemoteName,
   remoteSource,
   sidebarSpotlightMap,
   onClearSidebarSpotlight,
@@ -72,6 +78,7 @@ export function BranchTree({
   onBranchHoverEnd,
 }: BranchTreeProps) {
   const t = useT()
+  const leftDotLayout = resolveSidebarLeftDotLayout(depth)
   return (
     <>
       {nodes.map((node) => {
@@ -79,6 +86,16 @@ export function BranchTree({
         if (node.children.length === 0 && node.item) {
           const probe = updateByName?.get(node.item.name)
           const ciSummary = resolveBranchCiSummary({ item: node.item, kind, ciByBranch, remoteSource })
+          const visibleCiSummary = ciSummary && (ciSummary.status === 'failed' || ciSummary.status === 'running' || ciSummary.status === 'pending') ? ciSummary : undefined
+          const govTarget = resolveBranchGovernanceForItem({
+            kind,
+            branchPath: node.item.path,
+            branchName: node.item.name,
+            upstream: node.item.upstream,
+            remoteSource,
+            governance,
+            governanceByRemoteName,
+          })
           const itemKey = `${kind}:${node.item.name}`
           const spotlightTarget = sidebarSpotlightMap?.get(itemKey)
           const isSelected = Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}`
@@ -110,7 +127,19 @@ export function BranchTree({
               behind={node.item.behind}
               upstream={node.item.upstream}
               kind={kind}
-              rightSlot={ciSummary ? <BranchCiBadge summary={ciSummary} ahead={kind === 'local' ? node.item.ahead : undefined} /> : undefined}
+              leftSlot={visibleCiSummary ? <BranchCiBadge summary={visibleCiSummary} ahead={kind === 'local' ? node.item.ahead : undefined} /> : undefined}
+              statusSlot={
+                govTarget ? (
+                  <RemoteBranchGovernanceBadges
+                    branchPath={govTarget.branchPath}
+                    branchName={govTarget.branchName}
+                    remoteSource={govTarget.remoteSource}
+                    upstream={govTarget.upstream}
+                    governance={govTarget.governance}
+                    active={isSelected}
+                  />
+                ) : undefined
+              }
               onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}
               onClick={(event) => {
                 if (onBranchClick) onBranchClick(event, node.item!, kind)
@@ -130,7 +159,20 @@ export function BranchTree({
         const folderItemKey = node.item ? `${kind}:${node.item.name}` : undefined
         const folderSpotlight = folderItemKey ? sidebarSpotlightMap?.get(folderItemKey) : undefined
         const folderBranchCi = node.item ? resolveBranchCiSummary({ item: node.item, kind, ciByBranch, remoteSource }) : undefined
+        const visibleFolderCi =
+          folderBranchCi && (folderBranchCi.status === 'failed' || folderBranchCi.status === 'running' || folderBranchCi.status === 'pending') ? folderBranchCi : undefined
         const folderCiIssues = !expanded && !node.item ? summarizeFolderCiIssues(node, kind, ciByBranch, remoteSource) : { failedCount: 0, runningCount: 0 }
+        const folderGovTarget = node.item
+          ? resolveBranchGovernanceForItem({
+              kind,
+              branchPath: node.item.path,
+              branchName: node.item.name,
+              upstream: node.item.upstream,
+              remoteSource,
+              governance,
+              governanceByRemoteName,
+            })
+          : null
         return (
           <div key={folderId}>
             <div
@@ -146,7 +188,7 @@ export function BranchTree({
               aria-current={branchActive ? 'true' : undefined}
               data-current={isCurrentBranch ? 'true' : undefined}
               className={cn(
-                'group/folder flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset',
+                'group/folder relative flex h-8 w-full cursor-pointer select-text items-center justify-start gap-1.5 rounded-none px-2 font-normal text-xs transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset',
                 folderSpotlight ? 'focus-visible:ring-accent' : isCurrentBranch ? 'focus-visible:ring-ok' : 'focus-visible:ring-focus-contrast',
                 sidebarRowStateClass({
                   current: isCurrentBranch,
@@ -210,6 +252,21 @@ export function BranchTree({
                 handleTreeParentKey(event, parentId)
               }}
             >
+              {node.item && visibleFolderCi ? (
+                <BranchCiBadge
+                  summary={visibleFolderCi}
+                  ahead={kind === 'local' ? node.item.ahead : undefined}
+                  className={cn('absolute top-1/2 -translate-y-1/2', leftDotLayout.boxClass)}
+                  style={{ left: leftDotLayout.left }}
+                />
+              ) : !node.item && folderCiIssues.failedCount + folderCiIssues.runningCount > 0 ? (
+                <FolderCiDot
+                  failedCount={folderCiIssues.failedCount}
+                  runningCount={folderCiIssues.runningCount}
+                  className={cn('absolute top-1/2 -translate-y-1/2', leftDotLayout.boxClass)}
+                  style={{ left: leftDotLayout.left }}
+                />
+              ) : null}
               <span
                 role="button"
                 tabIndex={-1}
@@ -222,28 +279,37 @@ export function BranchTree({
                 {expanded ? <LuChevronDown className="size-3" aria-hidden /> : <LuChevronRight className="size-3" aria-hidden />}
               </span>
               <LuFolder className={cn('size-3 shrink-0 select-none', branchActive || folderSpotlight ? 'text-current' : 'text-ink-soft')} aria-hidden />
-              <span data-git-sidebar-label className="min-w-0 flex-1 truncate whitespace-nowrap text-left text-xs select-text">
-                {node.label}
-              </span>
-              {node.item ? (
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                <span data-git-sidebar-label className="min-w-0 truncate whitespace-nowrap text-left text-xs select-text">
+                  {node.label}
+                </span>
+                {folderGovTarget ? (
+                  <RemoteBranchGovernanceBadges
+                    branchPath={folderGovTarget.branchPath}
+                    branchName={folderGovTarget.branchName}
+                    remoteSource={folderGovTarget.remoteSource}
+                    upstream={folderGovTarget.upstream}
+                    governance={folderGovTarget.governance}
+                    active={branchActive}
+                  />
+                ) : null}
+                {node.item && soloBranch === node.item.name ? (
+                  <span className="shrink-0 rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
+                ) : null}
+              </div>
+              {node.item &&
+              kind === 'local' &&
+              ((node.item.ahead !== undefined && node.item.ahead > 0) ||
+                (node.item.behind !== undefined && node.item.behind > 0) ||
+                Boolean(!node.item.upstream && onSetUpstream)) ? (
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
-                  {kind === 'local' && (
-                    <LocalBranchStatusBadges
-                      ahead={node.item.ahead}
-                      behind={node.item.behind}
-                      upstream={node.item.upstream}
-                      onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}
-                      hoverVisibleClass="group-hover/folder:opacity-100"
-                    />
-                  )}
-                  {folderBranchCi ? <BranchCiBadge summary={folderBranchCi} ahead={kind === 'local' ? node.item.ahead : undefined} /> : null}
-                  {soloBranch === node.item.name ? (
-                    <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
-                  ) : null}
-                </div>
-              ) : folderCiIssues.failedCount + folderCiIssues.runningCount > 0 ? (
-                <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
-                  <FolderCiDot failedCount={folderCiIssues.failedCount} runningCount={folderCiIssues.runningCount} />
+                  <LocalBranchStatusBadges
+                    ahead={node.item.ahead}
+                    behind={node.item.behind}
+                    upstream={node.item.upstream}
+                    onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}
+                    hoverVisibleClass="group-hover/folder:opacity-100"
+                  />
                 </div>
               ) : null}
             </div>

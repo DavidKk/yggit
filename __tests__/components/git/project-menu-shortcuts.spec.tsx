@@ -307,4 +307,133 @@ describe('Project menu shortcuts', () => {
     })
     expect(onOpenTarget).toHaveBeenCalledWith('/repos/sline-theme-editor')
   })
+
+  it('supports Finder-style type-ahead jump to first matching project, cycling, and auto-expanding collapsed folders without focus outlines', async () => {
+    const onOpenTarget = jest.fn()
+    const projects: GitProjectView[] = [
+      {
+        id: 'p-z',
+        name: 'zeta-tools',
+        group: 'Backend',
+        host: 'gitlab',
+        localPath: '/repos/zeta-tools',
+        httpsUrl: '',
+        local: true,
+        remote: false,
+        authorized: false,
+      },
+      {
+        id: 'p-a1',
+        name: 'admin',
+        group: 'Backend',
+        host: 'gitlab',
+        localPath: '/repos/admin',
+        httpsUrl: '',
+        local: true,
+        remote: false,
+        authorized: false,
+      },
+      {
+        id: 'p-a2',
+        name: 'api-gateway',
+        group: 'Backend',
+        host: 'gitlab',
+        localPath: '/repos/api-gateway',
+        httpsUrl: '',
+        local: true,
+        remote: false,
+        authorized: false,
+      },
+      {
+        id: 'p-t1',
+        name: 'ticket-janitor',
+        group: 'CollapsedGroup',
+        host: 'gitlab',
+        localPath: '/repos/ticket-janitor',
+        httpsUrl: '',
+        local: true,
+        remote: false,
+        authorized: false,
+      },
+    ]
+
+    function TypeAheadHarness() {
+      const panelRef = useRef<HTMLDivElement>(null)
+      const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+        Backend: true,
+        CollapsedGroup: false,
+      })
+      const { highlightedKey } = useProjectMenuShortcuts({
+        open: true,
+        busy: false,
+        modalOpen: false,
+        suppressListNav: false,
+        query: '',
+        visibleFolders: ['Backend', 'CollapsedGroup'],
+        openGroups,
+        setOpenGroups,
+        listed: projects,
+        listedTemporary: [],
+        temporaryExpanded: false,
+        panelRef,
+        onShow: jest.fn(),
+        onClose: jest.fn(),
+        onAddLocal: jest.fn(),
+        onOpenAddRemote: jest.fn(),
+        onOpenImportGroup: jest.fn(),
+        onOpenCreateFolder: jest.fn(),
+        onActivateWorkdesk: jest.fn(),
+        onOpenTarget,
+        onCloneProject: jest.fn(),
+      })
+      return (
+        <div ref={panelRef} data-highlighted={highlightedKey || ''} data-collapsed-expanded={String(openGroups.CollapsedGroup !== false)}>
+          {projects
+            .filter((p) => openGroups[p.group] !== false)
+            .map((p) => (
+              <div key={p.id} data-project-nav-key={`project:${p.id}`}>
+                <button type="button" data-testid={`btn-${p.id}`} className="outline-none focus-visible:ring-0">
+                  {p.name}
+                </button>
+              </div>
+            ))}
+        </div>
+      )
+    }
+
+    await act(async () => {
+      root.render(<TypeAheadHarness />)
+    })
+
+    const el = () => host.firstElementChild as HTMLElement
+
+    // Typing 'a' without Cmd+F immediately highlights & focuses the first 'a*' project (admin)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+    })
+    expect(el().dataset.highlighted).toBe('project:p-a1')
+    expect((document.activeElement as HTMLElement)?.dataset.testid).toBe('btn-p-a1')
+
+    // Pressing 'a' again cycles to the next 'a*' project (api-gateway)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+    })
+    expect(el().dataset.highlighted).toBe('project:p-a2')
+    expect((document.activeElement as HTMLElement)?.dataset.testid).toBe('btn-p-a2')
+
+    // Unmatched single char waits cleanly; pressing 't' jumps to 'ticket-janitor' inside collapsed folder & expands it
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }))
+    })
+    expect(el().dataset.collapsedExpanded).toBe('true')
+    expect(el().dataset.highlighted).toBe('project:p-t1')
+    expect((document.activeElement as HTMLElement)?.dataset.testid).toBe('btn-p-t1')
+
+    // Pressing Enter opens the focused match
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(onOpenTarget).toHaveBeenCalledWith('/repos/ticket-janitor')
+  })
 })

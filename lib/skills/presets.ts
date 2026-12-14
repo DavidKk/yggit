@@ -5,11 +5,11 @@ export const PRESET_SKILLS: SkillDescriptor[] = [
   {
     id: 'builtin_branch_hygiene_advisory',
     presetId: 'builtin_branch_hygiene_advisory',
-    presetVersion: 2,
+    presetVersion: 5,
     name: 'Branch Hygiene & Cleanup Advisory',
     description: 'Guides merged/unmerged branch queries, distinguishes full results vs local-only follow-ups, and recommends safe local cleanup cards.',
     triggers: {
-      keywords: ['合并', '已合并', '未合并', 'merged', 'unmerged', '本地分支', 'master', 'main', '清理分支', '删除分支'],
+      keywords: ['merged', 'unmerged', 'local branch', 'master', 'main', 'cleanup branch', 'delete branch'],
       afterTools: ['get_merged_branches', 'get_unmerged_branches', 'yggit_audit_branches', 'check_branch_containment'],
     },
     compactHint:
@@ -21,7 +21,7 @@ export const PRESET_SKILLS: SkillDescriptor[] = [
     content: `---
 name: Branch Hygiene & Cleanup Advisory
 description: Guides merged/unmerged branch queries, distinguishes full results vs local-only follow-ups, and recommends safe local cleanup cards.
-keywords: [合并, 已合并, 未合并, merged, unmerged, 本地分支, master, main, 清理分支, 删除分支]
+keywords: [merged, unmerged, local branch, master, main, cleanup branch, delete branch]
 afterTools: [get_merged_branches, get_unmerged_branches, yggit_audit_branches, check_branch_containment]
 compactHint: Report local and remote counts when scope is open. On scope-only audit follow-ups, re-query with reusePreviousFilters=true and the requested kind. Keep inspection read-only.
 ---
@@ -31,7 +31,7 @@ compactHint: Report local and remote counts when scope is open. On scope-only au
 Follow these workflow standards when analyzing merged/unmerged branches or branch cleanup requests:
 
 1. **Match User Scope Accurately**:
-   - **General query** (e.g. "找出已经合并到 master 的分支", without asking specifically for local/本地 branches): ALWAYS report **both local and remote (\`origin/...\`) merged branches** with counts (\`totalMergedCount\`, \`localMergedCount\`, \`remoteMergedCount\`), listing local branches and representative/returned remote branches clearly (noting when the remote list is truncated). Do **NOT** filter out remote branches when the user did not ask for local-only!
+   - **General query** (e.g. "Find branches already merged into master", without asking specifically for local branches): ALWAYS report **both local and remote (\`origin/...\`) merged branches** with counts (\`totalMergedCount\`, \`localMergedCount\`, \`remoteMergedCount\`), listing local branches and representative/returned remote branches clearly (noting when the remote list is truncated). Do **NOT** filter out remote branches when the user did not ask for local-only!
    - **Scoped local query / follow-up**: For an audit, call \`yggit_audit_branches(kind="local", reusePreviousFilters=true)\` when only the scope changes. For a single-target merged or unmerged listing, retain the same target and request \`includeRemote=false\`. List only matching local branches, using the ref type from the query.
 2. **Proactive Action Suggestion Card**:
    - After listing results (especially when the user asks about local branches or when local cleanup candidates are highlighted), inspect \`cleanupEligibleLocalBranches\`, \`remoteTargetRef\` (e.g. \`origin/master\`), \`mergedIntoRemoteTarget\`, and \`originAheadBy\`.
@@ -47,11 +47,11 @@ Follow these workflow standards when analyzing merged/unmerged branches or branc
   {
     id: 'builtin_stash_hygiene_advisory',
     presetId: 'builtin_stash_hygiene_advisory',
-    presetVersion: 1,
+    presetVersion: 3,
     name: 'Stale Stash Cleanup Advisory',
     description: 'Guides stash audits by age, month, or orphan source branch and recommends batch cleanup cards when stale stashes exist.',
     triggers: {
-      keywords: ['stash', '暂存', '过期', '陈旧', '清理暂存'],
+      keywords: ['stash', 'stale stash', 'orphan stash', 'cleanup stash'],
       afterTools: ['yggit_audit_stashes', 'yggit_inspect_stashes_files'],
     },
     compactHint:
@@ -63,7 +63,7 @@ Follow these workflow standards when analyzing merged/unmerged branches or branc
     content: `---
 name: Stale Stash Cleanup Advisory
 description: Guides stash audits by age, month, or orphan source branch and recommends batch cleanup cards when stale stashes exist.
-keywords: [stash, 暂存, 过期, 陈旧, 清理暂存]
+keywords: [stash, stale stash, orphan stash, cleanup stash]
 afterTools: [yggit_audit_stashes, yggit_inspect_stashes_files]
 compactHint: When auditing stashes (yggit_audit_stashes), report concise subjects/branches (avoid noisy raw stash@{N}); if stale or orphan-branch stashes are found during read-only inspection, recommend cleanup via propose_follow_up_actions.
 ---
@@ -85,11 +85,11 @@ When inspecting or auditing repository stashes:
   {
     id: 'builtin_git_code_review',
     presetId: 'builtin_git_code_review',
-    presetVersion: 1,
+    presetVersion: 3,
     name: 'Git Code Review',
     description: 'Expert standards for reviewing Git commits, pull requests, concurrency safety, error handling, and diff impact.',
     triggers: {
-      keywords: ['review', 'cr', '审查', '代码审查', 'pr', '合入'],
+      keywords: ['review', 'cr', 'code review', 'pr', 'merge request'],
       afterTools: ['get_commit_details', 'find_commits'],
     },
     compactHint: 'Focus on intent, edge cases, error handling, and cite exact files/lines via inspect_code_issue when reviewing code.',
@@ -100,7 +100,7 @@ When inspecting or auditing repository stashes:
     content: `---
 name: Git Code Review
 description: Expert standards for reviewing Git commits, pull requests, concurrency safety, error handling, and diff impact.
-keywords: [review, cr, 审查, 代码审查, pr, 合入]
+keywords: [review, cr, code review, pr, merge request]
 afterTools: [get_commit_details, find_commits]
 compactHint: Focus on intent, edge cases, error handling, and cite exact files/lines via inspect_code_issue when reviewing code.
 ---
@@ -122,11 +122,11 @@ When reviewing Git changes, diffs, or branches:
   {
     id: 'builtin_conflict_resolution',
     presetId: 'builtin_conflict_resolution',
-    presetVersion: 1,
+    presetVersion: 3,
     name: 'Git Conflict Analysis',
     description: 'Methodical 3-way conflict diagnosis, finding common ancestors, comparing ours vs theirs, and safe reconciliation.',
     triggers: {
-      keywords: ['冲突', 'conflict', 'rebase', 'merge base', '3-way'],
+      keywords: ['conflict', 'rebase', 'merge base', '3-way'],
     },
     compactHint: 'Compare Common Merge Base, Ours, and Theirs logically, and highlight semantic side effects before reconciling.',
     source: {
@@ -136,7 +136,7 @@ When reviewing Git changes, diffs, or branches:
     content: `---
 name: Git Conflict Analysis
 description: Methodical 3-way conflict diagnosis, finding common ancestors, comparing ours vs theirs, and safe reconciliation.
-keywords: [冲突, conflict, rebase, merge base, 3-way]
+keywords: [conflict, rebase, merge base, 3-way]
 compactHint: Compare Common Merge Base, Ours, and Theirs logically, and highlight semantic side effects before reconciling.
 ---
 
@@ -156,22 +156,25 @@ When diagnosing merge or rebase conflicts:
   {
     id: 'builtin_commit_linter',
     presetId: 'builtin_commit_linter',
-    presetVersion: 1,
+    presetVersion: 6,
     name: 'Conventional Commits Crafting',
-    description: 'Guidelines for generating high-quality Conventional Commit messages with clear scopes and concise imperative mood.',
+    description: 'Guidelines for generating high-quality Conventional Commit messages with a concise title and clear explanatory body.',
     triggers: {
-      keywords: ['提交', 'commit', 'message', '规范', 'conventional'],
+      keywords: ['commit', 'message', 'conventional commits'],
+      actions: ['commit_message'],
     },
-    compactHint: 'Format commit messages as <type>(<scope>): <subject> using English imperative present tense without a trailing period.',
+    compactHint:
+      'Format commit summary as <type>(<scope>): <subject> in the active UI language without a trailing period, and always generate 2-5 bullet points in the body explaining what changed and why.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/commit-linter',
     },
     content: `---
 name: Conventional Commits Crafting
-description: Guidelines for generating high-quality Conventional Commit messages with clear scopes and concise imperative mood.
-keywords: [提交, commit, message, 规范, conventional]
-compactHint: Format commit messages as <type>(<scope>): <subject> using English imperative present tense without a trailing period.
+description: Guidelines for generating high-quality Conventional Commit messages with a concise title and clear explanatory body.
+actions: [commit_message]
+keywords: [commit, message, conventional commits]
+compactHint: Format commit summary as <type>(<scope>): <subject> in the active UI language without a trailing period, and always generate 2-5 bullet points in the body explaining what changed and why.
 ---
 
 # Conventional Commit Standards
@@ -179,8 +182,9 @@ compactHint: Format commit messages as <type>(<scope>): <subject> using English 
 Follow these rules for commit messages:
 1. Format: \`<type>(<optional scope>): <subject>\`
 2. Types: \`feat\`, \`fix\`, \`docs\`, \`style\`, \`refactor\`, \`perf\`, \`test\`, \`chore\`.
-3. Subject must be written in English, using the imperative present tense (e.g., "add", not "added" or "adds").
+3. Follow the output language requested by the caller/UI locale for both the subject and body; when writing in English, use the imperative present tense (e.g., "add", not "added" or "adds").
 4. Never end subject line with a period. Keep header within 72-100 characters.
+5. Body/Description: Always accompany the header with 2-5 concise bullet points summarizing key implementation changes, motivation, and affected modules or edge cases.
 `,
     enabled: true,
     trusted: true,
@@ -190,11 +194,11 @@ Follow these rules for commit messages:
   {
     id: 'builtin_project_categorizer',
     presetId: 'builtin_project_categorizer',
-    presetVersion: 1,
+    presetVersion: 3,
     name: 'Project Organization & Taxonomy',
     description: 'Guidelines and heuristics for analyzing repository paths, remotes, and architecture domains to clean up bloated project folders into structured groups.',
     triggers: {
-      keywords: ['整理项目', '分组', '目录归类', 'organize projects', 'categorize'],
+      keywords: ['organize projects', 'categorize', 'folder taxonomy', 'project groups'],
       afterTools: ['analyze_project_groups'],
     },
     compactHint:
@@ -206,7 +210,7 @@ Follow these rules for commit messages:
     content: `---
 name: Project Organization & Taxonomy
 description: Guidelines and heuristics for analyzing repository paths, remotes, and architecture domains to clean up bloated project folders into structured groups.
-keywords: [整理项目, 分组, 目录归类, organize projects, categorize]
+keywords: [organize projects, categorize, folder taxonomy, project groups]
 afterTools: [analyze_project_groups]
 compactHint: Run analyze_project_groups first, give a concise high-level group overview, and let the interactive grouping card below handle dragging projects and exclusions before apply_project_grouping confirmation.
 ---
@@ -218,6 +222,58 @@ When assisting users with project catalog cleanup, folder restructuring, or orga
 2. **Concise Summary + Interactive Card**: Provide a brief group-level overview (do not dump dozens of per-project lines if an interactive card is presented). Point the user to the interactive grouping card below where they can inspect each group, drag projects between groups, or remove projects to skip before applying.
 3. **Execution Guard**: Never call \`apply_project_grouping\` without explicit user approval or card confirmation.
 4. **Safety Verification**: Ensure no disk operations are performed; only Yggit project catalog metadata is modified.
+`,
+    enabled: true,
+    trusted: true,
+    createdAt: 1700000000000,
+    updatedAt: 1700000000000,
+  },
+  {
+    id: 'builtin_branch_naming_conventions',
+    presetId: 'builtin_branch_naming_conventions',
+    presetVersion: 1,
+    name: 'Conventional Branch Naming',
+    description: 'Open-source Git branch naming conventions based on Conventional Branch & GitHub Flow (type/kebab-case, ASCII-safe refs, and repository style alignment).',
+    triggers: {
+      actions: ['branch_naming'],
+      keywords: ['branch name', 'create branch', 'new branch', 'branch naming', 'conventional branch'],
+      afterTools: ['create_branch', 'get_branches'],
+    },
+    compactHint:
+      'Follow Conventional Branch (<type>/<short-kebab-description> using feat, fix, hotfix, refactor, docs, test, chore, ci, perf, or build), match repo prefix habits, and keep lowercase ASCII kebab-case.',
+    source: {
+      type: 'builtin',
+      uri: 'builtin://skills/conventional-branch-naming',
+    },
+    content: `---
+name: Conventional Branch Naming
+description: Open-source Git branch naming conventions based on Conventional Branch & GitHub Flow (type/kebab-case, ASCII-safe refs, and repository style alignment).
+actions: [branch_naming]
+keywords: [branch name, create branch, new branch, branch naming, conventional branch]
+afterTools: [create_branch, get_branches]
+compactHint: Follow Conventional Branch (<type>/<short-kebab-description> using feat, fix, hotfix, refactor, docs, test, chore, ci, perf, or build), match repo prefix habits, and keep lowercase ASCII kebab-case.
+---
+
+# Conventional Branch Naming Guide
+
+Follow open-source Git branch naming standards (Conventional Branch & GitHub Flow):
+
+1. **Standard Structure**: \`<type>/<short-kebab-description>\`
+   - Standard open-source prefixes:
+     - \`feat/\` (or \`feature/\` when existing repository branches consistently use \`feature/\`): new feature or enhancement
+     - \`fix/\`: bug fix
+     - \`hotfix/\`: urgent production patch
+     - \`refactor/\`: code restructuring without external behavior change
+     - \`docs/\`: documentation updates
+     - \`test/\`: unit, integration, or E2E test additions
+     - \`chore/\`: tooling, dependencies, or routine maintenance
+     - \`ci/\` / \`build/\` / \`perf/\`: workflow pipelines, build scripts, or performance work
+2. **Optional Issue / PR Reference**: Include an issue number or external tracker key (e.g. \`fix/142-null-guard\` or \`feat/gh-88-dark-theme\`) **only** when explicitly present in the user's description; never invent tracker prefixes.
+3. **Align With Repository Conventions**: Inspect existing branch names in the repository first—if the codebase predominantly uses \`feature/*\` or flat \`<type>-<slug>\`, follow the established convention consistently.
+4. **Git Ref Safety & Readability**:
+   - Use lowercase ASCII letters, digits, \`/\`, and \`-\` (\`a-z0-9/-\`).
+   - Keep descriptions crisp (2–5 descriptive kebab-case words, <= 64 characters overall).
+   - Never use spaces, non-ASCII characters, consecutive dots or slashes (\`..\`, \`//\`), leading/trailing slashes, or protected/existing branch names (\`main\`, \`master\`, \`develop\`, \`HEAD\`).
 `,
     enabled: true,
     trusted: true,

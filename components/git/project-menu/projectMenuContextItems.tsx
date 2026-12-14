@@ -1,10 +1,13 @@
 'use client'
 
-import { LuChevronDown, LuChevronRight, LuCopy, LuExternalLink, LuFolder, LuGlobe, LuHardDrive, LuPencil, LuTrash2 } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuCopy, LuExternalLink, LuFolder, LuGlobe, LuHardDrive, LuPencil, LuSquareArrowOutUpRight, LuTrash2 } from 'react-icons/lu'
 
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import type { useT } from '@/components/i18n/LocaleProvider'
+import { isDesktopApp } from '@/lib/desktop-bridge'
 import { maskUserHomePath } from '@/lib/format-home-path'
+import { projectOpenTarget } from '@/lib/git/project-access'
+import { makeShareUrl } from '@/lib/git/resolver'
 import type { GitProjectView } from '@/lib/git/types'
 
 type TFn = ReturnType<typeof useT>
@@ -88,23 +91,50 @@ export function buildFolderContextItems({
 export function buildProjectContextItems({
   project,
   isEdge,
+  isDesktop = isDesktopApp(),
   t,
   copyValue,
   onEditLabel,
   onOpenLocalFolder,
   onRequestRemoveProject,
   canRemove,
+  isCurrentProject = false,
 }: {
   project: GitProjectView
   isEdge: boolean
+  isDesktop?: boolean
   t: TFn
   copyValue: (text: string) => Promise<void> | void
   onEditLabel: (project: GitProjectView) => void
   onOpenLocalFolder: (localPath?: string) => Promise<void> | void
   onRequestRemoveProject: (project: GitProjectView) => Promise<void> | void
   canRemove: boolean
+  isCurrentProject?: boolean
 }): FloatingMenuItem[] {
+  const openTarget = projectOpenTarget(project)
+  const newTabPath =
+    !isDesktop && openTarget
+      ? makeShareUrl(project.httpsUrl || openTarget, {
+          remoteUrl: project.httpsUrl || undefined,
+          mode: isEdge ? 'edge' : 'local',
+        })
+      : ''
+
   return [
+    ...(newTabPath
+      ? [
+          {
+            key: 'open-new-tab',
+            label: t('git.project.openInNewTab') || 'Open in new tab',
+            icon: <LuSquareArrowOutUpRight className="size-3.5 text-accent" />,
+            onSelect: () => {
+              const targetUrl = typeof window !== 'undefined' ? new URL(newTabPath, window.location.origin).toString() : newTabPath
+              window.open(targetUrl, '_blank', 'noopener,noreferrer')
+            },
+            group: t('git.project.groupAction') || 'Actions',
+          },
+        ]
+      : []),
     {
       key: 'edit-label',
       label: project.label
@@ -172,7 +202,7 @@ export function buildProjectContextItems({
           },
         ]
       : []),
-    ...(canRemove
+    ...(canRemove && !isCurrentProject
       ? [
           {
             key: 'remove-project',

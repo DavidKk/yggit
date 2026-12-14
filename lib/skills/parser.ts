@@ -15,6 +15,8 @@ function assignTriggerKey(triggers: SkillTriggerSpec, key: string, values: strin
     triggers.keywords = [...(triggers.keywords ?? []), ...values]
   } else if (key === 'afterTools' || key === 'after_tools' || key === 'triggers.afterTools') {
     triggers.afterTools = [...(triggers.afterTools ?? []), ...values]
+  } else if (key === 'actions' || key === 'triggers.actions') {
+    triggers.actions = [...(triggers.actions ?? []), ...values]
   }
 }
 
@@ -83,6 +85,8 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
             qualifiedKey === 'afterTools' ||
             qualifiedKey === 'after_tools' ||
             qualifiedKey === 'triggers.afterTools' ||
+            qualifiedKey === 'actions' ||
+            qualifiedKey === 'triggers.actions' ||
             qualifiedKey === 'contextCapabilities' ||
             qualifiedKey === 'context_capabilities'
           ) {
@@ -106,7 +110,9 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
           qualifiedKey === 'triggers.keywords' ||
           qualifiedKey === 'afterTools' ||
           qualifiedKey === 'after_tools' ||
-          qualifiedKey === 'triggers.afterTools'
+          qualifiedKey === 'triggers.afterTools' ||
+          qualifiedKey === 'actions' ||
+          qualifiedKey === 'triggers.actions'
         ) {
           const items = parseListValue(rawVal)
           metadata[qualifiedKey] = items
@@ -139,7 +145,7 @@ export function parseSkillMarkdown(raw: string): ParsedSkillMd {
     }
   }
 
-  const hasTriggers = Boolean(triggers.keywords?.length || triggers.afterTools?.length)
+  const hasTriggers = Boolean(triggers.keywords?.length || triggers.afterTools?.length || triggers.actions?.length)
   if (hasTriggers) metadata.triggers = triggers
   const contextCapabilities: SkillWatchContextCapability[] = normalizeWatchCapabilities(rawCapabilities)
   if (contextCapabilities.length > 0) metadata.contextCapabilities = contextCapabilities

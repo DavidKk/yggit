@@ -123,4 +123,51 @@ describe('Branch naming with Agent & CreateBranchModal UX', () => {
     })
     expect(onSubmit).toHaveBeenCalledWith(branchInput?.value, undefined, true)
   })
+
+  it('injects enabled branch_naming Skill standards into suggestBranchNamesWithAi system prompt and skips disabled ones', async () => {
+    jest.mocked(sendAgentCompletion).mockClear()
+    jest.mocked(sendAgentCompletion).mockResolvedValueOnce({
+      id: 'resp-skill-on',
+      content: '{"primary":"feat/dark-mode-toggle","suggestions":["feat/dark-mode-toggle"]}',
+      toolCalls: [],
+    })
+
+    await suggestBranchNamesWithAi({
+      description: 'Add dark mode toggle in header',
+      currentBranch: 'main',
+      existingBranches: ['main'],
+      config: {
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        apiKey: 'sk-test',
+        temperature: 0.2,
+      } as never,
+    })
+
+    const sentWithSkill = jest.mocked(sendAgentCompletion).mock.calls[0]?.[0]?.messages?.[0]?.content || ''
+    expect(sentWithSkill).toContain('Conventional Branch Naming')
+
+    jest.mocked(sendAgentCompletion).mockClear()
+    jest.mocked(sendAgentCompletion).mockResolvedValueOnce({
+      id: 'resp-skill-off',
+      content: '{"primary":"fix/null-check","suggestions":["fix/null-check"]}',
+      toolCalls: [],
+    })
+
+    await suggestBranchNamesWithAi({
+      description: 'Handle null branch item',
+      currentBranch: 'main',
+      existingBranches: ['main'],
+      skills: [],
+      config: {
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        apiKey: 'sk-test',
+        temperature: 0.2,
+      } as never,
+    })
+
+    const sentWithoutSkill = jest.mocked(sendAgentCompletion).mock.calls[0]?.[0]?.messages?.[0]?.content || ''
+    expect(sentWithoutSkill).not.toContain('Conventional Branch Naming')
+  })
 })

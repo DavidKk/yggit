@@ -225,6 +225,8 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     skillResetPresetConfirmTitle: '사전 설정 스킬 복원',
     skillResetPresetConfirmDesc: '사용자 수정 사항을 버리고 기본 사전 설정 내용으로 복원하시겠습니까?',
     skillResetPresetSuccess: '기본 사전 설정으로 복원되었습니다',
+    skillPinCodeView: 'Code 보기 고정',
+    skillUnpinCodeView: 'Code 보기 고정 해제',
     toolStatusSuggestionCard: '추천 작업 카드를 준비하는 중...',
     suggestionDismissBtn: '추천 무시',
     suggestionDismissedLabel: '무시됨',

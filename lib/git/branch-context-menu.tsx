@@ -72,6 +72,8 @@ export interface BuildBranchMenuOptions {
   onOpenRollbackWizard?: (hash: string, strategy?: RollbackStrategyId) => void
   onCreateTag?: (target: string) => void
   onCreateAnnotatedTag?: (target: string) => void
+  onCreateWorktree?: (branchName: string) => void
+  onOpenWorktree?: (branchName: string) => void
   onAgentPrompt?: (prompt: string) => void
 }
 
@@ -219,7 +221,10 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     if (resolvedTarget === 'branch' && !isRemote && actionId === 'new-branch') {
       return false
     }
-    if (isCurrentBranch && !isRemote && actionId === 'checkout-branch') {
+    if (isCurrentBranch && !isRemote && ['checkout-branch', 'merge-branch', 'rebase-branch', 'delete-branch', 'compare-workdir', 'new-worktree'].includes(actionId)) {
+      return false
+    }
+    if (isRemote && ['rename-branch', 'set-upstream', 'push-branch'].includes(actionId)) {
       return false
     }
     if (
@@ -382,11 +387,11 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     }
     if (isActionAllowed('checkout-branch')) checkoutGroup.push(allActions['checkout-branch'])
     if (isActionAllowed('new-branch')) checkoutGroup.push(allActions['new-branch'])
-    checkoutGroup.push(allActions['rename-branch'])
+    if (isActionAllowed('rename-branch')) checkoutGroup.push(allActions['rename-branch'])
     branchChildren.push(...checkoutGroup)
 
     // Sub-group 2: Merge & rebase
-    const mergeGroup: FloatingMenuItem[] = [allActions['merge-branch'], allActions['rebase-branch']]
+    const mergeGroup: FloatingMenuItem[] = ['merge-branch', 'rebase-branch'].filter(isActionAllowed).map((id) => allActions[id])
     mergeGroup.forEach((act, idx) => {
       branchChildren.push({
         ...act,
@@ -395,7 +400,7 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     })
 
     // Sub-group 3: Remote sync
-    const syncGroup: FloatingMenuItem[] = [allActions['pull-branch'], allActions['push-branch']]
+    const syncGroup: FloatingMenuItem[] = ['pull-branch', 'push-branch'].filter(isActionAllowed).map((id) => allActions[id])
     syncGroup.forEach((act, idx) => {
       branchChildren.push({
         ...act,
@@ -404,27 +409,33 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     })
 
     // Sub-group 4: Tag management
-    branchChildren.push({
-      ...allActions['create-tag'],
-      dividerBefore: true,
-    })
+    if (isActionAllowed('create-tag')) {
+      branchChildren.push({
+        ...allActions['create-tag'],
+        dividerBefore: branchChildren.length > 0,
+      })
+    }
 
     // Sub-group 5: Danger zone
-    branchChildren.push({
-      ...allActions['delete-branch'],
-      dividerBefore: true,
-    })
+    if (isActionAllowed('delete-branch')) {
+      branchChildren.push({
+        ...allActions['delete-branch'],
+        dividerBefore: branchChildren.length > 0,
+      })
+    }
 
-    const branchGroupLabel =
-      resolvedTarget === 'commit' ? tr('git.operations.groupRelatedBranchOps', 'Related Branch Operations') : tr('git.operations.groupBranchOps', 'Branch Operations')
+    if (branchChildren.length > 0) {
+      const branchGroupLabel =
+        resolvedTarget === 'commit' ? tr('git.operations.groupRelatedBranchOps', 'Related Branch Operations') : tr('git.operations.groupBranchOps', 'Branch Operations')
 
-    items.push({
-      key: 'menu-branch-group',
-      label: branchGroupLabel,
-      icon: <LuGitBranch className="size-4 shrink-0 text-ink-soft" />,
-      dividerBefore: markGitSecondaryDivider(),
-      children: branchChildren,
-    })
+      items.push({
+        key: 'menu-branch-group',
+        label: branchGroupLabel,
+        icon: <LuGitBranch className="size-4 shrink-0 text-ink-soft" />,
+        dividerBefore: markGitSecondaryDivider(),
+        children: branchChildren,
+      })
+    }
   }
 
   // 6. "Commit Operations" submenu (Log/Commit target only — requires a selected commit hash)
@@ -521,22 +532,24 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     const viewChildren: FloatingMenuItem[] = []
 
     // Sub-group 1: Compare & diff
-    viewChildren.push(allActions['compare-workdir'])
+    if (isActionAllowed('compare-workdir')) {
+      viewChildren.push(allActions['compare-workdir'])
+    }
 
     // Sub-group 2: Branch organization & filtering
     if (branchName) {
       viewChildren.push({
         ...allActions['pin-branch'],
-        dividerBefore: true,
+        dividerBefore: viewChildren.length > 0,
       })
       viewChildren.push(allActions['hide-branch'])
     }
 
     // Sub-group 3: Upstream tracking
-    if (onSetUpstream) {
+    if (onSetUpstream && isActionAllowed('set-upstream')) {
       viewChildren.push({
         ...allActions['set-upstream'],
-        dividerBefore: true,
+        dividerBefore: viewChildren.length > 0,
       })
     }
 
@@ -620,15 +633,22 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     }
   }
 
-  // 9. "Worktree" submenu (displayed when repository supports worktrees and not read-only)
-  const showWorktree = config.enabledGroups.worktree && (hasWorktrees || !config.hideUnavailableCapabilities) && !isReadOnly
+  // 9. "Worktree" submenu (displayed only when real worktree handlers are available and repository is not read-only)
+  const worktreeChildren: FloatingMenuItem[] = []
+  if (options.onCreateWorktree && isActionAllowed('new-worktree')) {
+    worktreeChildren.push(allActions['new-worktree'])
+  }
+  if (options.onOpenWorktree && isActionAllowed('open-worktree')) {
+    worktreeChildren.push(allActions['open-worktree'])
+  }
+  const showWorktree = config.enabledGroups.worktree && (hasWorktrees || !config.hideUnavailableCapabilities) && !isReadOnly && worktreeChildren.length > 0
   if (showWorktree) {
     items.push({
       key: 'menu-worktree-group',
       label: tr('git.operations.groupWorktree', 'Worktree'),
       icon: <LuFolderGit2 className="size-4 shrink-0 text-ink-soft" />,
       dividerBefore: markCopyExtensionDivider(),
-      children: [allActions['new-worktree'], allActions['open-worktree']],
+      children: worktreeChildren,
     })
   }
 

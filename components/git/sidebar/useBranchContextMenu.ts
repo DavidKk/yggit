@@ -53,6 +53,8 @@ export interface UseBranchContextMenuOptions {
   onOpenReviewStaleBranches?: () => void
   staleBranchCount?: number
   staleBranchNames?: Set<string>
+  onSwitchWorktree?: (worktreePath: string) => void
+  onOpenRepo?: (repo: string) => void
   setContextMenu: (m: { anchor: { x: number; y: number }; ariaLabel: string; items: FloatingMenuItem[] } | null) => void
 }
 
@@ -88,6 +90,8 @@ export function useBranchContextMenu({
   onOpenReviewStaleBranches,
   staleBranchCount = 0,
   staleBranchNames,
+  onSwitchWorktree,
+  onOpenRepo,
   onSelect,
   setContextMenu,
 }: UseBranchContextMenuOptions) {
@@ -187,6 +191,11 @@ export function useBranchContextMenu({
     const remoteUrl = view.remoteUrl
     const currentBranchName = view.head || view.branch
     const isCurrentBranch = kind === 'local' && Boolean(item.current || (currentBranchName && item.name === currentBranchName))
+    const switchTarget = onSwitchWorktree ?? onOpenRepo
+    const linkedWorktree =
+      kind === 'local' && !isCurrentBranch && switchTarget
+        ? view.worktrees.find((wt) => !wt.bare && !wt.prunable && !wt.current && wt.branch === item.name && wt.path !== view.repo)
+        : undefined
 
     const actionItems = buildBranchContextMenu({
       target: 'branch',
@@ -202,6 +211,11 @@ export function useBranchContextMenu({
       hasWorktrees: view.worktrees.length > 0,
       soloBranch,
       config: contextConfig,
+      ...(linkedWorktree && switchTarget
+        ? {
+            onOpenWorktree: () => switchTarget(linkedWorktree.path),
+          }
+        : {}),
       t,
       onNotify: (type, msg) => {
         if (type === 'success') notify.success(msg)

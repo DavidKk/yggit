@@ -267,6 +267,21 @@ export function useMultiRemoteBranchCiStatuses({ repo, sources }: { repo?: strin
     return () => window.removeEventListener('yggit:mr_refresh', onRefresh)
   }, [loadAll])
 
+  const hasActiveRuns = useMemo(
+    () => Object.values(bundlesByRemoteId).some((bundle) => Object.values(bundle.branches).some((item) => item.status === 'running' || item.status === 'pending')),
+    [bundlesByRemoteId]
+  )
+
+  useEffect(() => {
+    if (!hasActiveRuns) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadAll(true)
+      }
+    }, ACTIVE_POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [hasActiveRuns, loadAll])
+
   const ciByBranch = useMemo(() => {
     const map = new Map<string, BranchCiStatusSummary>()
     for (const source of sources) {
@@ -274,7 +289,13 @@ export function useMultiRemoteBranchCiStatuses({ repo, sources }: { repo?: strin
       if (!bundle) continue
       for (const [branch, summary] of Object.entries(bundle.branches)) {
         const existing = map.get(branch)
-        if (!existing || summary.updatedAt > existing.updatedAt) {
+        const summaryActive = summary.status === 'running' || summary.status === 'pending'
+        const existingActive = existing?.status === 'running' || existing?.status === 'pending'
+        if (
+          !existing ||
+          (summaryActive && !existingActive && summary.updatedAt >= existing.updatedAt) ||
+          (!(existingActive && !summaryActive && existing.updatedAt >= summary.updatedAt) && summary.updatedAt > existing.updatedAt)
+        ) {
           map.set(branch, summary)
         }
       }

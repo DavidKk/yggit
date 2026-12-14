@@ -5,6 +5,7 @@ import {
   clearPlatformApiCache,
   createPlatformMrComment,
   deletePlatformMrComment,
+  getPlatformBranchGovernance,
   getPlatformMergeRequestDetail,
   listPlatformBranchCiStatuses,
   listPlatformMergeRequests,
@@ -21,6 +22,7 @@ import type {
   CreateMrCommentInput,
   MrListScope,
   PlatformAuthStatus,
+  PlatformBranchGovernance,
   PlatformMergeRequestDetail,
   PlatformMergeRequestSummary,
   PlatformReviewCommentCollection,
@@ -135,7 +137,7 @@ export async function listLocalMergeRequests(params: {
   branch?: string
   query?: string
   forceRefresh?: boolean
-}): Promise<{ status: PlatformAuthStatus; items: PlatformMergeRequestSummary[]; totalCount: number }> {
+}): Promise<{ status: PlatformAuthStatus; items: PlatformMergeRequestSummary[]; totalCount: number; errorMessage?: string }> {
   const { repo: repoInput, remoteUrl: remoteUrlOverride, scope = 'open', state = 'open', branch, query, forceRefresh } = params
   const { remoteUrl, remoteName, token, status, onUnauthorized } = await resolveReadyContext(repoInput, remoteUrlOverride)
   if (status.state !== 'ready') {
@@ -188,7 +190,22 @@ export async function listLocalMergeRequests(params: {
         totalCount: 0,
       }
     }
-    throw error
+    if (error instanceof PlatformApiError && error.code === 'UNAUTHENTICATED') {
+      return {
+        status: {
+          ...status,
+          state: 'unauthenticated',
+        },
+        items: [],
+        totalCount: 0,
+      }
+    }
+    return {
+      status,
+      items: [],
+      totalCount: 0,
+      errorMessage: error instanceof Error ? error.message : 'Failed to list merge requests',
+    }
   }
 }
 
@@ -437,5 +454,40 @@ export async function listLocalBranchCiStatuses(params: {
       }
     }
     return { status, branches: {}, commits: {} }
+  }
+}
+
+export async function getLocalBranchGovernance(params: {
+  repo?: string
+  remoteUrl?: string
+  forceRefresh?: boolean
+}): Promise<{ status: PlatformAuthStatus; governance: PlatformBranchGovernance | null }> {
+  const { repo, remoteUrl: remoteUrlOverride, forceRefresh } = params
+  const { remoteUrl, token, status, onUnauthorized } = await resolveReadyContext(repo, remoteUrlOverride)
+  if (status.state !== 'ready') {
+    return { status, governance: null }
+  }
+  try {
+    const { governance } = await getPlatformBranchGovernance({
+      remoteUrl,
+      token,
+      forceRefresh,
+      onUnauthorized,
+    })
+    return { status, governance }
+  } catch (error) {
+    if (error instanceof PlatformApiError && error.code === 'RATE_LIMITED') {
+      return {
+        status: {
+          state: 'rate_limited',
+          provider: status.provider,
+          host: status.host,
+          retryAfterSec: error.retryAfterSec ?? 60,
+          resetAt: error.resetAt ?? Date.now() + 60_000,
+        },
+        governance: null,
+      }
+    }
+    return { status, governance: null }
   }
 }

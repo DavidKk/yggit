@@ -56,6 +56,7 @@ export type CodeEditorProps = {
   sanitizePreview?: boolean
   previewBreaks?: boolean
   compactPreview?: boolean
+  frontmatterChips?: boolean
   onBlur?: (e: FocusEvent<HTMLDivElement>) => void
   onEditorMount?: OnMount
   readOnly?: boolean
@@ -202,6 +203,7 @@ export function CodeEditor({
   sanitizePreview = false,
   previewBreaks = false,
   compactPreview = false,
+  frontmatterChips = false,
   onBlur,
   onEditorMount,
   readOnly = false,
@@ -387,7 +389,7 @@ export function CodeEditor({
         </div>
       )}
 
-      <div className="relative min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {effectiveViewMode === 'preview' ? (
           onPreviewClick ? (
             <div
@@ -402,7 +404,7 @@ export function CodeEditor({
                   onPreviewClick(e)
                 }
               }}
-              className="h-full w-full cursor-text outline-none"
+              className="flex min-h-0 w-full flex-1 flex-col cursor-text outline-none"
             >
               <CodeEditorMarkdownPreview
                 value={activeContent}
@@ -411,6 +413,7 @@ export function CodeEditor({
                 sanitize={sanitizePreview}
                 breaks={previewBreaks}
                 compact={compactPreview}
+                frontmatterChips={frontmatterChips}
               />
             </div>
           ) : (
@@ -421,6 +424,7 @@ export function CodeEditor({
               sanitize={sanitizePreview}
               breaks={previewBreaks}
               compact={compactPreview}
+              frontmatterChips={frontmatterChips}
             />
           )
         ) : (

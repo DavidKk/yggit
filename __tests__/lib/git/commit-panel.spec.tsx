@@ -2,6 +2,7 @@
 import { act, type ComponentProps, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { CustomScrollTextarea } from '@/components/git/commit-panel/CustomScrollTextarea'
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { getGitDriver } from '@/lib/git/driver'
 import { GIT_FOCUS_FLASH_CLASS } from '@/lib/git/focus-flash'
@@ -56,7 +57,7 @@ jest.mock('@/components/sk', () => ({
     tooltip?: string
     size?: string
   }) => <button {...props} role="switch" aria-checked={checked} onClick={() => onCheckedChange(!checked)} />,
-  ScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ScrollArea: ({ children, scrollProps }: { children: ReactNode; scrollProps?: ComponentProps<'div'> }) => <div {...scrollProps}>{children}</div>,
   VirtualList: jest.requireActual('@/components/sk/VirtualList').VirtualList,
   EmptyState: ({ title }: { title: string }) => <p>{title}</p>,
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -477,5 +478,65 @@ describe('conflict file controls', () => {
       blameBtn.click()
     })
     expect(onOpenFileBlame).toHaveBeenCalledWith('theme/a.txt')
+  })
+
+  it('expands worktree commit box upward only when both file sections are closed and commit has content', async () => {
+    const worktreeDiff = jest.fn(async ({ hash }: { hash: string }) => ({
+      hash,
+      files: [{ path: 'src/app.ts', oldPath: '', status: 'M', unstaged: true, staged: false }],
+      patch: '',
+      truncated: false,
+    }))
+    jest.mocked(getGitDriver).mockReturnValue({ readCommitDiff: worktreeDiff } as unknown as ReturnType<typeof getGitDriver>)
+
+    await act(async () => {
+      root.render(<GitCommitPanel repo="/tmp/repo" commit={GIT_WORKTREE_COMMIT} width={408} selectedPath="" onSelect={jest.fn()} onClose={jest.fn()} />)
+    })
+
+    const commitBox = () => container.querySelector('[data-commit-box="true"]') as HTMLElement
+    expect(commitBox()).not.toBeNull()
+    expect(commitBox().dataset.expandedFill).toBeUndefined()
+
+    // Collapse both Unstaged and Staged sections while commit inputs are empty -> stays bottom-docked
+    const unstagedToggle = container.querySelector('[data-section-toggle="unstaged"]') as HTMLButtonElement
+    const stagedToggle = container.querySelector('[data-section-toggle="staged"]') as HTMLButtonElement
+    await act(async () => {
+      unstagedToggle.click()
+      stagedToggle.click()
+    })
+    expect(commitBox().dataset.expandedFill).toBeUndefined()
+
+    // Populate commit summary -> lifts up to fill freed space
+    const summaryInput = container.querySelector('input[placeholder="git.operations.commitPlaceholder"]') as HTMLInputElement
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(summaryInput, 'feat: lift commit pane')
+      summaryInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(commitBox().dataset.expandedFill).toBe('true')
+
+    // Reopen Unstaged section -> collapses back to docked height
+    await act(async () => {
+      unstagedToggle.click()
+    })
+    expect(commitBox().dataset.expandedFill).toBeUndefined()
+  })
+
+  it('renders custom vertical scrollbar indicator on overflowing CustomScrollTextarea', async () => {
+    await act(async () => {
+      root.render(<CustomScrollTextarea value={'line\n'.repeat(20)} onChange={jest.fn()} />)
+    })
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+    Object.defineProperty(textarea, 'clientHeight', { value: 100, configurable: true })
+    Object.defineProperty(textarea, 'scrollHeight', { value: 300, configurable: true })
+    Object.defineProperty(textarea, 'scrollTop', { value: 50, configurable: true })
+
+    await act(async () => {
+      textarea.dispatchEvent(new Event('scroll', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+
+    const indicator = container.querySelector('[data-custom-scrollbar="vertical"]')
+    expect(indicator).not.toBeNull()
   })
 })

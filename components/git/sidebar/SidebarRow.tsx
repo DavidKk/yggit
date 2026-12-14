@@ -11,7 +11,7 @@ import type { TooltipPlacement } from '@/components/sk/Tooltip/tooltipPosition'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { cn } from '@/lib/utils'
 
-import { sidebarRowStateClass } from './sidebarUtils'
+import { resolveSidebarLeftDotLayout, sidebarRowStateClass } from './sidebarUtils'
 
 /** Shared ahead/behind counters and set-upstream cloud icon trigger with instant tooltips for local branches. */
 export function LocalBranchStatusBadges({
@@ -85,6 +85,11 @@ export interface SidebarRowProps {
   kind?: 'local' | 'remote'
   multiSelectable?: boolean
   className?: string
+  /** Status dot slot rendered in the left gutter (e.g. CI status dot), taking precedence over `notice`. */
+  leftSlot?: React.ReactNode
+  /** Non-tool status icons/badges rendered right after the branch label (`Tools > Status Icons > Title`). */
+  statusSlot?: React.ReactNode
+  /** Interactive tool/action slot pinned to the right edge (`Tools > Status Icons > Title`). */
   rightSlot?: React.ReactNode
   spotlightTarget?: AgentSidebarAnnotation
   sidebarItemKey?: string
@@ -116,6 +121,8 @@ export function SidebarRow({
   kind,
   multiSelectable,
   className,
+  leftSlot,
+  statusSlot,
   rightSlot,
   spotlightTarget,
   sidebarItemKey,
@@ -130,6 +137,9 @@ export function SidebarRow({
   onPointerLeave,
 }: SidebarRowProps) {
   const t = useT()
+  const hasLocalToolsOrCounters = kind === 'local' && ((ahead !== undefined && ahead > 0) || (behind !== undefined && behind > 0) || Boolean(!upstream && onSetUpstream))
+  const hasRightContent = hasLocalToolsOrCounters || Boolean(rightSlot)
+  const leftDotLayout = resolveSidebarLeftDotLayout(depth)
 
   const rowNode = (
     <div
@@ -143,7 +153,7 @@ export function SidebarRow({
       aria-current={active ? 'true' : undefined}
       data-current={current ? 'true' : undefined}
       className={cn(
-        'group/row flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset',
+        'group/row relative flex h-8 w-full cursor-pointer select-text items-center justify-start px-2 font-normal text-xs transition-colors rounded-none outline-none focus-visible:ring-1 focus-visible:ring-inset',
         spotlightTarget ? 'focus-visible:ring-accent' : current ? 'focus-visible:ring-ok' : 'focus-visible:ring-focus-contrast',
         sidebarRowStateClass({
           current,
@@ -189,18 +199,33 @@ export function SidebarRow({
         handleTreeParentKey(event, parentId)
       }}
     >
-      <span data-git-sidebar-label className="min-w-0 flex-1 truncate whitespace-nowrap text-left select-text flex items-center">
-        {(kind === 'local' || kind === 'remote') && (
-          <LuGitBranch className={cn('size-3.5 shrink-0 select-none mr-1.5', active || spotlightTarget ? 'text-current' : 'text-ink-soft')} aria-hidden />
-        )}
-        <span className="truncate">{label}</span>
-      </span>
-      <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-        {kind === 'local' && <LocalBranchStatusBadges ahead={ahead} behind={behind} upstream={upstream} onSetUpstream={onSetUpstream} />}
-        {rightSlot}
-        {isSolo ? <span className="rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span> : null}
-        {notice ? <span className="size-1.5 shrink-0 rounded-full bg-accent select-none" aria-label={t('git.sidebar.remoteNewAria')} /> : null}
+      {leftSlot || notice ? (
+        <span style={{ left: leftDotLayout.left }} className={cn('absolute top-1/2 -translate-y-1/2 inline-flex items-center justify-center', leftDotLayout.boxClass)}>
+          {leftSlot ?? (
+            <span aria-label={t('git.sidebar.remoteNewAria')} className="inline-flex size-full items-center justify-center select-none">
+              <span className={cn('size-1.5 rounded-full', active ? 'bg-current' : 'bg-accent')} />
+            </span>
+          )}
+        </span>
+      ) : null}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <span data-git-sidebar-label className="min-w-0 whitespace-nowrap text-left select-text flex items-center">
+          {(kind === 'local' || kind === 'remote') && (
+            <LuGitBranch className={cn('size-3.5 shrink-0 select-none mr-1.5', active || spotlightTarget ? 'text-current' : 'text-ink-soft')} aria-hidden />
+          )}
+          <span className="truncate">{label}</span>
+        </span>
+        {statusSlot}
+        {isSolo ? (
+          <span className="shrink-0 rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
+        ) : null}
       </div>
+      {hasRightContent ? (
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          {kind === 'local' && <LocalBranchStatusBadges ahead={ahead} behind={behind} upstream={upstream} onSetUpstream={onSetUpstream} />}
+          {rightSlot}
+        </div>
+      ) : null}
     </div>
   )
 

@@ -3,6 +3,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react'
 
 import { matchProjectMenuShortcut } from '@/components/git/project-menu/projectMenuShortcuts'
+import { findTypeAheadMatch } from '@/components/git/project-menu/projectMenuTypeAhead'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { TemporaryRepo } from '@/lib/git/temporary-store'
 import type { GitProjectView } from '@/lib/git/types'
@@ -35,6 +36,7 @@ interface UseProjectMenuShortcutsOptions {
   onActivateWorkdesk: () => void
   onOpenTarget: (target: string) => void
   onCloneProject: (project: GitProjectView) => void
+  resolveGroupLabel?: (group: string) => string
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -67,8 +69,12 @@ export function useProjectMenuShortcuts({
   onActivateWorkdesk,
   onOpenTarget,
   onCloneProject,
+  resolveGroupLabel,
 }: UseProjectMenuShortcutsOptions) {
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null)
+  const typeAheadBufferRef = useRef('')
+  const typeAheadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const focusOriginRef = useRef<'keyboard' | null>(null)
 
   const navItems = useMemo<ProjectNavItem[]>(() => {
     if (!open) return []
@@ -104,8 +110,27 @@ export function useProjectMenuShortcuts({
     suppressListNav,
     navItems,
     highlightedKey,
+    query,
+    visibleFolders,
+    openGroups,
+    listed,
+    listedTemporary,
+    temporaryExpanded,
   })
-  stateRef.current = { open, busy, modalOpen, suppressListNav, navItems, highlightedKey }
+  stateRef.current = {
+    open,
+    busy,
+    modalOpen,
+    suppressListNav,
+    navItems,
+    highlightedKey,
+    query,
+    visibleFolders,
+    openGroups,
+    listed,
+    listedTemporary,
+    temporaryExpanded,
+  }
 
   const actionsRef = useRef({
     onShow,
@@ -118,6 +143,7 @@ export function useProjectMenuShortcuts({
     onOpenTarget,
     onCloneProject,
     setOpenGroups,
+    resolveGroupLabel,
   })
   actionsRef.current = {
     onShow,
@@ -130,11 +156,28 @@ export function useProjectMenuShortcuts({
     onOpenTarget,
     onCloneProject,
     setOpenGroups,
+    resolveGroupLabel,
+  }
+
+  const clearTypeAhead = () => {
+    typeAheadBufferRef.current = ''
+    if (typeAheadTimerRef.current) {
+      clearTimeout(typeAheadTimerRef.current)
+      typeAheadTimerRef.current = null
+    }
   }
 
   useEffect(() => {
     if (!open) {
       setHighlightedKey(null)
+      clearTypeAhead()
+      focusOriginRef.current = null
+    }
+    return () => {
+      if (typeAheadTimerRef.current) {
+        clearTimeout(typeAheadTimerRef.current)
+        typeAheadTimerRef.current = null
+      }
     }
   }, [open])
 
@@ -156,11 +199,23 @@ export function useProjectMenuShortcuts({
   }, [open, trimmedQuery, highlightedKey, navItems])
 
   useEffect(() => {
+    clearTypeAhead()
+  }, [query])
+
+  useEffect(() => {
     if (!open || !highlightedKey) return
     const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(highlightedKey) : highlightedKey.replace(/"/g, '\\"')
     const el = panelRef.current?.querySelector<HTMLElement>(`[data-project-nav-key="${escaped}"]`)
-    el?.scrollIntoView({ block: 'nearest' })
-  }, [open, highlightedKey, panelRef])
+    el?.scrollIntoView?.({ block: 'nearest' })
+    if (focusOriginRef.current === 'keyboard') {
+      focusOriginRef.current = null
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+      if (!activeEl?.closest('[data-git-search-dropdown]')) {
+        const focusTarget = el?.matches('button:not([disabled]), a[href]') ? el : el?.querySelector<HTMLElement>('button:not([disabled]), a[href]')
+        focusTarget?.focus?.({ preventScroll: true })
+      }
+    }
+  }, [open, highlightedKey, panelRef, navItems])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -200,12 +255,101 @@ export function useProjectMenuShortcuts({
       const editable = isEditableElement(target)
       if (editable && !inSearchInput) return
 
+      const scheduleTypeAheadReset = () => {
+        if (typeAheadTimerRef.current) clearTimeout(typeAheadTimerRef.current)
+        typeAheadTimerRef.current = setTimeout(() => {
+          typeAheadBufferRef.current = ''
+          typeAheadTimerRef.current = null
+        }, 800)
+      }
+
+      if (!editable && event.key === 'Backspace' && typeAheadBufferRef.current && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault()
+        event.stopPropagation()
+        const trimmed = typeAheadBufferRef.current.slice(0, -1)
+        if (!trimmed) {
+          clearTypeAhead()
+          return
+        }
+        const match = findTypeAheadMatch({
+          buffer: trimmed,
+          highlightedKey: state.highlightedKey,
+          listed: state.listed,
+          listedTemporary: state.listedTemporary,
+          temporaryExpanded: state.temporaryExpanded,
+          visibleFolders: state.visibleFolders,
+          openGroups: state.openGroups,
+          query: state.query,
+          resolveGroupLabel: actions.resolveGroupLabel,
+        })
+        if (match) {
+          typeAheadBufferRef.current = match.nextBuffer
+          if (match.expandGroup) {
+            actions.setOpenGroups((prev) => ({ ...prev, [match.expandGroup!]: true }))
+          }
+          focusOriginRef.current = 'keyboard'
+          setHighlightedKey(match.key)
+        } else {
+          typeAheadBufferRef.current = trimmed
+        }
+        scheduleTypeAheadReset()
+        return
+      }
+
+      if (!editable && !event.metaKey && !event.ctrlKey && !event.altKey && event.key.length === 1) {
+        if (!typeAheadBufferRef.current && !event.key.trim()) return
+        event.preventDefault()
+        event.stopPropagation()
+        const singleKey = event.key.toLowerCase()
+        const candidateBuffer = `${typeAheadBufferRef.current}${singleKey}`
+        const directMatch = findTypeAheadMatch({
+          buffer: candidateBuffer,
+          highlightedKey: state.highlightedKey,
+          listed: state.listed,
+          listedTemporary: state.listedTemporary,
+          temporaryExpanded: state.temporaryExpanded,
+          visibleFolders: state.visibleFolders,
+          openGroups: state.openGroups,
+          query: state.query,
+          resolveGroupLabel: actions.resolveGroupLabel,
+        })
+        const match =
+          directMatch ||
+          (typeAheadBufferRef.current
+            ? findTypeAheadMatch({
+                buffer: singleKey,
+                highlightedKey: state.highlightedKey,
+                listed: state.listed,
+                listedTemporary: state.listedTemporary,
+                temporaryExpanded: state.temporaryExpanded,
+                visibleFolders: state.visibleFolders,
+                openGroups: state.openGroups,
+                query: state.query,
+                resolveGroupLabel: actions.resolveGroupLabel,
+              })
+            : null)
+        if (match) {
+          typeAheadBufferRef.current = match.nextBuffer
+          if (match.expandGroup) {
+            actions.setOpenGroups((prev) => ({ ...prev, [match.expandGroup!]: true }))
+          }
+          focusOriginRef.current = 'keyboard'
+          setHighlightedKey(match.key)
+          scheduleTypeAheadReset()
+        } else {
+          clearTypeAhead()
+        }
+        return
+      }
+
       const items = state.navItems
       if (items.length === 0) return
 
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
         event.stopPropagation()
+        clearTypeAhead()
+        if (!inSearchInput) focusOriginRef.current = 'keyboard'
         const currentIndex = state.highlightedKey ? items.findIndex((item) => item.key === state.highlightedKey) : -1
         const nextIndex = event.key === 'ArrowDown' ? (currentIndex < 0 ? 0 : (currentIndex + 1) % items.length) : currentIndex <= 0 ? items.length - 1 : currentIndex - 1
         setHighlightedKey(items[nextIndex]?.key ?? null)
@@ -221,6 +365,7 @@ export function useProjectMenuShortcuts({
         if (!selected) return
         event.preventDefault()
         event.stopPropagation()
+        clearTypeAhead()
         if (selected.kind === 'workdesk') {
           actions.onActivateWorkdesk()
         } else if (selected.kind === 'folder') {
@@ -240,6 +385,8 @@ export function useProjectMenuShortcuts({
         if (current && (current.kind === 'project' || current.kind === 'folder')) {
           event.preventDefault()
           event.stopPropagation()
+          clearTypeAhead()
+          focusOriginRef.current = 'keyboard'
           const expand = event.key === 'ArrowRight'
           actions.setOpenGroups((prev) => ({ ...prev, [current.group]: expand }))
           if (!expand && current.kind === 'project') {

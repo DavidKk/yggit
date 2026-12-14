@@ -544,6 +544,9 @@ function GitCommitPanelInner({
     })
   }, [])
 
+  const hasBottomContent = bottomTab === 'stash' ? Boolean(stashTitle.trim() || stashDesc.trim()) : Boolean(commitSummary.trim() || commitDesc.trim())
+  const expandBottomCommit = isWorktree && worktreeLayout === 'split' && !openUnstaged && !openStaged && openCommit && hasBottomContent
+
   const { handlePanelKeyDown } = useWorktreeShortcuts({
     panelRef,
     isWorktree,
@@ -649,6 +652,7 @@ function GitCommitPanelInner({
           toggleFolder={toggleFolder}
           setFolderOpen={setFolderOpen}
           isSearching={isSearching}
+          collapseEmptyFill={expandBottomCommit}
         />
       ) : (view === 'all' ? !filteredAllFiles?.length : !filteredChangedFiles.length) ? (
         <EmptyState
@@ -758,6 +762,7 @@ function GitCommitPanelInner({
           stashDescRef={stashDescRef}
           handleStashSubmit={handleStashSubmit}
           isStashing={isStashing}
+          expandToFill={expandBottomCommit}
         />
       )}
 

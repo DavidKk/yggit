@@ -41,7 +41,7 @@ export function ProjectMenuToolbar({
           ref={localButton}
           variant="plain"
           size="icon"
-          className="size-7 shrink-0"
+          className="size-7 shrink-0 outline-none focus:outline-none focus-visible:ring-0"
           aria-label={t('git.project.addLocal')}
           aria-keyshortcuts={shortcuts.openLocal}
           tooltip={`${t('git.project.addLocal')} (${shortcuts.openLocal})`}
@@ -53,7 +53,7 @@ export function ProjectMenuToolbar({
         <Button
           variant="plain"
           size="icon"
-          className="size-7 shrink-0"
+          className="size-7 shrink-0 outline-none focus:outline-none focus-visible:ring-0"
           aria-label={t('git.project.addRemote')}
           aria-keyshortcuts={shortcuts.addRemote}
           tooltip={`${t('git.project.addRemote')} (${shortcuts.addRemote})`}
@@ -65,7 +65,7 @@ export function ProjectMenuToolbar({
         <Button
           variant="plain"
           size="icon"
-          className="size-7 shrink-0"
+          className="size-7 shrink-0 outline-none focus:outline-none focus-visible:ring-0"
           aria-label={t('git.project.addRemoteGroup')}
           aria-keyshortcuts={shortcuts.importGroup}
           tooltip={`${t('git.project.addRemoteGroup')} (${shortcuts.importGroup})`}
@@ -77,7 +77,7 @@ export function ProjectMenuToolbar({
         <Button
           variant="plain"
           size="icon"
-          className="size-7 shrink-0"
+          className="size-7 shrink-0 outline-none focus:outline-none focus-visible:ring-0"
           aria-label={t('git.project.newFolder')}
           aria-keyshortcuts={shortcuts.createFolder}
           tooltip={`${t('git.project.newFolder')} (${shortcuts.createFolder})`}
@@ -87,7 +87,7 @@ export function ProjectMenuToolbar({
           <TbFolderPlus className="size-3.5" aria-hidden />
         </Button>
         <GitSearchDropdown
-          className="mr-0 size-7"
+          className="mr-0 size-7 outline-none focus:outline-none focus-visible:ring-0"
           label={t('git.project.searchProjects')}
           placeholder={t('git.project.searchName')}
           value={query}

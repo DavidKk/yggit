@@ -376,6 +376,7 @@ export type GitMessages = {
     revealInFinder: string
     copyRepoUrl: string
     openInBrowser: string
+    openInNewTab: string
     removeFromSwitcher: string
     groupAction: string
     groupCopy: string
@@ -854,6 +855,7 @@ export type GitMessages = {
     restoreFileSuccess: string
     restoreFileFail: string
     fastForwardTagTo: string
+    mergeTagIntoBranch: string
     mergeBranchIntoTag: string
     rebaseBranchOntoTag: string
     checkoutTagCommit: string
@@ -1148,6 +1150,14 @@ export type GitMessages = {
     branchCiPassedTooltip: string
     branchCiLocalAheadNote: string
     folderCiIssueTooltip: string
+    defaultBranchTooltip: string
+    protectedBranchTooltip: string
+    protectedBranchRuleNote: string
+    protectedBranchPushNote: string
+    protectedBranchMergeNote: string
+    protectedBranchForcePushAllowed: string
+    protectedBranchForcePushBlocked: string
+    upstreamGovernanceNote: string
     checksTitle: string
     checksCategoryAction: string
     checksCategoryMr: string

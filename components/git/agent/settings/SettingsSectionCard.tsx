@@ -48,7 +48,7 @@ export function SettingsSectionCard({ title, description, descriptionTooltip, ti
         </div>
         {titleAction ? <div className="shrink-0">{titleAction}</div> : null}
       </div>
-      <div className="flex flex-col gap-3">{children}</div>
+      <div className="flex min-w-0 flex-col gap-3">{children}</div>
     </section>
   )
 }

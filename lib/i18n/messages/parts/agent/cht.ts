@@ -320,6 +320,8 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     skillResetPresetConfirmTitle: '恢復預設預設規則',
     skillResetPresetConfirmDesc: '確定要捨棄目前的自訂修改並恢復該預設 Skill 的預設內容嗎？',
     skillResetPresetSuccess: '已恢復為預設內容',
+    skillPinCodeView: '固定原始碼檢視',
+    skillUnpinCodeView: '取消固定原始碼檢視',
     toolStatusSuggestionCard: '正在產生推薦操作卡片...',
     suggestionDismissBtn: '忽略建議',
     suggestionDismissedLabel: '已忽略',

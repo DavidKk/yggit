@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react'
 
-import { useT } from '@/components/i18n/LocaleProvider'
+import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { composeCommitMessageWithAi } from '@/lib/agent/commit-composer'
 import { getGitDriver } from '@/lib/git/driver'
@@ -22,6 +22,7 @@ interface UseWorktreeAiComposeOptions {
  */
 export function useWorktreeAiCompose({ repo, stagedFiles, unstagedFiles, setCommitSummary, setCommitDesc, notify }: UseWorktreeAiComposeOptions) {
   const t = useT()
+  const locale = useLocaleCode()
   const agent = useOptionalAgent()
   const [aiComposing, setAiComposing] = useState(false)
 
@@ -37,7 +38,7 @@ export function useWorktreeAiCompose({ repo, stagedFiles, unstagedFiles, setComm
     try {
       const driver = getGitDriver()
       const diffSnippets = await Promise.all(
-        list.slice(0, 3).map(async (f) => {
+        list.slice(0, 6).map(async (f) => {
           try {
             const res = await driver.readCommitDiff({ repo, hash: GIT_WORKTREE_HASH, file: f.path })
             return { path: f.path, diff: res.patch || '' }
@@ -57,6 +58,7 @@ export function useWorktreeAiCompose({ repo, stagedFiles, unstagedFiles, setComm
         profileName: activeProfile?.name,
         redactionOptions: agent?.redactionOptions,
         modelFilter: agent?.modelFilter,
+        locale,
       })
 
       setCommitSummary(result.summary)
@@ -65,7 +67,7 @@ export function useWorktreeAiCompose({ repo, stagedFiles, unstagedFiles, setComm
     } finally {
       setAiComposing(false)
     }
-  }, [agent, aiComposing, notify, repo, setCommitDesc, setCommitSummary, stagedFiles, t, unstagedFiles])
+  }, [agent, aiComposing, locale, notify, repo, setCommitDesc, setCommitSummary, stagedFiles, t, unstagedFiles])
 
   return { aiComposing, handleAiCompose }
 }

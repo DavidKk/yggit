@@ -502,6 +502,8 @@ export function GitSidebar({
     onOpenReviewStaleBranches: () => setCleanMergedOpen(true),
     staleBranchCount: staleDivergedBranches.length,
     staleBranchNames,
+    onSwitchWorktree,
+    onOpenRepo,
     onSelect,
     setContextMenu,
   })

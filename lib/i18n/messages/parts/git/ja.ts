@@ -369,6 +369,7 @@ export const gitJa: GitMessages = {
     revealInFinder: 'Finder / ファイルマネージャーで表示',
     copyRepoUrl: 'リポジトリ URL をコピー',
     openInBrowser: 'ブラウザでリモートを開く',
+    openInNewTab: '新しいタブで開く',
     removeFromSwitcher: 'プロジェクトスイッチャーから削除',
     groupAction: '操作',
     groupCopy: 'コピー',

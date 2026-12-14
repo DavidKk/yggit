@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useMemo, useState } from 'react'
 import { LuPencil, LuPlus, LuRotateCcw, LuSave, LuShieldCheck } from 'react-icons/lu'
@@ -17,12 +18,16 @@ import { AGENT_PRESETS, DEFAULT_AGENT_CONFIG } from '@/lib/agent/types'
 import { useLocalProfileReadiness } from '@/lib/agent/use-local-readiness'
 import { getDriverMode, useModeHref } from '@/lib/git/driver'
 
-import { ModelChannelEditor } from './ModelChannelEditor'
 import { ModelFilterInputs } from './ModelFilterInputs'
 import { RuleDebugger } from './RuleDebugger'
 import { SettingsColumns } from './SettingsColumns'
 import { SettingsSectionCard } from './SettingsSectionCard'
+import { SettingsSectionSkeleton } from './SettingsSectionSkeleton'
 import { ToolEmbeddingSettingsCard } from './ToolEmbeddingSettingsCard'
+
+const ModelChannelEditor = dynamic(() => import('./ModelChannelEditor').then((m) => m.ModelChannelEditor), {
+  loading: () => <SettingsSectionSkeleton />,
+})
 
 interface ModelChannelSectionProps {
   inline?: boolean

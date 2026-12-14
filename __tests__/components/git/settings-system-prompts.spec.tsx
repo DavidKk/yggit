@@ -241,16 +241,26 @@ describe('SystemPromptsSettingsSection, SystemPromptDetailEditor & ModelChannelE
     expect(sharedTextarea.className).toContain('dark:bg-paper')
 
     const readonlyContainer = host.querySelector('[data-testid="preset-prompt-readonly-content"]')
-    const readonlyEditor = host.querySelector('[data-testid="monaco-prompt-readonly"]') as HTMLTextAreaElement
     expect(readonlyContainer).not.toBeNull()
+    expect(readonlyContainer!.querySelector('[data-slot="code-editor"]')?.className).toContain('h-[clamp(340px,48vh,540px)]')
+    expect(readonlyContainer!.querySelector('[data-testid="code-editor-markdown-preview"]')).not.toBeNull()
+    expect(readonlyContainer!.querySelector('[data-editor-view="source"]')).toBeNull()
+    expect(readonlyContainer!.querySelector('[data-editor-view="preview"]')).toBeNull()
+    expect(document.getElementById('prompt-editor-name')).toBeNull()
+    expect(Array.from(host.querySelectorAll('button')).some((b) => b.textContent?.includes('保存'))).toBe(false)
+
+    // Pin Code button switches read-only preset into Monaco source view with word-wrap toggle
+    const presetCodePinBtn = readonlyContainer!.querySelector('[data-testid="markdown-code-pin-btn"]') as HTMLButtonElement | null
+    expect(presetCodePinBtn).not.toBeNull()
+    await act(async () => {
+      presetCodePinBtn!.click()
+    })
+    const readonlyEditor = host.querySelector('[data-testid="monaco-prompt-readonly"]') as HTMLTextAreaElement
     expect(readonlyEditor).not.toBeNull()
     expect(readonlyEditor.readOnly).toBe(true)
     expect(readonlyEditor.value).toContain('You are Git Agent, an expert Git diagnostic')
     expect(readonlyEditor.value).toBe(AGENT_SYSTEM_PROMPT.content)
-    expect(document.getElementById('prompt-editor-name')).toBeNull()
-    expect(Array.from(host.querySelectorAll('button')).some((b) => b.textContent?.includes('保存'))).toBe(false)
-    expect(readonlyContainer!.querySelector('[data-editor-view="source"]')).not.toBeNull()
-    expect(readonlyContainer!.querySelector('[data-editor-view="preview"]')).not.toBeNull()
+    expect(Array.from(readonlyContainer!.querySelectorAll<HTMLButtonElement>('[data-slot="code-editor-toolbar"] button')).some((b) => b.textContent?.includes('换行'))).toBe(true)
 
     // Preset WebMCP update must be rejected as readonly
     const presetUpdateResult = (await webMcpTools.get('yggit_update_prompt_draft')?.execute({ content: 'overwrite' })) as {
@@ -293,7 +303,7 @@ describe('SystemPromptsSettingsSection, SystemPromptDetailEditor & ModelChannelE
     expect(editorShell!.querySelector('[data-slot="code-editor-statusbar"]')).not.toBeNull()
     expect(contentEditor).not.toBeNull()
     expect(contentEditor.getAttribute('data-glyph-margin')).toBe('false')
-    expect(contentEditor.getAttribute('data-line-numbers-min-chars')).toBe('3')
+    expect(contentEditor.getAttribute('data-line-numbers-min-chars')).toBe('0')
     expect(contentEditor.getAttribute('data-line-highlight')).toBe('none')
     expect(contentEditor.getAttribute('data-padding-top')).toBe('12')
 
@@ -323,18 +333,24 @@ describe('SystemPromptsSettingsSection, SystemPromptDetailEditor & ModelChannelE
     expect(contentEditor.getAttribute('data-word-wrap')).toBe('off')
     expect(wrapBtn!.textContent).toContain('不换行')
 
-    const previewTabBtn = editorShell!.querySelector<HTMLButtonElement>('[data-editor-view="preview"]')
-    const sourceTabBtn = editorShell!.querySelector<HTMLButtonElement>('[data-editor-view="source"]')
-    expect(previewTabBtn).not.toBeNull()
-    expect(sourceTabBtn).not.toBeNull()
+    expect(editorShell!.querySelector('[data-editor-view="preview"]')).toBeNull()
+    expect(editorShell!.querySelector('[data-editor-view="source"]')).toBeNull()
+    const pinCodeBtn = editorShell!.querySelector<HTMLButtonElement>('[data-testid="markdown-code-pin-btn"]')
+    expect(pinCodeBtn).not.toBeNull()
     await act(async () => {
-      previewTabBtn!.click()
+      pinCodeBtn!.click()
+    })
+    expect(pinCodeBtn!.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => {
+      pinCodeBtn!.click()
     })
     const markdownPreview = editorShell!.querySelector('[data-testid="code-editor-markdown-preview"]')
     expect(markdownPreview).not.toBeNull()
     expect(markdownPreview!.textContent).toContain('Detail page created prompt instructions.')
+    const previewTrigger = editorShell!.querySelector<HTMLElement>('[data-testid="code-editor-preview-trigger"]')
+    expect(previewTrigger).not.toBeNull()
     await act(async () => {
-      sourceTabBtn!.click()
+      previewTrigger!.click()
     })
     expect(editorShell!.querySelector('[data-testid="code-editor-markdown-preview"]')).toBeNull()
 

@@ -63,7 +63,7 @@ export function MrSidebarSection({ status, items, loading, error, query = '', sc
         <EmptyState density="panel" className={emptyMinHeight} title={t('git.mr.emptyOpen')} />
       ) : localizedError ? (
         <EmptyState density="panel" className={emptyMinHeight} title={localizedError}>
-          {defaultOAuthAction}
+          {status.state === 'ready' ? null : defaultOAuthAction}
         </EmptyState>
       ) : items.length === 0 ? (
         <EmptyState

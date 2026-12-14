@@ -1,5 +1,7 @@
 import { createTraceId } from '@/lib/logger'
+import type { SkillDescriptor } from '@/lib/skills/types'
 
+import { resolveActionSkillsPrompt } from './action-skills'
 import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
@@ -18,6 +20,7 @@ export interface SuggestBranchNamesOptions {
   profileName?: string
   redactionOptions?: RedactionOptions
   modelFilter?: ModelFilterOptions
+  skills?: SkillDescriptor[]
 }
 
 export interface SuggestBranchNamesResult {
@@ -190,16 +193,19 @@ export async function suggestBranchNamesWithAi(options: SuggestBranchNamesOption
 
   const branchSamples = existingBranches.filter(Boolean).slice(0, 15).join(', ')
   const fileSamples = changedFiles.filter(Boolean).slice(0, 10).join(', ')
+  const { promptSuffix: skillsSuffix, matchedSkillNames } = await resolveActionSkillsPrompt('branch_naming', config, options.skills)
+
+  const systemPrompt = [
+    'You generate 4 to 5 concise, valid Git branch names in ASCII kebab-case matching repository and open-source naming conventions.',
+    'Return strict JSON only: {"primary":"<best branch name>","suggestions":["<best>","<concise alt>","<type alt>","<scope alt>"]}.',
+    'Use ASCII letters, digits, `/`, `-`, `.` only (no spaces or special shell characters). Preserve optional issue or PR references (e.g. #123 or JIRA-123) only when explicitly mentioned in the description.',
+  ].join(' ')
 
   const requestMessages = [
     {
       id: 'sys_branch_namer',
       role: 'system' as const,
-      content: [
-        'You generate 4 to 5 concise, valid Git branch names in ASCII kebab-case matching repository naming conventions.',
-        'Return strict JSON only: {"primary":"<best branch name>","suggestions":["<best>","<concise alt>","<type alt>","<scope alt>"]}.',
-        'Use ASCII letters, digits, `/`, `-`, `.` only (no spaces or special shell characters). Keep ticket IDs (like JZY-1234) if present in description.',
-      ].join(' '),
+      content: skillsSuffix ? `${systemPrompt}${skillsSuffix}` : systemPrompt,
     },
     {
       id: 'usr_branch_namer',
@@ -242,7 +248,7 @@ export async function suggestBranchNamesWithAi(options: SuggestBranchNamesOption
       userPrompt: `[AI Branch] ${description.trim().slice(0, 120) || `${changedFiles.length} file(s)`}`,
       requestMessages: requestMessages.map((m) => ({ role: m.role, content: m.content })),
       toolNames: [],
-      matchedSkills: [],
+      matchedSkills: matchedSkillNames,
       nativeToolCalls: [],
       fallbackToolCalls: [],
       toolExecutions: [],
@@ -269,7 +275,7 @@ export async function suggestBranchNamesWithAi(options: SuggestBranchNamesOption
       userPrompt: `[AI Branch] ${description.trim().slice(0, 120) || `${changedFiles.length} file(s)`}`,
       requestMessages: requestMessages.map((m) => ({ role: m.role, content: m.content })),
       toolNames: [],
-      matchedSkills: [],
+      matchedSkills: matchedSkillNames,
       nativeToolCalls: [],
       fallbackToolCalls: [],
       toolExecutions: [],

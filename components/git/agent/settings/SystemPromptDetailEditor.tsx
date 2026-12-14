@@ -7,7 +7,7 @@ import { LuArrowLeft, LuSave, LuTrash2 } from 'react-icons/lu'
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, CodeEditor, Form, FormActions, FormField, TextInput } from '@/components/sk'
+import { Button, Form, FormActions, FormField, MarkdownComposer, TextInput } from '@/components/sk'
 import { estimatePromptTokens } from '@/lib/agent/model-context-window'
 import { PRESET_COMPACT_PROMPT_ID, PRESET_STANDARD_PROMPT_ID } from '@/lib/agent/system-prompt'
 import {
@@ -220,19 +220,19 @@ export function SystemPromptDetailEditor({ promptId, onBack, onSelectPrompt }: S
 
   if (isPreset && record) {
     return (
-      <div className="max-w-4xl flex flex-col gap-4">
+      <div className="w-full max-w-4xl min-w-0 flex flex-col gap-4">
         <SettingsSectionCard title={name} description={description}>
-          <div data-testid="preset-prompt-readonly-content">
-            <CodeEditor
+          <div data-testid="preset-prompt-readonly-content" className="min-w-0">
+            <MarkdownComposer
+              key={record.id}
               value={record.content}
+              onChange={() => {}}
               readOnly
               copyable
               clearable={false}
               editorLabel={t('gitAgent.promptsEditorLabel') || 'Prompt'}
               languageLabel="Markdown"
               statsText={statsText}
-              copyLabel={t('common.copy') || 'Copy'}
-              copiedLabel={t('common.copied') || 'Copied'}
               className="h-[clamp(340px,48vh,540px)]"
             />
           </div>
@@ -249,7 +249,7 @@ export function SystemPromptDetailEditor({ promptId, onBack, onSelectPrompt }: S
   }
 
   return (
-    <div className="max-w-4xl">
+    <div className="w-full max-w-4xl min-w-0">
       <form id="system-prompt-detail-form" onSubmit={handleSubmit}>
         <SettingsSectionCard
           title={isNew ? t('gitAgent.promptsModalCreateTitle') || 'New Custom System Prompt' : name || t('gitAgent.promptsModalEditTitle') || 'Edit Custom System Prompt'}
@@ -285,21 +285,21 @@ export function SystemPromptDetailEditor({ promptId, onBack, onSelectPrompt }: S
             </FormField>
 
             <FormField layout="vertical" labelId="prompt-editor-content-label" label={t('gitAgent.promptsFieldContent') || 'System Prompt'}>
-              <CodeEditor
+              <MarkdownComposer
+                key={promptId}
                 id="prompt-editor-content"
                 value={content}
                 onChange={(next) => {
                   setContent(next)
                   if (error) setError('')
                 }}
+                autoFocus={isNew}
+                resetEditingOnExternalChange={!isNew}
                 editorLabel={t('gitAgent.promptsEditorLabel') || 'Prompt'}
                 languageLabel="Markdown"
                 statsText={statsText}
                 copyable
                 clearable
-                copyLabel={t('common.copy') || 'Copy'}
-                copiedLabel={t('common.copied') || 'Copied'}
-                clearLabel={t('common.clear') || 'Clear'}
                 className="h-[clamp(340px,46vh,540px)]"
                 placeholder={t('gitAgent.promptsFieldContentPlaceholder') || 'Enter system prompt instructions...'}
                 inlineAssist={inlineAssist}

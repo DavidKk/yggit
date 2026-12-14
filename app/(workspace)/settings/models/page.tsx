@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
-import { Suspense } from 'react'
 
-import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
+import { ModelsSettingsPageView } from '@/components/git/agent/settings/ModelsSettingsPageView'
 
 export const metadata: Metadata = {
   title: '模型接入 — 设置 — Yggit',
@@ -9,9 +8,5 @@ export const metadata: Metadata = {
 }
 
 export default function SettingsModelsPage() {
-  return (
-    <Suspense fallback={<div className="h-full w-full bg-paper" />}>
-      <AgentSettingsPageContent section="models" />
-    </Suspense>
-  )
+  return <ModelsSettingsPageView />
 }

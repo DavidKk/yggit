@@ -41,7 +41,7 @@ export function TemporaryReposSection({
       <div className="flex h-8 w-full items-center hover:bg-[var(--overlay-06)]">
         <Button
           variant="plain"
-          className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-ink-soft hover:enabled:bg-transparent"
+          className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-ink-soft outline-none focus:outline-none focus-visible:ring-0 hover:enabled:bg-transparent"
           aria-expanded={temporaryExpanded}
           onClick={() => setTemporaryExpanded((prev) => !prev)}
         >
@@ -76,14 +76,14 @@ export function TemporaryReposSection({
                 data-highlighted={highlightedKey === `temp:${temp.id}` ? 'true' : undefined}
                 className={cn(
                   'group/temp relative flex h-8 w-full items-center pr-1 hover:bg-[var(--overlay-06)]',
-                  highlightedKey === `temp:${temp.id}` && 'bg-[var(--focus-contrast-bg)] ring-1 ring-inset ring-[color-mix(in_oklab,var(--focus-contrast)_55%,transparent)]'
+                  highlightedKey === `temp:${temp.id}` && 'bg-[var(--focus-contrast-bg)]'
                 )}
               >
                 <Button
                   variant="plain"
                   aria-current={current ? 'true' : undefined}
                   className={cn(
-                    'h-8 min-w-0 flex-1 justify-start gap-1.5 rounded-none px-2 pl-7 font-normal text-ink',
+                    'h-8 min-w-0 flex-1 justify-start gap-1.5 rounded-none px-2 pl-7 font-normal text-ink outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0',
                     current && 'bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] hover:enabled:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]'
                   )}
                   onClick={() => {
@@ -132,7 +132,7 @@ export function TemporaryReposSection({
                   <Button
                     variant="plain"
                     size="mini"
-                    className="size-6 text-warn hover:bg-warn/15"
+                    className="size-6 text-warn outline-none focus:outline-none focus-visible:ring-0 hover:bg-warn/15"
                     aria-label={t('git.project.favoriteProject')}
                     tooltip={t('git.project.favoriteProject')}
                     loading={isFavoriting}
@@ -146,7 +146,7 @@ export function TemporaryReposSection({
                   <Button
                     variant="plain"
                     size="mini"
-                    className="size-6 text-ink-soft hover:bg-[var(--overlay-08)] hover:text-fail"
+                    className="size-6 text-ink-soft outline-none focus:outline-none focus-visible:ring-0 hover:bg-[var(--overlay-08)] hover:text-fail"
                     aria-label={t('git.project.removeTemporary')}
                     tooltip={t('git.project.removeTemporary')}
                     onClick={(e) => {

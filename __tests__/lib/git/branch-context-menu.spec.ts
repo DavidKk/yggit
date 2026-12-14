@@ -58,6 +58,8 @@ describe('branch context menu & config', () => {
         remoteUrl: 'https://github.com/owner/repo.git',
         hasWorktrees: true,
         isReadOnly: false,
+        onCreateWorktree: jest.fn(),
+        onOpenWorktree: jest.fn(),
         config: DEFAULT_CONTEXT_MENU_CONFIG,
       })
 
@@ -329,6 +331,114 @@ describe('branch context menu & config', () => {
         expect(copyBranch).toBeDefined()
         await copyBranch?.onSelect?.()
         expect(copyToClipboard).toHaveBeenCalledWith('feature/user-dashboard')
+      })
+    })
+
+    describe('context-aware gating for current local, remote, and worktree actions', () => {
+      it('hides self-mutating and redundant actions when right-clicking the current local branch', () => {
+        const items = buildBranchContextMenu({
+          target: 'branch',
+          branchName: 'feature/current',
+          commit: mockCommit,
+          isRemote: false,
+          isCurrentBranch: true,
+          hasWorktrees: true,
+          onSetUpstream: jest.fn(),
+          onCreateWorktree: jest.fn(),
+          config: {
+            ...DEFAULT_CONTEXT_MENU_CONFIG,
+            quickActions: ['checkout-branch', 'merge-branch', 'rebase-branch', 'delete-branch', 'compare-workdir', 'push-branch'],
+          },
+        })
+
+        // Top-level quick actions filter out checkout, merge, rebase, delete, compare-workdir
+        expect(items.find((i) => i.key === 'merge-branch')).toBeUndefined()
+        expect(items.find((i) => i.key === 'rebase-branch')).toBeUndefined()
+        expect(items.find((i) => i.key === 'checkout-branch')).toBeUndefined()
+        expect(items.find((i) => i.key === 'delete-branch')).toBeUndefined()
+        expect(items.find((i) => i.key === 'compare-workdir')).toBeUndefined()
+        expect(items.find((i) => i.key === 'push-branch')).toBeDefined()
+
+        // Submenus also enforce gating
+        const branchChildren = items.find((i) => i.key === 'menu-branch-group')?.children || []
+        const branchKeys = branchChildren.map((c) => c.key)
+        expect(branchKeys).not.toContain('merge-branch')
+        expect(branchKeys).not.toContain('rebase-branch')
+        expect(branchKeys).not.toContain('delete-branch')
+        expect(branchKeys).not.toContain('checkout-branch')
+        expect(branchKeys).toContain('rename-branch')
+        expect(branchKeys).toContain('push-branch')
+        expect(branchKeys).toContain('pull-branch')
+
+        const viewChildren = items.find((i) => i.key === 'menu-view-group')?.children || []
+        const viewKeys = viewChildren.map((c) => c.key)
+        expect(viewKeys).not.toContain('compare-workdir')
+        expect(viewKeys).toContain('set-upstream')
+        expect(viewKeys).toContain('pin-branch')
+
+        // Worktree submenu is omitted when only onCreateWorktree exists (current branch cannot open a duplicate worktree)
+        expect(items.find((i) => i.key === 'menu-worktree-group')).toBeUndefined()
+      })
+
+      it('hides local-only actions (rename, set-upstream, push) on remote branches', () => {
+        const items = buildBranchContextMenu({
+          target: 'branch',
+          branchName: 'origin/feature/remote',
+          commit: mockCommit,
+          isRemote: true,
+          isCurrentBranch: false,
+          hasWorktrees: true,
+          onSetUpstream: jest.fn(),
+          config: {
+            ...DEFAULT_CONTEXT_MENU_CONFIG,
+            quickActions: ['checkout-branch', 'merge-branch', 'rename-branch', 'set-upstream', 'push-branch', 'pull-branch'],
+          },
+        })
+
+        expect(items.find((i) => i.key === 'rename-branch')).toBeUndefined()
+        expect(items.find((i) => i.key === 'set-upstream')).toBeUndefined()
+        expect(items.find((i) => i.key === 'push-branch')).toBeUndefined()
+        expect(items.find((i) => i.key === 'checkout-branch')).toBeDefined()
+        expect(items.find((i) => i.key === 'merge-branch')).toBeDefined()
+        expect(items.find((i) => i.key === 'pull-branch')).toBeDefined()
+
+        const branchKeys = (items.find((i) => i.key === 'menu-branch-group')?.children || []).map((c) => c.key)
+        expect(branchKeys).not.toContain('rename-branch')
+        expect(branchKeys).not.toContain('push-branch')
+        expect(branchKeys).toContain('checkout-branch')
+        expect(branchKeys).toContain('new-branch')
+        expect(branchKeys).toContain('merge-branch')
+        expect(branchKeys).toContain('rebase-branch')
+
+        const viewKeys = (items.find((i) => i.key === 'menu-view-group')?.children || []).map((c) => c.key)
+        expect(viewKeys).not.toContain('set-upstream')
+        expect(viewKeys).toContain('compare-workdir')
+      })
+
+      it('omits menu-worktree-group when no real worktree callbacks are wired', () => {
+        const unwired = buildBranchContextMenu({
+          target: 'branch',
+          branchName: 'feat/other',
+          commit: mockCommit,
+          hasWorktrees: true,
+          config: DEFAULT_CONTEXT_MENU_CONFIG,
+        })
+        expect(unwired.find((i) => i.key === 'menu-worktree-group')).toBeUndefined()
+
+        const onOpenWorktree = jest.fn()
+        const wired = buildBranchContextMenu({
+          target: 'branch',
+          branchName: 'feat/other',
+          commit: mockCommit,
+          hasWorktrees: true,
+          onOpenWorktree,
+          config: DEFAULT_CONTEXT_MENU_CONFIG,
+        })
+        const wtGroup = wired.find((i) => i.key === 'menu-worktree-group')
+        expect(wtGroup).toBeDefined()
+        expect(wtGroup?.children?.map((c) => c.key)).toEqual(['open-worktree'])
+        wtGroup?.children?.[0]?.onSelect?.()
+        expect(onOpenWorktree).toHaveBeenCalledWith('feat/other')
       })
     })
   })

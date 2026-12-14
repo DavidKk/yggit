@@ -1,5 +1,7 @@
 import { createTraceId } from '@/lib/logger'
+import type { SkillDescriptor } from '@/lib/skills/types'
 
+import { resolveActionSkillsPrompt } from './action-skills'
 import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
 import { createRedactionSession, RedactionEngine } from './redact/engine'
@@ -17,6 +19,7 @@ export interface PolishReviewCommentOptions {
   profileName?: string
   redactionOptions?: RedactionOptions
   modelFilter?: ModelFilterOptions
+  skills?: SkillDescriptor[]
 }
 
 export class ReviewCommentAiUnconfiguredError extends Error {
@@ -61,17 +64,19 @@ export async function polishReviewCommentWithAi(options: PolishReviewCommentOpti
   const start = Date.now()
   const traceId = createTraceId()
   const contextLines = [options.mode ? `Comment context: ${options.mode}` : '', options.locationLabel ? `Location: ${options.locationLabel}` : ''].filter(Boolean)
+  const { promptSuffix: skillsSuffix, matchedSkillNames } = await resolveActionSkillsPrompt('review_comment', config, options.skills)
+  const baseSystemPrompt = [
+    'You are a thoughtful senior engineer polishing a draft Pull Request / Merge Request review comment.',
+    'Improve clarity, structure, and constructive tone in Markdown while keeping the SAME natural language as the draft.',
+    'Preserve all technical facts, symbol names, file paths, line references, ```suggestion blocks, code fences, links, and formatting intact.',
+    'Output ONLY the polished Markdown comment body with no surrounding chatter or extra outer code fence.',
+  ].join(' ')
 
   const requestMessages = [
     {
       id: 'sys_review_polish',
       role: 'system' as const,
-      content: [
-        'You are a thoughtful senior engineer polishing a draft Pull Request / Merge Request review comment.',
-        'Improve clarity, structure, and constructive tone in Markdown while keeping the SAME natural language as the draft.',
-        'Preserve all technical facts, symbol names, file paths, line references, ```suggestion blocks, code fences, links, and formatting intact.',
-        'Output ONLY the polished Markdown comment body with no surrounding chatter or extra outer code fence.',
-      ].join(' '),
+      content: skillsSuffix ? `${baseSystemPrompt}${skillsSuffix}` : baseSystemPrompt,
     },
     {
       id: 'usr_review_polish',
@@ -107,7 +112,7 @@ export async function polishReviewCommentWithAi(options: PolishReviewCommentOpti
       userPrompt: draft,
       requestMessages,
       toolNames: [],
-      matchedSkills: [],
+      matchedSkills: matchedSkillNames,
       nativeToolCalls: [],
       fallbackToolCalls: [],
       toolExecutions: [],
@@ -129,7 +134,7 @@ export async function polishReviewCommentWithAi(options: PolishReviewCommentOpti
       userPrompt: draft,
       requestMessages,
       toolNames: [],
-      matchedSkills: [],
+      matchedSkills: matchedSkillNames,
       nativeToolCalls: [],
       fallbackToolCalls: [],
       toolExecutions: [],

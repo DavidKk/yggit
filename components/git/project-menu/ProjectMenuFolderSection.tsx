@@ -121,7 +121,7 @@ export function ProjectMenuFolderSection({
         data-highlighted={highlightedKey === `folder:${group}` ? 'true' : undefined}
         className={cn(
           'group/grp flex h-8 w-full items-center hover:bg-[var(--overlay-06)]',
-          highlightedKey === `folder:${group}` && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55',
+          highlightedKey === `folder:${group}` && 'bg-[var(--overlay-08)]',
           droppingFolder && 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)]'
         )}
         onDragOver={(event) => onFolderHeaderDragOver(event, group)}
@@ -134,7 +134,7 @@ export function ProjectMenuFolderSection({
               autoFocus
               type="text"
               value={renameFolderDraft}
-              className="h-6 min-w-0 flex-1 rounded border border-accent bg-paper px-2 text-xs text-ink outline-none focus:ring-1 focus:ring-accent"
+              className="h-6 min-w-0 flex-1 rounded border border-accent bg-paper px-2 text-xs text-ink outline-none focus:outline-none focus:ring-0"
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => setRenameFolderDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -154,7 +154,7 @@ export function ProjectMenuFolderSection({
         ) : (
           <Button
             variant="plain"
-            className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-ink-soft hover:enabled:bg-transparent"
+            className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal text-ink-soft outline-none focus:outline-none focus-visible:ring-0 hover:enabled:bg-transparent"
             aria-expanded={expanded}
             onClick={() => setOpenGroups((prev) => ({ ...prev, [group]: !(prev[group] !== false) }))}
           >
@@ -179,7 +179,7 @@ export function ProjectMenuFolderSection({
             <Button
               variant="plain"
               size="icon"
-              className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
+              className="size-6 shrink-0 text-ink-soft outline-none focus:outline-none focus-visible:ring-0 hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-accent"
               aria-label={t('git.project.renameFolder') || 'Rename folder'}
               tooltip={t('git.project.renameFolder') || 'Rename folder'}
               disabled={busy}
@@ -193,7 +193,7 @@ export function ProjectMenuFolderSection({
             <Button
               variant="plain"
               size="icon"
-              className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-fail"
+              className="size-6 shrink-0 text-ink-soft outline-none focus:outline-none focus-visible:ring-0 hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-fail"
               aria-label={t('git.project.deleteFolderAria', { name: group })}
               tooltip={t('git.project.deleteFolderTip')}
               disabled={busy}

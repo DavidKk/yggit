@@ -10,6 +10,8 @@ import { Button, Spinner, Tooltip } from '@/components/sk'
 import type { GitFileChange } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
+import { CustomScrollTextarea } from './CustomScrollTextarea'
+
 export interface GitCommitBoxProps {
   openCommit: boolean
   setOpenCommit: React.Dispatch<React.SetStateAction<boolean>>
@@ -40,6 +42,7 @@ export interface GitCommitBoxProps {
   stashDescRef: React.RefObject<HTMLTextAreaElement | null>
   handleStashSubmit: () => void | Promise<void>
   isStashing: boolean
+  expandToFill?: boolean
 }
 
 export function GitCommitBox({
@@ -72,12 +75,17 @@ export function GitCommitBox({
   stashDescRef,
   handleStashSubmit,
   isStashing,
+  expandToFill = false,
 }: GitCommitBoxProps) {
   const t = useT()
   const worktreeShortcuts = useWorktreeShortcutLabels()
 
   return (
-    <section className="shrink-0 border-t border-line bg-panel-2/70 flex flex-col">
+    <section
+      data-commit-box="true"
+      data-expanded-fill={expandToFill ? 'true' : undefined}
+      className={cn('border-t border-line bg-panel-2/70 flex flex-col', expandToFill ? 'flex-1 min-h-0' : 'shrink-0')}
+    >
       {/* Header with Chevron + Title, and Right Action Buttons (Stash Toggle + Settings Gear) */}
       <div
         className={cn(
@@ -148,10 +156,10 @@ export function GitCommitBox({
 
       {/* Form Content (when expanded: integrated editor panel with single padding) */}
       {openCommit && (
-        <div className="flex flex-col bg-panel p-2.5 gap-2 shadow-xs">
+        <div className={cn('flex flex-col bg-panel p-2.5 gap-2 shadow-xs', expandToFill && 'flex-1 min-h-0')}>
           {bottomTab === 'commit' ? (
             /* Commit Form */
-            <div className="flex flex-col gap-1.5">
+            <div className={cn('flex flex-col gap-1.5', expandToFill && 'flex-1 min-h-0')}>
               {/* Commit Summary */}
               <div className="relative flex items-center">
                 <input
@@ -196,9 +204,9 @@ export function GitCommitBox({
               <div className="h-px w-full bg-line/60 my-0.5" />
 
               {/* Commit Description */}
-              <textarea
+              <CustomScrollTextarea
                 ref={commitDescRef}
-                rows={3}
+                rows={expandToFill ? undefined : Math.min(6, Math.max(3, commitDesc ? commitDesc.split('\n').length : 3))}
                 value={commitDesc}
                 placeholder={t('git.operations.commitDescPlaceholder') || 'Description (optional)'}
                 onChange={(e) => setCommitDesc(e.target.value)}
@@ -208,7 +216,11 @@ export function GitCommitBox({
                     void handleCommitSubmit()
                   }
                 }}
-                className="w-full resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]"
+                wrapperClassName={expandToFill ? 'flex-1 min-h-[56px]' : 'shrink-0'}
+                className={cn(
+                  'resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]',
+                  expandToFill ? 'h-full' : 'max-h-[140px]'
+                )}
               />
 
               {/* Separated Commit Button & Amend Icon Button */}
@@ -279,7 +291,7 @@ export function GitCommitBox({
             </div>
           ) : (
             /* Stash Form */
-            <div className="flex flex-col gap-1.5">
+            <div className={cn('flex flex-col gap-1.5', expandToFill && 'flex-1 min-h-0')}>
               {/* Stash Title */}
               <div className="relative flex items-center">
                 <input
@@ -320,9 +332,9 @@ export function GitCommitBox({
               <div className="h-px w-full bg-line/60 my-0.5" />
 
               {/* Stash Description */}
-              <textarea
+              <CustomScrollTextarea
                 ref={stashDescRef}
-                rows={3}
+                rows={expandToFill ? undefined : 3}
                 value={stashDesc}
                 placeholder={t('git.operations.stashDescPlaceholder') || 'Description (optional)'}
                 onChange={(e) => setStashDesc(e.target.value)}
@@ -332,7 +344,11 @@ export function GitCommitBox({
                     void handleStashSubmit()
                   }
                 }}
-                className="w-full resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]"
+                wrapperClassName={expandToFill ? 'flex-1 min-h-[56px]' : 'shrink-0'}
+                className={cn(
+                  'resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]',
+                  expandToFill ? 'h-full' : 'max-h-[140px]'
+                )}
               />
 
               {/* Big Bottom Stash Button: Primary Solid Accent */}

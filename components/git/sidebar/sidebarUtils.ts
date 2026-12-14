@@ -190,6 +190,23 @@ export function sidebarRowStateClass({
   return muted ? 'text-ink-soft hover:text-ink hover:bg-[var(--overlay-06)]' : 'text-ink hover:bg-[var(--overlay-06)]'
 }
 
+/**
+ * Compute left offset (px) and container size class for left-gutter status dots so nested rows (`depth > 0`)
+ * keep the same `size-3` (12px) + `gap-1.5` (6px) dot-to-icon spacing as MR list rows.
+ */
+export function resolveSidebarLeftDotLayout(depth: number): { left: number; boxClass: string } {
+  if (depth > 0) {
+    return {
+      left: Math.max(0, 8 + depth * 14 - 18),
+      boxClass: 'size-3',
+    }
+  }
+  return {
+    left: 0,
+    boxClass: 'size-2',
+  }
+}
+
 /** Reveal/open a local folder in the native host file manager (Finder / File Explorer). */
 export async function openFolderInHost(targetPath: string, onError: () => void): Promise<void> {
   if (getDriverMode() !== 'local') {

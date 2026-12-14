@@ -223,6 +223,8 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     skillResetPresetConfirmTitle: 'プリセットを既定に戻す',
     skillResetPresetConfirmDesc: '変更内容を破棄して、このプリセット Skill を既定の内容に戻しますか？',
     skillResetPresetSuccess: '既定のプリセットに戻しました',
+    skillPinCodeView: 'Code 表示を固定',
+    skillUnpinCodeView: 'Code 表示の固定を解除',
     toolStatusSuggestionCard: 'おすすめアクションカードを作成中...',
     suggestionDismissBtn: 'おすすめを閉じる',
     suggestionDismissedLabel: '無視済み',

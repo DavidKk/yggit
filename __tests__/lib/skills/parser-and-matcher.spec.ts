@@ -1,9 +1,10 @@
-import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForPrompt } from '@/lib/skills/matcher'
+import { buildSkillsSystemPrompt, extractSkillMatchContext, matchSkillsForAction, matchSkillsForPrompt } from '@/lib/skills/matcher'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { PRESET_SKILLS } from '@/lib/skills/presets'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
 import { reconcilePresetSkills } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
+import { inferWorkdeskDefaultsForSkill } from '@/lib/workdesk/agent-tasks'
 
 describe('Agent Skills Parser & Matcher', () => {
   it('parses standard SKILL.md with YAML frontmatter', () => {
@@ -181,6 +182,16 @@ compactHint: Check localMergedBranches and propose cleanup.
       expect(parsed.compactHint).toBe('Check localMergedBranches and propose cleanup.')
     })
 
+    it('parses actions frontmatter and matches enabled skills by action name', () => {
+      const parsed = parseSkillMarkdown('---\nname: Action Skill\ndescription: Custom\nactions: [branch_naming, commit_message]\n---\nBody')
+      expect(parsed.triggers?.actions).toEqual(['branch_naming', 'commit_message'])
+
+      const branchActionMatches = matchSkillsForAction('branch_naming', PRESET_SKILLS)
+      expect(branchActionMatches.some((s) => s.id === 'builtin_branch_naming_conventions')).toBe(true)
+      const commitActionMatches = matchSkillsForAction('commit_message', PRESET_SKILLS)
+      expect(commitActionMatches.some((s) => s.id === 'builtin_commit_linter')).toBe(true)
+    })
+
     it('matches skills via afterTools context on short follow-ups and supports compact vs full injection', () => {
       const context = extractSkillMatchContext([
         { role: 'user', content: '找出已经合并到 master 的' },
@@ -232,6 +243,20 @@ compactHint: Check localMergedBranches and propose cleanup.
       expect(merged.some((s) => s.presetId === 'builtin_stash_hygiene_advisory')).toBe(false)
       expect(merged.some((s) => s.presetId === 'builtin_conflict_resolution')).toBe(true)
       expect(changed.length).toBeGreaterThanOrEqual(3)
+
+      // Legacy pre-cleanup Chinese branch hygiene snapshot heals to pure-English current preset even if mistakenly flagged customized
+      const legacyBranchHygiene: SkillDescriptor[] = [
+        {
+          ...PRESET_SKILLS[0],
+          presetVersion: 1,
+          isCustomized: true,
+          content: '---\nname: Branch Hygiene & Cleanup Advisory\ndescription: Guides merged/unmerged branch follow-ups\n---\n(e.g. "本地的分支有哪些？")',
+        },
+      ]
+      const healed = reconcilePresetSkills(legacyBranchHygiene, new Set(), PRESET_SKILLS)
+      const healedBranch = healed.merged.find((s) => s.id === 'builtin_branch_hygiene_advisory')
+      expect(healedBranch?.isCustomized).toBe(false)
+      expect(healedBranch?.content).toBe(PRESET_SKILLS[0].content)
     })
 
     it('prioritizes builtin_yggit_skill_authoring Meta-Skill when writing skills or listing skills/tasks', () => {
@@ -243,6 +268,43 @@ compactHint: Check localMergedBranches and propose cleanup.
       const byAfterTool = matchSkillsForPrompt('创建一个新规则', PRESET_SKILLS, ctx)
       expect(byPrompt.some((s) => s.id === 'builtin_yggit_skill_authoring')).toBe(true)
       expect(byAfterTool.some((s) => s.id === 'builtin_yggit_skill_authoring')).toBe(true)
+    })
+
+    it('keeps every preset skill healthy and in English across name, description, compactHint, and markdown body', () => {
+      const cjkRe = /[\u4e00-\u9fff]/
+      const seenIds = new Set<string>()
+      expect(PRESET_SKILLS.length).toBeGreaterThanOrEqual(13)
+
+      for (const preset of PRESET_SKILLS) {
+        expect(seenIds.has(preset.id)).toBe(false)
+        seenIds.add(preset.id)
+        expect(preset.presetId).toBe(preset.id)
+        expect(preset.name.trim().length).toBeGreaterThan(0)
+        expect(preset.description.trim().length).toBeGreaterThan(0)
+        expect(preset.compactHint?.trim().length).toBeGreaterThan(0)
+
+        const parsed = parseSkillMarkdown(preset.content)
+        expect(parsed.name).toBe(preset.name)
+        expect(parsed.description).toBe(preset.description)
+        expect(parsed.body.trim().length).toBeGreaterThan(0)
+
+        expect(preset.name).not.toMatch(cjkRe)
+        expect(preset.description).not.toMatch(cjkRe)
+        expect(preset.compactHint).not.toMatch(cjkRe)
+        expect(preset.content).not.toMatch(cjkRe)
+        expect(JSON.stringify(preset)).not.toMatch(cjkRe)
+        expect(parsed.body).not.toMatch(cjkRe)
+
+        if (preset.awarenessEnabled) {
+          expect(preset.contextCapabilities?.length).toBeGreaterThan(0)
+          expect(parsed.contextCapabilities).toEqual(preset.contextCapabilities)
+          expect(preset.awareness?.scope?.events?.length).toBeGreaterThan(0)
+          expect(parsed.body).not.toMatch(/run_git_command|git diff|git log|git merge-tree/)
+
+          const defaults = inferWorkdeskDefaultsForSkill(preset)
+          expect(defaults.contextCapabilities).toEqual(preset.contextCapabilities)
+        }
+      }
     })
   })
 })

@@ -253,7 +253,7 @@ export function useWorktreeContextMenu({
         onSelect: () => onManagePrunableWorktree(entry),
       })
     }
-    if (isLinkedWorktree) {
+    if (isLinkedWorktree && !entry.prunable) {
       items.push({
         key: 'delete-worktree',
         label: t('git.operations.deleteWorktree') || 'Delete Worktree',
@@ -349,7 +349,7 @@ export function useWorktreeContextMenu({
         onSelect: () => onOpenPruneWorktrees(),
       })
     }
-    if (onSelect) {
+    if (onSelect && !entry.prunable && !entry.bare) {
       items.push({
         key: 'locate-worktree-commit',
         label: t('git.diff.locateInGraph') || 'Locate in commit graph',

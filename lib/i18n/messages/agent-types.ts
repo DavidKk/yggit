@@ -412,6 +412,8 @@ export type GitAgentMessages = {
   skillResetPresetConfirmTitle?: string
   skillResetPresetConfirmDesc?: string
   skillResetPresetSuccess?: string
+  skillPinCodeView?: string
+  skillUnpinCodeView?: string
   toolStatusSuggestionCard?: string
   suggestionDismissBtn?: string
   suggestionDismissedLabel?: string

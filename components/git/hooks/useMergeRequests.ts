@@ -106,14 +106,21 @@ export function useMergeRequests({ repo, remoteUrl, remoteName, currentBranch, s
             status?: PlatformAuthStatus
             items?: PlatformMergeRequestSummary[]
             totalCount?: number
+            errorMessage?: string
             error?: { message?: string }
           } | null
           if (!mountedRef.current) return
+          if (body?.status) setStatus(body.status)
           if (!res.ok || !body?.ok) {
             setError(body?.error?.message || `HTTP ${res.status}`)
             return
           }
-          if (body.status) setStatus(body.status)
+          if (body.errorMessage) {
+            setItems([])
+            setTotalCount(0)
+            setError(body.errorMessage)
+            return
+          }
           const rawItems = Array.isArray(body.items) ? body.items : []
           const nextItems = rawItems.map((item) => ({
             ...item,

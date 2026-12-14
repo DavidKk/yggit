@@ -118,7 +118,7 @@ export function ProjectMenuItemRow({
           current
             ? 'bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] text-accent font-medium hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]'
             : 'hover:bg-[color-mix(in_oklab,var(--accent)_8%,transparent)]',
-          highlighted && 'bg-[var(--focus-contrast-bg)] ring-1 ring-inset ring-[color-mix(in_oklab,var(--focus-contrast)_55%,transparent)]',
+          highlighted && 'bg-[var(--focus-contrast-bg)]',
           draggingId === project.id && 'opacity-50'
         )}
         onContextMenu={(e) => onProjectContextMenu(e, project)}
@@ -130,7 +130,7 @@ export function ProjectMenuItemRow({
               type="text"
               value={projectLabelDraft}
               placeholder={t('git.project.aliasPlaceholder') || 'Set project alias / notes…'}
-              className="h-6 w-full rounded border border-accent bg-paper px-2 text-xs text-ink outline-none focus:ring-1 focus:ring-accent"
+              className="h-6 w-full rounded border border-accent bg-paper px-2 text-xs text-ink outline-none focus:outline-none focus:ring-0"
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => setProjectLabelDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -153,7 +153,7 @@ export function ProjectMenuItemRow({
             draggable={!busy}
             aria-current={current ? 'true' : undefined}
             className={cn(
-              'min-w-0 flex-1 cursor-grab justify-start gap-1.5 rounded-none px-2 pl-7 font-normal text-ink active:cursor-grabbing hover:enabled:bg-transparent',
+              'min-w-0 flex-1 cursor-grab justify-start gap-1.5 rounded-none px-2 pl-7 font-normal text-ink outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 active:cursor-grabbing hover:enabled:bg-transparent',
               project.label ? 'h-11' : 'h-8'
             )}
             onDragStart={(event) => onProjectDragStart(event, project.id)}
@@ -185,7 +185,7 @@ export function ProjectMenuItemRow({
             <Button
               variant="plain"
               size="icon"
-              className="size-6 text-ink-soft hover:enabled:text-fail opacity-0 pointer-events-none group-hover/item:pointer-events-auto group-hover/item:opacity-100 disabled:opacity-0 group-hover/item:disabled:opacity-40 transition-opacity"
+              className="size-6 text-ink-soft outline-none focus:outline-none focus-visible:ring-0 hover:enabled:text-fail opacity-0 pointer-events-none group-hover/item:pointer-events-auto group-hover/item:opacity-100 disabled:opacity-0 group-hover/item:disabled:opacity-40 transition-opacity"
               aria-label={t('git.project.removeProjectConfirm', { name: project.label || project.name })}
               tooltip={t('git.project.removeProject')}
               disabled={busy}

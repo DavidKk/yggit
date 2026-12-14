@@ -9,7 +9,7 @@ import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Tooltip } from '@/components/sk'
+import { Badge, Button, ScrollArea, Tooltip } from '@/components/sk'
 import type { GitFileChange } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -49,6 +49,7 @@ export interface WorktreeFileSectionsProps {
   toggleFolder: (path: string) => void
   setFolderOpen: (path: string, next: boolean) => void
   isSearching: boolean
+  collapseEmptyFill?: boolean
 }
 
 export function WorktreeFileSections({
@@ -82,6 +83,7 @@ export function WorktreeFileSections({
   toggleFolder,
   setFolderOpen,
   isSearching,
+  collapseEmptyFill = false,
 }: WorktreeFileSectionsProps) {
   const t = useT()
   const worktreeShortcuts = useWorktreeShortcutLabels()
@@ -167,7 +169,7 @@ export function WorktreeFileSections({
   }
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+    <div className={cn('flex min-h-0 flex-col overflow-hidden', collapseEmptyFill ? 'shrink-0' : 'flex-1')}>
       {/* Top Panel: Unstaged Changes */}
       <section
         data-git-find="worktree-unstaged"
@@ -236,9 +238,14 @@ export function WorktreeFileSections({
         </div>
 
         {openUnstaged && (
-          <div className="flex-1 overflow-y-auto" aria-label={t(view === 'path' ? 'git.commit.pathListAria' : view === 'all' ? 'git.commit.allFilesAria' : 'git.commit.treeAria')}>
+          <ScrollArea
+            className="min-h-0 flex-1"
+            indicator="vertical"
+            reserveGutter={false}
+            scrollProps={{ 'aria-label': t(view === 'path' ? 'git.commit.pathListAria' : view === 'all' ? 'git.commit.allFilesAria' : 'git.commit.treeAria') }}
+          >
             {renderFileList(animatedUnstagedFiles, false)}
-          </div>
+          </ScrollArea>
         )}
       </section>
 
@@ -291,9 +298,14 @@ export function WorktreeFileSections({
         </div>
 
         {openStaged && (
-          <div className="flex-1 overflow-y-auto" aria-label={t(view === 'path' ? 'git.commit.pathListAria' : view === 'all' ? 'git.commit.allFilesAria' : 'git.commit.treeAria')}>
+          <ScrollArea
+            className="min-h-0 flex-1"
+            indicator="vertical"
+            reserveGutter={false}
+            scrollProps={{ 'aria-label': t(view === 'path' ? 'git.commit.pathListAria' : view === 'all' ? 'git.commit.allFilesAria' : 'git.commit.treeAria') }}
+          >
             {renderFileList(animatedStagedFiles, true)}
-          </div>
+          </ScrollArea>
         )}
       </section>
     </div>

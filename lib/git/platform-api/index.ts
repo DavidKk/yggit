@@ -1,3 +1,4 @@
+import { getGitHubBranchGovernance, getGitLabBranchGovernance } from '@/lib/git/platform-api/branch-governance'
 import { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
 import { getGitHubPullRequestDetail, listGitHubBranchCiStatuses, listGitHubPullRequests, probeGitHubUser } from '@/lib/git/platform-api/github-adapter'
 import { createGitHubPrComment, deleteGitHubPrComment, listGitHubPrComments, updateGitHubPrComment } from '@/lib/git/platform-api/github-comments'
@@ -9,6 +10,7 @@ import type {
   CreateMrCommentInput,
   MrListScope,
   PlatformAuthStatus,
+  PlatformBranchGovernance,
   PlatformMergeRequestDetail,
   PlatformMergeRequestSummary,
   PlatformProvider,
@@ -332,4 +334,29 @@ export async function listPlatformBranchCiStatuses(options: PlatformClientReques
         })
 
   return { target, branches: res.branches, commits: res.commits }
+}
+
+export async function getPlatformBranchGovernance(options: PlatformClientRequestOptions): Promise<{
+  target: PlatformRepoTarget | null
+  governance: PlatformBranchGovernance | null
+}> {
+  const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
+  if (!target || !options.token?.trim()) return { target, governance: null }
+
+  const governance =
+    target.provider === 'github'
+      ? await getGitHubBranchGovernance({
+          target,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+      : await getGitLabBranchGovernance({
+          target,
+          token: options.token,
+          forceRefresh: options.forceRefresh,
+          onUnauthorized: options.onUnauthorized,
+        })
+
+  return { target, governance }
 }

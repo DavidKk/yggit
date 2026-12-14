@@ -223,6 +223,8 @@ export function GitProjectMenu({
   const handleProjectContextMenu = (e: React.MouseEvent, project: GitProjectView) => {
     e.preventDefault()
     e.stopPropagation()
+    const target = projectOpenTarget(project)
+    const isCurrentProject = Boolean(target) && (target === currentPath || (!project.localPath && remoteIdentity(target) === remoteIdentity(currentPath)))
     const items = buildProjectContextItems({
       project,
       isEdge,
@@ -235,6 +237,7 @@ export function GitProjectMenu({
       onOpenLocalFolder: (localPath) => handleOpenLocalFolder(e, localPath),
       onRequestRemoveProject: requestRemoveProject,
       canRemove: Boolean(onRemoveProject),
+      isCurrentProject,
     })
     setContextMenu({ anchor: { x: e.clientX, y: e.clientY }, ariaLabel: project.label || project.name, items })
   }
@@ -255,6 +258,10 @@ export function GitProjectMenu({
       }
     }
     function onPointer(event: PointerEvent) {
+      const targetEl = event.target instanceof Element ? event.target : null
+      if (targetEl?.closest('[data-git-floating-menu], [data-git-floating-submenu]')) {
+        return
+      }
       if (contextMenu) {
         setContextMenu(null)
       }
@@ -409,6 +416,12 @@ export function GitProjectMenu({
     },
     onOpenTarget: handleOpenTarget,
     onCloneProject: (project) => setCloneTarget(project),
+    resolveGroupLabel: (group) =>
+      group === DEFAULT_GROUP_WORK
+        ? t('git.project.folderWork') || 'Work Projects'
+        : group === DEFAULT_GROUP_PERSONAL
+          ? t('git.project.folderPersonal') || 'Personal Projects'
+          : group,
   })
   useProjectMenuWebMcp(activeWorkdesk, {
     projects,
@@ -580,7 +593,7 @@ export function GitProjectMenu({
       role="dialog"
       aria-label={t('git.project.switcher')}
       data-git-find="project-menu"
-      className="absolute top-full left-0 z-popover mt-2 flex min-h-[20rem] max-h-[32rem] w-[24rem] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-lg"
+      className="absolute top-full left-0 z-popover mt-2 flex min-h-[20rem] max-h-[32rem] w-[24rem] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-lg outline-none focus:outline-none"
     >
       <ProjectMenuToolbar
         busy={busy}
@@ -603,9 +616,9 @@ export function GitProjectMenu({
             data-highlighted={highlightedKey === 'workdesk' ? 'true' : undefined}
             onClick={onClose}
             className={cn(
-              'flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer no-underline',
+              'flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer no-underline outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0',
               activeWorkdesk ? 'bg-emerald-500/10 text-accent dark:bg-emerald-950/40' : 'text-ink hover:bg-panel-2',
-              highlightedKey === 'workdesk' && 'bg-[var(--overlay-08)] ring-1 ring-inset ring-accent/55'
+              highlightedKey === 'workdesk' && 'bg-[var(--overlay-08)]'
             )}
           >
             <span className="flex items-center gap-2">
@@ -620,7 +633,7 @@ export function GitProjectMenu({
         <div className="border-b border-line bg-[color-mix(in_oklab,var(--accent)_12%,transparent)] p-1.5">
           <Button
             variant="plain"
-            className="h-8 w-full justify-start gap-2 px-2 text-xs font-medium text-accent hover:enabled:bg-[color-mix(in_oklab,var(--accent)_20%,transparent)]"
+            className="h-8 w-full justify-start gap-2 px-2 text-xs font-medium text-accent outline-none focus:outline-none focus-visible:ring-0 hover:enabled:bg-[color-mix(in_oklab,var(--accent)_20%,transparent)]"
             onClick={() => handleOpenRemoteTemporary(parsedRemoteInput)}
           >
             <LuGlobe className="size-4 shrink-0 text-accent" />

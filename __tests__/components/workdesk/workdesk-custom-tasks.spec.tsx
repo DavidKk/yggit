@@ -56,9 +56,12 @@ jest.mock('@/components/confirm/ConfirmProvider', () => ({
   useOptionalConfirm: () => null,
 }))
 
-jest.mock('@/components/git/agent/settings/SkillMarkdownEditor', () => ({
-  SkillMarkdownPreview: ({ value }: { value: string }) => <div data-testid="skill-preview">{value}</div>,
-  SkillMarkdownEditor: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <textarea value={value} onChange={(e) => onChange(e.target.value)} />,
+jest.mock('@/components/git/agent/settings/SkillMarkdownComposer', () => ({
+  SkillMarkdownComposer: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => (
+    <div data-testid="skill-preview">
+      <textarea value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  ),
 }))
 
 jest.mock('@/lib/skills/storage', () => ({

@@ -272,6 +272,26 @@ const GITLAB_CI_PRIORITY: Record<PlatformPipelineStatus, number> = {
   success: 1,
 }
 
+interface RawGitLabOpenMrForCi {
+  iid?: number
+  source_branch?: string | null
+  sha?: string | null
+  diff_refs?: { head_sha?: string | null } | null
+  head_pipeline?: RawGitLabPipeline | null
+}
+
+function shouldReplaceGitLabCi(existing: { entry: BranchCiStatusSummary; pipelineId: number } | undefined, nextEntry: BranchCiStatusSummary, nextPipelineId: number): boolean {
+  if (!existing) return true
+  if (nextPipelineId !== existing.pipelineId) {
+    // Any newer pipeline supersedes older runs; in particular, a newly running/pending pipeline clears stale red errors.
+    return nextPipelineId > existing.pipelineId
+  }
+  if (nextEntry.updatedAt && existing.entry.updatedAt && nextEntry.updatedAt !== existing.entry.updatedAt) {
+    return nextEntry.updatedAt > existing.entry.updatedAt
+  }
+  return GITLAB_CI_PRIORITY[nextEntry.status] > GITLAB_CI_PRIORITY[existing.entry.status]
+}
+
 export async function listGitLabBranchCiStatuses(params: {
   target: PlatformRepoTarget
   token?: string
@@ -282,11 +302,11 @@ export async function listGitLabBranchCiStatuses(params: {
   const projectId = encodeURIComponent(target.repoSlug)
   const search = new URLSearchParams({
     per_page: '50',
-    order_by: 'updated_at',
+    order_by: 'id',
     sort: 'desc',
   })
 
-  const rawPipelines = await guardedPlatformGet<RawGitLabPipeline[]>({
+  const pipelinesPromise = guardedPlatformGet<RawGitLabPipeline[]>({
     origin: target.origin,
     url: `${target.apiBaseUrl}/projects/${projectId}/pipelines?${search.toString()}`,
     cacheKey: `${target.origin}::gl-branch-ci::${target.repoSlug}`,
@@ -297,15 +317,57 @@ export async function listGitLabBranchCiStatuses(params: {
     onUnauthorized,
   })
 
-  const byBranch: Record<string, BranchCiStatusSummary> = {}
-  const byCommit: Record<string, BranchCiStatusSummary> = {}
-  for (const raw of Array.isArray(rawPipelines) ? rawPipelines : []) {
-    if (raw.tag) continue
-    const branch = raw.ref?.trim()
-    if (!branch) continue
-    const mappedStatus = mapGitLabPipelineStatus(raw.status)
-    if (!mappedStatus) continue
+  // Open MRs map synthetic Merge Request pipeline refs (`refs/merge-requests/<iid>/(head|merge)`) back to source branches.
+  const openMrsPromise = guardedPlatformGet<RawGitLabOpenMrForCi[]>({
+    origin: target.origin,
+    url: `${target.apiBaseUrl}/projects/${projectId}/merge_requests?state=opened&per_page=30`,
+    cacheKey: `${target.origin}::gl-branch-ci-mrs::${target.repoSlug}`,
+    headers: gitlabHeaders(token),
+    ttlMs: 2 * 60_000,
+    forceRefresh,
+    secretsToScrub: [token],
+    onUnauthorized,
+  }).catch(() => [] as RawGitLabOpenMrForCi[])
 
+  const [rawPipelines, openMrs] = await Promise.all([pipelinesPromise, openMrsPromise])
+
+  const mrBranchByRef = new Map<string, string>()
+  const mrBranchBySha = new Map<string, string>()
+  const syntheticCandidates: Array<{ raw: RawGitLabPipeline; branch: string }> = []
+
+  for (const mr of Array.isArray(openMrs) ? openMrs : []) {
+    const sourceBranch = mr.source_branch?.trim()
+    if (!sourceBranch) continue
+    if (typeof mr.iid === 'number' && mr.iid > 0) {
+      mrBranchByRef.set(`refs/merge-requests/${mr.iid}/head`, sourceBranch)
+      mrBranchByRef.set(`refs/merge-requests/${mr.iid}/merge`, sourceBranch)
+    }
+    const mrSha = (mr.diff_refs?.head_sha || mr.sha || '').trim().toLowerCase()
+    if (mrSha && !mrBranchBySha.has(mrSha)) {
+      mrBranchBySha.set(mrSha, sourceBranch)
+    }
+    if (mr.head_pipeline) {
+      syntheticCandidates.push({ raw: mr.head_pipeline, branch: sourceBranch })
+    }
+  }
+
+  const branchBest = new Map<string, { entry: BranchCiStatusSummary; pipelineId: number }>()
+  const commitBest = new Map<string, { entry: BranchCiStatusSummary; pipelineId: number }>()
+
+  const recordPipeline = (raw: RawGitLabPipeline, explicitBranch?: string) => {
+    if (raw.tag) return
+    const rawRef = raw.ref?.trim() || ''
+    const shaKey = raw.sha?.trim().toLowerCase() || ''
+    let branch = explicitBranch || rawRef
+    if (!explicitBranch && rawRef.startsWith('refs/merge-requests/')) {
+      branch = mrBranchByRef.get(rawRef) || (shaKey ? mrBranchBySha.get(shaKey) : undefined) || ''
+    }
+    if (!branch) return
+
+    const mappedStatus = mapGitLabPipelineStatus(raw.status)
+    if (!mappedStatus) return
+
+    const pipelineId = typeof raw.id === 'number' && Number.isFinite(raw.id) ? raw.id : 0
     const entry: BranchCiStatusSummary = {
       branch,
       provider: 'gitlab',
@@ -315,16 +377,34 @@ export async function listGitLabBranchCiStatuses(params: {
       updatedAt: raw.updated_at || raw.created_at || '',
     }
 
-    if (!byBranch[branch]) {
-      byBranch[branch] = entry
+    const existingBranch = branchBest.get(branch)
+    if (shouldReplaceGitLabCi(existingBranch, entry, pipelineId)) {
+      branchBest.set(branch, { entry, pipelineId })
     }
-    const shaKey = raw.sha?.trim().toLowerCase()
+
     if (shaKey) {
-      const existing = byCommit[shaKey]
-      if (!existing || GITLAB_CI_PRIORITY[mappedStatus] > GITLAB_CI_PRIORITY[existing.status]) {
-        byCommit[shaKey] = entry
+      const existingCommit = commitBest.get(shaKey)
+      if (shouldReplaceGitLabCi(existingCommit, entry, pipelineId)) {
+        commitBest.set(shaKey, { entry, pipelineId })
       }
     }
   }
+
+  for (const raw of Array.isArray(rawPipelines) ? rawPipelines : []) {
+    recordPipeline(raw)
+  }
+  for (const item of syntheticCandidates) {
+    recordPipeline(item.raw, item.branch)
+  }
+
+  const byBranch: Record<string, BranchCiStatusSummary> = {}
+  for (const [branch, item] of branchBest.entries()) {
+    byBranch[branch] = item.entry
+  }
+  const byCommit: Record<string, BranchCiStatusSummary> = {}
+  for (const [shaKey, item] of commitBest.entries()) {
+    byCommit[shaKey] = item.entry
+  }
+
   return { branches: byBranch, commits: byCommit }
 }

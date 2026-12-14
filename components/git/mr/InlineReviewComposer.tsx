@@ -1,15 +1,12 @@
 'use client'
 
-import type { OnMount } from '@monaco-editor/react'
-import { type FocusEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LuLoaderCircle, LuSparkles, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, CodeEditor } from '@/components/sk'
+import { Button, MarkdownComposer } from '@/components/sk'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { isConfigUsableForReviewAi, polishReviewCommentWithAi, ReviewCommentAiUnconfiguredError } from '@/lib/agent/review-comment-ai'
-import { type MarkdownCursorPosition, resolvePreviewDomClickToMarkdownPosition } from '@/lib/git/markdown-click-locator'
-import { cn } from '@/lib/utils'
 
 interface Props {
   title?: string
@@ -27,9 +24,8 @@ interface Props {
 }
 
 /**
- * Markdown MR/PR review composer built on CodeEditor (Monaco + compact Markdown Preview):
- * blurs to rendered compact preview, clicks preview back to raw Markdown source scrolled to the
- * clicked phrase/line, provides an icon-only Agent polish button in right toolbar, and submits from footer.
+ * Markdown MR/PR review composer layered over shared `MarkdownComposer`:
+ * handles AI comment polish, MR write auth re-auth prompts, quoted general fallback, and submission.
  */
 export function InlineReviewComposer({
   title,
@@ -54,14 +50,6 @@ export function InlineReviewComposer({
   const [error, setError] = useState<string | null>(null)
   const [needsReauth, setNeedsReauth] = useState(false)
   const [canFallbackGeneral, setCanFallbackGeneral] = useState(false)
-  const wrapperRef = useRef<HTMLDivElement | null>(null)
-  const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
-  const pendingFocusRef = useRef(autoFocus)
-  const pendingCursorRef = useRef<MarkdownCursorPosition | null>(null)
-  const submitRef = useRef<() => void>(() => {})
-  const cancelRef = useRef<(() => void) | undefined>(onCancel)
-
-  cancelRef.current = onCancel
 
   useEffect(() => {
     setValue(initialValue)
@@ -69,69 +57,10 @@ export function InlineReviewComposer({
     setNeedsReauth(false)
     setCanFallbackGeneral(false)
     setIsEditing(autoFocus || !initialValue.trim())
-    pendingFocusRef.current = autoFocus
-    pendingCursorRef.current = null
   }, [autoFocus, initialValue])
 
   const activeProfile = agent?.profiles.find((p) => p.id === agent.activeProfileId)
   const aiReady = Boolean(agent && isConfigUsableForReviewAi(agent.config, agent.modelFilter))
-  const showPreview = !isEditing && Boolean(value.trim())
-
-  useEffect(() => {
-    if (showPreview) {
-      // Unmounting Monaco when Preview mounts invalidates the previous instance ref
-      editorRef.current = null
-      return
-    }
-    if (!pendingFocusRef.current) return
-    if (editorRef.current) {
-      const target = pendingCursorRef.current
-      pendingCursorRef.current = null
-      pendingFocusRef.current = false
-      if (target) {
-        editorRef.current.setPosition(target)
-        editorRef.current.revealPositionInCenter(target)
-      }
-      editorRef.current.focus()
-      return
-    }
-    const fallbackInput = wrapperRef.current?.querySelector('textarea')
-    if (fallbackInput) {
-      fallbackInput.focus()
-    }
-  }, [showPreview])
-
-  const enterEditModeFromPreview = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
-    if (polishing || submitting) return
-
-    // Preserve Preview selection when the user dragged across rendered text to copy
-    if ('clientX' in event) {
-      const sel = typeof window !== 'undefined' ? window.getSelection() : null
-      if (sel && !sel.isCollapsed && sel.toString().length > 0) return
-
-      pendingCursorRef.current = resolvePreviewDomClickToMarkdownPosition({
-        source: value,
-        previewContainer: event.currentTarget,
-        clientX: event.clientX,
-        clientY: event.clientY,
-        target: event.target,
-      })
-    } else {
-      pendingCursorRef.current = null
-    }
-
-    pendingFocusRef.current = true
-    setIsEditing(true)
-  }
-
-  const handleContainerBlur = (e: FocusEvent<HTMLDivElement>) => {
-    if (polishing || submitting) return
-    const nextTarget = e.relatedTarget as Node | null
-    if (nextTarget && wrapperRef.current?.contains(nextTarget)) return
-    if (value.trim()) {
-      setIsEditing(false)
-    }
-  }
 
   const handleSubmit = async () => {
     const trimmed = value.trim()
@@ -176,10 +105,6 @@ export function InlineReviewComposer({
     }
   }
 
-  submitRef.current = () => {
-    void handleSubmit()
-  }
-
   const handlePolish = async () => {
     const trimmed = value.trim()
     if (!trimmed || polishing || submitting) return
@@ -213,122 +138,92 @@ export function InlineReviewComposer({
     }
   }
 
-  const handleEditorMount: OnMount = (editor, monaco) => {
-    editorRef.current = editor
-    const targetCursor = pendingCursorRef.current
-    if (targetCursor) {
-      pendingCursorRef.current = null
-      editor.setPosition(targetCursor)
-      editor.revealPositionInCenter(targetCursor)
-    }
-    if (pendingFocusRef.current || autoFocus) {
-      pendingFocusRef.current = false
-      editor.focus()
-    }
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-      submitRef.current()
-    })
-    editor.addCommand(monaco.KeyCode.Escape, () => {
-      cancelRef.current?.()
-    })
-  }
-
   const polishLabel = polishing ? t('git.mr.aiPolishing') : t('git.mr.aiPolishBtn')
 
   return (
-    <div ref={wrapperRef} data-mr-review-interactive="true" onMouseDown={(e) => e.stopPropagation()} className={cn('w-full', className)}>
-      <CodeEditor
-        language="markdown"
-        lineNumbers="off"
-        editorLabel={title || 'Markdown'}
-        languageLabel={title ? 'Markdown' : ''}
-        value={value}
-        onChange={(next) => {
-          setValue(next)
-          if (error) {
-            setError(null)
-            setNeedsReauth(false)
-            setCanFallbackGeneral(false)
-          }
-        }}
-        placeholder={placeholder}
-        disabled={submitting || polishing}
-        allowWordWrapToggle={false}
-        showViewModeTabs={false}
-        copyable={false}
-        clearable={false}
-        viewMode={showPreview ? 'preview' : 'source'}
-        sanitizePreview
-        previewBreaks
-        compactPreview
-        previewHint={t('git.mr.editorPreviewClickHint')}
-        onPreviewClick={enterEditModeFromPreview}
-        onBlur={handleContainerBlur}
-        onEditorMount={handleEditorMount}
-        height={compact ? 180 : 220}
-        className="shadow-xs"
-        headerActions={
-          <>
-            <Button
-              type="button"
-              size="mini"
-              variant="plain"
-              disabled={!value.trim() || polishing || submitting}
-              aria-label={polishLabel}
-              tooltip={polishLabel}
-              onClick={() => void handlePolish()}
-              className="text-accent hover:enabled:text-accent disabled:text-accent disabled:opacity-65"
-            >
-              {polishing ? <LuLoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <LuSparkles className="size-3.5" aria-hidden="true" />}
-            </Button>
+    <MarkdownComposer
+      editorLabel={title || 'Markdown'}
+      languageLabel={title ? 'Markdown' : ''}
+      value={value}
+      onChange={(next) => {
+        setValue(next)
+        if (error) {
+          setError(null)
+          setNeedsReauth(false)
+          setCanFallbackGeneral(false)
+        }
+      }}
+      placeholder={placeholder}
+      autoFocus={autoFocus}
+      isEditing={isEditing}
+      onEditingChange={setIsEditing}
+      locked={submitting || polishing}
+      sanitizePreview
+      previewBreaks
+      compactPreview
+      height={compact ? 180 : 220}
+      className={className}
+      onSubmitShortcut={() => void handleSubmit()}
+      onEscape={onCancel}
+      wrapperProps={
+        {
+          'data-mr-review-interactive': 'true',
+          onMouseDown: (e) => e.stopPropagation(),
+        } as React.HTMLAttributes<HTMLDivElement>
+      }
+      headerActions={
+        <>
+          <Button
+            type="button"
+            size="mini"
+            variant="plain"
+            disabled={!value.trim() || polishing || submitting}
+            aria-label={polishLabel}
+            tooltip={polishLabel}
+            onClick={() => void handlePolish()}
+            className="text-accent hover:enabled:text-accent disabled:text-accent disabled:opacity-65"
+          >
+            {polishing ? <LuLoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <LuSparkles className="size-3.5" aria-hidden="true" />}
+          </Button>
 
-            {onCancel ? (
+          {onCancel ? (
+            <>
+              <span className="mx-0.5 h-3.5 w-px bg-line" aria-hidden="true" />
+              <Button type="button" size="mini" variant="plain" disabled={submitting || polishing} aria-label={t('common.cancel')} tooltip={t('common.cancel')} onClick={onCancel}>
+                <LuX className="size-3.5" aria-hidden="true" />
+              </Button>
+            </>
+          ) : null}
+        </>
+      }
+      footerContent={
+        <>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {error ? (
               <>
-                <span className="mx-0.5 h-3.5 w-px bg-line" aria-hidden="true" />
-                <Button
-                  type="button"
-                  size="mini"
-                  variant="plain"
-                  disabled={submitting || polishing}
-                  aria-label={t('common.cancel')}
-                  tooltip={t('common.cancel')}
-                  onClick={onCancel}
-                >
-                  <LuX className="size-3.5" aria-hidden="true" />
-                </Button>
+                <span role="alert" className="min-w-0 whitespace-normal break-words text-[11px] leading-snug text-fail">
+                  {error}
+                </span>
+                {needsReauth ? (
+                  <Button type="button" size="xs" variant="outline-accent" onClick={() => window.dispatchEvent(new CustomEvent('yggit:open_mr_auth', { detail: { repo } }))}>
+                    {t('git.mr.upgradeWriteAuthBtn')}
+                  </Button>
+                ) : null}
+                {canFallbackGeneral && onPostQuotedGeneral ? (
+                  <Button type="button" size="xs" variant="outline-accent" disabled={submitting} onClick={() => void handlePostQuotedGeneral()}>
+                    {t('git.mr.quoteAndPostGeneralBtn')}
+                  </Button>
+                ) : null}
               </>
             ) : null}
-          </>
-        }
-        footerContent={
-          <>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              {error ? (
-                <>
-                  <span role="alert" className="min-w-0 whitespace-normal break-words text-[11px] leading-snug text-fail">
-                    {error}
-                  </span>
-                  {needsReauth ? (
-                    <Button type="button" size="xs" variant="outline-accent" onClick={() => window.dispatchEvent(new CustomEvent('yggit:open_mr_auth', { detail: { repo } }))}>
-                      {t('git.mr.upgradeWriteAuthBtn')}
-                    </Button>
-                  ) : null}
-                  {canFallbackGeneral && onPostQuotedGeneral ? (
-                    <Button type="button" size="xs" variant="outline-accent" disabled={submitting} onClick={() => void handlePostQuotedGeneral()}>
-                      {t('git.mr.quoteAndPostGeneralBtn')}
-                    </Button>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button variant="accent" size="xs" type="button" disabled={submitting || polishing || !value.trim()} onClick={() => void handleSubmit()}>
-                {submitting ? t('git.mr.sendingComment') : submitLabel || t('git.mr.sendCommentAction')}
-              </Button>
-            </div>
-          </>
-        }
-      />
-    </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button variant="accent" size="xs" type="button" disabled={submitting || polishing || !value.trim()} onClick={() => void handleSubmit()}>
+              {submitting ? t('git.mr.sendingComment') : submitLabel || t('git.mr.sendCommentAction')}
+            </Button>
+          </div>
+        </>
+      }
+    />
   )
 }

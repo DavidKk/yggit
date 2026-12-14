@@ -20,3 +20,9 @@ export function getYggitDesktopBridge(): YggitDesktopBridge | null {
   const bridge = (window as Window & { yggitDesktop?: YggitDesktopBridge }).yggitDesktop
   return bridge && bridge.runtime === 'electron' ? bridge : null
 }
+
+/** Return true when executing inside the Electron desktop APP rather than a Web browser. */
+export function isDesktopApp(): boolean {
+  if (getYggitDesktopBridge()) return true
+  return typeof navigator !== 'undefined' && /\bElectron\//i.test(navigator.userAgent || '')
+}

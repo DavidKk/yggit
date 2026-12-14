@@ -143,6 +143,99 @@ describe('Branch CI/CD status indicators', () => {
         status: 'failed',
         webUrl: 'https://github.com/org/repo/actions/runs/30',
       })
+
+      // Newer running MR pipeline (#3409813, refs/merge-requests/70/merge) supersedes older failed pipeline (#3409699)
+      clearPlatformApiCache()
+      global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/pipelines?')) {
+          const payload = [
+            {
+              id: 3409813,
+              ref: 'refs/merge-requests/70/merge',
+              sha: '215d9a82',
+              status: 'running',
+              web_url: 'https://git.example.com/team/repo/-/pipelines/3409813',
+              updated_at: '2026-12-14T09:04:00Z',
+            },
+            {
+              id: 3409699,
+              ref: 'wecom-investigation-optimization',
+              sha: 'dba6d85e',
+              status: 'failed',
+              web_url: 'https://git.example.com/team/repo/-/pipelines/3409699',
+              updated_at: '2026-12-14T08:42:00Z',
+            },
+          ]
+          return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify(payload), json: async () => payload } as Response
+        }
+        if (url.includes('/merge_requests?state=opened')) {
+          const payload = [
+            {
+              iid: 70,
+              source_branch: 'wecom-investigation-optimization',
+              sha: '215d9a82',
+              head_pipeline: {
+                id: 3409813,
+                status: 'running',
+                web_url: 'https://git.example.com/team/repo/-/pipelines/3409813',
+                updated_at: '2026-12-14T09:04:00Z',
+              },
+            },
+          ]
+          return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify(payload), json: async () => payload } as Response
+        }
+        if (url.includes('/actions/runs?per_page=50')) {
+          const payload = {
+            workflow_runs: [
+              {
+                id: 502,
+                workflow_id: 202,
+                name: 'Deploy',
+                head_branch: 'feat/rerun',
+                head_sha: 'sha-rerun',
+                event: 'push',
+                status: 'in_progress',
+                conclusion: null,
+                html_url: 'https://github.com/org/repo/actions/runs/502',
+                updated_at: '2026-12-14T09:05:00Z',
+              },
+              {
+                id: 501,
+                workflow_id: 201,
+                name: 'Tests',
+                head_branch: 'feat/rerun',
+                head_sha: 'sha-rerun',
+                event: 'push',
+                status: 'completed',
+                conclusion: 'failure',
+                html_url: 'https://github.com/org/repo/actions/runs/501',
+                updated_at: '2026-12-14T08:50:00Z',
+              },
+            ],
+          }
+          return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify(payload), json: async () => payload } as Response
+        }
+        return { ok: false, status: 404, headers: new Headers(), text: async () => 'not found' } as Response
+      }) as typeof fetch
+
+      const glActive = await listPlatformBranchCiStatuses({
+        remoteUrl: 'https://git.example.com/team/repo.git',
+        token: 'glpat-test',
+      })
+      expect(glActive.branches['wecom-investigation-optimization']).toMatchObject({
+        status: 'running',
+        webUrl: 'https://git.example.com/team/repo/-/pipelines/3409813',
+      })
+
+      const ghActive = await listPlatformBranchCiStatuses({
+        remoteUrl: 'https://github.com/org/repo.git',
+        token: 'ghp-test',
+      })
+      expect(ghActive.branches['feat/rerun']).toMatchObject({
+        status: 'running',
+        webUrl: 'https://github.com/org/repo/actions/runs/502',
+      })
     } finally {
       clearPlatformApiCache()
       global.fetch = originalFetch
@@ -294,9 +387,10 @@ describe('Branch CI/CD status indicators', () => {
           )
         })
 
-        // Failed local branch (with upstream) renders clickable failed button; clean branch renders no CI icon; collapsed folder renders warning dot
+        // Failed local branch (with upstream) renders clickable failed dot button in left gutter; clean branch renders no CI dot; collapsed folder renders warning dot
         const branchFailBtn = container.querySelector('button[data-branch-ci-status="failed"]') as HTMLButtonElement | null
         expect(branchFailBtn).not.toBeNull()
+        expect(branchFailBtn!.querySelector('svg')).toBeNull()
         expect(branchFailBtn!.getAttribute('aria-label')).toContain('local ahead by 1')
         expect(container.querySelector('[data-folder-ci-dot="running"]')).not.toBeNull()
 

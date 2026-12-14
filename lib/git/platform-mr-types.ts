@@ -153,3 +153,21 @@ export interface PlatformMergeRequestDetail extends PlatformMergeRequestSummary 
   previewSourceTip?: string
   previewTargetTip?: string
 }
+
+export interface PlatformProtectedBranchRule {
+  /** Exact branch name or wildcard pattern (e.g. `main`, `release/*`). */
+  pattern: string
+  allowForcePush?: boolean
+  pushAccessSummary?: string
+  mergeAccessSummary?: string
+}
+
+export interface PlatformBranchGovernance {
+  provider: PlatformProvider
+  defaultBranch?: string
+  /** Exact protected branch names returned by hosting APIs (GitHub/GitLab). */
+  protectedBranches: string[]
+  /** Protected branch rules (including GitLab wildcard patterns like `release/*`). */
+  protectedRules: PlatformProtectedBranchRule[]
+  fetchedAt: number
+}

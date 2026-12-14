@@ -77,6 +77,8 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     onOpenRollbackWizard,
     onCreateTag,
     onCreateAnnotatedTag,
+    onCreateWorktree,
+    onOpenWorktree,
     onNotify,
   } = options
 
@@ -334,7 +336,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
       label: tr('git.operations.checkoutWorktree', 'Checkout in new worktree...'),
       icon: <LuFolderPlus className="size-4 shrink-0 text-ink-soft" />,
       onSelect: () => {
-        onNotify?.('success', `Create worktree: ${branchName}`)
+        if (onCreateWorktree) onCreateWorktree(cleanBranch || branchName || '')
       },
     },
     'open-worktree': {
@@ -342,7 +344,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
       label: tr('git.operations.openWorktree', 'Open worktree'),
       icon: <LuFolderGit2 className="size-4 shrink-0 text-ink-soft" />,
       onSelect: () => {
-        onNotify?.('success', 'Open worktree')
+        if (onOpenWorktree) onOpenWorktree(cleanBranch || branchName || '')
       },
     },
     'open-remote': {
