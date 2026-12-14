@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useMemo, useState } from 'react'
-import { LuClipboardList, LuGitBranch, LuPackage, LuPencil, LuPlus, LuRocket, LuRotateCcw, LuShieldAlert, LuSparkles, LuTrash2 } from 'react-icons/lu'
+import { LuClipboardList, LuGitBranch, LuPackage, LuPencil, LuPlus, LuRocket, LuRotateCcw, LuShieldAlert, LuSparkles, LuTrash2, LuTriangleAlert } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -13,7 +13,14 @@ import { CONTEXT_MENU_PRESETS, ContextMenuPresetId, resolveAgentMenuActionText, 
 import { useModeHref } from '@/lib/git/driver'
 import { cn } from '@/lib/utils'
 
-import { type ActionCategory, buildMenuGroupCatalog, buildQuickActionCatalog, buildStashConfigActionCatalog, getPresetMeta } from './menu-settings-catalog'
+import {
+  type ActionCategory,
+  buildMenuGroupCatalog,
+  buildQuickActionCatalog,
+  buildRollbackConfigActionCatalog,
+  buildStashConfigActionCatalog,
+  getPresetMeta,
+} from './menu-settings-catalog'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
 export function MenuSettingsSection() {
@@ -26,11 +33,13 @@ export function MenuSettingsSection() {
   const [activeCategory, setActiveCategory] = useState<ActionCategory>('all')
 
   const quickActionCatalog = useMemo(() => buildQuickActionCatalog(t), [t])
+  const rollbackActionCatalog = useMemo(() => buildRollbackConfigActionCatalog(t), [t])
   const stashActionCatalog = useMemo(() => buildStashConfigActionCatalog(t), [t])
   const groupCatalog = useMemo(() => buildMenuGroupCatalog(t), [t])
 
   const currentQuickActions = useMemo(() => config.quickActions || [], [config.quickActions])
   const disabledStashSet = useMemo(() => new Set(config.disabledStashActions || []), [config.disabledStashActions])
+  const disabledRollbackSet = useMemo(() => new Set(config.disabledRollbackActions || []), [config.disabledRollbackActions])
 
   const handleToggleQuickAction = (id: string, checked: boolean) => {
     const current = config.quickActions || []
@@ -43,6 +52,13 @@ export function MenuSettingsSection() {
     if (enabled) next.delete(id)
     else next.add(id)
     setConfig({ ...config, disabledStashActions: [...next] })
+  }
+
+  const handleToggleRollbackAction = (id: string, enabled: boolean) => {
+    const next = new Set(config.disabledRollbackActions || [])
+    if (enabled) next.delete(id)
+    else next.add(id)
+    setConfig({ ...config, disabledRollbackActions: [...next] })
   }
 
   const applyPreset = (presetId: ContextMenuPresetId) => {
@@ -71,6 +87,7 @@ export function MenuSettingsSection() {
         ...CONTEXT_MENU_PRESETS.standard.enabledGroups,
       },
       disabledStashActions: [],
+      disabledRollbackActions: [],
     })
     notify.success(t('gitAgent.presetReset') || 'Restored to standard mode configuration')
   }
@@ -340,6 +357,64 @@ export function MenuSettingsSection() {
                 </div>
                 <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
                   <SwitchToggle checked={isEnabled} onCheckedChange={(val) => handleToggleStashAction(item.id, val)} size="sm" aria-label={item.label} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </SettingsSectionCard>
+
+      {/* 3b. Rollback Strategies & Defect Notes */}
+      <SettingsSectionCard title={t('git.rollback.settingsTitle')} description={t('git.rollback.settingsDesc')}>
+        <div className="grid grid-cols-1 gap-2.5">
+          {rollbackActionCatalog.map((item) => {
+            const groupEnabled = config.enabledGroups.rollback !== false
+            const isEnabled = !disabledRollbackSet.has(item.id)
+            const Icon = item.icon
+            const defectToneClass =
+              item.defectTone === 'fail'
+                ? 'border-fail/30 bg-fail/8 text-fail'
+                : item.defectTone === 'warn'
+                  ? 'border-warn/30 bg-warn/10 text-warn'
+                  : 'border-line/70 bg-panel-2 text-ink-soft'
+            return (
+              <div
+                key={item.id}
+                data-rollback-action-id={item.id}
+                onClick={() => handleToggleRollbackAction(item.id, !isEnabled)}
+                className={cn(
+                  'flex items-start justify-between gap-3 rounded-lg border p-3 transition-all cursor-pointer select-none',
+                  !groupEnabled && 'opacity-55',
+                  isEnabled ? 'border-accent/70 bg-accent/5' : 'border-line/70 bg-panel-2/40 hover:bg-panel-2/80'
+                )}
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <div
+                    className={cn(
+                      'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border text-xs',
+                      isEnabled ? 'border-accent/40 bg-accent/15 text-accent' : 'border-line/70 bg-panel text-ink-soft'
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-semibold text-ink">{item.label}</span>
+                      {item.badge ? (
+                        <Badge tone={item.badgeTone || 'neutral'} size="mini" dot={false}>
+                          {item.badge}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">{item.howItWorks}</p>
+                    <div className={cn('mt-1.5 flex items-start gap-1.5 rounded border px-2 py-1 text-[11px] leading-snug', defectToneClass)}>
+                      <LuTriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{item.defectWarning}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="shrink-0 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                  <SwitchToggle checked={isEnabled} onCheckedChange={(val) => handleToggleRollbackAction(item.id, val)} size="sm" aria-label={item.label} />
                 </div>
               </div>
             )

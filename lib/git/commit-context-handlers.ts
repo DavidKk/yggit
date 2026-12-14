@@ -49,13 +49,19 @@ export function createCommitContextHandlers({ repo, currentBranch, confirmModal,
         mode === 'soft' ? tr('git.operations.resetSoftDesc', 'Soft (keep index & worktree)') : tr('git.operations.resetMixedDesc', 'Mixed (keep worktree, clear index)')
       const confirmed = await requestDangerConfirm(confirmModal, {
         title: tr('git.operations.resetBranchToCommit', `Reset ${branch} to ${short}`, { branch }),
-        description: tr('git.operations.confirmResetBranch', `Reset branch ${branch} to ${short} (${mode})?`, {
-          repo,
-          branch,
-          mode,
-          target: short,
-          summary,
-        }),
+        description: [
+          tr('git.operations.confirmResetBranch', `Reset branch ${branch} to ${short} (${mode})?`, {
+            repo,
+            branch,
+            mode,
+            target: short,
+            summary,
+          }),
+          tr(
+            'git.rollback.confirmResetWarning',
+            'How it works: Moves the branch pointer directly to the target commit. Defect warning: commits after this point are dropped from history and must NEVER be force-pushed onto shared branches.'
+          ),
+        ].join('\n\n'),
         confirmVariant: 'fail',
       })
       if (!confirmed) return
@@ -76,11 +82,17 @@ export function createCommitContextHandlers({ repo, currentBranch, confirmModal,
       const branch = currentBranch || 'HEAD'
       const confirmed = await requestDangerConfirm(confirmModal, {
         title: tr('git.operations.revertCommitAction', 'Revert commit'),
-        description: tr('git.operations.confirmRevertCommit', `Create a revert commit for ${short} on ${branch}?`, {
-          repo,
-          branch,
-          target: short,
-        }),
+        description: [
+          tr('git.operations.confirmRevertCommit', `Create a revert commit for ${short} on ${branch}?`, {
+            repo,
+            branch,
+            target: short,
+          }),
+          tr(
+            'git.rollback.confirmRevertWarning',
+            'How it works: Applies an inverse 3-way patch as a new forward commit. Defect warning: if subsequent commits depend on removed code, semantic errors may occur; reverting a merge commit can cause future re-merges of that source branch to silently skip its old commits.'
+          ),
+        ].join('\n\n'),
         confirmVariant: 'fail',
       })
       if (!confirmed) return

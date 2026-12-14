@@ -397,6 +397,9 @@ const READONLY_TOOL_NAMES = new Set([
   'get_workdesk_task',
   'get_task_results',
   'list_skills',
+  'probe_rollback_impact',
+  'yggit_probe_rollback_impact',
+  'yggit_check_remerge_loss',
 ])
 
 const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {
@@ -420,6 +423,8 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_cherry_pick: { risk: 'write', category: 'branch_merge_rebase' },
   yggit_cherry_pick_continue: { risk: 'write', category: 'branch_merge_rebase' },
   yggit_revert_commit: { risk: 'write', category: 'branch_merge_rebase' },
+  execute_rollback_strategy: { risk: 'destructive', category: 'workspace_reset_clean' },
+  yggit_execute_rollback_strategy: { risk: 'destructive', category: 'workspace_reset_clean' },
   yggit_rebase_abort: { risk: 'destructive', category: 'workspace_reset_clean' },
   yggit_cherry_pick_abort: { risk: 'destructive', category: 'workspace_reset_clean' },
   yggit_reset_branch: { risk: 'destructive', category: 'workspace_reset_clean' },

@@ -576,6 +576,7 @@ export type GitAgentMessages = {
   menuGroupCopyDesc: string
   menuGroupBranchDesc: string
   menuGroupCommitDesc: string
+  menuGroupCommitForwardDesc: string
   menuGroupViewDesc: string
   menuGroupWorktreeDesc: string
   menuGroupRemoteDesc: string

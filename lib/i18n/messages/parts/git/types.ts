@@ -502,6 +502,19 @@ export type GitMessages = {
     commitAllBtn: string
     createBranchTitle: string
     branchNamePlaceholder: string
+    branchAlreadyExistsWarn: string
+    branchAiToggleTip: string
+    branchAiPromptTitle: string
+    branchAiPromptPlaceholder: string
+    branchAiFallbackNote: string
+    aiInputToggleTip: string
+    aiInputPromptTitle: string
+    aiInputPromptPlaceholder: string
+    aiInputPromptRequired: string
+    aiInputGenerateBtn: string
+    aiInputGeneratingBtn: string
+    aiInputBackManual: string
+    aiInputEmptyResult: string
     checkoutNewBranch: string
     renameBranchTitle: string
     newBranchName: string
@@ -823,6 +836,7 @@ export type GitMessages = {
     locateCurrentFile: string
     groupViewOps: string
     groupCommitOps: string
+    groupCommitForwardOps: string
     fileHistory: string
     fileBlame: string
     quoteToAgent: string
@@ -1143,5 +1157,81 @@ export type GitMessages = {
     checksInspectConflict: string
     checksBadgeSummary: string
     checksHistoryHint: string
+  }
+  rollback: {
+    menuGroupTitle: string
+    menuGroupDesc: string
+    menuWizard: string
+    menuIsolatedMr: string
+    menuCherryPickRebuild: string
+    menuFile3Way: string
+    howWizard: string
+    howSafeRevert: string
+    howIsolatedMr: string
+    howCherryPickRebuild: string
+    howCherryPickTreeSync: string
+    howFile3Way: string
+    howResetSoft: string
+    howResetMixed: string
+    defectWizardNote: string
+    defectSafeRevertMenu: string
+    defectIsolatedMrMenu: string
+    defectCherryPickRebuildMenu: string
+    defectFile3WayMenu: string
+    defectResetMenu: string
+    highRiskBadge: string
+    settingsTitle: string
+    settingsDesc: string
+    confirmRevertWarning: string
+    confirmResetWarning: string
+    confirmWebMcpRollback: string
+    modalTitle: string
+    modalDesc: string
+    edgeUnsupported: string
+    probingStatus: string
+    pushedBadge: string
+    localOnlyBadge: string
+    recommendedBadge: string
+    strategySafeRevert: string
+    strategyIsolatedMr: string
+    strategyCherryPickRebuild: string
+    strategyFile3Way: string
+    strategyLocalReset: string
+    howHeading: string
+    exportModeHeading: string
+    exportNewBranch: string
+    exportTreeSyncBranch: string
+    cherryPickQueueHeading: string
+    selectFilesHeading: string
+    resetModeHeading: string
+    secondaryConfirmCheckbox: string
+    confirmExecuteBtn: string
+    emptyTarget: string
+    execFailed: string
+    execSuccess: string
+    pausedConflictTitle: string
+    pausedConflictDesc: string
+    abortBtn: string
+    continueBtn: string
+    noDetectedDefects: string
+    predictedConflictsHeading: string
+    subsequentTouchingHeading: string
+    erasedCommitsHeading: string
+    defectBehindUpstream: string
+    defectSemanticRisk: string
+    defectRemergeSilentDrop: string
+    defectPredictedConflicts: string
+    defectPartialFileInconsistency: string
+    defectCherryPickQueueLarge: string
+    defectTreeSyncExportHint: string
+    defectResetPushedDanger: string
+    defectResetLocalDanger: string
+    disabledRootCommit: string
+    disabledNoSubsequentCommits: string
+    disabledNoTargetFiles: string
+    disabledNotOnCurrentBranch: string
+    defectNotOnCurrentBranch: string
+    mergeLossPanelTip: string
+    mergeLossPanelBadge: string
   }
 }

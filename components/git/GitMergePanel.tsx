@@ -1,14 +1,16 @@
 'use client'
 
-import React, { useMemo } from 'react'
-import { LuEye, LuGitCommitHorizontal, LuGitMerge, LuTriangleAlert, LuX } from 'react-icons/lu'
+import React, { useEffect, useMemo, useState } from 'react'
+import { LuEye, LuGitCommitHorizontal, LuGitMerge, LuOctagonAlert, LuTriangleAlert, LuX } from 'react-icons/lu'
 
 import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
 import { CommitCiBadge, formatPipelineStatusLabel } from '@/components/git/mr/BranchCiBadge'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Tooltip } from '@/components/sk'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import { getDriverMode } from '@/lib/git/driver'
 import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
+import type { RevertedMergeLossWarning } from '@/lib/git/rollback-types'
 import { analyzeMergeTopology } from '@/lib/git/topology'
 import type { GitCommit } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
@@ -38,6 +40,39 @@ export function GitMergePanel({ repo, remoteUrl, commit, commits, conflict, comm
   }, [commit, commits])
 
   const isMerge = Boolean(topology && topology.isMerge)
+  const [remergeWarnings, setRemergeWarnings] = useState<RevertedMergeLossWarning[]>([])
+
+  useEffect(() => {
+    const mode = typeof getDriverMode === 'function' ? getDriverMode() : 'local'
+    if (process.env.NODE_ENV === 'test' || mode !== 'local' || !repo || !isMerge || !topology?.parent1Hash || !topology?.parent2Hash) {
+      setRemergeWarnings([])
+      return
+    }
+    let cancelled = false
+    fetch('/api/git/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'remerge_check',
+        repo,
+        targetTip: topology.parent1Hash,
+        sourceTip: topology.parent2Hash,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { ok?: boolean; warnings?: RevertedMergeLossWarning[] } | null) => {
+        if (!cancelled) {
+          setRemergeWarnings(body?.ok && Array.isArray(body.warnings) ? body.warnings : [])
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRemergeWarnings([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isMerge, repo, topology?.parent1Hash, topology?.parent2Hash])
+
   if (!isMerge && !effectiveCi) return null
 
   return (
@@ -92,6 +127,23 @@ export function GitMergePanel({ repo, remoteUrl, commit, commits, conflict, comm
       {/* Extensible Statuses & Actions: pure ICON + TOOLTIP buttons with unified background & borders */}
       <div className="flex items-center gap-1.5 shrink-0" role="toolbar" aria-label={t('git.operations.groupBranchOps') || '合并状态与操作'}>
         {effectiveCi ? <CommitCiBadge summary={effectiveCi} variant="toolbar" /> : null}
+        {isMerge && remergeWarnings.length > 0 ? (
+          <Tooltip
+            content={t('git.rollback.mergeLossPanelTip', {
+              count: remergeWarnings.length,
+              revertHash: remergeWarnings[0]?.revertCommitHash.slice(0, 7) || '',
+            })}
+            placement="top"
+          >
+            <span
+              data-merge-remerge-warning=""
+              className="flex size-7 items-center justify-center rounded-md border border-fail/40 bg-fail/15 text-fail shadow-xs"
+              aria-label={t('git.rollback.mergeLossPanelBadge')}
+            >
+              <LuOctagonAlert className="size-3.5 shrink-0" aria-hidden="true" />
+            </span>
+          </Tooltip>
+        ) : null}
         {isMerge && conflict?.hasConflict ? (
           <Tooltip content={t('git.operations.conflictBadge') || '曾发生冲突'} placement="top">
             <button

@@ -386,6 +386,7 @@ export const gitPtBR: GitMessages = {
   },
   toolbar: gitEn.toolbar,
   mr: gitEn.mr,
+  rollback: gitEn.rollback,
   operations: { ...gitEn.operations, ...gitOpsPtBr },
   caniuse: {
     title: 'Recursos do navegador',

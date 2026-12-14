@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuChevronDown, LuChevronRight } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuUndo2 } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
@@ -43,6 +43,7 @@ export interface WorktreeFileSectionsProps {
   handleStage: (path: string) => void | Promise<void>
   handleUnstage: (path: string) => void | Promise<void>
   handleDiscard: (path: string) => void | Promise<void>
+  handleDiscardAll?: () => Promise<void> | void
   repo: string
   openPaths: Set<string>
   toggleFolder: (path: string) => void
@@ -75,6 +76,7 @@ export function WorktreeFileSections({
   handleStage,
   handleUnstage,
   handleDiscard,
+  handleDiscardAll,
   repo,
   openPaths,
   toggleFolder,
@@ -192,6 +194,36 @@ export function WorktreeFileSections({
             </Badge>
           </button>
           <div className="flex items-center gap-1 shrink-0" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+            {unstagedFiles.length > 0 && (
+              <>
+                <Tooltip content={`${t('git.operations.stageAll') || 'Stage all'} (${worktreeShortcuts.stageAll})`}>
+                  <Button
+                    variant="plain"
+                    size="icon"
+                    className="size-6 text-accent hover:enabled:bg-accent/10 hover:enabled:text-accent"
+                    aria-label={t('git.operations.stageAll') || 'Stage all'}
+                    aria-keyshortcuts={worktreeShortcuts.stageAll}
+                    onClick={() => void handleStageAll()}
+                  >
+                    <TiPlusOutline className="size-3.5" />
+                  </Button>
+                </Tooltip>
+                {handleDiscardAll && (
+                  <Tooltip content={t('git.operations.discardAll') || 'Discard all changes'}>
+                    <Button
+                      variant="plain"
+                      size="icon"
+                      data-action="discard-all"
+                      className="size-6 text-fail/80 hover:enabled:bg-fail/10 hover:enabled:text-fail"
+                      aria-label={t('git.operations.discardAll') || 'Discard all changes'}
+                      onClick={() => void handleDiscardAll()}
+                    >
+                      <LuUndo2 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  </Tooltip>
+                )}
+              </>
+            )}
             <GitSearchDropdown
               className="size-6 mr-0"
               label={t('git.operations.unstagedFiles') || 'Unstaged changes'}
@@ -200,20 +232,6 @@ export function WorktreeFileSections({
               value={unstagedQuery}
               onChange={setUnstagedQuery}
             />
-            {unstagedFiles.length > 0 && (
-              <Tooltip content={`${t('git.operations.stageAll') || 'Stage all'} (${worktreeShortcuts.stageAll})`}>
-                <Button
-                  variant="plain"
-                  size="icon"
-                  className="size-6 text-accent hover:enabled:bg-accent/10 hover:enabled:text-accent"
-                  aria-label={t('git.operations.stageAll') || 'Stage all'}
-                  aria-keyshortcuts={worktreeShortcuts.stageAll}
-                  onClick={() => void handleStageAll()}
-                >
-                  <TiPlusOutline className="size-3.5" />
-                </Button>
-              </Tooltip>
-            )}
           </div>
         </div>
 
@@ -247,14 +265,6 @@ export function WorktreeFileSections({
             </Badge>
           </button>
           <div className="flex items-center gap-1 shrink-0" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-            <GitSearchDropdown
-              className="size-6 mr-0"
-              label={t('git.operations.stagedFiles') || 'Staged changes'}
-              description={t('git.operations.stagedFiles') || 'Filter staged files'}
-              placeholder={`${t('git.operations.stagedFiles') || 'Staged changes'}…`}
-              value={stagedQuery}
-              onChange={setStagedQuery}
-            />
             {stagedFiles.length > 0 && (
               <Tooltip content={`${t('git.operations.unstageAll') || 'Unstage all'} (${worktreeShortcuts.unstageAll})`}>
                 <Button
@@ -269,6 +279,14 @@ export function WorktreeFileSections({
                 </Button>
               </Tooltip>
             )}
+            <GitSearchDropdown
+              className="size-6 mr-0"
+              label={t('git.operations.stagedFiles') || 'Staged changes'}
+              description={t('git.operations.stagedFiles') || 'Filter staged files'}
+              placeholder={`${t('git.operations.stagedFiles') || 'Staged changes'}…`}
+              value={stagedQuery}
+              onChange={setStagedQuery}
+            />
           </div>
         </div>
 

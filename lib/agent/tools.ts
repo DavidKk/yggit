@@ -2,6 +2,7 @@ import { buildMcpToolDefinitions, executeClientOrMcpTool, type ToolExecutionResp
 import { DELTA_SNAPSHOT_TOOL_DEFINITION } from '@/lib/agent/delta-snapshot-tool'
 import { MR_COMMENT_AGENT_TOOLS } from '@/lib/agent/mr-comment-tools'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
+import { ROLLBACK_AGENT_TOOLS } from '@/lib/agent/rollback-tools'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
@@ -474,6 +475,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
   },
   DELTA_SNAPSHOT_TOOL_DEFINITION,
   ...MR_COMMENT_AGENT_TOOLS,
+  ...ROLLBACK_AGENT_TOOLS,
   ...WORKDESK_AGENT_TOOLS,
 ]
 

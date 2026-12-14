@@ -8,9 +8,11 @@ import {
   parsePostMrCommentArgs,
   parseReadMrCommentsArgs,
 } from '@/lib/agent/mr-comment-tools'
+import { ROLLBACK_EXEC_TOOL_NAME, ROLLBACK_PROBE_TOOL_NAME } from '@/lib/agent/rollback-tools'
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
+import type { CherryPickRebuildExportMode, RollbackStrategyId } from '@/lib/git/rollback-types'
 import { executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
@@ -30,6 +32,8 @@ import { readBranchAuditRefs } from '@/services/git/branch-audit'
 import { gitSyncBranch } from '@/services/git/operations'
 import { createLocalMrComment, getLocalMrDetail, listLocalMrComments } from '@/services/git/platform-mr'
 import { listGitCatalog } from '@/services/git/projects'
+import { executeRollbackStrategy } from '@/services/git/rollback-exec'
+import { probeRollbackImpact } from '@/services/git/rollback-probe'
 import { inspectLocalDeltaSnapshot } from '@/services/git/workdesk-delta-store'
 
 import type { LocalAgentUiEffect } from './run-store'
@@ -269,6 +273,37 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
             note: posted.note,
           },
         }
+      }
+
+      case ROLLBACK_PROBE_TOOL_NAME: {
+        const hash = typeof args.hash === 'string' ? args.hash.trim() : ''
+        if (!hash) return { ok: false, error: 'hash is required' }
+        const targetRepo = typeof args.repo === 'string' && args.repo.trim() ? args.repo.trim() : repo
+        const files = Array.isArray(args.files) ? args.files.filter((f): f is string => typeof f === 'string') : undefined
+        const report = await probeRollbackImpact({ repo: targetRepo, hash, files })
+        return { ok: true, data: report as unknown as Record<string, unknown> }
+      }
+
+      case ROLLBACK_EXEC_TOOL_NAME: {
+        const targetRepo = typeof args.repo === 'string' && args.repo.trim() ? args.repo.trim() : repo
+        if (!targetRepo) return { ok: false, error: 'Repository path is required' }
+        const action = args.action === 'continue' || args.action === 'abort' ? args.action : 'start'
+        const strategy: RollbackStrategyId =
+          args.strategy === 'isolated_revert_mr' || args.strategy === 'cherry_pick_rebuild' || args.strategy === 'file_3way_revert' || args.strategy === 'local_reset'
+            ? args.strategy
+            : 'safe_revert'
+        const exportMode: CherryPickRebuildExportMode | undefined = args.exportMode === 'tree_sync_branch' || args.exportMode === 'new_branch' ? args.exportMode : undefined
+        const result = await executeRollbackStrategy({
+          repo: targetRepo,
+          action,
+          hash: typeof args.hash === 'string' ? args.hash.trim() : undefined,
+          strategy,
+          exportMode,
+          includeCommits: Array.isArray(args.includeCommits) ? args.includeCommits.filter((h): h is string => typeof h === 'string') : undefined,
+          files: Array.isArray(args.files) ? args.files.filter((f): f is string => typeof f === 'string') : undefined,
+          resetMode: args.resetMode === 'soft' ? 'soft' : args.resetMode === 'mixed' ? 'mixed' : undefined,
+        })
+        return { ok: result.ok || Boolean(result.paused), data: result as unknown as Record<string, unknown>, error: !result.ok && !result.paused ? result.message : undefined }
       }
 
       default:

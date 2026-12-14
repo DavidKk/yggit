@@ -1,12 +1,13 @@
 'use client'
 
 import React from 'react'
-import { LuBot, LuCopy, LuEye, LuFolderGit2, LuGitBranch, LuGitCommitHorizontal, LuPanelTop, LuSparkles } from 'react-icons/lu'
+import { LuBot, LuCopy, LuEye, LuFolderGit2, LuGitBranch, LuGitCommitHorizontal, LuPanelTop, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { quoteBranchToAgent, quoteCommitToAgent } from '@/lib/agent/agent-quote'
 import { copyToClipboard } from '@/lib/clipboard'
 import { buildBranchContextActions } from '@/lib/git/branch-context-actions'
 import { type ContextMenuUserConfig, resolveAgentMenuActionText } from '@/lib/git/context-menu-config'
+import type { RollbackStrategyId } from '@/lib/git/rollback-types'
 import type { GitCommit, GitWorktree } from '@/lib/git/types'
 
 export type FloatingMenuItem = {
@@ -22,6 +23,11 @@ export type FloatingMenuItem = {
   checked?: boolean
   badge?: string
   disabled?: boolean
+  /** Optional explanation of how this menu action operates (rendered on leaf-item hover). */
+  howItWorks?: string
+  /** Optional defect / code-loss risk warning (rendered on leaf-item hover). */
+  defectWarning?: string
+  defectTone?: 'info' | 'warn' | 'fail'
 }
 
 export interface BuildBranchMenuOptions {
@@ -36,6 +42,8 @@ export interface BuildBranchMenuOptions {
   isReadOnly?: boolean
   isRemote?: boolean
   isCurrentBranch?: boolean
+  /** Whether the targeted commit belongs to the current checked-out branch lineage (`HEAD`). */
+  isCommitOnCurrentBranch?: boolean
   hasWorktrees?: boolean
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
   config: ContextMenuUserConfig
@@ -61,6 +69,7 @@ export interface BuildBranchMenuOptions {
   onCompareWorkdir?: (branchName: string) => void
   onResetBranch?: (hash: string, mode: 'soft' | 'mixed') => void
   onRevertCommit?: (hash: string) => void
+  onOpenRollbackWizard?: (hash: string, strategy?: RollbackStrategyId) => void
   onCreateTag?: (target: string) => void
   onCreateAnnotatedTag?: (target: string) => void
   onAgentPrompt?: (prompt: string) => void
@@ -130,14 +139,13 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     isReadOnly = false,
     isRemote = false,
     isCurrentBranch = false,
+    isCommitOnCurrentBranch = true,
     hasWorktrees = false,
     config,
     t,
     onNotify,
     onAgentPrompt,
     onSoloBranch,
-    onCreateTag,
-    onResetBranch,
     onCompareWorkdir,
     onPinBranch,
     onHideBranch,
@@ -193,11 +201,12 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
   const items: FloatingMenuItem[] = []
 
   // Helper: map quick action id to a logical group
-  const getQuickActionCategory = (id: string): 'branch' | 'merge' | 'sync' | 'workspace' | 'copy' | 'other' => {
+  const getQuickActionCategory = (id: string): 'branch' | 'merge' | 'sync' | 'workspace' | 'rollback' | 'copy' | 'other' => {
     if (['checkout-branch', 'new-branch', 'rename-branch', 'delete-branch'].includes(id)) return 'branch'
     if (['merge-branch', 'rebase-branch'].includes(id)) return 'merge'
     if (['pull-branch', 'push-branch', 'set-upstream'].includes(id)) return 'sync'
-    if (['stash-changes', 'cherry-pick', 'reset-commit', 'revert-commit', 'compare-workdir'].includes(id)) return 'workspace'
+    if (['stash-changes', 'cherry-pick', 'compare-workdir'].includes(id)) return 'workspace'
+    if (['rollback-wizard', 'revert-commit', 'reset-commit', 'rollback-isolated-mr', 'rollback-cherry-pick-rebuild', 'rollback-file-3way'].includes(id)) return 'rollback'
     if (['copy-branch', 'copy-hash', 'copy-subject', 'copy-author', 'copy-date', 'copy-share-link', 'copy-issue-card'].includes(id)) return 'copy'
     return 'other'
   }
@@ -213,10 +222,68 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     if (isCurrentBranch && !isRemote && actionId === 'checkout-branch') {
       return false
     }
+    if (
+      !branchName &&
+      [
+        'checkout-branch',
+        'rename-branch',
+        'delete-branch',
+        'merge-branch',
+        'rebase-branch',
+        'pull-branch',
+        'push-branch',
+        'set-upstream',
+        'pin-branch',
+        'hide-branch',
+        'solo-branch',
+        'copy-branch',
+        'copy-full-branch',
+      ].includes(actionId)
+    ) {
+      return false
+    }
+    if (
+      !commit?.hash &&
+      [
+        'cherry-pick',
+        'undo-commit',
+        'create-annotated-tag',
+        'reset-commit',
+        'revert-commit',
+        'rollback-wizard',
+        'rollback-isolated-mr',
+        'rollback-cherry-pick-rebuild',
+        'rollback-file-3way',
+        'copy-hash',
+        'copy-share-link',
+        'copy-issue-card',
+      ].includes(actionId)
+    ) {
+      return false
+    }
     if (resolvedTarget === 'commit' && ['rename-branch', 'delete-branch'].includes(actionId)) {
       return false
     }
-    if (resolvedTarget === 'branch' && ['cherry-pick', 'reset-commit', 'revert-commit'].includes(actionId)) {
+    if (
+      resolvedTarget === 'branch' &&
+      [
+        'cherry-pick',
+        'undo-commit',
+        'create-annotated-tag',
+        'reset-commit',
+        'revert-commit',
+        'rollback-wizard',
+        'rollback-isolated-mr',
+        'rollback-cherry-pick-rebuild',
+        'rollback-file-3way',
+      ].includes(actionId)
+    ) {
+      return false
+    }
+    if (
+      !isCommitOnCurrentBranch &&
+      ['undo-commit', 'reset-commit', 'revert-commit', 'rollback-wizard', 'rollback-isolated-mr', 'rollback-cherry-pick-rebuild', 'rollback-file-3way'].includes(actionId)
+    ) {
       return false
     }
     return true
@@ -236,8 +303,9 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     merge: 2,
     sync: 3,
     workspace: 4,
-    copy: 5,
-    other: 6,
+    rollback: 5,
+    copy: 6,
+    other: 7,
   }
 
   const sortedQuickActionIds = [...filteredQuickActionIds].sort((a, b) => {
@@ -359,8 +427,8 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     })
   }
 
-  // 6. "Commit & Reset operations" submenu
-  const showCommitGroup = (config.enabledGroups as any).commit !== false && (commit?.hash || onCreateTag || onResetBranch)
+  // 6. "Commit Operations" submenu (Log/Commit target only — requires a selected commit hash)
+  const showCommitGroup = (config.enabledGroups as any).commit !== false && resolvedTarget !== 'branch' && Boolean(commit?.hash)
   if (showCommitGroup) {
     const commitChildren: FloatingMenuItem[] = []
 
@@ -369,31 +437,17 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
       commitChildren.push({ ...quoteCommitAction, dividerBefore: false })
     }
 
-    // Sub-group 2: Commit apply and revert
-    const applyGroup: FloatingMenuItem[] = []
-    if (commit?.hash) {
-      applyGroup.push(allActions['cherry-pick'])
-      applyGroup.push(allActions['revert-commit'])
-      applyGroup.push(allActions['undo-commit'])
-    }
-    applyGroup.forEach((act, idx) => {
-      commitChildren.push({
-        ...act,
-        dividerBefore: idx === 0 && commitChildren.length > 0,
-      })
-    })
-
-    // Sub-group 3: Reset pointers
+    // Sub-group 2: Apply commit
     if (commit?.hash) {
       commitChildren.push({
-        ...allActions['reset-commit'],
+        ...allActions['cherry-pick'],
         dividerBefore: commitChildren.length > 0,
       })
     }
 
-    // Sub-group 4: Tag & branch management from commit
+    // Sub-group 3: Tag & branch management from commit
     const tagGroup: FloatingMenuItem[] = [
-      ...(resolvedTarget !== 'branch' && commit?.hash && isActionAllowed('new-branch') ? [allActions['new-branch']] : []),
+      ...(commit?.hash && isActionAllowed('new-branch') ? [allActions['new-branch']] : []),
       allActions['create-tag'],
       allActions['create-annotated-tag'],
     ]
@@ -407,10 +461,56 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     if (commitChildren.length > 0) {
       items.push({
         key: 'menu-commit-group',
-        label: tr('git.operations.groupCommitOps', 'Commit & Reset'),
+        label: tr('git.operations.groupCommitForwardOps', 'Commit Operations'),
         icon: <LuGitCommitHorizontal className="size-4 shrink-0 text-ink-soft" />,
         dividerBefore: markGitSecondaryDivider(),
         children: commitChildren,
+      })
+    }
+  }
+
+  // 6b. "Rollback & Recovery" submenu (Log/Commit target only & commit must belong to current checked-out branch)
+  const disabledRollbackSet = new Set(config.disabledRollbackActions || [])
+  const showRollbackGroup =
+    config.enabledGroups.rollback !== false &&
+    resolvedTarget !== 'branch' &&
+    Boolean(commit?.hash) &&
+    isCommitOnCurrentBranch &&
+    (!isReadOnly || !config.hideUnavailableCapabilities)
+  if (showRollbackGroup) {
+    const rollbackChildren: FloatingMenuItem[] = []
+
+    if (!disabledRollbackSet.has('rollback-wizard')) {
+      rollbackChildren.push(allActions['rollback-wizard'])
+    }
+
+    const safeStrategies = ['revert-commit', 'rollback-isolated-mr', 'rollback-cherry-pick-rebuild', 'rollback-file-3way'].filter((id) => !disabledRollbackSet.has(id))
+    safeStrategies.forEach((id, idx) => {
+      const action = allActions[id]
+      if (!action) return
+      rollbackChildren.push({
+        ...action,
+        dividerBefore: idx === 0 && rollbackChildren.length > 0,
+      })
+    })
+
+    if (!disabledRollbackSet.has('reset-commit')) {
+      rollbackChildren.push(
+        {
+          ...allActions['reset-soft'],
+          dividerBefore: rollbackChildren.length > 0,
+        },
+        allActions['reset-mixed']
+      )
+    }
+
+    if (rollbackChildren.length > 0) {
+      items.push({
+        key: 'menu-rollback-group',
+        label: tr('git.rollback.menuGroupTitle', 'Rollback & Recovery'),
+        icon: <LuShieldCheck className="size-4 shrink-0 text-warn" />,
+        dividerBefore: markGitSecondaryDivider(),
+        children: rollbackChildren,
       })
     }
   }
@@ -594,8 +694,8 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     })
   }
 
-  // 12. Undo commit (when right-clicking HEAD commit with undo support)
-  if (onUndoCommit) {
+  // 12. Undo commit (when right-clicking HEAD commit in Log view with undo support)
+  if (onUndoCommit && resolvedTarget !== 'branch' && commit?.hash && isCommitOnCurrentBranch) {
     items.push({
       ...allActions['undo-commit'],
       dividerBefore: true,

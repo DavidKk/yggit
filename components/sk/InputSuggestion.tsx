@@ -22,6 +22,9 @@ export interface InputSuggestionOption {
 export interface InputSuggestionAction {
   label?: string
   title?: string
+  ariaLabel?: string
+  dataAiToggle?: string
+  tinted?: boolean
   icon?: ReactNode
   loading?: boolean
   disabled?: boolean
@@ -55,9 +58,14 @@ export interface InputSuggestionProps {
   autoComplete?: string
   panelWidth?: FloatingPanelWidthMode
   fullWidth?: boolean
+  /** Filter dropdown options by current input text (default `true`). Set `false` to always list all suggestions while keeping free input editing. */
+  filterable?: boolean
   allowCustom?: boolean
   customLabelPrefix?: string
   emptyMessage?: string
+  autoFocus?: boolean
+  /** Incrementing this counter opens the suggestion panel when dropdown is allowed (e.g. immediately after AI generation). */
+  autoOpenKey?: number
   action?: InputSuggestionAction
   progress?: InputSuggestionProgress
 }
@@ -102,9 +110,12 @@ export function InputSuggestion({
   autoComplete = 'off',
   panelWidth = 'anchor',
   fullWidth = true,
+  filterable = true,
   allowCustom = true,
   customLabelPrefix = '使用自定义模型:',
   emptyMessage = '暂无可选模型建议',
+  autoFocus = false,
+  autoOpenKey = 0,
   action,
   progress,
 }: InputSuggestionProps) {
@@ -120,9 +131,9 @@ export function InputSuggestion({
 
   const needle = value.trim().toLowerCase()
   const filteredOptions = useMemo(() => {
-    if (readOnly) return options
+    if (readOnly || !filterable) return options
     return options.filter((opt) => optionMatches(opt, needle))
-  }, [needle, options, readOnly])
+  }, [filterable, needle, options, readOnly])
 
   const hasExactMatch = useMemo(() => {
     return options.some((opt) => opt.value.toLowerCase() === needle)
@@ -152,6 +163,19 @@ export function InputSuggestion({
     if (!canOpenDropdown) return
     setOpen(true)
   }, [canOpenDropdown])
+
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus()
+    }
+  }, [autoFocus])
+
+  useEffect(() => {
+    if (autoOpenKey > 0 && canOpenDropdown) {
+      setOpen(true)
+      inputRef.current?.focus()
+    }
+  }, [autoOpenKey, canOpenDropdown])
 
   const displayValue = useMemo(() => {
     if (!readOnly) return value
@@ -261,6 +285,7 @@ export function InputSuggestion({
           id={inputId}
           name={name || 'agent_model_query'}
           type="text"
+          autoFocus={autoFocus}
           value={displayValue}
           readOnly={readOnly}
           disabled={disabled}
@@ -331,6 +356,8 @@ export function InputSuggestion({
                     tabIndex={0}
                     disabled={disabled || action.disabled || action.loading}
                     title={action.title}
+                    aria-label={action.ariaLabel || action.title}
+                    data-ai-toggle={action.dataAiToggle}
                     onClick={(e) => {
                       e.stopPropagation()
                       close()
@@ -339,7 +366,8 @@ export function InputSuggestion({
                     className={cn(
                       'inline-flex items-center justify-center font-medium leading-none rounded cursor-pointer transition-colors shrink-0 select-none',
                       action.label ? 'gap-1.5 px-2 py-1 text-xs' : 'size-6 p-1',
-                      action.tone === 'accent' && 'text-accent hover:bg-accent/10 active:bg-accent/15',
+                      action.tone === 'accent' &&
+                        (action.tinted ? 'bg-accent/12 text-accent hover:bg-accent/20 active:bg-accent/25' : 'text-accent hover:bg-accent/10 active:bg-accent/15'),
                       action.tone === 'warn' && 'text-warn hover:bg-warn/10',
                       action.tone === 'ok' && 'text-ok hover:bg-ok/10',
                       (!action.tone || action.tone === 'default') && 'text-ink-soft hover:text-ink hover:bg-[var(--overlay-08)] active:bg-[var(--overlay-12)]',

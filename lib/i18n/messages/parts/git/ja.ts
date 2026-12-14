@@ -415,6 +415,7 @@ export const gitJa: GitMessages = {
   },
   toolbar: gitEn.toolbar,
   mr: gitEn.mr,
+  rollback: gitEn.rollback,
   operations: { ...gitEn.operations, ...gitOpsJa },
   caniuse: {
     title: 'ブラウザ機能',

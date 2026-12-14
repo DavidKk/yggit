@@ -1,35 +1,78 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal, TextInput } from '@/components/sk'
+import { AiAssistedTextInput, Button, Checkbox, Modal, TextInput } from '@/components/sk'
+import { useOptionalAgent } from '@/lib/agent/agent-context'
+import { suggestBranchNamesWithAi } from '@/lib/agent/branch-namer'
 
 interface CreateBranchModalProps {
   open: boolean
+  repo?: string
   startPoint?: string
   currentBranch?: string
+  existingBranches?: string[]
+  changedFiles?: string[]
   busy?: boolean
   onClose: () => void
   onSubmit: (branchName: string, startPoint?: string, checkout?: boolean) => Promise<void> | void
 }
 
-export function CreateBranchModal({ open, startPoint, currentBranch, busy = false, onClose, onSubmit }: CreateBranchModalProps) {
+export function CreateBranchModal({ open, repo, startPoint, currentBranch, existingBranches, changedFiles, busy = false, onClose, onSubmit }: CreateBranchModalProps) {
   const t = useT()
+  const agent = useOptionalAgent()
   const [branchName, setBranchName] = useState('')
   const [checkout, setCheckout] = useState(true)
   const [error, setError] = useState('')
+  const [aiModeActive, setAiModeActive] = useState(false)
 
   useEffect(() => {
     if (open) {
       setBranchName('')
       setError('')
       setCheckout(true)
+      setAiModeActive(false)
     }
   }, [open])
 
+  const duplicateWarn = useMemo(() => {
+    const trimmed = branchName.trim().toLowerCase()
+    if (!trimmed || !existingBranches || existingBranches.length === 0) return ''
+    const exists = existingBranches.some(
+      (b) =>
+        b
+          .replace(/^refs\/(heads|remotes\/[^/]+)\//, '')
+          .replace(/^origin\//, '')
+          .toLowerCase() === trimmed
+    )
+    return exists ? t('git.operations.branchAlreadyExistsWarn') || 'A branch with this name already exists' : ''
+  }, [branchName, existingBranches, t])
+
+  const handleGenerateBranchName = async (description: string) => {
+    const activeProfile = agent?.profiles.find((p) => p.id === agent.activeProfileId)
+    const result = await suggestBranchNamesWithAi({
+      description,
+      repo,
+      currentBranch,
+      existingBranches,
+      changedFiles,
+      config: agent?.config,
+      profileId: agent?.activeProfileId,
+      profileName: activeProfile?.name,
+      redactionOptions: agent?.redactionOptions,
+      modelFilter: agent?.modelFilter,
+    })
+    return {
+      primary: result.primary,
+      suggestions: result.suggestions,
+      note: result.usedAi ? undefined : t('git.operations.branchAiFallbackNote') || 'No AI model configured; suggested name via branch rules.',
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (aiModeActive) return
     const trimmed = branchName.trim()
     if (!trimmed) {
       setError(t('git.operations.branchNameRequired') || '分支名称不能为空')
@@ -63,31 +106,39 @@ export function CreateBranchModal({ open, startPoint, currentBranch, busy = fals
           <label className="text-xs font-medium text-ink" htmlFor="create-branch-name-input">
             {t('git.operations.branchNamePlaceholder') || '分支名称 (例如: feat/login)'}
           </label>
-          <TextInput
+          <AiAssistedTextInput
             id="create-branch-name-input"
             autoFocus
+            resetKey={open}
             value={branchName}
             placeholder="feature/your-branch-name"
-            onChange={(e) => {
-              setBranchName(e.target.value)
+            error={error || undefined}
+            warn={duplicateWarn || undefined}
+            allowEmptyPrompt={Boolean(changedFiles && changedFiles.length > 0)}
+            onAiModeChange={setAiModeActive}
+            onValueChange={(next) => {
+              setBranchName(next)
               if (error) setError('')
             }}
+            onGenerate={handleGenerateBranchName}
+            labels={{
+              aiToggleTooltip: t('git.operations.branchAiToggleTip') || 'Let Agent name branch from description',
+              aiPromptTitle: t('git.operations.branchAiPromptTitle') || 'Describe task or feature for Agent naming',
+              aiPromptPlaceholder: t('git.operations.branchAiPromptPlaceholder') || 'e.g. JZY-3476 fix left tree copy-paste mismatch (Cmd+Enter to generate)…',
+            }}
           />
-          {error ? <span className="text-xs text-fail">{error}</span> : null}
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 select-none text-xs text-ink">
-          <input type="checkbox" checked={checkout} onChange={(e) => setCheckout(e.target.checked)} className="rounded border-line text-accent focus:ring-accent" />
-          <span>{t('git.operations.checkoutNewBranch') || '立即切换到新分支'}</span>
-        </label>
-
-        <div className="mt-2 flex justify-end gap-2">
-          <Button variant="plain" type="button" onClick={onClose} disabled={busy}>
-            {t('common.cancel') || '取消'}
-          </Button>
-          <Button variant="accent" type="submit" disabled={busy || !branchName.trim()}>
-            {busy ? t('git.operations.creatingBranch') || '正在创建…' : t('git.operations.createBranchBtn') || '创建分支'}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <Checkbox size="sm" checked={checkout} onCheckedChange={setCheckout} label={t('git.operations.checkoutNewBranch') || '立即切换到新分支'} labelClassName="text-ink" />
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="plain" type="button" onClick={onClose} disabled={busy}>
+              {t('common.cancel') || '取消'}
+            </Button>
+            <Button variant="accent" type="submit" disabled={busy || aiModeActive || !branchName.trim()}>
+              {busy ? t('git.operations.creatingBranch') || '正在创建…' : t('git.operations.createBranchBtn') || '创建分支'}
+            </Button>
+          </div>
         </div>
       </form>
     </Modal>

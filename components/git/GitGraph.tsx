@@ -151,33 +151,6 @@ function GitGraphComponent({
     else notify.error(t('common.copyFailed'))
   }
 
-  const commitContextItems = (commit: GitCommit, branchNames?: string[] | string, target?: 'branch' | 'commit' | 'graph'): FloatingMenuItem[] =>
-    buildCommitContextItems({
-      commit,
-      branchNames,
-      target,
-      repo,
-      remoteUrl,
-      remoteNames,
-      worktreeBranches,
-      worktree,
-      soloBranch,
-      onSoloBranch,
-      contextConfig,
-      t,
-      notify,
-      onCheckoutBranch,
-      onPushBranch,
-      onPullBranch,
-      onCreateBranch,
-      onDeleteBranch,
-      onRenameBranch,
-      headCommitHash: commits[0]?.hash,
-      currentBranch,
-      confirmModal,
-      onRefresh,
-    })
-
   const worktreeContextItems = (wt: GitWorktree): FloatingMenuItem[] => buildWorktreeContextItems({ wt, repo, t, copyValue, onSelectWorktree })
 
   const handleStashAction = async (action: 'apply' | 'pop' | 'drop' | 'edit', index: number, message?: string) => {
@@ -241,6 +214,64 @@ function GitGraphComponent({
       { id: `${source.id}-debug-bot`, startIndex: source.startIndex + splitAt + 477, commits: source.commits.slice(splitAt), hasMore: source.hasMore },
     ]
   }, [baseSegments, isDebugSplitActive])
+
+  const currentBranchLineage = useMemo(() => {
+    const allCommits = resolvedSegments.flatMap((seg) => seg.commits)
+    const headCandidate =
+      allCommits.find((c) => c.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))) ||
+      (currentBranch ? allCommits.find((c) => c.refs.some((r) => r === currentBranch || r === `refs/heads/${currentBranch}`)) : undefined)
+    const actualHeadHash = headCandidate?.hash || commits[0]?.hash
+    const isContiguousFromTop = resolvedSegments.every((seg, idx) =>
+      idx === 0 ? seg.startIndex === 0 : seg.startIndex === resolvedSegments[idx - 1].startIndex + resolvedSegments[idx - 1].commits.length
+    )
+    if (!headCandidate || !isContiguousFromTop) {
+      return { actualHeadHash, ancestorHashes: null as Set<string> | null }
+    }
+    const commitMap = new Map<string, GitCommit>()
+    for (const c of allCommits) commitMap.set(c.hash, c)
+    const ancestors = new Set<string>()
+    const queue = [headCandidate.hash]
+    for (let i = 0; i < queue.length; i++) {
+      const h = queue[i]
+      if (ancestors.has(h)) continue
+      ancestors.add(h)
+      const node = commitMap.get(h)
+      if (node?.parents) {
+        for (const p of node.parents) {
+          if (!ancestors.has(p) && commitMap.has(p)) queue.push(p)
+        }
+      }
+    }
+    return { actualHeadHash, ancestorHashes: ancestors }
+  }, [commits, currentBranch, resolvedSegments])
+
+  const commitContextItems = (commit: GitCommit, branchNames?: string[] | string, target?: 'branch' | 'commit' | 'graph'): FloatingMenuItem[] =>
+    buildCommitContextItems({
+      commit,
+      branchNames,
+      target,
+      repo,
+      remoteUrl,
+      remoteNames,
+      worktreeBranches,
+      worktree,
+      soloBranch,
+      onSoloBranch,
+      contextConfig,
+      t,
+      notify,
+      onCheckoutBranch,
+      onPushBranch,
+      onPullBranch,
+      onCreateBranch,
+      onDeleteBranch,
+      onRenameBranch,
+      headCommitHash: currentBranchLineage.actualHeadHash,
+      currentBranch,
+      isCommitOnCurrentBranch: currentBranchLineage.ancestorHashes ? currentBranchLineage.ancestorHashes.has(commit.hash) : undefined,
+      confirmModal,
+      onRefresh,
+    })
 
   const segmentScenes = useMemo(
     () =>

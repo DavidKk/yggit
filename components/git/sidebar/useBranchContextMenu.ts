@@ -3,13 +3,11 @@
 import React from 'react'
 import { LuBot, LuEraser, LuTrash2 } from 'react-icons/lu'
 
-import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quotePromptToAgent } from '@/lib/agent/agent-quote'
 import { buildBranchContextMenu } from '@/lib/git/branch-context-menu'
-import { createCommitContextHandlers } from '@/lib/git/commit-context-handlers'
 import type { ContextMenuUserConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticTagCreate } from '@/lib/git/optimistic-updates'
@@ -94,7 +92,6 @@ export function useBranchContextMenu({
   setContextMenu,
 }: UseBranchContextMenuOptions) {
   const t = useT()
-  const confirmModal = useOptionalConfirm()
 
   return (e: React.MouseEvent, item: BranchItem, kind: 'local' | 'remote') => {
     e.preventDefault()
@@ -190,16 +187,9 @@ export function useBranchContextMenu({
     const remoteUrl = view.remoteUrl
     const currentBranchName = view.head || view.branch
     const isCurrentBranch = kind === 'local' && Boolean(item.current || (currentBranchName && item.name === currentBranchName))
-    const { onCherryPick, onResetBranch, onRevertCommit } = createCommitContextHandlers({
-      repo: view.repo,
-      currentBranch: currentBranchName,
-      confirmModal,
-      t,
-      notify,
-      onRefresh,
-    })
 
     const actionItems = buildBranchContextMenu({
+      target: 'branch',
       branchName: item.name,
       rawBranchName: item.name,
       remoteNames,
@@ -225,9 +215,6 @@ export function useBranchContextMenu({
       onRebaseBranch: (name) => void onRebaseBranch?.(name),
       onPushBranch: (name) => void onPushBranch?.(name),
       onPullBranch: (name) => void onPullBranch?.(name),
-      onCherryPick,
-      onResetBranch,
-      onRevertCommit,
       onSetUpstream: (b) => setSetUpstreamBranch(b),
       onSoloBranch,
       onPinBranch: (b) => {

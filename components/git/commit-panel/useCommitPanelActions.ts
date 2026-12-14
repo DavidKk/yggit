@@ -234,6 +234,34 @@ export function useCommitPanelActions({
     )
   }
 
+  const handleDiscardAll = async () => {
+    const currentUnstaged = latestFilesRef.current.filter((f) => f.unstaged ?? !f.staged)
+    if (currentUnstaged.length === 0) return
+    const ok = await confirm({
+      title: t('git.operations.discardAll') || 'Discard all changes',
+      description: `${t('git.operations.discardAllConfirm') || 'Discard all uncommitted changes? This cannot be undone.'} (${currentUnstaged.length})`,
+      confirmLabel: t('git.operations.discardAll') || 'Discard all changes',
+      confirmVariant: 'fail',
+    })
+    if (!ok) return
+    try {
+      await flushPendingStageOps({ suppressReload: true })
+      const driver = getGitDriver()
+      await driver.discard(repo, undefined, true)
+      notify.success(t('git.operations.discardSuccess') || 'Discarded all unstaged changes')
+      await reloadDiff()
+      await onRefresh?.()
+    } catch (err) {
+      notifyGitWriteError({
+        err,
+        fallbackMessage: t('git.operations.discardAll') || 'Failed to discard changes',
+        repoId: repo,
+        notify,
+        t,
+      })
+    }
+  }
+
   const handleCommitSubmit = async () => {
     const trimmed = commitSummary.trim()
     if (!trimmed) {
@@ -453,6 +481,7 @@ export function useCommitPanelActions({
     handleStage,
     handleUnstage,
     handleDiscard,
+    handleDiscardAll,
     handleStageAll,
     handleUnstageAll,
     handleFixCaseIssues,

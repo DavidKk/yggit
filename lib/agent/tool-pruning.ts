@@ -48,6 +48,19 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
     ],
   },
   {
+    pattern: /rollback|revert|reset|cherry.?pick|回滚|撤销|撤回|重置|重建|丢代码|不见/i,
+    tools: [
+      'probe_rollback_impact',
+      'execute_rollback_strategy',
+      'yggit_probe_rollback_impact',
+      'yggit_check_remerge_loss',
+      'yggit_execute_rollback_strategy',
+      'yggit_revert_commit',
+      'yggit_reset_branch',
+      'propose_follow_up_actions',
+    ],
+  },
+  {
     pattern: /commit|提交|log|history|diff|作者|author|变更|改动|审查|review|커밋|コミット/i,
     tools: ['get_recent_commits', 'find_commits', 'get_commit_details', 'spotlight_commits', 'inspect_code_issue', 'run_git_command'],
   },

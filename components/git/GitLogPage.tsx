@@ -31,6 +31,7 @@ import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
 import { type GitLogPageProps, highlightOf, isError, isGitSelection, selectionFor, SIDEBAR_MIN, syncApplyViewUrl, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
 import { MrAuthBridgeModals } from '@/components/git/mr/MrSidebarSection'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
+import { RollbackBridgeModal } from '@/components/git/rollback/RollbackStrategyModal'
 import { useGitSidebarWebMcp } from '@/components/git/sidebar/useGitSidebarWebMcp'
 import { useMergeConflicts } from '@/components/git/useMergeConflicts'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -785,11 +786,18 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           busy={busy}
           progressStage={progressStage}
           t={t}
+          repo={view && !isError(view) ? view.repo : undefined}
+          existingBranches={view && !isError(view) ? view.branches.map((b) => b.name) : undefined}
           rename={{ modal: renameModal, setModal: setRenameModal, execute: executeRenameBranch }}
           createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: executeCreateBranch }}
         />
 
-        {view && !isError(view) ? <MrAuthBridgeModals repo={view.repo} remoteUrl={mr.mrDetail?.remoteUrl || view.remoteUrl} currentBranch={view.branch} /> : null}
+        {view && !isError(view) ? (
+          <>
+            <MrAuthBridgeModals repo={view.repo} remoteUrl={mr.mrDetail?.remoteUrl || view.remoteUrl} currentBranch={view.branch} />
+            <RollbackBridgeModal repo={view.repo} onCompleted={forceRefresh} />
+          </>
+        ) : null}
       </div>
     </div>
   )

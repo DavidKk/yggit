@@ -387,7 +387,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
         </Button>
       </Tooltip>
 
-      <CreateBranchModal open={branchModalOpen} currentBranch={currentBranch} onClose={() => setBranchModalOpen(false)} onSubmit={handleCreateBranch} />
+      <CreateBranchModal open={branchModalOpen} repo={repo} currentBranch={currentBranch} onClose={() => setBranchModalOpen(false)} onSubmit={handleCreateBranch} />
     </div>
   )
 }

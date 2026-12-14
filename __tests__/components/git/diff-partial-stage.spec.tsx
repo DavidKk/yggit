@@ -152,6 +152,7 @@ describe('Worktree partial diff stage and discard controls', () => {
     const file = { status: 'M', path: 'src/sections/predictive-search/predictive-search.html', oldPath: '', staged: true, unstaged: true }
     const noop = () => {}
 
+    const handleDiscardAll = jest.fn()
     await act(async () => {
       root.render(
         <WorktreeFileSections
@@ -169,6 +170,7 @@ describe('Worktree partial diff stage and discard controls', () => {
           setStagedQuery={noop}
           handleStageAll={noop}
           handleUnstageAll={noop}
+          handleDiscardAll={handleDiscardAll}
           view="path"
           selectedPath={file.path}
           selectedScope="staged"
@@ -192,6 +194,13 @@ describe('Worktree partial diff stage and discard controls', () => {
     const stagedSection = host.querySelector('[data-git-find="worktree-staged"]')!
     expect(unstagedSection.querySelector('[aria-pressed="true"]')).toBeNull()
     expect(stagedSection.querySelector('[aria-pressed="true"]')).not.toBeNull()
+
+    const discardAllBtn = unstagedSection.querySelector('[data-action="discard-all"]') as HTMLButtonElement | null
+    expect(discardAllBtn).not.toBeNull()
+    await act(async () => {
+      discardAllBtn?.click()
+    })
+    expect(handleDiscardAll).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       ;(unstagedSection.querySelector(`[data-git-file-path="${file.path}"] button`) as HTMLButtonElement).click()

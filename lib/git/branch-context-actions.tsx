@@ -22,7 +22,6 @@ import {
   LuPanelTop,
   LuPencil,
   LuPin,
-  LuRotateCcw,
   LuShare2,
   LuTag,
   LuText,
@@ -32,6 +31,7 @@ import {
 } from 'react-icons/lu'
 
 import { makeShareUrl } from '@/lib/git/resolver'
+import { buildRollbackMenuActions } from '@/lib/git/rollback-menu-actions'
 import { formatIssueShareCard, makeIssueShareUrl } from '@/lib/git/share-card'
 
 import { type BuildBranchMenuOptions, type FloatingMenuItem, getRemoteWebBase } from './branch-context-menu'
@@ -74,6 +74,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     onCompareWorkdir,
     onResetBranch,
     onRevertCommit,
+    onOpenRollbackWizard,
     onCreateTag,
     onCreateAnnotatedTag,
     onNotify,
@@ -369,54 +370,16 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
         }
       },
     },
-    'reset-commit': {
-      key: 'reset-commit',
-      label: shortHash
-        ? tr('git.operations.resetToCommit', `Reset current branch to commit (${shortHash})`, { hash: shortHash })
-        : tr('git.operations.resetToCommit', 'Reset current branch to this commit...'),
-      icon: <LuRotateCcw className="size-4 shrink-0 text-warn" />,
-      children: [
-        {
-          key: 'reset-soft',
-          label: tr('git.operations.resetSoftDesc', 'Soft (keep working tree and staged index)'),
-          icon: <LuUndo2 className="size-3.5 shrink-0 text-fail" />,
-          danger: true,
-          onSelect: () => {
-            if (onResetBranch && (commit?.hash || shortHash)) {
-              onResetBranch(commit?.hash || shortHash, 'soft')
-            } else {
-              onNotify?.('success', `Soft reset to: ${shortHash}`)
-            }
-          },
-        },
-        {
-          key: 'reset-mixed',
-          label: tr('git.operations.resetMixedDesc', 'Mixed (keep working tree, reset staged index)'),
-          icon: <LuUndo2 className="size-3.5 shrink-0 text-fail" />,
-          danger: true,
-          onSelect: () => {
-            if (onResetBranch && (commit?.hash || shortHash)) {
-              onResetBranch(commit?.hash || shortHash, 'mixed')
-            } else {
-              onNotify?.('success', `Reset to: ${shortHash}`)
-            }
-          },
-        },
-      ],
-    },
-    'revert-commit': {
-      key: 'revert-commit',
-      label: shortHash ? tr('git.operations.revertCommit', `Revert commit (${shortHash})`, { hash: shortHash }) : tr('git.operations.revertCommit', 'Revert commit'),
-      icon: <LuUndo2 className="size-4 shrink-0 text-fail" />,
-      danger: true,
-      onSelect: () => {
-        if (onRevertCommit && (commit?.hash || shortHash)) {
-          onRevertCommit(commit?.hash || shortHash)
-        } else {
-          onNotify?.('success', `Ready to revert commit: ${shortHash}`)
-        }
-      },
-    },
+    ...buildRollbackMenuActions({
+      repo,
+      shortHash,
+      commitHash: commit?.hash || '',
+      tr,
+      onOpenRollbackWizard,
+      onRevertCommit,
+      onResetBranch,
+      onNotify,
+    }),
     'create-annotated-tag': {
       key: 'create-annotated-tag',
       label: tr('git.operations.createAnnotatedTag', 'Create annotated tag...'),

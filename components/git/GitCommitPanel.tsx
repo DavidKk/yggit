@@ -458,6 +458,7 @@ function GitCommitPanelInner({
     handleStage,
     handleUnstage,
     handleDiscard,
+    handleDiscardAll,
     handleStageAll,
     handleUnstageAll,
     handleFixCaseIssues,
@@ -642,6 +643,7 @@ function GitCommitPanelInner({
           handleStage={handleStage}
           handleUnstage={handleUnstage}
           handleDiscard={handleDiscard}
+          handleDiscardAll={handleDiscardAll}
           repo={repo}
           openPaths={openPaths}
           toggleFolder={toggleFolder}

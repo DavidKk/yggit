@@ -2,7 +2,7 @@
 
 import React, { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LuCheck, LuChevronRight } from 'react-icons/lu'
+import { LuCheck, LuChevronRight, LuInfo, LuTriangleAlert } from 'react-icons/lu'
 
 import type { FloatingMenuItem } from '@/lib/git/branch-context-menu'
 import { cn } from '@/lib/utils'
@@ -56,8 +56,38 @@ export function FloatingMenu({ anchor, ariaLabel, color, onClose, children, item
     items: FloatingMenuItem[]
     anchorRect: DOMRect
   } | null>(null)
+  const [hoveredTip, setHoveredTip] = useState<{
+    item: FloatingMenuItem
+    anchorRect: DOMRect
+  } | null>(null)
 
   const submenuTimerRef = useRef<number | null>(null)
+  const hoverTipTimerRef = useRef<number | null>(null)
+
+  const clearHoverTip = useCallback(() => {
+    if (hoverTipTimerRef.current !== null) {
+      window.clearTimeout(hoverTipTimerRef.current)
+      hoverTipTimerRef.current = null
+    }
+    setHoveredTip(null)
+  }, [])
+
+  const scheduleHoverTip = useCallback((item: FloatingMenuItem, el: HTMLElement) => {
+    if (hoverTipTimerRef.current !== null) {
+      window.clearTimeout(hoverTipTimerRef.current)
+      hoverTipTimerRef.current = null
+    }
+    const hasNote = Boolean(item.howItWorks || item.defectWarning)
+    if (!hasNote || (item.children && item.children.length > 0)) {
+      setHoveredTip(null)
+      return
+    }
+    const anchorRect = el.getBoundingClientRect()
+    hoverTipTimerRef.current = window.setTimeout(() => {
+      setHoveredTip({ item, anchorRect })
+      hoverTipTimerRef.current = null
+    }, 180)
+  }, [])
 
   useLayoutEffect(() => {
     const node = menuRef.current
@@ -103,6 +133,7 @@ export function FloatingMenu({ anchor, ariaLabel, color, onClose, children, item
       window.removeEventListener('scroll', handleScroll, true)
       window.removeEventListener('wheel', handleWheel, true)
       if (submenuTimerRef.current !== null) window.clearTimeout(submenuTimerRef.current)
+      if (hoverTipTimerRef.current !== null) window.clearTimeout(hoverTipTimerRef.current)
     }
   }, [ignoreRef, onClose])
 
@@ -172,15 +203,19 @@ export function FloatingMenu({ anchor, ariaLabel, color, onClose, children, item
                     isSubmenuActive={activeSubmenu?.key === item.key}
                     onHoverItem={(hoveredItem, el) => {
                       if (hoveredItem.children && hoveredItem.children.length > 0) {
+                        clearHoverTip()
                         openSubmenuFor(hoveredItem, el)
                       } else {
                         closeSubmenuWithDelay(120)
+                        scheduleHoverTip(hoveredItem, el)
                       }
                     }}
                     onLeaveItem={() => {
+                      clearHoverTip()
                       closeSubmenuWithDelay(180)
                     }}
                     onClickItem={(clickedItem, el) => {
+                      clearHoverTip()
                       openSubmenuFor(clickedItem, el)
                     }}
                   />
@@ -196,11 +231,22 @@ export function FloatingMenu({ anchor, ariaLabel, color, onClose, children, item
           anchorRect={activeSubmenu.anchorRect}
           items={activeSubmenu.items}
           color={color}
-          onClose={onClose}
+          onClose={() => {
+            clearHoverTip()
+            onClose()
+          }}
           onMouseEnter={cancelCloseSubmenu}
-          onMouseLeave={() => closeSubmenuWithDelay(180)}
+          onMouseLeave={() => {
+            clearHoverTip()
+            closeSubmenuWithDelay(180)
+          }}
+          onHoverLeafItem={scheduleHoverTip}
+          onLeaveLeafItem={clearHoverTip}
         />
       )}
+
+      {/* Leaf Item Explanation & Defect Hover Card */}
+      {hoveredTip ? <FloatingMenuHoverCard item={hoveredTip.item} anchorRect={hoveredTip.anchorRect} /> : null}
     </>,
     document.body
   )
@@ -248,7 +294,7 @@ function FloatingMenuItemRow({
   }
 
   return (
-    <div className="relative w-full" onPointerEnter={handlePointerEnter} onPointerLeave={handlePointerLeave}>
+    <div className="relative w-full" onMouseEnter={handlePointerEnter} onMouseLeave={handlePointerLeave}>
       <button
         ref={rowRef}
         type="button"
@@ -287,6 +333,8 @@ function FloatingSubmenu({
   onClose,
   onMouseEnter,
   onMouseLeave,
+  onHoverLeafItem,
+  onLeaveLeafItem,
 }: {
   anchorRect: DOMRect
   items: FloatingMenuItem[]
@@ -294,6 +342,8 @@ function FloatingSubmenu({
   onClose: () => void
   onMouseEnter: () => void
   onMouseLeave: () => void
+  onHoverLeafItem: (item: FloatingMenuItem, el: HTMLElement) => void
+  onLeaveLeafItem: () => void
 }) {
   const submenuRef = useRef<HTMLDivElement | null>(null)
 
@@ -335,8 +385,8 @@ function FloatingSubmenu({
         left: pos.left,
         top: pos.top,
       }}
-      onPointerEnter={onMouseEnter}
-      onPointerLeave={onMouseLeave}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -346,10 +396,63 @@ function FloatingSubmenu({
         return (
           <Fragment key={child.key}>
             {showDiv && <div className="my-1 border-t border-line/60" role="separator" />}
-            <FloatingMenuItemRow item={child} onClose={onClose} color={color} />
+            <FloatingMenuItemRow item={child} onClose={onClose} color={color} onHoverItem={onHoverLeafItem} onLeaveItem={onLeaveLeafItem} />
           </Fragment>
         )
       })}
+    </div>,
+    document.body
+  )
+}
+
+function FloatingMenuHoverCard({ item, anchorRect }: { item: FloatingMenuItem; anchorRect: DOMRect }) {
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const estW = 268
+  const fitsRight = typeof window !== 'undefined' ? anchorRect.right + estW + 14 <= window.innerWidth : true
+  const initialLeft = fitsRight ? anchorRect.right + 8 : Math.max(8, anchorRect.left - estW - 8)
+  const initialTop = typeof window !== 'undefined' ? Math.max(8, Math.min(anchorRect.top - 4, window.innerHeight - 160)) : anchorRect.top
+  const [pos, setPos] = useState({ left: initialLeft, top: initialTop })
+
+  useLayoutEffect(() => {
+    const node = cardRef.current
+    if (!node || typeof window === 'undefined') return
+    const rect = node.getBoundingClientRect()
+    let left = anchorRect.right + 8
+    if (left + rect.width > window.innerWidth - 8) {
+      left = Math.max(8, anchorRect.left - rect.width - 8)
+    }
+    const top = Math.max(8, Math.min(anchorRect.top - 4, window.innerHeight - rect.height - 8))
+    setPos({ left, top })
+  }, [anchorRect])
+
+  const toneClass =
+    item.defectTone === 'fail'
+      ? 'border-fail/30 bg-fail/8 text-fail'
+      : item.defectTone === 'warn'
+        ? 'border-warn/30 bg-warn/10 text-warn'
+        : 'border-line/70 bg-panel-2 text-ink-soft'
+
+  return createPortal(
+    <div
+      ref={cardRef}
+      role="tooltip"
+      data-git-floating-hovercard=""
+      style={{ left: pos.left, top: pos.top }}
+      className="pointer-events-none fixed z-context-submenu w-[268px] max-w-[calc(100vw-16px)] rounded-xl border border-line bg-panel p-2.5 text-xs shadow-2xl animate-in fade-in duration-100"
+    >
+      <div className="font-semibold text-ink">{item.label}</div>
+      {item.howItWorks ? (
+        <div className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-ink-soft">
+          <LuInfo className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <span>{item.howItWorks}</span>
+        </div>
+      ) : null}
+      {item.defectWarning ? (
+        <div className={cn('mt-2 flex items-start gap-1.5 rounded-md border px-2 py-1.5 text-[11px] leading-snug', toneClass)}>
+          <LuTriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>{item.defectWarning}</span>
+        </div>
+      ) : null}
     </div>,
     document.body
   )

@@ -233,7 +233,7 @@ export async function gitDiscard(repoInput: string, files?: string[], all = fals
     const renames = audit.issues.filter((i) => i.kind === 'rename')
 
     if (all || !files || files.length === 0) {
-      await runGit(repo, ['restore', '.']).catch(() => runGit(repo, ['checkout', '--', '.']))
+      await runGit(repo, ['restore', '.']).catch(() => runGit(repo, ['checkout', '--', '.']).catch(() => null))
       await runGit(repo, ['clean', '-fd'])
       for (const renameIssue of renames) {
         await restoreDiskCaseRename(repo, renameIssue.oldPath, renameIssue.newPath)

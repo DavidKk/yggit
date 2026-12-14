@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { LuArchive, LuBot, LuChevronRight, LuExternalLink, LuEye, LuFolderGit2, LuGitBranch, LuGitCommitHorizontal, LuLayers, LuShare2 } from 'react-icons/lu'
+import { LuArchive, LuBot, LuChevronRight, LuExternalLink, LuEye, LuFolderGit2, LuGitBranch, LuGitCommitHorizontal, LuLayers, LuShare2, LuShieldCheck } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge } from '@/components/sk'
@@ -11,7 +11,19 @@ import { cn } from '@/lib/utils'
 import { buildQuickActionCatalog, buildStashConfigActionCatalog } from './menu-settings-catalog'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
-type PreviewTarget = 'branch' | 'stash' | 'stashMulti'
+type PreviewTarget = 'branch' | 'commit' | 'stash' | 'stashMulti'
+
+const COMMIT_ONLY_PREVIEW_ACTIONS = new Set([
+  'cherry-pick',
+  'undo-commit',
+  'create-annotated-tag',
+  'reset-commit',
+  'revert-commit',
+  'rollback-wizard',
+  'rollback-isolated-mr',
+  'rollback-cherry-pick-rebuild',
+  'rollback-file-3way',
+])
 
 export function ContextMenuPreviewToolbar() {
   const t = useT()
@@ -22,7 +34,11 @@ export function ContextMenuPreviewToolbar() {
   const stashCatalog = useMemo(() => buildStashConfigActionCatalog(t), [t])
   const disabledStashSet = useMemo(() => new Set(config.disabledStashActions || []), [config.disabledStashActions])
 
-  const currentQuickActions = useMemo(() => config.quickActions || [], [config.quickActions])
+  const currentQuickActions = useMemo(() => {
+    const raw = config.quickActions || []
+    if (previewTarget === 'branch') return raw.filter((id) => !COMMIT_ONLY_PREVIEW_ACTIONS.has(id))
+    return raw
+  }, [config.quickActions, previewTarget])
   const activeAgentActions = useMemo(() => (config.agentActions || []).filter((a) => a.enabled), [config.agentActions])
 
   const stashItems = useMemo(() => {
@@ -35,9 +51,16 @@ export function ContextMenuPreviewToolbar() {
     { key: 'branch', visible: config.enabledGroups.branch !== false, icon: LuGitBranch, label: t('git.operations.groupBranchOps') || 'Branch Operations', submenu: true },
     {
       key: 'commit',
-      visible: config.enabledGroups.commit !== false,
+      visible: previewTarget === 'commit' && config.enabledGroups.commit !== false,
       icon: LuGitCommitHorizontal,
-      label: t('git.operations.groupCommitOps') || 'Commit & Reset',
+      label: t('git.operations.groupCommitForwardOps') || 'Commit Operations',
+      submenu: true,
+    },
+    {
+      key: 'rollback',
+      visible: previewTarget === 'commit' && config.enabledGroups.rollback !== false,
+      icon: LuShieldCheck,
+      label: t('git.rollback.menuGroupTitle') || 'Rollback & Recovery',
       submenu: true,
     },
     { key: 'view', visible: config.enabledGroups.view !== false, icon: LuEye, label: t('git.operations.groupViewOps') || 'View & Compare', submenu: true },
@@ -70,9 +93,10 @@ export function ContextMenuPreviewToolbar() {
     >
       <div className="flex flex-col gap-2.5">
         {/* Preview Target Tabs */}
-        <div className="grid grid-cols-3 gap-1 rounded-md border border-line/70 bg-paper-2 p-1">
+        <div className="grid grid-cols-4 gap-1 rounded-md border border-line/70 bg-paper-2 p-1">
           {[
-            { id: 'branch' as const, label: t('gitAgent.menuPreviewTabBranch'), icon: LuGitBranch },
+            { id: 'branch' as const, label: t('git.graph.colBranch'), icon: LuGitBranch },
+            { id: 'commit' as const, label: t('git.operations.tabCommit'), icon: LuGitCommitHorizontal },
             { id: 'stash' as const, label: t('gitAgent.menuPreviewTabStash'), icon: LuArchive },
             { id: 'stashMulti' as const, label: t('gitAgent.menuPreviewTabStashMulti'), icon: LuLayers },
           ].map((tab) => {
@@ -98,21 +122,31 @@ export function ContextMenuPreviewToolbar() {
         {/* Mock target chip */}
         <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-paper-2 border border-line text-xs font-mono text-ink-soft">
           <span className="flex items-center gap-1.5 truncate text-ink font-semibold">
-            {previewTarget === 'branch' ? <LuGitBranch className="size-3.5 text-accent shrink-0" /> : <LuArchive className="size-3.5 text-accent shrink-0" />}
-            <span className="truncate">{previewTarget === 'branch' ? 'feature/payment-v2' : previewTarget === 'stash' ? 'stash@{0}' : 'stash@{0}..{2}'}</span>
+            {previewTarget === 'branch' ? (
+              <LuGitBranch className="size-3.5 text-accent shrink-0" />
+            ) : previewTarget === 'commit' ? (
+              <LuGitCommitHorizontal className="size-3.5 text-accent shrink-0" />
+            ) : (
+              <LuArchive className="size-3.5 text-accent shrink-0" />
+            )}
+            <span className="truncate">
+              {previewTarget === 'branch' ? 'feature/payment-v2' : previewTarget === 'commit' ? '3beed2f · fix(pay)' : previewTarget === 'stash' ? 'stash@{0}' : 'stash@{0}..{2}'}
+            </span>
           </span>
           <span className="text-[10px] text-ink-soft/70 shrink-0">
             {previewTarget === 'branch'
               ? t('gitAgent.menuPreviewSampleBranch')
-              : previewTarget === 'stash'
-                ? t('gitAgent.menuStashSingleBadge')
-                : t('gitAgent.menuStashMultiBadge')}
+              : previewTarget === 'commit'
+                ? t('git.operations.groupCommitForwardOps')
+                : previewTarget === 'stash'
+                  ? t('gitAgent.menuStashSingleBadge')
+                  : t('gitAgent.menuStashMultiBadge')}
           </span>
         </div>
 
         {/* Mock Context Menu Window */}
         <div className="rounded-lg border border-line bg-panel p-1.5 shadow-lg flex flex-col gap-0.5 select-none">
-          {previewTarget === 'branch' ? (
+          {previewTarget === 'branch' || previewTarget === 'commit' ? (
             <>
               {currentQuickActions.length > 0 ? (
                 <div className="flex flex-col gap-0.5">

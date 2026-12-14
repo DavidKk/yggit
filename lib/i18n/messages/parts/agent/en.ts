@@ -584,6 +584,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     menuGroupCopyDesc: 'Groups Copy Branch Name, Hash, Subject, Author, Date, Share Link, and Issue Card',
     menuGroupBranchDesc: 'Groups Checkout, New Branch, Rename, Merge, Rebase, Pull, Push, and Delete Branch',
     menuGroupCommitDesc: 'Groups commit-level actions such as Revert, Reset, Cherry-pick, Undo Commit, and Stash',
+    menuGroupCommitForwardDesc: 'Forward commit actions: Cherry-pick, branching from commit, and tag creation',
     menuGroupViewDesc: 'Groups view filters such as Compare with Working Tree, Solo Branch, Hide, and Pin to Left',
     menuGroupWorktreeDesc: 'Groups checking out a branch in an isolated Worktree and opening linked Worktree workspaces',
     menuGroupRemoteDesc: 'Groups direct browser links to view the Commit, Branch, PR / MR, or Repository Home',

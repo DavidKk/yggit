@@ -22,6 +22,7 @@ export interface ContextMenuPreset {
     copy: boolean
     branch: boolean
     commit: boolean
+    rollback?: boolean
     view: boolean
     worktree: boolean
     remote: boolean
@@ -42,6 +43,7 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       copy: true,
       branch: true,
       commit: true,
+      rollback: true,
       view: true,
       worktree: true,
       remote: true,
@@ -59,6 +61,7 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       copy: true,
       branch: true,
       commit: true,
+      rollback: true,
       view: false,
       worktree: false,
       remote: true,
@@ -76,6 +79,7 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       copy: true,
       branch: true,
       commit: true,
+      rollback: true,
       view: true,
       worktree: false,
       remote: true,
@@ -93,6 +97,7 @@ export const CONTEXT_MENU_PRESETS: Record<ContextMenuPresetId, ContextMenuPreset
       copy: true,
       branch: true,
       commit: true,
+      rollback: true,
       view: true,
       worktree: true,
       remote: true,
@@ -113,6 +118,7 @@ export interface ContextMenuUserConfig {
     copy: boolean
     branch: boolean
     commit?: boolean
+    rollback?: boolean
     view?: boolean
     worktree: boolean
     remote: boolean
@@ -122,6 +128,8 @@ export interface ContextMenuUserConfig {
   }
   /** Optional list of disabled stash or multi-select stash context menu item keys */
   disabledStashActions?: string[]
+  /** Optional list of disabled rollback strategy menu item keys */
+  disabledRollbackActions?: string[]
   /** 配置区：危险操作必须二次确认 */
   dangerConfirm: boolean
   /** 配置区：根据仓库能力动态隐藏不可用操作（如只读模式隐藏本地写操作） */
@@ -138,6 +146,7 @@ export const DEFAULT_CONTEXT_MENU_CONFIG: ContextMenuUserConfig = {
   quickActions: CONTEXT_MENU_PRESETS.standard.quickActions,
   enabledGroups: { ...CONTEXT_MENU_PRESETS.standard.enabledGroups },
   disabledStashActions: [],
+  disabledRollbackActions: [],
   dangerConfirm: true,
   hideUnavailableCapabilities: true,
   agentActions: [
@@ -229,6 +238,7 @@ export function loadContextMenuConfig(): ContextMenuUserConfig {
         ...(parsed.enabledGroups || {}),
       },
       disabledStashActions: Array.isArray(parsed.disabledStashActions) ? parsed.disabledStashActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledStashActions,
+      disabledRollbackActions: Array.isArray(parsed.disabledRollbackActions) ? parsed.disabledRollbackActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledRollbackActions,
       agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : DEFAULT_CONTEXT_MENU_CONFIG.agentActions,
     }
   } catch {

@@ -335,12 +335,16 @@ export function GitLogWorkspaceOverlays({
   busy,
   progressStage,
   t,
+  repo,
+  existingBranches,
   rename,
   createBranch,
 }: {
   busy: boolean
   progressStage: string
   t: ReturnType<typeof useT>
+  repo?: string
+  existingBranches?: string[]
   rename: {
     modal: { open: boolean; oldName: string }
     setModal: Dispatch<SetStateAction<{ open: boolean; oldName: string }>>
@@ -356,6 +360,8 @@ export function GitLogWorkspaceOverlays({
     <>
       <GitLogBlockingOverlay busy={busy} progressStage={progressStage} t={t} />
       <GitLogBranchModals
+        repo={repo}
+        existingBranches={existingBranches}
         renameModal={rename.modal}
         setRenameModal={rename.setModal}
         executeRenameBranch={rename.execute}
@@ -369,6 +375,8 @@ export function GitLogWorkspaceOverlays({
 }
 
 export function GitLogBranchModals({
+  repo,
+  existingBranches,
   renameModal,
   setRenameModal,
   executeRenameBranch,
@@ -377,6 +385,8 @@ export function GitLogBranchModals({
   executeCreateBranch,
   busy,
 }: {
+  repo?: string
+  existingBranches?: string[]
   renameModal: { open: boolean; oldName: string }
   setRenameModal: Dispatch<SetStateAction<{ open: boolean; oldName: string }>>
   executeRenameBranch: (oldName: string, newName: string) => Promise<void>
@@ -396,6 +406,8 @@ export function GitLogBranchModals({
       />
       <CreateBranchModal
         open={createBranchModal.open}
+        repo={repo}
+        existingBranches={existingBranches}
         startPoint={createBranchModal.startPoint}
         currentBranch={createBranchModal.currentBranch}
         busy={busy}

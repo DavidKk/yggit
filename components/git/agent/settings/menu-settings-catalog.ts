@@ -11,6 +11,7 @@ import {
   LuEraser,
   LuEye,
   LuEyeOff,
+  LuFileDiff,
   LuFolderGit2,
   LuFolderPlus,
   LuGitBranch,
@@ -26,6 +27,7 @@ import {
   LuPin,
   LuRotateCcw,
   LuShare2,
+  LuShieldCheck,
   LuTag,
   LuText,
   LuTrash2,
@@ -60,8 +62,19 @@ export interface StashConfigActionDef {
   icon: React.ComponentType<{ className?: string }>
 }
 
+export interface RollbackConfigActionDef {
+  id: string
+  label: string
+  howItWorks: string
+  defectWarning: string
+  defectTone: 'info' | 'warn' | 'fail'
+  badge?: string
+  badgeTone?: 'accent' | 'ok' | 'fail' | 'neutral' | 'warn'
+  icon: React.ComponentType<{ className?: string }>
+}
+
 export interface GroupDef {
-  key: 'copy' | 'branch' | 'commit' | 'view' | 'worktree' | 'remote' | 'agent' | 'stash' | 'stashMulti'
+  key: 'copy' | 'branch' | 'commit' | 'rollback' | 'view' | 'worktree' | 'remote' | 'agent' | 'stash' | 'stashMulti'
   label: string
   summary: string
   includedItems: string[]
@@ -228,6 +241,19 @@ export function buildQuickActionCatalog(t: MenuTranslator): QuickActionDef[] {
       category: 'workspace',
       description: t('gitAgent.menuActCherryPickDesc'),
       icon: LuGitCommitHorizontal,
+    },
+    {
+      id: 'rollback-wizard',
+      label: trOr(t, 'git.rollback.menuWizard', 'Safe Rollback Wizard…'),
+      category: 'workspace',
+      description: trOr(
+        t,
+        'git.rollback.howWizard',
+        'Scans downstream colleague edits, dry-run conflicts, and merge-revert risks first, then recommends the safest strategy with secondary confirmation.'
+      ),
+      badge: t('gitAgent.menuRecommendedBadge'),
+      badgeTone: 'accent',
+      icon: LuShieldCheck,
     },
     {
       id: 'reset-commit',
@@ -405,6 +431,99 @@ export function buildStashConfigActionCatalog(t: MenuTranslator): StashConfigAct
   ]
 }
 
+export function buildRollbackConfigActionCatalog(t: MenuTranslator): RollbackConfigActionDef[] {
+  return [
+    {
+      id: 'rollback-wizard',
+      label: trOr(t, 'git.rollback.menuWizard', 'Safe Rollback Wizard…'),
+      howItWorks: trOr(
+        t,
+        'git.rollback.howWizard',
+        'Scans downstream colleague edits, dry-run conflicts, and merge-revert risks first, then recommends the safest strategy with secondary confirmation.'
+      ),
+      defectWarning: trOr(t, 'git.rollback.defectWizardNote', 'Never alters repository state until you review affected commits and confirm.'),
+      defectTone: 'info',
+      badge: t('gitAgent.menuRecommendedBadge'),
+      badgeTone: 'accent',
+      icon: LuShieldCheck,
+    },
+    {
+      id: 'revert-commit',
+      label: trOr(t, 'git.operations.revertCommitAction', 'Revert Commit'),
+      howItWorks: trOr(t, 'git.rollback.howSafeRevert', 'Creates a new inverse commit on the current branch preserving full history; pauses on conflicts for 3-way resolution.'),
+      defectWarning: trOr(
+        t,
+        'git.rollback.defectSafeRevertMenu',
+        'Defect: downstream callers may fail at compile/runtime without text conflicts; reverting a merge commit causes future re-merges of that source branch to skip old commits.'
+      ),
+      defectTone: 'warn',
+      icon: LuUndo2,
+    },
+    {
+      id: 'rollback-isolated-mr',
+      label: trOr(t, 'git.rollback.menuIsolatedMr', 'Isolated Revert Branch / MR…'),
+      howItWorks: trOr(
+        t,
+        'git.rollback.howIsolatedMr',
+        'Checks out a clean isolated worktree/branch from current HEAD, creates the revert commit there so you can inspect diff & CI before merging.'
+      ),
+      defectWarning: trOr(
+        t,
+        'git.rollback.defectIsolatedMrMenu',
+        'Defect: keeps your workspace clean, but if reverting a merge commit, future re-merges of the original branch still skip old commits.'
+      ),
+      defectTone: 'info',
+      icon: LuGitPullRequest,
+    },
+    {
+      id: 'rollback-cherry-pick-rebuild',
+      label: trOr(t, 'git.rollback.menuCherryPickRebuild', 'Rebuild Branch via Cherry-Pick…'),
+      howItWorks: trOr(
+        t,
+        'git.rollback.howCherryPickRebuild',
+        'Branches from a clean ancestor before the bad commit, then replays wanted subsequent commits one-by-one in an isolated worktree.'
+      ),
+      defectWarning: trOr(
+        t,
+        'git.rollback.defectCherryPickRebuildMenu',
+        'Defect: cannot use a plain merge back into main (bad commit would survive); export as a new branch or a tree-sync rollback PR.'
+      ),
+      defectTone: 'warn',
+      icon: LuGitBranchPlus,
+    },
+    {
+      id: 'rollback-file-3way',
+      label: trOr(t, 'git.rollback.menuFile3Way', 'Single-File 3-Way Revert…'),
+      howItWorks: trOr(
+        t,
+        'git.rollback.howFile3Way',
+        'Extracts the reverse patch only for selected files and applies it via 3-way merge, keeping colleagues edits on other lines.'
+      ),
+      defectWarning: trOr(
+        t,
+        'git.rollback.defectFile3WayMenu',
+        'Defect: edits in unselected files from the same commit remain in place and may leave cross-file references inconsistent.'
+      ),
+      defectTone: 'warn',
+      icon: LuFileDiff,
+    },
+    {
+      id: 'reset-commit',
+      label: trOr(t, 'git.operations.resetToCommit', 'Reset Branch to Commit…', { hash: '…' }),
+      howItWorks: trOr(t, 'git.rollback.howResetMixed', 'Moves current branch pointer to the target commit and moves diff back into working tree.'),
+      defectWarning: trOr(
+        t,
+        'git.rollback.defectResetMenu',
+        'High risk: drops all commits after this point from branch history. Never force-push onto shared branches or others work will be lost.'
+      ),
+      defectTone: 'fail',
+      badge: trOr(t, 'git.rollback.highRiskBadge', 'High Risk'),
+      badgeTone: 'fail',
+      icon: LuRotateCcw,
+    },
+  ]
+}
+
 export function buildMenuGroupCatalog(t: MenuTranslator): GroupDef[] {
   return [
     {
@@ -442,16 +561,30 @@ export function buildMenuGroupCatalog(t: MenuTranslator): GroupDef[] {
     },
     {
       key: 'commit',
-      label: trOr(t, 'git.operations.groupCommitOps', 'Commit & Reset'),
-      summary: t('gitAgent.menuGroupCommitDesc'),
+      label: trOr(t, 'git.operations.groupCommitForwardOps', 'Commit Operations'),
+      summary: trOr(t, 'gitAgent.menuGroupCommitForwardDesc', 'Forward commit actions: Cherry-pick, branching from commit, and tag creation'),
       includedItems: [
         trOr(t, 'git.operations.cherryPickSimple', 'Cherry-pick Commit'),
-        trOr(t, 'git.operations.revertCommitAction', 'Revert Commit'),
-        trOr(t, 'git.operations.undoCommitSimple', 'Undo Commit'),
-        trOr(t, 'git.operations.resetToCommit', 'Reset Branch…', { hash: '…' }),
+        trOr(t, 'git.operations.newBranch', 'New Branch…'),
+        trOr(t, 'git.operations.createTag', 'Create Tag…'),
         trOr(t, 'git.operations.createAnnotatedTag', 'Create Annotated Tag…'),
       ],
       icon: LuGitCommitHorizontal,
+    },
+    {
+      key: 'rollback',
+      label: trOr(t, 'git.rollback.menuGroupTitle', 'Rollback & Recovery'),
+      summary: trOr(t, 'git.rollback.menuGroupDesc', 'Dedicated rollback strategies with hover defect warnings, downstream collision scan, and secondary confirmation'),
+      includedItems: [
+        trOr(t, 'git.rollback.menuWizard', 'Safe Rollback Wizard…'),
+        trOr(t, 'git.operations.revertCommitAction', 'Revert Commit'),
+        trOr(t, 'git.rollback.menuIsolatedMr', 'Isolated Revert Branch / MR…'),
+        trOr(t, 'git.rollback.menuCherryPickRebuild', 'Rebuild Branch via Cherry-Pick…'),
+        trOr(t, 'git.rollback.menuFile3Way', 'Single-File 3-Way Revert…'),
+        trOr(t, 'git.operations.resetSoftDesc', 'Soft Reset'),
+        trOr(t, 'git.operations.resetMixedDesc', 'Mixed Reset'),
+      ],
+      icon: LuShieldCheck,
     },
     {
       key: 'view',

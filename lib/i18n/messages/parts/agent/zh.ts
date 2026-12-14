@@ -583,6 +583,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     menuGroupCopyDesc: '包含复制分支名、Commit Hash、提交说明、作者、日期、分享链接和问题卡片',
     menuGroupBranchDesc: '包含切换、新建分支、重命名、合并、变基、拉取、推送、标签及删除分支',
     menuGroupCommitDesc: '包含提交级动作：撤销提交、重置指针、遴选、Revert 与暂存变更',
+    menuGroupCommitForwardDesc: '专注正向提交动作：Cherry-pick 遴选、基于提交建分支与创建标签',
     menuGroupViewDesc: '包含视图筛选动作：与工作区对比、只看此分支、隐藏分支与固定到左侧',
     menuGroupWorktreeDesc: '包含在独立工作区检出分支以及打开已关联的工作区',
     menuGroupRemoteDesc: '包含在浏览器直接打开 Commit、分支、PR/MR 或仓库主页',

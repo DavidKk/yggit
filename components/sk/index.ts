@@ -1,4 +1,5 @@
 export { AffixedTextInput, type AffixedTextInputProps } from '@/components/sk/AffixedTextInput'
+export { AiAssistedTextInput, type AiAssistedTextInputLabels, type AiAssistedTextInputProps, type AiAssistResult } from '@/components/sk/AiAssistedTextInput'
 export { API_KEY_SEALED_MASK, ApiKeyInput, type ApiKeyInputProps, type ApiKeySaveAction, resolveApiKeySaveAction } from '@/components/sk/ApiKeyInput'
 export { Badge, type BadgeProps, type BadgeTone } from '@/components/sk/Badge'
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '@/components/sk/Button'

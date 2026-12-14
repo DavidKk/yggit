@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-12T11:59:40.567Z",
-  "toolsHash": "sha256:14dd5f0e4c74f84f72902a7cc3d524dcc446a1a6a2748a08001a036c5daba1ef",
+  "generatedAt": "2026-12-13T15:47:18.492Z",
+  "toolsHash": "sha256:2fac81a2cd2748c5ecfeb76c78546994c5a809953d26c3acd2fcffa0d2ce68aa",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -44,6 +44,13 @@
       "parametersText": "taskId: ID of the Agent custom task to delete. Required.",
       "aliases": [],
       "contentHash": "sha256:d516521d270d256444e4df69921ad869660385f64a2e1a2a7a7258af08464071"
+    },
+    {
+      "name": "execute_rollback_strategy",
+      "description": "Execute, continue, or abort a multi-strategy safe rollback (safe_revert, isolated_revert_mr, cherry_pick_rebuild, file_3way_revert, or local_reset) under repository lock after explaining the approach, defects, and obtaining explicit user confirmation.",
+      "parametersText": "action: Lifecycle action: start a rollback, continue after resolving conflicts, or abort cleanly.: (start, continue, abort)\nhash: Target commit hash to roll back (required when action is \"start\").\nstrategy: Chosen rollback strategy.: (safe_revert, isolated_revert_mr, cherry_pick_rebuild, file_3way_revert, local_reset)\nexportMode: For cherry_pick_rebuild: keep a new branch or generate a clean tree-sync PR branch onto current HEAD.: (new_branch, tree_sync_branch)\nincludeCommits: For cherry_pick_rebuild: ordered commit hashes to preserve on the rebuilt branch.\nfiles: For file_3way_revert: relative file paths to revert.\nresetMode: For local_reset: pointer reset mode.: (soft, mixed)",
+      "aliases": ["执行安全回滚", "新建分支cherry-pick重建", "隔离分支回滚", "execute rollback strategy"],
+      "contentHash": "sha256:32cf5be31fd5ea207af9e9e70aa08d1c483c77f52c440bab718b3e221d0748f4"
     },
     {
       "name": "find_commits",
@@ -165,6 +172,13 @@
       "contentHash": "sha256:cdc934c0bd4a1aff9444de39d2f884ff4da54535c08b1142d1fc5611d79a8edc"
     },
     {
+      "name": "probe_rollback_impact",
+      "description": "Read-only pre-rollback impact analyzer. Scans downstream colleague edits touching the same files, simulates dry-run merge-tree conflicts, lists commits erased by reset, and checks Merge re-merge silent-drop risks before any rollback executes.",
+      "parametersText": "hash: Target commit hash to inspect for rollback impact (40- or 64-character SHA, or valid revision).\nfiles: Optional subset of files when evaluating file-level 3-way revert.",
+      "aliases": ["回滚风险预检", "回滚会丢什么代码", "回滚影响分析", "probe rollback impact"],
+      "contentHash": "sha256:0c2e118f6d316d55c7432f08153f31fba8a1dfd85b195aaa77458ac32560cc14"
+    },
+    {
       "name": "propose_follow_up_actions",
       "description": "Emit a compact, non-blocking follow-up recommendation card below the assistant reply based on verified tool results (e.g. cleanup merged local branches, cleanup stale stashes, or sync lagging main/master). Up to 3 actions; destructive tools still pass through standard confirmation.",
       "parametersText": "title: Concise recommendation card title (2-80 chars)\nreason: Optional short evidence summary explaining why these actions are recommended (<= 200 chars)\nactions: Up to 3 suggested follow-up actions",
@@ -270,6 +284,13 @@
       "contentHash": "sha256:c4ce8c5be285896ec1b4c3bf64f504e05211fd0dfcb39477a28963d6a4107c6d"
     },
     {
+      "name": "yggit_check_remerge_loss",
+      "description": "Detect whether targetTip previously reverted commits reachable from sourceTip, which causes a normal 3-way merge to silently drop earlier source code (local mode only).",
+      "parametersText": "targetTip\nsourceTip\nmergeBaseHash",
+      "aliases": ["再合并丢失检查", "合并后代码不见了", "check remerge loss"],
+      "contentHash": "sha256:1bcfe867619cff31308ae5c3c8248e859629585bda6048af813b48e69570efef"
+    },
+    {
       "name": "yggit_cherry_pick_commit",
       "description": "Cherry-pick a specific commit onto the current branch, or continue/abort an active cherry-pick (local mode only). Requires explicit user confirmation in Yggit.",
       "parametersText": "action: (pick, continue, abort)\nhash\nexpectedHead",
@@ -345,6 +366,13 @@
       "parametersText": "id\nhash\nmessage",
       "aliases": [],
       "contentHash": "sha256:ca71a9a07bf5b7f9039bca48b3bbd148f64c129120e0f38f2d1480ebfaba6c3d"
+    },
+    {
+      "name": "yggit_execute_rollback_strategy",
+      "description": "Execute, continue, or abort a multi-strategy rollback (safe_revert, isolated_revert_mr, cherry_pick_rebuild, file_3way_revert, or local_reset) after preflight inspection and explicit user confirmation (local mode only). Requires explicit user confirmation in Yggit.",
+      "parametersText": "action: (start, continue, abort)\nhash\nstrategy: (safe_revert, isolated_revert_mr, cherry_pick_rebuild, file_3way_revert, local_reset)\nexportMode: (new_branch, tree_sync_branch)\nincludeCommits\nfiles\nresetMode: (soft, mixed)\nexpectedHead",
+      "aliases": ["执行安全回滚", "新建分支cherry-pick重建", "隔离分支回滚", "execute rollback strategy"],
+      "contentHash": "sha256:d88398904cf20b32a0749b490f43a20d73a3812e70980c1fb9cb49e2eff3dd9b"
     },
     {
       "name": "yggit_export_commit_share_card",
@@ -611,6 +639,13 @@
       "parametersText": "repo: Repository identifier, path, or remote URL. Defaults to the currently selected repository.\nnumber: Merge Request IID (GitLab) or Pull Request number (GitHub). Omit to auto-resolve the active MR/PR for the current branch.\nbody: Markdown comment content to post.\nreplyToThreadId: Existing discussion thread ID to reply to (from yggit_read_mr_comments).\nfilePath: Relative file path for an inline diff comment (must be paired with line).\nline: 1-based line number on the specified filePath side for an inline comment.\nside: Line side for inline comments: source (new/MR head) or target (old/base). Defaults to source.: (source, target)",
       "aliases": ["发表合并请求评论", "回复MR评论", "添加代码评审评论", "post mr comment", "reply pr review"],
       "contentHash": "sha256:4cf2b7c057751c42a1fe12f9f91cc0717dfbd11688fde643ee4902e521bb802f"
+    },
+    {
+      "name": "yggit_probe_rollback_impact",
+      "description": "Inspect downstream colleague commits, predicted dry-run conflicts, erased commits, and Merge re-merge silent-drop warnings before executing a rollback (local mode only).",
+      "parametersText": "hash\nfiles",
+      "aliases": ["回滚风险预检", "回滚影响分析", "probe rollback impact"],
+      "contentHash": "sha256:b4ec9d204eccfb84d578a8ac70536ad9ed083574acf4f33370300c2b1e82d566"
     },
     {
       "name": "yggit_prune_worktrees",

@@ -272,8 +272,27 @@ describe('Danger context menu single-click -> confirm modal flow', () => {
     })
     expect(deleteBranch).toHaveBeenCalledWith('/repo/demo', 'feat/test')
 
-    // 2. Reset soft & Revert commit require single Confirm modal
-    const resetSoftItem = findMenuItem(menuItems, 'reset-soft')
+    // Branch panel context menu must NOT leak commit/rollback/reset operations
+    expect(findMenuItem(menuItems, 'menu-commit-group')).toBeUndefined()
+    expect(findMenuItem(menuItems, 'menu-rollback-group')).toBeUndefined()
+    expect(findMenuItem(menuItems, 'reset-soft')).toBeUndefined()
+    expect(findMenuItem(menuItems, 'revert-commit')).toBeUndefined()
+
+    // 2. Log commit context menu: Reset soft & Revert commit require single Confirm modal
+    const logCommitItems = buildCommitContextItems({
+      commit: mockCommit,
+      branchNames: ['feat/test'],
+      target: 'commit',
+      repo: '/repo/demo',
+      remoteNames: [],
+      worktreeBranches: ['main'],
+      currentBranch: 'main',
+      contextConfig: DEFAULT_CONTEXT_MENU_CONFIG,
+      t: ((k: string) => k) as never,
+      notify,
+      confirmModal: confirmFn,
+    })
+    const resetSoftItem = findMenuItem(logCommitItems, 'reset-soft')
     const resetSoft = await triggerAndOpenModal(() => resetSoftItem?.onSelect?.())
     expect(reset).not.toHaveBeenCalled()
     await clickConfirmButton()
@@ -282,7 +301,7 @@ describe('Danger context menu single-click -> confirm modal flow', () => {
     })
     expect(reset).toHaveBeenCalledWith('/repo/demo', mockCommit.hash, 'soft')
 
-    const revertItem = findMenuItem(menuItems, 'revert-commit')
+    const revertItem = findMenuItem(logCommitItems, 'revert-commit')
     const revertRun = await triggerAndOpenModal(() => revertItem?.onSelect?.())
     expect(revert).not.toHaveBeenCalled()
     await clickConfirmButton()

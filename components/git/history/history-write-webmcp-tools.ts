@@ -14,6 +14,7 @@ export type CenterWriteConfirmKind =
   | 'cherryPickAbort'
   | 'revertCommit'
   | 'resetBranch'
+  | 'rollbackStrategy'
   | 'createTag'
   | 'pushBranch'
   | 'pullBranch'
@@ -291,6 +292,73 @@ export function buildGitHistoryWriteTools(
               const result = await driver.revert(ctx.view.repo, hash)
               if (!result.ok) return webMcpError('git_operation_failed', result.message)
               return { ok: true, hash, message: result.message }
+            }
+          )
+      ),
+      defineWrite(
+        'execute_rollback_strategy',
+        'Execute, continue, or abort a multi-strategy rollback (safe_revert, isolated_revert_mr, cherry_pick_rebuild, file_3way_revert, or local_reset) after preflight inspection and explicit user confirmation (local mode only).',
+        {
+          type: 'object',
+          properties: {
+            action: { type: 'string', enum: ['start', 'continue', 'abort'], default: 'start' },
+            hash: { type: 'string', pattern: '^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$' },
+            strategy: {
+              type: 'string',
+              enum: ['safe_revert', 'isolated_revert_mr', 'cherry_pick_rebuild', 'file_3way_revert', 'local_reset'],
+            },
+            exportMode: { type: 'string', enum: ['new_branch', 'tree_sync_branch'] },
+            includeCommits: { type: 'array', items: { type: 'string', pattern: '^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$' } },
+            files: { type: 'array', items: { type: 'string' } },
+            resetMode: { type: 'string', enum: ['soft', 'mixed'] },
+            expectedHead: { type: 'string', pattern: '^[a-fA-F0-9]{7,64}$' },
+          },
+          additionalProperties: false,
+        },
+        (input) =>
+          withMutationGate(
+            input?.expectedHead,
+            (ctx) => {
+              if (ctx.mode !== 'local') return { error: webMcpError('unsupported', 'Rollback execution requires local mode.') }
+              const action = typeof input?.action === 'string' ? input.action : 'start'
+              const strategy = typeof input?.strategy === 'string' ? input.strategy : 'safe_revert'
+              const hash = typeof input?.hash === 'string' ? input.hash.trim() : ''
+              if (action === 'start' && !FULL_HASH.test(hash)) {
+                return { error: webMcpError('invalid_input', 'Provide a full 40- or 64-character commit hash when starting a rollback.') }
+              }
+              return {
+                kind: 'rollbackStrategy',
+                repo: ctx.view.repo,
+                branch: ctx.view.head || ctx.view.branch,
+                target: hash ? hash.slice(0, 12) : 'active-session',
+                mode: strategy,
+                summary: action,
+                variant: strategy === 'local_reset' || action === 'abort' ? 'fail' : 'warn',
+              }
+            },
+            async (ctx) => {
+              const res = await fetch('/api/git/rollback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  repo: ctx.view.repo,
+                  action: typeof input?.action === 'string' ? input.action : 'start',
+                  hash: typeof input?.hash === 'string' ? input.hash.trim() : undefined,
+                  strategy: typeof input?.strategy === 'string' ? input.strategy : 'safe_revert',
+                  exportMode: typeof input?.exportMode === 'string' ? input.exportMode : undefined,
+                  includeCommits: Array.isArray(input?.includeCommits) ? input.includeCommits : undefined,
+                  files: Array.isArray(input?.files) ? input.files : undefined,
+                  resetMode: typeof input?.resetMode === 'string' ? input.resetMode : undefined,
+                }),
+              })
+              const body = (await res.json().catch(() => null)) as { ok?: boolean; paused?: boolean; message?: string; error?: { message?: string } } | null
+              if (!res.ok || !body) {
+                return webMcpError('git_operation_failed', body?.error?.message || 'Rollback execution failed.')
+              }
+              if (!body.ok && !body.paused) {
+                return webMcpError('git_operation_failed', body.error?.message || body.message || 'Rollback execution failed.')
+              }
+              return body
             }
           )
       ),

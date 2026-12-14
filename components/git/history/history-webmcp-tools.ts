@@ -519,6 +519,73 @@ export function buildGitHistoryTools(source: ReturnType<typeof sidebarToolSource
           compareBranchWithWorkdir(branch, isRemote)
           return { ok: true, branch, isRemote }
         }
+      ),
+      readOnlyTool(
+        'probe_rollback_impact',
+        'Inspect downstream colleague commits, predicted dry-run conflicts, erased commits, and Merge re-merge silent-drop warnings before executing a rollback (local mode only).',
+        {
+          type: 'object',
+          properties: {
+            hash: { type: 'string', pattern: COMMIT_HASH_PATTERN },
+            files: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['hash'],
+          additionalProperties: false,
+        },
+        getContext,
+        async ({ view, mode }, input) => {
+          if (mode !== 'local') return webMcpError('unsupported', 'Rollback preflight probe requires local mode.')
+          const hash = typeof input?.hash === 'string' ? input.hash.trim() : ''
+          if (!hash) return webMcpError('invalid_input', 'Provide a commit hash to analyze rollback impact.')
+          const res = await fetch('/api/git/rollback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'probe',
+              repo: view.repo,
+              hash,
+              files: Array.isArray(input?.files) ? input.files : undefined,
+            }),
+          })
+          const body = (await res.json().catch(() => null)) as { ok?: boolean; report?: unknown; error?: { message?: string } } | null
+          if (!res.ok || !body?.ok) return webMcpError('git_operation_failed', body?.error?.message || 'Rollback probe failed.')
+          return { ok: true, report: body.report }
+        }
+      ),
+      readOnlyTool(
+        'check_remerge_loss',
+        'Detect whether targetTip previously reverted commits reachable from sourceTip, which causes a normal 3-way merge to silently drop earlier source code (local mode only).',
+        {
+          type: 'object',
+          properties: {
+            targetTip: { type: 'string', minLength: 1 },
+            sourceTip: { type: 'string', minLength: 1 },
+            mergeBaseHash: { type: 'string' },
+          },
+          required: ['targetTip', 'sourceTip'],
+          additionalProperties: false,
+        },
+        getContext,
+        async ({ view, mode }, input) => {
+          if (mode !== 'local') return webMcpError('unsupported', 'Re-merge loss detection requires local mode.')
+          const targetTip = typeof input?.targetTip === 'string' ? input.targetTip.trim() : ''
+          const sourceTip = typeof input?.sourceTip === 'string' ? input.sourceTip.trim() : ''
+          if (!targetTip || !sourceTip) return webMcpError('invalid_input', 'Provide targetTip and sourceTip revisions.')
+          const res = await fetch('/api/git/rollback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'remerge_check',
+              repo: view.repo,
+              targetTip,
+              sourceTip,
+              mergeBaseHash: typeof input?.mergeBaseHash === 'string' ? input.mergeBaseHash.trim() : undefined,
+            }),
+          })
+          const body = (await res.json().catch(() => null)) as { ok?: boolean; warnings?: unknown; error?: { message?: string } } | null
+          if (!res.ok || !body?.ok) return webMcpError('git_operation_failed', body?.error?.message || 'Re-merge check failed.')
+          return { ok: true, warnings: body.warnings }
+        }
       )
     )
   }

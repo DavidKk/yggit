@@ -225,12 +225,18 @@ export async function detectRevertedSourceCommits(params: { repo: string; target
 
 ## 5. 菜单配置页、右键集成与 MCP / WebMCP 接口
 
-### 5.1 右键菜单与配置页说明（`menu-settings-catalog.ts` & `branch-context-menu.tsx`）
+### 5.1 菜单分组重构、Hover 说明浮卡与配置页（`FloatingMenu`、`menu-settings-catalog.ts` & `branch-context-menu.tsx`）
 
-1. 在 `menu-settings-catalog.ts` 中将菜单配置项元信息升级，增加可选 **`defectNote?: string`**（缺陷与丢代码提醒文案字段，在 `MenuSettingsSection.tsx` 中以紧凑告警行呈现于功能描述下方）：
-   - `rollback-wizard`：统一「安全回滚方案…」总入口；
-   - `rollback-safe-revert` / `rollback-isolated-mr` / `rollback-cherry-pick-rebuild` / `rollback-file-3way` / `rollback-local-reset`：独立策略快捷菜单项与对应 i18n 描述 + 缺陷警示文案（例如禁止团队使用指针回退时可在设置页一键关闭 `rollback-local-reset`）。
-2. 在 [branch-context-menu.tsx](../../lib/git/branch-context-menu.tsx) 的 `Commit & Reset` 分组中挂载「安全回滚方案…」与受配置开关控制的快捷子项。
+1. **分组重构与兼容**：
+   - `ContextMenuUserConfig.enabledGroups` 新增 `rollback: boolean`（所有预设默认开启，旧缓存升级自动补全 `true`）。
+   - **面板作用域隔离**：`menu-commit-group` 与 `menu-rollback-group`（含 `cherry-pick`、`revert-commit`、`reset-*`、`undo-commit` 等提交级变更）严格限定仅在 Log / Graph 面板选中具体提交（`resolvedTarget === 'commit' | 'graph'` 且具备 `commit.hash`）时展示，Sidebar 分支面板及分支 RefChip（`resolvedTarget === 'branch'`）不暴露提交与重置菜单。
+   - `menu-commit-group` 保留 `cherry-pick`、`new-branch`、`create-tag`、`create-annotated-tag`；将全部回滚与恢复动作收归独立的一级子菜单 `menu-rollback-group`（含 `rollback-wizard`、各具体策略直达项以及扁平化的 `reset-soft` / `reset-mixed`）。
+   - 为保持旧快捷键及单测兼容，保留 `revert-commit` 与 `reset-commit`（`reset-soft` / `reset-mixed`）菜单 key，并注入“做法说明 + 缺陷警告”与强制二次确认。
+2. **`FloatingMenu` 叶子项 Hover 做法/缺陷浮卡**：
+   - 扩展 `FloatingMenuItem` 支持 `howItWorks?: string`、`defectWarning?: string`、`defectTone?: 'info' | 'warn' | 'fail'`。
+   - 仅当 `!hasChildren` 且存在说明文本时，在 `FloatingMenuItemRow` 悬停 `200ms` 后通过 `document.body` Portal 渲染 `pointer-events-none` 的 Hover 卡片（位于 `z-context-submenu` 同层并后置挂载，不干扰级联子菜单也避免被 `overflow-hidden` 裁剪）。
+3. **配置页目录升级**：
+   - 在 `menu-settings-catalog.ts` 的快捷动作与分组目录中分离 `commit` 与 `rollback`，在 `MenuSettingsSection.tsx` 同步渲染各回滚方式的做法与缺陷警示卡片。
 
 ### 5.2 API 与 MCP / WebMCP 工具契约
 

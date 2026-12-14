@@ -386,6 +386,7 @@ export const gitEs: GitMessages = {
   },
   toolbar: gitEn.toolbar,
   mr: gitEn.mr,
+  rollback: gitEn.rollback,
   operations: { ...gitEn.operations, ...gitOpsEs },
   caniuse: {
     title: 'Capacidades del navegador',

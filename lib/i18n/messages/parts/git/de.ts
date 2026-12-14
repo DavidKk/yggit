@@ -388,6 +388,7 @@ export const gitDe: GitMessages = {
   },
   toolbar: gitEn.toolbar,
   mr: gitEn.mr,
+  rollback: gitEn.rollback,
   operations: { ...gitEn.operations, ...gitOpsDe },
   caniuse: {
     title: 'Browser-Funktionen',

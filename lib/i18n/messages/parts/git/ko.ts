@@ -415,6 +415,7 @@ export const gitKo: GitMessages = {
   },
   toolbar: gitEn.toolbar,
   mr: gitEn.mr,
+  rollback: gitEn.rollback,
   operations: { ...gitEn.operations, ...gitOpsKo },
   caniuse: {
     title: '브라우저 기능',

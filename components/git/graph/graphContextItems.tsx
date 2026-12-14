@@ -152,6 +152,7 @@ export function buildCommitContextItems(params: {
   onRenameBranch?: (branch: string) => Promise<void> | void
   headCommitHash?: string
   currentBranch?: string
+  isCommitOnCurrentBranch?: boolean
   confirmModal?: OptionalConfirmFn
   onRefresh?: () => Promise<void> | void
 }): FloatingMenuItem[] {
@@ -177,6 +178,7 @@ export function buildCommitContextItems(params: {
     onRenameBranch,
     headCommitHash,
     currentBranch,
+    isCommitOnCurrentBranch,
     confirmModal = null,
     onRefresh,
   } = params
@@ -204,6 +206,7 @@ export function buildCommitContextItems(params: {
     isReadOnly: false,
     isRemote,
     isCurrentBranch,
+    isCommitOnCurrentBranch,
     hasWorktrees: worktreeBranches.length > 0 || Boolean(worktree),
     soloBranch,
     onSoloBranch,
@@ -232,7 +235,7 @@ export function buildCommitContextItems(params: {
       quotePromptToAgent(prompt)
     },
     onUndoCommit:
-      commit.hash === headCommitHash
+      isCommitOnCurrentBranch !== false && commit.hash === headCommitHash
         ? async () => {
             if (!repo) return
             const short = commit.short || commit.hash.slice(0, 7)
