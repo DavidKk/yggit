@@ -9,10 +9,11 @@ import { isEdgePermissionError, reauthorizeEdgeDirectoryHandle } from '@/lib/git
 import { openEdgeHandleReauthModal } from '@/lib/git/edge-permission-ui'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { hasLocalPermissionHandler, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
+import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
 import { LocalActionRecoveryError } from '@/lib/git/recovery-types'
 import { reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
-import { type GitShareViewMode, makeShareUrl, parseRepoSlug, secondaryWorktreeParam } from '@/lib/git/resolver'
+import { type GitShareViewMode, makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { addTemporaryRepo, parseRemoteUrl } from '@/lib/git/temporary-store'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitProjectView, type GitSelection } from '@/lib/git/types'
@@ -134,6 +135,7 @@ export function useGitLogRepoLoader({
       try {
         const fresh = await fetchRepoLogDeduplicated(repo, { mode, signal: controller.signal })
         if (gen !== loadGenRef.current || mode !== getDriverMode()) return
+        syncLocalWorktreePref(fresh)
         setView(fresh)
         setCommits((prev) => reconcileCommitsPreservingRefs(prev, fresh.commits))
         setHasMore(fresh.hasMore)
@@ -343,6 +345,7 @@ export function useGitLogRepoLoader({
 
   useEffect(() => {
     if (typeof window === 'undefined' || !view?.repo) return
+    syncLocalWorktreePref({ repo: view.repo, remoteUrl: view.remoteUrl, remoteSources: view.remoteSources, worktrees: view.worktrees })
     const params = new URLSearchParams(window.location.search)
     if (abortRef.current && (params.has('repo') || params.has('url'))) return
     const canonicalUrl = makeShareUrl(view.repo, {
@@ -352,14 +355,13 @@ export function useGitLogRepoLoader({
       view: shareView,
       scope: worktreeScope,
       branch: branchQuery || undefined,
-      worktree: secondaryWorktreeParam({ repo: view.repo, worktrees: view.worktrees }),
     })
     saveLastGitUrl(canonicalUrl)
     const current = window.location.pathname + window.location.search
     if (current !== canonicalUrl) {
       window.history.replaceState(window.history.state, '', canonicalUrl)
     }
-  }, [branchQuery, selectedHash, selectedFile, shareView, worktreeScope, view?.repo, view?.remoteUrl, view?.worktrees])
+  }, [branchQuery, selectedHash, selectedFile, shareView, worktreeScope, view?.repo, view?.remoteUrl, view?.remoteSources, view?.worktrees])
 
   useEffect(() => {
     function onOpenProject(e: Event) {

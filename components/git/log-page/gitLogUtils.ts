@@ -1,5 +1,6 @@
 import { gitFileKind } from '@/components/git/fileKind'
-import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence, secondaryWorktreeParam } from '@/lib/git/resolver'
+import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
+import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
 import type { GitLogView, GitProjectView, GitSelection } from '@/lib/git/types'
 
 export type GitLogPageProps = {
@@ -98,6 +99,7 @@ export function syncApplyViewUrl({
   branch?: string
 }) {
   if (typeof window === 'undefined') return
+  syncLocalWorktreePref(next)
   window.dispatchEvent(new CustomEvent('yggit:clear_searches', { detail: { repo: next.repo } }))
   const matchProject = projects.find((p) => p.localPath === next.repo || p.id === next.repo || (next.repo && p.localPath && next.repo.endsWith(p.localPath)))
   const remoteUrl = matchProject?.httpsUrl || next.remoteUrl || next.remoteSources?.find((r) => r.name === 'origin')?.url || next.remoteSources?.[0]?.url
@@ -108,7 +110,6 @@ export function syncApplyViewUrl({
     view: isRepoSwitch ? undefined : shareView,
     scope: isRepoSwitch ? undefined : worktreeScope,
     branch: isRepoSwitch ? undefined : branch,
-    worktree: secondaryWorktreeParam(next),
   })
   const currentTarget = `${window.location.pathname}${window.location.search}`
   if (canonical && currentTarget !== canonical) {

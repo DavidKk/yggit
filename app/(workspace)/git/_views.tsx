@@ -1,6 +1,9 @@
+import { cookies } from 'next/headers'
+
 import { GitAssociateRepoGuide } from '@/components/git/GitAssociateRepoGuide'
 import { GitLogPage } from '@/components/git/GitLogPage'
 import { GitUiBootScript } from '@/components/git/GitUiBootScript'
+import { LOCAL_WORKTREE_COOKIE_NAME, readLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
 import type { RouteDriverMode } from '@/lib/git/route-mode'
 import { readGitLog, resolveWorktreeOverride } from '@/services/git/read'
@@ -83,7 +86,15 @@ export async function renderGitSlugPage({
     )
   }
 
-  const targetRepo = await resolveWorktreeOverride(resolved.repoPathOrUrl, search.wt)
+  const cookieStore = await cookies().catch(() => null)
+  const localWtOverride = readLocalWorktreePref(cookieStore?.get(LOCAL_WORKTREE_COOKIE_NAME)?.value, [
+    parsed.remoteUrl,
+    resolved.project?.httpsUrl,
+    search.remote,
+    parsed.repoKey,
+    resolved.repoPathOrUrl,
+  ])
+  const targetRepo = await resolveWorktreeOverride(resolved.repoPathOrUrl, search.wt || localWtOverride)
 
   let initial: Awaited<ReturnType<typeof readGitLog>> | { error: string; repo: string }
   try {
