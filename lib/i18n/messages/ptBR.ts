@@ -6,7 +6,7 @@ import { gitPtBR } from '@/lib/i18n/messages/parts/git'
 import { landingEn } from '@/lib/i18n/messages/parts/landing'
 import { mcpGatewayPtBR } from '@/lib/i18n/messages/parts/mcp-gateway'
 import { playPtBR } from '@/lib/i18n/messages/parts/play'
-import { workdeskEn } from '@/lib/i18n/messages/parts/workdesk'
+import { workdeskPtBR } from '@/lib/i18n/messages/parts/workdesk'
 import type { MessageTree } from '@/lib/i18n/messages/types'
 
 export const ptBR: MessageTree = {
@@ -1410,7 +1410,7 @@ export const ptBR: MessageTree = {
   },
   ...mcpGatewayPtBR,
   ...gitAgentPtBR,
-  ...workdeskEn,
+  ...workdeskPtBR,
   ...landingEn,
   downloads: {
     title: 'Downloads',

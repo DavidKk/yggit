@@ -92,7 +92,7 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
       return
     }
     const returnTo = searchParams?.get('returnTo') || searchParams?.get('from')
-    if (returnTo && stripLocalPrefix(returnTo).startsWith('/git')) {
+    if (returnTo && (stripLocalPrefix(returnTo).startsWith('/git') || stripLocalPrefix(returnTo).startsWith('/workdesk'))) {
       router.push(modeHref(returnTo))
       return
     }

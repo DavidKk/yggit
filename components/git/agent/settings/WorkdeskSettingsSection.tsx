@@ -9,6 +9,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { useWorkdeskAgentTasks } from '@/components/workdesk/useWorkdeskAgentTasks'
+import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
 import { quotePromptToAgent } from '@/lib/agent/agent-quote'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
@@ -18,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { findWorkdeskTaskForSkill, inferWorkdeskDefaultsForSkill, WORKDESK_PRESET_I18N_KEYS, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
+import { WorkdeskProgramSettingsCard } from './WorkdeskProgramSettingsCard'
 
 const TRIGGER_EVENT_LABELS: Record<AwarenessEventKind, { key: MessageKey; fallback: string }> = {
   revisit: { key: 'workdesk.awareness.eventRevisit' as MessageKey, fallback: 'Revisit' },
@@ -100,6 +102,8 @@ export function WorkdeskSettingsSection() {
 
   return (
     <div className="flex flex-col gap-3 max-w-4xl">
+      <WorkdeskProgramSettingsCard />
+
       <SettingsSectionCard
         title={
           <div className="flex items-center gap-2">
@@ -180,11 +184,13 @@ export function WorkdeskSettingsSection() {
                     {skill.description && <p className="mt-0.5 line-clamp-1 text-[11px] text-ink-soft">{skill.description}</p>}
                   </Link>
 
-                  <div className="flex shrink-0 items-center">
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {isEnabledOnWorkdesk && task && <WorkdeskAutomationLevelSelect taskId={task.id} kind="watch" compact />}
                     <SwitchToggle
                       checked={isEnabledOnWorkdesk}
                       disabled={busyId === skill.id}
                       size="sm"
+                      data-testid={`workdesk-watch-toggle-${skill.id}`}
                       onCheckedChange={() => void handleToggleSkillOnWorkdesk(skill, task)}
                       aria-label={`Toggle Workdesk for ${skill.name}`}
                     />

@@ -15,7 +15,6 @@ import { withReturnTo } from '@/lib/navigation/detail-return'
 import { cn } from '@/lib/utils'
 import { dispatchWorkdeskCardQuote, dispatchWorkdeskTaskToAgent } from '@/lib/workdesk/agent-quote'
 import { WORKDESK_PRESET_I18N_KEYS, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
-import { isTaskAutomationSupported } from '@/lib/workdesk/automation-policy'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import { dismissCard, undoDismissCard } from '@/lib/workdesk/storage'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
@@ -24,7 +23,6 @@ import { projectAgentTaskItems, projectAgentTaskToCard, useWorkdeskAgentTasks } 
 import { useWorkdeskWatchRunController } from './useWorkdeskWatchRunController'
 import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
 import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
-import { WorkdeskAutomationLevelSelect } from './WorkdeskAutomationLevelSelect'
 import { CARD_I18N_MAP } from './WorkdeskCard'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
 
@@ -580,12 +578,6 @@ export function WorkdeskTaskDetailView({
               </Tooltip>
             </div>
           </div>
-          {(isTaskAutomationSupported(effectiveCard.id) || Boolean(matchedAgentTask)) && (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel-2/40 px-3 py-1.5 text-[11px]">
-              <span className="truncate font-medium text-ink-soft">{t('workdesk.automation.detailBarLabel' as MessageKey) || 'Auto-handle:'}</span>
-              <WorkdeskAutomationLevelSelect taskId={effectiveCard.id} kind={matchedAgentTask ? 'watch' : 'program'} hideWhenLocked compact />
-            </div>
-          )}
 
           {/* Keyframes for Dealing Downwards and Gathering Upwards */}
           <style>{`

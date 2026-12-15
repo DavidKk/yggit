@@ -246,6 +246,12 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       emptyFiltered: '未找到匹配的任务',
       watchSectionTitle: 'Skill 关注任务',
       programSectionTitle: '程序检测任务',
+      programSectionDesc: '统一管理工作台卡片的启用开关与各任务自动化等级（L1 / L2 / L3），高危等级需二次确认后生效。',
+      recommendedBtn: '应用推荐配置',
+      recommendedDesc: '默认全部手动确认。点击可为常规安全项（「同步默认分支」「清理已合并本地分支」「清理过期或已合并暂存」）开启 L1 自动处理。',
+      recommendedAppliedToast: '已应用推荐自动化配置（{count} 项常规任务开启 L1 自动处理）',
+      resetManualBtn: '全部恢复手动',
+      resetManualToast: '已将工作台全部自动化配置恢复为手动确认',
     },
     automation: {
       levelOff: '手动',
@@ -281,7 +287,7 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       programAgentTriggeredToast: '已自动唤起 Yggi 处理【{title}】（{count} 项高危/待处理）',
     },
     customTasks: {
-      navLabel: '关注任务',
+      navLabel: '工作台任务',
       manageBtn: '关注任务',
       sectionLabel: 'Skill 关注',
       modalTitle: '工作台任务与触发配置',

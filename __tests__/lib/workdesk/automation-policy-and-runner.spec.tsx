@@ -6,11 +6,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
 import * as driverMod from '@/lib/git/driver'
 import {
+  applyRecommendedAutomationPreset,
   AUTO_RETRY_COOLDOWN_MS,
   getAllowedAutomationLevels,
   getTaskAutomationLevel,
   isTaskAutomationSupported,
   isWatchTaskAutomationEnabled,
+  RECOMMENDED_AUTOMATION_PRESET,
+  resetAllWorkdeskAutomationToManual,
   selectAutoRunnableTargets,
   setTaskAutomationLevel,
   setWatchTaskAutomationEnabled,
@@ -218,6 +221,31 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
 
     setProgramTaskEnabled('clean-stale-stashes', false)
     expect(selectAutoRunnableTargets({ taskId: 'clean-stale-stashes', result: scan, level: 'safe_and_warn' }).itemIds).toEqual([])
+  })
+
+  it('defaults to full manual and applies/resets the recommended L1 preset cleanly', () => {
+    expect(getTaskAutomationLevel('sync-default-branches')).toBe('off')
+    expect(getTaskAutomationLevel('clean-merged-branches')).toBe('off')
+    expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('off')
+    expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('off')
+
+    // Applying recommended preset turns on L1 only for safe routine tasks
+    applyRecommendedAutomationPreset()
+    for (const [taskId, expected] of Object.entries(RECOMMENDED_AUTOMATION_PRESET)) {
+      expect(getTaskAutomationLevel(taskId)).toBe(expected)
+    }
+    expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('off')
+
+    // Preserves already-higher confirmed selections and resets everything cleanly back to manual
+    setTaskAutomationLevel('clean-stale-stashes', 'all')
+    setWatchTaskAutomationEnabled('agent_watch_demo', true)
+    applyRecommendedAutomationPreset()
+    expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('all')
+
+    resetAllWorkdeskAutomationToManual()
+    expect(getTaskAutomationLevel('sync-default-branches')).toBe('off')
+    expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('off')
+    expect(isWatchTaskAutomationEnabled('agent_watch_demo')).toBe(false)
   })
 
   it('executes allowed items via /api/git/workdesk/batch, emits event, resolves findings, and cools down failures', async () => {

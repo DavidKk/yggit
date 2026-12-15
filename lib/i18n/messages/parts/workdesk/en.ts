@@ -246,6 +246,13 @@ export const workdeskEn: { workdesk: WorkdeskMessages } = {
       emptyFiltered: 'No matching tasks found.',
       watchSectionTitle: 'Skill Watch Rules',
       programSectionTitle: 'Program Tasks',
+      programSectionDesc: 'Enable or mute Workdesk board cards and configure per-task automation levels (L1 / L2 / L3) below.',
+      recommendedBtn: 'Apply Recommended',
+      recommendedDesc:
+        'Default keeps every task manual. Click to turn on L1 safe auto-handling for routine tasks (sync default branches, clean merged branches, clean merged stashes).',
+      recommendedAppliedToast: 'Applied recommended L1 automation preset ({count} routine tasks active)',
+      resetManualBtn: 'Reset All Manual',
+      resetManualToast: 'Reset all Workdesk task automation to manual',
     },
     automation: {
       levelOff: 'Manual',
@@ -281,7 +288,7 @@ export const workdeskEn: { workdesk: WorkdeskMessages } = {
       programAgentTriggeredToast: 'Auto-dispatched Yggi Agent for [{title}] ({count} high-risk/pending items)',
     },
     customTasks: {
-      navLabel: 'Watch Rules',
+      navLabel: 'Workdesk Tasks',
       manageBtn: 'Watch Rules',
       sectionLabel: 'Skill Watch',
       modalTitle: 'Workdesk Tasks & Triggers',

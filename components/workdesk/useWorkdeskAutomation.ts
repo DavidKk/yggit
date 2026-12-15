@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import {
+  applyRecommendedAutomationPreset,
   getAllowedAutomationLevels,
   getTaskAutomationLevel,
   getWorkdeskAutomationPolicies,
   getWorkdeskWatchAutomationMap,
   isTaskAutomationSupported,
   isWatchTaskAutomationEnabled,
+  resetAllWorkdeskAutomationToManual,
   setTaskAutomationLevel,
   setWatchTaskAutomationEnabled,
   subscribeWorkdeskAutomationPolicies,
@@ -43,6 +45,20 @@ export function useWorkdeskAutomation() {
     setWatchMap(next)
   }, [])
 
+  const applyRecommendedPreset = useCallback(() => {
+    const next = applyRecommendedAutomationPreset()
+    setPolicies(next)
+    return next
+  }, [])
+
+  const resetAllManual = useCallback(() => {
+    resetAllWorkdeskAutomationToManual()
+    setPolicies({})
+    setWatchMap({})
+  }, [])
+
+  const autoEnabledCount = Object.keys(policies).length + Object.keys(watchMap).length
+
   return {
     policies,
     getLevel,
@@ -51,5 +67,8 @@ export function useWorkdeskAutomation() {
     getAllowedLevels: getAllowedAutomationLevels,
     isWatchEnabled,
     setWatchEnabled,
+    applyRecommendedPreset,
+    resetAllManual,
+    autoEnabledCount,
   }
 }

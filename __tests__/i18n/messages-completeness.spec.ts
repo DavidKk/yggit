@@ -125,4 +125,19 @@ describe('i18n message completeness', () => {
     expect(MESSAGES.ja.git.sidebar.sections.worktree).toBe('ワークツリー')
     expect(MESSAGES.ja.git.sidebar.empty.worktree).toBe('ワークツリーなし')
   })
+
+  it.each(['zh', 'cht', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'pt-BR'] as const)('locale "%s" has localized Workdesk UI and automation labels', (locale) => {
+    const entries = collectLeafEntries(MESSAGES[locale])
+    const untranslated: string[] = []
+    const checkedPrefixes = ['workdesk.lane.', 'workdesk.cards.', 'workdesk.programTasks.', 'workdesk.automation.highRiskConfirmTitle']
+    for (const key of referenceKeys) {
+      if (!checkedPrefixes.some((p) => key.startsWith(p))) continue
+      const val = entries.get(key)
+      const enVal = referenceEntries.get(key)
+      if (typeof val === 'string' && typeof enVal === 'string' && val.trim() === enVal.trim()) {
+        untranslated.push(`${key} === "${enVal}"`)
+      }
+    }
+    expect(untranslated).toEqual([])
+  })
 })

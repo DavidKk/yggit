@@ -170,6 +170,46 @@ export function setWatchTaskAutomationEnabled(taskId: string, enabled: boolean):
   return next
 }
 
+export const RECOMMENDED_AUTOMATION_PRESET: Readonly<Record<string, Exclude<WorkdeskAutoLevel, 'off'>>> = {
+  'sync-default-branches': 'safe_only',
+  'clean-merged-branches': 'safe_only',
+  'clean-stale-stashes': 'safe_only',
+}
+
+/**
+ * Enable L1 low-risk automation for routine tasks (`sync-default-branches`, `clean-merged-branches`,
+ * `clean-stale-stashes`) while preserving any higher tiers already confirmed by the user.
+ */
+export function applyRecommendedAutomationPreset(): Record<string, Exclude<WorkdeskAutoLevel, 'off'>> {
+  const current = getWorkdeskAutomationPolicies()
+  const next: Record<string, Exclude<WorkdeskAutoLevel, 'off'>> = { ...current }
+  for (const [taskId, level] of Object.entries(RECOMMENDED_AUTOMATION_PRESET)) {
+    if (!next[taskId]) next[taskId] = level
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(AUTOMATION_STORAGE_KEY, JSON.stringify(next))
+    } catch {
+      // Ignore storage write errors
+    }
+    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: next } }))
+  }
+  return next
+}
+
+/** Reset both program and Watch task automation back to full manual (`off`). */
+export function resetAllWorkdeskAutomationToManual(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(AUTOMATION_STORAGE_KEY)
+      window.localStorage.removeItem(WATCH_AUTOMATION_STORAGE_KEY)
+    } catch {
+      // Ignore storage remove errors
+    }
+    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: {}, watchPolicies: {} } }))
+  }
+}
+
 export function subscribeWorkdeskAutomationPolicies(listener: () => void): () => void {
   if (typeof window === 'undefined') return () => {}
   const onCustom = () => listener()

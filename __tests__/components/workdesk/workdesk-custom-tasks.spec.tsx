@@ -411,19 +411,17 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
       root.render(<WorkdeskTopActions />)
     })
 
-    const btn = host.querySelector('[data-testid="workdesk-program-tasks-btn"]') as HTMLButtonElement | null
-    expect(btn).not.toBeNull()
-    expect(btn?.textContent).toContain('workdesk.programTasks.settingsBtn')
+    const settingsLink = host.querySelector('[data-testid="workdesk-program-tasks-btn"]') as HTMLAnchorElement | null
+    expect(settingsLink).not.toBeNull()
+    expect(settingsLink?.textContent).toContain('workdesk.programTasks.settingsBtn')
+    expect(settingsLink?.getAttribute('href')).toContain('/settings/workdesk')
 
+    // Unified Settings page renders both Program Tasks (with Recommended Preset) and Watch Rule toggles
     await act(async () => {
-      btn?.click()
+      root.render(<WorkdeskSettingsSection />)
     })
 
-    const popover = document.body.querySelector('[data-testid="workdesk-program-tasks-popover"]')
-    expect(popover).not.toBeNull()
-
-    // Inline Watch Rule toggle inside unified dropdown works directly
-    const watchToggle = document.body.querySelector('[data-testid="workdesk-watch-toggle-skill_sync_watch"]') as HTMLInputElement | null
+    const watchToggle = host.querySelector('[data-testid="workdesk-watch-toggle-skill_sync_watch"]') as HTMLInputElement | null
     expect(watchToggle).not.toBeNull()
     expect(watchToggle?.checked).toBe(true)
     await act(async () => {
@@ -431,21 +429,20 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     })
     expect(mockUpdateTask).toHaveBeenCalledWith('agent_task_sync', { enabled: false })
 
-    // Filter tabs switch cleanly to Watch-only or Program-only
-    const watchTab = document.body.querySelector('[role="tab"][data-nav-id="watch"]') as HTMLButtonElement | null
+    // Recommended automation preset applies L1 safe defaults for routine tasks while leaving manual reset available
+    const recommendedBtn = host.querySelector('[data-testid="workdesk-apply-recommended-preset-btn"]') as HTMLButtonElement | null
+    expect(recommendedBtn).not.toBeNull()
     await act(async () => {
-      watchTab?.click()
+      recommendedBtn?.click()
     })
-    expect(document.body.querySelector('[data-testid="workdesk-watch-task-row-skill_sync_watch"]')).not.toBeNull()
-    expect(document.body.querySelector('[data-testid="workdesk-program-task-row-merge-diverged-branches"]')).toBeNull()
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).toContain('sync-default-branches')
 
-    // Manage Watch Rules button inside dropdown navigates to /settings/workdesk
-    const manageBtn = document.body.querySelector('[data-testid="workdesk-manage-custom-tasks-btn"]') as HTMLButtonElement | null
-    expect(manageBtn).not.toBeNull()
+    const resetBtn = host.querySelector('[data-testid="workdesk-reset-manual-btn"]') as HTMLButtonElement | null
+    expect(resetBtn?.disabled).toBe(false)
     await act(async () => {
-      manageBtn?.click()
+      resetBtn?.click()
     })
-    expect(mockPush).toHaveBeenCalledWith('/settings/workdesk')
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).toBeNull()
   })
 
   it('integrates Skills directly in WorkdeskSettingsSection without NL input box and manages toggles + triggers there', async () => {
@@ -860,59 +857,56 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     expect(host.textContent).toContain('Flag refactor commits that change timeouts, TTLs, or concurrency guards.')
   })
 
-  it('toggles deterministic program tasks directly on WorkdeskBoard popover and persists enabled state', async () => {
+  it('toggles deterministic program tasks via WorkdeskSettingsSection and updates WorkdeskBoard reactively', async () => {
     window.localStorage.clear()
     await act(async () => {
       root.render(
-        <WorkdeskBoard
-          initialCards={[
-            {
-              id: 'merge-diverged-branches',
-              groupKey: 'merge:diverged-branches',
-              title: 'Diverged Branches',
-              summary: 'Review diverged branches',
-              scope: '1 project',
-              projectCount: 1,
-              iconName: 'LuGitMerge',
-              categoryId: 'merge',
-              categorySource: 'rule',
-              state: 'prepared',
-              itemIds: [],
-              createdAt: 1,
-              updatedAt: 1,
-            },
-            {
-              id: 'sync-default-branches',
-              groupKey: 'sync:default-branches',
-              title: 'Sync Default Branches',
-              summary: 'Sync upstream commits',
-              scope: '1 project',
-              projectCount: 1,
-              iconName: 'LuRefreshCw',
-              categoryId: 'branch',
-              categorySource: 'rule',
-              state: 'prepared',
-              itemIds: [],
-              createdAt: 1,
-              updatedAt: 1,
-            },
-          ]}
-        />
+        <>
+          <WorkdeskBoard
+            initialCards={[
+              {
+                id: 'merge-diverged-branches',
+                groupKey: 'merge:diverged-branches',
+                title: 'Diverged Branches',
+                summary: 'Review diverged branches',
+                scope: '1 project',
+                projectCount: 1,
+                iconName: 'LuGitMerge',
+                categoryId: 'merge',
+                categorySource: 'rule',
+                state: 'prepared',
+                itemIds: [],
+                createdAt: 1,
+                updatedAt: 1,
+              },
+              {
+                id: 'sync-default-branches',
+                groupKey: 'sync:default-branches',
+                title: 'Sync Default Branches',
+                summary: 'Sync upstream commits',
+                scope: '1 project',
+                projectCount: 1,
+                iconName: 'LuRefreshCw',
+                categoryId: 'branch',
+                categorySource: 'rule',
+                state: 'prepared',
+                itemIds: [],
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ]}
+          />
+          <WorkdeskSettingsSection />
+        </>
       )
     })
 
-    const programTrigger = host.querySelector('[data-testid="workdesk-program-tasks-btn"]') as HTMLButtonElement | null
+    const programTrigger = host.querySelector('[data-testid="workdesk-program-tasks-btn"]') as HTMLAnchorElement | null
     expect(programTrigger).not.toBeNull()
     expect(host.querySelector('[data-testid="workdesk-card-wrapper-merge-diverged-branches"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="workdesk-card-wrapper-sync-default-branches"]')).not.toBeNull()
 
-    await act(async () => {
-      programTrigger?.click()
-    })
-
-    const popover = document.body.querySelector('[data-testid="workdesk-program-tasks-popover"]')
-    expect(popover).not.toBeNull()
-    const mergeToggle = document.body.querySelector('[data-testid="workdesk-program-toggle-merge-diverged-branches"]') as HTMLInputElement | null
+    const mergeToggle = host.querySelector('[data-testid="workdesk-program-toggle-merge-diverged-branches"]') as HTMLInputElement | null
     expect(mergeToggle).not.toBeNull()
     expect(mergeToggle?.checked).toBe(true)
 
@@ -925,7 +919,7 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     expect(window.localStorage.getItem('yggit.workdesk.disabled_program_tasks.v1')).toContain('merge-diverged-branches')
 
     // Enable All restores the card and clears stored disabled list
-    const enableAllBtn = document.body.querySelector('[data-testid="workdesk-program-tasks-enable-all-btn"]') as HTMLButtonElement | null
+    const enableAllBtn = host.querySelector('[data-testid="workdesk-program-tasks-enable-all-btn"]') as HTMLButtonElement | null
     expect(enableAllBtn).not.toBeNull()
     await act(async () => {
       enableAllBtn?.click()

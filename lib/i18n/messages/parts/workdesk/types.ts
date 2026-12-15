@@ -243,6 +243,12 @@ export interface WorkdeskMessages {
     emptyFiltered: string
     watchSectionTitle: string
     programSectionTitle: string
+    programSectionDesc: string
+    recommendedBtn: string
+    recommendedDesc: string
+    recommendedAppliedToast: string
+    resetManualBtn: string
+    resetManualToast: string
   }
   automation?: {
     levelOff: string

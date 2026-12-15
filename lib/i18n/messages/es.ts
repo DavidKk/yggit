@@ -6,7 +6,7 @@ import { gitEs } from '@/lib/i18n/messages/parts/git'
 import { landingEn } from '@/lib/i18n/messages/parts/landing'
 import { mcpGatewayEs } from '@/lib/i18n/messages/parts/mcp-gateway'
 import { playEs } from '@/lib/i18n/messages/parts/play'
-import { workdeskEn } from '@/lib/i18n/messages/parts/workdesk'
+import { workdeskEs } from '@/lib/i18n/messages/parts/workdesk'
 import type { MessageTree } from '@/lib/i18n/messages/types'
 
 export const es: MessageTree = {
@@ -1411,7 +1411,7 @@ export const es: MessageTree = {
   },
   ...mcpGatewayEs,
   ...gitAgentEs,
-  ...workdeskEn,
+  ...workdeskEs,
   ...landingEn,
   downloads: {
     title: 'Downloads',
