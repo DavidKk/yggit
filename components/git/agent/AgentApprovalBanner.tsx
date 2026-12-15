@@ -513,7 +513,11 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
         <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(false)}>
           <span>{t('gitAgent.approvalDeny')}</span>
         </Button>
-        {hasProjectChecklist && isPersistedCard && !hasStashChecklist && !hasBranchChecklist && !isDestructive && selectableProjectIds.length > 5 && selectedCount > 5 ? (
+        {hasProjectChecklist &&
+        isPersistedCard &&
+        !hasStashChecklist &&
+        !hasBranchChecklist &&
+        new Set(projectCandidates.filter((c) => selectedSet.has(c.id)).map((c) => c.repoId)).size > 5 ? (
           <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(true, { pilotLimit: 5 })}>
             <span>{t('gitAgent.approvalRunPilot', { count: '5' })}</span>
           </Button>

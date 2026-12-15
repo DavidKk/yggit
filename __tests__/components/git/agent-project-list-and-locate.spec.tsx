@@ -657,6 +657,74 @@ describe('Project list checklist, Markdown project chips, and auto-switch naviga
     // Only Tier 1 (1/2 operable) should be selected by default
     expect(host.textContent).toContain('1/2')
 
+    // Destructive project batch cards with >5 distinct selected repos also offer Pilot first 5
+    const sevenSafeRepos = Array.from({ length: 7 }, (_, i) => ({
+      id: `stash-repo-${i}`,
+      repoId: `stash-repo-${i}`,
+      name: `stash-proj-${i}`,
+      branch: 'stash@{0}',
+      severityTier: 1 as const,
+      defaultSelected: true,
+      operable: true,
+    }))
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-tier-destructive-pilot"
+                approvalCard={{
+                  approval: {
+                    id: 'app-tier-pilot',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'clean-stale-stashes' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'destructive',
+                    summary: '分批执行：清理过期或已合并暂存',
+                    createdAt: Date.now(),
+                    projectCandidates: sevenSafeRepos,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'clean-stale-stashes' } }],
+                  status: 'pending',
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+    expect(Array.from(host.querySelectorAll('button')).some((b) => b.textContent?.includes('先试跑前 5 项'))).toBe(true)
+
+    // Restore original multi-tier card before clicking delete button
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-tier-pending"
+                approvalCard={{
+                  approval: {
+                    id: 'app-tier-1',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'clean-stale-stashes' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'destructive',
+                    summary: '分批执行：清理过期或已合并暂存',
+                    createdAt: Date.now(),
+                    projectCandidates: candidates,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'clean-stale-stashes' } }],
+                  status: 'pending',
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
     const runBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('删除'))
     await act(async () => {
       runBtn!.click()
