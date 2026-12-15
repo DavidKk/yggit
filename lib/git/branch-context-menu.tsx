@@ -227,6 +227,9 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     if (isRemote && ['rename-branch', 'set-upstream', 'push-branch'].includes(actionId)) {
       return false
     }
+    if (actionId === 'set-upstream' && !onSetUpstream) {
+      return false
+    }
     if (
       !branchName &&
       [
@@ -399,8 +402,8 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
       })
     })
 
-    // Sub-group 3: Remote sync
-    const syncGroup: FloatingMenuItem[] = ['pull-branch', 'push-branch'].filter(isActionAllowed).map((id) => allActions[id])
+    // Sub-group 3: Remote sync & upstream tracking
+    const syncGroup: FloatingMenuItem[] = ['pull-branch', 'push-branch', 'set-upstream'].filter(isActionAllowed).map((id) => allActions[id])
     syncGroup.forEach((act, idx) => {
       branchChildren.push({
         ...act,
@@ -543,14 +546,6 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
         dividerBefore: viewChildren.length > 0,
       })
       viewChildren.push(allActions['hide-branch'])
-    }
-
-    // Sub-group 3: Upstream tracking
-    if (onSetUpstream && isActionAllowed('set-upstream')) {
-      viewChildren.push({
-        ...allActions['set-upstream'],
-        dividerBefore: viewChildren.length > 0,
-      })
     }
 
     if (viewChildren.length > 0) {

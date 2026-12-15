@@ -369,11 +369,12 @@ describe('branch context menu & config', () => {
         expect(branchKeys).toContain('rename-branch')
         expect(branchKeys).toContain('push-branch')
         expect(branchKeys).toContain('pull-branch')
+        expect(branchKeys).toContain('set-upstream')
 
         const viewChildren = items.find((i) => i.key === 'menu-view-group')?.children || []
         const viewKeys = viewChildren.map((c) => c.key)
         expect(viewKeys).not.toContain('compare-workdir')
-        expect(viewKeys).toContain('set-upstream')
+        expect(viewKeys).not.toContain('set-upstream')
         expect(viewKeys).toContain('pin-branch')
 
         // Worktree submenu is omitted when only onCreateWorktree exists (current branch cannot open a duplicate worktree)

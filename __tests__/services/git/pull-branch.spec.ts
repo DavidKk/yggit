@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { gitPull } from '@/services/git/operations'
+import { gitCheckout, gitCreateBranch, gitPull } from '@/services/git/operations'
+import { gitSetUpstream, gitUnsetUpstream } from '@/services/git/remotes'
 
 describe('gitPull for non-current branches', () => {
   const cleanEnv = () => ({ ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull })
@@ -86,6 +87,42 @@ describe('gitPull for non-current branches', () => {
       await expect(gitPull(localRepo, { branch: 'test', ffOnly: true })).rejects.toThrow()
       expect(runGit(localRepo, 'rev-parse', 'refs/heads/test')).toBe(divergedTestTip)
       expect(fs.readFileSync(path.join(localRepo, 'untracked-during-fail.txt'), 'utf8')).toBe('keep me\n')
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('creates feature branches from remote startPoints with --no-track and supports set/unset upstream', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yggdrasil-no-track-'))
+    const bareRemote = path.join(tmpRoot, 'origin.git')
+    const upstreamWork = path.join(tmpRoot, 'upstream')
+    const localRepo = path.join(tmpRoot, 'local')
+
+    try {
+      execFileSync('git', ['init', '--bare', '-q', '-b', 'master', bareRemote], { env: cleanEnv() })
+      execFileSync('git', ['clone', '-q', bareRemote, upstreamWork], { env: cleanEnv() })
+      runGit(upstreamWork, 'config', 'user.name', 'Upstream Dev')
+      runGit(upstreamWork, 'config', 'user.email', 'up@example.invalid')
+      fs.writeFileSync(path.join(upstreamWork, 'app.txt'), 'v1\n')
+      runGit(upstreamWork, 'add', '.')
+      runGit(upstreamWork, 'commit', '-qm', 'initial')
+      runGit(upstreamWork, 'push', '-qu', 'origin', 'master')
+
+      execFileSync('git', ['clone', '-q', bareRemote, localRepo], { env: cleanEnv() })
+      runGit(localRepo, 'config', 'user.name', 'Local Dev')
+      runGit(localRepo, 'config', 'user.email', 'local@example.invalid')
+
+      await gitCreateBranch(localRepo, 'feat/from-remote', 'origin/master', false)
+      await gitCheckout(localRepo, 'feat/checkout-remote', { create: true, startPoint: 'origin/master' })
+
+      expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('')
+      expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/checkout-remote')).toBe('')
+
+      await gitSetUpstream(localRepo, 'feat/from-remote', 'origin/master')
+      expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('origin/master')
+
+      await gitUnsetUpstream(localRepo, 'feat/from-remote')
+      expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('')
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }

@@ -1,7 +1,7 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest } from '@/initializer/response'
 import { getProjectRemotes } from '@/services/git/projects'
-import { gitAddRemote, gitGetRemoteUrl, gitRemoveRemote, gitRenameRemote, gitSetRemoteUrl, gitSetUpstream } from '@/services/git/remotes'
+import { gitAddRemote, gitGetRemoteUrl, gitRemoveRemote, gitRenameRemote, gitSetRemoteUrl, gitSetUpstream, gitUnsetUpstream } from '@/services/git/remotes'
 
 export const runtime = 'nodejs'
 
@@ -65,6 +65,11 @@ export const POST = defineApiRoute('post:/api/git/remote', async ({ request }) =
       const upstream = String(body?.upstream || '').trim()
       if (!branch || !upstream) return apiBadRequest('缺少本地分支或上游分支名')
       return await gitSetUpstream(repo, branch, upstream)
+    }
+    if (action === 'unsetUpstream') {
+      const branch = String(body?.branch || '').trim()
+      if (!branch) return apiBadRequest('缺少本地分支名称')
+      return await gitUnsetUpstream(repo, branch)
     }
     return apiBadRequest(`未知的远程源操作: ${action}`)
   } catch (error) {

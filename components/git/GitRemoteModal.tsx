@@ -226,13 +226,15 @@ export function AddRemoteModal({ open, busy = false, onClose, onSubmit }: AddRem
 interface SetUpstreamModalProps {
   open: boolean
   branch: string
+  currentUpstream?: string
   availableRemotes?: string[]
   busy?: boolean
   onClose: () => void
   onSubmit: (branch: string, upstream: string) => Promise<void> | void
+  onUnset?: (branch: string) => Promise<void> | void
 }
 
-export function SetUpstreamModal({ open, branch, availableRemotes = [], busy = false, onClose, onSubmit }: SetUpstreamModalProps) {
+export function SetUpstreamModal({ open, branch, currentUpstream, availableRemotes = [], busy = false, onClose, onSubmit, onUnset }: SetUpstreamModalProps) {
   const t = useT()
   const [upstream, setUpstream] = useState('')
   const [error, setError] = useState('')
@@ -261,11 +263,16 @@ export function SetUpstreamModal({ open, branch, availableRemotes = [], busy = f
     <Modal
       open={open}
       title={t('git.operations.setUpstreamTitle') || 'Set Upstream Branch'}
-      description={(t('git.operations.setUpstreamDesc') || 'Associate local branch {branch} with a remote tracking branch').replace('{branch}', branch)}
+      description={t('git.operations.setUpstreamDesc', { branch }) || `Associate local branch ${branch} with a remote tracking branch`}
       onClose={onClose}
       busy={busy}
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+        {currentUpstream ? (
+          <div className="rounded-md border border-line bg-panel-2/60 px-2.5 py-1.5 font-mono text-[11px] text-ink-soft" data-testid="current-upstream-hint">
+            {t('git.operations.currentUpstreamHint', { upstream: currentUpstream }) || `Current upstream: ${currentUpstream}`}
+          </div>
+        ) : null}
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-ink" htmlFor="set-upstream-input">
             {t('git.operations.upstreamLabel') || 'Remote Branch (Upstream)'}
@@ -283,13 +290,31 @@ export function SetUpstreamModal({ open, branch, availableRemotes = [], busy = f
           {error ? <span className="text-xs text-fail">{error}</span> : null}
         </div>
 
-        <div className="mt-2 flex justify-end gap-2">
-          <Button variant="plain" type="button" onClick={onClose} disabled={busy}>
-            {t('common.cancel') || 'Cancel'}
-          </Button>
-          <Button variant="accent" type="submit" disabled={busy || !upstream.trim()}>
-            {busy ? t('git.operations.settingUpstream') || 'Setting…' : t('git.operations.setUpstreamBtn') || 'Save'}
-          </Button>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div>
+            {currentUpstream && onUnset ? (
+              <Button
+                variant="fail"
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  await onUnset(branch)
+                  onClose()
+                }}
+                data-testid="unset-upstream-btn"
+              >
+                {t('git.operations.unsetUpstreamBtn') || 'Unset Upstream'}
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="plain" type="button" onClick={onClose} disabled={busy}>
+              {t('common.cancel') || 'Cancel'}
+            </Button>
+            <Button variant="accent" type="submit" disabled={busy || !upstream.trim()}>
+              {busy ? t('git.operations.settingUpstream') || 'Setting…' : t('git.operations.setUpstreamBtn') || 'Save'}
+            </Button>
+          </div>
         </div>
       </form>
     </Modal>

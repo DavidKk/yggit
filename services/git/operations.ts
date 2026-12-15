@@ -33,7 +33,11 @@ export async function gitCheckout(
     const args: string[] = ['checkout']
     if (options?.create) {
       args.push('-b', branch)
-      if (options.startPoint) args.push(options.startPoint)
+      if (options.startPoint) {
+        // Avoid auto-binding a new local feature branch to origin/master (git branch.autoSetupMerge)
+        args.splice(1, 0, '--no-track')
+        args.push(options.startPoint)
+      }
     } else if (options?.track) {
       args.push('--track', branch)
     } else {
@@ -47,7 +51,10 @@ export async function gitCheckout(
 export async function gitCreateBranch(repoInput: string, branch: string, startPoint?: string, checkout = true): Promise<{ ok: boolean; message: string }> {
   return withResolvedRepoLock(repoInput, async (repo) => {
     const args = checkout ? ['checkout', '-b', branch] : ['branch', branch]
-    if (startPoint) args.push(startPoint)
+    if (startPoint) {
+      args.splice(1, 0, '--no-track')
+      args.push(startPoint)
+    }
     const { stdout, stderr } = await runGit(repo, args)
     return { ok: true, message: stdout || stderr || (checkout ? `已创建并检出分支 ${branch}` : `已创建分支 ${branch}`) }
   })

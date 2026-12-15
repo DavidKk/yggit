@@ -823,11 +823,14 @@ export type GitMessages = {
     remoteAdded: string
     setUpstreamTitle: string
     setUpstreamDesc: string
+    currentUpstreamHint: string
     upstreamLabel: string
     upstreamRequired: string
     setUpstreamBtn: string
+    unsetUpstreamBtn: string
     settingUpstream: string
     upstreamSet: string
+    upstreamUnset: string
     setUpstream: string
     setUpstreamAction: string
     setUpstreamShort: string

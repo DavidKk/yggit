@@ -151,3 +151,22 @@ export async function gitSetUpstream(repo: string, branch: string, upstream: str
     }
   })
 }
+
+/**
+ * Removes the upstream tracking configuration for a local branch:
+ * git branch --unset-upstream <branch>
+ */
+export async function gitUnsetUpstream(repo: string, branch: string): Promise<{ ok: boolean; message: string }> {
+  const trimmedBranch = branch.trim()
+  if (!trimmedBranch || trimmedBranch.startsWith('-')) {
+    throw new Error('Invalid branch name')
+  }
+  return withLocalRepoWriteLock(repo, async () => {
+    try {
+      await execFileAsync('git', ['-C', repo, 'branch', '--unset-upstream', '--', trimmedBranch], { timeout: 8000, encoding: 'utf8' })
+      return { ok: true, message: `已解除 ${trimmedBranch} 的上游分支关联` }
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : `解除上游分支关联失败`)
+    }
+  })
+}

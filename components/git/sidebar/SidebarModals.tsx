@@ -212,6 +212,29 @@ export function SidebarModals({
     }
   }
 
+  const handleUnsetUpstream = async (branch: string) => {
+    setSetUpstreamBusy(true)
+    try {
+      if (getGitDriver().mode === 'edge') {
+        throw new Error('Setting upstream branch is not supported in pure-browser Edge mode; switch to Local mode')
+      }
+      const res = await fetch('/api/git/remote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repo: view.repo, action: 'unsetUpstream', branch }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) throw new Error(data.message || data.error || 'Failed to unset upstream branch')
+      notify.success(t('git.operations.upstreamUnset', { branch }) || `Removed upstream tracking for ${branch}`)
+      setSetUpstreamBranch(null)
+      await onRefresh?.()
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : 'Failed to unset upstream branch')
+    } finally {
+      setSetUpstreamBusy(false)
+    }
+  }
+
   return (
     <>
       {deleteFolderModal?.open ? (
@@ -295,10 +318,12 @@ export function SidebarModals({
         <SetUpstreamModal
           open={Boolean(setUpstreamBranch)}
           branch={setUpstreamBranch}
+          currentUpstream={view.branches.find((b) => b.name === setUpstreamBranch)?.upstream}
           availableRemotes={view.remotes.map((r) => r.remote)}
           busy={setUpstreamBusy}
           onClose={() => setSetUpstreamBranch(null)}
           onSubmit={handleSetUpstream}
+          onUnset={handleUnsetUpstream}
         />
       )}
     </>
