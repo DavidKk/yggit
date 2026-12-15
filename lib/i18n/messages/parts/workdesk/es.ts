@@ -160,7 +160,7 @@ export const workdeskEs: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: 'Ignorar',
       ignoreSelectedSuccess: '{count} repositorios ignorados para esta tarea',
       selectAllBtn: 'Todo',
-      clearSelectionBtn: 'Limpiar',
+      clearSelectionBtn: 'Deseleccionar',
     },
     problemTitles: {
       merge: 'Rama divergente requiere fusión',

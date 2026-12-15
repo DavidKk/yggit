@@ -3,11 +3,11 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowLeft, LuBot, LuCheck, LuFolderArchive, LuPlay, LuSlidersHorizontal, LuX } from 'react-icons/lu'
+import { LuArrowLeft, LuCheck, LuPlay } from 'react-icons/lu'
 
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, ScrollArea, Tooltip } from '@/components/sk'
+import { Button, ScrollArea } from '@/components/sk'
 import { setWorkdeskContext } from '@/lib/agent/workdesk-context'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
@@ -27,8 +27,8 @@ import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
 import { getCrAnalysis, getItemCardSummary, getItemProblemTitle } from './workdesk-detail-helpers'
 import { CARD_I18N_MAP } from './WorkdeskCard'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
-import { WorkdeskSelectionActionBar } from './WorkdeskSelectionActionBar'
 import { WORKDESK_DEAL_KEYFRAMES, WorkdeskTaskItemCard } from './WorkdeskTaskItemCard'
+import { WorkdeskTaskListHeader } from './WorkdeskTaskListHeader'
 
 export { getCrAnalysis, getItemCardSummary, getItemProblemTitle }
 
@@ -604,59 +604,26 @@ export function WorkdeskTaskDetailView({
           className={cn('relative flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel-2/30', !cardWidth && 'w-64 sm:w-72 lg:w-80')}
         >
           {/* Top-Left Task Set Bar (Clean non-card header so first task item is the real card) */}
-          <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3 bg-panel-2/60 select-none animate-in fade-in duration-200">
-            <div className="flex min-w-0 items-center gap-2">
-              <LuFolderArchive className="size-4 shrink-0 text-accent" aria-hidden="true" />
-              <span className="truncate text-xs font-bold text-ink" title={cardTitle}>
-                {cardTitle}
-              </span>
-              <span className="rounded-full bg-line/60 px-1.5 py-0.2 text-[10px] font-semibold text-ink-muted">{taskItems.length}</span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Tooltip content={t('git.operations.quoteToAgent') || 'Quote to Yggi'} placement="bottom">
-                <button
-                  type="button"
-                  onClick={() => dispatchWorkdeskCardQuote({ card: effectiveCard, cardTitle, locale })}
-                  className="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-accent/15 hover:text-accent active:scale-95 transition-colors cursor-pointer outline-hidden"
-                  aria-label={t('git.operations.quoteToAgent') || 'Quote to Yggi'}
-                  data-testid="workdesk-detail-agent-btn"
-                >
-                  <LuBot className="size-3.5" aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip
-                content={
-                  matchedAgentTask ? t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules' : t('workdesk.programTasks.settingsBtn' as MessageKey) || 'Task Settings'
-                }
-                placement="bottom"
-              >
-                <Link
-                  href={withReturnTo(
-                    modeHref(`/settings/workdesk/${encodeURIComponent(matchedAgentTask ? matchedAgentTask.skillId || matchedAgentTask.id : effectiveCard.id)}`),
-                    modeHref(`/workdesk/tasks/${encodeURIComponent(effectiveCard.id)}`)
-                  )}
-                  className="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink transition-colors"
-                  aria-label={
-                    matchedAgentTask ? t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules' : t('workdesk.programTasks.settingsBtn' as MessageKey) || 'Task Settings'
-                  }
-                  data-testid="workdesk-detail-settings-link"
-                >
-                  <LuSlidersHorizontal className="size-3.5" aria-hidden="true" />
-                </Link>
-              </Tooltip>
-              <Tooltip content={t('workdesk.detail.closeTaskSet')} placement="bottom">
-                <button
-                  type="button"
-                  onClick={handleCollapse}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink active:scale-95 transition-colors cursor-pointer outline-hidden"
-                  aria-label={t('workdesk.detail.closeTaskSet')}
-                  data-testid="workdesk-detail-close-btn"
-                >
-                  <LuX className="size-4" aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </div>
-          </div>
+          <WorkdeskTaskListHeader
+            cardTitle={cardTitle}
+            totalCount={taskItems.length}
+            selectedCount={selectedItems.length}
+            isMultiSelectActive={isMultiSelectActive}
+            canIgnoreSelected={ignorableSelectedRepos.length > 0}
+            isIgnoringSelected={isIgnoringSelected}
+            isWatchTask={Boolean(matchedAgentTask)}
+            settingsHref={withReturnTo(
+              modeHref(`/settings/workdesk/${encodeURIComponent(matchedAgentTask ? matchedAgentTask.skillId || matchedAgentTask.id : effectiveCard.id)}`),
+              modeHref(`/workdesk/tasks/${encodeURIComponent(effectiveCard.id)}`)
+            )}
+            t={t}
+            onSelectAll={selectAll}
+            onClearSelection={clearSelection}
+            onSendSelectedToAgent={handleSendSelectedToAgent}
+            onIgnoreSelected={() => void handleIgnoreSelectedRepos()}
+            onQuoteWholeCard={() => dispatchWorkdeskCardQuote({ card: effectiveCard, cardTitle, locale })}
+            onCollapse={handleCollapse}
+          />
 
           {/* Keyframes for Dealing Downwards and Gathering Upwards */}
           <style>{WORKDESK_DEAL_KEYFRAMES}</style>
@@ -773,18 +740,6 @@ export function WorkdeskTaskDetailView({
           handleSendToAgent={handleSendToAgent}
         />
       </div>
-
-      <WorkdeskSelectionActionBar
-        selectedCount={selectedItems.length}
-        totalCount={taskItems.length}
-        canIgnore={ignorableSelectedRepos.length > 0}
-        isIgnoring={isIgnoringSelected}
-        t={t}
-        onSelectAll={selectAll}
-        onClearSelection={clearSelection}
-        onAddToAgent={handleSendSelectedToAgent}
-        onIgnoreSelected={() => void handleIgnoreSelectedRepos()}
-      />
     </div>
   )
 }

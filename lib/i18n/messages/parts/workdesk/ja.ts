@@ -160,7 +160,7 @@ export const workdeskJa: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: '除外',
       ignoreSelectedSuccess: 'このタスクで {count} 件のリポジトリを除外しました',
       selectAllBtn: '全選択',
-      clearSelectionBtn: '解除',
+      clearSelectionBtn: '選択解除',
     },
     problemTitles: {
       merge: 'マージが必要な乖離ブランチ',

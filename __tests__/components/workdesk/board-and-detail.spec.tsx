@@ -711,12 +711,18 @@ describe('Workdesk Components', () => {
     act(() => {
       card3?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
     })
-    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-detail-agent-btn"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-detail-settings-link"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-detail-close-btn"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-selection-select-all-btn"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-detail-count-badge"]')?.textContent).toBe('2/3')
     expect(card3?.getAttribute('data-multi-selected')).toBe('true')
     expect(card1?.getAttribute('data-multi-selected')).toBe('true')
     expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBeNull()
 
-    // Clicking "Add to Yggi" sends both selected items in `detail.references`
+    // Clicking header "Add selected to Yggi" sends both selected items in `detail.references`
     const addBtn = host.querySelector('[data-testid="workdesk-selection-agent-btn"]') as HTMLButtonElement | null
     act(() => {
       addBtn?.click()
@@ -734,11 +740,21 @@ describe('Workdesk Components', () => {
       })
     )
 
-    // First Escape clears multi-select without collapsing the view
+    // Clicking "Select All" in header selects all 3 items and hides "Select All" while keeping "Deselect All"
+    const selectAllBtn = host.querySelector('[data-testid="workdesk-selection-select-all-btn"]') as HTMLButtonElement | null
+    act(() => {
+      selectAllBtn?.click()
+    })
+    expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBe('true')
+    expect(host.querySelector('[data-testid="workdesk-selection-select-all-btn"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).not.toBeNull()
+
+    // First Escape clears multi-select without collapsing the view and restores normal header icons
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
-    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-detail-close-btn"]')).not.toBeNull()
     expect(onCollapse).not.toHaveBeenCalled()
 
     // Click card1 cleanly, then Shift+Click card3 selects all 3 items (item1..item3)
@@ -750,14 +766,14 @@ describe('Workdesk Components', () => {
     expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBe('true')
     expect(card3?.getAttribute('data-multi-selected')).toBe('true')
 
-    // Ignore button marks each selected repository as ignored for this task
+    // Ignore button in header marks each selected repository as ignored for this task
     const ignoreBtn = host.querySelector('[data-testid="workdesk-selection-ignore-btn"]') as HTMLButtonElement | null
     await act(async () => {
       ignoreBtn?.click()
     })
     expect(markSpy).toHaveBeenCalledTimes(3)
     expect(markSpy).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'remote-health-audit', repoId: 'repo-b', state: 'ignored', markedBy: 'user' }))
-    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).toBeNull()
 
     // Second Escape when not multi-selecting collapses back to board
     act(() => {

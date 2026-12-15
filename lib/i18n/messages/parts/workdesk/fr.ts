@@ -160,7 +160,7 @@ export const workdeskFr: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: 'Ignorer',
       ignoreSelectedSuccess: '{count} dépôts ignorés pour cette tâche',
       selectAllBtn: 'Tout',
-      clearSelectionBtn: 'Effacer',
+      clearSelectionBtn: 'Désélectionner',
     },
     problemTitles: {
       merge: 'Branche divergente à fusionner',

@@ -160,7 +160,7 @@ export const workdeskRu: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: 'Пропустить',
       ignoreSelectedSuccess: 'Для этой задачи скрыто репозиториев: {count}',
       selectAllBtn: 'Все',
-      clearSelectionBtn: 'Сбросить',
+      clearSelectionBtn: 'Снять всё',
     },
     problemTitles: {
       merge: 'Разошедшаяся ветка требует слияния',

@@ -160,7 +160,7 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: '忽略',
       ignoreSelectedSuccess: '已为当前任务忽略 {count} 个仓库',
       selectAllBtn: '全选',
-      clearSelectionBtn: '清空',
+      clearSelectionBtn: '取消全选',
     },
     problemTitles: {
       merge: '分支分叉待合流',

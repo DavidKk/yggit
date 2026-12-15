@@ -160,7 +160,7 @@ export const workdeskKo: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: '무시',
       ignoreSelectedSuccess: '이 작업에서 {count}개 저장소를 무시했습니다',
       selectAllBtn: '전체',
-      clearSelectionBtn: '해제',
+      clearSelectionBtn: '선택 해제',
     },
     problemTitles: {
       merge: '병합이 필요한 분기 브랜치',

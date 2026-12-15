@@ -160,7 +160,7 @@ export const workdeskDe: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: 'Ignorieren',
       ignoreSelectedSuccess: '{count} Repositories für diese Aufgabe ignoriert',
       selectAllBtn: 'Alle',
-      clearSelectionBtn: 'Leeren',
+      clearSelectionBtn: 'Abwählen',
     },
     problemTitles: {
       merge: 'Divergierter Branch erfordert Merge',

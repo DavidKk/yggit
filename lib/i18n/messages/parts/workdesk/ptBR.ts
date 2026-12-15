@@ -160,7 +160,7 @@ export const workdeskPtBR: { workdesk: WorkdeskMessages } = {
       ignoreSelectedBtn: 'Ignorar',
       ignoreSelectedSuccess: '{count} repositórios ignorados para esta tarefa',
       selectAllBtn: 'Tudo',
-      clearSelectionBtn: 'Limpar',
+      clearSelectionBtn: 'Desmarcar',
     },
     problemTitles: {
       merge: 'Branch Divergente Requer Merge',
