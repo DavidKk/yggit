@@ -1,5 +1,5 @@
 import { extractSpotlightSnapshotFromUiEffects } from '@/lib/agent/agent-message-spotlight'
-import { resolveFallbackAssistantContent, type ToolExecutionSummary, type TranslateFn } from '@/lib/agent/agent-reply-fallback'
+import { isFabricatedExecutionReply, resolveFallbackAssistantContent, stripPseudoCardMarkers, type ToolExecutionSummary, type TranslateFn } from '@/lib/agent/agent-reply-fallback'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard } from '@/lib/agent/branch-cleanup-card'
 import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExecutions, hasNewerTurnMessagesAfter } from '@/lib/agent/navigation-cards'
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall } from '@/lib/agent/types'
@@ -201,10 +201,13 @@ export async function resolveAndBuildCompletedOutcome(params: {
     allowClientFollowUpSuggestion: Boolean(params.repo),
     t: params.t,
   })
-  const isFallbackReply = !params.cleaned.trim() || params.stalled
+  const fabricated = isFabricatedExecutionReply(params.rawContent, params.toolExecutions)
+  const sanitizedCleaned = stripPseudoCardMarkers(params.cleaned)
+  const effectiveStalled = params.stalled || fabricated
+  const isFallbackReply = !sanitizedCleaned.trim() || effectiveStalled
   const resolvedContent = !isFallbackReply
-    ? params.cleaned
-    : params.stalled
+    ? sanitizedCleaned
+    : effectiveStalled
       ? params.t('gitAgent.agentFallbackStalled')
       : resolveFallbackAssistantContent({ rawContent: params.rawContent, toolExecutions: params.toolExecutions }, params.t)
   const finalSummary =

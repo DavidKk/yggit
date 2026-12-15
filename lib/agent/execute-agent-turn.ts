@@ -18,7 +18,7 @@ import {
   type useOptionalRouter,
 } from './agent-context-types'
 import { createSpotlightSnapshotCollector } from './agent-message-spotlight'
-import { buildToolCallSignature, isStallPlaceholderReply } from './agent-reply-fallback'
+import { buildToolCallSignature } from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME, readBranchAuditReport } from './branch-audit-report'
 import { createBranchAuditTurn } from './branch-audit-turn'
 import { type BranchToolRecord, finalizeClientBranchCleanupTurn, hydrateBranchCleanupSuggestionCard, recordBranchToolResult } from './branch-cleanup-card'
@@ -28,6 +28,7 @@ import {
   extractBranchQueryReportFromToolResult,
   recordCompletedRoundSignature,
   resolveFinalAgentReplyText,
+  resolveNoToolRetryNudge,
   shouldForceCompactSynthesis,
   shouldShortCircuitDuplicateToolRound,
   withForcedSynthesisPrompt,
@@ -469,9 +470,10 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       const fallback = native.length ? undefined : parseFallbackToolCalls(res.content || '', allowedToolNames, toolParamNames)
       const toolCalls = native.length ? native : (fallback?.toolCalls ?? [])
       if (!toolCalls.length) {
-        if (stallRetries < 1 && activeTools.length > 0 && isStallPlaceholderReply(res.content)) {
+        const retryNudge = stallRetries < 1 && activeTools.length > 0 ? resolveNoToolRetryNudge(res.content, toolExecutions) : { shouldRetry: false }
+        if (retryNudge.shouldRetry) {
           stallRetries += 1
-          history = appendStallNudgeMessages(history, res.content)
+          history = appendStallNudgeMessages(history, res.content, retryNudge.nudgePrompt)
           setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: '', isStreaming: true } : m)))
           res = await runStreamedCompletion(assistantMsgId, buildSystemHistory(history), activeTools)
           continue

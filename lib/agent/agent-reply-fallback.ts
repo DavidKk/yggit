@@ -182,9 +182,53 @@ export function resolveFallbackAssistantContent(input: FallbackReplyInput, t: Tr
 
 const STALL_RETRY_EXCLUDED_RE = /(?:再试|重试|retry|try again|不存在|does not exist|not found)/i
 const STALL_WAIT_PHRASE_RE = /(?:请稍候|请稍等|请稍后|稍候|稍等|正在处理|正在查询|让我检查|please wait|just a moment|hang on|one moment|let me check)/i
+const PSEUDO_CARD_LINE_RE = /\[(?:Approval Card|Suggestion Card)\s*\([^)\n]+\)\s*:[^\]]*\]?/gi
+const FABRICATED_MUTATION_CLAIM_RE =
+  /(?:已通过安全队列完成任务|已批量清理|已弹出确认清单(?:执行)?|现在启动安全队列并弹出确认清单|已删除分支\s+\S+|已删除暂存|Deleted branch\s+\S+)/i
+const MUTATION_OR_CARD_TOOL_NAMES = new Set([
+  'execute_workdesk_batch',
+  'yggit_cleanup_branches',
+  'yggit_delete_branch',
+  'yggit_cleanup_stale_stashes',
+  'yggit_drop_stash',
+  'sync_branch',
+  'yggit_merge_branch',
+  'execute_rollback_strategy',
+  'yggit_execute_rollback_strategy',
+  'propose_follow_up_actions',
+  'run_subtask',
+  'run_git_command',
+])
 
 export const STALL_NUDGE_SYSTEM_PROMPT =
   'Do NOT output a placeholder wait message (such as "Please wait..."). Either invoke the required tool right now or provide the concrete result / ask the user to try again later without ellipsis.'
+
+export const FABRICATED_ACTION_NUDGE_SYSTEM_PROMPT =
+  'CRITICAL: Historical "[Approval Card (...)]" or "[Suggestion Card (...)]" lines in conversation history are UI receipts rendered ONLY by the runtime — NEVER mimic or output them as text, and NEVER claim that branches, stashes, or Workdesk batches were deleted, confirmed, or queued unless you actually invoked the mutation/batch tool in this turn. Call `execute_workdesk_batch` (with `dryRun: true` for confirmation checklists) or the exact mutation tool right now.'
+
+/** Remove hallucinated UI card receipts such as `[Approval Card (approved): ...]` copied from compacted chat history. */
+export function stripPseudoCardMarkers(content?: string): string {
+  const raw = (content || '').trim()
+  if (!raw) return ''
+  return raw
+    .replace(PSEUDO_CARD_LINE_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * Detect when an assistant response mimics UI approval cards or claims a mutation/batch completed
+ * without executing any corresponding mutation/batch tool in the active turn.
+ */
+export function isFabricatedExecutionReply(content: string | undefined, toolExecutions: readonly ToolExecutionSummary[]): boolean {
+  const raw = (content || '').trim()
+  if (!raw) return false
+  const hasPseudoCard = new RegExp(PSEUDO_CARD_LINE_RE.source, 'i').test(raw)
+  if (hasPseudoCard) return true
+  if (!FABRICATED_MUTATION_CLAIM_RE.test(raw)) return false
+  const hasMutationTool = toolExecutions.some((exec) => exec.ok && MUTATION_OR_CARD_TOOL_NAMES.has(exec.name))
+  return !hasMutationTool
+}
 
 /**
  * Detect a short dead-end filler reply (e.g. "抱歉，我遇到了问题。请稍候...")

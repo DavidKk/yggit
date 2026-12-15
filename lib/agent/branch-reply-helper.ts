@@ -1,4 +1,13 @@
-import { isStallPlaceholderReply, resolveFallbackAssistantContent, STALL_NUDGE_SYSTEM_PROMPT, type TranslateFn } from './agent-reply-fallback'
+import {
+  FABRICATED_ACTION_NUDGE_SYSTEM_PROMPT,
+  isFabricatedExecutionReply,
+  isStallPlaceholderReply,
+  resolveFallbackAssistantContent,
+  STALL_NUDGE_SYSTEM_PROMPT,
+  stripPseudoCardMarkers,
+  type ToolExecutionSummary,
+  type TranslateFn,
+} from './agent-reply-fallback'
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-report'
 import { stripToolCodeBlocks } from './fallback-tool-parser'
 import { assessAgentToolCall } from './permissions'
@@ -283,8 +292,10 @@ export function resolveFinalAgentReplyText(params: {
       return { cleanedContent: params.auditReply, isFallbackReply: false }
     }
   }
-  const strippedContent = stripToolCodeBlocks(params.rawContent || '')
-  const isStalledReply = isStallPlaceholderReply(strippedContent)
+  const strippedToolBlocks = stripToolCodeBlocks(params.rawContent || '')
+  const isFabricatedReply = !params.hasDeferredApproval && isFabricatedExecutionReply(strippedToolBlocks, params.toolExecutions)
+  const strippedContent = stripPseudoCardMarkers(strippedToolBlocks)
+  const isStalledReply = isStallPlaceholderReply(strippedContent) || isFabricatedReply
   const isEmptyModelReply = !strippedContent.trim() || isStalledReply
   const resolvedFromStashAudit = !params.hasDeferredApproval && isEmptyModelReply && params.latestAuditedStashes.length > 0
   const resolvedFromBranchQuery = !params.hasDeferredApproval && isEmptyModelReply && !resolvedFromStashAudit && Boolean(params.latestBranchReport)
@@ -311,13 +322,24 @@ export function resolveFinalAgentReplyText(params: {
   return { cleanedContent, isFallbackReply }
 }
 
-export function appendStallNudgeMessages(history: AgentChatMessage[], stalledContent: string | undefined): AgentChatMessage[] {
-  const cleaned = stripToolCodeBlocks(stalledContent || '').trim()
+/** Detect whether a no-tool assistant reply should be nudged back for either stall filler or fabricated execution. */
+export function resolveNoToolRetryNudge(content: string | undefined, toolExecutions: readonly ToolExecutionSummary[]): { shouldRetry: boolean; nudgePrompt?: string } {
+  if (isFabricatedExecutionReply(content, toolExecutions)) {
+    return { shouldRetry: true, nudgePrompt: FABRICATED_ACTION_NUDGE_SYSTEM_PROMPT }
+  }
+  if (isStallPlaceholderReply(content)) {
+    return { shouldRetry: true, nudgePrompt: STALL_NUDGE_SYSTEM_PROMPT }
+  }
+  return { shouldRetry: false }
+}
+
+export function appendStallNudgeMessages(history: AgentChatMessage[], stalledContent: string | undefined, nudgePrompt: string = STALL_NUDGE_SYSTEM_PROMPT): AgentChatMessage[] {
+  const cleaned = stripPseudoCardMarkers(stripToolCodeBlocks(stalledContent || '')).trim()
   const now = Date.now()
   return [
     ...history,
     ...(cleaned ? [{ id: `stall_asst_${now}`, role: 'assistant' as const, content: cleaned, createdAt: now }] : []),
-    { id: `stall_nudge_${now}`, role: 'system' as const, content: STALL_NUDGE_SYSTEM_PROMPT, createdAt: now + 1 },
+    { id: `stall_nudge_${now}`, role: 'system' as const, content: nudgePrompt, createdAt: now + 1 },
   ]
 }
 

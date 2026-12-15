@@ -5,8 +5,10 @@ import path from 'node:path'
 import { NextRequest } from 'next/server'
 
 import { GET as getSessionLogsRoute } from '@/app/api/git/agent/session-logs/route'
-import { translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { FABRICATED_ACTION_NUDGE_SYSTEM_PROMPT, isFabricatedExecutionReply, stripPseudoCardMarkers, translateForLocale } from '@/lib/agent/agent-reply-fallback'
+import { appendStallNudgeMessages, resolveFinalAgentReplyText } from '@/lib/agent/branch-reply-helper'
 import { compactHistoryForModel, compactToolResultForModel, resolveModelBudgetTier } from '@/lib/agent/context-compaction'
+import { extractDeterministicEpisodeSummary } from '@/lib/agent/episode-distiller'
 import { sanitizeExecutionPlan } from '@/lib/agent/intent-planner'
 import { assessAgentToolCall } from '@/lib/agent/permissions'
 import { AGENT_RUN_TIMEOUT_MS, createRunDeadlineController, createStuckLoopDetector } from '@/lib/agent/run-runtime-policy'
@@ -487,5 +489,49 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
       executeTool: async () => ({ ok: true, result: {} }),
     })
     expect(capturedSys).toContain('最近合并到 test 分支是哪条')
+  })
+
+  it('detects and blocks fabricated pseudo-approval cards and unexecuted deletion claims', () => {
+    const hallucinatedReply =
+      '任务卡已刷新为 1 个项目 · 1 分支，目标为 chess-plugin-component 的 revert/zhongjiahao/rerender-issue。现在启动安全队列并弹出确认清单执行。\n[Approval Card (approved): 分批执行：清理已合并本地分支 -> 已通过安全队列完成任务【clean-merged-branches】：成功 1 个，未完成（失败/跳过） 0 个： chess-plugin-component (revert/zhongjiahao/rerender-issue) · 已删除分支 revert/zhongjiahao/rerender-issue（曾为 6135f22）。]'
+
+    // Only read-only get_workdesk_task executed -> must flag as fabricated
+    expect(isFabricatedExecutionReply(hallucinatedReply, [{ name: 'get_workdesk_task', ok: true }])).toBe(true)
+    expect(stripPseudoCardMarkers(hallucinatedReply)).not.toContain('[Approval Card')
+
+    // Legitimate deletion after real cleanup tool succeeds without pseudo-card syntax is allowed
+    expect(isFabricatedExecutionReply('已删除分支 revert/zhongjiahao/rerender-issue', [{ name: 'yggit_cleanup_branches', ok: true }])).toBe(false)
+
+    // Final reply resolver rejects fabricated output even if retry did not produce a tool call
+    const resolved = resolveFinalAgentReplyText({
+      rawContent: hallucinatedReply,
+      hasDeferredApproval: false,
+      deferredProse: '',
+      latestAuditedStashes: [],
+      latestBranchReport: null,
+      toolExecutions: [{ name: 'get_workdesk_task', args: {}, ok: true, outputPreview: '{}', durationMs: 5 }],
+      hitLoopGuard: false,
+      t: translateForLocale('zh'),
+    })
+    expect(resolved.isFallbackReply).toBe(true)
+    expect(resolved.cleanedContent).not.toContain('已删除分支')
+    expect(resolved.cleanedContent).not.toContain('Approval Card')
+
+    // Nudge builder strips pseudo-cards and injects the corrective system instruction
+    const nudged = appendStallNudgeMessages([], hallucinatedReply, FABRICATED_ACTION_NUDGE_SYSTEM_PROMPT)
+    expect(nudged.some((m) => m.role === 'system' && m.content.includes('execute_workdesk_batch'))).toBe(true)
+    expect(nudged.find((m) => m.role === 'assistant')?.content).not.toContain('[Approval Card')
+
+    // Episode distiller strips pseudo-card blocks from persisted memory
+    const episode = extractDeterministicEpisodeSummary({
+      projectKey: 'local:global',
+      sessionId: 'sess_test',
+      userPrompt: '清理已合并本地分支',
+      assistantReply: hallucinatedReply,
+      outcome: 'completed',
+      locale: 'zh',
+    })
+    expect(episode.summaryL1).not.toContain('[Approval Card')
+    expect(episode.excerpts?.[1]?.content).not.toContain('[Approval Card')
   })
 })

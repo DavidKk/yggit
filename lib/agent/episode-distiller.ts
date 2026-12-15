@@ -1,3 +1,4 @@
+import { stripPseudoCardMarkers } from './agent-reply-fallback'
 import { summarizeStructuredToolCall } from './approval-summary'
 import { APPROVAL_COPY, resolveApprovalCopyLocale } from './approval-summary-copy'
 import { stripToolCodeBlocks } from './fallback-tool-parser'
@@ -114,7 +115,7 @@ export function extractDeterministicEpisodeSummary(input: DeterministicDistillIn
   const updatedAt = input.updatedAt ?? Date.now()
   const scopeLabel = resolveEpisodeScopeLabel(input.projectKey, input.repo)
   const cleanPrompt = sanitizeMemoryText(input.userPrompt).replace(/\s+/g, ' ').trim()
-  const cleanReply = sanitizeMemoryText(stripToolCodeBlocks(input.assistantReply))
+  const cleanReply = sanitizeMemoryText(stripPseudoCardMarkers(stripToolCodeBlocks(input.assistantReply)))
     .replace(/```[\s\S]*?```/g, '[code]')
     .replace(/\s+/g, ' ')
     .trim()

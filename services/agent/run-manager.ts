@@ -1,13 +1,15 @@
 import {
   buildToolCallSignature,
+  isFabricatedExecutionReply,
   isStallPlaceholderReply,
   localizeAgentError,
   resolveFallbackAssistantContent,
+  stripPseudoCardMarkers,
   type ToolExecutionSummary,
   translateForLocale,
 } from '@/lib/agent/agent-reply-fallback'
 import { type BranchToolRecord } from '@/lib/agent/branch-cleanup-card'
-import { appendStallNudgeMessages, recordCompletedRoundSignature, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
+import { appendStallNudgeMessages, recordCompletedRoundSignature, resolveNoToolRetryNudge, shouldShortCircuitDuplicateToolRound } from '@/lib/agent/branch-reply-helper'
 import { getContextBudgetSpec } from '@/lib/agent/context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
 import { formatReferencedUserMessage } from '@/lib/agent/message-reference'
@@ -590,13 +592,15 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         toolCalls = undefined
       }
       if (!toolCalls?.length) {
-        const cleaned = stripToolCodeBlocks(rawContent)
-        const stalled = isStallPlaceholderReply(cleaned)
-        if (stalled && stallRetries < 1 && tools.length > 0) {
+        const strippedTools = stripToolCodeBlocks(rawContent)
+        const retryNudge = stallRetries < 1 && tools.length > 0 ? resolveNoToolRetryNudge(strippedTools, toolExecutions) : { shouldRetry: false }
+        if (retryNudge.shouldRetry) {
           stallRetries += 1
-          loopHistory = appendStallNudgeMessages(loopHistory, rawContent)
+          loopHistory = appendStallNudgeMessages(loopHistory, rawContent, retryNudge.nudgePrompt)
           continue
         }
+        const cleaned = stripPseudoCardMarkers(strippedTools)
+        const stalled = isStallPlaceholderReply(cleaned) || isFabricatedExecutionReply(strippedTools, toolExecutions)
         await completeAndRecordServerRun({
           cleaned,
           stalled,
