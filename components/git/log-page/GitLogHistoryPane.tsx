@@ -159,6 +159,7 @@ export function GitLogHistoryPane({
         <GitHistory
           repo={view.repo}
           remoteUrl={view.remoteUrl}
+          remoteSources={view.remoteSources}
           scope={scope}
           commits={commits}
           segments={segments}

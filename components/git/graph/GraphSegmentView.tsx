@@ -4,14 +4,15 @@ import { type Dispatch, memo, type MutableRefObject, type RefObject, type SetSta
 
 import { GraphCommitRow } from '@/components/git/graph/GraphCommitRow'
 import { GraphNodesOverlay, type GraphOverlayHoverNode } from '@/components/git/graph/GraphNodesOverlay'
-import { type GraphContextMenu, toDateKey } from '@/components/git/graph/GraphPrimitives'
+import { type GraphContextMenu, MERGE_NODE_DOT, NODE_DOT, toDateKey } from '@/components/git/graph/GraphPrimitives'
 import { DateBoundaryDividers, StashRow, WorktreeRow } from '@/components/git/graph/GraphSpecialRows'
 import type { GraphRowRange } from '@/components/git/graph/useGraphVirtualViewport'
 import { branchAtCommits, type RefChip, refChips } from '@/components/git/RefChipsCell'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { graphScene, ROW } from '@/lib/git/graph-scene'
-import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
+import { buildGraphViewportLayout, GRAPH_MIN_WIDTH, type GraphViewportLayout, resolveGraphNodePosition, resolveGraphPointPosition } from '@/lib/git/graph-viewport'
+import type { BranchCiStatusSummary, PlatformProvider } from '@/lib/git/platform-mr-types'
 import { type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
@@ -26,6 +27,7 @@ export interface GraphSegmentViewProps {
   worktree: GitWorktree | null
   visibleStashes: GitStash[]
   contentWidth: number
+  graphViewport?: GraphViewportLayout
   columns: string
   selectedHash?: string
   findNeedle: string
@@ -38,6 +40,7 @@ export interface GraphSegmentViewProps {
   isBranchActive: boolean
   branchHashes: Set<string> | null
   remoteNames: string[]
+  remoteProviders?: Record<string, PlatformProvider | undefined>
   hiddenRemotes?: string[]
   soloRemote?: string | null
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
@@ -81,6 +84,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   worktree,
   visibleStashes,
   contentWidth,
+  graphViewport: explicitGraphViewport,
   columns,
   selectedHash,
   findNeedle,
@@ -93,6 +97,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   isBranchActive,
   branchHashes,
   remoteNames,
+  remoteProviders,
   hiddenRemotes,
   soloRemote,
   soloBranch,
@@ -127,6 +132,16 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   t,
 }: GraphSegmentViewProps) {
   const { points, headIndex } = scene
+  const graphViewport = useMemo(
+    () =>
+      explicitGraphViewport ??
+      buildGraphViewportLayout({
+        viewWidth: Math.max(contentWidth, GRAPH_MIN_WIDTH),
+        scrollLeft: 0,
+        maxLaneCount: scene.laneCount,
+      }),
+    [contentWidth, explicitGraphViewport, scene.laneCount]
+  )
   const branchAt = useMemo(() => branchAtCommits(commits, points, remoteNames), [commits, points, remoteNames])
   const chipsByHash = useMemo(() => {
     const map = new Map<string, RefChip[]>()
@@ -204,11 +219,15 @@ export const GraphSegmentView = memo(function GraphSegmentView({
       <ol className="m-0 box-border list-none" style={{ height: scene.height, paddingTop: startRow * ROW }}>
         {visibleRows.map((row) => {
           if (row.kind === 'worktree' && worktree) {
+            const wipDot = scene.dots.find((dot) => dot.key === 'wip')
+            const wipPos = wipDot ? resolveGraphPointPosition(wipDot.x, wipDot.radius, graphViewport) : resolveGraphNodePosition(0, NODE_DOT / 2, graphViewport)
             return (
               <WorktreeRow
                 key="worktree"
                 worktree={worktree}
                 scene={scene}
+                nodeX={wipPos.displayX}
+                pinnedSide={wipPos.pinnedSide}
                 headIndex={headIndex}
                 selectedHash={selectedHash}
                 contextMenu={contextMenu}
@@ -220,11 +239,15 @@ export const GraphSegmentView = memo(function GraphSegmentView({
             )
           }
           if (row.kind === 'stash') {
+            const stashPoint = scene.stashPoints.get(row.stash.hash)
+            const stashPos = resolveGraphNodePosition(stashPoint?.lane ?? 0, NODE_DOT / 2, graphViewport)
             return (
               <StashRow
                 key={row.stash.name}
                 stash={row.stash}
                 scene={scene}
+                nodeX={stashPos.displayX}
+                pinnedSide={stashPos.pinnedSide}
                 selectedHash={selectedHash}
                 findNeedle={findNeedle}
                 contextMenu={contextMenu}
@@ -245,13 +268,18 @@ export const GraphSegmentView = memo(function GraphSegmentView({
           const isSpotlightDimmed = isSpotlightActive && !spotlightTarget
           const isHovered = isContextActive || hoveredHash === commit.hash
           const isHoverBranchMember = Boolean(branchHashes?.has(commit.hash))
+          const point = points[index]
+          const isMerge = commit.parents.length > 1
+          const commitPos = resolveGraphNodePosition(point?.lane ?? 0, (isMerge ? MERGE_NODE_DOT : NODE_DOT) / 2, graphViewport)
 
           return (
             <GraphCommitRow
               key={commit.hash}
               commit={commit}
               index={index}
-              point={points[index]}
+              point={point}
+              nodeX={commitPos.displayX}
+              pinnedSide={commitPos.pinnedSide}
               headIndex={headIndex}
               branch={branchAt.get(commit.hash) || ''}
               columns={columns}
@@ -268,6 +296,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               isHoverBranchMember={isHoverBranchMember}
               chips={chipsByHash.get(commit.hash) ?? EMPTY_CHIPS}
               remoteNames={remoteNames}
+              remoteProviders={remoteProviders}
               soloBranch={soloBranch}
               checkedOut={checkedOut}
               currentBranch={currentBranch}
@@ -295,6 +324,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
         graphScrollRef={graphScrollRef}
         syncGraphEdge={syncGraphEdge}
         contentWidth={contentWidth}
+        graphViewport={graphViewport}
         scene={scene}
         commits={commits}
         lineageHashes={lineageHashes}
@@ -320,6 +350,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
         isScrollingRef={isScrollingRef}
         visibleRange={visibleRange}
         hoveredNode={hoveredNode}
+        renderHoverCard={false}
         setHoveredHash={setHoveredHash}
         setHoveredNode={setHoveredNode}
         setContextMenu={setContextMenu}

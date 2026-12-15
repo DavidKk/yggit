@@ -12,8 +12,10 @@ import {
   LuFolder,
   LuFolderGit2,
   LuGitBranch,
+  LuInbox,
   LuKeyRound,
   LuLogOut,
+  LuMonitor,
   LuTag,
   LuTriangleAlert,
 } from 'react-icons/lu'
@@ -21,6 +23,7 @@ import {
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { useMultiRemoteBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
 import { useRemoteHostAuthStates } from '@/components/git/hooks/useRemoteHostAuthStates'
+import { RemoteSourceIcon, resolveRemoteProviderByName } from '@/components/git/mr/MrProviderIcon'
 import { RemoteArchivedBadge } from '@/components/git/mr/RemoteBranchGovernanceBadges'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -287,6 +290,7 @@ export function useSidebarSections({
           const authState = remoteAuthBySource.get(group.source)
           const remoteCiByBranch = ciByRemoteName.get(group.source) ?? ciByBranch
           const remoteGovernance = governanceByRemoteName?.get(group.source)
+          const remoteProvider = resolveRemoteProviderByName(group.source, { remoteUrl: view.remoteUrl, remoteSources: view.remoteSources })
           const authTooltip = authState
             ? authState.authorized
               ? t('git.mr.remoteAuthReadyTip', { host: authState.host, username: authState.username || authState.host })
@@ -329,6 +333,7 @@ export function useSidebarSections({
                     {expanded ? <LuChevronDown className="size-3 shrink-0" aria-hidden /> : <LuChevronRight className="size-3 shrink-0" aria-hidden />}
                   </span>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                    <RemoteSourceIcon provider={remoteProvider} className="size-3.5 shrink-0 text-ink-soft" />
                     <span data-git-sidebar-label className="min-w-0 truncate whitespace-nowrap text-left text-xs select-text">
                       {group.source}
                     </span>
@@ -456,6 +461,7 @@ export function useSidebarSections({
               <SidebarRow
                 key={isExiting ? `exiting:${stash.hash || stash.name}` : stash.hash || stash.name}
                 label={stash.subject || stash.name}
+                icon={LuInbox}
                 depth={1}
                 multiSelectable
                 className={cn(stash.isEntering && 'git-row-enter', isExiting && 'git-row-exit')}
@@ -494,6 +500,7 @@ export function useSidebarSections({
             <SidebarRow
               key={tag.name}
               label={tag.name}
+              icon={LuTag}
               depth={1}
               active={active === `tag:${tag.name}`}
               parentId="section:tag"
@@ -628,6 +635,7 @@ export function useSidebarSections({
               <SidebarRow
                 key={entry.path}
                 label={branchLabel}
+                icon={entry.current ? LuMonitor : LuFolderGit2}
                 title={rowTitle}
                 depth={1}
                 multiSelectable
@@ -660,6 +668,7 @@ export function useSidebarSections({
             <SidebarRow
               key={sub.path}
               label={sub.path}
+              icon={LuBoxes}
               title={sub.describe || sub.hash}
               depth={1}
               active={false}

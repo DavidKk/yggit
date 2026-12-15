@@ -5,12 +5,14 @@ import { LuArrowUp, LuEllipsis, LuLoader } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { type GapRail, laneColor, xAt } from '@/lib/git/graph-scene'
+import type { GraphViewportLayout } from '@/lib/git/graph-viewport'
 
 const GAP_HEIGHT = 40
 
 interface GitGapStripProps {
   columns: string
   contentWidth: number
+  graphViewport?: GraphViewportLayout
   hiddenCount: number
   upperRails?: GapRail[]
   lowerRails?: GapRail[]
@@ -30,6 +32,7 @@ interface GitGapStripProps {
 export function GitGapStrip({
   columns,
   contentWidth,
+  graphViewport,
   hiddenCount,
   upperRails = [],
   lowerRails = [],
@@ -68,9 +71,59 @@ export function GitGapStrip({
         className="pointer-events-none h-[40px] w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-hidden
       >
-        <div className="relative" style={{ width: contentWidth, height: GAP_HEIGHT }}>
-          <svg width={contentWidth} height={GAP_HEIGHT} className="block overflow-visible">
+        <div className="relative" style={{ width: graphViewport?.canvasWidth ?? contentWidth, height: GAP_HEIGHT }}>
+          <svg width={graphViewport?.canvasWidth ?? contentWidth} height={GAP_HEIGHT} className="block overflow-visible">
             <defs>
+              {graphViewport && (graphViewport.leftGutterWidth > 0 || graphViewport.rightGutterWidth > 0) ? (
+                <>
+                  <linearGradient
+                    id={`${gradPrefix}-sticky-mask-grad`}
+                    gradientUnits="userSpaceOnUse"
+                    x1={graphViewport.scrollLeft}
+                    y1={0}
+                    x2={graphViewport.scrollLeft + Math.max(1, graphViewport.viewWidth)}
+                    y2={0}
+                  >
+                    {graphViewport.leftGutterWidth > 0 ? (
+                      <>
+                        <stop offset="0%" stopColor="#ffffff" stopOpacity={0.32} />
+                        <stop
+                          offset={`${(Math.min(1, Math.max(0, (graphViewport.leftGutterWidth - 4) / Math.max(1, graphViewport.viewWidth))) * 100).toFixed(2)}%`}
+                          stopColor="#ffffff"
+                          stopOpacity={0.32}
+                        />
+                        <stop
+                          offset={`${(Math.min(1, Math.max(0, (graphViewport.leftGutterWidth + 2) / Math.max(1, graphViewport.viewWidth))) * 100).toFixed(2)}%`}
+                          stopColor="#ffffff"
+                          stopOpacity={1}
+                        />
+                      </>
+                    ) : (
+                      <stop offset="0%" stopColor="#ffffff" stopOpacity={1} />
+                    )}
+                    {graphViewport.rightGutterWidth > 0 ? (
+                      <>
+                        <stop
+                          offset={`${(Math.min(1, Math.max(0, (graphViewport.viewWidth - graphViewport.rightGutterWidth - 2) / Math.max(1, graphViewport.viewWidth))) * 100).toFixed(2)}%`}
+                          stopColor="#ffffff"
+                          stopOpacity={1}
+                        />
+                        <stop
+                          offset={`${(Math.min(1, Math.max(0, (graphViewport.viewWidth - graphViewport.rightGutterWidth + 4) / Math.max(1, graphViewport.viewWidth))) * 100).toFixed(2)}%`}
+                          stopColor="#ffffff"
+                          stopOpacity={0.32}
+                        />
+                        <stop offset="100%" stopColor="#ffffff" stopOpacity={0.32} />
+                      </>
+                    ) : (
+                      <stop offset="100%" stopColor="#ffffff" stopOpacity={1} />
+                    )}
+                  </linearGradient>
+                  <mask id={`${gradPrefix}-sticky-mask`} maskUnits="userSpaceOnUse" x={0} y={0} width={graphViewport.canvasWidth} height={GAP_HEIGHT}>
+                    <rect x={graphViewport.scrollLeft} y={0} width={graphViewport.viewWidth} height={GAP_HEIGHT} fill={`url(#${gradPrefix}-sticky-mask-grad)`} />
+                  </mask>
+                </>
+              ) : null}
               {displayRails.map((rail, idx) => {
                 const color = laneColor(rail.color)
                 const startOpacity = hasUpper ? 0.85 : 0.14
@@ -85,22 +138,24 @@ export function GitGapStrip({
                 )
               })}
             </defs>
-            {displayRails.map((rail, idx) => {
-              const x = xAt(rail.lane)
-              return (
-                <line
-                  key={`${rail.lane}-${idx}`}
-                  x1={x}
-                  y1={0}
-                  x2={x}
-                  y2={GAP_HEIGHT}
-                  stroke={`url(#${gradPrefix}-rail-${idx})`}
-                  strokeWidth={rail.lane === 0 ? 2.4 : 1.8}
-                  strokeDasharray="3 3"
-                  strokeLinecap="round"
-                />
-              )
-            })}
+            <g mask={graphViewport && (graphViewport.leftGutterWidth > 0 || graphViewport.rightGutterWidth > 0) ? `url(#${gradPrefix}-sticky-mask)` : undefined}>
+              {displayRails.map((rail, idx) => {
+                const x = xAt(rail.lane)
+                return (
+                  <line
+                    key={`${rail.lane}-${idx}`}
+                    x1={x}
+                    y1={0}
+                    x2={x}
+                    y2={GAP_HEIGHT}
+                    stroke={`url(#${gradPrefix}-rail-${idx})`}
+                    strokeWidth={rail.lane === 0 ? 2.4 : 1.8}
+                    strokeDasharray="3 3"
+                    strokeLinecap="round"
+                  />
+                )
+              })}
+            </g>
           </svg>
         </div>
       </div>

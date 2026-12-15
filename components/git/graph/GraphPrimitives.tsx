@@ -5,12 +5,14 @@ import { Fragment, memo, type ReactNode, type Ref } from 'react'
 import { type FloatingAnchor, type refChips } from '@/components/git/RefChipsCell'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DOT, type graphScene, isHighlightedStroke, laneColor, type Stroke } from '@/lib/git/graph-scene'
+import { GRAPH_MIN_WIDTH } from '@/lib/git/graph-viewport'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
-import type { GitCommit, GitStash, GitWorktree } from '@/lib/git/types'
+import type { GitCommit, GitRemoteSource, GitStash, GitWorktree } from '@/lib/git/types'
 
 export type GitGraphProps = {
   repo?: string
   remoteUrl?: string
+  remoteSources?: GitRemoteSource[]
   commits: GitCommit[]
   segments?: GitHistorySegment[]
   loadingPrevSegmentId?: string | null
@@ -99,7 +101,7 @@ export type GraphContextMenu =
 export const BRANCH_MIN = 130
 export const MESSAGE_MIN = 140
 export const BRANCH_DEFAULT = 160
-export const GRAPH_MIN = 80
+export const GRAPH_MIN = GRAPH_MIN_WIDTH
 export const GRAPH_DEFAULT_WIDTH = 240
 
 export function toDateKey(dateStr?: string): string {

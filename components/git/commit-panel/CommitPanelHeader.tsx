@@ -1,7 +1,20 @@
 'use client'
 
 import React, { useState } from 'react'
-import { LuChevronsDownUp, LuChevronsUpDown, LuColumns2, LuFolderTree, LuGitPullRequest, LuList, LuPanelsTopLeft, LuRows2, LuTriangleAlert, LuX } from 'react-icons/lu'
+import {
+  LuChevronsDownUp,
+  LuChevronsUpDown,
+  LuColumns2,
+  LuFolderGit2,
+  LuFolderTree,
+  LuGitCommitHorizontal,
+  LuGitPullRequest,
+  LuList,
+  LuPanelsTopLeft,
+  LuRows2,
+  LuTriangleAlert,
+  LuX,
+} from 'react-icons/lu'
 import { TbFileStack } from 'react-icons/tb'
 
 import { ConflictSeverityFilterPopover } from '@/components/git/ConflictSeverityFilterPopover'
@@ -97,6 +110,11 @@ export function CommitPanelHeader({
     <>
       <header className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-b border-line px-2">
         <div className="flex min-w-0 items-center gap-1.5">
+          {isWorktree ? (
+            <LuFolderGit2 className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+          ) : (
+            <LuGitCommitHorizontal className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+          )}
           <h2 className="m-0 shrink-0 whitespace-nowrap text-xs font-semibold text-ink">{panelTitle}</h2>
           {changes ? (
             <Badge tone="neutral" size="mini" dot={false}>

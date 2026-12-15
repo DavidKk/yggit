@@ -40,7 +40,12 @@ export type GitCommit = {
   short: string
   parents: string[]
   author: string
+  authorEmail?: string
   authorAvatarUrl?: string
+  committer?: string
+  committerEmail?: string
+  committerAvatarUrl?: string
+  mrRef?: string
   date: string
   refs: string[]
   subject: string

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LuCloud, LuGitBranch, LuMonitor, LuTag } from 'react-icons/lu'
+import { LuCloud, LuGitBranch, LuGithub, LuGitlab, LuMonitor, LuTag } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -12,6 +12,7 @@ import { buildBranchContextMenu } from '@/lib/git/branch-context-menu'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import type { layoutCommitGraph } from '@/lib/git/graph'
 import { DOT } from '@/lib/git/graph-scene'
+import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import type { GitCommit } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -24,12 +25,16 @@ const BADGE_H = DOT
 
 export type RefChip = { name: string; label: string; kind: 'head' | 'local' | 'remote' | 'tag' }
 
-function resolveRefIconMeta(chip: RefChip, checkedOut: Set<string>, t: ReturnType<typeof useT>) {
+function resolveRefIconMeta(chip: RefChip, checkedOut: Set<string>, t: ReturnType<typeof useT>, remoteProviders?: Record<string, PlatformProvider | undefined>) {
   if (chip.kind === 'tag') {
     return { Icon: LuTag, label: t('git.graph.refTag', { name: chip.name }) }
   }
   if (chip.kind === 'remote') {
-    return { Icon: LuCloud, label: t('git.graph.refRemoteBranch', { name: chip.name }) }
+    const slashIdx = chip.name.indexOf('/')
+    const remotePrefix = slashIdx > 0 ? chip.name.slice(0, slashIdx) : 'origin'
+    const provider = remoteProviders?.[remotePrefix] ?? remoteProviders?.origin
+    const Icon = provider === 'gitlab' ? LuGitlab : provider === 'github' ? LuGithub : LuCloud
+    return { Icon, label: t('git.graph.refRemoteBranch', { name: chip.name }) }
   }
   if (checkedOut.has(chip.name)) {
     return {
@@ -50,6 +55,7 @@ function RefChipView({
   dimmed = false,
   full = false,
   suppressTooltip = false,
+  remoteProviders,
 }: {
   chip: RefChip
   checkedOut: Set<string>
@@ -57,9 +63,10 @@ function RefChipView({
   dimmed?: boolean
   full?: boolean
   suppressTooltip?: boolean
+  remoteProviders?: Record<string, PlatformProvider | undefined>
 }) {
   const t = useT()
-  const { Icon, label: iconLabel } = resolveRefIconMeta(chip, checkedOut, t)
+  const { Icon, label: iconLabel } = resolveRefIconMeta(chip, checkedOut, t, remoteProviders)
   const tint = color || 'var(--accent)'
   return (
     <span
@@ -93,6 +100,7 @@ export function RefChipsCell({
   color,
   dimmed = false,
   remoteNames = [],
+  remoteProviders,
   onBranchHoverStart,
   onBranchHoverEnd,
   onSelectCommit,
@@ -112,6 +120,7 @@ export function RefChipsCell({
   color: string
   dimmed?: boolean
   remoteNames?: string[]
+  remoteProviders?: Record<string, PlatformProvider | undefined>
   onBranchHoverStart?: (name: string) => void
   onBranchHoverEnd?: () => void
   onSelectCommit?: (commit: GitCommit) => void
@@ -304,7 +313,7 @@ export function RefChipsCell({
         }}
       >
         <span className={cn('flex h-full max-w-full min-w-0 items-stretch gap-0.5 transition-opacity duration-100', dimmed && 'opacity-[0.32]', dropdownOpen && 'opacity-0')}>
-          <RefChipView chip={first} checkedOut={checkedOut} color={color} suppressTooltip={dropdownOpen} />
+          <RefChipView chip={first} checkedOut={checkedOut} color={color} suppressTooltip={dropdownOpen} remoteProviders={remoteProviders} />
           {extra > 0 ? (
             <span
               className="inline-flex shrink-0 items-center self-center rounded-sm px-1.5 text-[12px] leading-none font-medium tabular-nums"
@@ -361,7 +370,7 @@ export function RefChipsCell({
                     if (chip?.name) onBranchHoverStart?.(chip.name)
                   }}
                 >
-                  <RefChipView chip={chip} checkedOut={checkedOut} color={color} full />
+                  <RefChipView chip={chip} checkedOut={checkedOut} color={color} full remoteProviders={remoteProviders} />
                 </div>
               ))}
             </div>,

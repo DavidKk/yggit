@@ -13,12 +13,13 @@ import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import type { MrLogFindRequest } from '@/lib/git/mr-links'
-import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommit, type GitRemoteSource, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
 import { markEscapeHandled } from '@/lib/ui/escape-guard'
 
 type Props = {
   repo: string
   remoteUrl?: string
+  remoteSources?: GitRemoteSource[]
   scope: string
   commits: GitCommit[]
   segments?: GitHistorySegment[]
@@ -96,6 +97,7 @@ function stashMatches(stash: GitStash, needle: string) {
 export function GitHistory({
   repo,
   remoteUrl,
+  remoteSources,
   scope,
   commits,
   segments,
@@ -614,6 +616,7 @@ export function GitHistory({
       <GitGraph
         repo={repo}
         remoteUrl={remoteUrl}
+        remoteSources={remoteSources}
         commits={commits}
         segments={resolvedSegments}
         loadingPrevSegmentId={loadingPrevSegmentId}

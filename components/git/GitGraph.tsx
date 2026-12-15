@@ -7,12 +7,14 @@ import { measureCellsFit } from '@/components/git/fitColumn'
 import { setGitUiDebugHoldGapLoading, setGitUiDebugPreviewGapStrip, useGitUiDebugHoldGapLoading, useGitUiDebugPreviewGapStrip } from '@/components/git/git-ui-debug'
 import { GitGapStrip } from '@/components/git/graph/GitGapStrip'
 import { buildCommitContextItems, buildStashContextItems, buildWorktreeContextItems } from '@/components/git/graph/graphContextItems'
+import { GraphHoverCard } from '@/components/git/graph/GraphHoverCard'
 import type { GraphOverlayHoverNode } from '@/components/git/graph/GraphNodesOverlay'
 import { BRANCH_DEFAULT, BRANCH_MIN, type GitGraphProps, GRAPH_DEFAULT_WIDTH, GRAPH_MIN, type GraphContextMenu, MESSAGE_MIN } from '@/components/git/graph/GraphPrimitives'
 import { GraphSegmentView } from '@/components/git/graph/GraphSegmentView'
 import { useGraphPanning } from '@/components/git/graph/useGraphPanning'
 import { useGraphVirtualViewport } from '@/components/git/graph/useGraphVirtualViewport'
 import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
+import { buildRemoteProviderMap } from '@/components/git/mr/MrProviderIcon'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
@@ -25,6 +27,7 @@ import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
 import { COL, graphScene, PAD } from '@/lib/git/graph-scene'
+import { buildGraphViewportLayout } from '@/lib/git/graph-viewport'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import { isStashHidden, setStashHidden } from '@/lib/git/stash-visibility'
 import { getBranchCommitHashes } from '@/lib/git/topology'
@@ -44,6 +47,7 @@ function assignStashesToSegment(segment: GitHistorySegment, segmentIndex: number
 function GitGraphComponent({
   repo,
   remoteUrl,
+  remoteSources,
   commits,
   segments,
   loadingPrevSegmentId,
@@ -99,6 +103,7 @@ function GitGraphComponent({
 
   const storeHoverBranch = useBranchHoverPreview()
   const { ciBySha } = useBranchCiStatuses({ repo, remoteUrl })
+  const remoteProviders = useMemo(() => buildRemoteProviderMap({ remoteUrl, remoteSources, remoteNames }), [remoteNames, remoteSources, remoteUrl])
 
   const handleBranchPointerEnter = useCallback(
     (branchName: string) => {
@@ -292,7 +297,8 @@ function GitGraphComponent({
     [resolvedSegments, worktree, visibleStashes]
   )
 
-  const contentWidth = useMemo(() => Math.max(...segmentScenes.map((entry) => PAD + entry.scene.laneCount * COL), GRAPH_MIN), [segmentScenes])
+  const maxLaneCount = useMemo(() => Math.max(1, ...segmentScenes.map((entry) => entry.scene.laneCount)), [segmentScenes])
+  const contentWidth = useMemo(() => Math.max(PAD + maxLaneCount * COL, GRAPH_MIN), [maxLaneCount])
 
   const { setScrollViewportRef, registerSegmentEl, measureViewport, segmentRanges } = useGraphVirtualViewport({
     segmentScenes,
@@ -303,6 +309,7 @@ function GitGraphComponent({
 
   const handleListScroll = useCallback(() => {
     isScrollingRef.current = true
+    setHoveredNode((prev) => (prev ? null : prev))
     if (scrollTimerRef.current !== null) {
       clearTimeout(scrollTimerRef.current)
     }
@@ -314,8 +321,14 @@ function GitGraphComponent({
 
   const [branchWidth, setBranchWidth] = useGitUiPref('graph.branchWidth', BRANCH_DEFAULT, isPositiveNumber)
   const [graphView, setGraphView] = useGitUiPref('graph.viewWidth', GRAPH_DEFAULT_WIDTH, isPositiveNumber)
+  const [liveGraphWidth, setLiveGraphWidth] = useState(graphView)
+  const rafGraphWidthRef = useRef<number | null>(null)
   const prefsReady = useGitUiReady()
   const [graphEdge, setGraphEdge] = useState({ left: false, right: false, scrollLeft: 0 })
+  const graphViewport = useMemo(
+    () => buildGraphViewportLayout({ viewWidth: liveGraphWidth, scrollLeft: graphEdge.scrollLeft, maxLaneCount }),
+    [liveGraphWidth, graphEdge.scrollLeft, maxLaneCount]
+  )
   const frameRef = useRef<HTMLDivElement>(null)
   const graphScrollRef = useRef<HTMLDivElement>(null)
   const branchRef = useRef(branchWidth)
@@ -340,7 +353,12 @@ function GitGraphComponent({
     const left = node.scrollLeft > 1
     const right = node.scrollLeft < max - 1
     const scrollLeft = node.scrollLeft
-    setGraphEdge((prev) => (prev.left === left && prev.right === right && prev.scrollLeft === scrollLeft ? prev : { left, right, scrollLeft }))
+    setGraphEdge((prev) => {
+      if (prev.scrollLeft !== scrollLeft) {
+        setHoveredNode((curr) => (curr ? null : curr))
+      }
+      return prev.left === left && prev.right === right && prev.scrollLeft === scrollLeft ? prev : { left, right, scrollLeft }
+    })
     frameRef.current?.style.setProperty('--git-graph-scroll-x', `${scrollLeft}px`)
     if (frameRef.current) {
       for (const el of frameRef.current.querySelectorAll<HTMLElement>('[data-git-graph-pan]')) {
@@ -354,21 +372,38 @@ function GitGraphComponent({
   useEffect(() => {
     branchRef.current = branchWidth
     graphRef.current = graphView
+    setLiveGraphWidth(graphView)
     document.documentElement.style.setProperty('--git-branch-w', `${branchWidth}px`)
     document.documentElement.style.setProperty('--git-graph-w', `${graphView}px`)
     frameRef.current?.style.setProperty('--git-graph-scroll-x', '0px')
     requestAnimationFrame(syncGraphEdge)
   }, [branchWidth, graphView, syncGraphEdge])
+
+  useEffect(() => {
+    return () => {
+      if (rafGraphWidthRef.current !== null) cancelAnimationFrame(rafGraphWidthRef.current)
+    }
+  }, [])
   const checkedOut = useMemo(() => new Set(worktreeBranches), [worktreeBranches])
   const room = () => cachedRoomRef.current ?? (cachedRoomRef.current = frameRef.current?.clientWidth ?? 960)
   const applyBranch = (next: number) => {
     branchRef.current = next
     frameRef.current?.style.setProperty('--git-branch-w', `${next}px`)
   }
-  const applyGraph = (next: number) => {
-    graphRef.current = next
-    frameRef.current?.style.setProperty('--git-graph-w', `${next}px`)
-  }
+  const applyGraph = useCallback(
+    (next: number) => {
+      graphRef.current = next
+      frameRef.current?.style.setProperty('--git-graph-w', `${next}px`)
+      if (rafGraphWidthRef.current === null) {
+        rafGraphWidthRef.current = requestAnimationFrame(() => {
+          rafGraphWidthRef.current = null
+          setLiveGraphWidth(graphRef.current)
+          syncGraphEdge()
+        })
+      }
+    },
+    [syncGraphEdge]
+  )
   const resizeBranch = (delta: number) => {
     const max = Math.max(BRANCH_MIN, room() - graphRef.current - MESSAGE_MIN)
     applyBranch(Math.min(max, Math.max(BRANCH_MIN, branchRef.current + delta)))
@@ -383,6 +418,7 @@ function GitGraphComponent({
   }
   const commitGraph = () => {
     cachedRoomRef.current = null
+    setLiveGraphWidth(graphRef.current)
     setGraphView(graphRef.current)
     requestAnimationFrame(syncGraphEdge)
   }
@@ -399,8 +435,11 @@ function GitGraphComponent({
   const fitGraph = () => {
     const max = Math.max(GRAPH_MIN, room() - branchRef.current - MESSAGE_MIN)
     const target = Math.max(GRAPH_MIN, contentWidth)
-    const next = Math.max(GRAPH_MIN, Math.min(max, target))
+    const fitted = Math.max(GRAPH_MIN, Math.min(max, target))
+    const isAlreadyFitted = Math.abs(graphRef.current - fitted) <= 2 && fitted > GRAPH_MIN
+    const next = isAlreadyFitted ? GRAPH_MIN : fitted
     applyGraph(next)
+    setLiveGraphWidth(next)
     setGraphView(next)
     if (frameRef.current) {
       for (const el of frameRef.current.querySelectorAll<HTMLElement>('[data-git-graph-pan]')) {
@@ -417,7 +456,7 @@ function GitGraphComponent({
       setGraphView(max)
     }
     requestAnimationFrame(syncGraphEdge)
-  }, [contentWidth, setGraphView, syncGraphEdge])
+  }, [applyGraph, contentWidth, setGraphView, syncGraphEdge])
 
   // Native wheel and drag-pan interactions for the graph column
   useGraphPanning({
@@ -450,7 +489,7 @@ function GitGraphComponent({
             {t('git.graph.colBranch')}
           </span>
           <span
-            className="cursor-pointer px-2 transition-colors hover:text-ink"
+            className={`min-w-0 truncate cursor-pointer transition-colors hover:text-ink ${graphViewport.compact ? 'px-1 text-center' : 'px-2'}`}
             title={t('git.graph.resizeGraph')}
             onDoubleClick={(e) => {
               e.preventDefault()
@@ -500,6 +539,7 @@ function GitGraphComponent({
               <GitGapStrip
                 columns={columns}
                 contentWidth={contentWidth}
+                graphViewport={graphViewport}
                 hiddenCount={firstSegment.startIndex}
                 lowerRails={segmentScenes[0]?.scene.topRails}
                 loading={loadingPrevSegmentId === firstSegment.id || debugGapLoading}
@@ -519,6 +559,7 @@ function GitGraphComponent({
                     <GitGapStrip
                       columns={columns}
                       contentWidth={contentWidth}
+                      graphViewport={graphViewport}
                       hiddenCount={gapCount}
                       upperRails={prevEntry.scene.bottomRails}
                       lowerRails={entry.scene.topRails}
@@ -545,6 +586,7 @@ function GitGraphComponent({
                   worktree={entry.worktree}
                   visibleStashes={entry.stashes}
                   contentWidth={contentWidth}
+                  graphViewport={graphViewport}
                   columns={columns}
                   selectedHash={selectedHash}
                   findNeedle={findNeedle}
@@ -557,6 +599,7 @@ function GitGraphComponent({
                   isBranchActive={isBranchActive}
                   branchHashes={branchHashes}
                   remoteNames={remoteNames}
+                  remoteProviders={remoteProviders}
                   hiddenRemotes={hiddenRemotes}
                   soloRemote={soloRemote}
                   soloBranch={soloBranch}
@@ -570,7 +613,7 @@ function GitGraphComponent({
                   isScrollingRef={isScrollingRef}
                   graphScrollRef={graphScrollRef}
                   syncGraphEdge={syncGraphEdge}
-                  graphRightEdgeFade={graphEdge.right}
+                  graphRightEdgeFade={graphEdge.right && graphViewport.rightGutterWidth === 0 && !graphViewport.compact}
                   setContextMenu={setContextMenu}
                   setHoveredHash={setHoveredHash}
                   setHoveredNode={setHoveredNode}
@@ -611,8 +654,19 @@ function GitGraphComponent({
           {footer}
         </div>
       </ScrollArea>
+      {hoveredNode ? (
+        <GraphHoverCard
+          hoveredNode={hoveredNode}
+          contentWidth={graphViewport.canvasWidth}
+          scrollLeft={graphViewport.scrollLeft}
+          anchoredOutsidePan
+          locale={locale}
+          conflicts={conflicts}
+          t={t}
+        />
+      ) : null}
       {/* Bottom horizontal scroll indicator bar for graph column */}
-      {contentWidth > graphView && (
+      {graphViewport.canvasWidth > liveGraphWidth && (
         <div
           className="pointer-events-none absolute bottom-0 z-30 h-1 overflow-hidden"
           style={{
@@ -624,8 +678,8 @@ function GitGraphComponent({
           <div
             className="h-0.5 rounded-full bg-[color-mix(in_oklab,var(--ink-soft)_50%,transparent)] shadow-xs transition-transform duration-75"
             style={{
-              width: `${Math.max(18, (graphView / contentWidth) * graphView)}px`,
-              transform: `translateX(${(graphEdge.scrollLeft / Math.max(1, contentWidth - graphView)) * (graphView - Math.max(18, (graphView / contentWidth) * graphView))}px)`,
+              width: `${Math.max(18, (liveGraphWidth / graphViewport.canvasWidth) * liveGraphWidth)}px`,
+              transform: `translateX(${(graphEdge.scrollLeft / Math.max(1, graphViewport.canvasWidth - liveGraphWidth)) * (liveGraphWidth - Math.max(18, (liveGraphWidth / graphViewport.canvasWidth) * liveGraphWidth))}px)`,
             }}
           />
         </div>

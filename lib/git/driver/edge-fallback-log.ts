@@ -1,6 +1,7 @@
 import git from 'isomorphic-git'
 
 import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
+import { extractMergeRequestRef } from '@/lib/git/parse'
 import { decodeHistoryTips } from '@/lib/git/scope'
 import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib/git/types'
 import { parseGitHubRepo, readRemoteGitLog } from '@/services/git/remote-provider'
@@ -257,14 +258,21 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
       const oid = item.oid
       const c = item.commit
       const refs = branchTips.get(oid) || []
+      const fullMessage = c.message || ''
+      const subject = fullMessage.split('\n')[0] || ''
+      const mrRef = extractMergeRequestRef(subject, fullMessage)
       return {
         hash: oid,
         short: oid.slice(0, 7),
         parents: c.parent || [],
         author: c.author?.name || 'Unknown',
+        ...(c.author?.email ? { authorEmail: c.author.email } : {}),
+        ...(c.committer?.name ? { committer: c.committer.name } : {}),
+        ...(c.committer?.email ? { committerEmail: c.committer.email } : {}),
+        ...(mrRef ? { mrRef } : {}),
         date: c.author?.timestamp ? new Date(c.author.timestamp * 1000).toISOString() : new Date().toISOString(),
-        subject: (c.message || '').split('\n')[0] || '',
-        body: c.message || '',
+        subject,
+        body: fullMessage,
         refs,
       }
     })

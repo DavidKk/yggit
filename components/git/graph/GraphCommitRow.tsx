@@ -9,7 +9,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { resolveCommitChecks } from '@/lib/git/commit-checks'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DOT, type graphScene, laneColor, xAt } from '@/lib/git/graph-scene'
-import type { BranchCiStatusSummary } from '@/lib/git/platform-mr-types'
+import type { BranchCiStatusSummary, PlatformProvider } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import type { GitCommit } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
@@ -19,6 +19,8 @@ export interface GraphCommitRowProps {
   commit: GitCommit
   index: number
   point: ReturnType<typeof graphScene>['points'][number] | undefined
+  nodeX?: number
+  pinnedSide?: 'left' | 'right' | null
   headIndex: number
   branch: string
   columns: string
@@ -35,6 +37,7 @@ export interface GraphCommitRowProps {
   isHoverBranchMember: boolean
   chips: RefChip[]
   remoteNames: string[]
+  remoteProviders?: Record<string, PlatformProvider | undefined>
   soloBranch?: GitHistoryBranch | null
   checkedOut: Set<string>
   currentBranch?: string
@@ -61,6 +64,8 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   commit,
   index,
   point,
+  nodeX: explicitNodeX,
+  pinnedSide = null,
   headIndex,
   branch,
   columns,
@@ -77,6 +82,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   isHoverBranchMember,
   chips,
   remoteNames,
+  remoteProviders,
   soloBranch,
   checkedOut,
   currentBranch,
@@ -132,8 +138,8 @@ export const GraphCommitRow = memo(function GraphCommitRow({
       }),
     [ciSummary, commit, conflictRecord, isConflictedMerge, onOpenConflictView, t]
   )
-  const nodeRadius = isMerge ? (selected ? 8.5 : 4) : selected ? 12.5 : isHead ? 10 : 8
-  const nodeX = xAt(point?.lane ?? 0)
+  const nodeRadius = isMerge ? (selected ? 6.5 : 4) : selected ? 9.5 : isHead ? 9 : 8
+  const nodeX = explicitNodeX ?? xAt(point?.lane ?? 0)
 
   const openMenu = (target: 'branch' | 'commit' | 'graph', x: number, y: number) => {
     const branchList = [...chips.map((c) => c.label), ...(branch ? [branch] : [])]
@@ -142,12 +148,14 @@ export const GraphCommitRow = memo(function GraphCommitRow({
 
   return (
     <li
-      className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-10"
+      data-hovered={isHovered ? 'true' : undefined}
+      className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-[1]"
       onPointerEnter={() => onRowPointerEnter(commit.hash)}
       onPointerLeave={() => onRowPointerLeave(commit.hash)}
     >
       <div
         className="git-graph-col-pill"
+        data-pinned={pinnedSide ?? undefined}
         data-selected={selected ? 'true' : 'false'}
         data-branch-hit={isBranchHit ? 'true' : 'false'}
         style={
@@ -210,6 +218,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
                 checkedOut={checkedOut}
                 color={color}
                 remoteNames={remoteNames}
+                remoteProviders={remoteProviders}
                 onBranchHoverStart={onBranchPointerEnter}
                 onBranchHoverEnd={onBranchPointerLeave}
                 onSelectCommit={onSelect}

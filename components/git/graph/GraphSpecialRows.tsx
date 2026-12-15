@@ -37,6 +37,8 @@ export function DateBoundaryDividers({ dateBoundaries, locale }: { dateBoundarie
 export function WorktreeRow({
   worktree,
   scene,
+  nodeX: explicitNodeX,
+  pinnedSide = null,
   headIndex,
   selectedHash,
   contextMenu,
@@ -47,6 +49,8 @@ export function WorktreeRow({
 }: {
   worktree: GitWorktree
   scene: ReturnType<typeof graphScene>
+  nodeX?: number
+  pinnedSide?: 'left' | 'right' | null
   headIndex: number
   selectedHash?: string
   contextMenu: GraphContextMenu | null
@@ -60,8 +64,8 @@ export function WorktreeRow({
   const wipDot = scene.dots.find((dot) => dot.key === 'wip')
   const color = wipDot?.color || laneColor(headIndex >= 0 ? (points[headIndex]?.color ?? 0) : 0)
   const isSelected = selectedHash === GIT_WORKTREE_HASH
-  const nodeRadius = wipDot ? (isSelected ? wipDot.radius + 2.5 : wipDot.radius + 1) : 8
-  const nodeX = wipDot ? wipDot.x : 16
+  const nodeRadius = wipDot ? (isSelected ? wipDot.radius + 2 : wipDot.radius + 1) : 8
+  const nodeX = explicitNodeX ?? (wipDot ? wipDot.x : 16)
   const hasFileBreakdown = worktree.addedFiles !== undefined || worktree.modifiedFiles !== undefined || worktree.deletedFiles !== undefined
   const modified = worktree.modifiedFiles ?? 0
   const added = worktree.addedFiles ?? 0
@@ -77,9 +81,10 @@ export function WorktreeRow({
     : `${t('git.graph.workingTree')} · ${t('git.graph.filesCount', { count: worktree.files })}`
 
   return (
-    <li className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-10">
+    <li className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-[1]">
       <div
         className="git-graph-col-pill"
+        data-pinned={pinnedSide ?? undefined}
         data-selected={isSelected ? 'true' : 'false'}
         style={{ '--row-tint': color, '--node-x': `${nodeX}px`, '--node-radius': `${nodeRadius}px` } as CSSProperties}
       />
@@ -145,6 +150,8 @@ export function WorktreeRow({
 export function StashRow({
   stash,
   scene,
+  nodeX: explicitNodeX,
+  pinnedSide = null,
   selectedHash,
   findNeedle,
   contextMenu,
@@ -154,6 +161,8 @@ export function StashRow({
 }: {
   stash: GitStash
   scene: ReturnType<typeof graphScene>
+  nodeX?: number
+  pinnedSide?: 'left' | 'right' | null
   selectedHash?: string
   findNeedle: string
   contextMenu: GraphContextMenu | null
@@ -167,13 +176,14 @@ export function StashRow({
   const findHit = stashFindHit(stash, findNeedle)
   const isContextActive = contextMenu?.type === 'stash' && contextMenu.stash.hash === stash.hash
   const rowTintClass = cn(isContextActive ? 'bg-[color-mix(in_oklab,var(--accent)_12%,transparent)]' : '')
-  const nodeRadius = selected ? 12.5 : 8
-  const nodeX = xAt(stashPoint?.lane ?? 0)
+  const nodeRadius = selected ? 9.5 : 8
+  const nodeX = explicitNodeX ?? xAt(stashPoint?.lane ?? 0)
 
   return (
-    <li className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-10">
+    <li className="group/commit git-commit-row relative z-0 h-[26px] max-h-[26px] min-w-0 shrink-0 overflow-visible hover:z-[1]">
       <div
         className="git-graph-col-pill"
+        data-pinned={pinnedSide ?? undefined}
         data-selected={selected ? 'true' : 'false'}
         style={{ '--row-tint': color, '--node-x': `${nodeX}px`, '--node-radius': `${nodeRadius}px` } as CSSProperties}
       />

@@ -83,6 +83,8 @@ export interface SidebarRowProps {
   behind?: number
   upstream?: string
   kind?: 'local' | 'remote'
+  /** Optional leading icon rendered right before the row label (defaults to `LuGitBranch` for branch rows). */
+  icon?: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>
   multiSelectable?: boolean
   className?: string
   /** Status dot slot rendered in the left gutter (e.g. CI status dot), taking precedence over `notice`. */
@@ -119,6 +121,7 @@ export function SidebarRow({
   behind,
   upstream,
   kind,
+  icon: CustomIcon,
   multiSelectable,
   className,
   leftSlot,
@@ -210,9 +213,11 @@ export function SidebarRow({
       ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         <span data-git-sidebar-label className="min-w-0 whitespace-nowrap text-left select-text flex items-center">
-          {(kind === 'local' || kind === 'remote') && (
+          {CustomIcon ? (
+            <CustomIcon className={cn('size-3.5 shrink-0 select-none mr-1.5', active || spotlightTarget ? 'text-current' : 'text-ink-soft')} aria-hidden />
+          ) : kind === 'local' || kind === 'remote' ? (
             <LuGitBranch className={cn('size-3.5 shrink-0 select-none mr-1.5', active || spotlightTarget ? 'text-current' : 'text-ink-soft')} aria-hidden />
-          )}
+          ) : null}
           <span className="truncate">{label}</span>
         </span>
         {statusSlot}

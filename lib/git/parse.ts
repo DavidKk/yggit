@@ -3,19 +3,40 @@ import type { GitBranch, GitCommit, GitRemoteBranch, GitStash, GitSubmodule, Git
 const FIELD = '\x1f'
 const RECORD = '\x1e'
 
-/** `git log --pretty=format:%H%x1f%h%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e` */
+/** Extract a GitLab (`!843`) or GitHub (`#123`) merge/pull request reference from commit subject or body. */
+export function extractMergeRequestRef(subject?: string, body?: string): string | undefined {
+  const combined = `${subject || ''}\n${body || ''}`
+  const gitlabMatch = combined.match(/See merge request\s+[^\s!]+(!\d+)/i)
+  if (gitlabMatch?.[1]) return gitlabMatch[1]
+  const githubMergeMatch = combined.match(/Merge pull request\s+(#\d+)/i)
+  if (githubMergeMatch?.[1]) return githubMergeMatch[1]
+  const squashPrMatch = (subject || '').match(/\((#\d+)\)\s*$/)
+  if (squashPrMatch?.[1]) return squashPrMatch[1]
+  return undefined
+}
+
+/** `git log --pretty=format:%H%x1f%h%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s[%x1f%ae%x1f%cn%x1f%ce%x1f%b]%x1e` */
 export function parseGitLog(raw: string): GitCommit[] {
   return raw
     .split(RECORD)
     .map((row) => row.trim())
     .filter(Boolean)
     .map((row) => {
-      const [hash = '', short = '', parents = '', author = '', date = '', decorations = '', subject = ''] = row.split(FIELD)
+      const [hash = '', short = '', parents = '', author = '', date = '', decorations = '', subject = '', authorEmail = '', committer = '', committerEmail = '', body = ''] =
+        row.split(FIELD)
+      const mrRef = extractMergeRequestRef(subject, body)
+      const cleanAuthorEmail = authorEmail.trim()
+      const cleanCommitter = committer.trim()
+      const cleanCommitterEmail = committerEmail.trim()
       return {
         hash,
         short,
         parents: parents.split(' ').filter(Boolean),
         author,
+        ...(cleanAuthorEmail ? { authorEmail: cleanAuthorEmail } : {}),
+        ...(cleanCommitter ? { committer: cleanCommitter } : {}),
+        ...(cleanCommitterEmail ? { committerEmail: cleanCommitterEmail } : {}),
+        ...(mrRef ? { mrRef } : {}),
         date,
         refs: decorations
           .split(',')

@@ -824,6 +824,10 @@ export type GitMessages = {
     setUpstreamTitle: string
     setUpstreamDesc: string
     currentUpstreamHint: string
+    hoverAuthor: string
+    hoverCommitter: string
+    hoverMergedBy: string
+    hoverMergeBadge: string
     upstreamLabel: string
     upstreamRequired: string
     setUpstreamBtn: string

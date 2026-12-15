@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuChevronDown, LuChevronRight, LuUndo2 } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuFileCheck2, LuFileDiff, LuUndo2 } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
@@ -190,6 +190,7 @@ export function WorktreeFileSections({
             onKeyDown={(e) => handleTreeExpandKey(e, openUnstaged, setOpenUnstaged)}
           >
             {openUnstaged ? <LuChevronDown className="size-3.5 text-ink-soft shrink-0" /> : <LuChevronRight className="size-3.5 text-ink-soft shrink-0" />}
+            <LuFileDiff className="size-3.5 text-warn/80 shrink-0" aria-hidden="true" />
             <span className="truncate uppercase tracking-wider text-[11px]">{t('git.operations.unstagedFiles') || 'UNSTAGED CHANGES'}</span>
             <Badge tone="neutral" size="mini" dot={false}>
               <AnimatedCounter value={unstagedFiles.length} max={99} />
@@ -266,6 +267,7 @@ export function WorktreeFileSections({
             onKeyDown={(e) => handleTreeExpandKey(e, openStaged, setOpenStaged)}
           >
             {openStaged ? <LuChevronDown className="size-3.5 text-ink-soft shrink-0" /> : <LuChevronRight className="size-3.5 text-ink-soft shrink-0" />}
+            <LuFileCheck2 className="size-3.5 text-accent shrink-0" aria-hidden="true" />
             <span className="truncate uppercase tracking-wider text-[11px]">{t('git.operations.stagedFiles') || 'STAGED CHANGES'}</span>
             <Badge tone="accent" size="mini" dot={false}>
               <AnimatedCounter value={stagedFiles.length} max={99} />

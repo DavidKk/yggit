@@ -1,13 +1,16 @@
 import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
+import { extractMergeRequestRef } from '@/lib/git/parse'
 import type { GitBranch, GitCommit, GitCommitChanges, GitFileChange, GitLogView, GitRemoteBranch } from '@/lib/git/types'
 
 interface GitHubCommitItem {
   sha: string
   commit: {
-    author: { name: string; date: string }
+    author: { name: string; email?: string; date: string }
+    committer?: { name?: string; email?: string; date?: string }
     message: string
   }
   author?: { avatar_url?: string } | null
+  committer?: { avatar_url?: string } | null
   parents: Array<{ sha: string }>
 }
 
@@ -168,15 +171,25 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
     if (matchingBranches) {
       refs.push(...matchingBranches)
     }
+    const fullMessage = c.commit.message || ''
+    const firstNewline = fullMessage.indexOf('\n')
+    const subject = firstNewline >= 0 ? fullMessage.slice(0, firstNewline) : fullMessage
+    const body = firstNewline >= 0 ? fullMessage.slice(firstNewline + 1) : ''
+    const mrRef = extractMergeRequestRef(subject, body)
     return {
       hash: c.sha,
       short: c.sha.slice(0, 7),
       parents: c.parents.map((p) => p.sha),
       author: c.commit.author?.name || 'Unknown',
+      ...(c.commit.author?.email ? { authorEmail: c.commit.author.email } : {}),
       authorAvatarUrl: githubAvatarUrl(c.author?.avatar_url),
+      ...(c.commit.committer?.name ? { committer: c.commit.committer.name } : {}),
+      ...(c.commit.committer?.email ? { committerEmail: c.commit.committer.email } : {}),
+      committerAvatarUrl: githubAvatarUrl(c.committer?.avatar_url),
+      ...(mrRef ? { mrRef } : {}),
       date: c.commit.author?.date || new Date().toISOString(),
       refs,
-      subject: c.commit.message?.split('\n')[0] || '',
+      subject,
     }
   })
 

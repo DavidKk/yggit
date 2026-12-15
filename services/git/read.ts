@@ -32,7 +32,7 @@ import { parseGitHubRepo, readRemoteGitLog } from './remote-provider'
 import { resolveRepoSlug } from './resolver'
 
 const execFileAsync = promisify(execFile)
-const LOG_FORMAT = '%H%x1f%h%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e'
+const LOG_FORMAT = '%H%x1f%h%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1f%ae%x1f%cn%x1f%ce%x1f%b%x1e'
 
 function gitFailure(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'ENOENT') return '未找到 git'

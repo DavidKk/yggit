@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { LuCloud } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Modal, TextInput } from '@/components/sk'
@@ -269,8 +270,12 @@ export function SetUpstreamModal({ open, branch, currentUpstream, availableRemot
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
         {currentUpstream ? (
-          <div className="rounded-md border border-line bg-panel-2/60 px-2.5 py-1.5 font-mono text-[11px] text-ink-soft" data-testid="current-upstream-hint">
-            {t('git.operations.currentUpstreamHint', { upstream: currentUpstream }) || `Current upstream: ${currentUpstream}`}
+          <div
+            className="flex items-center gap-1.5 rounded-md border border-line bg-panel-2/60 px-2.5 py-1.5 font-mono text-[11px] text-ink-soft"
+            data-testid="current-upstream-hint"
+          >
+            <LuCloud className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            <span className="truncate">{t('git.operations.currentUpstreamHint', { upstream: currentUpstream }) || `Current upstream: ${currentUpstream}`}</span>
           </div>
         ) : null}
         <div className="flex flex-col gap-1.5">

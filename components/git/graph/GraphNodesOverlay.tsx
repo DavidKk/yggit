@@ -1,7 +1,7 @@
 'use client'
 
 import Image from 'next/image'
-import { type Dispatch, memo, type MutableRefObject, type Ref, type SetStateAction, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type Dispatch, memo, type MutableRefObject, type Ref, type SetStateAction, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuInbox } from 'react-icons/lu'
 
 import { GraphHoverCard, type GraphHoverNode } from '@/components/git/graph/GraphHoverCard'
@@ -12,9 +12,10 @@ import { type RefChip, refChips } from '@/components/git/RefChipsCell'
 const EMPTY_CHIPS: RefChip[] = []
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
-import { formatConflictBreakdown, resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
-import { type graphScene, laneColor, ROW, xAt } from '@/lib/git/graph-scene'
-import { GIT_WORKTREE_HASH, type GitCommit, type GitStash } from '@/lib/git/types'
+import { resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
+import { type graphScene, laneColor, ROW } from '@/lib/git/graph-scene'
+import { buildGraphViewportLayout, GRAPH_MIN_WIDTH, type GraphViewportLayout, resolveGraphNodePosition, resolveGraphPointPosition } from '@/lib/git/graph-viewport'
+import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, gitStashAsCommit } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 export type GraphOverlayHoverNode = GraphHoverNode & {
@@ -22,7 +23,7 @@ export type GraphOverlayHoverNode = GraphHoverNode & {
   isMerge: boolean
 }
 
-function GraphAuthorAvatar({ author, src }: { author: string; src: string }) {
+function GraphAuthorAvatar({ author, src, size = NODE_DOT - 2 }: { author: string; src: string; size?: number }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const imgRef = useRef<HTMLImageElement | null>(null)
 
@@ -41,10 +42,10 @@ function GraphAuthorAvatar({ author, src }: { author: string; src: string }) {
           ref={imgRef}
           alt=""
           src={src}
-          width={NODE_DOT - 2}
-          height={NODE_DOT - 2}
+          width={size}
+          height={size}
           className="pointer-events-none absolute inset-0 m-auto rounded-full object-cover"
-          style={{ opacity: status === 'ready' ? 1 : 0 }}
+          style={{ width: size, height: size, opacity: status === 'ready' ? 1 : 0 }}
           unoptimized
           loading="eager"
           referrerPolicy="no-referrer"
@@ -60,6 +61,7 @@ interface GraphNodesOverlayProps {
   graphScrollRef: Ref<HTMLDivElement>
   syncGraphEdge: () => void
   contentWidth: number
+  graphViewport?: GraphViewportLayout
   scene: ReturnType<typeof graphScene>
   commits: GitCommit[]
   lineageHashes?: Set<string> | null
@@ -85,6 +87,7 @@ interface GraphNodesOverlayProps {
   isScrollingRef: MutableRefObject<boolean>
   visibleRange?: GraphRowRange
   hoveredNode: GraphOverlayHoverNode | null
+  renderHoverCard?: boolean
   setHoveredHash: Dispatch<SetStateAction<string | null>>
   setHoveredNode: Dispatch<SetStateAction<GraphOverlayHoverNode | null>>
   setContextMenu: Dispatch<SetStateAction<GraphContextMenu | null>>
@@ -97,6 +100,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
   graphScrollRef,
   syncGraphEdge,
   contentWidth,
+  graphViewport: explicitGraphViewport,
   scene,
   commits,
   lineageHashes,
@@ -122,6 +126,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
   isScrollingRef,
   visibleRange,
   hoveredNode,
+  renderHoverCard = true,
   setHoveredHash,
   setHoveredNode,
   setContextMenu,
@@ -130,6 +135,17 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
   t,
 }: GraphNodesOverlayProps) {
   const { points } = scene
+  const clipPrefix = useId().replace(/:/g, '')
+  const graphViewport = useMemo(
+    () =>
+      explicitGraphViewport ??
+      buildGraphViewportLayout({
+        viewWidth: Math.max(contentWidth, GRAPH_MIN_WIDTH),
+        scrollLeft: 0,
+        maxLaneCount: scene.laneCount,
+      }),
+    [contentWidth, explicitGraphViewport, scene.laneCount]
+  )
   const minRow = Math.max(0, visibleRange?.start ?? 0)
   const maxRow = Math.min(scene.rows.length, visibleRange?.end ?? scene.rows.length)
   const minY = minRow * ROW
@@ -153,248 +169,356 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
 
   const visibleStashMarks = useMemo(() => scene.stashMarks.filter((mark) => mark.y >= minY && mark.y <= maxY), [scene.stashMarks, minY, maxY])
 
+  const canvasWidth = graphViewport.canvasWidth
+  const hasStickyMask = graphViewport.leftGutterWidth > 0 || graphViewport.rightGutterWidth > 0
+  const railsMaskId = `${clipPrefix}-rails-mask`
+  const railsMaskGradId = `${clipPrefix}-rails-mask-grad`
+  const viewLeft = graphViewport.scrollLeft
+  const viewWidth = Math.max(1, graphViewport.viewWidth)
+  const leftFeatherStart = Math.min(1, Math.max(0, (graphViewport.leftGutterWidth - 4) / viewWidth))
+  const leftFeatherEnd = Math.min(1, Math.max(leftFeatherStart, (graphViewport.leftGutterWidth + 2) / viewWidth))
+  const rightFeatherStart = Math.min(1, Math.max(leftFeatherEnd, (viewWidth - graphViewport.rightGutterWidth - 2) / viewWidth))
+  const rightFeatherEnd = Math.min(1, Math.max(rightFeatherStart, (viewWidth - graphViewport.rightGutterWidth + 4) / viewWidth))
+
   return (
-    <div
-      ref={graphScrollRef}
-      data-git-graph-pan
-      className="pointer-events-none absolute top-0 left-[var(--git-branch-w)] z-[2] w-[var(--git-graph-w)] overflow-x-auto overflow-y-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      style={{ height: scene.height }}
-      onScroll={syncGraphEdge}
-    >
-      <div className="relative" style={{ width: contentWidth, height: scene.height }}>
-        <svg className="pointer-events-none absolute inset-0 overflow-visible" width={contentWidth} height={scene.height} aria-hidden>
-          <GraphDefs strokes={visibleStrokes} />
-          <GraphStrokes strokes={visibleStrokes} lineageHashes={lineageHashes} spotlightHashes={spotlightHashes} />
+    <>
+      <div
+        ref={graphScrollRef}
+        data-git-graph-pan
+        data-git-graph-sticky={hasStickyMask ? 'true' : undefined}
+        data-git-graph-compact={graphViewport.compact ? 'true' : undefined}
+        className="pointer-events-none absolute top-0 left-[var(--git-branch-w)] z-[15] w-[var(--git-graph-w)] overflow-x-auto overflow-y-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ height: scene.height }}
+        onScroll={syncGraphEdge}
+      >
+        <div className="relative" style={{ width: canvasWidth, height: scene.height }}>
+          <svg className="pointer-events-none absolute inset-0 overflow-visible" width={canvasWidth} height={scene.height} aria-hidden>
+            <GraphDefs strokes={visibleStrokes} />
+            {hasStickyMask ? (
+              <defs>
+                <linearGradient id={railsMaskGradId} gradientUnits="userSpaceOnUse" x1={viewLeft} y1={0} x2={viewLeft + viewWidth} y2={0}>
+                  {graphViewport.leftGutterWidth > 0 ? (
+                    <>
+                      <stop offset="0%" stopColor="#ffffff" stopOpacity={0.32} />
+                      <stop offset={`${(leftFeatherStart * 100).toFixed(2)}%`} stopColor="#ffffff" stopOpacity={0.32} />
+                      <stop offset={`${(leftFeatherEnd * 100).toFixed(2)}%`} stopColor="#ffffff" stopOpacity={1} />
+                    </>
+                  ) : (
+                    <stop offset="0%" stopColor="#ffffff" stopOpacity={1} />
+                  )}
+                  {graphViewport.rightGutterWidth > 0 ? (
+                    <>
+                      <stop offset={`${(rightFeatherStart * 100).toFixed(2)}%`} stopColor="#ffffff" stopOpacity={1} />
+                      <stop offset={`${(rightFeatherEnd * 100).toFixed(2)}%`} stopColor="#ffffff" stopOpacity={0.32} />
+                      <stop offset="100%" stopColor="#ffffff" stopOpacity={0.32} />
+                    </>
+                  ) : (
+                    <stop offset="100%" stopColor="#ffffff" stopOpacity={1} />
+                  )}
+                </linearGradient>
+                <mask id={railsMaskId} maskUnits="userSpaceOnUse" x={0} y={0} width={canvasWidth} height={scene.height}>
+                  <rect x={viewLeft} y={0} width={viewWidth} height={scene.height} fill={`url(#${railsMaskGradId})`} />
+                </mask>
+              </defs>
+            ) : null}
+            <g mask={hasStickyMask ? `url(#${railsMaskId})` : undefined}>
+              <GraphStrokes strokes={visibleStrokes} lineageHashes={lineageHashes} spotlightHashes={spotlightHashes} />
+            </g>
+            {visibleCommitIndices.map((index) => {
+              const commit = commits[index]
+              if (!commit) return null
+              const point = points[index]
+              if (!point) return null
+              const y = scene.commitRow[index] * ROW + ROW / 2
+              const isMerge = commit.parents.length > 1
+              const nodeRadius = (isMerge ? MERGE_NODE_DOT : NODE_DOT) / 2
+              const nodeLayout = resolveGraphNodePosition(point.lane, nodeRadius, graphViewport)
+              const color = laneColor(point.color)
+              const chips = chipsByHash
+                ? (chipsByHash.get(commit.hash) ?? EMPTY_CHIPS)
+                : commit.refs.length > 0
+                  ? refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
+                  : EMPTY_CHIPS
+              const branch = branchAt.get(commit.hash) || ''
+              const isContextActive = contextMenu?.type === 'commit' && contextMenu.commit.hash === commit.hash
+              const isHovered = isContextActive || hoveredHash === commit.hash
+              const showBadgeLine = chips.length > 0 || Boolean(branch && isHovered)
+              const isCommitCurrent = showBadgeLine ? isCommitCurrentBranch(commit, chips, checkedOut, headIndex, index, currentBranch) : false
+              const badgeX1 = graphViewport.scrollLeft
+              const badgeX2 = nodeLayout.displayX - nodeRadius
+
+              if (showBadgeLine && badgeX2 > badgeX1) {
+                return (
+                  <line
+                    key={`badge:${commit.hash}`}
+                    x1={badgeX1}
+                    y1={y}
+                    x2={badgeX2}
+                    y2={y}
+                    stroke={color}
+                    strokeWidth={isCommitCurrent ? 2 : 1}
+                    strokeDasharray={isCommitCurrent ? undefined : '3 3'}
+                    strokeOpacity={isCommitCurrent ? 1 : 0.7}
+                    strokeLinecap="round"
+                  />
+                )
+              }
+
+              if (!nodeLayout.tether) return null
+
+              const isSpotlightHit = Boolean(spotlightMap?.get(commit.hash.toLowerCase()))
+              const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
+              const isLineageHit = lineageHashes?.has(commit.hash)
+              const isHead = index === headIndex || commit.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))
+              const isHoverBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(commit.hash)
+              const isRemoteSoloDimmed = Boolean(soloRemote && !commit.refs.some((r) => r.startsWith(`${soloRemote}/`) || r === 'HEAD' || r.startsWith('HEAD -> ')))
+              const isRemoteHiddenDimmed = Boolean(
+                hiddenRemotes && hiddenRemotes.length > 0 && commit.refs.length > 0 && commit.refs.every((r) => hiddenRemotes.some((hr) => r.startsWith(`${hr}/`)))
+              )
+              const isDimmed = Boolean(
+                (lineageHashes && lineageHashes.size > 0 && !isLineageHit && !isHead) || isSpotlightDimmed || isHoverBranchDimmed || isRemoteSoloDimmed || isRemoteHiddenDimmed
+              )
+
+              return (
+                <path
+                  key={`tether:${commit.hash}`}
+                  data-git-node-tether="true"
+                  d={`M ${nodeLayout.tether.x1} ${y} L ${nodeLayout.tether.x2} ${y}`}
+                  stroke={color}
+                  strokeWidth={1}
+                  strokeOpacity={isDimmed ? 0.08 : 0.24}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              )
+            })}
+            {visibleWipDots.map((dot) => {
+              const isSelected = selectedHash === GIT_WORKTREE_HASH
+              const r = isSelected ? dot.radius + 1 : dot.radius
+              const wipLayout = resolveGraphPointPosition(dot.x, r, graphViewport)
+              return (
+                <circle
+                  key={dot.key}
+                  cx={wipLayout.displayX}
+                  cy={dot.y}
+                  r={r}
+                  fill="var(--panel)"
+                  stroke={dot.color}
+                  strokeWidth={isSelected ? 2.5 : 2}
+                  style={isSelected ? { filter: `drop-shadow(0 0 4px ${dot.color})` } : undefined}
+                />
+              )
+            })}
+          </svg>
+          {visibleStashMarks.map((mark) => {
+            const stash = visibleStashes.find((item) => item.hash === mark.hash)
+            if (!stash) return null
+            const tint = mark.color || 'var(--accent)'
+            const isSelected = selectedHash === stash.hash
+            const stashLayout = resolveGraphPointPosition(mark.x, NODE_DOT / 2, graphViewport)
+            const markX = stashLayout.displayX
+            return (
+              <span
+                key={mark.key}
+                data-git-graph-dot
+                data-git-node-hash={stash.hash}
+                data-git-node-pinned={stashLayout.pinnedSide ?? (stashLayout.pinned ? 'center' : undefined)}
+                className={cn(
+                  'pointer-events-auto cursor-pointer select-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border transition-[transform,opacity,box-shadow,background-color,color] duration-150',
+                  isSelected ? 'z-10 border-solid' : 'border-dashed'
+                )}
+                style={{
+                  left: markX,
+                  top: mark.y,
+                  width: isSelected ? NODE_DOT + 2 : NODE_DOT,
+                  height: isSelected ? NODE_DOT + 2 : NODE_DOT,
+                  borderColor: tint,
+                  color: isSelected ? '#ffffff' : tint,
+                  background: isSelected ? tint : 'var(--panel)',
+                  boxShadow: isSelected
+                    ? `0 0 0 1.5px var(--panel), 0 1px 4px color-mix(in oklab, ${tint} 42%, transparent)`
+                    : stashLayout.pinned && graphViewport.compact
+                      ? `0 0 0 1.5px var(--panel), 0 0 3px color-mix(in oklab, ${tint} 25%, transparent)`
+                      : `0 0 3px color-mix(in oklab, ${tint} 25%, transparent)`,
+                }}
+                aria-label={stash.name}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSelect?.(gitStashAsCommit(stash))
+                }}
+                onPointerEnter={(event) => {
+                  if (isScrollingRef.current) return
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setHoveredHash(stash.hash)
+                  setHoveredNode({
+                    commit: gitStashAsCommit(stash),
+                    x: markX,
+                    y: mark.y,
+                    anchorRect: rect.width > 0 || rect.height > 0 ? { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height } : undefined,
+                    color: tint,
+                    isMerge: false,
+                    isConflictedMerge: false,
+                  })
+                }}
+                onPointerLeave={() => {
+                  if (isScrollingRef.current) return
+                  setHoveredNode((prev) => (prev?.commit.hash === stash.hash ? null : prev))
+                  setHoveredHash((prev) => (prev === stash.hash ? null : prev))
+                }}
+              >
+                <LuInbox className="size-2.5" aria-hidden />
+              </span>
+            )
+          })}
           {visibleCommitIndices.map((index) => {
             const commit = commits[index]
             if (!commit) return null
+            const point = points[index]
+            if (!point) return null
+            const y = scene.commitRow[index] * ROW + ROW / 2
+            const tint = laneColor(point.color)
+            const isMerge = commit.parents.length > 1
+            const conflictRecord = conflicts?.[commit.hash]
+            const isConflictedMerge = isMerge && Boolean(conflictRecord?.hasConflict)
+            const conflictSeverity = resolveRecordSeverity(conflictRecord)
+            const mergeBorderColor = isConflictedMerge ? styleForConflictSeverity(conflictSeverity).borderColorCss : tint
+            const isLineageHit = lineageHashes?.has(commit.hash)
+            const isSpotlightHit = Boolean(spotlightMap?.get(commit.hash.toLowerCase()))
+            const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
+            const isHead = index === headIndex || commit.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))
+            const isTagged = commit.refs.some((r) => r.startsWith('tag: '))
+            const isHoverBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(commit.hash)
+            const isRemoteSoloDimmed = Boolean(soloRemote && !commit.refs.some((r) => r.startsWith(`${soloRemote}/`) || r === 'HEAD' || r.startsWith('HEAD -> ')))
+            const isRemoteHiddenDimmed = Boolean(
+              hiddenRemotes && hiddenRemotes.length > 0 && commit.refs.length > 0 && commit.refs.every((r) => hiddenRemotes.some((hr) => r.startsWith(`${hr}/`)))
+            )
+            const isDimmed = Boolean(
+              (lineageHashes && lineageHashes.size > 0 && !isLineageHit && !isHead) || isSpotlightDimmed || isHoverBranchDimmed || isRemoteSoloDimmed || isRemoteHiddenDimmed
+            )
+            const isSelected = selectedHash === commit.hash
             const chips = chipsByHash
               ? (chipsByHash.get(commit.hash) ?? EMPTY_CHIPS)
               : commit.refs.length > 0
                 ? refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
                 : EMPTY_CHIPS
             const branch = branchAt.get(commit.hash) || ''
-            const point = points[index]
-            if (!point) return null
-            const isContextActive = contextMenu?.type === 'commit' && contextMenu.commit.hash === commit.hash
-            const isHovered = isContextActive || hoveredHash === commit.hash
-            if (chips.length === 0 && (!branch || !isHovered)) return null
-            const y = scene.commitRow[index] * ROW + ROW / 2
-            const isMerge = commit.parents.length > 1
-            const isCommitCurrent = isCommitCurrentBranch(commit, chips, checkedOut, headIndex, index, currentBranch)
-            const color = laneColor(point.color)
             const nodeRadius = (isMerge ? MERGE_NODE_DOT : NODE_DOT) / 2
-            const nodeX = xAt(point.lane)
-            const x1 = 0
-            const x2 = nodeX - nodeRadius
-            if (x2 <= x1) return null
+            const nodeLayout = resolveGraphNodePosition(point.lane, nodeRadius, graphViewport)
+            const nodeX = nodeLayout.displayX
             return (
-              <line
-                key={`badge:${commit.hash}`}
-                x1={x1}
-                y1={y}
-                x2={x2}
-                y2={y}
-                stroke={color}
-                strokeWidth={isCommitCurrent ? 2 : 1}
-                strokeDasharray={isCommitCurrent ? undefined : '3 3'}
-                strokeOpacity={isCommitCurrent ? 1 : 0.7}
-                strokeLinecap="round"
-              />
+              <span
+                key={commit.hash}
+                data-git-graph-dot
+                data-git-node-hash={commit.hash}
+                data-git-node-pinned={nodeLayout.pinnedSide ?? (nodeLayout.pinned ? 'center' : undefined)}
+                className={cn(
+                  'pointer-events-auto cursor-pointer select-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full leading-none transition-[transform,opacity,box-shadow,background-color,color] duration-150',
+                  isMerge
+                    ? "before:content-[''] before:absolute before:-inset-1.5"
+                    : cn("before:content-[''] before:absolute before:-inset-1 text-[9px] font-semibold", isSelected ? 'text-white' : 'text-ink'),
+                  isSelected && 'z-10',
+                  isLineageHit && 'ring-[1.5px] ring-accent ring-offset-1 ring-offset-[var(--panel)] z-10 shadow-[0_0_6px_var(--accent)]',
+                  isSpotlightHit && 'ring-[1.5px] ring-accent ring-offset-1 ring-offset-[var(--panel)] z-20 shadow-[0_0_8px_var(--accent)]',
+                  isDimmed ? 'opacity-25' : ''
+                )}
+                style={
+                  isMerge
+                    ? {
+                        left: nodeX,
+                        top: y,
+                        width: isSelected ? MERGE_NODE_DOT + 3 : MERGE_NODE_DOT,
+                        height: isSelected ? MERGE_NODE_DOT + 3 : MERGE_NODE_DOT,
+                        background: isSelected ? mergeBorderColor : 'var(--panel)',
+                        border: isSelected ? '1.5px solid var(--panel)' : `${isConflictedMerge ? '2px' : '1.5px'} solid ${mergeBorderColor}`,
+                        boxShadow: isSelected
+                          ? `0 0 0 1.5px ${mergeBorderColor}, 0 1px 4px color-mix(in oklab, ${mergeBorderColor} 42%, transparent)`
+                          : isConflictedMerge
+                            ? `0 0 0 2px color-mix(in oklab, ${mergeBorderColor} 24%, transparent)`
+                            : nodeLayout.pinned && graphViewport.compact
+                              ? `0 0 0 1.5px var(--panel), 0 0 3px color-mix(in oklab, ${tint} 30%, transparent)`
+                              : `0 0 3px color-mix(in oklab, ${tint} 30%, transparent)`,
+                      }
+                    : {
+                        left: nodeX,
+                        top: y,
+                        width: isSelected ? NODE_DOT + 2 : NODE_DOT,
+                        height: isSelected ? NODE_DOT + 2 : NODE_DOT,
+                        background: isSelected ? tint : 'var(--panel)',
+                        boxShadow: isSelected
+                          ? `0 0 0 1.5px var(--panel), 0 1px 4px color-mix(in oklab, ${tint} 44%, transparent)`
+                          : isHead
+                            ? `inset 0 0 0 1.5px ${tint}, 0 0 0 1px var(--panel), 0 0 4px color-mix(in oklab, ${tint} 60%, white)`
+                            : nodeLayout.pinned && graphViewport.compact
+                              ? `inset 0 0 0 1.5px ${tint}, 0 0 0 1.5px var(--panel)`
+                              : `inset 0 0 0 1.5px ${tint}`,
+                        animation: isHead && !isSelected ? 'wt-head-breathe 2.8s ease-in-out infinite' : undefined,
+                        ['--node-tint' as string]: tint,
+                      }
+                }
+                aria-label={`${commit.author}${commit.committer && commit.committer !== commit.author ? ` (${commit.committer})` : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSelect?.(commit)
+                }}
+                onPointerEnter={(event) => {
+                  if (isScrollingRef.current) return
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setHoveredHash(commit.hash)
+                  setHoveredNode({
+                    commit,
+                    x: nodeX,
+                    y,
+                    anchorRect: rect.width > 0 || rect.height > 0 ? { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height } : undefined,
+                    color: tint,
+                    isMerge,
+                    isConflictedMerge,
+                  })
+                }}
+                onPointerLeave={() => {
+                  if (isScrollingRef.current) return
+                  setHoveredNode((prev) => (prev?.commit.hash === commit.hash ? null : prev))
+                  setHoveredHash((prev) => (prev === commit.hash ? null : prev))
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const branchList = [...chips.map((c) => c.label), ...(branch ? [branch] : [])]
+                  setContextMenu({
+                    type: 'commit',
+                    target: 'graph',
+                    commit,
+                    branches: branchList,
+                    color: tint,
+                    anchor: { x: event.clientX, y: event.clientY },
+                  })
+                }}
+              >
+                {isMerge ? (
+                  <span className="size-1 rounded-full shrink-0" style={{ background: isSelected ? '#ffffff' : 'var(--wt-git-merge, var(--wt-merge, #d946ef))' }} aria-hidden />
+                ) : (
+                  <>
+                    {commit.authorAvatarUrl ? (
+                      <GraphAuthorAvatar key={commit.authorAvatarUrl} author={commit.author} src={commit.authorAvatarUrl} size={NODE_DOT - 2} />
+                    ) : (
+                      initials(commit.author)
+                    )}
+                    {isTagged && (
+                      <span
+                        className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full border border-panel bg-[var(--focus-contrast,#3b82f6)] shadow-[0_0_3px_color-mix(in_oklab,var(--focus-contrast,#3b82f6)_60%,transparent)]"
+                        title="Tag"
+                        aria-hidden
+                      />
+                    )}
+                  </>
+                )}
+              </span>
             )
           })}
-          {visibleWipDots.map((dot) => {
-            const isSelected = selectedHash === GIT_WORKTREE_HASH
-            return (
-              <circle
-                key={dot.key}
-                cx={dot.x}
-                cy={dot.y}
-                r={isSelected ? dot.radius + 1 : dot.radius}
-                fill="var(--panel)"
-                stroke={dot.color}
-                strokeWidth={isSelected ? 2.5 : 2}
-                style={isSelected ? { filter: `drop-shadow(0 0 4px ${dot.color})` } : undefined}
-              />
-            )
-          })}
-        </svg>
-        {visibleStashMarks.map((mark) => {
-          const stash = visibleStashes.find((item) => item.hash === mark.hash)
-          if (!stash) return null
-          const tint = mark.color || 'var(--accent)'
-          const isSelected = selectedHash === stash.hash
-          const markX = mark.x
-          return (
-            <span
-              key={mark.key}
-              data-git-graph-dot
-              data-git-node-hash={stash.hash}
-              className={cn(
-                'pointer-events-none select-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-dashed transition-all duration-200',
-                isSelected && 'scale-110 z-10'
-              )}
-              style={{
-                left: markX,
-                top: mark.y,
-                width: NODE_DOT,
-                height: NODE_DOT,
-                borderColor: tint,
-                color: tint,
-                background: 'var(--panel)',
-                boxShadow: isSelected ? `0 0 0 2px var(--panel), 0 0 0 4px ${tint}, 0 0 8px ${tint}` : `0 0 3px color-mix(in oklab, ${tint} 25%, transparent)`,
-              }}
-              aria-label={stash.name}
-            >
-              <LuInbox className="size-2.5" aria-hidden />
-            </span>
-          )
-        })}
-        {visibleCommitIndices.map((index) => {
-          const commit = commits[index]
-          if (!commit) return null
-          const point = points[index]
-          if (!point) return null
-          const y = scene.commitRow[index] * ROW + ROW / 2
-          const tint = laneColor(point.color)
-          const isMerge = commit.parents.length > 1
-          const conflictRecord = conflicts?.[commit.hash]
-          const isConflictedMerge = isMerge && Boolean(conflictRecord?.hasConflict)
-          const conflictSeverity = resolveRecordSeverity(conflictRecord)
-          const hasUnresolvedConflict = conflictSeverity === 'critical'
-          const mergeBorderColor = isConflictedMerge ? styleForConflictSeverity(conflictSeverity).borderColorCss : tint
-          const isLineageHit = lineageHashes?.has(commit.hash)
-          const isSpotlightHit = Boolean(spotlightMap?.get(commit.hash.toLowerCase()))
-          const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
-          const isHead = index === headIndex || commit.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))
-          const isTagged = commit.refs.some((r) => r.startsWith('tag: '))
-          const isHoverBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(commit.hash)
-          const isRemoteSoloDimmed = Boolean(soloRemote && !commit.refs.some((r) => r.startsWith(`${soloRemote}/`) || r === 'HEAD' || r.startsWith('HEAD -> ')))
-          const isRemoteHiddenDimmed = Boolean(
-            hiddenRemotes && hiddenRemotes.length > 0 && commit.refs.length > 0 && commit.refs.every((r) => hiddenRemotes.some((hr) => r.startsWith(`${hr}/`)))
-          )
-          const isDimmed = Boolean(
-            (lineageHashes && lineageHashes.size > 0 && !isLineageHit && !isHead) || isSpotlightDimmed || isHoverBranchDimmed || isRemoteSoloDimmed || isRemoteHiddenDimmed
-          )
-          const isSelected = selectedHash === commit.hash
-          const chips = chipsByHash
-            ? (chipsByHash.get(commit.hash) ?? EMPTY_CHIPS)
-            : commit.refs.length > 0
-              ? refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
-              : EMPTY_CHIPS
-          const branch = branchAt.get(commit.hash) || ''
-          const nodeX = xAt(point.lane)
-          return (
-            <span
-              key={commit.hash}
-              data-git-graph-dot
-              data-git-node-hash={commit.hash}
-              className={cn(
-                'pointer-events-auto cursor-pointer select-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full leading-none transition-all duration-200',
-                !isMerge && 'text-[9px] font-semibold text-ink',
-                isSelected && 'scale-110 z-10',
-                isLineageHit && 'ring-2 ring-accent ring-offset-1 ring-offset-[var(--panel)] scale-110 z-10 shadow-[0_0_8px_var(--accent)]',
-                isSpotlightHit && 'ring-2 ring-accent ring-offset-1 ring-offset-[var(--panel)] scale-125 z-20 shadow-[0_0_12px_var(--accent)]',
-                isDimmed ? 'opacity-25' : ''
-              )}
-              style={
-                isMerge
-                  ? {
-                      left: nodeX,
-                      top: y,
-                      width: MERGE_NODE_DOT,
-                      height: MERGE_NODE_DOT,
-                      background: 'var(--panel)',
-                      border: `${isConflictedMerge ? '2px' : '1.5px'} solid ${mergeBorderColor}`,
-                      boxShadow: isSelected
-                        ? `0 0 0 2px var(--panel), 0 0 0 4px ${mergeBorderColor}, 0 0 10px ${mergeBorderColor}`
-                        : isConflictedMerge
-                          ? `0 0 0 2px color-mix(in oklab, ${mergeBorderColor} 24%, transparent)`
-                          : `0 0 3px color-mix(in oklab, ${tint} 30%, transparent)`,
-                    }
-                  : {
-                      left: nodeX,
-                      top: y,
-                      width: NODE_DOT,
-                      height: NODE_DOT,
-                      background: 'var(--panel)',
-                      boxShadow: isSelected
-                        ? `inset 0 0 0 1.5px ${tint}, 0 0 0 2px var(--panel), 0 0 0 4px ${tint}, 0 0 8px ${tint}`
-                        : isHead
-                          ? `inset 0 0 0 1.5px ${tint}, 0 0 0 1px var(--panel), 0 0 4px color-mix(in oklab, ${tint} 60%, white)`
-                          : `inset 0 0 0 1.5px ${tint}`,
-                      animation: isHead && !isSelected ? 'wt-head-breathe 2.8s ease-in-out infinite' : undefined,
-                      ['--node-tint' as string]: tint,
-                    }
-              }
-              title={`${commit.short || commit.hash.slice(0, 7)} · ${commit.author} (${commit.date})\n${commit.subject}${
-                isConflictedMerge
-                  ? (() => {
-                      const headline = t(hasUnresolvedConflict ? 'git.history.committedConflicts' : 'git.history.historicalConflicts', {
-                        count: conflictRecord?.unresolvedConflictFiles?.length || conflictRecord?.conflictCount || 1,
-                      })
-                      const breakdown = formatConflictBreakdown(conflictRecord?.resolutionSummary, t)
-                        .map((item) => item.label)
-                        .join(' · ')
-                      return `\n${breakdown ? `${headline} (${breakdown})` : headline}`
-                    })()
-                  : ''
-              }`}
-              aria-label={commit.author}
-              onClick={(e) => {
-                e.stopPropagation()
-                onSelect?.(commit)
-              }}
-              onPointerEnter={() => {
-                if (isScrollingRef.current) return
-                setHoveredHash(commit.hash)
-                setHoveredNode({
-                  commit,
-                  x: nodeX,
-                  y,
-                  color: tint,
-                  isMerge,
-                  isConflictedMerge,
-                })
-              }}
-              onPointerLeave={() => {
-                if (isScrollingRef.current) return
-                setHoveredNode((prev) => (prev?.commit.hash === commit.hash ? null : prev))
-                setHoveredHash((prev) => (prev === commit.hash ? null : prev))
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                const branchList = [...chips.map((c) => c.label), ...(branch ? [branch] : [])]
-                setContextMenu({
-                  type: 'commit',
-                  target: 'graph',
-                  commit,
-                  branches: branchList,
-                  color: tint,
-                  anchor: { x: event.clientX, y: event.clientY },
-                })
-              }}
-            >
-              {isMerge ? (
-                <span className="size-1 rounded-full shrink-0" style={{ background: 'var(--wt-git-merge, var(--wt-merge, #d946ef))' }} aria-hidden />
-              ) : (
-                <>
-                  {commit.authorAvatarUrl ? <GraphAuthorAvatar key={commit.authorAvatarUrl} author={commit.author} src={commit.authorAvatarUrl} /> : initials(commit.author)}
-                  {isTagged && (
-                    <span
-                      className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full border border-panel bg-[var(--focus-contrast,#3b82f6)] shadow-[0_0_3px_color-mix(in_oklab,var(--focus-contrast,#3b82f6)_60%,transparent)]"
-                      title="Tag"
-                      aria-hidden
-                    />
-                  )}
-                </>
-              )}
-            </span>
-          )
-        })}
-        {hoveredNode && <GraphHoverCard hoveredNode={hoveredNode} contentWidth={contentWidth} locale={locale} conflicts={conflicts} t={t} />}
+        </div>
       </div>
-    </div>
+      {renderHoverCard && hoveredNode && (
+        <GraphHoverCard hoveredNode={hoveredNode} contentWidth={canvasWidth} scrollLeft={graphViewport.scrollLeft} anchoredOutsidePan locale={locale} conflicts={conflicts} t={t} />
+      )}
+    </>
   )
 })
