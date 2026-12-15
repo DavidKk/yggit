@@ -6,20 +6,26 @@ import {
   getAllowedAutomationLevels,
   getTaskAutomationLevel,
   getWorkdeskAutomationPolicies,
+  getWorkdeskWatchAutomationMap,
   isTaskAutomationSupported,
+  isWatchTaskAutomationEnabled,
   setTaskAutomationLevel,
+  setWatchTaskAutomationEnabled,
   subscribeWorkdeskAutomationPolicies,
   type WorkdeskAutoLevel,
 } from '@/lib/workdesk/automation-policy'
 
-/** Hook reading and updating persisted Workdesk task automation levels reactively across views. */
+/** Hook reading and updating persisted Workdesk rule & watch task automation policies reactively. */
 export function useWorkdeskAutomation() {
   const [policies, setPolicies] = useState<Record<string, Exclude<WorkdeskAutoLevel, 'off'>>>({})
+  const [watchMap, setWatchMap] = useState<Record<string, true>>({})
 
   useEffect(() => {
     setPolicies(getWorkdeskAutomationPolicies())
+    setWatchMap(getWorkdeskWatchAutomationMap())
     return subscribeWorkdeskAutomationPolicies(() => {
       setPolicies(getWorkdeskAutomationPolicies())
+      setWatchMap(getWorkdeskWatchAutomationMap())
     })
   }, [])
 
@@ -30,11 +36,20 @@ export function useWorkdeskAutomation() {
     setPolicies(next)
   }, [])
 
+  const isWatchEnabled = useCallback((taskId: string): boolean => watchMap[taskId] === true || isWatchTaskAutomationEnabled(taskId), [watchMap])
+
+  const setWatchEnabled = useCallback((taskId: string, enabled: boolean) => {
+    const next = setWatchTaskAutomationEnabled(taskId, enabled)
+    setWatchMap(next)
+  }, [])
+
   return {
     policies,
     getLevel,
     setLevel,
     isSupported: isTaskAutomationSupported,
     getAllowedLevels: getAllowedAutomationLevels,
+    isWatchEnabled,
+    setWatchEnabled,
   }
 }

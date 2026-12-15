@@ -580,10 +580,10 @@ export function WorkdeskTaskDetailView({
               </Tooltip>
             </div>
           </div>
-          {isTaskAutomationSupported(effectiveCard.id) && (
+          {(isTaskAutomationSupported(effectiveCard.id) || Boolean(matchedAgentTask)) && (
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel-2/40 px-3 py-1.5 text-[11px]">
               <span className="truncate font-medium text-ink-soft">{t('workdesk.automation.detailBarLabel' as MessageKey) || 'Auto-handle:'}</span>
-              <WorkdeskAutomationLevelSelect taskId={effectiveCard.id} hideWhenLocked compact />
+              <WorkdeskAutomationLevelSelect taskId={effectiveCard.id} kind={matchedAgentTask ? 'watch' : 'program'} hideWhenLocked compact />
             </div>
           )}
 

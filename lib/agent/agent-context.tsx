@@ -190,7 +190,6 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     if (chatMode === 'local') void refreshServerThread()
   }, [chatMode, refreshServerThread])
   const { globalActiveRuns, cancelGlobalRun } = useGlobalAgentRuns(chatMode, { pathname, notify, router, onWatchRunFinished })
-  useWorkdeskAutomationSync({ sessionId, setMessages, notify })
 
   useEffect(() => {
     recordRecentScopeVisit({
@@ -588,6 +587,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       setIsProcessing,
     ]
   )
+  useWorkdeskAutomationSync({ sessionId, setMessages, notify, isProcessing, sendMessage })
 
   const retryMessage = useCallback(
     async (assistantMsgId?: string) => {

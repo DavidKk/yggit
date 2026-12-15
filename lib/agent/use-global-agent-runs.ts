@@ -7,6 +7,7 @@ import type { GitDriverMode } from '@/lib/git/driver'
 import { withDriverModePath } from '@/lib/git/route-mode'
 import { tNow } from '@/lib/i18n/current'
 import { notifyWorkdeskAgentTasksChanged } from '@/lib/workdesk/agent-tasks-client'
+import { WORKDESK_WATCH_RUN_FINISHED_EVENT } from '@/lib/workdesk/automation-policy'
 
 import type { useOptionalRouter } from './agent-context-types'
 import {
@@ -102,6 +103,9 @@ export function useGlobalAgentRuns(
         if (!active) return
         if (event.kind === 'workdesk_watch') {
           notifyWorkdeskAgentTasksChanged()
+          if (event.status === 'completed' && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(WORKDESK_WATCH_RUN_FINISHED_EVENT, { detail: event }))
+          }
         }
         const opts = optionsRef.current
         opts?.onWatchRunFinished?.(event)

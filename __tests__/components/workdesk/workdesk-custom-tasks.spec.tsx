@@ -188,6 +188,18 @@ jest.mock('@/components/sk', () => ({
       {children}
     </div>
   ),
+  Select: ({ value, options, onChange, 'data-testid': testId, 'aria-label': ariaLabel }: any) => (
+    <button type="button" data-testid={testId} aria-label={ariaLabel} onClick={() => onChange?.(options?.[1]?.value || value)}>
+      {options?.find((o: any) => o.value === value)?.label || value}
+    </button>
+  ),
+  Modal: ({ open, children, footer }: any) =>
+    open ? (
+      <div role="dialog">
+        {children}
+        {footer}
+      </div>
+    ) : null,
   Tooltip: ({ content, children }: { content?: React.ReactNode; children: React.ReactNode }) => (
     <span data-tooltip={typeof content === 'string' ? content : undefined}>{children}</span>
   ),

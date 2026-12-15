@@ -3,7 +3,7 @@
 import { Popover } from '@base-ui/react/popover'
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { LuArrowUpRight, LuCircleCheck, LuFlag, LuGitBranch, LuGitMerge, LuListChecks, LuSearch, LuSlidersHorizontal, LuSparkles, LuX } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuCircleCheck, LuFlag, LuGitBranch, LuGitMerge, LuSearch, LuSettings, LuSlidersHorizontal, LuSparkles, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -41,6 +41,11 @@ export function WorkdeskProgramTasksPopover() {
   const [searchQuery, setSearchQuery] = useState('')
   const [skills, setSkills] = useState<SkillDescriptor[]>([])
   const [busyWatchId, setBusyWatchId] = useState<string | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+
+  const toggleGroupCollapsed = useCallback((groupId: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }))
+  }, [])
 
   const { agentTasks, createTask, updateTask } = useWorkdeskAgentTasks()
   const { isEnabled, setEnabled, enableAll, totalCount, enabledCount, disabledCount } = useWorkdeskProgramTasks()
@@ -155,7 +160,17 @@ export function WorkdeskProgramTasksPopover() {
   )
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(nextOpen, eventDetails) => {
+        // Keep the task settings popover open while interacting with portaled Select options or Watch confirmation modal.
+        if (!nextOpen && eventDetails?.reason === 'outside-press') {
+          const target = eventDetails.event?.target as HTMLElement | null
+          if (target?.closest?.('[data-listbox-panel], [role="dialog"]')) return
+        }
+        setOpen(nextOpen)
+      }}
+    >
       <Tooltip content={popoverTitle} placement="bottom" suppressed={open}>
         <Popover.Trigger
           type="button"
@@ -179,30 +194,37 @@ export function WorkdeskProgramTasksPopover() {
       </Tooltip>
 
       <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
+        <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-popover">
           <Popover.Popup
             data-testid="workdesk-program-tasks-popover"
-            className={cn(dropdownPopupClass, 'w-[25rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl p-0 text-xs shadow-xl')}
+            className={cn(dropdownPopupClass, 'w-[26.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl p-0 text-xs shadow-xl')}
           >
             <div className="flex items-center justify-between gap-2 border-b border-line bg-panel-2/70 px-3 py-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <LuSlidersHorizontal className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                 <span className="truncate font-semibold text-ink">{popoverTitle}</span>
               </div>
-              <Button
-                type="button"
-                size="xs"
-                variant="default"
-                data-testid="workdesk-manage-custom-tasks-btn"
-                onClick={() => {
-                  setOpen(false)
-                  router.push(modeHref('/settings/workdesk'))
-                }}
-                className="h-6 shrink-0 gap-1 px-2 text-[11px]"
-              >
-                <span>{manageWatchLabel}</span>
-                <LuArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                {disabledCount > 0 && (
+                  <Button type="button" size="xs" variant="ghost" onClick={enableAll} data-testid="workdesk-program-tasks-enable-all-btn" className="h-6 px-2 text-[11px]">
+                    {enableAllLabel}
+                  </Button>
+                )}
+                <Tooltip content={manageWatchLabel} placement="bottom">
+                  <button
+                    type="button"
+                    data-testid="workdesk-manage-custom-tasks-btn"
+                    aria-label={manageWatchLabel}
+                    onClick={() => {
+                      setOpen(false)
+                      router.push(modeHref('/settings/workdesk'))
+                    }}
+                    className="flex size-6 cursor-pointer items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-[var(--overlay-06)] hover:text-accent"
+                  >
+                    <LuSettings className="size-3.5" aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5 border-b border-line/70 bg-panel px-3 py-2">
@@ -229,108 +251,143 @@ export function WorkdeskProgramTasksPopover() {
               </div>
             </div>
 
-            <div className="max-h-[24rem] divide-y divide-line/60 overflow-y-auto">
-              {filterKind !== 'program' && (
-                <div className="py-1">
-                  <div className="flex items-center justify-between gap-2 px-3 py-1">
-                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
-                      <LuSparkles className="size-3 shrink-0" aria-hidden="true" />
-                      <span>{t('workdesk.programTasks.watchSectionTitle' as MessageKey) || 'Skill Watch Rules'}</span>
-                      <Badge tone="accent" size="mini" dot={false} className="font-mono text-[10px]">
-                        {activeWatchCount}/{watchRows.length}
-                      </Badge>
-                    </div>
-                  </div>
-                  {filteredWatchRows.length === 0 ? (
-                    <div className="px-3 py-2 text-[11px] text-ink-soft">
-                      {normalizedQuery ? t('workdesk.programTasks.emptyFiltered' as MessageKey) || 'No matching tasks found.' : t('workdesk.customTasks.emptySkills' as MessageKey)}
-                    </div>
-                  ) : (
-                    filteredWatchRows.map((row) => (
-                      <div
-                        key={row.skill.id}
-                        data-testid={`workdesk-watch-task-row-${row.skill.id}`}
-                        className="flex items-center justify-between gap-3 px-3 py-1.5 transition-colors hover:bg-[var(--overlay-06)]"
-                      >
+            <div className="max-h-[24rem] overflow-y-auto">
+              {filterKind !== 'program' &&
+                (() => {
+                  const isWatchCollapsed = filterKind === 'all' && !normalizedQuery && Boolean(collapsedGroups.watch)
+                  return (
+                    <div>
+                      {filterKind === 'all' && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setOpen(false)
-                            router.push(modeHref(`/settings/workdesk/${encodeURIComponent(row.skill.id)}`))
-                          }}
-                          className="min-w-0 flex-1 cursor-pointer text-left"
+                          onClick={() => toggleGroupCollapsed('watch')}
+                          aria-expanded={!isWatchCollapsed}
+                          data-testid="workdesk-task-group-header-watch"
+                          className="flex w-full cursor-pointer items-center justify-between gap-2 border-b border-line/60 bg-panel-2/85 px-3 py-1.5 text-left transition-colors hover:bg-panel-2"
                         >
-                          <div className={cn('truncate text-xs font-medium', row.enabled ? 'text-ink' : 'text-ink-soft')}>{row.title}</div>
-                          <div className="line-clamp-1 text-[11px] text-ink-soft">{row.summary}</div>
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+                            <LuSparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                            <span>{t('workdesk.programTasks.watchSectionTitle' as MessageKey) || 'Skill Watch Rules'}</span>
+                            <Badge tone="accent" size="mini" dot={false} className="font-mono text-[10px]">
+                              {activeWatchCount}/{watchRows.length}
+                            </Badge>
+                          </div>
+                          {isWatchCollapsed ? (
+                            <LuChevronRight className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                          ) : (
+                            <LuChevronDown className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                          )}
                         </button>
-                        <SwitchToggle
-                          size="sm"
-                          disabled={busyWatchId === row.skill.id}
-                          checked={row.enabled}
-                          onCheckedChange={() => void handleToggleWatchSkill(row.skill, row.task)}
-                          aria-label={row.title}
-                          data-testid={`workdesk-watch-toggle-${row.skill.id}`}
-                        />
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
+                      )}
+                      {!isWatchCollapsed &&
+                        (filteredWatchRows.length === 0 ? (
+                          <div className="px-3 py-2 text-[11px] text-ink-soft">
+                            {normalizedQuery
+                              ? t('workdesk.programTasks.emptyFiltered' as MessageKey) || 'No matching tasks found.'
+                              : t('workdesk.customTasks.emptySkills' as MessageKey)}
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-line/40 py-0.5">
+                            {filteredWatchRows.map((row) => (
+                              <div
+                                key={row.skill.id}
+                                data-testid={`workdesk-watch-task-row-${row.skill.id}`}
+                                className="flex items-center justify-between gap-3 px-3 py-1.5 transition-colors hover:bg-[var(--overlay-06)]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpen(false)
+                                    router.push(modeHref(`/settings/workdesk/${encodeURIComponent(row.skill.id)}`))
+                                  }}
+                                  className="min-w-0 flex-1 cursor-pointer text-left"
+                                >
+                                  <div className={cn('truncate text-xs font-medium', row.enabled ? 'text-ink' : 'text-ink-soft')}>{row.title}</div>
+                                  <div className="line-clamp-1 text-[11px] text-ink-soft">{row.summary}</div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  {row.enabled && row.task && <WorkdeskAutomationLevelSelect taskId={row.task.id} kind="watch" compact />}
+                                  <SwitchToggle
+                                    size="sm"
+                                    disabled={busyWatchId === row.skill.id}
+                                    checked={row.enabled}
+                                    onCheckedChange={() => void handleToggleWatchSkill(row.skill, row.task)}
+                                    aria-label={row.title}
+                                    data-testid={`workdesk-watch-toggle-${row.skill.id}`}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                    </div>
+                  )
+                })()}
 
               {filterKind !== 'watch' && (
-                <div className="py-1">
-                  <div className="flex items-center justify-between gap-2 px-3 py-1">
-                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                      <LuListChecks className="size-3 shrink-0" aria-hidden="true" />
-                      <span>{t('workdesk.programTasks.programSectionTitle' as MessageKey) || 'Program Tasks'}</span>
-                      <Badge tone="neutral" size="mini" dot={false} className="font-mono text-[10px]">
-                        {enabledCount}/{totalCount}
-                      </Badge>
-                    </div>
-                    {disabledCount > 0 && (
-                      <Button type="button" size="xs" variant="ghost" onClick={enableAll} data-testid="workdesk-program-tasks-enable-all-btn" className="h-5 px-1.5 text-[10px]">
-                        {enableAllLabel}
-                      </Button>
-                    )}
-                  </div>
+                <div>
                   {filteredProgramLanes.length === 0 ? (
                     <div className="px-3 py-2 text-[11px] text-ink-soft">{t('workdesk.programTasks.emptyFiltered' as MessageKey) || 'No matching tasks found.'}</div>
                   ) : (
-                    filteredProgramLanes.map(({ lane, items }) => {
+                    filteredProgramLanes.map(({ lane, items }, laneIdx) => {
                       const laneTitle = t(`workdesk.lane.${lane.id}` as MessageKey)
+                      const groupKey = `lane_${lane.id}`
+                      const isCollapsed = !normalizedQuery && Boolean(collapsedGroups[groupKey])
+                      const enabledInLane = items.filter((it) => isEnabled(it.task.id)).length
                       return (
-                        <div key={lane.id} className="py-0.5">
-                          <div className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                            {lane.icon}
-                            <span>{laneTitle}</span>
-                          </div>
-                          <div className="flex flex-col">
-                            {items.map(({ task, title, summary }) => {
-                              const enabled = isEnabled(task.id)
-                              return (
-                                <div
-                                  key={task.id}
-                                  data-testid={`workdesk-program-task-row-${task.id}`}
-                                  className="flex items-center justify-between gap-3 px-3 py-1.5 transition-colors hover:bg-[var(--overlay-06)]"
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className={cn('truncate text-xs font-medium', enabled ? 'text-ink' : 'text-ink-soft line-through decoration-ink-soft/40')}>{title}</div>
-                                    <div className="line-clamp-1 text-[11px] text-ink-soft">{summary}</div>
+                        <div key={lane.id}>
+                          <button
+                            type="button"
+                            onClick={() => toggleGroupCollapsed(groupKey)}
+                            aria-expanded={!isCollapsed}
+                            data-testid={`workdesk-task-group-header-${lane.id}`}
+                            className={cn(
+                              'flex w-full cursor-pointer items-center justify-between gap-2 border-b border-line/60 bg-panel-2/85 px-3 py-1.5 text-left transition-colors hover:bg-panel-2',
+                              (laneIdx > 0 || filterKind === 'all') && 'border-t border-t-line/60'
+                            )}
+                          >
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+                              {lane.icon}
+                              <span>{laneTitle}</span>
+                              <Badge tone="neutral" size="mini" dot={false} className="font-mono text-[10px]">
+                                {enabledInLane}/{items.length}
+                              </Badge>
+                            </div>
+                            {isCollapsed ? (
+                              <LuChevronRight className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                            ) : (
+                              <LuChevronDown className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                            )}
+                          </button>
+                          {!isCollapsed && (
+                            <div className="flex flex-col divide-y divide-line/40 py-0.5">
+                              {items.map(({ task, title, summary }) => {
+                                const enabled = isEnabled(task.id)
+                                return (
+                                  <div
+                                    key={task.id}
+                                    data-testid={`workdesk-program-task-row-${task.id}`}
+                                    className="flex items-center justify-between gap-3 px-3 py-1.5 transition-colors hover:bg-[var(--overlay-06)]"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className={cn('truncate text-xs font-medium', enabled ? 'text-ink' : 'text-ink-soft line-through decoration-ink-soft/40')}>{title}</div>
+                                      <div className="line-clamp-1 text-[11px] text-ink-soft">{summary}</div>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-2">
+                                      {enabled && <WorkdeskAutomationLevelSelect taskId={task.id} compact />}
+                                      <SwitchToggle
+                                        size="sm"
+                                        checked={enabled}
+                                        onCheckedChange={(next) => setEnabled(task.id, next)}
+                                        aria-label={title}
+                                        data-testid={`workdesk-program-toggle-${task.id}`}
+                                      />
+                                    </div>
                                   </div>
-                                  <div className="flex shrink-0 items-center gap-1.5">
-                                    {enabled && <WorkdeskAutomationLevelSelect taskId={task.id} compact />}
-                                    <SwitchToggle
-                                      size="sm"
-                                      checked={enabled}
-                                      onCheckedChange={(next) => setEnabled(task.id, next)}
-                                      aria-label={title}
-                                      data-testid={`workdesk-program-toggle-${task.id}`}
-                                    />
-                                  </div>
-                                </div>
-                              )
-                            })}
-                          </div>
+                                )
+                              })}
+                            </div>
+                          )}
                         </div>
                       )
                     })

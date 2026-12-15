@@ -21,6 +21,8 @@ const SEARCH_THRESHOLD = 10
 export type SelectOption = {
   value: string
   label: string
+  /** Optional concise text shown in the closed trigger button while keeping full `label` in the menu. */
+  triggerLabel?: string
   disabled?: boolean
   /** 选项上方渲染分割线 */
   divider?: boolean
@@ -58,6 +60,11 @@ export type SelectProps = {
   invalid?: boolean
   error?: ReactNode
   warn?: ReactNode
+  /** Optional icon rendered before the selected label inside the custom trigger button. */
+  leadingIcon?: ReactNode
+  /** Optional class override for the trigger button (e.g. compact height or accent state). */
+  triggerClassName?: string
+  'data-testid'?: string
 }
 
 export function Select({
@@ -79,6 +86,9 @@ export function Select({
   invalid = false,
   error,
   warn,
+  leadingIcon,
+  triggerClassName,
+  'data-testid': dataTestId,
 }: SelectProps) {
   const resolvedInvalid = invalid || Boolean(error)
   const resolvedWarn = !resolvedInvalid && Boolean(warn)
@@ -96,7 +106,7 @@ export function Select({
   const [query, setQuery] = useState('')
 
   const selected = options.find((o) => o.value === value)
-  const label = selected?.label ?? resolvedPlaceholder
+  const label = selected?.triggerLabel ?? selected?.label ?? resolvedPlaceholder
   const searchable = options.length > SEARCH_THRESHOLD
   const visibleOptions = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
@@ -160,6 +170,7 @@ export function Select({
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         close()
         triggerRef.current?.focus()
       }
@@ -325,6 +336,7 @@ export function Select({
       ref={triggerRef}
       id={id}
       type="button"
+      data-testid={dataTestId}
       className={cn(
         embedded
           ? cn(
@@ -345,7 +357,8 @@ export function Select({
               controlDisabled,
               open && 'border-accent',
               resolvedInvalid && 'border-fail',
-              resolvedWarn && 'border-warn'
+              resolvedWarn && 'border-warn',
+              triggerClassName
             )
       )}
       disabled={disabled}
@@ -356,11 +369,14 @@ export function Select({
       onClick={() => (open ? close() : openPanel())}
       onKeyDown={onTriggerKey}
     >
-      {embedded || open ? (
-        <span className={cn('min-w-0 truncate whitespace-nowrap text-left', !selected && 'text-ink-soft')}>{label}</span>
-      ) : (
-        <TruncateText text={label} className={cn('whitespace-nowrap text-left', !selected && 'text-ink-soft')} />
-      )}
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        {leadingIcon ? <span className="inline-flex shrink-0 items-center">{leadingIcon}</span> : null}
+        {embedded || open ? (
+          <span className={cn('min-w-0 truncate whitespace-nowrap text-left', !selected && 'text-ink-soft')}>{label}</span>
+        ) : (
+          <TruncateText text={label} className={cn('min-w-0 whitespace-nowrap text-left', !selected && 'text-ink-soft')} />
+        )}
+      </span>
       <IoChevronDown className="shrink-0 text-ink-soft" size={size === 'mini' ? 12 : 14} aria-hidden />
     </button>
   )

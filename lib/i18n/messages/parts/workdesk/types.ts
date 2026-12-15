@@ -248,14 +248,32 @@ export interface WorkdeskMessages {
     levelOff: string
     levelSafeOnly: string
     levelSafeAndWarn: string
+    levelAll: string
+    levelWatchAuto: string
+    optionOff: string
+    optionSafeOnly: string
+    optionSafeAndWarn: string
+    optionAllTiered: string
+    optionAllAgent: string
+    optionWatchAuto: string
+    optionWatchNoTier: string
     lockedBadge: string
     lockedTooltip: string
     selectorAriaLabel: string
     selectorTooltip: string
+    watchSelectorTooltip: string
     detailBarLabel: string
     agentCardPrefix: string
     agentMessageLead: string
     executedToast: string
+    highRiskConfirmTitle: string
+    highRiskConfirmDesc: string
+    highRiskConfirmEnableBtn: string
+    watchConfirmTitle: string
+    watchConfirmDesc: string
+    watchConfirmEnableBtn: string
+    watchTriggeredToast: string
+    programAgentTriggeredToast: string
   }
   customTasks?: {
     navLabel: string

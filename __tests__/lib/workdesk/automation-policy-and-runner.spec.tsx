@@ -10,11 +10,13 @@ import {
   getAllowedAutomationLevels,
   getTaskAutomationLevel,
   isTaskAutomationSupported,
+  isWatchTaskAutomationEnabled,
   selectAutoRunnableTargets,
   setTaskAutomationLevel,
+  setWatchTaskAutomationEnabled,
   WORKDESK_AUTO_EXECUTED_EVENT,
 } from '@/lib/workdesk/automation-policy'
-import { clearWorkdeskAutomationCooldowns, runWorkdeskAutomationSweep } from '@/lib/workdesk/automation-runner'
+import { clearWorkdeskAutomationCooldowns, dispatchWatchTaskAutomation, runWorkdeskAutomationSweep } from '@/lib/workdesk/automation-runner'
 import type { ScanResult } from '@/lib/workdesk/engine'
 import { resetProgramTasksEnabled, setProgramTaskEnabled } from '@/lib/workdesk/program-tasks'
 import * as schedulerMod from '@/lib/workdesk/scheduler'
@@ -27,6 +29,9 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({
 }))
 
 jest.mock('@/components/sk', () => ({
+  ...jest.requireActual('@/components/sk/Button'),
+  ...jest.requireActual('@/components/sk/Modal'),
+  ...jest.requireActual('@/components/sk/Select'),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
 
@@ -121,22 +126,25 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
     },
   })
 
-  it('locks unsafe tasks, clamps task ceilings, and filters items strictly by automation level', () => {
+  it('supports automation across all program tasks, filters L1/L2 batch targets cleanly, and routes L3/high-risk targets to Agent fallback', async () => {
     expect(isTaskAutomationSupported('clean-stale-stashes')).toBe(true)
     expect(isTaskAutomationSupported('sync-default-branches')).toBe(true)
-    expect(isTaskAutomationSupported('merge-diverged-branches')).toBe(false)
-    expect(isTaskAutomationSupported('review-sensitive-secrets')).toBe(false)
+    expect(isTaskAutomationSupported('merge-diverged-branches')).toBe(true)
+    expect(isTaskAutomationSupported('review-sensitive-secrets')).toBe(true)
 
-    // Locked tasks reject auto-enabling
+    // Non-batch tasks permit off and all (L1-L3 Agent), rejecting batch-only intermediate levels
+    expect(getAllowedAutomationLevels('merge-diverged-branches')).toEqual(['off', 'all'])
     setTaskAutomationLevel('merge-diverged-branches', 'safe_only')
     expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('off')
+    setTaskAutomationLevel('merge-diverged-branches', 'all')
+    expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('all')
 
-    // sync-default-branches clamps safe_and_warn down to safe_only
-    expect(getAllowedAutomationLevels('sync-default-branches')).toEqual(['off', 'safe_only'])
+    // sync-default-branches supports off, safe_only, all; clamps safe_and_warn down to safe_only
+    expect(getAllowedAutomationLevels('sync-default-branches')).toEqual(['off', 'safe_only', 'all'])
     setTaskAutomationLevel('sync-default-branches', 'safe_and_warn')
     expect(getTaskAutomationLevel('sync-default-branches')).toBe('safe_only')
 
-    // clean-stale-stashes permits safe_only and safe_and_warn, never Tier 3 bad
+    // clean-stale-stashes permits off, safe_only, safe_and_warn, all (batch handles L1/L2, Agent handles L3)
     const scan = buildScanResult()
     const l1 = selectAutoRunnableTargets({ taskId: 'clean-stale-stashes', result: scan, level: 'safe_only' })
     expect(l1.itemIds).toEqual(['it_safe'])
@@ -145,6 +153,55 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
     const l2 = selectAutoRunnableTargets({ taskId: 'clean-stale-stashes', result: scan, level: 'safe_and_warn' })
     expect(l2.itemIds).toEqual(['it_safe', 'it_warn'])
     expect(l2.skippedAboveTier).toBe(1)
+
+    const l3Batch = selectAutoRunnableTargets({ taskId: 'clean-stale-stashes', result: scan, level: 'all' })
+    expect(l3Batch.itemIds).toEqual(['it_safe', 'it_warn'])
+
+    // level === 'all' hands off remaining Tier 3 item to Agent while keeping cooldown checks
+    const modeSpy = jest.spyOn(driverMod, 'getDriverMode').mockReturnValue('local')
+    const busySpy = jest.spyOn(schedulerMod, 'isForegroundBusy').mockReturnValue(false)
+    try {
+      setTaskAutomationLevel('merge-diverged-branches', 'off')
+      setTaskAutomationLevel('sync-default-branches', 'off')
+      setTaskAutomationLevel('clean-stale-stashes', 'all')
+      const sendMessage = jest.fn()
+      const onAgentDispatched = jest.fn()
+      const fetchMock = jest.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          taskId: 'clean-stale-stashes',
+          operation: 'clean_stale_stash',
+          dryRun: false,
+          concurrency: 3,
+          perOriginConcurrency: 1,
+          staggerMs: 0,
+          total: 2,
+          succeededCount: 2,
+          alreadyUpToDateCount: 0,
+          skippedCount: 0,
+          failedCount: 0,
+          rateLimitedCount: 0,
+          durationMs: 20,
+          interruptedByRateLimit: false,
+          succeededItems: [],
+          unresolvedItems: [],
+          summaryText: 'ok',
+        }),
+      }))
+
+      await runWorkdeskAutomationSweep(scan, {
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        sendMessage,
+        onAgentDispatched,
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+      expect(sendMessage.mock.calls[0]?.[0]).toContain('stash@{2}')
+      expect(onAgentDispatched).toHaveBeenCalledWith('clean-stale-stashes', 'Clean stashes', 1)
+    } finally {
+      modeSpy.mockRestore()
+      busySpy.mockRestore()
+    }
 
     // Respects cooldown window and disabled task toggle
     const now = Date.now()
@@ -244,7 +301,7 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
     }
   })
 
-  it('renders automation level selector for supported tasks and locked badge for manual-only tasks', () => {
+  it('renders custom Select for all program tasks and enforces secondary confirmation before enabling L3 / high-risk automation', () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root: Root = createRoot(host)
@@ -260,17 +317,146 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
         )
       })
 
-      const stashSelect = host.querySelector<HTMLSelectElement>('[data-testid="workdesk-auto-select-clean-stale-stashes"]')
-      expect(stashSelect?.options.length).toBe(3)
-      const syncSelect = host.querySelector<HTMLSelectElement>('[data-testid="workdesk-auto-select-sync-default-branches"]')
-      expect(syncSelect?.options.length).toBe(2)
-      expect(host.querySelector('[data-testid="workdesk-auto-locked-merge-diverged-branches"]')).not.toBeNull()
+      const stashTrigger = host.querySelector<HTMLButtonElement>('[data-testid="workdesk-auto-select-clean-stale-stashes"]')
+      const syncTrigger = host.querySelector<HTMLButtonElement>('[data-testid="workdesk-auto-select-sync-default-branches"]')
+      const mergeTrigger = host.querySelector<HTMLButtonElement>('[data-testid="workdesk-auto-select-merge-diverged-branches"]')
+      expect(stashTrigger).not.toBeNull()
+      expect(syncTrigger).not.toBeNull()
+      expect(mergeTrigger).not.toBeNull()
+
+      // Custom Select opens portaled listbox options across batch & high-risk tasks
+      act(() => {
+        syncTrigger!.click()
+      })
+      const syncOptions = document.body.querySelectorAll('[data-listbox-panel] [role="option"]')
+      expect(syncOptions).toHaveLength(3)
 
       act(() => {
-        stashSelect!.value = 'safe_only'
-        stashSelect!.dispatchEvent(new Event('change', { bubbles: true }))
+        syncTrigger!.click()
+        stashTrigger!.click()
+      })
+      const stashOptions = Array.from(document.body.querySelectorAll<HTMLElement>('[data-listbox-panel] [role="option"]'))
+      expect(stashOptions).toHaveLength(4)
+
+      act(() => {
+        stashOptions[1]!.click()
       })
       expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('safe_only')
+
+      // Choosing 'all' on high-risk task opens confirmation Modal instead of enabling directly
+      act(() => {
+        mergeTrigger!.click()
+      })
+      const mergeOptions = Array.from(document.body.querySelectorAll<HTMLElement>('[data-listbox-panel] [role="option"]'))
+      expect(mergeOptions).toHaveLength(2)
+      act(() => {
+        mergeOptions[1]!.click()
+      })
+      expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('off')
+      const confirmBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="workdesk-high-risk-auto-confirm-merge-diverged-branches"]')
+      expect(confirmBtn).not.toBeNull()
+
+      act(() => {
+        confirmBtn!.click()
+      })
+      expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('all')
+    } finally {
+      act(() => {
+        root.unmount()
+      })
+      host.remove()
+    }
+  })
+
+  it('requires secondary confirmation to enable Watch task automation, allows instant off, and dispatches Agent deduplicated by run signature', async () => {
+    const taskId = 'agent_watch_demo'
+    expect(isWatchTaskAutomationEnabled(taskId)).toBe(false)
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root: Root = createRoot(host)
+
+    try {
+      act(() => {
+        root.render(<WorkdeskAutomationLevelSelect taskId={taskId} kind="watch" compact />)
+      })
+
+      const trigger = host.querySelector<HTMLButtonElement>(`[data-testid="workdesk-auto-select-${taskId}"]`)
+      expect(trigger).not.toBeNull()
+
+      // Selecting "auto" opens secondary confirmation Modal rather than enabling silently
+      act(() => {
+        trigger!.click()
+      })
+      const opts = Array.from(document.body.querySelectorAll<HTMLElement>('[data-listbox-panel] [role="option"]'))
+      expect(opts).toHaveLength(3)
+      act(() => {
+        opts[1]!.click()
+      })
+      expect(isWatchTaskAutomationEnabled(taskId)).toBe(false)
+      expect(document.body.querySelector(`[data-testid="workdesk-watch-auto-confirm-${taskId}"]`)).not.toBeNull()
+
+      // Confirming enables automation
+      act(() => {
+        document.body.querySelector<HTMLButtonElement>(`[data-testid="workdesk-watch-auto-confirm-${taskId}"]`)!.click()
+      })
+      expect(isWatchTaskAutomationEnabled(taskId)).toBe(true)
+
+      // Switching back to "off" disables immediately without confirmation modal
+      act(() => {
+        trigger!.click()
+      })
+      const offOpts = Array.from(document.body.querySelectorAll<HTMLElement>('[data-listbox-panel] [role="option"]'))
+      act(() => {
+        offOpts[0]!.click()
+      })
+      expect(isWatchTaskAutomationEnabled(taskId)).toBe(false)
+      expect(document.body.querySelector(`[data-testid="workdesk-watch-auto-confirm-${taskId}"]`)).toBeNull()
+
+      // Dispatcher sends Agent prompt once per run/match signature when enabled + local + idle
+      act(() => {
+        setWatchTaskAutomationEnabled(taskId, true)
+      })
+      const modeSpy = jest.spyOn(driverMod, 'getDriverMode').mockReturnValue('local')
+      const busySpy = jest.spyOn(schedulerMod, 'isForegroundBusy').mockReturnValue(false)
+      const sendMessage = jest.fn()
+      const watchTask = {
+        id: taskId,
+        source: 'agent' as const,
+        title: 'Trunk Conflict Watch',
+        description: 'desc',
+        instruction: 'Check broken imports',
+        category: 'merge' as const,
+        enabled: true,
+        createdAt: 1000,
+        updatedAt: 1000,
+        lastRunId: 'run_1',
+        lastRunStatus: 'ok' as const,
+        lastResults: [
+          {
+            matchedAt: 1000,
+            repoKey: 'repo-1',
+            repoAlias: 'admin',
+            branch: 'feature/x',
+            severity: 'warning' as const,
+            summary: 'Missing symbol foo',
+          },
+        ],
+      }
+
+      try {
+        const first = await dispatchWatchTaskAutomation(watchTask, { sendMessage })
+        expect(first).toBe(true)
+        expect(sendMessage).toHaveBeenCalledTimes(1)
+        expect(sendMessage.mock.calls[0]?.[0]).toContain('Trunk Conflict Watch')
+
+        const dup = await dispatchWatchTaskAutomation(watchTask, { sendMessage })
+        expect(dup).toBe(false)
+        expect(sendMessage).toHaveBeenCalledTimes(1)
+      } finally {
+        modeSpy.mockRestore()
+        busySpy.mockRestore()
+      }
     } finally {
       act(() => {
         root.unmount()
