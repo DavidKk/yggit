@@ -533,6 +533,9 @@ export interface AgentChatMessage {
   sessionId?: string
   runId?: string
   traceId?: string
+  /** Internal scope partition metadata for token-budget compaction in unified cross-module sessions; stripped before LLM API requests. */
+  scopeKey?: string
+  scopeLabel?: string
   executionMode?: 'foreground' | 'background_detached'
   parentTaskRunId?: string
   statusTool?: { name: string; branch?: string }

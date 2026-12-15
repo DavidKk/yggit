@@ -32,7 +32,7 @@ import {
   shouldShortCircuitDuplicateToolRound,
   withForcedSynthesisPrompt,
 } from './branch-reply-helper'
-import { createAgentRunId } from './chat-storage'
+import { createAgentRunId, resolveAgentChatProjectKey } from './chat-storage'
 import { buildClientStepTransition } from './concurrent-chat-merge'
 import { compactHistoryForModel, compactToolResultForModel, compactTracePreview, getContextBudgetSpec, resolveModelBudgetTier } from './context-compaction'
 import { parseFallbackToolCalls, stripToolCodeBlocks } from './fallback-tool-parser'
@@ -249,7 +249,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     const combinedExtra = [skillsPrompt, crossScopeAnchor].filter(Boolean).join('\n\n')
     const baseMessages = buildAgentSystemMessages(history, combinedExtra, effectiveConfig)
     const withSystem = shouldAllowAutoCompactPromptDowngrade(effectiveConfig) ? applyCompactPromptIfNeeded(baseMessages, tierOverride) : baseMessages
-    return compactHistoryForModel(withSystem, tierOverride)
+    return compactHistoryForModel(withSystem, tierOverride, resolveAgentChatProjectKey(session.repo || repo, undefined, mode))
   }
 
   let requestHistory = buildSystemHistory(updatedHistory)

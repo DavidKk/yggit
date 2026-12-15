@@ -225,10 +225,15 @@ export async function checkLocalRepoOperability(repoInput: string, options: Repo
 
   let porcelain = ''
   try {
-    const statusRes = await runLocalGit(repoPath, ['status', '--porcelain=v1'])
+    const statusRes = await runLocalGit(repoPath, ['--no-optional-locks', 'status', '--porcelain=v1'])
     porcelain = statusRes.stdout
   } catch {
-    porcelain = ''
+    try {
+      const fallbackRes = await runLocalGit(repoPath, ['status', '--porcelain=v1'])
+      porcelain = fallbackRes.stdout
+    } catch {
+      porcelain = ''
+    }
   }
   const { conflicts: conflictFiles, dirty: dirtyFiles } = parsePorcelainSummary(porcelain)
 

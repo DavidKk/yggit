@@ -6,8 +6,8 @@
   "pooling": "cls",
   "normalize": true,
   "dimensions": 384,
-  "toolsHash": "sha256:3e4ee5559b98ff8c21269c1decb57a01cd9af56b05aab6d764ca0fa3d947c497",
-  "generatedAt": "2026-12-14T15:43:06.948Z",
+  "toolsHash": "sha256:4b33c007adf2e630ed51eae775b4f9516d28c8520501b48b1f6f2f99656018a5",
+  "generatedAt": "2026-12-15T02:17:11.450Z",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -52,7 +52,7 @@
     {
       "name": "execute_workdesk_batch",
       "offset": 8,
-      "contentHash": "sha256:120031a81b299fb10a6b020c43372ed9a6d1d86309d12f1f867be83905e048a5"
+      "contentHash": "sha256:96ce0aadaa0221fc8814691b686b758d51d241a296a1d413d92694bd3d48571e"
     },
     {
       "name": "find_commits",
@@ -142,7 +142,7 @@
     {
       "name": "navigate_ui",
       "offset": 26,
-      "contentHash": "sha256:dde9ce3e50c2d5b5dbad412bf4dc6df48fbb2f5d437d6d9bb865b2259c7cfd03"
+      "contentHash": "sha256:b50dd3ef1051efc3e44bd4a0df4d78be9ab75adc2500e0b6f0dccfce579ae76b"
     },
     {
       "name": "open_project",

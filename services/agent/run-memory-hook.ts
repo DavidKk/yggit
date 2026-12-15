@@ -114,7 +114,11 @@ export function prepareServerRunSystemMessages(params: {
   const combinedExtra = [params.extraSystemPrompt, crossScope].filter(Boolean).join('\n\n')
   const built = buildSystemMessagesForRun(params.history, params.repo, params.branch, combinedExtra, params.config)
   const maybeCompact = shouldAllowAutoCompactPromptDowngrade(params.config) ? applyCompactPromptIfNeeded(built, params.tier) : built
-  return compactHistoryForModel(maybeCompact, params.tier)
+  const currentScopeKey = params.history
+    .slice()
+    .reverse()
+    .find((m) => m.role === 'user')?.scopeKey
+  return compactHistoryForModel(maybeCompact, params.tier, currentScopeKey)
 }
 
 export async function executeServerPlannedStages(params: {

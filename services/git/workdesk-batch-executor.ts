@@ -452,17 +452,44 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
     targetRemote?: string
   }> = []
 
+  const preflightCache = new Map<string, ReturnType<typeof checkLocalRepoOperability>>()
   const preflightResults = await Promise.all(
     targets.map(async (target) => {
       const checkStart = Date.now()
-      const check = await checkLocalRepoOperability(target.repoId, {
-        targetBranch: target.branch,
-        explicitRemote: target.remote,
-        requiresCheckout: operation === 'sync_default_branch' ? Boolean(target.requiresCheckout) : false,
-        blockIfDirtyOnTargetBranch: capability.blockIfDirtyOnTargetBranch,
-        requireRemote: capability.requireRemote,
-      })
-      return { target, check, durationMs: Date.now() - checkStart }
+      const requiresCheckout = operation === 'sync_default_branch' ? Boolean(target.requiresCheckout) : false
+      // Deduplicate repo-level Git status/lock probes across multi-branch items of the same repository so concurrent probes never race on index.lock.
+      const probeKey = `${target.repoId}::${target.remote || ''}::${requiresCheckout ? '1' : '0'}::${capability.blockIfDirtyOnTargetBranch ? '1' : '0'}::${capability.requireRemote ? '1' : '0'}`
+      let baseCheckPromise = preflightCache.get(probeKey)
+      if (!baseCheckPromise) {
+        baseCheckPromise = checkLocalRepoOperability(target.repoId, {
+          explicitRemote: target.remote,
+          requiresCheckout,
+          blockIfDirtyOnTargetBranch: capability.blockIfDirtyOnTargetBranch,
+          requireRemote: capability.requireRemote,
+        })
+        preflightCache.set(probeKey, baseCheckPromise)
+      }
+      const baseCheck = await baseCheckPromise
+      if (!baseCheck.operable) {
+        return { target, check: baseCheck, durationMs: Date.now() - checkStart }
+      }
+      if (
+        operation === 'sync_default_branch' &&
+        baseCheck.isDirty &&
+        baseCheck.currentBranch &&
+        baseCheck.currentBranch === target.branch &&
+        capability.blockIfDirtyOnTargetBranch
+      ) {
+        const dirtyCheck = await checkLocalRepoOperability(target.repoId, {
+          targetBranch: target.branch,
+          explicitRemote: target.remote,
+          requiresCheckout,
+          blockIfDirtyOnTargetBranch: capability.blockIfDirtyOnTargetBranch,
+          requireRemote: capability.requireRemote,
+        })
+        return { target, check: dirtyCheck, durationMs: Date.now() - checkStart }
+      }
+      return { target, check: baseCheck, durationMs: Date.now() - checkStart }
     })
   )
 
@@ -518,7 +545,8 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
 
     operableQueueItems.push({
       id: target.itemId || `${target.repoId}::${target.branch}`,
-      origin: operation === 'clean_merged_branch' ? 'local' : target.origin || check.originHost || 'local',
+      // Local branch cleanup writes `.git/packed-refs` per repo, so shard per repoKey (1 per repo in parallel across repos).
+      origin: operation === 'clean_merged_branch' ? check.repoKey : target.origin || check.originHost || 'local',
       repoKey: check.repoKey,
       target,
       resolvedRepoPath: check.repoPath,
@@ -546,10 +574,11 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
   } else if (operableQueueItems.length > 0) {
     let queueSucceeded = 0
     let queueUnresolved = unresolvedItems.length
+    const effectivePerOriginConcurrency = operation === 'clean_merged_branch' ? 1 : perOriginConcurrency
     const outcomes = await executeOriginAwareQueue<(typeof operableQueueItems)[number], WorkdeskBatchItemResult>({
       items: operableQueueItems,
       concurrency,
-      perOriginConcurrency,
+      perOriginConcurrency: effectivePerOriginConcurrency,
       staggerMs,
       signal: input.signal,
       isOriginCoolingDown: (origin) => getOriginCooldownRemainingSec(origin),

@@ -303,6 +303,10 @@ describe('Project list checklist, Markdown project chips, and auto-switch naviga
 
     const bullets = host.querySelectorAll('li')
     expect(bullets).toHaveLength(2)
+    expect(bullets[0]?.getAttribute('data-batch-status')).toBe('fail')
+    expect(bullets[0]?.querySelector('svg')).not.toBeNull()
+    expect(bullets[1]?.getAttribute('data-batch-status')).toBe('ok')
+    expect(bullets[1]?.querySelector('svg')).not.toBeNull()
     // Partial failure (1 failed + 1 succeeded) must NOT use green ok badge
     expect(host.textContent).toContain('已执行')
     const failedChip = host.querySelector<HTMLButtonElement>('button[data-project-id="repo-runner"]')
@@ -371,5 +375,36 @@ describe('Project list checklist, Markdown project chips, and auto-switch naviga
     expect(host.querySelector('button[data-project-id="repo-admin"]')).not.toBeNull()
     expect(host.querySelector('button[data-project-id="repo-runner"]')).not.toBeNull()
     expect(host.querySelector('button[data-project-id="repo-test"]')).toBeNull()
+  })
+
+  it('renders clear success, skipped, and failure status icons on batch result list items', async () => {
+    const spotlightCtx = buildSpotlightCtx()
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={spotlightCtx}>
+            <AgentFormattedMessage
+              content={[
+                '已通过安全队列完成任务【clean-merged-branches】：',
+                '- `admin` (`feat/old-1`) · 已清理分支 feat/old-1',
+                '- `admin` (`feat/old-2`) · 分支 feat/old-2 已清理或不存在',
+                '- `admin` (`feat/wip`) · 当前正在检出 `feat/wip`，已安全跳过',
+                '- `browserless-runner-go` (`master`) · 同步失败：无拉取权限',
+              ].join('\n')}
+            />
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const items = Array.from(host.querySelectorAll('li'))
+    expect(items).toHaveLength(4)
+    expect(items[0]?.getAttribute('data-batch-status')).toBe('ok')
+    expect(items[1]?.getAttribute('data-batch-status')).toBe('up_to_date')
+    expect(items[2]?.getAttribute('data-batch-status')).toBe('warn')
+    expect(items[3]?.getAttribute('data-batch-status')).toBe('fail')
+    for (const li of items) {
+      expect(li.querySelector('svg')).not.toBeNull()
+    }
   })
 })

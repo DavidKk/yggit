@@ -343,63 +343,77 @@ class WorkdeskEngine {
   }
 
   /**
-   * Optimistically clear resolved `sync-default-branches` findings for a repo/branch
-   * after `sync_branch` succeeds, then refresh ONLY that repository in the background.
+   * Optimistically mark resolved Workdesk findings (`default-branch-sync` or `clean-merged-branch`)
+   * in client state after batch/single execution, then refresh affected repositories once in background.
    */
-  public markBranchSynced(repoTarget: string, branchName?: string): void {
-    const normalizedTarget = repoTarget.trim().toLowerCase()
-    if (!normalizedTarget) return
+  public markBatchItemsResolved(scenarioId: 'default-branch-sync' | 'clean-merged-branch', items: ReadonlyArray<{ repoId: string; branch?: string }>): void {
+    const normalizedTargets = items
+      .map((item) => ({
+        target: item.repoId.trim().toLowerCase(),
+        branch: item.branch?.trim(),
+      }))
+      .filter((item) => Boolean(item.target))
+    if (normalizedTargets.length === 0) return
+
+    const matchesRepoTarget = (normalizedTarget: string, repoId: string, repoAlias: string): boolean => {
+      const targetSegments = normalizedTarget.split(/[/\\?#]/).filter(Boolean)
+      const id = repoId.toLowerCase()
+      const alias = repoAlias.toLowerCase()
+      return (
+        id === normalizedTarget ||
+        alias === normalizedTarget ||
+        normalizedTarget.endsWith(`/${alias}`) ||
+        normalizedTarget.endsWith(`\\${alias}`) ||
+        targetSegments.includes(alias) ||
+        targetSegments.includes(id)
+      )
+    }
 
     if (this.cachedResult) {
-      const targetSegments = normalizedTarget.split(/[/\\?#]/).filter(Boolean)
-      const matchesRepo = (repoId: string, repoAlias: string): boolean => {
-        const id = repoId.toLowerCase()
-        const alias = repoAlias.toLowerCase()
-        return (
-          id === normalizedTarget ||
-          alias === normalizedTarget ||
-          normalizedTarget.endsWith(`/${alias}`) ||
-          normalizedTarget.endsWith(`\\${alias}`) ||
-          targetSegments.includes(alias) ||
-          targetSegments.includes(id)
-        )
-      }
-
       let changed = false
       const nextFindings = this.cachedResult.findings.map((f) => {
-        if (f.kind !== 'sync' || f.scenarioId !== 'default-branch-sync' || f.lifecycle !== 'open') return f
-        if (!matchesRepo(f.repoId, f.repoAlias)) return f
-        if (branchName && f.target?.name && f.target.name !== branchName) return f
+        const findingScenario = f.scenarioId || f.evidence?.ruleId
+        if (f.kind !== 'sync' || findingScenario !== scenarioId || f.lifecycle !== 'open') return f
+        const matched = normalizedTargets.some(({ target, branch }) => matchesRepoTarget(target, f.repoId, f.repoAlias) && (!branch || !f.target?.name || f.target.name === branch))
+        if (!matched) return f
         changed = true
         return { ...f, lifecycle: 'resolved' as const }
       })
 
       if (changed) {
         const dismissedIds = getDismissedCardIds()
-        const { cards, items } = clusterFindingsToCards(nextFindings, dismissedIds)
+        const { cards, items: clusteredItems } = clusterFindingsToCards(nextFindings, dismissedIds)
         const now = Date.now()
         const nextResult: ScanResult = {
           lastChecked: now,
           findings: nextFindings,
           cards,
-          items,
+          items: clusteredItems,
         }
         void saveWorkdeskStore(buildPersistedWorkdeskStore(now, nextFindings))
         this.notify(nextResult)
       }
     }
 
-    // Refresh only the affected repository rather than rescanning the entire catalog
+    const uniqueTargets = Array.from(new Set(normalizedTargets.map((item) => item.target)))
     void getGitDriver()
       .getProjects()
       .then((catalog) => {
-        const match = (catalog.projects || []).find((project) => matchesProjectTarget(project, normalizedTarget))
-        if (match) {
-          return this.scan({ specificProjects: [match], force: true })
+        const matchedProjects = (catalog.projects || []).filter((project) => uniqueTargets.some((target) => matchesProjectTarget(project, target)))
+        if (matchedProjects.length > 0) {
+          return this.scan({ specificProjects: matchedProjects, force: true })
         }
         return undefined
       })
       .catch(() => {})
+  }
+
+  /**
+   * Optimistically clear resolved `sync-default-branches` findings for a repo/branch
+   * after `sync_branch` succeeds, then refresh ONLY that repository in the background.
+   */
+  public markBranchSynced(repoTarget: string, branchName?: string): void {
+    this.markBatchItemsResolved('default-branch-sync', [{ repoId: repoTarget, branch: branchName }])
   }
 
   private async probeOrReadProject(input: {

@@ -128,6 +128,65 @@ export function dispatchFallbackUiNavigation(userPrompt: string, assistantConten
   }
 }
 
+export const DOCK_MODE_SESSION_STORAGE_KEY = 'yggit.agent.dock_mode.v1'
+
+/** Read persisted sidebar dock mode across page switches in the current browser session. */
+export function readStoredDockMode(): AgentDockMode {
+  if (typeof window === 'undefined') return 'collapsed'
+  try {
+    const raw = window.sessionStorage.getItem(DOCK_MODE_SESSION_STORAGE_KEY)?.trim()
+    if (raw === 'collapsed' || raw === 'quick-card' || raw === 'dock-right' || raw === 'dock-bottom' || raw === 'modal') {
+      return raw
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'collapsed'
+}
+
+/** Persist sidebar dock mode for the current browser session so cross-module jumps keep the drawer open. */
+export function writeStoredDockMode(mode: AgentDockMode): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(DOCK_MODE_SESSION_STORAGE_KEY, mode)
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+/** Resolve logical app route for cross-domain `navigate_ui` destinations (`workdesk*`, `settings_*`, `git_home`). */
+export function resolveUiNavigationRoute(params: { target: string; taskId?: string; itemId?: string }): string | null {
+  const { target, taskId, itemId } = params
+  if (target === 'workdesk') return '/workdesk'
+  if (target === 'workdesk_task') {
+    const cleanTask = taskId?.trim()
+    return cleanTask ? `/workdesk/tasks/${encodeURIComponent(cleanTask)}` : '/workdesk'
+  }
+  if (target === 'workdesk_item') {
+    const cleanTask = taskId?.trim()
+    const cleanItem = itemId?.trim()
+    if (cleanTask && cleanItem) return `/workdesk/tasks/${encodeURIComponent(cleanTask)}/items/${encodeURIComponent(cleanItem)}`
+    if (cleanTask) return `/workdesk/tasks/${encodeURIComponent(cleanTask)}`
+    return '/workdesk'
+  }
+  if (target === 'git_home') return '/git'
+  if (target.startsWith('settings_')) {
+    const routeMap: Record<string, string> = {
+      settings_models_new: '/settings/models/new',
+      settings_models: '/settings/models',
+      settings_prompts: '/settings/prompts',
+      settings_skills: '/settings/skills',
+      settings_mcp: '/settings/mcp',
+      settings_privacy: '/settings/privacy',
+      settings_permissions: '/settings/permissions',
+      settings_general: '/settings/general',
+      settings_menus: '/settings/menus',
+    }
+    return routeMap[target] || `/settings/${target.replace('settings_', '')}`
+  }
+  return null
+}
+
 /** Apply UI navigation, spotlight, and preference side effects returned by a tool call; returns true if navigation occurred. */
 export function applyToolExecutionSideEffects(params: {
   toolExec: ToolExecutionResponse
@@ -153,24 +212,12 @@ export function applyToolExecutionSideEffects(params: {
     spotlightCtx.setCodeAnnotation(toolExec.codeAnnotation)
   }
   if (toolExec.uiNavigation) {
-    const target = toolExec.uiNavigation.target
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: toolExec.uiNavigation }))
     }
-    if (target.startsWith('settings_') || target === 'git_home') {
-      const routeMap: Record<string, string> = {
-        settings_models_new: '/settings/models/new',
-        settings_models: '/settings/models',
-        settings_prompts: '/settings/prompts',
-        settings_skills: '/settings/skills',
-        settings_mcp: '/settings/mcp',
-        settings_privacy: '/settings/privacy',
-        settings_permissions: '/settings/permissions',
-        settings_general: '/settings/general',
-        settings_menus: '/settings/menus',
-        git_home: '/git',
-      }
-      const route = withDriverModePath(routeMap[target] || `/settings/${target.replace('settings_', '')}`, mode)
+    const logicalRoute = resolveUiNavigationRoute(toolExec.uiNavigation)
+    if (logicalRoute) {
+      const route = withDriverModePath(logicalRoute, mode)
       navigated = true
       if (typeof window !== 'undefined') {
         if (router) router.push(route)
@@ -222,7 +269,11 @@ export function loadStoredRedactionOptions(): RedactionOptions {
   }
 }
 
-export function applyServerUiEffectsToSpotlight(effects: ClientServerUiEffect[], spotlightCtx: SpotlightContextValue | null): void {
+export function applyServerUiEffectsToSpotlight(
+  effects: ClientServerUiEffect[],
+  spotlightCtx: SpotlightContextValue | null,
+  navigation?: { mode: GitDriverMode; router: ReturnType<typeof useRouter> | null }
+): void {
   for (const eff of effects) {
     if (eff.tool === 'spotlight_commits' && Array.isArray(eff.args.targets)) {
       spotlightCtx?.setSpotlightTargets(eff.args.targets as SpotlightTarget[])
@@ -241,6 +292,26 @@ export function applyServerUiEffectsToSpotlight(effects: ClientServerUiEffect[],
       } satisfies AgentCodeAnnotation)
     } else if (eff.tool === 'set_ui_theme' && typeof eff.args.theme === 'string') {
       writeStoredTheme(eff.args.theme as ThemePreference)
+    } else if (eff.tool === 'navigate_ui' && typeof eff.args.target === 'string') {
+      const target = eff.args.target
+      const taskId = typeof eff.args.taskId === 'string' ? eff.args.taskId : undefined
+      const itemId = typeof eff.args.itemId === 'string' ? eff.args.itemId : undefined
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('yggit:ui_navigate', { detail: { target, taskId, itemId, reason: eff.args.reason } }))
+      }
+      const logical = resolveUiNavigationRoute({ target, taskId, itemId })
+      if (logical && navigation) {
+        const route = withDriverModePath(logical, navigation.mode)
+        if (navigation.router) navigation.router.push(route)
+        else if (typeof window !== 'undefined') window.location.href = route
+      }
+    } else if (eff.tool === 'open_project' && typeof eff.args.url === 'string' && navigation) {
+      const url = withDriverModePath(eff.args.url, navigation.mode)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('yggit:open_project', { detail: { project: eff.args.project, url } }))
+      }
+      if (navigation.router) navigation.router.push(url)
+      else if (typeof window !== 'undefined') window.location.href = url
     }
   }
 }

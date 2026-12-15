@@ -363,15 +363,21 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     function: {
       name: 'navigate_ui',
       description:
-        'Navigate to an application page or open a specific UI panel when the user asks to open settings, switch views, or inspect a section of Yggdrasil (e.g. "帮我打开设置", "打开设置页", "进入模型设置", "打开隐私脱敏设置", "打开通用设置", "打开右键菜单设置", "打开工作区", "打开提交面板", "打开冲突处理", "查看工作树").',
+        'Navigate across Yggdrasil application views, Workdesk boards/task details/items, settings pages, or open a repository sidebar panel (e.g. "跳转到工作台", "打开工作台某项", "打开设置页", "打开冲突处理"). Keeps the current Agent conversation continuous across jumps.',
       parameters: {
         type: 'object',
         properties: {
           target: {
             type: 'string',
             enum: [
+              'workdesk',
+              'workdesk_task',
+              'workdesk_item',
               'settings_models_new',
               'settings_models',
+              'settings_prompts',
+              'settings_skills',
+              'settings_mcp',
               'settings_privacy',
               'settings_permissions',
               'settings_general',
@@ -385,11 +391,19 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
               'git_home',
             ],
             description:
-              'The page or panel destination: "settings_models_new" (新增模型接入界面，当用户说"接入新模型"、"新增模型"、"接入CHATGPT/OPENAI/CLAUDE模型"时调用此目标), "settings_models" (模型接入与配置设置列表), "settings_privacy" (隐私与脱敏设置), "settings_permissions" (Agent 操作权限设置), "settings_general" (通用设置), "settings_menus" (右键菜单设置), "panel_commit" (工作区/未提交改动/提交面板), "panel_conflicts" (三向合并冲突解决面板), "panel_worktree" (Worktree 工作树管理), "panel_branches" (分支面板), "panel_stash" (Stash 暂存记录), "git_home" (仓库首页). Default is "settings_models" for general settings requests.',
+              'Destination view or panel: "workdesk" (工作台首页), "workdesk_task" (工作台任务详情页，配 taskId), "workdesk_item" (工作台具体排查项详情页，配 taskId 和 itemId), "settings_models_new", "settings_models", "settings_prompts", "settings_skills", "settings_mcp", "settings_privacy", "settings_permissions", "settings_general", "settings_menus", "panel_commit", "panel_conflicts", "panel_worktree", "panel_branches", "panel_stash", "panel_tags", "git_home".',
+          },
+          taskId: {
+            type: 'string',
+            description: 'Optional Workdesk card/task ID when navigating to "workdesk_task" or "workdesk_item".',
+          },
+          itemId: {
+            type: 'string',
+            description: 'Optional Workdesk finding/item ID when navigating to "workdesk_item".',
           },
           reason: {
             type: 'string',
-            description: 'Brief reason or explanation for navigating, e.g. "打开模型接入设置"',
+            description: 'Brief reason or explanation for navigating, e.g. "跳转到工作台任务详情页"',
           },
         },
         required: ['target'],
@@ -578,11 +592,11 @@ export async function executeAgentTool(
     }
     if (typeof window !== 'undefined' && toolName === 'execute_workdesk_batch' && data?.dryRun !== true && Array.isArray(data?.succeededItems)) {
       const { workdeskEngine } = await import('@/lib/workdesk/engine')
-      for (const item of data.succeededItems as Array<{ repoId?: unknown; branch?: unknown }>) {
-        if (typeof item?.repoId === 'string' && item.repoId) {
-          workdeskEngine.markBranchSynced(item.repoId, typeof item.branch === 'string' ? item.branch : undefined)
-        }
-      }
+      const scenarioId = data?.operation === 'clean_merged_branch' || args.taskId === 'clean-merged-branches' ? 'clean-merged-branch' : 'default-branch-sync'
+      const resolvedItems = (data.succeededItems as Array<{ repoId?: unknown; branch?: unknown }>)
+        .filter((item): item is { repoId: string; branch?: unknown } => typeof item?.repoId === 'string' && Boolean(item.repoId))
+        .map((item) => ({ repoId: item.repoId, branch: typeof item.branch === 'string' ? item.branch : undefined }))
+      workdeskEngine.markBatchItemsResolved(scenarioId, resolvedItems)
     }
     // If the data returned spotlight targets, include them
     const spotlightTargets = Array.isArray(data.spotlightTargets) ? (data.spotlightTargets as SpotlightTarget[]) : undefined

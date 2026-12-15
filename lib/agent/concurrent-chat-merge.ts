@@ -133,7 +133,15 @@ export function canDispatchConcurrentTurn(params: { serverActiveCount: number; c
 }
 
 /** Build optimistic user + assistant placeholder messages sharing a canonical `runId`. */
-export function buildConcurrentTurnMessages(params: { content: string; sessionId: string; runId: string; quotedMessage?: AgentChatMessage['quotedMessage']; now?: number }): {
+export function buildConcurrentTurnMessages(params: {
+  content: string
+  sessionId: string
+  runId: string
+  quotedMessage?: AgentChatMessage['quotedMessage']
+  scopeKey?: string
+  scopeLabel?: string
+  now?: number
+}): {
   userMessage: AgentChatMessage
   assistantMessage: AgentChatMessage
 } {
@@ -145,6 +153,8 @@ export function buildConcurrentTurnMessages(params: { content: string; sessionId
       content: params.content,
       sessionId: params.sessionId,
       runId: params.runId,
+      ...(params.scopeKey ? { scopeKey: params.scopeKey } : {}),
+      ...(params.scopeLabel ? { scopeLabel: params.scopeLabel } : {}),
       ...(params.quotedMessage ? { quotedMessage: params.quotedMessage } : {}),
       createdAt: ts,
     },
@@ -154,6 +164,8 @@ export function buildConcurrentTurnMessages(params: { content: string; sessionId
       content: '',
       sessionId: params.sessionId,
       runId: params.runId,
+      ...(params.scopeKey ? { scopeKey: params.scopeKey } : {}),
+      ...(params.scopeLabel ? { scopeLabel: params.scopeLabel } : {}),
       isStreaming: true,
       createdAt: ts + 1,
     },

@@ -32,6 +32,8 @@ export interface ToolExecutionResponse {
   codeAnnotation?: AgentCodeAnnotation
   uiNavigation?: {
     target: string
+    taskId?: string
+    itemId?: string
     reason?: string
   }
   projectNavigation?: {
@@ -110,11 +112,13 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
 
   if (toolName === 'navigate_ui') {
     const target = String(args.target || 'settings_models')
+    const taskId = typeof args.taskId === 'string' && args.taskId.trim() ? args.taskId.trim() : undefined
+    const itemId = typeof args.itemId === 'string' && args.itemId.trim() ? args.itemId.trim() : undefined
     const reason = args.reason ? String(args.reason) : '打开对应页面'
     return {
       ok: true,
-      result: { message: `已为您打开界面: ${target}`, target, reason },
-      uiNavigation: { target, reason },
+      result: { message: `已为您打开界面: ${target}`, target, ...(taskId ? { taskId } : {}), ...(itemId ? { itemId } : {}), reason },
+      uiNavigation: { target, ...(taskId ? { taskId } : {}), ...(itemId ? { itemId } : {}), reason },
     }
   }
 

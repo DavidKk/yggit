@@ -79,7 +79,11 @@ export const WORKDESK_AGENT_TOOLS: AgentToolDefinition[] = [
         properties: {
           taskId: { type: 'string', description: 'Workdesk card/task ID (such as a batch-capable card returned by list_workdesk_tasks / get_workdesk_task). Required.' },
           concurrency: { type: 'integer', description: 'Optional queue worker concurrency clamped to 2..4 (default 3).' },
-          repoIds: { type: 'array', items: { type: 'string' }, description: 'Optional subset of repository IDs/paths to process.' },
+          repoIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional filter for specific repository IDs/paths ONLY when the user explicitly names a subset. Omit to process all items in the task.',
+          },
           locale: { type: 'string', description: 'Optional response summary locale (e.g. "zh" or "en").' },
         },
         required: ['taskId'],

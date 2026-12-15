@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import React, { createContext, useContext, useMemo } from 'react'
-import { LuFolderGit2 } from 'react-icons/lu'
+import { LuCircleCheck, LuCircleX, LuFolderGit2, LuTriangleAlert } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -20,33 +20,52 @@ const ProjectHintsContext = createContext<{
 }>({})
 
 type MessageLineTone = 'default' | 'fail' | 'warn'
+type BatchItemStatusIcon = 'ok' | 'up_to_date' | 'fail' | 'warn'
 const LineToneContext = createContext<MessageLineTone>('default')
 
-function inferLineTone(line: string, explicitLookup?: Map<string, SpotlightProjectTarget>): MessageLineTone {
+function inferLineStatus(line: string, explicitLookup?: Map<string, SpotlightProjectTarget>): { tone: MessageLineTone; statusIcon?: BatchItemStatusIcon } {
   const trimmed = line.trim()
   const isListItem = /^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)
   if (!isListItem && /(?:成功\s*\d+|succeeded|passed|pre-flight)/i.test(trimmed)) {
-    return 'default'
+    return { tone: 'default' }
+  }
+  if (
+    /同步失败|执行失败|清理失败|失败[：:]|无拉取权限|远端仓库不存在|认证失效|网络连接异常|分支历史已分叉|分支被工作树占用|存在未合入提交|冲突或未提交改动|存在合并冲突|处于未完成的中间态|not allowed to download|could not be found|authentication|permission denied|配置无效|\bfailed\b/i.test(
+      trimmed
+    )
+  ) {
+    return { tone: 'fail', statusIcon: isListItem ? 'fail' : undefined }
+  }
+  if (/\bskipped\b|已跳过|暂不可操作|已拦截跳过|工作区有未提交改动|未配置任何远程仓库|触发频控限流|正在被工作树检出|正在检出|index\.lock|跳过主分支/i.test(trimmed)) {
+    return { tone: 'warn', statusIcon: isListItem ? 'warn' : undefined }
+  }
+  if (isListItem && /已清理或不存在|已是最新|无需同步|already up[- ]to[- ]date|already gone/i.test(trimmed)) {
+    return { tone: 'default', statusIcon: 'up_to_date' }
+  }
+  if (isListItem && /已清理分支|分支\s+\S+\s+已同步|本地状态安全|同步成功|同步完成|执行成功|已批准|\bsucceeded\b|\bdeleted\b|\bcleaned\b|\bsynced\b/i.test(trimmed)) {
+    return { tone: 'default', statusIcon: 'ok' }
   }
   if (explicitLookup && explicitLookup.size > 0) {
     const codeMatch = /`([^`]+)`/.exec(trimmed)
     if (codeMatch?.[1]) {
       const hit = explicitLookup.get(codeMatch[1].trim().toLowerCase())
-      if (hit?.status === 'failed') return 'fail'
-      if (hit?.status === 'skipped') return 'warn'
+      if (hit?.status === 'failed') return { tone: 'fail', statusIcon: isListItem ? 'fail' : undefined }
+      if (hit?.status === 'skipped') return { tone: 'warn', statusIcon: isListItem ? 'warn' : undefined }
+      if (isListItem && hit?.status === 'already_up_to_date') return { tone: 'default', statusIcon: 'up_to_date' }
+      if (isListItem && hit?.status === 'succeeded') return { tone: 'default', statusIcon: 'ok' }
     }
   }
-  if (
-    /同步失败|执行失败|失败[：:]|无拉取权限|远端仓库不存在|认证失效|网络连接异常|分支历史已分叉|分支被工作树占用|冲突或未提交改动|存在合并冲突|处于未完成的中间态|not allowed to download|could not be found|authentication|permission denied|配置无效|\bfailed\b/i.test(
-      trimmed
-    )
-  ) {
-    return 'fail'
+  return { tone: 'default' }
+}
+
+function renderBatchItemStatusIcon(statusIcon: BatchItemStatusIcon): React.ReactNode {
+  if (statusIcon === 'fail') {
+    return <LuCircleX className="mt-[3px] size-3.5 shrink-0 text-fail" aria-hidden="true" />
   }
-  if (/\bskipped\b|已跳过|暂不可操作|工作区有未提交改动|未配置任何远程仓库|触发频控限流/i.test(trimmed)) {
-    return 'warn'
+  if (statusIcon === 'warn') {
+    return <LuTriangleAlert className="mt-[3px] size-3.5 shrink-0 text-warn" aria-hidden="true" />
   }
-  return 'default'
+  return <LuCircleCheck className={statusIcon === 'up_to_date' ? 'mt-[3px] size-3.5 shrink-0 text-ok/80' : 'mt-[3px] size-3.5 shrink-0 text-ok'} aria-hidden="true" />
 }
 
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
@@ -446,7 +465,7 @@ export function AgentFormattedMessage({ content, projectHints }: { content: stri
           </p>
         )
       }
-      const tone = inferLineTone(line, projectCtxValue.explicit)
+      const { tone, statusIcon } = inferLineStatus(line, projectCtxValue.explicit)
       const wrapTone = (node: React.ReactNode) =>
         tone === 'default' ? (
           node
@@ -457,16 +476,32 @@ export function AgentFormattedMessage({ content, projectHints }: { content: stri
         )
       if (/^[-*]\s+/.test(line)) {
         return wrapTone(
-          <li key={index} className="ml-3.5 list-disc my-0.5 break-words [overflow-wrap:anywhere]">
-            {renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}
-          </li>
+          statusIcon ? (
+            <li key={index} data-batch-status={statusIcon} className="ml-0.5 flex list-none items-start gap-1.5 my-0.5 break-words [overflow-wrap:anywhere]">
+              {renderBatchItemStatusIcon(statusIcon)}
+              <span className="min-w-0 flex-1">{renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}</span>
+            </li>
+          ) : (
+            <li key={index} className="ml-3.5 list-disc my-0.5 break-words [overflow-wrap:anywhere]">
+              {renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}
+            </li>
+          )
         )
       }
       if (/^\d+\.\s+/.test(line)) {
         return wrapTone(
-          <li key={index} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
-            {renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}
-          </li>
+          statusIcon ? (
+            <li key={index} data-batch-status={statusIcon} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
+              <span className="inline-flex items-start gap-1.5">
+                {renderBatchItemStatusIcon(statusIcon)}
+                <span className="min-w-0 flex-1">{renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}</span>
+              </span>
+            </li>
+          ) : (
+            <li key={index} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
+              {renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}
+            </li>
+          )
         )
       }
       if (/^#{1,3}\s+/.test(line)) {

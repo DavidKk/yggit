@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T15:43:06.948Z",
-  "toolsHash": "sha256:3e4ee5559b98ff8c21269c1decb57a01cd9af56b05aab6d764ca0fa3d947c497",
+  "generatedAt": "2026-12-15T02:17:11.450Z",
+  "toolsHash": "sha256:4b33c007adf2e630ed51eae775b4f9516d28c8520501b48b1f6f2f99656018a5",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -75,7 +75,7 @@
     {
       "name": "execute_workdesk_batch",
       "description": "Execute a Workdesk task across all affected repositories via local pre-flight operability checks and an origin-paced staggered concurrent queue (2-4 workers, <=2 per remote host). Automatically previews operable/skipped projects in the interactive confirmation card, safely skips repos with conflicts, checked-out target branches, or unsafe dirty state without reset/checkout --, and returns exact succeeded count plus failed/skipped items and reasons.",
-      "parametersText": "taskId: Workdesk card/task ID (such as a batch-capable card returned by list_workdesk_tasks / get_workdesk_task). Required.\nconcurrency: Optional queue worker concurrency clamped to 2..4 (default 3).\nrepoIds: Optional subset of repository IDs/paths to process.\nlocale: Optional response summary locale (e.g. \"zh\" or \"en\").",
+      "parametersText": "taskId: Workdesk card/task ID (such as a batch-capable card returned by list_workdesk_tasks / get_workdesk_task). Required.\nconcurrency: Optional queue worker concurrency clamped to 2..4 (default 3).\nrepoIds: Optional filter for specific repository IDs/paths ONLY when the user explicitly names a subset. Omit to process all items in the task.\nlocale: Optional response summary locale (e.g. \"zh\" or \"en\").",
       "aliases": [
         "工作台批量执行",
         "队列同步默认分支",
@@ -94,7 +94,7 @@
         "пакетная синхронизация",
         "sincronização em lote"
       ],
-      "contentHash": "sha256:120031a81b299fb10a6b020c43372ed9a6d1d86309d12f1f867be83905e048a5"
+      "contentHash": "sha256:96ce0aadaa0221fc8814691b686b758d51d241a296a1d413d92694bd3d48571e"
     },
     {
       "name": "find_commits",
@@ -246,10 +246,21 @@
     },
     {
       "name": "navigate_ui",
-      "description": "Navigate to an application page or open a specific UI panel when the user asks to open settings, switch views, or inspect a section of Yggdrasil (e.g. \"帮我打开设置\", \"打开设置页\", \"进入模型设置\", \"打开隐私脱敏设置\", \"打开通用设置\", \"打开右键菜单设置\", \"打开工作区\", \"打开提交面板\", \"打开冲突处理\", \"查看工作树\").",
-      "parametersText": "target: The page or panel destination: \"settings_models_new\" (新增模型接入界面，当用户说\"接入新模型\"、\"新增模型\"、\"接入CHATGPT/OPENAI/CLAUDE模型\"时调用此目标), \"settings_models\" (模型接入与配置设置列表), \"settings_privacy\" (隐私与脱敏设置), \"settings_permissions\" (Agent 操作权限设置), \"settings_general\" (通用设置), \"settings_menus\" (右键菜单设置), \"panel_commit\" (工作区/未提交改动/提交面板), \"panel_conflicts\" (三向合并冲突解决面板), \"panel_worktree\" (Worktree 工作树管理), \"panel_branches\" (分支面板), \"panel_stash\" (Stash 暂存记录), \"git_home\" (仓库首页). Default is \"settings_models\" for general settings requests.: (settings_models_new, settings_models, settings_privacy, settings_permissions, settings_general, settings_menus, panel_commit, panel_conflicts, panel_worktree, panel_branches, panel_stash, panel_tags, git_home)\nreason: Brief reason or explanation for navigating, e.g. \"打开模型接入设置\"",
-      "aliases": ["打开设置页", "跳转页面", "切换界面", "open settings", "navigate page"],
-      "contentHash": "sha256:dde9ce3e50c2d5b5dbad412bf4dc6df48fbb2f5d437d6d9bb865b2259c7cfd03"
+      "description": "Navigate across Yggdrasil application views, Workdesk boards/task details/items, settings pages, or open a repository sidebar panel (e.g. \"跳转到工作台\", \"打开工作台某项\", \"打开设置页\", \"打开冲突处理\"). Keeps the current Agent conversation continuous across jumps.",
+      "parametersText": "target: Destination view or panel: \"workdesk\" (工作台首页), \"workdesk_task\" (工作台任务详情页，配 taskId), \"workdesk_item\" (工作台具体排查项详情页，配 taskId 和 itemId), \"settings_models_new\", \"settings_models\", \"settings_prompts\", \"settings_skills\", \"settings_mcp\", \"settings_privacy\", \"settings_permissions\", \"settings_general\", \"settings_menus\", \"panel_commit\", \"panel_conflicts\", \"panel_worktree\", \"panel_branches\", \"panel_stash\", \"panel_tags\", \"git_home\".: (workdesk, workdesk_task, workdesk_item, settings_models_new, settings_models, settings_prompts, settings_skills, settings_mcp, settings_privacy, settings_permissions, settings_general, settings_menus, panel_commit, panel_conflicts, panel_worktree, panel_branches, panel_stash, panel_tags, git_home)\ntaskId: Optional Workdesk card/task ID when navigating to \"workdesk_task\" or \"workdesk_item\".\nitemId: Optional Workdesk finding/item ID when navigating to \"workdesk_item\".\nreason: Brief reason or explanation for navigating, e.g. \"跳转到工作台任务详情页\"",
+      "aliases": [
+        "打开设置页",
+        "跳转页面",
+        "切换界面",
+        "跳转到工作台",
+        "打开工作台任务",
+        "查看工作台任务详情",
+        "open settings",
+        "navigate page",
+        "open workdesk",
+        "open workdesk task"
+      ],
+      "contentHash": "sha256:b50dd3ef1051efc3e44bd4a0df4d78be9ab75adc2500e0b6f0dccfce579ae76b"
     },
     {
       "name": "open_project",

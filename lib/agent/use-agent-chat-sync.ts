@@ -122,10 +122,14 @@ export function useAgentChatSync(
   const urlRepoHint = extractRepoHintFromLocation(pathname)
   const rawRepoHint = (activeRepo || currentRepo || urlRepoHint || '').trim()
   const chatMode = resolveAgentChatMode(pathname)
-  const chatProjectKey = useMemo(() => {
+  // Unify interactive conversation across all modules (Workdesk, Git repos, Settings) within the active mode;
+  // per-turn execution still resolves the live `activeRepo` / `activeScopeKey` dynamically without resetting the visible session.
+  const chatProjectKey = `${chatMode}:global`
+  const _activeScopeKey = useMemo(() => {
     void aliasVersion
     return resolveAgentChatProjectKey(rawRepoHint, undefined, chatMode)
   }, [rawRepoHint, aliasVersion, chatMode])
+  void _activeScopeKey
 
   const [messages, setMessagesState] = useState<AgentChatMessage[]>([])
   const [sessionId, setSessionId] = useState<string>(() => getOrCreateAgentSessionId(chatProjectKey))
@@ -627,7 +631,7 @@ export function useAgentChatSync(
       targetProjectKey?: string,
       meta?: { title?: string; modelLabel?: string }
     ) => {
-      const turnKey = targetProjectKey?.trim() || resolveAgentChatProjectKey((repoTarget || rawRepoHint || '').trim(), undefined, chatMode)
+      const turnKey = targetProjectKey?.trim() || `${chatMode}:global`
       const effectiveSessId = targetSessionId?.trim() || sessionIdRef.current
       const scopeKey = makeSessionScopeKey(turnKey, effectiveSessId)
       const now = Date.now()
@@ -687,7 +691,7 @@ export function useAgentChatSync(
       }
       clearRemoteIfIdle(turnKey, effectiveSessId)
     },
-    [clearScopeTimers, syncActiveLocalRunKeys, rawRepoHint, chatMode, tabId, recordRevision, flushRunScope, clearRemoteIfIdle]
+    [clearScopeTimers, syncActiveLocalRunKeys, chatMode, tabId, recordRevision, flushRunScope, clearRemoteIfIdle]
   )
 
   const setMessages = useCallback(

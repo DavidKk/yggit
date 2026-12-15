@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { useNotification } from '@/components/notification/useNotification'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
-import { resolveAgentChatProjectKey } from '@/lib/agent/chat-storage'
 import { subscribeLocalServerRunStream } from '@/lib/agent/local-server-sync'
 import type { MessageKey } from '@/lib/i18n'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
@@ -63,8 +62,7 @@ export function useWorkdeskWatchRunController({ matchedAgentTask, runTask, refre
     }
   }, [activeRunId, activeSessionId, refreshTasks])
 
-  const activeRepo = agentCtx?.activeRepo
-  const notifyProjectKey = agentCtx ? resolveAgentChatProjectKey(activeRepo || '', undefined, 'local') : undefined
+  const notifyProjectKey = agentCtx ? 'local:global' : undefined
   const notifySessionId = agentCtx?.sessionId
 
   const handleRunWatchTask = useCallback(async () => {

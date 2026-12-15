@@ -467,6 +467,14 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
     expect(remainingBranchesA).not.toContain('feat/merged-2')
     expect(remainingBranchesA).toContain('feat/active-wip')
 
+    // Verify workdesk-store findings for deleted branches are marked resolved while skipped checked-out finding remains open
+    const updatedStore = JSON.parse(fs.readFileSync(path.join(storeDir, 'workdesk-store.json'), 'utf8')) as {
+      findings: Array<{ id: string; lifecycle: string }>
+    }
+    expect(updatedStore.findings.find((f) => f.id === 'f_cm_1')?.lifecycle).toBe('resolved')
+    expect(updatedStore.findings.find((f) => f.id === 'f_cm_2')?.lifecycle).toBe('resolved')
+    expect(updatedStore.findings.find((f) => f.id === 'f_cm_3')?.lifecycle).toBe('open')
+
     // Checked-out branch in repoB must stay untouched
     expect(git(repoB.localDir, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('feat/checked-out')
 

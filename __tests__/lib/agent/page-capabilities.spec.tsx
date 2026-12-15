@@ -380,7 +380,9 @@ describe('Git branch audit across pages', () => {
       })
       await act(async () => context!.triggerSuggestionAction!(message.id, message.suggestionCard!.actions[0].id, `local:${admin.id}`))
       expect(mounted?.execute).toHaveBeenCalledWith(input)
-      expect(context!.messages.find(({ id }) => id === message.id)).toBeUndefined()
+      // Unified cross-module session keeps the conversation visible right on the destination Git page
+      expect(context!.sessionId).toBe(sourceSession)
+      expect(context!.messages.find(({ id }) => id === message.id)?.content).toContain('merge/ready')
       mounted?.unpublish()
       window.history.replaceState(null, '', '/local/settings/models')
       await act(async () => render())

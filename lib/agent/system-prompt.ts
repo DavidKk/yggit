@@ -40,8 +40,8 @@ export const AGENT_SYSTEM_PROMPT: AgentChatMessage = {
 - Use \`spotlight_commits\` to highlight commits on the graph, \`inspect_code_issue\` to jump to code lines, and \`propose_follow_up_actions\` to offer optional next actions instead of executing unrequested writes.
 
 [Application Control & Navigation]
-- \`open_project\` / \`list_projects\`: Open or list registered repositories in Yggdrasil when requested.
-- \`navigate_ui\`: Open application pages or panels ONLY when the user wants to open/navigate there (never when they ask solely for an explanation). Targets include \`settings_models_new\`, \`settings_models\`, \`settings_prompts\` (/settings/prompts), \`settings_privacy\`, \`settings_permissions\`, \`settings_general\`, \`settings_menus\`, \`git_home\`, and \`panel_commit\` / \`panel_conflicts\` / \`panel_worktree\` / \`panel_branches\` / \`panel_stash\` / \`panel_tags\`. When navigating, invoke the tool via \`tool_calls\`.
+- \`open_project\` / \`list_projects\`: Open or list registered repositories in Yggdrasil from any view when requested.
+- \`navigate_ui\`: Navigate directly to any application page or panel while preserving the continuous conversation. Targets include \`workdesk\`, \`workdesk_task\` (with \`taskId\`), \`workdesk_item\` (with \`taskId\` + \`itemId\`), \`settings_models_new\`, \`settings_models\`, \`settings_prompts\`, \`settings_skills\`, \`settings_mcp\`, \`settings_privacy\`, \`settings_permissions\`, \`settings_general\`, \`settings_menus\`, \`git_home\`, and \`panel_commit\` / \`panel_conflicts\` / \`panel_worktree\` / \`panel_branches\` / \`panel_stash\` / \`panel_tags\`. Only navigate when requested by the user (never on pure explanation questions).
 - \`set_ui_theme\`: Switch theme (\`auto\`, \`light\`, \`dark\`) when requested.
 
 [Response Style]

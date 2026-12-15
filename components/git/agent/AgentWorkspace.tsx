@@ -389,10 +389,10 @@ export function AgentWorkspace({ repoPath, className }: Props) {
           <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 select-text">
             {continuousStream ? (
               <ContinuousTimelineList
-                activeProjectKey={resolveAgentChatProjectKey(effectiveRepo)}
+                activeProjectKey={resolveAgentChatProjectKey('')}
                 activeScopeLabel={resolveEpisodeScopeLabel(resolveAgentChatProjectKey(effectiveRepo), effectiveRepo)}
                 messages={collectContinuousTimelineMessages({
-                  activeProjectKey: resolveAgentChatProjectKey(effectiveRepo),
+                  activeProjectKey: resolveAgentChatProjectKey(''),
                   activeMessages: renderedMessages,
                   activeRepo: effectiveRepo,
                 })}

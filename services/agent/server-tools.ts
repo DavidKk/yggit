@@ -17,6 +17,7 @@ import { filterToolsForWorkspaceScope, resolveWorkspaceScope } from '@/lib/agent
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
+import { projectOpenTarget } from '@/lib/git/project-access'
 import type { CherryPickRebuildExportMode, RollbackStrategyId } from '@/lib/git/rollback-types'
 import { executeLocalServerWorkdeskBatchTool, executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
@@ -596,6 +597,33 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
     return {
       ok: true,
       data: { total: projects.length, projects },
+    }
+  }
+
+  if (tool === 'open_project') {
+    const needle = String(args.nameOrPath || '')
+      .trim()
+      .toLowerCase()
+    if (!needle) {
+      return { ok: false, error: '请提供要打开的项目名称或路径' }
+    }
+    const projects = listGitCatalog().projects || []
+    let matched = projects.find((p) => p.name.toLowerCase() === needle || p.id.toLowerCase() === needle || (p.localPath && p.localPath.toLowerCase() === needle))
+    if (!matched) {
+      matched = projects.find((p) => p.name.toLowerCase().includes(needle) || (p.localPath && p.localPath.toLowerCase().includes(needle)))
+    }
+    if (!matched) {
+      return {
+        ok: false,
+        error: `未找到匹配 "${args.nameOrPath}" 的项目`,
+      }
+    }
+    const target = projectOpenTarget(matched) || matched.localPath || matched.httpsUrl || ''
+    const url = `/git/l_${matched.id}`
+    return {
+      ok: true,
+      data: { message: `已为您打开项目 "${matched.name}"`, project: matched, target, url },
+      uiEffect: { tool: 'open_project', args: { project: matched, target, url } },
     }
   }
 

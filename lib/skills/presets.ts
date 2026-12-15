@@ -293,7 +293,7 @@ Follow open-source Git branch naming standards (Conventional Branch & GitHub Flo
       afterTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch'],
     },
     compactHint:
-      'In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch directly so the interactive project checklist opens. On 403 or remote access failures, call yggit_inspect_remote_repo to inspect archived/read-only state. Never run reset/checkout --.',
+      'In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds so all items appear in one queue checklist. On 403 or remote access failures, call yggit_inspect_remote_repo. Never run reset/checkout --.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/workdesk-batch-sop',
@@ -305,7 +305,7 @@ scope: workdesk
 keywords: [workdesk, sync-default-branches, clean-merged-branches, batch, archived]
 requiredTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch, check_repo_operability, yggit_inspect_remote_repo]
 afterTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch]
-compactHint: In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch directly. On 403/download failures, call yggit_inspect_remote_repo. Never run reset/checkout --.
+compactHint: In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds. On 403/download failures, call yggit_inspect_remote_repo. Never run reset/checkout --.
 ---
 
 # Workdesk Batch Execution & Diagnosis SOP
@@ -315,9 +315,9 @@ Follow this deterministic SOP whenever operating on Workdesk multi-repository ta
 1. **Discover Task Scope & Capability**:
    - Inspect \`get_workdesk_task\` / \`get_task_results\` when needed to check item counts and \`supportsBatchQueue\`.
    - For read-only questions, report the affected repositories and summaries cleanly without invoking mutations.
-2. **Execute Batch Safely via Queue Gate**:
-   - When the user wants to sync, clean, or process a batch-capable Workdesk task (\`supportsBatchQueue: true\`), invoke \`execute_workdesk_batch(taskId=...)\` directly.
-   - The runtime performs local operability pre-flight checks automatically (preserving conflicts, dirty checkouts, and currently checked-out branches) and presents the multi-project selection confirmation card before queue execution.
+2. **Execute All Remaining Items in One Bounded Queue Pass**:
+   - When the user wants to sync, clean, or process a batch-capable Workdesk task (\`supportsBatchQueue: true\`), invoke \`execute_workdesk_batch(taskId=...)\` directly **without** manually slicing \`repoIds\` into small subsets unless the user explicitly names specific repositories.
+   - The runtime executes across all repositories via a bounded 2..4 concurrent origin-paced queue automatically, performs local operability pre-flight checks (preserving conflicts, dirty checkouts, and currently checked-out branches), and presents the full project checklist confirmation card in one step.
    - NEVER use destructive recovery commands (\`git reset\`, \`git checkout --\`, \`restore\`, \`--abort\`).
 3. **Diagnose Remote 403 / Permission / Archived Failures**:
    - When \`execute_workdesk_batch\` or a remote pull/fetch fails with \`403\`, \`You are not allowed to download code from this project\`, or \`not found\`, invoke \`yggit_inspect_remote_repo\` for those repositories to check OpenAPI \`archived\`, \`readOnly\`, \`repositoryAccessLevel\`, and permission state, then state the exact cause in the summary.

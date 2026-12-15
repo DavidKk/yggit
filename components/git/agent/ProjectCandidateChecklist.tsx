@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuFolderGit2, LuGitBranch } from 'react-icons/lu'
+import { LuCircleCheck, LuCircleX, LuFolderGit2, LuGitBranch, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Checkbox } from '@/components/sk'
@@ -21,19 +21,25 @@ interface ProjectCandidateRowsProps {
 function statusBadgeForCandidate(
   item: ClientServerPendingApprovalProjectCandidate,
   t: ReturnType<typeof useT>
-): { tone: 'ok' | 'warn' | 'fail' | 'neutral'; label: string } | null {
+): { tone: 'ok' | 'warn' | 'fail' | 'neutral'; label: string; iconStatus: 'ok' | 'up_to_date' | 'fail' | 'warn' } | null {
   switch (item.status) {
     case 'succeeded':
-      return { tone: 'ok', label: t('gitAgent.projectStatusSucceeded') || 'Synced' }
+      return { tone: 'ok', label: t('gitAgent.projectStatusSucceeded') || 'Synced', iconStatus: 'ok' }
     case 'already_up_to_date':
-      return { tone: 'neutral', label: t('gitAgent.projectStatusUpToDate') || 'Up to date' }
+      return { tone: 'neutral', label: t('gitAgent.projectStatusUpToDate') || 'Up to date', iconStatus: 'up_to_date' }
     case 'failed':
-      return { tone: 'fail', label: t('gitAgent.projectStatusFailed') || 'Failed' }
+      return { tone: 'fail', label: t('gitAgent.projectStatusFailed') || 'Failed', iconStatus: 'fail' }
     case 'skipped':
-      return { tone: 'warn', label: t('gitAgent.projectStatusSkipped') || 'Skipped' }
+      return { tone: 'warn', label: t('gitAgent.projectStatusSkipped') || 'Skipped', iconStatus: 'warn' }
     default:
-      return item.operable === false ? { tone: 'warn', label: t('gitAgent.projectStatusSkipped') || 'Skipped' } : null
+      return item.operable === false ? { tone: 'warn', label: t('gitAgent.projectStatusSkipped') || 'Skipped', iconStatus: 'warn' } : null
   }
+}
+
+function CandidateStatusIcon({ status }: { status: 'ok' | 'up_to_date' | 'fail' | 'warn' }) {
+  if (status === 'fail') return <LuCircleX className="size-3 shrink-0 text-fail" aria-hidden="true" />
+  if (status === 'warn') return <LuTriangleAlert className="size-3 shrink-0 text-warn" aria-hidden="true" />
+  return <LuCircleCheck className={status === 'up_to_date' ? 'size-3 shrink-0 text-ok/80' : 'size-3 shrink-0 text-ok'} aria-hidden="true" />
 }
 
 /** Shared list rows for reviewing, selecting, and switching target projects in batch cards. */
@@ -80,8 +86,9 @@ export function ProjectCandidateRows({ candidates, selectedSet, disabled = false
                   </span>
                 )}
                 {statusBadge && (
-                  <Badge tone={statusBadge.tone} className="text-[10px] py-0">
-                    {statusBadge.label}
+                  <Badge tone={statusBadge.tone} data-candidate-status={statusBadge.iconStatus} className="inline-flex items-center gap-1 py-0 text-[10px]">
+                    <CandidateStatusIcon status={statusBadge.iconStatus} />
+                    <span>{statusBadge.label}</span>
                   </Badge>
                 )}
               </div>

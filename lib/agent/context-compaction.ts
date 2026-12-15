@@ -199,12 +199,13 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
   return `${rawStr.slice(0, head)}\n... [clipped ${rawStr.length - head - tail} chars] ...\n${rawStr.slice(-tail)}`
 }
 
-function summarizeCompactedToolMessage(msg: AgentChatMessage): string {
+function summarizeCompactedToolMessage(msg: AgentChatMessage, isOffScope = false): string {
   const name = msg.name || 'tool'
-  const compact = compactToolResultForModel(msg.content || '', 260)
+  const scopeNote = isOffScope && msg.scopeLabel ? ` [${msg.scopeLabel}]` : ''
+  const compact = compactToolResultForModel(msg.content || '', isOffScope ? 180 : 260)
     .replace(/\s+/g, ' ')
     .trim()
-  return `[Compacted prior result from ${name}]: ${compact}`
+  return `[Compacted prior result from ${name}${scopeNote}]: ${compact}`
 }
 
 /**
@@ -212,13 +213,13 @@ function summarizeCompactedToolMessage(msg: AgentChatMessage): string {
  * by complete `tool` responses (and vice-versa), recovering missing `tool.name` when possible.
  */
 function stripUiOnlyMessageMetadata(msg: AgentChatMessage): AgentChatMessage {
-  if (!msg.spotlightTargets && !msg.sidebarSpotlightTargets && !msg.spotlightRepo) return msg
-  const { spotlightTargets: _st, sidebarSpotlightTargets: _sst, spotlightRepo: _sr, ...rest } = msg
+  if (!msg.spotlightTargets && !msg.sidebarSpotlightTargets && !msg.spotlightRepo && !msg.scopeKey && !msg.scopeLabel) return msg
+  const { spotlightTargets: _st, sidebarSpotlightTargets: _sst, spotlightRepo: _sr, scopeKey: _sk, scopeLabel: _sl, ...rest } = msg
   return rest
 }
 
-function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMessage[] {
-  const sanitized: AgentChatMessage[] = []
+function sanitizeConversationForModelWithMeta(messages: AgentChatMessage[]): Array<{ msg: AgentChatMessage; scopeKey?: string; scopeLabel?: string }> {
+  const sanitized: Array<{ msg: AgentChatMessage; scopeKey?: string; scopeLabel?: string }> = []
   let i = 0
   while (i < messages.length) {
     const rawMsg = messages[i]
@@ -226,6 +227,8 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
       i += 1
       continue
     }
+    const scopeTag = rawMsg.scopeKey
+    const scopeLabel = rawMsg.scopeLabel
     const msg = stripUiOnlyMessageMetadata(rawMsg)
     if (msg.isError) {
       i += 1
@@ -239,6 +242,7 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
     if (msg.role === 'assistant' && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
       const expectedIds = new Map(msg.tool_calls.map((tc) => [tc.id, tc.function?.name || '']))
       const matchingTools: AgentChatMessage[] = []
+      const matchingToolScopes: Array<{ scopeKey?: string; scopeLabel?: string }> = []
       let j = i + 1
       while (j < messages.length && messages[j]?.role === 'tool') {
         const tm = messages[j]
@@ -246,17 +250,18 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
           const cleanToolMsg = stripUiOnlyMessageMetadata(tm)
           const recoveredName = cleanToolMsg.name || expectedIds.get(cleanToolMsg.tool_call_id!) || undefined
           matchingTools.push(recoveredName && recoveredName !== cleanToolMsg.name ? { ...cleanToolMsg, name: recoveredName } : cleanToolMsg)
+          matchingToolScopes.push({ scopeKey: tm.scopeKey ?? scopeTag, scopeLabel: tm.scopeLabel ?? scopeLabel })
         }
         j += 1
       }
       const respondedIds = new Set(matchingTools.map((tm) => tm.tool_call_id))
       const allMatched = msg.tool_calls.every((tc) => respondedIds.has(tc.id))
       if (allMatched) {
-        sanitized.push(msg, ...matchingTools)
+        sanitized.push({ msg, scopeKey: scopeTag, scopeLabel }, ...matchingTools.map((tm, k) => ({ msg: tm, ...matchingToolScopes[k] })))
       } else if (msg.content?.trim() || msg.approvalCard || msg.suggestionCard) {
         // Keep visible assistant prose/card while stripping broken partial tool_calls so OpenAI/Gemini don't reject with 400
         const { tool_calls: _dropped, ...rest } = msg
-        sanitized.push(rest)
+        sanitized.push({ msg: rest, scopeKey: scopeTag, scopeLabel })
       }
       i = j
       continue
@@ -265,32 +270,37 @@ function sanitizeConversationForModel(messages: AgentChatMessage[]): AgentChatMe
       i += 1
       continue
     }
-    sanitized.push(msg)
+    sanitized.push({ msg, scopeKey: scopeTag, scopeLabel })
     i += 1
   }
   return sanitized
 }
 
 /**
- * Apply sliding-window compaction to multi-round tool histories so neither LLM context limits
- * nor client/server working memory explode across 10+ sequential tool steps.
+ * Apply sliding-window & scope-aware compaction to multi-round histories so neither LLM context limits
+ * nor cross-module unified sessions bloat across 10+ steps or repository switches.
  */
-export function compactHistoryForModel(messages: AgentChatMessage[], tier: ModelBudgetTier): AgentChatMessage[] {
+export function compactHistoryForModel(messages: AgentChatMessage[], tier: ModelBudgetTier, currentScopeKey?: string): AgentChatMessage[] {
   const budget = getContextBudgetSpec(tier)
-  const systemMsgs = messages.filter((m) => m.role === 'system')
-  const nonSystem = sanitizeConversationForModel(messages.filter((m) => m.role !== 'system'))
+  const systemMsgs = messages.filter((m) => m.role === 'system').map(stripUiOnlyMessageMetadata)
+  const nonSystemMeta = sanitizeConversationForModelWithMeta(messages.filter((m) => m.role !== 'system'))
 
-  // Identify the most recent N tool messages to preserve verbatim
+  const isOffScope = (entry: { scopeKey?: string } | undefined): boolean => Boolean(currentScopeKey && entry?.scopeKey && entry.scopeKey !== currentScopeKey)
+
+  // Identify the most recent N in-scope (or unscoped) tool messages to preserve verbatim
   const recentToolIndices = new Set<number>()
   let remainingVerbatim = budget.keepVerbatimToolMessages
-  for (let i = nonSystem.length - 1; i >= 0 && remainingVerbatim > 0; i -= 1) {
-    if (nonSystem[i]?.role === 'tool') {
+  for (let i = nonSystemMeta.length - 1; i >= 0 && remainingVerbatim > 0; i -= 1) {
+    const entry = nonSystemMeta[i]
+    if (entry?.msg.role === 'tool' && !isOffScope(entry)) {
       recentToolIndices.add(i)
       remainingVerbatim -= 1
     }
   }
 
-  const compactedNonSystem = nonSystem.map((msg, idx) => {
+  const compactedNonSystem = nonSystemMeta.map((entry, idx) => {
+    const { msg } = entry
+    const offScope = isOffScope(entry)
     if (msg.role === 'user' && msg.quotedMessage?.content) {
       const { quotedMessage, ...message } = msg
       return { ...message, content: formatReferencedUserMessage(message.content, quotedMessage) }
@@ -315,11 +325,11 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
       return msg
     }
     if (msg.role !== 'tool') return msg
-    if (recentToolIndices.has(idx)) {
+    if (!offScope && recentToolIndices.has(idx)) {
       const content = compactToolResultForModel(msg.content, budget.maxToolResultChars)
       return content === msg.content ? msg : { ...msg, content }
     }
-    return { ...msg, content: summarizeCompactedToolMessage(msg) }
+    return { ...msg, content: summarizeCompactedToolMessage({ ...msg, scopeLabel: entry.scopeLabel }, offScope) }
   })
 
   const measureChars = (list: AgentChatMessage[]) => list.reduce((sum, m) => sum + (m.content?.length || 0), 0)
@@ -338,7 +348,8 @@ export function compactHistoryForModel(messages: AgentChatMessage[], tier: Model
       tail.unshift(candidate)
       budgetUsed += len
     }
-    return [...systemMsgs, ...pinnedStart, ...sanitizeConversationForModel(tail)]
+    const cleanTail = sanitizeConversationForModelWithMeta(tail).map((entry) => entry.msg)
+    return [...systemMsgs, ...pinnedStart, ...cleanTail]
   }
 
   return result

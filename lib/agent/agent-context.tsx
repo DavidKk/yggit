@@ -12,14 +12,16 @@ import {
   applyServerUiEffectsToSpotlight,
   DEFAULT_REDACTION_OPTIONS,
   loadStoredRedactionOptions,
+  readStoredDockMode,
   REDACTION_OPTIONS_STORAGE_KEY,
   resolveRetryTurnPayload,
   useOptionalPathname,
   useOptionalRouter,
   useSessionLifecycleHandlers,
+  writeStoredDockMode,
 } from './agent-context-types'
 import { dispatchSuggestionAction, runResolveApprovalCard } from './card-action-executors'
-import { createAgentRunId, extractRepoHintFromLocation } from './chat-storage'
+import { createAgentRunId, extractRepoHintFromLocation, resolveAgentChatProjectKey } from './chat-storage'
 import {
   buildConcurrentTurnMessages,
   buildIsolatedHistoryForClientTurn,
@@ -94,9 +96,10 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       // Ignore storage write errors.
     }
   }, [redactionOptions, redactionLoaded])
-  const [dockMode, setDockMode] = useState<AgentDockMode>('collapsed')
+  const [dockMode, setDockMode] = useState<AgentDockMode>(() => readStoredDockMode())
 
   useEffect(() => {
+    writeStoredDockMode(dockMode)
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.agentSidebarOpen = dockMode !== 'collapsed' ? 'true' : 'false'
       document.documentElement.dataset.agentDockMode = dockMode
@@ -155,9 +158,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
   const applyServerUiEffects = useCallback(
     (effects: ClientServerUiEffect[]) => {
-      applyServerUiEffectsToSpotlight(effects, spotlightCtx)
+      applyServerUiEffectsToSpotlight(effects, spotlightCtx, { mode: activeRuntimeScope, router })
     },
-    [spotlightCtx]
+    [activeRuntimeScope, router, spotlightCtx]
   )
 
   const {
@@ -547,11 +550,15 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       }
 
       const repo = resolveRepoTarget(repoPath)
+      const turnOriginScopeKey = resolveAgentChatProjectKey(repo, undefined, chatMode)
+      const turnOriginScopeLabel = resolveEpisodeScopeLabel(turnOriginScopeKey, repo)
       const runId = `msg_${Date.now()}_${++turnCounterRef.current}`
       const { userMessage, assistantMessage } = buildConcurrentTurnMessages({
         content: trimmed,
         sessionId: turnSessionId,
         runId,
+        scopeKey: turnOriginScopeKey,
+        scopeLabel: turnOriginScopeLabel,
         quotedMessage: options?.quotedMessage,
       })
 

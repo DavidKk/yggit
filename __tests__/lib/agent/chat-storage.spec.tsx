@@ -175,7 +175,7 @@ describe('Agent chat local persistence and cross-tab sync', () => {
     }
   })
 
-  it('persists conversation per project across reloads and isolates different projects', async () => {
+  it('persists unified conversation across reloads and switching projects seamlessly', async () => {
     mockSendAgentCompletion.mockImplementation(async ({ onDelta }) => {
       onDelta?.('Admin reply')
       return { id: 'resp_1', content: 'Admin reply', usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }, latencyMs: 5 }
@@ -199,14 +199,17 @@ describe('Agent chat local persistence and cross-tab sync', () => {
       ['assistant', 'Admin reply'],
     ])
 
-    // Opening Project B must start cleanly without leaking Project A messages
+    // Opening Project B seamlessly keeps the same unified workspace session while switching activeRepo
     const projectB = mountAgent('/repo/project-b')
-    expect(projectB.current!.messages).toEqual([])
+    expect(projectB.current!.sessionId).toBe(reloadedA.current!.sessionId)
+    expect(projectB.current!.messages.map((m) => m.content)).toEqual(['Check branch in A', 'Admin reply'])
+    expect(projectB.current!.activeRepo).toBe('/repo/project-b')
 
-    // Switching activeRepo on an existing provider swaps context cleanly
+    // Switching activeRepo keeps unified conversation intact while binding the live target repository
     act(() => {
       projectB.current!.setActiveRepo('/repo/project-a')
     })
+    expect(projectB.current!.activeRepo).toBe('/repo/project-a')
     expect(projectB.current!.messages.map((m) => m.content)).toEqual(['Check branch in A', 'Admin reply'])
   })
 
@@ -299,10 +302,11 @@ describe('Agent chat local persistence and cross-tab sync', () => {
 
   it('syncs via browser StorageEvent fallback and finalizes stale crashed runs cleanly', () => {
     const tabB = mountAgent('/repo/storage-event-test')
+    const key = 'edge:global'
 
     const storagePayload = {
       version: 1 as const,
-      projectKey: 'edge:path:/repo/storage-event-test',
+      projectKey: key,
       updatedAt: Date.now(),
       seq: 3,
       ownerTabId: 'external_tab_xyz',
@@ -320,11 +324,11 @@ describe('Agent chat local persistence and cross-tab sync', () => {
     }
 
     const serialized = JSON.stringify(storagePayload)
-    localStorage.setItem('yggit.agent.chat.v1:edge:path:/repo/storage-event-test', serialized)
+    localStorage.setItem(`yggit.agent.chat.v1:${key}`, serialized)
     act(() => {
       window.dispatchEvent(
         new StorageEvent('storage', {
-          key: 'yggit.agent.chat.v1:edge:path:/repo/storage-event-test',
+          key: `yggit.agent.chat.v1:${key}`,
           newValue: serialized,
         })
       )
@@ -336,15 +340,15 @@ describe('Agent chat local persistence and cross-tab sync', () => {
 
     // Verify stale run detection clears dangling streaming state when heartbeat expires
     const staleNow = storagePayload.running.heartbeatAt + AGENT_CHAT_RUN_STALE_MS + 1000
-    const normalized = normalizeThreadForTab(storagePayload, 'edge:path:/repo/storage-event-test', 'viewer_tab', staleNow)
+    const normalized = normalizeThreadForTab(storagePayload, key, 'viewer_tab', staleNow)
     expect(normalized.isRemoteRunning).toBe(false)
     expect(normalized.messages[1]?.isStreaming).toBe(false)
   })
 
   it('recovers active Edge session messages from session archive when chat snapshot was wiped empty and supports re-selecting it', () => {
     const remoteRepo = 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git'
-    const key = resolveAgentChatProjectKey(remoteRepo, null, 'edge')
-    expect(key).toBe('edge:remote:git.inshopline.com/shopline/center-1/website/backend/admin')
+    expect(resolveAgentChatProjectKey(remoteRepo, null, 'edge')).toBe('edge:remote:git.inshopline.com/shopline/center-1/website/backend/admin')
+    const key = 'edge:global'
 
     const sessA = 'sess_edge_recover_a'
     const sessB = 'sess_edge_recover_b'

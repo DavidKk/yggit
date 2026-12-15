@@ -75,6 +75,7 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
       'yggit_list_workdesk_items',
       'sync_branch',
       'run_subtask',
+      'navigate_ui',
       'propose_follow_up_actions',
     ],
   },
@@ -108,7 +109,7 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
     tools: ['open_project', 'list_projects', 'analyze_project_groups', 'apply_project_grouping', 'propose_follow_up_actions'],
   },
   {
-    pattern: /setting|设置|模型|model|theme|主题|深色|浅色|隐私|权限|菜单/i,
+    pattern: /setting|设置|模型|model|theme|主题|深色|浅色|隐私|权限|菜单|跳转|跳过去|打开工作台|navigate|jump to|go to/i,
     tools: ['navigate_ui', 'set_ui_theme'],
   },
 ]
