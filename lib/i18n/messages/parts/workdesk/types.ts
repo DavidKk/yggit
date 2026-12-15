@@ -244,6 +244,19 @@ export interface WorkdeskMessages {
     watchSectionTitle: string
     programSectionTitle: string
   }
+  automation?: {
+    levelOff: string
+    levelSafeOnly: string
+    levelSafeAndWarn: string
+    lockedBadge: string
+    lockedTooltip: string
+    selectorAriaLabel: string
+    selectorTooltip: string
+    detailBarLabel: string
+    agentCardPrefix: string
+    agentMessageLead: string
+    executedToast: string
+  }
   customTasks?: {
     navLabel: string
     manageBtn: string

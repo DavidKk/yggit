@@ -49,6 +49,7 @@ import { useAgentPermissions } from './use-agent-permissions'
 import { type ResolvedProfileSnapshot, useAgentProfiles } from './use-agent-profiles'
 import { makeSessionScopeKey } from './use-agent-session-actions'
 import { useGlobalAgentRuns } from './use-global-agent-runs'
+import { useWorkdeskAutomationSync } from './use-workdesk-automation-sync'
 import { getWorkdeskContext } from './workdesk-context'
 export { type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from './agent-context-types'
 
@@ -59,20 +60,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   const pathname = useOptionalPathname()
   const notify = useNotification()
 
-  const {
-    config,
-    profiles,
-    activeProfile,
-    activeProfileId,
-    modelFilter,
-    readLoadedProfileSnapshot,
-    ensureProfilesLoaded,
-    setModelFilter,
-    selectProfile,
-    saveProfile,
-    deleteProfile,
-    toggleProfileEnabled,
-  } = useAgentProfiles(pathname)
+  const agentProfiles = useAgentProfiles(pathname)
+  const { config, profiles, activeProfile, activeProfileId, modelFilter, readLoadedProfileSnapshot } = agentProfiles
+  const { ensureProfilesLoaded, setModelFilter, selectProfile, saveProfile, deleteProfile, toggleProfileEnabled } = agentProfiles
   const [redactionOptions, setRedactionOptions] = useState<RedactionOptions>(DEFAULT_REDACTION_OPTIONS)
   const [redactionLoaded, setRedactionLoaded] = useState(false)
   const activeRuntimeScope: AgentRuntimeScope = pathname === '/local' || pathname.startsWith('/local/') ? 'local' : 'edge'
@@ -200,6 +190,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     if (chatMode === 'local') void refreshServerThread()
   }, [chatMode, refreshServerThread])
   const { globalActiveRuns, cancelGlobalRun } = useGlobalAgentRuns(chatMode, { pathname, notify, router, onWatchRunFinished })
+  useWorkdeskAutomationSync({ sessionId, setMessages, notify })
 
   useEffect(() => {
     recordRecentScopeVisit({
@@ -828,9 +819,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
 
 export function useAgent(): AgentContextValue {
   const ctx = useContext(AgentContext)
-  if (!ctx) {
-    throw new Error('useAgent must be used within AgentProvider')
-  }
+  if (!ctx) throw new Error('useAgent must be used within AgentProvider')
   return ctx
 }
 

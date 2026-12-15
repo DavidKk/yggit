@@ -210,6 +210,11 @@ class WorkdeskEngine {
     }
   }
 
+  /** Return the most recent hydrated or scanned Workdesk result in memory without triggering I/O. */
+  public getLatestResult(): ScanResult | null {
+    return this.cachedResult
+  }
+
   /** Fast pass (L1 cache load). Never triggers background network/git scans on its own. */
   public async loadInitial(): Promise<ScanResult | null> {
     if (this.cachedResult) return this.cachedResult

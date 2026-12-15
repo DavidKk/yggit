@@ -19,6 +19,7 @@ import { WORKDESK_PROGRAM_TASKS, type WorkdeskProgramTaskCategory } from '@/lib/
 
 import { useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
 import { useWorkdeskProgramTasks } from './useWorkdeskProgramTasks'
+import { WorkdeskAutomationLevelSelect } from './WorkdeskAutomationLevelSelect'
 
 type TaskSettingsFilterKind = 'all' | 'watch' | 'program'
 
@@ -316,13 +317,16 @@ export function WorkdeskProgramTasksPopover() {
                                     <div className={cn('truncate text-xs font-medium', enabled ? 'text-ink' : 'text-ink-soft line-through decoration-ink-soft/40')}>{title}</div>
                                     <div className="line-clamp-1 text-[11px] text-ink-soft">{summary}</div>
                                   </div>
-                                  <SwitchToggle
-                                    size="sm"
-                                    checked={enabled}
-                                    onCheckedChange={(next) => setEnabled(task.id, next)}
-                                    aria-label={title}
-                                    data-testid={`workdesk-program-toggle-${task.id}`}
-                                  />
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    {enabled && <WorkdeskAutomationLevelSelect taskId={task.id} compact />}
+                                    <SwitchToggle
+                                      size="sm"
+                                      checked={enabled}
+                                      onCheckedChange={(next) => setEnabled(task.id, next)}
+                                      aria-label={title}
+                                      data-testid={`workdesk-program-toggle-${task.id}`}
+                                    />
+                                  </div>
                                 </div>
                               )
                             })}
