@@ -612,4 +612,65 @@ describe('Workdesk Components', () => {
       window.history.pushState(null, '', '/')
     }
   })
+
+  it('auto-returns to Workdesk home when all items in a rule task are resolved', async () => {
+    const { workdeskEngine } = await import('@/lib/workdesk/engine')
+    const listeners = new Set<(res: { lastChecked: number; findings: never[]; cards: WorkCard[]; items: Record<string, WorkItem> }) => void>()
+    const subSpy = jest.spyOn(workdeskEngine, 'subscribe').mockImplementation((fn) => {
+      listeners.add(fn as never)
+      return () => {
+        listeners.delete(fn as never)
+      }
+    })
+    window.history.pushState(null, '', '/local/workdesk/tasks/clean-stale-stashes')
+    try {
+      const stashCard: WorkCard = {
+        ...sampleCard,
+        id: 'clean-stale-stashes',
+        title: '清理过期或已合并暂存',
+        itemIds: ['stash_1'],
+      }
+      const stashItem: WorkItem = {
+        ...sampleItem,
+        id: 'stash_1',
+        cardId: 'clean-stale-stashes',
+        name: 'stash@{0}',
+        summary: '可安全清理',
+      }
+      act(() => {
+        root.render(<WorkdeskTaskDetailView taskId="clean-stale-stashes" initialCard={stashCard} initialItems={[stashItem]} initialItemId="stash_1" />)
+      })
+      expect(mockReplace).not.toHaveBeenCalled()
+
+      act(() => {
+        for (const fn of listeners) {
+          fn({ lastChecked: Date.now(), findings: [], cards: [], items: {} })
+        }
+      })
+      expect(mockReplace).toHaveBeenCalledWith('/local/workdesk')
+    } finally {
+      subSpy.mockRestore()
+      window.history.pushState(null, '', '/')
+    }
+  })
+
+  it('stays on custom Agent watch task page even when zero matches remain', () => {
+    const emptyWatchTask = {
+      id: 'watch_custom_1',
+      title: 'Custom Watch',
+      description: 'Custom watch rule',
+      instruction: 'Check WIP',
+      category: 'review' as const,
+      source: 'agent' as const,
+      enabled: true,
+      matchCount: 0,
+      matches: [],
+      createdAt: 1000,
+      updatedAt: 1000,
+    }
+    act(() => {
+      root.render(<WorkdeskTaskDetailView taskId="watch_custom_1" initialWatchTask={emptyWatchTask} />)
+    })
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
 })

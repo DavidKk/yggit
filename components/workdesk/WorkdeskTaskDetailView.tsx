@@ -58,6 +58,9 @@ export function WorkdeskTaskDetailView({
 
   const [card, setCard] = useState<WorkCard | undefined>(initialCard)
   const [isLoading, setIsLoading] = useState<boolean>(!initialCard)
+  const seenCardRef = useRef<boolean>(Boolean(initialCard))
+  const settledEmptyRef = useRef<boolean>(false)
+  const hasAutoReturnedRef = useRef<boolean>(false)
   const [itemsMap, setItemsMap] = useState<Record<string, WorkItem>>(() => {
     const map: Record<string, WorkItem> = {}
     for (const item of initialItems) {
@@ -103,16 +106,22 @@ export function WorkdeskTaskDetailView({
       if (!mounted) return
       const foundCard = result.cards.find((c) => c.id === taskId)
       if (foundCard) {
+        seenCardRef.current = true
+        settledEmptyRef.current = foundCard.itemIds.length === 0
         setCard(foundCard)
         setItemsMap(result.items)
         setIsLoading(false)
-      } else if (!initialCard && Object.keys(result.items).length > 0) {
+      } else {
         setItemsMap(result.items)
+        if (seenCardRef.current || result.lastChecked > 0) {
+          settledEmptyRef.current = true
+          setCard(undefined)
+        }
         setIsLoading(false)
       }
     })
 
-    if (!card) {
+    if (!card && !settledEmptyRef.current) {
       void workdeskEngine
         .loadInitial()
         .then((cached) => {
@@ -120,6 +129,7 @@ export function WorkdeskTaskDetailView({
           if (cached) {
             const found = cached.cards.find((c) => c.id === taskId)
             if (found) {
+              seenCardRef.current = true
               setCard(found)
               setItemsMap(cached.items)
               setIsLoading(false)
@@ -132,7 +142,13 @@ export function WorkdeskTaskDetailView({
             .then((scanned) => {
               if (!mounted) return
               const found = scanned.cards.find((c) => c.id === taskId)
-              if (found) setCard(found)
+              if (found) {
+                seenCardRef.current = true
+                setCard(found)
+              } else {
+                settledEmptyRef.current = true
+                setCard(undefined)
+              }
               setItemsMap(scanned.items)
               setIsLoading(false)
             })
@@ -179,6 +195,20 @@ export function WorkdeskTaskDetailView({
   }, [taskItems, activeItemId])
 
   const activeItem = taskItems.find((item) => item.id === activeItemId) || taskItems[0]
+
+  // Auto-return to Workdesk home once a rule task's remaining items are completely cleared
+  useEffect(() => {
+    if (matchedAgentTask || initialCard?.categorySource === 'agent' || taskId === 'standard-project-organization') return
+    if (effectiveCard && taskItems.length > 0) return
+    if (!settledEmptyRef.current && (isLoading || agentLoading)) return
+    if (hasAutoReturnedRef.current) return
+    hasAutoReturnedRef.current = true
+    if (onCollapse) {
+      onCollapse()
+    } else {
+      router.replace(modeHref('/workdesk'))
+    }
+  }, [agentLoading, effectiveCard, initialCard?.categorySource, isLoading, matchedAgentTask, modeHref, onCollapse, router, taskId, taskItems.length])
 
   // Inject context into Git Agent
   useEffect(() => {
