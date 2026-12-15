@@ -32,6 +32,7 @@ jest.mock('next/link', () => ({
 
 jest.mock('@/components/i18n/LocaleProvider', () => ({
   useLocale: () => ({ locale: 'en', preference: 'en', ready: true, setLocale: jest.fn(), t: (k: string) => k }),
+  useLocaleCode: () => 'en',
   useT: () => (key: string, params?: Record<string, unknown>) => {
     if (params) {
       return Object.entries(params).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), key)
@@ -715,8 +716,9 @@ describe('Workdesk Components', () => {
     expect(host.querySelector('[data-testid="workdesk-detail-agent-btn"]')).toBeNull()
     expect(host.querySelector('[data-testid="workdesk-detail-settings-link"]')).toBeNull()
     expect(host.querySelector('[data-testid="workdesk-detail-close-btn"]')).toBeNull()
-    expect(host.querySelector('[data-testid="workdesk-selection-select-all-btn"]')).not.toBeNull()
-    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).not.toBeNull()
+    const toggleAllBtn = () => host.querySelector('[data-testid="workdesk-selection-toggle-all-btn"]') as HTMLButtonElement | null
+    expect(toggleAllBtn()).not.toBeNull()
+    expect(toggleAllBtn()?.getAttribute('data-all-selected')).toBeNull()
     expect(host.querySelector('[data-testid="workdesk-detail-count-badge"]')?.textContent).toBe('2/3')
     expect(card3?.getAttribute('data-multi-selected')).toBe('true')
     expect(card1?.getAttribute('data-multi-selected')).toBe('true')
@@ -740,24 +742,21 @@ describe('Workdesk Components', () => {
       })
     )
 
-    // Clicking "Select All" in header selects all 3 items and hides "Select All" while keeping "Deselect All"
-    const selectAllBtn = host.querySelector('[data-testid="workdesk-selection-select-all-btn"]') as HTMLButtonElement | null
+    // Clicking toggle-all icon selects all 3 items and flips into active all-selected state
     act(() => {
-      selectAllBtn?.click()
+      toggleAllBtn()?.click()
     })
     expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBe('true')
-    expect(host.querySelector('[data-testid="workdesk-selection-select-all-btn"]')).toBeNull()
-    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).not.toBeNull()
+    expect(toggleAllBtn()?.getAttribute('data-all-selected')).toBe('true')
 
-    // First Escape clears multi-select without collapsing the view and restores normal header icons
+    // Clicking toggle-all icon again deselects all & restores normal header icons
     act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      toggleAllBtn()?.click()
     })
-    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).toBeNull()
+    expect(toggleAllBtn()).toBeNull()
     expect(host.querySelector('[data-testid="workdesk-detail-close-btn"]')).not.toBeNull()
-    expect(onCollapse).not.toHaveBeenCalled()
 
-    // Click card1 cleanly, then Shift+Click card3 selects all 3 items (item1..item3)
+    // Re-select via Shift+Click, then first Escape clears multi-select without collapsing the view
     act(() => {
       card1?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
       card3?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))
@@ -766,20 +765,72 @@ describe('Workdesk Components', () => {
     expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBe('true')
     expect(card3?.getAttribute('data-multi-selected')).toBe('true')
 
-    // Ignore button in header marks each selected repository as ignored for this task
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(toggleAllBtn()).toBeNull()
+    expect(host.querySelector('[data-testid="workdesk-detail-close-btn"]')).not.toBeNull()
+    expect(onCollapse).not.toHaveBeenCalled()
+
+    // Select again cleanly and ignore via header button
+    act(() => {
+      card1?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      card3?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))
+    })
     const ignoreBtn = host.querySelector('[data-testid="workdesk-selection-ignore-btn"]') as HTMLButtonElement | null
     await act(async () => {
       ignoreBtn?.click()
     })
     expect(markSpy).toHaveBeenCalledTimes(3)
     expect(markSpy).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'remote-health-audit', repoId: 'repo-b', state: 'ignored', markedBy: 'user' }))
-    expect(host.querySelector('[data-testid="workdesk-selection-clear-btn"]')).toBeNull()
+    expect(toggleAllBtn()).toBeNull()
 
     // Second Escape when not multi-selecting collapses back to board
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     expect(onCollapse).toHaveBeenCalledTimes(1)
+
+    // Check secondary confirmation when ConfirmProvider is active: Cancel aborts, Confirm marks ignored
+    const { ConfirmProvider } = await import('@/components/confirm/ConfirmProvider')
+    act(() => {
+      root.render(
+        <ConfirmProvider>
+          <WorkdeskTaskDetailView taskId="remote-health-audit" initialCard={multiCard} initialItems={[sampleItem, item2, item3]} initialItemId="item1" onCollapse={onCollapse} />
+        </ConfirmProvider>
+      )
+    })
+    const confirmCard1 = host.querySelector('[data-item-id="item1"]') as HTMLElement | null
+    const confirmCard2 = host.querySelector('[data-item-id="item2"]') as HTMLElement | null
+    act(() => {
+      confirmCard1?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      confirmCard2?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
+    })
+    markSpy.mockClear()
+    const confirmIgnoreBtn = host.querySelector('[data-testid="workdesk-selection-ignore-btn"]') as HTMLButtonElement | null
+    expect(confirmIgnoreBtn).not.toBeNull()
+    act(() => {
+      confirmIgnoreBtn?.click()
+    })
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain('workdesk.detail.ignoreSelectedConfirmTitle')
+    const buttons = Array.from(dialog?.querySelectorAll('button') || [])
+    const cancelBtn = buttons[buttons.length - 2] as HTMLButtonElement | undefined
+    await act(async () => {
+      cancelBtn?.click()
+    })
+    expect(markSpy).not.toHaveBeenCalled()
+
+    act(() => {
+      confirmIgnoreBtn?.click()
+    })
+    const confirmBtns = Array.from(document.body.querySelector('[role="dialog"]')?.querySelectorAll('button') || [])
+    const proceedBtn = confirmBtns[confirmBtns.length - 1] as HTMLButtonElement | undefined
+    await act(async () => {
+      proceedBtn?.click()
+    })
+    expect(markSpy).toHaveBeenCalledTimes(2)
 
     markSpy.mockRestore()
     dispatchSpy.mockRestore()

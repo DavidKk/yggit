@@ -158,6 +158,8 @@ export const workdeskJa: { workdesk: WorkdeskMessages } = {
       addToAgentBtn: 'Yggi に追加',
       quoteSelectedToAgent: '選択した {count} 件を Yggi に引用',
       ignoreSelectedBtn: '除外',
+      ignoreSelectedConfirmTitle: '{count} 件のリポジトリを除外しますか？',
+      ignoreSelectedConfirmDesc: '「{task}」で {repos} の検出結果を非表示にします。Workdesk タスク設定からいつでも復元できます。',
       ignoreSelectedSuccess: 'このタスクで {count} 件のリポジトリを除外しました',
       selectAllBtn: '全選択',
       clearSelectionBtn: '選択解除',

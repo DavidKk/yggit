@@ -637,6 +637,11 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               disabled={isModelBlocked}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (e.key === 'Backspace' && !e.repeat && !e.nativeEvent.isComposing && !input && references.length > 0) {
+                  e.preventDefault()
+                  setReferences([])
+                  return
+                }
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   void handleSend()

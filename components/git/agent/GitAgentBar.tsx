@@ -697,6 +697,12 @@ export function GitAgentBar({ repoPath, className }: Props) {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Backspace' && !e.repeat && !e.nativeEvent.isComposing && !input && references.length > 0) {
+                e.preventDefault()
+                setReferences([])
+              }
+            }}
             placeholder={references.length > 0 ? t('gitAgent.quoteFollowUpPlaceholder') : t('gitAgent.barPlaceholder')}
             className="min-w-0 flex-1 bg-transparent px-1 text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none"
             tabIndex={contentVisible ? 0 : -1}

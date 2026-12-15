@@ -155,6 +155,8 @@ export interface WorkdeskMessages {
     addToAgentBtn: string
     quoteSelectedToAgent: string
     ignoreSelectedBtn: string
+    ignoreSelectedConfirmTitle: string
+    ignoreSelectedConfirmDesc: string
     ignoreSelectedSuccess: string
     selectAllBtn: string
     clearSelectionBtn: string

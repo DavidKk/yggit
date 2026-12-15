@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuArrowLeft, LuCheck, LuPlay } from 'react-icons/lu'
 
+import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, ScrollArea } from '@/components/sk'
@@ -55,6 +56,7 @@ export function WorkdeskTaskDetailView({
 }: WorkdeskTaskDetailViewProps) {
   const t = useT()
   const notify = useNotification()
+  const confirmModal = useOptionalConfirm()
   const { locale } = useLocale()
   const router = useRouter()
   const modeHref = useModeHref()
@@ -422,6 +424,25 @@ export function WorkdeskTaskDetailView({
 
   const handleIgnoreSelectedRepos = useCallback(async () => {
     if (!effectiveCard || ignorableSelectedRepos.length === 0 || isIgnoringSelected) return
+    const repoPreview = ignorableSelectedRepos
+      .slice(0, 5)
+      .map((r) => r.repoAlias || r.repoId)
+      .join(', ')
+    const suffix = ignorableSelectedRepos.length > 5 ? ` … (+${ignorableSelectedRepos.length - 5})` : ''
+    const confirmed = confirmModal
+      ? await confirmModal({
+          title: t('workdesk.detail.ignoreSelectedConfirmTitle' as MessageKey, { count: ignorableSelectedRepos.length }),
+          description: t('workdesk.detail.ignoreSelectedConfirmDesc' as MessageKey, {
+            count: ignorableSelectedRepos.length,
+            task: cardTitle,
+            repos: `${repoPreview}${suffix}`,
+          }),
+          confirmLabel: t('workdesk.detail.ignoreSelectedBtn' as MessageKey),
+          confirmVariant: 'fail',
+        })
+      : true
+    if (!confirmed) return
+
     setIsIgnoringSelected(true)
     try {
       for (const repo of ignorableSelectedRepos) {
@@ -441,7 +462,7 @@ export function WorkdeskTaskDetailView({
     } finally {
       setIsIgnoringSelected(false)
     }
-  }, [clearSelection, effectiveCard, ignorableSelectedRepos, isIgnoringSelected, matchedAgentTask, notify, refreshAgentTasks, t])
+  }, [cardTitle, clearSelection, confirmModal, effectiveCard, ignorableSelectedRepos, isIgnoringSelected, matchedAgentTask, notify, refreshAgentTasks, t])
 
   // Collect cards upwards into top-left deck before collapsing back to board
   const handleCollapse = useCallback(() => {

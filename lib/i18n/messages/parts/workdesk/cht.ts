@@ -158,6 +158,8 @@ export const workdeskCht: { workdesk: WorkdeskMessages } = {
       addToAgentBtn: '加入 Yggi',
       quoteSelectedToAgent: '引用已選 {count} 項到 Yggi',
       ignoreSelectedBtn: '忽略',
+      ignoreSelectedConfirmTitle: '確認忽略這 {count} 個倉庫？',
+      ignoreSelectedConfirmDesc: '將在任務「{task}」中不再提醒 {repos}；後續可在工作台任務設定中隨時恢復。',
       ignoreSelectedSuccess: '已為目前任務忽略 {count} 個倉庫',
       selectAllBtn: '全選',
       clearSelectionBtn: '取消全選',

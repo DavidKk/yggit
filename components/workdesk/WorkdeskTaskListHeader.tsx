@@ -6,6 +6,7 @@ import { LuBot, LuCheckCheck, LuEyeOff, LuFolderArchive, LuSlidersHorizontal, Lu
 
 import { Tooltip } from '@/components/sk'
 import type { MessageKey } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 interface WorkdeskTaskListHeaderProps {
   cardTitle: string
@@ -89,25 +90,22 @@ export function WorkdeskTaskListHeader({
               </button>
             </Tooltip>
             <div className="mx-0.5 h-3.5 w-px bg-line" aria-hidden="true" />
-            {selectedCount < totalCount && (
+            <Tooltip content={t((selectedCount < totalCount ? 'workdesk.detail.selectAllBtn' : 'workdesk.detail.clearSelectionBtn') as MessageKey)} placement="bottom">
               <button
                 type="button"
-                onClick={onSelectAll}
-                className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1.5 text-[11px] font-medium text-accent hover:bg-accent/10 transition-colors"
-                data-testid="workdesk-selection-select-all-btn"
+                onClick={selectedCount < totalCount ? onSelectAll : onClearSelection}
+                className={cn(
+                  'flex size-6 items-center justify-center rounded-md active:scale-95 transition-colors cursor-pointer outline-hidden',
+                  selectedCount < totalCount ? 'text-ink-muted hover:bg-accent/15 hover:text-accent' : 'bg-accent/15 text-accent hover:bg-accent/25'
+                )}
+                aria-label={t((selectedCount < totalCount ? 'workdesk.detail.selectAllBtn' : 'workdesk.detail.clearSelectionBtn') as MessageKey)}
+                aria-pressed={selectedCount >= totalCount}
+                data-all-selected={selectedCount >= totalCount ? 'true' : undefined}
+                data-testid="workdesk-selection-toggle-all-btn"
               >
-                <LuCheckCheck className="size-3 shrink-0" aria-hidden="true" />
-                <span>{t('workdesk.detail.selectAllBtn' as MessageKey)}</span>
+                <LuCheckCheck className="size-3.5" aria-hidden="true" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClearSelection}
-              className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md px-1.5 text-[11px] font-medium text-ink-muted hover:bg-hover hover:text-ink transition-colors"
-              data-testid="workdesk-selection-clear-btn"
-            >
-              <span>{t('workdesk.detail.clearSelectionBtn' as MessageKey)}</span>
-            </button>
+            </Tooltip>
           </>
         ) : (
           <>

@@ -158,6 +158,8 @@ export const workdeskPtBR: { workdesk: WorkdeskMessages } = {
       addToAgentBtn: 'Adicionar ao Yggi',
       quoteSelectedToAgent: 'Citar {count} itens no Yggi',
       ignoreSelectedBtn: 'Ignorar',
+      ignoreSelectedConfirmTitle: 'Ignorar {count} repositórios?',
+      ignoreSelectedConfirmDesc: 'Ocultará os alertas de {repos} em "{task}". Você pode restaurá-los a qualquer momento nas configurações de tarefas.',
       ignoreSelectedSuccess: '{count} repositórios ignorados para esta tarefa',
       selectAllBtn: 'Tudo',
       clearSelectionBtn: 'Desmarcar',

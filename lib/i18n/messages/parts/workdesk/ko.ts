@@ -158,6 +158,8 @@ export const workdeskKo: { workdesk: WorkdeskMessages } = {
       addToAgentBtn: 'Yggi에 추가',
       quoteSelectedToAgent: '선택한 {count}개 항목을 Yggi에 인용',
       ignoreSelectedBtn: '무시',
+      ignoreSelectedConfirmTitle: '{count}개 저장소를 무시할까요?',
+      ignoreSelectedConfirmDesc: '"{task}" 작업에서 {repos} 항목을 더 이상 표시하지 않습니다. 작업 설정에서 언제든 복원할 수 있습니다.',
       ignoreSelectedSuccess: '이 작업에서 {count}개 저장소를 무시했습니다',
       selectAllBtn: '전체',
       clearSelectionBtn: '선택 해제',

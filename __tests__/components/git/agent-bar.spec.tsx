@@ -777,6 +777,51 @@ describe('GitAgentBar', () => {
     )
     const firstCallOptions = sendMessage.mock.calls[0]?.[2]
     expect(firstCallOptions?.quotedMessage?.content).toContain('Inspect Repo C')
+
+    // Re-quote multiple items, verify Backspace only clears references when input text is empty
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('yggit:agent_open', {
+          detail: {
+            mode: 'append',
+            references: [
+              { title: 'Repo A · origin', itemId: 'i1', taskId: 'remote-health-audit', prompt: 'Inspect Repo A' },
+              { title: 'Repo B · origin', itemId: 'i2', taskId: 'remote-health-audit', prompt: 'Inspect Repo B' },
+            ],
+          },
+        })
+      )
+      jest.advanceTimersByTime(450)
+    })
+    const inputEl = host.querySelector('input[type="text"]') as HTMLInputElement
+    expect(host.querySelector('[data-testid="agent-reference-pills-bar"]')).not.toBeNull()
+
+    // Non-empty input -> Backspace does NOT remove references
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(inputEl, 'hi')
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => {
+      inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+    })
+    expect(host.querySelector('[data-testid="agent-reference-pills-bar"]')).not.toBeNull()
+
+    // Empty input -> held auto-repeat Backspace must NOT remove references; only a discrete press clears them
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setter?.call(inputEl, '')
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => {
+      inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', repeat: true, bubbles: true, cancelable: true }))
+    })
+    expect(host.querySelector('[data-testid="agent-reference-pills-bar"]')).not.toBeNull()
+
+    act(() => {
+      inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', repeat: false, bubbles: true, cancelable: true }))
+    })
+    expect(host.querySelector('[data-testid="agent-reference-pills-bar"]')).toBeNull()
   })
 
   it('ignores yggit:agent_open when target is sidebar or dockMode is not collapsed', () => {

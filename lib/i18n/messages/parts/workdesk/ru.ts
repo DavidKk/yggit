@@ -158,6 +158,8 @@ export const workdeskRu: { workdesk: WorkdeskMessages } = {
       addToAgentBtn: 'Добавить в Yggi',
       quoteSelectedToAgent: 'Отправить {count} выбранных в Yggi',
       ignoreSelectedBtn: 'Пропустить',
+      ignoreSelectedConfirmTitle: 'Пропустить репозитории ({count})?',
+      ignoreSelectedConfirmDesc: 'Предупреждения для {repos} в задаче «{task}» будут скрыты. Восстановить их можно в настройках задач Workdesk.',
       ignoreSelectedSuccess: 'Для этой задачи скрыто репозиториев: {count}',
       selectAllBtn: 'Все',
       clearSelectionBtn: 'Снять всё',
