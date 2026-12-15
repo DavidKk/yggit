@@ -16,6 +16,7 @@ import { detectOrganizationHygiene, pruneOrganizedGroupProjects } from '@/lib/wo
 import { detectStandardHygiene } from '@/lib/workdesk/detectors/standard-hygiene'
 import { detectWorktreeParallel } from '@/lib/workdesk/detectors/worktree-parallel'
 import { computeEdgeRepoSignature, FINGERPRINT_FORCE_RECHECK_MS, loadProbeFingerprints, type RepoProbeFingerprint, saveProbeFingerprints } from '@/lib/workdesk/fingerprint-cache'
+import { clearIgnoredWorkdeskTargets, getIgnoredWorkdeskTargets, hydrateIgnoredWorkdeskTargets, isWorkdeskTargetIgnored } from '@/lib/workdesk/ignored-targets'
 import { isForegroundBusy, subscribeForegroundPause, waitForIdleWindow } from '@/lib/workdesk/scheduler'
 import { getDismissedCardIds, loadWorkdeskStore, saveWorkdeskStore } from '@/lib/workdesk/storage'
 import type { Finding, WorkCard, WorkdeskStoreData, WorkItem } from '@/lib/workdesk/types'
@@ -51,12 +52,25 @@ function normalizeOrganizedGroups(raw: unknown): Record<string, string[]> {
 /** Persist only open findings and settled group baselines; cards and items are deterministically derived on load. */
 function buildPersistedWorkdeskStore(lastChecked: number, findings: Finding[], organizedGroupProjects?: Record<string, string[]>): WorkdeskStoreData {
   const cleanOrganized = organizedGroupProjects ? normalizeOrganizedGroups(organizedGroupProjects) : {}
+  const ignoredTargets = getIgnoredWorkdeskTargets()
   return {
     version: 1,
     lastChecked,
     findings: findings.filter((finding) => finding.lifecycle === 'open'),
     ...(Object.keys(cleanOrganized).length > 0 ? { organizedGroupProjects: cleanOrganized } : {}),
+    ...(ignoredTargets.length > 0 ? { ignoredTargets } : {}),
   }
+}
+
+function suppressIgnoredFindings(findings: Finding[]): Finding[] {
+  const ignored = getIgnoredWorkdeskTargets()
+  if (ignored.length === 0) return findings
+  return findings.map((f) => {
+    if (f.lifecycle !== 'open') return f
+    const scenarioKey = f.scenarioId || f.evidence?.ruleId || ''
+    if (!scenarioKey || !isWorkdeskTargetIgnored(scenarioKey, f.repoId, f.repoAlias)) return f
+    return { ...f, lifecycle: 'dismissed' as const }
+  })
 }
 
 function matchesProjectTarget(project: GitProjectView, normalizedTarget: string): boolean {
@@ -96,7 +110,7 @@ function evaluateRepoDetectors(project: GitProjectView, logView: GitLogView): Fi
   findings.push(...detectMergeIntegration({ project, logView }))
   findings.push(...detectStandardHygiene({ project, logView }))
   findings.push(...detectCodeReview({ project, logView }))
-  return findings
+  return suppressIgnoredFindings(findings)
 }
 
 class WorkdeskEngine {
@@ -187,7 +201,8 @@ class WorkdeskEngine {
 
   private hydrateStoreSnapshot(stored: WorkdeskStoreData): ScanResult {
     this.organizedGroupProjects = normalizeOrganizedGroups(stored.organizedGroupProjects)
-    const findings = Array.isArray(stored.findings) ? stored.findings : []
+    hydrateIgnoredWorkdeskTargets(stored.ignoredTargets)
+    const findings = suppressIgnoredFindings(Array.isArray(stored.findings) ? stored.findings : [])
     const shouldRecompute = findings.length > 0 || !Array.isArray(stored.cards)
     if (shouldRecompute) {
       const { cards, items } = clusterFindingsToCards(findings, getDismissedCardIds())
@@ -347,11 +362,12 @@ class WorkdeskEngine {
     }
   }
 
-  /**
-   * Optimistically mark resolved Workdesk findings (`default-branch-sync` or `clean-merged-branch`)
-   * in client state after batch/single execution, then refresh affected repositories once in background.
-   */
-  public markBatchItemsResolved(scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash', items: ReadonlyArray<{ repoId: string; branch?: string }>): void {
+  private updateBatchFindingsLifecycle(
+    scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash',
+    items: ReadonlyArray<{ repoId: string; branch?: string }>,
+    targetLifecycle: 'resolved' | 'dismissed',
+    triggerRescan: boolean
+  ): void {
     const normalizedTargets = items
       .map((item) => ({
         target: item.repoId.trim().toLowerCase(),
@@ -382,7 +398,7 @@ class WorkdeskEngine {
         const matched = normalizedTargets.some(({ target, branch }) => matchesRepoTarget(target, f.repoId, f.repoAlias) && (!branch || !f.target?.name || f.target.name === branch))
         if (!matched) return f
         changed = true
-        return { ...f, lifecycle: 'resolved' as const }
+        return { ...f, lifecycle: targetLifecycle }
       })
 
       if (changed) {
@@ -395,11 +411,12 @@ class WorkdeskEngine {
           cards,
           items: clusteredItems,
         }
-        void saveWorkdeskStore(buildPersistedWorkdeskStore(now, nextFindings))
+        void saveWorkdeskStore(buildPersistedWorkdeskStore(now, nextFindings, this.organizedGroupProjects))
         this.notify(nextResult)
       }
     }
 
+    if (!triggerRescan) return
     const uniqueTargets = Array.from(new Set(normalizedTargets.map((item) => item.target)))
     void getGitDriver()
       .getProjects()
@@ -411,6 +428,31 @@ class WorkdeskEngine {
         return undefined
       })
       .catch(() => {})
+  }
+
+  /**
+   * Optimistically mark resolved Workdesk findings (`default-branch-sync`, `clean-merged-branch`, or `clean-stale-stash`)
+   * in client state after batch/single execution, then refresh affected repositories once in background.
+   */
+  public markBatchItemsResolved(scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash', items: ReadonlyArray<{ repoId: string; branch?: string }>): void {
+    this.updateBatchFindingsLifecycle(scenarioId, items, 'resolved', true)
+  }
+
+  /**
+   * Dismiss open Workdesk findings for repositories whose remote source is permanently dead/ignored,
+   * persisting the ignored state without immediately re-opening them.
+   */
+  public markBatchItemsIgnored(scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash', items: ReadonlyArray<{ repoId: string; branch?: string }>): void {
+    this.updateBatchFindingsLifecycle(scenarioId, items, 'dismissed', false)
+  }
+
+  /** Clear persisted ignored Workdesk targets and trigger a fresh scan so recovered repositories reappear. */
+  public async clearIgnoredTargets(taskId?: string): Promise<void> {
+    clearIgnoredWorkdeskTargets(taskId)
+    const now = Date.now()
+    const currentFindings = this.cachedResult?.findings ?? []
+    await saveWorkdeskStore(buildPersistedWorkdeskStore(now, currentFindings, this.organizedGroupProjects))
+    await this.scan({ force: true }).catch(() => {})
   }
 
   /**
@@ -451,7 +493,7 @@ class WorkdeskEngine {
           const payload = (await res.json()) as { unchanged?: boolean; signature?: string; logView?: GitLogView }
           if (payload.unchanged && previousFindings !== undefined && payload.signature) {
             return {
-              findings: previousFindings,
+              findings: suppressIgnoredFindings(previousFindings),
               nextFingerprint: { signature: payload.signature, checkedAt: Date.now() },
             }
           }
@@ -472,7 +514,7 @@ class WorkdeskEngine {
       const currentSig = await computeEdgeRepoSignature(target)
       if (currentSig && currentSig === fingerprintEntry?.signature) {
         return {
-          findings: previousFindings,
+          findings: suppressIgnoredFindings(previousFindings),
           nextFingerprint: { signature: currentSig, checkedAt: Date.now() },
         }
       }
@@ -596,17 +638,18 @@ class WorkdeskEngine {
         this.organizedGroupProjects = pruneOrganizedGroupProjects(this.organizedGroupProjects, allProjects)
         allFindings.push(...detectOrganizationHygiene({ projects: allProjects, organizedGroupProjects: this.organizedGroupProjects }))
 
+        const effectiveFindings = suppressIgnoredFindings(allFindings)
         const dismissedIds = getDismissedCardIds()
-        const { cards, items } = clusterFindingsToCards(allFindings, dismissedIds)
+        const { cards, items } = clusterFindingsToCards(effectiveFindings, dismissedIds)
         const now = Date.now()
         const result: ScanResult = {
           lastChecked: now,
-          findings: allFindings,
+          findings: effectiveFindings,
           cards,
           items,
         }
 
-        await saveWorkdeskStore(buildPersistedWorkdeskStore(now, allFindings, this.organizedGroupProjects))
+        await saveWorkdeskStore(buildPersistedWorkdeskStore(now, effectiveFindings, this.organizedGroupProjects))
         this.emptyStoreLoaded = false
         this.repoCachedResults.clear()
         this.notify(result)

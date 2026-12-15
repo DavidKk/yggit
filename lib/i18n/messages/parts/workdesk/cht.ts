@@ -260,6 +260,9 @@ export const workdeskCht: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         '「全權託管」將為全部 12 項程式檢測任務開啟高危 L3 自動處理（含分支/工作區清理、衝突合併、憑據巡檢等），並開啟全部已啟用關注任務的自動執行。命中問題將直接喚起 Yggi 處理（不可逆或遠端操作仍受目前權限策略審批約束）。',
       autonomousConfirmBtn: '我已知曉風險，啟用全權託管',
+      ignoredReposHint: '已自動忽略 {count} 個遠端來源失效/封存的倉庫（後續不再提醒同步）',
+      clearIgnoredBtn: '清除忽略並重檢',
+      ignoredClearedToast: '已清除忽略紀錄，正在重新掃描工作台',
       presets: {
         manual: { name: '全手動', badge: '預設', desc: '僅巡檢提示，所有處理均由人工確認後觸發' },
         conservative: { name: '輕量安全', badge: '推薦', desc: '僅同步預設分支、清理已合併分支與暫存開啟 L1 自動' },

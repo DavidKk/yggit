@@ -261,6 +261,9 @@ export const workdeskDe: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         'Vollautomatik aktiviert Hochrisiko-Stufe L3 für alle 12 Programmaufgaben (Konflikte, Branch-/Worktree-Bereinigung, Secrets) sowie alle aktiven Überwachungsregeln über Yggi Agent (Ihre Berechtigungsregeln bleiben wirksam).',
       autonomousConfirmBtn: 'Risiko akzeptieren & aktivieren',
+      ignoredReposHint: '{count} Repository(s) mit ungültigem/archiviertem Remote automatisch ignoriert',
+      clearIgnoredBtn: 'Zurücksetzen & prüfen',
+      ignoredClearedToast: 'Ignorierte Remotes zurückgesetzt, erneuter Scan läuft',
       presets: {
         manual: { name: 'Alles Manuell', badge: 'Standard', desc: 'Nur prüfen & melden; keine automatische Ausführung' },
         conservative: { name: 'Sicher L1', badge: 'Empfohlen', desc: 'Standard-Branches syncen & gemergte Branches/Stashes L1' },

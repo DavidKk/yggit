@@ -261,6 +261,9 @@ export const workdeskPtBR: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         'O modo Autônomo libera operações de alto risco L3 nas 12 tarefas do programa (conflitos, limpeza de branches/worktrees, segredos) e ativa todas as regras de vigia via Yggi Agent (suas regras de permissão continuam valendo).',
       autonomousConfirmBtn: 'Entendi o risco e ativar',
+      ignoredReposHint: '{count} repositório(s) com remoto inválido ou arquivado ignorado(s)',
+      clearIgnoredBtn: 'Limpar e verificar',
+      ignoredClearedToast: 'Lista de ignorados limpa, reanalisando área de trabalho',
       presets: {
         manual: { name: 'Tudo Manual', badge: 'Padrão', desc: 'Apenas inspecionar e notificar; zero execução automática' },
         conservative: { name: 'Seguro L1', badge: 'Recomendado', desc: 'Apenas sincronização e limpeza mesclada segura em L1' },

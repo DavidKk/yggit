@@ -609,6 +609,23 @@ export async function executeAgentTool(
                 : 'default-branch-sync'
           const resolvedItems = finalReport.succeededItems.filter((it) => Boolean(it.repoId)).map((it) => ({ repoId: it.repoId, branch: it.branch }))
           if (resolvedItems.length > 0) workdeskEngine.markBatchItemsResolved(scenarioId, resolvedItems)
+          const autoIgnoredItems = (finalReport.unresolvedItems ?? []).filter((it) => it.autoIgnored === true && Boolean(it.repoId))
+          if (autoIgnoredItems.length > 0) {
+            const { addIgnoredWorkdeskTargets } = await import('@/lib/workdesk/ignored-targets')
+            addIgnoredWorkdeskTargets(
+              autoIgnoredItems.map((it) => ({
+                taskId: finalReport.taskId || String(args.taskId || 'sync-default-branches'),
+                repoId: it.repoId,
+                repoAlias: it.repoAlias,
+                reason: it.reasonMessage,
+                auto: true,
+              }))
+            )
+            workdeskEngine.markBatchItemsIgnored(
+              scenarioId,
+              autoIgnoredItems.map((it) => ({ repoId: it.repoId, branch: it.branch }))
+            )
+          }
           return { ok: true, result: finalReport }
         }
       }

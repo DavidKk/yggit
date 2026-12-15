@@ -261,6 +261,9 @@ export const workdeskFr: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         'Le mode Autonome débloque le niveau haut risque L3 sur les 12 tâches programme (conflits, branches/worktrees, secrets) ainsi que toutes les règles de veille actives via Yggi Agent (vos règles d’autorisation restent appliquées).',
       autonomousConfirmBtn: 'Accepter le risque et activer',
+      ignoredReposHint: '{count} dépôt(s) avec source distante invalide ou archivée ignoré(s)',
+      clearIgnoredBtn: 'Réinitialiser',
+      ignoredClearedToast: 'Liste des dépôts ignorés effacée, nouvelle analyse en cours',
       presets: {
         manual: { name: 'Tout manuel', badge: 'Défaut', desc: 'Détection et alerte seules ; aucune exécution auto' },
         conservative: { name: 'Sûr L1', badge: 'Recommandé', desc: 'Synchro branches par défaut & nettoyage fusionné L1' },

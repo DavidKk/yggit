@@ -205,6 +205,8 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
     expect(report.total).toBe(4)
     expect(report.succeededCount + report.alreadyUpToDateCount).toBe(1)
     expect(report.succeededItems.map((i) => i.repoAlias)).toEqual(['clean-behind'])
+    expect(report.succeededItems[0]?.reasonMessage).toBe('分支 main 已同步')
+    expect(report.succeededItems[0]?.reasonMessage).not.toMatch(/fast-forward|files? changed/i)
     expect(git(behindRepo.localDir, ['rev-parse', 'main'])).not.toBe(beforeBehindSha)
 
     const reasonByRepo = Object.fromEntries(report.unresolvedItems.map((item) => [item.repoAlias, item.reasonCode]))
@@ -340,8 +342,31 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
       })
       expect(report.failedCount).toBe(1)
       expect(report.unresolvedItems[0]?.reasonCode).toBe('auth_or_remote_missing')
+      expect(report.unresolvedItems[0]?.autoIgnored).toBe(true)
       expect(report.unresolvedItems[0]?.reasonMessage).toContain('项目已归档（只读）')
       expect(report.summaryText).toContain('项目已归档（只读）')
+
+      const updatedStore = JSON.parse(fs.readFileSync(path.join(storeDir, 'workdesk-store.json'), 'utf8')) as {
+        findings: Array<{ lifecycle: string }>
+        ignoredTargets?: Array<{ taskId: string; repoAlias?: string; auto?: boolean }>
+      }
+      expect(updatedStore.findings[0]?.lifecycle).toBe('dismissed')
+      expect(updatedStore.ignoredTargets).toEqual([
+        expect.objectContaining({
+          taskId: 'sync-default-branches',
+          repoAlias: 'browserless-runner-go',
+          auto: true,
+        }),
+      ])
+
+      // Subsequent batch run automatically skips the ignored invalid-remote repository
+      const secondReport = await executeWorkdeskBatchTask({
+        taskId: 'sync-default-branches',
+        baseDir: storeDir,
+        locale: 'zh',
+      })
+      expect(secondReport.total).toBe(0)
+      expect(syncSpy).toHaveBeenCalledTimes(1)
     } finally {
       syncSpy.mockRestore()
       metaSpy.mockRestore()

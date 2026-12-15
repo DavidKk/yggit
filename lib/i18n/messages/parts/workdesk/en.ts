@@ -261,6 +261,9 @@ export const workdeskEn: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         'Full Auto unlocks L3 high-risk operations across all 12 program tasks (conflicts, branch/worktree cleanup, secrets) and enables automation for all active Watch rules. New findings will invoke Yggi Agent automatically (destructive/remote actions still follow your permission rules).',
       autonomousConfirmBtn: 'Acknowledge Risk & Enable Full Auto',
+      ignoredReposHint: '{count} repo(s) with invalid/archived remotes are auto-ignored',
+      clearIgnoredBtn: 'Reset & Re-check',
+      ignoredClearedToast: 'Cleared ignored remote targets and re-scanning',
       presets: {
         manual: { name: 'All Manual', badge: 'Default', desc: 'Scan & prompt only; zero automatic execution' },
         conservative: { name: 'Routine L1', badge: 'Recommended', desc: 'L1 safe auto-sync & merged branch/stash cleanup only' },

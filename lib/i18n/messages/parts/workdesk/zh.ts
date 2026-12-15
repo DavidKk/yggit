@@ -260,6 +260,9 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         '「全权托管」将为全部 12 项程序检测任务开启高危 L3 自动处理（含分支/工作区清理、冲突合并、凭据巡检等），并开启全部已启用关注任务的自动执行。命中问题将直接唤起 Yggi 处理（不可逆或远程操作仍受当前权限策略审批约束）。',
       autonomousConfirmBtn: '我已知晓风险，启用全权托管',
+      ignoredReposHint: '已自动忽略 {count} 个远端源失效/归档的仓库（后续不再提醒同步）',
+      clearIgnoredBtn: '清除忽略并重检',
+      ignoredClearedToast: '已清除忽略记录，正在重新扫描工作台',
       presets: {
         manual: { name: '全手动', badge: '默认', desc: '仅巡检提示，所有处理均由人工确认后触发' },
         conservative: { name: '轻量安全', badge: '推荐', desc: '仅同步默认分支、清理已合并分支与暂存开启 L1 自动' },

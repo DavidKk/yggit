@@ -5,6 +5,7 @@ import { currentLocale } from '@/lib/i18n/current'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import type { WorkdeskBatchExecutionReport } from '@/lib/workdesk/batch-queue-types'
 import type { ScanResult } from '@/lib/workdesk/engine'
+import { addIgnoredWorkdeskTargets } from '@/lib/workdesk/ignored-targets'
 import { isForegroundBusy } from '@/lib/workdesk/scheduler'
 import type { WorkItem } from '@/lib/workdesk/types'
 
@@ -83,6 +84,7 @@ export async function runWorkdeskAutomationSweep(
     sendMessage?: (prompt: string) => Promise<void> | void
     onAgentDispatched?: (taskId: string, cardTitle: string, count: number) => void
     markResolved?: (scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash', items: ReadonlyArray<{ repoId: string; branch?: string }>) => void
+    markIgnored?: (scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash', items: ReadonlyArray<{ repoId: string; branch?: string }>) => void
     onExecuted?: (detail: WorkdeskAutoExecutionEventDetail) => void
   }
 ): Promise<WorkdeskAutoExecutionEventDetail[]> {
@@ -141,6 +143,24 @@ export async function runWorkdeskAutomationSweep(
               const resolvedItems = (report.succeededItems ?? []).filter((it) => Boolean(it.repoId)).map((it) => ({ repoId: it.repoId, branch: it.branch }))
               if (resolvedItems.length > 0 && options?.markResolved) {
                 options.markResolved(spec.scenarioId, resolvedItems)
+              }
+
+              const autoIgnoredItems = (report.unresolvedItems ?? []).filter((it) => it.autoIgnored === true && Boolean(it.repoId))
+              if (autoIgnoredItems.length > 0) {
+                addIgnoredWorkdeskTargets(
+                  autoIgnoredItems.map((it) => ({
+                    taskId,
+                    repoId: it.repoId,
+                    repoAlias: it.repoAlias,
+                    reason: it.reasonMessage,
+                    auto: true,
+                    ignoredAt: now,
+                  }))
+                )
+                options?.markIgnored?.(
+                  spec.scenarioId,
+                  autoIgnoredItems.map((it) => ({ repoId: it.repoId, branch: it.branch }))
+                )
               }
 
               const detail: WorkdeskAutoExecutionEventDetail = {

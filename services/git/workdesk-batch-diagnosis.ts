@@ -30,6 +30,7 @@ export function classifySyncError(
   suggestion?: string
   rateLimited: boolean
   cooldownSec?: number
+  permanentInvalidRemote?: boolean
 } {
   const errObj = error as { status?: number; code?: string; retryAfterSec?: number; message?: string }
   const msg = (errObj?.message || (error instanceof Error ? error.message : String(error || 'Git error'))).trim()
@@ -98,19 +99,30 @@ export function classifySyncError(
     }
   }
 
-  if (/could not be found|repository not found|does not appear to be a git repository/i.test(lower)) {
+  if (/could not be found|repository not found|does not appear to be a git repository|not a git repository|does not exist/i.test(lower)) {
     return {
       reasonCode: 'auth_or_remote_missing',
-      reasonMessage: `远端仓库不存在或无权查看：${hostLabel} 未找到对应仓库`,
-      suggestion: '请确认项目是否已迁移、删除或当前账号缺少访问权',
+      reasonMessage: `远端仓库不存在或已失效：${hostLabel} 未找到对应仓库`,
+      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
       rateLimited: false,
+      permanentInvalidRemote: true,
     }
   }
 
-  if (/authentication|unauthorized|permission denied|could not read username|auth|remote.*not found|\b401\b|未配置任何远程仓库/i.test(lower)) {
+  if (/未配置任何远程仓库|no remote repository specified|no configured push destination|remote.*not found/i.test(lower)) {
     return {
       reasonCode: 'auth_or_remote_missing',
-      reasonMessage: `远端认证或地址无效：${hostLabel} 拒绝凭证或未配置有效远端`,
+      reasonMessage: `未配置有效远端源：${hostLabel} 缺少可用远端地址`,
+      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      rateLimited: false,
+      permanentInvalidRemote: true,
+    }
+  }
+
+  if (/authentication|unauthorized|permission denied|could not read username|auth|\b401\b/i.test(lower)) {
+    return {
+      reasonCode: 'auth_or_remote_missing',
+      reasonMessage: `远端认证或地址无效：${hostLabel} 拒绝凭证或认证已失效`,
       suggestion: '请在「设置 -> 凭据/平台认证」更新授权后再试',
       rateLimited: false,
     }
@@ -315,14 +327,16 @@ export async function enrichRemoteSyncDiagnosis(
     return {
       ...classified,
       reasonMessage: `项目已归档（只读）：${params.alias} 在远端已归档，当前仅只读不可拉取或同步`,
-      suggestion: '该仓库已归档为只读状态，建议跳过同步或从本地工作台归档/移除',
+      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      permanentInvalidRemote: true,
     }
   }
   if (meta?.repositoryAccessLevel === 'disabled' || meta?.disabled) {
     return {
       ...classified,
       reasonMessage: `远端代码访问已禁用：${params.alias} 当前已关闭代码库下载（${meta.repositoryAccessLevel || 'disabled'}）`,
-      suggestion: '请联系仓库管理员确认项目状态或移除本地无效项目',
+      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      permanentInvalidRemote: true,
     }
   }
   if (typeof meta?.accessLevel === 'number' && meta.accessLevel < 20) {
@@ -335,8 +349,9 @@ export async function enrichRemoteSyncDiagnosis(
   if (remoteDiag.errorCode === 'NOT_FOUND') {
     return {
       ...classified,
-      reasonMessage: `远端仓库不存在或无权查看（404）：${params.alias}`,
-      suggestion: '请确认项目是否已迁移、删除或当前账号缺少访问权限',
+      reasonMessage: `远端仓库不存在或已失效（404）：${params.alias}`,
+      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      permanentInvalidRemote: true,
     }
   }
   return classified

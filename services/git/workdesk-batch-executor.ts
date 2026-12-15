@@ -12,6 +12,7 @@ import {
   type WorkdeskBatchTargetItem,
 } from '@/lib/workdesk/batch-queue-types'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
+import { isWorkdeskTargetIgnoredInList, mergeIgnoredWorkdeskTargets } from '@/lib/workdesk/ignored-targets'
 import { getWorkdeskBatchTaskCapability, listSupportedWorkdeskBatchTaskIds } from '@/lib/workdesk/task-registry'
 import { gitSyncBranch } from '@/services/git/operations'
 import { listGitCatalog } from '@/services/git/projects'
@@ -114,6 +115,7 @@ function resolveTargetItems(input: ExecuteWorkdeskBatchInput): WorkdeskBatchTarg
   const collected: WorkdeskBatchTargetItem[] = []
   for (const item of storeItems) {
     if (item.cardId !== input.taskId) continue
+    if (isWorkdeskTargetIgnoredInList(store.ignoredTargets, input.taskId, item.repoId, item.repoAlias)) continue
     if (!matchesAllowedRepo(item.repoId, item.repoAlias)) continue
     if (allowedItems && !allowedItems.has(item.id)) continue
     const branch = (item.name || '').trim() || 'main'
@@ -594,17 +596,26 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
           })
           const elapsed = Date.now() - itemStart
           const alreadyLatest = /already up[- ]to[- ]date|已是最新/i.test(syncRes.message || '')
+          const syncedBranch = syncRes.branch || item.target.branch
+          const syncedRemote = syncRes.remote || item.targetRemote
+          const cleanSyncMessage = input.locale?.startsWith('en')
+            ? alreadyLatest
+              ? 'Already up to date'
+              : `Synced branch ${syncedBranch} with ${syncedRemote}/${syncedBranch}`
+            : alreadyLatest
+              ? '已是最新'
+              : `分支 ${syncedBranch} 已同步`
           queueSucceeded += 1
           const res: WorkdeskBatchItemResult = {
             itemId: item.target.itemId,
             repoId: item.target.repoId,
             repoAlias: alias,
-            branch: syncRes.branch || item.target.branch,
-            remote: syncRes.remote || item.targetRemote,
+            branch: syncedBranch,
+            remote: syncedRemote,
             origin: item.origin,
             status: alreadyLatest ? 'already_up_to_date' : 'succeeded',
             reasonCode: alreadyLatest ? 'already_up_to_date' : 'succeeded',
-            reasonMessage: syncRes.message || `分支 ${item.target.branch} 已同步`,
+            reasonMessage: cleanSyncMessage,
             durationMs: elapsed,
           }
           pushLiveOutcome(res)
@@ -620,6 +631,7 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
           if (classified.rateLimited) {
             setOriginCooldown(item.origin, classified.cooldownSec ?? 60)
           }
+          const shouldAutoIgnore = Boolean(classified.permanentInvalidRemote && !input.dryRun)
           queueUnresolved += 1
           const res: WorkdeskBatchItemResult = {
             itemId: item.target.itemId,
@@ -632,6 +644,7 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
             reasonCode: classified.reasonCode,
             reasonMessage: classified.reasonMessage,
             suggestion: classified.suggestion,
+            ...(shouldAutoIgnore ? { autoIgnored: true } : {}),
             durationMs: elapsed,
           }
           pushLiveOutcome(res)
@@ -654,25 +667,58 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
     }
   }
 
-  if (!input.dryRun && succeededItems.length > 0) {
-    const storeSnapshot = readServerWorkdeskStore(input.baseDir)
-    if (storeSnapshot && Array.isArray(storeSnapshot.findings) && storeSnapshot.findings.length > 0) {
-      let findingsChanged = false
-      const targetScenario = operation === 'clean_merged_branch' ? 'clean-merged-branch' : operation === 'clean_stale_stash' ? 'clean-stale-stash' : 'default-branch-sync'
-      const nextFindings = storeSnapshot.findings.map((finding) => {
-        const findingScenario = finding.scenarioId || finding.evidence?.ruleId
-        if (finding.kind !== 'sync' || findingScenario !== targetScenario || finding.lifecycle !== 'open') return finding
-        const matched = succeededItems.some(
-          (ok) =>
-            (ok.repoId === finding.repoId || (ok.repoAlias && ok.repoAlias === finding.repoAlias)) && (!ok.branch || !finding.target?.name || ok.branch === finding.target.name)
-        )
-        if (!matched) return finding
-        findingsChanged = true
-        return { ...finding, lifecycle: 'resolved' as const }
-      })
-      if (findingsChanged) {
-        writeServerWorkdeskStore({ ...storeSnapshot, lastChecked: Date.now(), findings: nextFindings }, input.baseDir)
-      }
+  const autoIgnoredItems = !input.dryRun ? unresolvedItems.filter((item) => item.autoIgnored === true && Boolean(item.repoId)) : []
+  if (!input.dryRun && (succeededItems.length > 0 || autoIgnoredItems.length > 0)) {
+    const storeSnapshot = readServerWorkdeskStore(input.baseDir) ?? { version: 1, lastChecked: Date.now(), findings: [] }
+    let storeChanged = false
+    const targetScenario = operation === 'clean_merged_branch' ? 'clean-merged-branch' : operation === 'clean_stale_stash' ? 'clean-stale-stash' : 'default-branch-sync'
+
+    const nextFindings = Array.isArray(storeSnapshot.findings)
+      ? storeSnapshot.findings.map((finding) => {
+          const findingScenario = finding.scenarioId || finding.evidence?.ruleId
+          if (finding.kind !== 'sync' || findingScenario !== targetScenario || finding.lifecycle !== 'open') return finding
+          const matchedResolved = succeededItems.some(
+            (ok) =>
+              (ok.repoId === finding.repoId || (ok.repoAlias && ok.repoAlias === finding.repoAlias)) && (!ok.branch || !finding.target?.name || ok.branch === finding.target.name)
+          )
+          if (matchedResolved) {
+            storeChanged = true
+            return { ...finding, lifecycle: 'resolved' as const }
+          }
+          const matchedIgnored = autoIgnoredItems.some((ig) => ig.repoId === finding.repoId || (ig.repoAlias && ig.repoAlias === finding.repoAlias))
+          if (matchedIgnored) {
+            storeChanged = true
+            return { ...finding, lifecycle: 'dismissed' as const }
+          }
+          return finding
+        })
+      : []
+
+    let nextIgnoredTargets = storeSnapshot.ignoredTargets
+    if (autoIgnoredItems.length > 0) {
+      nextIgnoredTargets = mergeIgnoredWorkdeskTargets(
+        storeSnapshot.ignoredTargets,
+        autoIgnoredItems.map((it) => ({
+          taskId,
+          repoId: it.repoId,
+          repoAlias: it.repoAlias,
+          reason: it.reasonMessage,
+          auto: true,
+        }))
+      )
+      storeChanged = true
+    }
+
+    if (storeChanged) {
+      writeServerWorkdeskStore(
+        {
+          ...storeSnapshot,
+          lastChecked: Date.now(),
+          findings: nextFindings,
+          ...(nextIgnoredTargets && nextIgnoredTargets.length > 0 ? { ignoredTargets: nextIgnoredTargets } : {}),
+        },
+        input.baseDir
+      )
     }
   }
 

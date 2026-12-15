@@ -256,6 +256,9 @@ export interface WorkdeskMessages {
     autonomousConfirmTitle: string
     autonomousConfirmDesc: string
     autonomousConfirmBtn: string
+    ignoredReposHint: string
+    clearIgnoredBtn: string
+    ignoredClearedToast: string
     presets: {
       manual: { name: string; badge: string; desc: string }
       conservative: { name: string; badge: string; desc: string }

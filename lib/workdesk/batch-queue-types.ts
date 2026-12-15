@@ -49,6 +49,7 @@ export interface WorkdeskBatchItemResult {
   reasonCode: WorkdeskBatchReasonCode
   reasonMessage: string
   suggestion?: string
+  autoIgnored?: boolean
   durationMs: number
 }
 

@@ -15,6 +15,7 @@ interface RawBatchItem {
   reasonCode?: unknown
   reasonMessage?: unknown
   suggestion?: unknown
+  autoIgnored?: unknown
 }
 
 function normalizeSeverityTier(raw: unknown): 1 | 2 | 3 | undefined {
@@ -61,6 +62,7 @@ export function extractProjectCandidatesFromBatchReport(report: unknown): Client
       const reasonCode = typeof item.reasonCode === 'string' && item.reasonCode.trim() ? item.reasonCode.trim() : undefined
       const reasonMessage = typeof item.reasonMessage === 'string' && item.reasonMessage.trim() ? item.reasonMessage.trim() : undefined
       const suggestion = typeof item.suggestion === 'string' && item.suggestion.trim() ? item.suggestion.trim() : undefined
+      const autoIgnored = item.autoIgnored === true
       const itemStatus = normalizeBatchStatus(item.status, isDryRun, operable)
       const defaultSelected = typeof item.defaultSelected === 'boolean' ? item.defaultSelected : operable && (severityTier ?? 1) === 1
 
@@ -96,6 +98,7 @@ export function extractProjectCandidatesFromBatchReport(report: unknown): Client
         ...(reasonCode ? { reasonCode } : {}),
         ...(reasonMessage ? { reasonMessage } : {}),
         ...(suggestion ? { suggestion } : {}),
+        ...(autoIgnored ? { autoIgnored: true } : {}),
       }
       byKey.set(id, { candidate, branches: branch ? [branch] : [] })
       out.push(candidate)

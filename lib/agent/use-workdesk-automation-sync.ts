@@ -24,6 +24,7 @@ import {
   type WorkdeskAutoExecutionEventDetail,
 } from '@/lib/workdesk/automation-runner'
 import { workdeskEngine } from '@/lib/workdesk/engine'
+import { addIgnoredWorkdeskTargets } from '@/lib/workdesk/ignored-targets'
 import { PROGRAM_CARD_I18N_MAP } from '@/lib/workdesk/program-tasks'
 import { getWorkdeskBatchTaskCapability } from '@/lib/workdesk/task-registry'
 
@@ -71,6 +72,7 @@ export function useWorkdeskAutomationSync(params: {
           if (msg && !msg.startsWith('workdesk.automation.')) notify.info(msg)
         },
         markResolved: (scenarioId, items) => workdeskEngine.markBatchItemsResolved(scenarioId, items),
+        markIgnored: (scenarioId, items) => workdeskEngine.markBatchItemsIgnored(scenarioId, items),
       })
     }
 
@@ -134,8 +136,42 @@ export function useWorkdeskAutomationSync(params: {
       const tFn = (key: string, p?: Record<string, string | number>) => translate(tree, key as never, p)
       const taskTitle = resolveLocalizedWorkdeskTaskTitle(detail.taskId, locale)
       const capability = getWorkdeskBatchTaskCapability(detail.taskId)
-      const projectResults = extractProjectCandidatesFromBatchReport(detail.report)
-      const resultSummary = formatProjectBatchMarkdown(detail.report, detail.report.summaryText)
+      const unresolvedReportItems = detail.report.unresolvedItems ?? []
+      const autoIgnoredItems = unresolvedReportItems.filter((it) => it.autoIgnored === true && Boolean(it.repoId))
+      if (autoIgnoredItems.length > 0) {
+        addIgnoredWorkdeskTargets(
+          autoIgnoredItems.map((it) => ({
+            taskId: detail.taskId,
+            repoId: it.repoId,
+            repoAlias: it.repoAlias,
+            reason: it.reasonMessage,
+            auto: true,
+            ignoredAt: detail.executedAt,
+          }))
+        )
+        const scenario = detail.taskId === 'clean-merged-branches' ? 'clean-merged-branch' : detail.taskId === 'clean-stale-stashes' ? 'clean-stale-stash' : 'default-branch-sync'
+        workdeskEngine.markBatchItemsIgnored(
+          scenario,
+          autoIgnoredItems.map((it) => ({ repoId: it.repoId, branch: it.branch }))
+        )
+      }
+
+      // Omit verbose per-repository succeeded Git output in automatic receipts; highlight only counts + failed/auto-ignored items.
+      const sanitizedUnresolved = unresolvedReportItems.map((it) =>
+        it.autoIgnored
+          ? {
+              ...it,
+              reasonMessage: it.reasonMessage.includes('已自动忽略') || it.reasonMessage.includes('Auto-ignored') ? it.reasonMessage : `${it.reasonMessage}（已自动忽略 / IGNORE）`,
+            }
+          : it
+      )
+      const sanitizedReport = {
+        ...detail.report,
+        succeededItems: [],
+        unresolvedItems: sanitizedUnresolved,
+      }
+      const projectResults = extractProjectCandidatesFromBatchReport(sanitizedReport)
+      const resultSummary = formatProjectBatchMarkdown(sanitizedReport, detail.report.summaryText)
       const okTotal = (detail.report.succeededCount || 0) + (detail.report.alreadyUpToDateCount || 0)
       const skippedTotal = (detail.report.skippedCount || 0) + (detail.report.failedCount || 0)
       const allFailed = detail.report.failedCount > 0 && okTotal === 0
@@ -168,8 +204,8 @@ export function useWorkdeskAutomationSync(params: {
           resultSummary,
           batchProgress: {
             phase: 'done',
-            completed: projectResults.length,
-            total: projectResults.length,
+            completed: okTotal + unresolvedReportItems.length,
+            total: okTotal + unresolvedReportItems.length,
             succeeded: okTotal,
             unresolved: skippedTotal,
           },

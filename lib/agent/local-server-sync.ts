@@ -59,6 +59,7 @@ export interface ClientServerPendingApprovalProjectCandidate {
   reasonCode?: string
   reasonMessage?: string
   suggestion?: string
+  autoIgnored?: boolean
 }
 
 export type AgentApprovalDecision = boolean | { approved: boolean; selectedIds?: string[] }

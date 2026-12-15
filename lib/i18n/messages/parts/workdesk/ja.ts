@@ -261,6 +261,9 @@ export const workdeskJa: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         'フルオートでは全 12 件のプログラムタスクで高リスク L3 操作（競合統合・ブランチ/ワークツリー整理・機密検出など）と有効な監視ルールの自動処理がすべてオンになり、検出時に Yggi Agent が自動実行されます（破壊的/リモート操作は権限ルールに従います）。',
       autonomousConfirmBtn: 'リスクを理解してフルオートを有効化',
+      ignoredReposHint: '無効またはアーカイブ済みリモートの {count} 件のリポジトリを自動無視中',
+      clearIgnoredBtn: '無視を解除して再チェック',
+      ignoredClearedToast: '無視リストをクリアし、再スキャンを開始しました',
       presets: {
         manual: { name: 'すべて手動', badge: '既定', desc: '検出と通知のみ行い、操作は常に手動確認後に実行' },
         conservative: { name: '安全 L1', badge: '推奨', desc: '主幹同期・マージ済みブランチ/Stash 整理のみ L1 自動化' },

@@ -261,6 +261,9 @@ export const workdeskRu: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         'Полная автономия откроет высокий риск L3 для всех 12 системных задач (конфликты, ветки/worktree, секреты) и все активные правила наблюдения через Yggi Agent (ваши правила разрешений продолжают действовать).',
       autonomousConfirmBtn: 'Понимаю риск, включить',
+      ignoredReposHint: 'Автоматически скрыто репозиториев с неактивным источником: {count}',
+      clearIgnoredBtn: 'Сбросить и проверить',
+      ignoredClearedToast: 'Список игнорирования очищен, выполняется повторная проверка',
       presets: {
         manual: { name: 'Всё вручную', badge: 'По умолч.', desc: 'Только проверка и уведомления без автодействий' },
         conservative: { name: 'Базовый L1', badge: 'Рекоменд.', desc: 'Безопасный авто-L1 для основных веток и влитых stash' },

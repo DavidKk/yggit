@@ -4,6 +4,8 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
+import type { AgentChatMessage } from '@/lib/agent/types'
+import { useWorkdeskAutomationSync } from '@/lib/agent/use-workdesk-automation-sync'
 import * as driverMod from '@/lib/git/driver'
 import {
   applyRecommendedAutomationPreset,
@@ -22,7 +24,8 @@ import {
   WORKDESK_AUTO_EXECUTED_EVENT,
 } from '@/lib/workdesk/automation-policy'
 import { clearWorkdeskAutomationCooldowns, dispatchWatchTaskAutomation, runWorkdeskAutomationSweep } from '@/lib/workdesk/automation-runner'
-import type { ScanResult } from '@/lib/workdesk/engine'
+import { type ScanResult, workdeskEngine } from '@/lib/workdesk/engine'
+import { clearIgnoredWorkdeskTargets, getIgnoredWorkdeskTargets, isWorkdeskTargetIgnored, resetIgnoredWorkdeskTargetsCache } from '@/lib/workdesk/ignored-targets'
 import { resetProgramTasksEnabled, setProgramTaskEnabled } from '@/lib/workdesk/program-tasks'
 import * as schedulerMod from '@/lib/workdesk/scheduler'
 
@@ -509,6 +512,117 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
         busySpy.mockRestore()
       }
     } finally {
+      act(() => {
+        root.unmount()
+      })
+      host.remove()
+    }
+  })
+
+  it('omits succeeded Git details from auto receipt cards while marking failed/auto-ignored remotes persistently', () => {
+    resetIgnoredWorkdeskTargetsCache()
+    clearIgnoredWorkdeskTargets()
+    const messagesState: AgentChatMessage[] = []
+    const setMessages = jest.fn((updater: unknown) => {
+      if (typeof updater === 'function') {
+        const next = (updater as (prev: AgentChatMessage[]) => AgentChatMessage[])(messagesState)
+        messagesState.splice(0, messagesState.length, ...next)
+      }
+    })
+    const notify = { success: jest.fn(), info: jest.fn() }
+    const markIgnoredSpy = jest.spyOn(workdeskEngine, 'markBatchItemsIgnored').mockImplementation(() => {})
+
+    function TestSyncHarness() {
+      useWorkdeskAutomationSync({
+        sessionId: 'workdesk:sync-default-branches',
+        setMessages: setMessages as unknown as React.Dispatch<React.SetStateAction<AgentChatMessage[]>>,
+        notify,
+      })
+      return null
+    }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root: Root = createRoot(host)
+    try {
+      act(() => {
+        root.render(<TestSyncHarness />)
+      })
+
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent(WORKDESK_AUTO_EXECUTED_EVENT, {
+            detail: {
+              taskId: 'sync-default-branches',
+              level: 'safe_only',
+              itemIds: ['item_ok', 'item_dead'],
+              executedAt: 1797324142680,
+              report: {
+                taskId: 'sync-default-branches',
+                operation: 'sync_default_branch',
+                dryRun: false,
+                concurrency: 3,
+                perOriginConcurrency: 2,
+                staggerMs: 0,
+                total: 2,
+                succeededCount: 1,
+                alreadyUpToDateCount: 0,
+                skippedCount: 0,
+                failedCount: 1,
+                rateLimitedCount: 0,
+                durationMs: 120,
+                interruptedByRateLimit: false,
+                succeededItems: [
+                  {
+                    itemId: 'item_ok',
+                    repoId: '/tmp/admin',
+                    repoAlias: 'admin',
+                    branch: 'master',
+                    status: 'succeeded',
+                    reasonCode: 'succeeded',
+                    reasonMessage: 'Updating abc..def\nFast-forward\n 1 file changed',
+                    durationMs: 40,
+                  },
+                ],
+                unresolvedItems: [
+                  {
+                    itemId: 'item_dead',
+                    repoId: '/tmp/archived-repo',
+                    repoAlias: 'archived-repo',
+                    branch: 'master',
+                    status: 'failed',
+                    reasonCode: 'auth_or_remote_missing',
+                    reasonMessage: '远端仓库不存在或已失效（404）：archived-repo',
+                    suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+                    autoIgnored: true,
+                    durationMs: 80,
+                  },
+                ],
+                summaryText: '已通过安全队列完成任务【sync-default-branches】：成功 1 个，未完成（失败/跳过） 1 个：\n- `admin`...',
+              },
+            },
+          })
+        )
+      })
+
+      expect(messagesState).toHaveLength(1)
+      const cardMsg = messagesState[0]!
+      expect(cardMsg.id).toBe('auto_sync-default-branches_1797324142680')
+      const card = cardMsg.approvalCard!
+      expect(card.resultSummary).toContain('成功 1 个')
+      expect(card.resultSummary).not.toContain('admin')
+      expect(card.resultSummary).not.toContain('Fast-forward')
+      expect(card.resultSummary).toContain('archived-repo')
+      expect(card.resultSummary).toContain('已自动忽略')
+      expect(card.projectResults).toEqual([expect.objectContaining({ name: 'archived-repo', status: 'failed', autoIgnored: true })])
+      expect(card.batchProgress?.succeeded).toBe(1)
+      expect(card.batchProgress?.unresolved).toBe(1)
+      expect(isWorkdeskTargetIgnored('sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(true)
+      expect(getIgnoredWorkdeskTargets()).toHaveLength(1)
+      expect(markIgnoredSpy).toHaveBeenCalledWith('default-branch-sync', [{ repoId: '/tmp/archived-repo', branch: 'master' }])
+    } finally {
+      markIgnoredSpy.mockRestore()
+      clearIgnoredWorkdeskTargets()
       act(() => {
         root.unmount()
       })

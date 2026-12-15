@@ -260,6 +260,9 @@ export const workdeskKo: { workdesk: WorkdeskMessages } = {
       autonomousConfirmDesc:
         '전권 위임 모드는 12개 프로그램 작업 전체의 고위험 L3 작업(충돌 병합, 브랜치·워크트리 정리, 보안 점검 등)과 활성화된 모든 감시 규칙의 자동 처리를 활성화합니다. 탐지 시 Yggi Agent가 자동으로 실행됩니다(파괴적·원격 작업은 권한 설정 준수).',
       autonomousConfirmBtn: '위험 확인 후 전권 위임 켜기',
+      ignoredReposHint: '원격이 만료되거나 보관된 {count}개 저장소가 자동 무시되었습니다',
+      clearIgnoredBtn: '무시 초기화 및 재검사',
+      ignoredClearedToast: '무시 목록을 초기화하고 다시 스캔하는 중입니다',
       presets: {
         manual: { name: '전체 수동', badge: '기본', desc: '점검 및 알림만 표시, 모든 작업은 수동 확인 후 실행' },
         conservative: { name: '안전 L1', badge: '추천', desc: '기본 브랜치 동기화·병합 브랜치/스태시 정리만 L1 자동 처리' },

@@ -30,7 +30,7 @@ function inferLineStatus(line: string, explicitLookup?: Map<string, SpotlightPro
     return { tone: 'default' }
   }
   if (
-    /同步失败|执行失败|清理失败|失败[：:]|无拉取权限|远端仓库不存在|认证失效|网络连接异常|分支历史已分叉|分支被工作树占用|存在未合入提交|冲突或未提交改动|存在合并冲突|处于未完成的中间态|not allowed to download|could not be found|authentication|permission denied|配置无效|\bfailed\b/i.test(
+    /同步失败|执行失败|清理失败|失败[：:]|无拉取权限|远端仓库不存在|远端代码访问已禁用|项目已归档|远端认证或地址无效|已自动忽略|auto-ignored|认证失效|网络连接异常|分支历史已分叉|分支被工作树占用|存在未合入提交|冲突或未提交改动|存在合并冲突|处于未完成的中间态|not allowed to download|could not be found|authentication|permission denied|配置无效|\bfailed\b/i.test(
       trimmed
     )
   ) {

@@ -1,7 +1,21 @@
 'use client'
 
-import React, { useCallback, useMemo, useState } from 'react'
-import { LuChevronDown, LuChevronRight, LuCircleCheck, LuFlag, LuGitBranch, LuGitMerge, LuLayoutDashboard, LuSearch, LuShieldAlert, LuSparkles, LuX } from 'react-icons/lu'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  LuChevronDown,
+  LuChevronRight,
+  LuCircleCheck,
+  LuEyeOff,
+  LuFlag,
+  LuGitBranch,
+  LuGitMerge,
+  LuLayoutDashboard,
+  LuRotateCcw,
+  LuSearch,
+  LuShieldAlert,
+  LuSparkles,
+  LuX,
+} from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -12,6 +26,8 @@ import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAut
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { WORKDESK_AUTOMATION_PRESETS, type WorkdeskAutomationPresetId } from '@/lib/workdesk/automation-policy'
+import { workdeskEngine } from '@/lib/workdesk/engine'
+import { getIgnoredWorkdeskTargets, subscribeWorkdeskIgnoredTargets } from '@/lib/workdesk/ignored-targets'
 import { WORKDESK_PROGRAM_TASKS, type WorkdeskProgramTaskCategory } from '@/lib/workdesk/program-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
@@ -39,6 +55,14 @@ export function WorkdeskProgramSettingsCard({ watchTaskIds = [] }: Props) {
   const [searchQuery, setSearchQuery] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const [confirmAutonomousOpen, setConfirmAutonomousOpen] = useState(false)
+  const [ignoredCount, setIgnoredCount] = useState(() => getIgnoredWorkdeskTargets().length)
+
+  useEffect(() => {
+    setIgnoredCount(getIgnoredWorkdeskTargets().length)
+    return subscribeWorkdeskIgnoredTargets(() => {
+      setIgnoredCount(getIgnoredWorkdeskTargets().length)
+    })
+  }, [])
 
   const toggleGroupCollapsed = useCallback((groupId: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }))
@@ -245,6 +269,32 @@ export function WorkdeskProgramSettingsCard({ watchTaskIds = [] }: Props) {
               })
             )}
           </div>
+          {ignoredCount > 0 && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/60 bg-paper-2/60 px-3 py-2 text-[11px] text-ink-soft"
+              data-testid="workdesk-ignored-targets-bar"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <LuEyeOff className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                <span>
+                  {t('workdesk.programTasks.ignoredReposHint' as MessageKey, { count: ignoredCount }) || `${ignoredCount} repo(s) with invalid/archived remotes are auto-ignored`}
+                </span>
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                data-testid="workdesk-clear-ignored-btn"
+                onClick={() => {
+                  void workdeskEngine.clearIgnoredTargets()
+                  notify.info(t('workdesk.programTasks.ignoredClearedToast' as MessageKey) || 'Cleared ignored remote targets and re-scanning')
+                }}
+              >
+                <LuRotateCcw className="size-3" aria-hidden="true" />
+                <span>{t('workdesk.programTasks.clearIgnoredBtn' as MessageKey) || 'Reset & Re-check'}</span>
+              </Button>
+            </div>
+          )}
         </div>
       </SettingsSectionCard>
 

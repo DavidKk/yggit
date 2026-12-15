@@ -182,7 +182,7 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
 
   if (isPersistedCard && cardStatus !== 'pending') {
     const projectResultsList = approvalCard?.projectResults ?? []
-    const hasSucceededProject = projectResultsList.some((p) => p.status === 'succeeded' || p.status === 'already_up_to_date')
+    const hasSucceededProject = projectResultsList.some((p) => p.status === 'succeeded' || p.status === 'already_up_to_date') || (approvalCard?.batchProgress?.succeeded ?? 0) > 0
     const hasFailedProject = projectResultsList.some((p) => p.status === 'failed')
     const hasSkippedProject = projectResultsList.some((p) => p.status === 'skipped')
     const rawResultSummary = approvalCard?.resultSummary?.trim() || ''

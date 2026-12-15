@@ -106,6 +106,16 @@ export interface RepoMatchResult {
   status: 'matched' | 'multiple' | 'unmatched'
 }
 
+/** Persisted Workdesk target ignored for a specific task (e.g. archived/missing remote source). */
+export interface WorkdeskIgnoredTarget {
+  taskId: string
+  repoId: string
+  repoAlias?: string
+  reason?: string
+  ignoredAt: number
+  auto?: boolean
+}
+
 /** Store snapshot schema for Workdesk */
 export interface WorkdeskStoreData {
   version: number
@@ -114,4 +124,5 @@ export interface WorkdeskStoreData {
   cards?: WorkCard[]
   items?: WorkItem[]
   organizedGroupProjects?: Record<string, string[]>
+  ignoredTargets?: WorkdeskIgnoredTarget[]
 }
