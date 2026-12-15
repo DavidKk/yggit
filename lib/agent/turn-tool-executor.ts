@@ -1,4 +1,5 @@
 import { tNow } from '@/lib/i18n/current'
+import type { WorkdeskBatchProgressSnapshot } from '@/lib/workdesk/batch-queue-types'
 
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 import { BRANCH_CLEANUP_SELECTION, type BranchCleanupArgs, branchCleanupCandidateId, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
@@ -44,9 +45,15 @@ export type TurnToolExecOptions = {
   permissionMode: AgentPermissionMode
   permissionConfig: AgentRuntimePermissionConfig
   approved: boolean
+  signal?: AbortSignal
+  onBatchProgress?: (progress: WorkdeskBatchProgressSnapshot) => void
 }
 
-function applySelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string[]): { adjustedCalls: TurnBatchCallInput[]; skippedIndices: Set<number> } {
+function applySelectionToCalls(
+  calls: TurnBatchCallInput[],
+  selectedIds?: string[],
+  batchControl?: { pilotLimit?: number; resumeRepoIds?: string[] }
+): { adjustedCalls: TurnBatchCallInput[]; skippedIndices: Set<number> } {
   const selectedSet = new Set(selectedIds)
   const skippedIndices = new Set<number>()
   const adjustedCalls = calls.map((call, idx) => {
@@ -56,18 +63,27 @@ function applySelectionToCalls(calls: TurnBatchCallInput[], selectedIds?: string
       const parsedArgs: BranchCleanupArgs = { ...call.parsedArgs, [BRANCH_CLEANUP_SELECTION]: approvedBranchTargets }
       return { ...call, parsedArgs }
     }
-    if (call.toolName === 'execute_workdesk_batch' && Array.isArray(call.projectCandidates) && call.projectCandidates.length > 0 && selectedIds) {
-      const approvedProjectTargets = call.projectCandidates.filter((candidate) => selectedSet.has(candidate.id))
-      if (approvedProjectTargets.length === 0) {
-        skippedIndices.add(idx)
-        return call
+    if (call.toolName === 'execute_workdesk_batch') {
+      const hasCandidates = Array.isArray(call.projectCandidates) && call.projectCandidates.length > 0
+      const resumeIds = batchControl?.resumeRepoIds?.filter(Boolean)
+      const pilotLimit = batchControl?.pilotLimit && batchControl.pilotLimit > 0 ? Math.trunc(batchControl.pilotLimit) : undefined
+      let repoIds: string[] | undefined
+      if (resumeIds && resumeIds.length > 0) {
+        repoIds = Array.from(new Set(resumeIds))
+      } else if (hasCandidates && selectedIds) {
+        const approvedProjectTargets = call.projectCandidates!.filter((candidate) => selectedSet.has(candidate.id))
+        if (approvedProjectTargets.length === 0) {
+          skippedIndices.add(idx)
+          return call
+        }
+        repoIds = Array.from(new Set(approvedProjectTargets.map((candidate) => candidate.repoId).filter(Boolean)))
       }
-      const repoIds = Array.from(new Set(approvedProjectTargets.map((candidate) => candidate.repoId).filter(Boolean)))
       return {
         ...call,
         parsedArgs: {
           ...call.parsedArgs,
-          ...(repoIds.length > 0 ? { repoIds } : {}),
+          ...(repoIds && repoIds.length > 0 ? { repoIds } : {}),
+          ...(pilotLimit ? { pilotLimit } : {}),
         },
       }
     }
@@ -269,12 +285,14 @@ export async function executeTurnBatchWithApproval(params: {
 export async function executeDeferredApprovalCalls(params: {
   calls: TurnBatchCallInput[]
   selectedIds?: string[]
+  pilotLimit?: number
+  resumeRepoIds?: string[]
   execOptions: TurnToolExecOptions
   preapprove?: boolean
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
-  const { calls, selectedIds, execOptions, preapprove = true, executeCall } = params
-  const { adjustedCalls, skippedIndices } = applySelectionToCalls(calls, selectedIds)
+  const { calls, selectedIds, pilotLimit, resumeRepoIds, execOptions, preapprove = true, executeCall } = params
+  const { adjustedCalls, skippedIndices } = applySelectionToCalls(calls, selectedIds, { pilotLimit, resumeRepoIds })
 
   const runSteps = async () => {
     const results: ToolExecutionResponse[] = []

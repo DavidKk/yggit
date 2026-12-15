@@ -16,7 +16,7 @@ import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExe
 import { planBranchAudit } from './page-capabilities'
 import { runPageCapabilityAction } from './page-capability-executor'
 import type { AgentRuntimePermissionConfig } from './permissions'
-import { extractProjectCandidatesFromBatchReport, formatProjectBatchMarkdown } from './project-batch-card'
+import { extractProjectCandidatesFromBatchReport, extractRemainingBatchCheckpoint, formatProjectBatchMarkdown, mergeBatchProjectResults } from './project-batch-card'
 import { buildApplyProjectGroupingArgs } from './project-grouping-card'
 import { projectTurnTools } from './project-turn-tools'
 import type { useOptionalSpotlight } from './spotlight-context'
@@ -25,10 +25,15 @@ import { buildApprovalPreviewResolvers, type DeferredApprovalPayload, executeDef
 import type { AgentChatMessage, AgentPersistedApprovalCard, AgentProjectGroupingCardData } from './types'
 import type { AgentSessionTarget } from './use-agent-chat-sync'
 
+const activeBatchControllers = new Map<string, AbortController>()
+
 export async function runResolveApprovalCard(params: {
   messageId: string
   approved: boolean
   selectedIds?: string[]
+  pilotLimit?: number
+  resumeRepoIds?: string[]
+  stop?: boolean
   messages: AgentChatMessage[]
   activeRepo: string
   permissionConfig: AgentRuntimePermissionConfig
@@ -36,10 +41,16 @@ export async function runResolveApprovalCard(params: {
   spotlightCtx: ReturnType<typeof useOptionalSpotlight>
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
 }): Promise<void> {
-  const { messageId, approved, selectedIds, messages, activeRepo, permissionConfig, router, spotlightCtx, setMessages } = params
+  const { messageId, approved, selectedIds, pilotLimit, resumeRepoIds, stop, messages, activeRepo, permissionConfig, router, spotlightCtx, setMessages } = params
+  if (stop) {
+    activeBatchControllers.get(messageId)?.abort()
+    return
+  }
+
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.approvalCard
-  if (!card || card.status !== 'pending') return
+  const isResumingPaused = Boolean(resumeRepoIds && resumeRepoIds.length > 0 && card?.batchProgress?.phase === 'paused')
+  if (!card || (card.status !== 'pending' && !isResumingPaused)) return
 
   if (!approved) {
     setMessages((prev) =>
@@ -64,22 +75,93 @@ export async function runResolveApprovalCard(params: {
   const cardSession = projectTurnTools(mode, card.repo || activeRepo, false)
   const allowedNames = new Set(cardSession.definitions.map((d) => d.function.name))
   const missingBranchPreview = card.calls.some((call) => call.toolName === 'yggit_cleanup_branches' && !call.branchCandidates)
-  const results = missingBranchPreview
-    ? [{ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') }]
-    : await executeDeferredApprovalCalls({
-        calls: card.calls,
-        selectedIds,
-        execOptions: {
-          permissionMode: 'skip_all',
-          permissionConfig,
-          approved: true,
-        },
-        executeCall: async (call, _idx, execOpts) => {
-          const toolExec = await cardSession.execute(call.toolName, call.parsedArgs, card.approval.id, allowedNames, execOpts)
-          applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
-          return toolExec
-        },
-      })
+  const hasBatchWorkdeskCall = card.calls.some((call) => call.toolName === 'execute_workdesk_batch' && call.parsedArgs.dryRun !== true)
+  const priorProjectResults = isResumingPaused ? (card.projectResults ?? []) : []
+  const batchAbortController = hasBatchWorkdeskCall ? new AbortController() : undefined
+  if (batchAbortController) {
+    activeBatchControllers.set(messageId, batchAbortController)
+    const initialTotal = resumeRepoIds?.length ?? selectedIds?.length ?? card.approval.projectCandidates?.length ?? 0
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId && m.approvalCard
+          ? {
+              ...m,
+              approvalCard: {
+                ...m.approvalCard,
+                batchProgress: {
+                  phase: 'running',
+                  completed: 0,
+                  total: initialTotal,
+                  succeeded: 0,
+                  unresolved: 0,
+                },
+              },
+            }
+          : m
+      )
+    )
+  }
+
+  let results: Awaited<ReturnType<typeof executeDeferredApprovalCalls>>
+  try {
+    results = missingBranchPreview
+      ? [{ ok: false, result: tNow('gitAgent.branchAudit.cleanupPreviewUnavailable') }]
+      : await executeDeferredApprovalCalls({
+          calls: card.calls,
+          selectedIds,
+          pilotLimit,
+          resumeRepoIds,
+          execOptions: {
+            permissionMode: 'skip_all',
+            permissionConfig,
+            approved: true,
+            ...(batchAbortController ? { signal: batchAbortController.signal } : {}),
+            ...(hasBatchWorkdeskCall
+              ? {
+                  onBatchProgress: (progress) => {
+                    const liveWaveItems = extractProjectCandidatesFromBatchReport({
+                      dryRun: false,
+                      succeededItems: progress.succeededItems ?? [],
+                      unresolvedItems: progress.unresolvedItems ?? [],
+                    })
+                    const mergedLive = mergeBatchProjectResults(priorProjectResults, liveWaveItems)
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === messageId && m.approvalCard
+                          ? {
+                              ...m,
+                              approvalCard: {
+                                ...m.approvalCard,
+                                ...(mergedLive.length > 0 ? { projectResults: mergedLive } : {}),
+                                batchProgress: {
+                                  phase: 'running',
+                                  completed: progress.completed,
+                                  total: progress.total,
+                                  succeeded: progress.succeeded,
+                                  unresolved: progress.unresolved,
+                                  activeRepos: progress.activeRepos,
+                                  coolingOrigins: progress.coolingOrigins,
+                                },
+                              },
+                            }
+                          : m
+                      )
+                    )
+                  },
+                }
+              : {}),
+          },
+          executeCall: async (call, _idx, execOpts) => {
+            const toolExec = await cardSession.execute(call.toolName, call.parsedArgs, card.approval.id, allowedNames, execOpts)
+            applyToolExecutionSideEffects({ toolExec, mode, router, spotlightCtx })
+            return toolExec
+          },
+        })
+  } finally {
+    if (batchAbortController && activeBatchControllers.get(messageId) === batchAbortController) {
+      activeBatchControllers.delete(messageId)
+    }
+  }
 
   const allOk = results.every((r) => r.ok)
   const candidateLabels = new Map((card.approval.stashCandidates ?? []).map((c) => [c.id, formatConciseStashLabel(c.subject, c.sourceBranch, c.id)]))
@@ -138,12 +220,35 @@ export async function runResolveApprovalCard(params: {
       summaries.push(toolName ? `${toolName}: failed` : tNow('gitAgent.approvalCardStatusError') || 'Execution failed')
     }
   }
+  const mergedProjectResults = priorProjectResults.length > 0 ? mergeBatchProjectResults(priorProjectResults, projectResults) : projectResults
+  let checkpoint: ReturnType<typeof extractRemainingBatchCheckpoint> = { remainingRepoIds: [], remainingCount: 0 }
+  for (const r of results) {
+    const resObj = r.result && typeof r.result === 'object' ? (r.result as Record<string, unknown>) : null
+    const nestedDetails = resObj?.details && typeof resObj.details === 'object' ? (resObj.details as Record<string, unknown>) : null
+    const extractedCheckpoint = extractRemainingBatchCheckpoint(nestedDetails ?? r.result)
+    if (extractedCheckpoint.remainingCount > 0 || extractedCheckpoint.pauseReason) {
+      checkpoint = extractedCheckpoint
+    }
+  }
   const allProjectsFailed =
-    projectResults.length > 0 &&
-    !projectResults.some((item) => item.status === 'succeeded' || item.status === 'already_up_to_date') &&
-    projectResults.some((item) => item.status === 'failed')
+    mergedProjectResults.length > 0 &&
+    !mergedProjectResults.some((item) => item.status === 'succeeded' || item.status === 'already_up_to_date') &&
+    mergedProjectResults.some((item) => item.status === 'failed')
   const cardSucceeded = allOk && !allProjectsFailed
-  const resultSummary = summaries.filter(Boolean).join('\n\n') || undefined
+  const waveSummary = summaries.filter(Boolean).join('\n\n') || undefined
+  const resultSummary = isResumingPaused && card.resultSummary && waveSummary ? `${card.resultSummary}\n\n${waveSummary}` : waveSummary || card.resultSummary
+  const doneCount = mergedProjectResults.length
+  const finalBatchProgress = hasBatchWorkdeskCall
+    ? {
+        phase: checkpoint.remainingCount > 0 ? ('paused' as const) : ('done' as const),
+        completed: doneCount,
+        total: doneCount + checkpoint.remainingCount,
+        succeeded: mergedProjectResults.filter((p) => p.status === 'succeeded' || p.status === 'already_up_to_date').length,
+        unresolved: mergedProjectResults.filter((p) => p.status === 'failed' || p.status === 'skipped').length,
+        ...(checkpoint.remainingCount > 0 ? { remainingCount: checkpoint.remainingCount, remainingRepoIds: checkpoint.remainingRepoIds } : {}),
+        ...(checkpoint.pauseReason ? { pauseReason: checkpoint.pauseReason } : {}),
+      }
+    : undefined
 
   setMessages((prev) =>
     prev.map((m) =>
@@ -155,7 +260,8 @@ export async function runResolveApprovalCard(params: {
               status: cardSucceeded ? 'approved' : 'error',
               ...(selectedIds ? { selectedIds } : {}),
               ...(resultSummary ? { resultSummary } : {}),
-              ...(projectResults.length > 0 ? { projectResults } : {}),
+              ...(mergedProjectResults.length > 0 ? { projectResults: mergedProjectResults } : {}),
+              ...(finalBatchProgress ? { batchProgress: finalBatchProgress } : {}),
               resolvedAt: Date.now(),
             },
           }

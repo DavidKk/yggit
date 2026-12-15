@@ -12,6 +12,7 @@ import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
 import { getDriverMode } from '@/lib/git/driver'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
+import type { WorkdeskBatchExecutionReport, WorkdeskBatchProgressSnapshot } from '@/lib/workdesk/batch-queue-types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 import { GET_BRANCHES_TOOL_PROPERTIES } from './branch-pattern-matcher'
@@ -545,7 +546,13 @@ export async function executeAgentTool(
   args: Record<string, unknown>,
   repo?: string,
   traceId?: string,
-  options?: { permissionMode?: AgentPermissionMode; permissionConfig?: AgentRuntimePermissionConfig; approved?: boolean }
+  options?: {
+    permissionMode?: AgentPermissionMode
+    permissionConfig?: AgentRuntimePermissionConfig
+    approved?: boolean
+    signal?: AbortSignal
+    onBatchProgress?: (progress: WorkdeskBatchProgressSnapshot) => void
+  }
 ): Promise<ToolExecutionResponse> {
   const clientHandled = await executeClientOrMcpTool(toolName, args, traceId)
   if (clientHandled) {
@@ -556,6 +563,58 @@ export async function executeAgentTool(
   }
 
   if (getDriverMode() !== 'local') return { ok: false, result: 'This Git tool requires the local runtime.' }
+
+  if (toolName === 'execute_workdesk_batch' && args.dryRun !== true && options?.approved === true && options.onBatchProgress) {
+    try {
+      const res = await fetch('/api/git/workdesk/batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(traceId ? { 'X-Trace-Id': traceId } : {}),
+        },
+        signal: options.signal,
+        body: JSON.stringify({ ...args, stream: true }),
+      })
+      if (res.ok && res.body) {
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder()
+        let buf = ''
+        let finalReport: WorkdeskBatchExecutionReport | null = null
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buf += decoder.decode(value, { stream: true })
+          const lines = buf.split('\n')
+          buf = lines.pop() ?? ''
+          for (const line of lines) {
+            const clean = line.trim()
+            if (!clean) continue
+            try {
+              const evt = JSON.parse(clean) as { type?: string; progress?: WorkdeskBatchProgressSnapshot; report?: WorkdeskBatchExecutionReport; error?: string }
+              if (evt.type === 'progress' && evt.progress) options.onBatchProgress(evt.progress)
+              else if (evt.type === 'done' && evt.report) finalReport = evt.report
+              else if (evt.type === 'error' && evt.error) return { ok: false, result: evt.error }
+            } catch {
+              // Ignore partial NDJSON frame
+            }
+          }
+        }
+        if (finalReport) {
+          const { workdeskEngine } = await import('@/lib/workdesk/engine')
+          const scenarioId = finalReport.operation === 'clean_merged_branch' || args.taskId === 'clean-merged-branches' ? 'clean-merged-branch' : 'default-branch-sync'
+          const resolvedItems = finalReport.succeededItems.filter((it) => Boolean(it.repoId)).map((it) => ({ repoId: it.repoId, branch: it.branch }))
+          if (resolvedItems.length > 0) workdeskEngine.markBatchItemsResolved(scenarioId, resolvedItems)
+          return { ok: true, result: finalReport }
+        }
+      }
+    } catch (err) {
+      if (options.signal?.aborted) {
+        return { ok: false, result: '批处理任务已被手动取消' }
+      }
+      const msg = err instanceof Error ? err.message : 'Batch execution error'
+      return { ok: false, result: msg }
+    }
+  }
 
   // Otherwise, call backend tool dispatcher
   try {

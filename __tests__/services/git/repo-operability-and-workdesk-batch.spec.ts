@@ -504,4 +504,138 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
       quoteSpy.mockRestore()
     }
   })
+
+  it('supports pilotLimit, incremental progress snapshots, resume by remainingRepoIds, and abort preservation', async () => {
+    const repoA = initBaseRepo(tmpRoot, 'pilot-repo-a')
+    const repoB = initBaseRepo(tmpRoot, 'pilot-repo-b')
+    const storeDir = fs.mkdtempSync(path.join(tmpRoot, 'yggit-pilot-batch-'))
+
+    const shaA = git(repoA.localDir, ['rev-parse', 'HEAD'])
+    const shaB = git(repoB.localDir, ['rev-parse', 'HEAD'])
+    git(repoA.localDir, ['branch', 'feat/pilot-merged-a', shaA])
+    git(repoB.localDir, ['branch', 'feat/pilot-merged-b', shaB])
+
+    fs.writeFileSync(
+      path.join(storeDir, 'workdesk-store.json'),
+      JSON.stringify({
+        version: 1,
+        dismissedFingerprints: [],
+        findings: [
+          {
+            id: 'f_pilot_1',
+            fingerprint: 'fp_pilot_1',
+            repoId: repoA.localDir,
+            repoAlias: 'pilot-repo-a',
+            kind: 'sync',
+            source: 'git',
+            severity: 'info',
+            lifecycle: 'open',
+            freshness: 'fresh',
+            target: { name: 'feat/pilot-merged-a', oid: shaA },
+            scenarioId: 'clean-merged-branch',
+            evidence: { ruleId: 'clean-merged-branch', details: { branch: 'feat/pilot-merged-a', primaryBranch: 'main' } },
+            observedAt: Date.now(),
+            baseCommitOid: shaA,
+            engineVersion: '1.0.0',
+          },
+          {
+            id: 'f_pilot_2',
+            fingerprint: 'fp_pilot_2',
+            repoId: repoB.localDir,
+            repoAlias: 'pilot-repo-b',
+            kind: 'sync',
+            source: 'git',
+            severity: 'info',
+            lifecycle: 'open',
+            freshness: 'fresh',
+            target: { name: 'feat/pilot-merged-b', oid: shaB },
+            scenarioId: 'clean-merged-branch',
+            evidence: { ruleId: 'clean-merged-branch', details: { branch: 'feat/pilot-merged-b', primaryBranch: 'main' } },
+            observedAt: Date.now(),
+            baseCommitOid: shaB,
+            engineVersion: '1.0.0',
+          },
+        ],
+      }),
+      'utf8'
+    )
+
+    const snapshots: Array<{ completed: number; total: number; succeededCount: number }> = []
+    const pilotReport = await executeWorkdeskBatchTask({
+      taskId: 'clean-merged-branches',
+      pilotLimit: 1,
+      concurrency: 2,
+      staggerMs: 0,
+      baseDir: storeDir,
+      onProgress: (p) => {
+        snapshots.push({
+          completed: p.completed,
+          total: p.total,
+          succeededCount: p.succeededItems?.length ?? 0,
+        })
+      },
+    })
+
+    expect(pilotReport.pilotApplied).toBe(true)
+    expect(pilotReport.succeededCount).toBe(1)
+    expect(pilotReport.remainingCount).toBe(1)
+    expect(pilotReport.remainingRepoIds).toEqual([repoB.localDir])
+    expect(snapshots.length).toBeGreaterThanOrEqual(2)
+    expect(snapshots[snapshots.length - 1]?.succeededCount).toBe(1)
+
+    const resumeReport = await executeWorkdeskBatchTask({
+      taskId: 'clean-merged-branches',
+      repoIds: pilotReport.remainingRepoIds,
+      concurrency: 2,
+      staggerMs: 0,
+      baseDir: storeDir,
+    })
+    expect(resumeReport.pilotApplied).toBeUndefined()
+    expect(resumeReport.succeededCount).toBe(1)
+    expect(resumeReport.remainingCount ?? 0).toBe(0)
+    expect(git(repoB.localDir, ['branch', '--format=%(refname:short)']).split(/\r?\n/)).not.toContain('feat/pilot-merged-b')
+
+    // Pre-aborted signal must return cleanly with remainingRepoIds preserved
+    const repoC = initBaseRepo(tmpRoot, 'abort-repo-c')
+    const shaC = git(repoC.localDir, ['rev-parse', 'HEAD'])
+    git(repoC.localDir, ['branch', 'feat/abort-c', shaC])
+    const abortStore = fs.mkdtempSync(path.join(tmpRoot, 'yggit-abort-batch-'))
+    fs.writeFileSync(
+      path.join(abortStore, 'workdesk-store.json'),
+      JSON.stringify({
+        version: 1,
+        dismissedFingerprints: [],
+        findings: [
+          {
+            id: 'f_abort_1',
+            fingerprint: 'fp_abort_1',
+            repoId: repoC.localDir,
+            repoAlias: 'abort-repo-c',
+            kind: 'sync',
+            source: 'git',
+            severity: 'info',
+            lifecycle: 'open',
+            freshness: 'fresh',
+            target: { name: 'feat/abort-c', oid: shaC },
+            scenarioId: 'clean-merged-branch',
+            evidence: { ruleId: 'clean-merged-branch', details: { branch: 'feat/abort-c', primaryBranch: 'main' } },
+            observedAt: Date.now(),
+            baseCommitOid: shaC,
+            engineVersion: '1.0.0',
+          },
+        ],
+      }),
+      'utf8'
+    )
+    const ac = new AbortController()
+    ac.abort()
+    const abortedReport = await executeWorkdeskBatchTask({
+      taskId: 'clean-merged-branches',
+      baseDir: abortStore,
+      signal: ac.signal,
+    })
+    expect(abortedReport.interruptedByAbort).toBe(true)
+    expect(abortedReport.remainingCount).toBe(1)
+    expect(abortedReport.remainingRepoIds).toEqual([repoC.localDir])
+  })
 })

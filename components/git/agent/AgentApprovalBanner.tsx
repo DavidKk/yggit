@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { LuArchive, LuCheck, LuFolderGit2, LuGitBranch, LuShieldAlert, LuShieldCheck, LuTerminal } from 'react-icons/lu'
+import { LuArchive, LuCheck, LuFolderGit2, LuGitBranch, LuPlay, LuShieldAlert, LuShieldCheck, LuSquare, LuTerminal } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -26,6 +26,8 @@ interface Props {
   messageId?: string
   approvalCard?: AgentPersistedApprovalCard
 }
+
+const EMPTY_SELECTED_SET = new Set<string>()
 
 function isStructuredToolPreview(preview?: string): boolean {
   const trimmed = typeof preview === 'string' ? preview.trim() : ''
@@ -102,15 +104,22 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     }
   }
 
-  const handleDecision = async (approved: boolean) => {
+  const handleDecision = async (approved: boolean, extraOptions?: { pilotLimit?: number; resumeRepoIds?: string[] }) => {
     if (submitting) return
     setSubmitting(approved ? 'approve' : 'deny')
     try {
-      const options = approved && hasChecklist ? { selectedIds: selectedCandidateIds } : undefined
+      const baseOptions = approved && hasChecklist ? { selectedIds: selectedCandidateIds } : {}
+      const mergedOptions =
+        approved && (hasChecklist || extraOptions)
+          ? {
+              ...baseOptions,
+              ...(extraOptions ?? {}),
+            }
+          : undefined
       if (isPersistedCard && messageId && resolveApprovalCard) {
-        await resolveApprovalCard(messageId, approved, options)
-      } else if (options) {
-        await resolvePendingApproval(approved, options)
+        await resolveApprovalCard(messageId, approved, mergedOptions)
+      } else if (mergedOptions) {
+        await resolvePendingApproval(approved, mergedOptions)
       } else {
         await resolvePendingApproval(approved)
       }
@@ -119,7 +128,47 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     }
   }
 
+  const handleStopBatch = async () => {
+    if (!isPersistedCard || !messageId || !resolveApprovalCard) return
+    await resolveApprovalCard(messageId, true, { stop: true })
+  }
+
   const displaySummary = resolveDisplayApprovalSummary(activeApproval.summary, activeApproval.tool, activeApproval.args)
+
+  if (isPersistedCard && approvalCard?.batchProgress?.phase === 'running') {
+    const progress = approvalCard.batchProgress
+    const liveProjects = approvalCard.projectResults ?? []
+    const runningLabel = t('gitAgent.approvalBatchRunning', {
+      done: String(progress.completed),
+      total: String(progress.total),
+    })
+    return (
+      <div className={cn('flex min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-accent/40 bg-panel-2/70 p-2.5 text-xs', className)}>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink">
+            <LuShieldCheck className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            <span className="truncate" title={displaySummary}>
+              {displaySummary}
+            </span>
+          </div>
+          <Badge className="shrink-0" tone="accent" loading>
+            <span>{runningLabel}</span>
+          </Badge>
+        </div>
+        {liveProjects.length > 0 ? (
+          <div className="max-h-56 divide-y divide-line/60 overflow-y-auto rounded-lg border border-line/70 bg-panel/80">
+            <ProjectCandidateRows candidates={liveProjects} selectedSet={EMPTY_SELECTED_SET} selectable={false} />
+          </div>
+        ) : null}
+        <div className="flex items-center justify-end gap-2 pt-0.5">
+          <Button type="button" size="sm" variant="neutral" onClick={() => void handleStopBatch()}>
+            <LuSquare className="size-3" aria-hidden="true" />
+            <span>{t('gitAgent.approvalStopBatch')}</span>
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
   if (isPersistedCard && cardStatus !== 'pending') {
     const projectResultsList = approvalCard?.projectResults ?? []
@@ -132,8 +181,12 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
       /(?:成功\s*0\s*个|0\s+succeeded)/i.test(rawResultSummary) &&
       /(?:失败|failed|无效|无拉取权限|远端仓库不存在|认证失效|网络连接异常|分支历史已分叉|not allowed)/i.test(rawResultSummary)
 
-    const effectiveError = cardStatus === 'error' || (hasFailedProject && !hasSucceededProject) || summaryIndicatesAllFailed
-    const effectivePartialWarn = !effectiveError && cardStatus === 'approved' && (hasFailedProject || hasSkippedProject)
+    const pausedBatch = approvalCard?.batchProgress?.phase === 'paused' ? approvalCard.batchProgress : null
+    const remainingRepoIds = pausedBatch?.remainingRepoIds ?? []
+    const remainingCount = pausedBatch?.remainingCount ?? remainingRepoIds.length
+    const isPausedWithRemaining = Boolean(pausedBatch && remainingRepoIds.length > 0)
+    const effectiveError = cardStatus === 'error' || (!isPausedWithRemaining && hasFailedProject && !hasSucceededProject) || summaryIndicatesAllFailed
+    const effectivePartialWarn = !effectiveError && (isPausedWithRemaining || (cardStatus === 'approved' && (hasFailedProject || hasSkippedProject)))
     const statusTone = effectiveError ? 'fail' : effectivePartialWarn ? 'warn' : cardStatus === 'rejected' ? 'neutral' : 'ok'
     const statusLabel = effectiveError
       ? t('gitAgent.approvalCardStatusError') || 'Failed'
@@ -196,6 +249,34 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
         ) : displayResultContent && displayResultContent !== statusLabel.trim() ? (
           <div className={cn('text-[11px] leading-relaxed', effectiveError && projectResultsList.length === 0 && !summaryIndicatesAllFailed ? 'text-fail' : 'text-ink-soft')}>
             <AgentFormattedMessage content={displayResultContent} projectHints={resolvedProjectHints} />
+          </div>
+        ) : null}
+        {isPausedWithRemaining ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
+            <span className="text-[11px] font-medium text-warn">
+              {pausedBatch?.pauseReason === 'pilot'
+                ? t('gitAgent.approvalBatchPausedPilot', { count: String(remainingCount) })
+                : pausedBatch?.pauseReason === 'rate_limited'
+                  ? t('gitAgent.approvalBatchPausedRateLimit', { count: String(remainingCount) })
+                  : t('gitAgent.approvalBatchPausedStopped', { count: String(remainingCount) })}
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {remainingCount > 5 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="neutral"
+                  disabled={submitting !== null}
+                  onClick={() => void handleDecision(true, { pilotLimit: 5, resumeRepoIds: remainingRepoIds })}
+                >
+                  <span>{t('gitAgent.approvalContinueNext', { count: '5' })}</span>
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" variant="accent" disabled={submitting !== null} onClick={() => void handleDecision(true, { resumeRepoIds: remainingRepoIds })}>
+                <LuPlay className="size-3" aria-hidden="true" />
+                <span>{t('gitAgent.approvalContinueRemaining', { count: String(remainingCount) })}</span>
+              </Button>
+            </div>
           </div>
         ) : null}
       </div>
@@ -374,10 +455,15 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
         </div>
       ) : null}
 
-      <div className="flex items-center justify-end gap-2 pt-0.5">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
         <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(false)}>
           <span>{t('gitAgent.approvalDeny')}</span>
         </Button>
+        {hasProjectChecklist && isPersistedCard && !hasStashChecklist && !hasBranchChecklist && !isDestructive && selectableProjectIds.length > 5 && selectedCount > 5 ? (
+          <Button type="button" size="sm" variant="neutral" disabled={submitting !== null} onClick={() => void handleDecision(true, { pilotLimit: 5 })}>
+            <span>{t('gitAgent.approvalRunPilot', { count: '5' })}</span>
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"

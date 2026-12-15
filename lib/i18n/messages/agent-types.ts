@@ -703,6 +703,14 @@ export type GitAgentMessages = {
   approvalStashClearAll: string
   approvalApproveSelected: string
   approvalRunSelected: string
+  approvalRunPilot: string
+  approvalStopBatch: string
+  approvalContinueRemaining: string
+  approvalContinueNext: string
+  approvalBatchRunning: string
+  approvalBatchPausedPilot: string
+  approvalBatchPausedRateLimit: string
+  approvalBatchPausedStopped: string
   approvalCardPrompt: string
   approvalCardStatusApproved: string
   approvalCardStatusRejected: string

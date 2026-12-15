@@ -13,6 +13,19 @@ export interface AgentApprovalCardCall {
   projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
 }
 
+export interface AgentApprovalCardBatchProgress {
+  phase: 'running' | 'paused' | 'done'
+  completed: number
+  total: number
+  succeeded: number
+  unresolved: number
+  activeRepos?: string[]
+  remainingCount?: number
+  remainingRepoIds?: string[]
+  pauseReason?: 'pilot' | 'rate_limited' | 'stopped'
+  coolingOrigins?: Array<{ origin: string; remainingSec: number }>
+}
+
 export interface AgentPersistedApprovalCard {
   approval: ClientServerPendingApproval
   calls: AgentApprovalCardCall[]
@@ -21,6 +34,7 @@ export interface AgentPersistedApprovalCard {
   selectedIds?: string[]
   resultSummary?: string
   projectResults?: ClientServerPendingApprovalProjectCandidate[]
+  batchProgress?: AgentApprovalCardBatchProgress
   resolvedAt?: number
 }
 

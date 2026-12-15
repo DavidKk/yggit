@@ -16,6 +16,8 @@ export const POST = defineApiRoute('post:/api/git/workdesk/batch', async ({ requ
       concurrency?: unknown
       staggerMs?: unknown
       dryRun?: unknown
+      pilotLimit?: unknown
+      stream?: unknown
       repoIds?: unknown
       items?: unknown
       locale?: unknown
@@ -25,16 +27,53 @@ export const POST = defineApiRoute('post:/api/git/workdesk/batch', async ({ requ
       return apiError(400, 'BAD_REQUEST', 'taskId is required')
     }
 
-    const report = await executeWorkdeskBatchTask({
+    const commonInput = {
       taskId,
       concurrency: typeof body.concurrency === 'number' ? body.concurrency : undefined,
       staggerMs: typeof body.staggerMs === 'number' ? body.staggerMs : undefined,
       dryRun: body.dryRun === true,
+      pilotLimit: typeof body.pilotLimit === 'number' && body.pilotLimit > 0 ? Math.trunc(body.pilotLimit) : undefined,
       repoIds: Array.isArray(body.repoIds) ? body.repoIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined,
       items: Array.isArray(body.items) ? (body.items as WorkdeskBatchTargetItem[]) : undefined,
       locale: typeof body.locale === 'string' ? body.locale : undefined,
       signal: request.signal,
-    })
+    }
+
+    if (body.stream === true) {
+      const encoder = new TextEncoder()
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const sendLine = (payload: Record<string, unknown>) => {
+            try {
+              controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`))
+            } catch {
+              // Ignore closed stream writes on client abort
+            }
+          }
+          void executeWorkdeskBatchTask({
+            ...commonInput,
+            onProgress: (progress) => sendLine({ type: 'progress', progress }),
+          })
+            .then((report) => {
+              sendLine({ type: 'done', report })
+              controller.close()
+            })
+            .catch((err) => {
+              sendLine({ type: 'error', error: err instanceof Error ? err.message : 'Batch execution failed' })
+              controller.close()
+            })
+        },
+      })
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+        },
+      })
+    }
+
+    const report = await executeWorkdeskBatchTask(commonInput)
 
     if (report.unresolvedItems.some((item) => item.reasonCode === 'unsupported_task')) {
       return apiError(400, 'UNSUPPORTED_TASK', report.unresolvedItems[0]?.reasonMessage || `Unsupported task: ${taskId}`, {

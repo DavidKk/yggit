@@ -10,7 +10,7 @@ import { AgentContext, type AgentContextValue, DEFAULT_REDACTION_OPTIONS } from 
 import { DEFAULT_MODEL_FILTER } from '@/lib/agent/model-filter'
 import { DEFAULT_MODEL_PROFILE } from '@/lib/agent/model-profiles'
 import { buildRuntimePermissionConfig, DEFAULT_AGENT_PERMISSION_MODE, defaultAgentPermissionStore } from '@/lib/agent/permissions'
-import { extractProjectCandidatesFromBatchReport, formatProjectBatchMarkdown } from '@/lib/agent/project-batch-card'
+import { extractProjectCandidatesFromBatchReport, extractRemainingBatchCheckpoint, formatProjectBatchMarkdown, mergeBatchProjectResults } from '@/lib/agent/project-batch-card'
 import { buildProjectLookupMap, resolveProjectToken } from '@/lib/agent/project-route-resolver'
 import { SpotlightContext, type SpotlightContextValue } from '@/lib/agent/spotlight-context'
 import { executeDeferredApprovalCalls, executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
@@ -406,5 +406,170 @@ describe('Project list checklist, Markdown project chips, and auto-switch naviga
     for (const li of items) {
       expect(li.querySelector('svg')).not.toBeNull()
     }
+  })
+
+  it('supports optional pilot first-5, live streaming stop button, and paused wave resume controls', async () => {
+    const resolveApprovalCard = jest.fn(async () => {})
+    const candidates = Array.from({ length: 7 }, (_, i) => ({
+      id: `repo-${i + 1}`,
+      repoId: `repo-${i + 1}`,
+      name: `project-${i + 1}`,
+      branch: 'master',
+      originName: 'origin',
+      operable: true,
+    }))
+
+    // 1. Pending card with >5 projects offers both Pilot first 5 and Run selected
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-batch-pilot"
+                approvalCard={{
+                  approval: {
+                    id: 'app-batch-7',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'sync-default-branches' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'write',
+                    summary: '分批执行：同步默认分支',
+                    createdAt: Date.now(),
+                    projectCandidates: candidates,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'sync-default-branches' } }],
+                  status: 'pending',
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    const pilotBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('先试跑前 5 项'))
+    expect(pilotBtn).toBeDefined()
+    await act(async () => {
+      pilotBtn!.click()
+    })
+    expect(resolveApprovalCard).toHaveBeenCalledWith('msg-batch-pilot', true, {
+      selectedIds: candidates.map((c) => c.id),
+      pilotLimit: 5,
+    })
+
+    // 2. Live running phase shows streaming progress & Stop remaining button
+    resolveApprovalCard.mockClear()
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-batch-pilot"
+                approvalCard={{
+                  approval: {
+                    id: 'app-batch-7',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'sync-default-branches' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'write',
+                    summary: '分批执行：同步默认分支',
+                    createdAt: Date.now(),
+                    projectCandidates: candidates,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'sync-default-branches' } }],
+                  status: 'pending',
+                  projectResults: [{ ...candidates[0], status: 'succeeded', reasonMessage: '已同步' }],
+                  batchProgress: { phase: 'running', completed: 1, total: 7, succeeded: 1, unresolved: 0 },
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('正在队列执行 1/7')
+    const stopBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('停止剩余'))
+    expect(stopBtn).toBeDefined()
+    await act(async () => {
+      stopBtn!.click()
+    })
+    expect(resolveApprovalCard).toHaveBeenCalledWith('msg-batch-pilot', true, { stop: true })
+
+    // 3. Paused phase with >5 remaining shows both Continue next 5 and Continue all remaining
+    resolveApprovalCard.mockClear()
+    const remainingIds = ['repo-2', 'repo-3', 'repo-4', 'repo-5', 'repo-6', 'repo-7']
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-batch-pilot"
+                approvalCard={{
+                  approval: {
+                    id: 'app-batch-7',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'sync-default-branches' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'write',
+                    summary: '分批执行：同步默认分支',
+                    createdAt: Date.now(),
+                    projectCandidates: candidates,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'sync-default-branches' } }],
+                  status: 'approved',
+                  projectResults: [{ ...candidates[0], status: 'succeeded', reasonMessage: '已同步' }],
+                  resultSummary: '- `project-1` (`master`) — 已同步',
+                  batchProgress: {
+                    phase: 'paused',
+                    completed: 1,
+                    total: 1,
+                    succeeded: 1,
+                    unresolved: 0,
+                    pauseReason: 'pilot',
+                    remainingCount: 6,
+                    remainingRepoIds: remainingIds,
+                  },
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('已完成试跑，还有 6 个项目待处理')
+    const next5Btn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('继续下一批 (5)'))
+    const continueAllBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('继续处理全部剩余 (6)'))
+    expect(next5Btn).toBeDefined()
+    expect(continueAllBtn).toBeDefined()
+    await act(async () => {
+      continueAllBtn!.click()
+    })
+    expect(resolveApprovalCard).toHaveBeenCalledWith('msg-batch-pilot', true, {
+      selectedIds: candidates.map((c) => c.id),
+      resumeRepoIds: remainingIds,
+    })
+
+    // 4. Helper accumulation & checkpoint parsing
+    const merged = mergeBatchProjectResults(
+      [{ id: 'r1', repoId: 'r1', name: 'a', branch: 'main', status: 'succeeded' }],
+      [{ id: 'r2', repoId: 'r2', name: 'b', branch: 'main', status: 'failed', reasonMessage: 'timeout' }]
+    )
+    expect(merged).toHaveLength(2)
+    expect(
+      extractRemainingBatchCheckpoint({
+        remainingCount: 2,
+        remainingRepoIds: ['r3', 'r4'],
+        interruptedByRateLimit: true,
+      })
+    ).toEqual({
+      remainingCount: 2,
+      remainingRepoIds: ['r3', 'r4'],
+      pauseReason: 'rate_limited',
+    })
   })
 })

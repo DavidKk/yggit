@@ -111,3 +111,41 @@ export function formatProjectBatchMarkdown(report: unknown, fallbackSummary?: st
 
   return headerLine ? `${headerLine}\n${bullets.join('\n')}` : bullets.join('\n')
 }
+
+/** Merge incremental wave results into prior accumulated batch project results by repo key. */
+export function mergeBatchProjectResults(
+  previous: ReadonlyArray<ClientServerPendingApprovalProjectCandidate> | undefined,
+  incoming: ReadonlyArray<ClientServerPendingApprovalProjectCandidate>
+): ClientServerPendingApprovalProjectCandidate[] {
+  if (!previous || previous.length === 0) return [...incoming]
+  const byKey = new Map<string, ClientServerPendingApprovalProjectCandidate>()
+  const order: string[] = []
+  for (const item of previous) {
+    const key = item.repoId || item.id
+    if (!byKey.has(key)) order.push(key)
+    byKey.set(key, item)
+  }
+  for (const item of incoming) {
+    const key = item.repoId || item.id
+    const prev = byKey.get(key)
+    if (!byKey.has(key)) order.push(key)
+    byKey.set(key, prev ? { ...prev, ...item } : item)
+  }
+  return order.map((k) => byKey.get(k)!).filter(Boolean)
+}
+
+/** Extract remaining unfinished repo IDs and pause reason from a batch report payload. */
+export function extractRemainingBatchCheckpoint(report: unknown): {
+  remainingRepoIds: string[]
+  remainingCount: number
+  pauseReason?: 'pilot' | 'rate_limited' | 'stopped'
+} {
+  if (!report || typeof report !== 'object') return { remainingRepoIds: [], remainingCount: 0 }
+  const rec = report as Record<string, unknown>
+  const remainingRepoIds = Array.isArray(rec.remainingRepoIds) ? rec.remainingRepoIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : []
+  const remainingCount =
+    typeof rec.remainingCount === 'number' && Number.isFinite(rec.remainingCount) ? Math.max(remainingRepoIds.length, Math.trunc(rec.remainingCount)) : remainingRepoIds.length
+  const pauseReason: 'pilot' | 'rate_limited' | 'stopped' | undefined =
+    rec.interruptedByAbort === true ? 'stopped' : rec.interruptedByRateLimit === true ? 'rate_limited' : rec.pilotApplied === true ? 'pilot' : undefined
+  return { remainingRepoIds, remainingCount, ...(pauseReason ? { pauseReason } : {}) }
+}

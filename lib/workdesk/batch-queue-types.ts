@@ -50,6 +50,8 @@ export interface WorkdeskBatchProgressSnapshot {
   unresolved: number
   activeRepos: string[]
   coolingOrigins: Array<{ origin: string; remainingSec: number }>
+  succeededItems?: WorkdeskBatchItemResult[]
+  unresolvedItems?: WorkdeskBatchItemResult[]
 }
 
 export interface WorkdeskBatchExecutionReport {
@@ -67,6 +69,10 @@ export interface WorkdeskBatchExecutionReport {
   rateLimitedCount: number
   durationMs: number
   interruptedByRateLimit: boolean
+  interruptedByAbort?: boolean
+  pilotApplied?: boolean
+  remainingCount?: number
+  remainingRepoIds?: string[]
   cooldownRemainingSec?: number
   succeededItems: WorkdeskBatchItemResult[]
   unresolvedItems: WorkdeskBatchItemResult[]
