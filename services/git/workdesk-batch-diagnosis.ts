@@ -1,6 +1,6 @@
 import type { WorkdeskBatchReasonCode } from '@/lib/workdesk/batch-queue-types'
 import { runLocalGit } from '@/services/git/local-auth'
-import { gitDeleteBranch } from '@/services/git/operations'
+import { gitDeleteBranch, gitStash } from '@/services/git/operations'
 import { getLocalRepoRemoteMetadata } from '@/services/git/platform-mr'
 
 export function sanitizeGitReasonDetail(rawMsg: string): string {
@@ -180,6 +180,88 @@ export function classifyDeleteBranchError(
     reasonMessage: `清理失败：${compactDetail}`,
     suggestion: '请检查仓库分支状态后重试',
   }
+}
+
+export function classifyDropStashError(
+  error: unknown,
+  context?: { stashRef?: string }
+): {
+  reasonCode: WorkdeskBatchReasonCode
+  reasonMessage: string
+  suggestion?: string
+} {
+  const msg = (error instanceof Error ? error.message : String(error || 'Git error')).trim()
+  const lower = msg.toLowerCase()
+  const label = context?.stashRef ? `\`${context.stashRef}\`` : '目标暂存'
+  const compactDetail = sanitizeGitReasonDetail(msg)
+
+  if (/index\.lock|cannot lock ref|unable to create .*\.lock/i.test(lower)) {
+    return {
+      reasonCode: 'repo_lock_busy',
+      reasonMessage: 'Git 锁被占用：检测到 `.git/index.lock`，存在其他 Git 进程正在操作',
+      suggestion: '等待相关进程结束后重试',
+    }
+  }
+  if (/stash index.*changed|expected.*oid|verify stash/i.test(lower)) {
+    return {
+      reasonCode: 'execution_error',
+      reasonMessage: `暂存索引已偏移：${label} 对应提交指纹校验不一致，已安全中止防误删`,
+      suggestion: '刷新工作台任务后重新确认索引位置',
+    }
+  }
+  return {
+    reasonCode: 'execution_error',
+    reasonMessage: `清理暂存失败：${compactDetail}`,
+    suggestion: '请检查仓库 Stash 列表状态后重试',
+  }
+}
+
+async function listLiveStashEntries(repoPath: string): Promise<Array<{ ref: string; index: number; hash: string }>> {
+  const { stdout } = await runLocalGit(repoPath, ['stash', 'list', '--format=%gd|%H']).catch(() => ({ stdout: '' }))
+  const entries: Array<{ ref: string; index: number; hash: string }> = []
+  for (const line of stdout.split(/\r?\n/)) {
+    const clean = line.trim()
+    if (!clean) continue
+    const sep = clean.indexOf('|')
+    if (sep <= 0) continue
+    const ref = clean.slice(0, sep).trim()
+    const hash = clean.slice(sep + 1).trim()
+    const idxMatch = /^stash@\{(\d+)\}$/.exec(ref)
+    if (!idxMatch) continue
+    entries.push({ ref, index: Number(idxMatch[1]), hash })
+  }
+  return entries
+}
+
+/** Safely drop a single stash by live commit hash lookup so earlier drops never shift indices into wrong entries. */
+export async function safeDropStaleStash(repoPath: string, stashRef: string, expectedHash?: string): Promise<{ ok: boolean; alreadyGone?: boolean; message: string }> {
+  const cleanRef = stashRef.trim()
+  const cleanHash = expectedHash?.trim() || ''
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const entries = await listLiveStashEntries(repoPath)
+    const match = cleanHash
+      ? entries.find((entry) => entry.hash.toLowerCase() === cleanHash.toLowerCase() || entry.hash.toLowerCase().startsWith(cleanHash.toLowerCase()))
+      : entries.find((entry) => entry.ref === cleanRef)
+    if (!match) {
+      return { ok: true, alreadyGone: true, message: `暂存 ${cleanRef} 已清理或不存在` }
+    }
+    try {
+      const res = await gitStash(repoPath, {
+        action: 'drop',
+        index: match.index,
+        ...(match.hash ? { expectedHash: match.hash } : {}),
+      })
+      return { ok: true, message: res.message || `已清理暂存 ${cleanRef}` }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '')
+      if (attempt === 0 && /stash|verify|mismatch|changed|not found/i.test(msg)) {
+        continue
+      }
+      throw err
+    }
+  }
+  return { ok: true, alreadyGone: true, message: `暂存 ${cleanRef} 已清理或不存在` }
 }
 
 async function isAncestorMergedIntoPrimary(repoPath: string, branch: string, primaryBranch?: string): Promise<boolean> {

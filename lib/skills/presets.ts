@@ -285,10 +285,11 @@ Follow open-source Git branch naming standards (Conventional Branch & GitHub Flo
     presetId: 'builtin_workdesk_batch_sop',
     presetVersion: 1,
     name: 'Workdesk Batch Execution & Diagnosis SOP',
-    description: 'Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup) and diagnosing remote 403/archived failures.',
+    description:
+      'Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup, stale/merged stash cleanup) and diagnosing remote 403/archived failures.',
     triggers: {
       scope: 'workdesk',
-      keywords: ['workdesk', 'sync-default-branches', 'clean-merged-branches', 'batch', 'merged branch', 'default branch', 'archived'],
+      keywords: ['workdesk', 'sync-default-branches', 'clean-merged-branches', 'clean-stale-stashes', 'batch', 'merged branch', 'stale stash', 'default branch', 'archived'],
       requiredTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch', 'check_repo_operability', 'yggit_inspect_remote_repo'],
       afterTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch'],
     },
@@ -300,9 +301,9 @@ Follow open-source Git branch naming standards (Conventional Branch & GitHub Flo
     },
     content: `---
 name: Workdesk Batch Execution & Diagnosis SOP
-description: Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup) and diagnosing remote 403/archived failures.
+description: Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup, stale/merged stash cleanup) and diagnosing remote 403/archived failures.
 scope: workdesk
-keywords: [workdesk, sync-default-branches, clean-merged-branches, batch, archived]
+keywords: [workdesk, sync-default-branches, clean-merged-branches, clean-stale-stashes, batch, stale stash, archived]
 requiredTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch, check_repo_operability, yggit_inspect_remote_repo]
 afterTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch]
 compactHint: In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds. On 403/download failures, call yggit_inspect_remote_repo. Never run reset/checkout --.

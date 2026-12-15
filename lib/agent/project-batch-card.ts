@@ -10,9 +10,15 @@ interface RawBatchItem {
   remote?: unknown
   origin?: unknown
   status?: unknown
+  severityTier?: unknown
+  defaultSelected?: unknown
   reasonCode?: unknown
   reasonMessage?: unknown
   suggestion?: unknown
+}
+
+function normalizeSeverityTier(raw: unknown): 1 | 2 | 3 | undefined {
+  return raw === 1 || raw === 2 || raw === 3 ? raw : undefined
 }
 
 function normalizeBatchStatus(rawStatus: unknown, isDryRun: boolean, operable: boolean): ClientServerPendingApprovalProjectCandidate['status'] {
@@ -40,18 +46,23 @@ export function extractProjectCandidatesFromBatchReport(report: unknown): Client
   const pushItems = (items: RawBatchItem[], operable: boolean) => {
     for (const item of items) {
       if (!item || typeof item !== 'object') continue
+      const itemId = typeof item.itemId === 'string' && item.itemId.trim() ? item.itemId.trim() : undefined
       const repoId = typeof item.repoId === 'string' ? item.repoId.trim() : ''
       const repoAlias = typeof item.repoAlias === 'string' ? item.repoAlias.trim() : ''
       const branch = typeof item.branch === 'string' ? item.branch.trim() : ''
       if (!repoId && !repoAlias) continue
 
-      const id = repoId || `${repoAlias}${branch ? `::${branch}` : ''}`
+      const severityTier = normalizeSeverityTier(item.severityTier)
+      const tierSuffix = severityTier && severityTier > 1 ? `::t${severityTier}` : ''
+      const baseKey = repoId || `${repoAlias}${branch ? `::${branch}` : ''}`
+      const id = `${baseKey}${tierSuffix}`
       const remote = typeof item.remote === 'string' && item.remote.trim() ? item.remote.trim() : undefined
       const origin = typeof item.origin === 'string' && item.origin.trim() ? item.origin.trim() : undefined
       const reasonCode = typeof item.reasonCode === 'string' && item.reasonCode.trim() ? item.reasonCode.trim() : undefined
       const reasonMessage = typeof item.reasonMessage === 'string' && item.reasonMessage.trim() ? item.reasonMessage.trim() : undefined
       const suggestion = typeof item.suggestion === 'string' && item.suggestion.trim() ? item.suggestion.trim() : undefined
       const itemStatus = normalizeBatchStatus(item.status, isDryRun, operable)
+      const defaultSelected = typeof item.defaultSelected === 'boolean' ? item.defaultSelected : operable && (severityTier ?? 1) === 1
 
       const existing = byKey.get(id)
       if (existing) {
@@ -59,10 +70,14 @@ export function extractProjectCandidatesFromBatchReport(report: unknown): Client
           existing.branches.push(branch)
           existing.candidate.branch = `${existing.branches[0]} (+${existing.branches.length - 1})`
         }
+        if (itemId) {
+          existing.candidate.itemIds = Array.from(new Set([...(existing.candidate.itemIds ?? []), itemId]))
+        }
         if (operable && !existing.candidate.operable) {
           existing.candidate.operable = true
           existing.candidate.status = itemStatus
         }
+        if (defaultSelected) existing.candidate.defaultSelected = true
         continue
       }
 
@@ -71,9 +86,12 @@ export function extractProjectCandidatesFromBatchReport(report: unknown): Client
         repoId: repoId || repoAlias,
         name: repoAlias || repoId,
         ...(branch ? { branch } : {}),
+        ...(itemId ? { itemIds: [itemId] } : {}),
         ...(remote ? { remote } : {}),
         ...(origin ? { origin } : {}),
         operable,
+        ...(severityTier ? { severityTier } : {}),
+        defaultSelected,
         status: itemStatus,
         ...(reasonCode ? { reasonCode } : {}),
         ...(reasonMessage ? { reasonMessage } : {}),
@@ -86,7 +104,7 @@ export function extractProjectCandidatesFromBatchReport(report: unknown): Client
 
   pushItems(rawSucceeded, true)
   pushItems(rawUnresolved, false)
-  return out
+  return out.sort((a, b) => (a.severityTier ?? 1) - (b.severityTier ?? 1))
 }
 
 /**
@@ -121,12 +139,12 @@ export function mergeBatchProjectResults(
   const byKey = new Map<string, ClientServerPendingApprovalProjectCandidate>()
   const order: string[] = []
   for (const item of previous) {
-    const key = item.repoId || item.id
+    const key = item.id || item.repoId
     if (!byKey.has(key)) order.push(key)
     byKey.set(key, item)
   }
   for (const item of incoming) {
-    const key = item.repoId || item.id
+    const key = item.id || item.repoId
     const prev = byKey.get(key)
     if (!byKey.has(key)) order.push(key)
     byKey.set(key, prev ? { ...prev, ...item } : item)

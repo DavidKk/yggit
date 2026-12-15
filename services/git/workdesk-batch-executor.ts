@@ -8,6 +8,7 @@ import {
   type WorkdeskBatchExecutionReport,
   type WorkdeskBatchItemResult,
   type WorkdeskBatchProgressSnapshot,
+  type WorkdeskBatchSeverityTier,
   type WorkdeskBatchTargetItem,
 } from '@/lib/workdesk/batch-queue-types'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
@@ -17,7 +18,14 @@ import { listGitCatalog } from '@/services/git/projects'
 import { checkLocalRepoOperability } from '@/services/git/repo-operability'
 import { readServerWorkdeskStore, writeServerWorkdeskStore } from '@/services/git/workdesk-agent-tasks-store'
 
-import { classifyDeleteBranchError, classifySyncError, enrichRemoteSyncDiagnosis, safeDeleteMergedBranch } from './workdesk-batch-diagnosis'
+import {
+  classifyDeleteBranchError,
+  classifyDropStashError,
+  classifySyncError,
+  enrichRemoteSyncDiagnosis,
+  safeDeleteMergedBranch,
+  safeDropStaleStash,
+} from './workdesk-batch-diagnosis'
 
 export interface ExecuteWorkdeskBatchInput {
   taskId: string
@@ -26,6 +34,7 @@ export interface ExecuteWorkdeskBatchInput {
   dryRun?: boolean
   pilotLimit?: number
   repoIds?: string[]
+  itemIds?: string[]
   items?: WorkdeskBatchTargetItem[]
   baseDir?: string
   locale?: string
@@ -33,9 +42,17 @@ export interface ExecuteWorkdeskBatchInput {
   onProgress?: (progress: WorkdeskBatchProgressSnapshot) => void
 }
 
+function resolveTargetSeverityTier(target: WorkdeskBatchTargetItem): WorkdeskBatchSeverityTier {
+  if (target.severityTier === 1 || target.severityTier === 2 || target.severityTier === 3) return target.severityTier
+  if (target.stateKind === 'bad') return 3
+  if (target.stateKind === 'warn') return 2
+  return 1
+}
+
 function resolveTargetItems(input: ExecuteWorkdeskBatchInput): WorkdeskBatchTargetItem[] {
   const allowedReposRaw = input.repoIds && input.repoIds.length > 0 ? input.repoIds.map((id) => id.trim().toLowerCase()).filter(Boolean) : null
   const allowedRepos = allowedReposRaw ? new Set(allowedReposRaw) : null
+  const allowedItems = input.itemIds && input.itemIds.length > 0 ? new Set(input.itemIds.map((id) => id.trim()).filter(Boolean)) : null
 
   const catalog = listGitCatalog().projects
   const catalogByKey = new Map<string, { id: string; name: string; localPath: string }>()
@@ -63,14 +80,22 @@ function resolveTargetItems(input: ExecuteWorkdeskBatchInput): WorkdeskBatchTarg
     return input.items
       .filter((item) => item && typeof item.repoId === 'string' && item.repoId.trim() && typeof item.branch === 'string' && item.branch.trim())
       .filter((item) => matchesAllowedRepo(item.repoId, item.repoAlias))
+      .filter((item) => !allowedItems || (item.itemId && allowedItems.has(item.itemId)))
       .map((item) => ({
         itemId: item.itemId,
         repoId: item.repoId.trim(),
         repoAlias: item.repoAlias?.trim() || item.repoId.split('/').pop() || item.repoId.trim(),
         branch: item.branch.trim(),
+        primaryBranch: item.primaryBranch,
         remote: item.remote?.trim() || undefined,
         origin: item.origin?.trim() || undefined,
         requiresCheckout: item.requiresCheckout,
+        stateKind: item.stateKind,
+        conclusion: item.conclusion,
+        stashHash: item.stashHash,
+        stashIndex: item.stashIndex,
+        stashSubject: item.stashSubject,
+        severityTier: item.severityTier,
       }))
   }
 
@@ -90,13 +115,15 @@ function resolveTargetItems(input: ExecuteWorkdeskBatchInput): WorkdeskBatchTarg
   for (const item of storeItems) {
     if (item.cardId !== input.taskId) continue
     if (!matchesAllowedRepo(item.repoId, item.repoAlias)) continue
+    if (allowedItems && !allowedItems.has(item.id)) continue
     const branch = (item.name || '').trim() || 'main'
-    const key = `${item.repoId}::${branch}`
+    const key = `${item.repoId}::${branch}::${item.commit || ''}`
     if (dedup.has(key)) continue
     dedup.add(key)
 
     const upstream = typeof item.meta?.targetBranch === 'string' ? item.meta.targetBranch.trim() : ''
     const primaryBranch = typeof item.meta?.primaryBranch === 'string' ? item.meta.primaryBranch.trim() : undefined
+    const stashIndex = typeof item.meta?.stashIndex === 'number' ? item.meta.stashIndex : undefined
     const remote = upstream.includes('/') ? upstream.split('/')[0] : undefined
     collected.push({
       itemId: item.id,
@@ -105,6 +132,10 @@ function resolveTargetItems(input: ExecuteWorkdeskBatchInput): WorkdeskBatchTarg
       branch,
       ...(primaryBranch ? { primaryBranch } : {}),
       remote,
+      stateKind: item.state,
+      conclusion: item.summary,
+      ...(item.commit ? { stashHash: item.commit } : {}),
+      ...(typeof stashIndex === 'number' ? { stashIndex } : {}),
     })
   }
   return collected
@@ -238,7 +269,9 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
 
   for (const { target, check, durationMs } of preflightResults) {
     const alias = target.repoAlias || target.repoId
+    const baseTier = resolveTargetSeverityTier(target)
     if (!check.operable) {
+      const blockedTier: WorkdeskBatchSeverityTier = check.reasonCode === 'conflict_in_progress' || check.reasonCode === 'diverged_non_ff' ? 3 : baseTier === 3 ? 3 : 2
       unresolvedItems.push({
         itemId: target.itemId,
         repoId: target.repoId,
@@ -247,9 +280,49 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
         remote: check.targetRemote || target.remote,
         origin: target.origin || check.originHost,
         status: 'skipped',
+        severityTier: blockedTier,
+        defaultSelected: false,
         reasonCode: check.reasonCode || 'execution_error',
         reasonMessage: check.reasonMessage || '当前仓库状态不可操作，已安全跳过',
         suggestion: check.suggestion,
+        durationMs,
+      })
+      continue
+    }
+
+    if (operation === 'sync_default_branch' && (baseTier === 3 || /分叉|diverg/i.test(target.conclusion || ''))) {
+      unresolvedItems.push({
+        itemId: target.itemId,
+        repoId: target.repoId,
+        repoAlias: alias,
+        branch: target.branch,
+        remote: check.targetRemote || target.remote,
+        origin: target.origin || check.originHost,
+        status: 'skipped',
+        severityTier: 3,
+        defaultSelected: false,
+        reasonCode: 'diverged_non_ff',
+        reasonMessage: target.conclusion || '本地与远程分叉，无法安全快进同步（归为第 3 层人工排查）',
+        suggestion: '先完成第 1 层安全同步，再打开仓库对比提交分叉并手工变基或合并',
+        durationMs,
+      })
+      continue
+    }
+
+    if (operation === 'sync_default_branch' && baseTier === 2 && /未提交|dirty|暂存|缺少远程|upstream/i.test(target.conclusion || '')) {
+      unresolvedItems.push({
+        itemId: target.itemId,
+        repoId: target.repoId,
+        repoAlias: alias,
+        branch: target.branch,
+        remote: check.targetRemote || target.remote,
+        origin: target.origin || check.originHost,
+        status: 'skipped',
+        severityTier: 2,
+        defaultSelected: false,
+        reasonCode: /未提交|dirty|暂存/i.test(target.conclusion || '') ? 'dirty_worktree' : 'auth_or_remote_missing',
+        reasonMessage: target.conclusion || '需先补充前置检查条件（归为第 2 层）',
+        suggestion: '请先处理工作区变更或绑定远端上游分支后再同步',
         durationMs,
       })
       continue
@@ -263,6 +336,8 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
         branch: target.branch,
         origin: target.origin || check.originHost,
         status: 'skipped',
+        severityTier: 2,
+        defaultSelected: false,
         reasonCode: 'dirty_worktree',
         reasonMessage: `当前正在检出 \`${target.branch}\`，已安全跳过（不会强制切出或 reset）`,
         suggestion: '请先切换到主分支后再清理该分支',
@@ -279,6 +354,8 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
         branch: target.branch,
         origin: target.origin || check.originHost,
         status: 'skipped',
+        severityTier: 3,
+        defaultSelected: false,
         reasonCode: 'execution_error',
         reasonMessage: `跳过主分支 \`${target.branch}\`：受保护的主分支不可作为冗余分支清理`,
         durationMs,
@@ -287,15 +364,26 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
     }
 
     operableQueueItems.push({
-      id: target.itemId || `${target.repoId}::${target.branch}`,
-      // Local branch cleanup writes `.git/packed-refs` per repo, so shard per repoKey (1 per repo in parallel across repos).
-      origin: operation === 'clean_merged_branch' ? check.repoKey : target.origin || check.originHost || 'local',
+      id: target.itemId || `${target.repoId}::${target.branch}::${target.stashHash || ''}`,
+      // Local branch/stash cleanup mutates packed-refs or refs/stash per repo, so shard per repoKey.
+      origin: operation === 'clean_merged_branch' || operation === 'clean_stale_stash' ? check.repoKey : target.origin || check.originHost || 'local',
       repoKey: check.repoKey,
-      target,
+      target: { ...target, severityTier: baseTier },
       resolvedRepoPath: check.repoPath,
       targetRemote: check.targetRemote || target.remote,
     })
   }
+
+  // Layer queue execution from lowest-severity (Tier 1 safe) to higher-severity items; drop higher stash indices first.
+  operableQueueItems.sort((a, b) => {
+    const tierDiff = resolveTargetSeverityTier(a.target) - resolveTargetSeverityTier(b.target)
+    if (tierDiff !== 0) return tierDiff
+    if (operation === 'clean_stale_stash' && a.repoKey === b.repoKey) {
+      return (b.target.stashIndex ?? 0) - (a.target.stashIndex ?? 0)
+    }
+    return 0
+  })
+  unresolvedItems.sort((a, b) => (a.severityTier ?? 2) - (b.severityTier ?? 2))
 
   const succeededItems: WorkdeskBatchItemResult[] = []
   let activeQueueItems = operableQueueItems
@@ -320,6 +408,15 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
 
   if (input.dryRun) {
     for (const queued of operableQueueItems) {
+      const tier = resolveTargetSeverityTier(queued.target)
+      const defaultMsg =
+        operation === 'clean_stale_stash'
+          ? tier === 1
+            ? '来源分支已合并，可作为第 1 层优先安全清理'
+            : '长期未清理且来源未合并，建议第 2 层二次核对后清理'
+          : operation === 'clean_merged_branch'
+            ? '本地状态安全，可安全清理已合并分支'
+            : '本地状态安全，可执行同步'
       succeededItems.push({
         itemId: queued.target.itemId,
         repoId: queued.target.repoId,
@@ -328,8 +425,10 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
         remote: queued.targetRemote,
         origin: queued.origin,
         status: 'succeeded',
+        severityTier: tier,
+        defaultSelected: tier === 1,
         reasonCode: 'succeeded',
-        reasonMessage: operation === 'clean_merged_branch' ? '本地状态安全，可安全清理已合并分支' : '本地状态安全，可执行同步',
+        reasonMessage: queued.target.conclusion?.trim() || defaultMsg,
         durationMs: 0,
       })
     }
@@ -339,7 +438,7 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
     const liveSucceededItems: WorkdeskBatchItemResult[] = []
     const liveUnresolvedItems: WorkdeskBatchItemResult[] = [...unresolvedItems]
     const totalScopeItems = unresolvedItems.length + activeQueueItems.length
-    const effectivePerOriginConcurrency = operation === 'clean_merged_branch' ? 1 : perOriginConcurrency
+    const effectivePerOriginConcurrency = operation === 'clean_merged_branch' || operation === 'clean_stale_stash' ? 1 : perOriginConcurrency
     const emitLiveProgress = (activeRepos: string[], coolingOrigins: Array<{ origin: string; remainingSec: number }>) => {
       input.onProgress?.({
         taskId,
@@ -448,6 +547,46 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
             return { ok: false, rateLimited: false, result: res }
           }
         }
+        if (operation === 'clean_stale_stash') {
+          try {
+            const dropRes = await safeDropStaleStash(item.resolvedRepoPath, item.target.branch, item.target.stashHash)
+            const elapsed = Date.now() - itemStart
+            queueSucceeded += 1
+            const res: WorkdeskBatchItemResult = {
+              itemId: item.target.itemId,
+              repoId: item.target.repoId,
+              repoAlias: alias,
+              branch: item.target.branch,
+              origin: 'local',
+              status: dropRes.alreadyGone ? 'already_up_to_date' : 'succeeded',
+              severityTier: resolveTargetSeverityTier(item.target),
+              reasonCode: dropRes.alreadyGone ? 'already_up_to_date' : 'succeeded',
+              reasonMessage: dropRes.message || `已清理暂存 ${item.target.branch}`,
+              durationMs: elapsed,
+            }
+            pushLiveOutcome(res)
+            return { ok: true, result: res }
+          } catch (err) {
+            const elapsed = Date.now() - itemStart
+            const classified = classifyDropStashError(err, { stashRef: item.target.branch })
+            queueUnresolved += 1
+            const res: WorkdeskBatchItemResult = {
+              itemId: item.target.itemId,
+              repoId: item.target.repoId,
+              repoAlias: alias,
+              branch: item.target.branch,
+              origin: 'local',
+              status: 'failed',
+              severityTier: resolveTargetSeverityTier(item.target),
+              reasonCode: classified.reasonCode,
+              reasonMessage: classified.reasonMessage,
+              suggestion: classified.suggestion,
+              durationMs: elapsed,
+            }
+            pushLiveOutcome(res)
+            return { ok: false, rateLimited: false, result: res }
+          }
+        }
         try {
           const syncRes = await gitSyncBranch(item.resolvedRepoPath, {
             branch: item.target.branch,
@@ -519,7 +658,7 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
     const storeSnapshot = readServerWorkdeskStore(input.baseDir)
     if (storeSnapshot && Array.isArray(storeSnapshot.findings) && storeSnapshot.findings.length > 0) {
       let findingsChanged = false
-      const targetScenario = operation === 'clean_merged_branch' ? 'clean-merged-branch' : 'default-branch-sync'
+      const targetScenario = operation === 'clean_merged_branch' ? 'clean-merged-branch' : operation === 'clean_stale_stash' ? 'clean-stale-stash' : 'default-branch-sync'
       const nextFindings = storeSnapshot.findings.map((finding) => {
         const findingScenario = finding.scenarioId || finding.evidence?.ruleId
         if (finding.kind !== 'sync' || findingScenario !== targetScenario || finding.lifecycle !== 'open') return finding

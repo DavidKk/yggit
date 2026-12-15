@@ -53,7 +53,8 @@ describe('universal queued subtasks and compact-model Workdesk batch capabilitie
     expect(isWorkdeskMultiRepoPathname('/local/workdesk/tasks/clean-merged-branches/items/item_1')).toBe(false)
     expect(isWorkdeskBatchCapableTask('sync-default-branches')).toBe(true)
     expect(isWorkdeskBatchCapableTask('clean-merged-branches')).toBe(true)
-    expect(listSupportedWorkdeskBatchTaskIds()).toEqual(['sync-default-branches', 'clean-merged-branches'])
+    expect(isWorkdeskBatchCapableTask('clean-stale-stashes')).toBe(true)
+    expect(listSupportedWorkdeskBatchTaskIds()).toEqual(['sync-default-branches', 'clean-merged-branches', 'clean-stale-stashes'])
 
     const scopedTools = filterToolsForWorkspaceScope(
       [

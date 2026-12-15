@@ -346,7 +346,7 @@ class WorkdeskEngine {
    * Optimistically mark resolved Workdesk findings (`default-branch-sync` or `clean-merged-branch`)
    * in client state after batch/single execution, then refresh affected repositories once in background.
    */
-  public markBatchItemsResolved(scenarioId: 'default-branch-sync' | 'clean-merged-branch', items: ReadonlyArray<{ repoId: string; branch?: string }>): void {
+  public markBatchItemsResolved(scenarioId: 'default-branch-sync' | 'clean-merged-branch' | 'clean-stale-stash', items: ReadonlyArray<{ repoId: string; branch?: string }>): void {
     const normalizedTargets = items
       .map((item) => ({
         target: item.repoId.trim().toLowerCase(),

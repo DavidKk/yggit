@@ -47,11 +47,14 @@ export interface ClientServerPendingApprovalProjectCandidate {
   repoId: string
   name: string
   branch?: string
+  itemIds?: string[]
   remote?: string
   origin?: string
   remoteUrl?: string
   localPath?: string
   operable?: boolean
+  defaultSelected?: boolean
+  severityTier?: 1 | 2 | 3
   status?: 'operable' | 'skipped' | 'succeeded' | 'already_up_to_date' | 'failed'
   reasonCode?: string
   reasonMessage?: string

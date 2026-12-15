@@ -13,7 +13,9 @@ export type WorkdeskBatchReasonCode =
   | 'unsupported_task'
   | 'execution_error'
 
-export type WorkdeskBatchOperationKind = 'sync_default_branch' | 'clean_merged_branch'
+export type WorkdeskBatchOperationKind = 'sync_default_branch' | 'clean_merged_branch' | 'clean_stale_stash'
+
+export type WorkdeskBatchSeverityTier = 1 | 2 | 3
 
 export type WorkdeskBatchItemStatus = 'succeeded' | 'already_up_to_date' | 'skipped' | 'failed'
 
@@ -26,6 +28,12 @@ export interface WorkdeskBatchTargetItem {
   remote?: string
   origin?: string
   requiresCheckout?: boolean
+  stateKind?: 'safe' | 'warn' | 'bad'
+  conclusion?: string
+  stashHash?: string
+  stashIndex?: number
+  stashSubject?: string
+  severityTier?: WorkdeskBatchSeverityTier
 }
 
 export interface WorkdeskBatchItemResult {
@@ -36,6 +44,8 @@ export interface WorkdeskBatchItemResult {
   remote?: string
   origin?: string
   status: WorkdeskBatchItemStatus
+  severityTier?: WorkdeskBatchSeverityTier
+  defaultSelected?: boolean
   reasonCode: WorkdeskBatchReasonCode
   reasonMessage: string
   suggestion?: string

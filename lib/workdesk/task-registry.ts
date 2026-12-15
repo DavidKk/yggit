@@ -1,7 +1,7 @@
 import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory } from '@/lib/agent/permissions'
 import type { WorkdeskBatchOperationKind } from '@/lib/workdesk/batch-queue-types'
 
-export type WorkdeskBatchTaskLabelKey = 'syncDefaultTask' | 'cleanMergedTask'
+export type WorkdeskBatchTaskLabelKey = 'syncDefaultTask' | 'cleanMergedTask' | 'cleanStaleStashesTask'
 
 export interface WorkdeskBatchTaskCapability {
   taskId: string
@@ -32,6 +32,16 @@ const REGISTRY: readonly WorkdeskBatchTaskCapability[] = [
     scope: 'local',
     approvalCategory: 'branch_delete',
     labelKey: 'cleanMergedTask',
+    requireRemote: false,
+    blockIfDirtyOnTargetBranch: false,
+  },
+  {
+    taskId: 'clean-stale-stashes',
+    operation: 'clean_stale_stash',
+    risk: 'destructive',
+    scope: 'local',
+    approvalCategory: 'stash_drop',
+    labelKey: 'cleanStaleStashesTask',
     requireRemote: false,
     blockIfDirtyOnTargetBranch: false,
   },

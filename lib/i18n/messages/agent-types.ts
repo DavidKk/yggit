@@ -711,6 +711,11 @@ export type GitAgentMessages = {
   approvalBatchPausedPilot: string
   approvalBatchPausedRateLimit: string
   approvalBatchPausedStopped: string
+  approvalBatchNextTierReady: string
+  approvalContinueNextTier: string
+  projectTierSafe: string
+  projectTierWarn: string
+  projectTierBad: string
   approvalCardPrompt: string
   approvalCardStatusApproved: string
   approvalCardStatusRejected: string

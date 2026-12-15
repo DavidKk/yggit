@@ -638,4 +638,175 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
     expect(abortedReport.remainingCount).toBe(1)
     expect(abortedReport.remainingRepoIds).toEqual([repoC.localDir])
   })
+
+  it('supports clean-stale-stashes multi-tier severity separation and hash-safe index-shift dropping', async () => {
+    const repo = initBaseRepo(tmpRoot, 'stash-multi-tier')
+    // Create 3 chronological stashes: oldest (warn Tier 2), middle (safe Tier 1), newest (unflagged active WIP)
+    fs.writeFileSync(path.join(repo.localDir, 'old-warn.txt'), 'old\n', 'utf8')
+    git(repo.localDir, ['add', 'old-warn.txt'])
+    git(repo.localDir, ['stash', 'push', '-m', 'old warn stash'])
+
+    fs.writeFileSync(path.join(repo.localDir, 'merged-safe.txt'), 'safe\n', 'utf8')
+    git(repo.localDir, ['add', 'merged-safe.txt'])
+    git(repo.localDir, ['stash', 'push', '-m', 'merged safe stash'])
+
+    fs.writeFileSync(path.join(repo.localDir, 'live-wip.txt'), 'wip\n', 'utf8')
+    git(repo.localDir, ['add', 'live-wip.txt'])
+    git(repo.localDir, ['stash', 'push', '-m', 'keep active wip'])
+
+    const stashLines = git(repo.localDir, ['stash', 'list', '--format=%gd|%H|%s']).split(/\r?\n/).filter(Boolean)
+    const parseEntry = (idx: number) => {
+      const [ref, hash, subject] = stashLines[idx]!.split('|')
+      return { ref: ref!, hash: hash!, subject: subject! }
+    }
+    const wip0 = parseEntry(0)
+    const safe1 = parseEntry(1)
+    const warn2 = parseEntry(2)
+
+    const storeDir = fs.mkdtempSync(path.join(tmpRoot, 'stash-tier-store-'))
+    fs.writeFileSync(
+      path.join(storeDir, 'workdesk-store.json'),
+      JSON.stringify({
+        version: 1,
+        lastChecked: Date.now(),
+        findings: [
+          {
+            id: `f_stash_warn_${warn2.hash.slice(0, 8)}`,
+            fingerprint: 'fp_stash_warn',
+            repoId: repo.localDir,
+            repoAlias: 'stash-multi-tier',
+            kind: 'sync',
+            source: 'git',
+            severity: 'warning',
+            lifecycle: 'open',
+            freshness: 'fresh',
+            target: { name: warn2.ref, oid: warn2.hash },
+            evidence: {
+              commits: [warn2.hash],
+              ruleId: 'clean-stale-stash',
+              details: {
+                stashRef: warn2.ref,
+                stashIndex: 2,
+                stashHash: warn2.hash,
+                stashSubject: warn2.subject,
+                stateKind: 'warn',
+                conclusion: '已超过 120 天且落后 30 个提交，建议确认清理',
+              },
+            },
+            observedAt: Date.now(),
+            baseCommitOid: warn2.hash,
+            engineVersion: '1.0.0',
+          },
+          {
+            id: `f_stash_safe_${safe1.hash.slice(0, 8)}`,
+            fingerprint: 'fp_stash_safe',
+            repoId: repo.localDir,
+            repoAlias: 'stash-multi-tier',
+            kind: 'sync',
+            source: 'git',
+            severity: 'info',
+            lifecycle: 'open',
+            freshness: 'fresh',
+            target: { name: safe1.ref, oid: safe1.hash },
+            evidence: {
+              commits: [safe1.hash],
+              ruleId: 'clean-stale-stash',
+              details: {
+                stashRef: safe1.ref,
+                stashIndex: 1,
+                stashHash: safe1.hash,
+                stashSubject: safe1.subject,
+                stateKind: 'safe',
+                conclusion: '来源分支已合并到主分支，可安全清理',
+              },
+            },
+            observedAt: Date.now(),
+            baseCommitOid: safe1.hash,
+            engineVersion: '1.0.0',
+          },
+        ],
+      }),
+      'utf8'
+    )
+
+    // 1. Dry-run orders Tier 1 before Tier 2 and only defaults Tier 1 to selected
+    const dryReport = await executeWorkdeskBatchTask({
+      taskId: 'clean-stale-stashes',
+      dryRun: true,
+      baseDir: storeDir,
+    })
+    expect(dryReport.operation).toBe('clean_stale_stash')
+    expect(dryReport.succeededItems).toHaveLength(2)
+    expect(dryReport.succeededItems[0]?.branch).toBe(safe1.ref)
+    expect(dryReport.succeededItems[0]?.severityTier).toBe(1)
+    expect(dryReport.succeededItems[0]?.defaultSelected).toBe(true)
+    expect(dryReport.succeededItems[1]?.branch).toBe(warn2.ref)
+    expect(dryReport.succeededItems[1]?.severityTier).toBe(2)
+    expect(dryReport.succeededItems[1]?.defaultSelected).toBe(false)
+
+    // 2. Run Tier 1 only via itemId -> drops middle stash@{1} while shifting warn2 down cleanly
+    const tier1ItemId = dryReport.succeededItems[0]!.itemId!
+    const tier1Run = await executeWorkdeskBatchTask({
+      taskId: 'clean-stale-stashes',
+      itemIds: [tier1ItemId],
+      baseDir: storeDir,
+    })
+    expect(tier1Run.succeededCount).toBe(1)
+    const afterTier1Hashes = git(repo.localDir, ['stash', 'list', '--format=%H']).split(/\r?\n/).filter(Boolean)
+    expect(afterTier1Hashes).toEqual([wip0.hash, warn2.hash])
+
+    // 3. Run Tier 2 next -> original warn2 ref was stash@{2}, now shifted to stash@{1}, must drop warn2 by OID hash and preserve wip0!
+    const tier2ItemId = dryReport.succeededItems[1]!.itemId!
+    const tier2Run = await executeWorkdeskBatchTask({
+      taskId: 'clean-stale-stashes',
+      itemIds: [tier2ItemId],
+      baseDir: storeDir,
+    })
+    expect(tier2Run.succeededCount).toBe(1)
+    const afterTier2Hashes = git(repo.localDir, ['stash', 'list', '--format=%H']).split(/\r?\n/).filter(Boolean)
+    expect(afterTier2Hashes).toEqual([wip0.hash])
+  })
+
+  it('quarantines diverged (bad) sync findings into Tier 3 at preflight without failing ff-only pulls', async () => {
+    const divergedRepo = initBaseRepo(tmpRoot, 'sync-bad-tier')
+    const storeDir = fs.mkdtempSync(path.join(tmpRoot, 'sync-tier-store-'))
+    const sha = git(divergedRepo.localDir, ['rev-parse', 'HEAD'])
+    fs.writeFileSync(
+      path.join(storeDir, 'workdesk-store.json'),
+      JSON.stringify({
+        version: 1,
+        lastChecked: Date.now(),
+        findings: [
+          {
+            id: 'f_sync_bad',
+            fingerprint: 'fp_sync_bad',
+            repoId: divergedRepo.localDir,
+            repoAlias: 'sync-bad-tier',
+            kind: 'sync',
+            source: 'git',
+            severity: 'warning',
+            lifecycle: 'open',
+            freshness: 'fresh',
+            target: { name: 'main', oid: sha },
+            sources: [{ name: 'origin/main', oid: sha }],
+            scenarioId: 'default-branch-sync',
+            evidence: {
+              ruleId: 'default-branch-sync',
+              details: { upstream: 'origin/main', ahead: 2, behind: 4, stateKind: 'bad', conclusion: '本地与远程分叉，需人工介入处理' },
+            },
+            observedAt: Date.now(),
+            baseCommitOid: sha,
+            engineVersion: '1.0.0',
+          },
+        ],
+      }),
+      'utf8'
+    )
+
+    const drySync = await executeWorkdeskBatchTask({ taskId: 'sync-default-branches', dryRun: true, baseDir: storeDir })
+    expect(drySync.succeededItems).toHaveLength(0)
+    expect(drySync.unresolvedItems).toHaveLength(1)
+    expect(drySync.unresolvedItems[0]?.severityTier).toBe(3)
+    expect(drySync.unresolvedItems[0]?.reasonCode).toBe('diverged_non_ff')
+  })
 })

@@ -19,6 +19,7 @@ export const POST = defineApiRoute('post:/api/git/workdesk/batch', async ({ requ
       pilotLimit?: unknown
       stream?: unknown
       repoIds?: unknown
+      itemIds?: unknown
       items?: unknown
       locale?: unknown
     }
@@ -34,6 +35,7 @@ export const POST = defineApiRoute('post:/api/git/workdesk/batch', async ({ requ
       dryRun: body.dryRun === true,
       pilotLimit: typeof body.pilotLimit === 'number' && body.pilotLimit > 0 ? Math.trunc(body.pilotLimit) : undefined,
       repoIds: Array.isArray(body.repoIds) ? body.repoIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined,
+      itemIds: Array.isArray(body.itemIds) ? body.itemIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined,
       items: Array.isArray(body.items) ? (body.items as WorkdeskBatchTargetItem[]) : undefined,
       locale: typeof body.locale === 'string' ? body.locale : undefined,
       signal: request.signal,

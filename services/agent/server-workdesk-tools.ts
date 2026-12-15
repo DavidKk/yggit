@@ -159,6 +159,7 @@ export async function executeLocalServerWorkdeskBatchTool(args: Record<string, u
   const dryRun = args.dryRun === true
   const locale = typeof args.locale === 'string' ? args.locale : undefined
   const repoIds = Array.isArray(args.repoIds) ? args.repoIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined
+  const itemIds = Array.isArray(args.itemIds) ? args.itemIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : undefined
   const items = Array.isArray(args.items) ? (args.items as WorkdeskBatchTargetItem[]) : undefined
 
   const report = await executeWorkdeskBatchTask({
@@ -166,6 +167,7 @@ export async function executeLocalServerWorkdeskBatchTool(args: Record<string, u
     concurrency,
     dryRun,
     repoIds,
+    itemIds,
     items,
     locale,
     baseDir,

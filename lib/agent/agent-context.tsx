@@ -642,13 +642,14 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
   )
 
   const resolveApprovalCard = useCallback(
-    async (messageId: string, approved: boolean, options?: { selectedIds?: string[]; pilotLimit?: number; resumeRepoIds?: string[]; stop?: boolean }) => {
+    async (messageId: string, approved: boolean, options?: { selectedIds?: string[]; pilotLimit?: number; resumeRepoIds?: string[]; resumeItemIds?: string[]; stop?: boolean }) => {
       await runResolveApprovalCard({
         messageId,
         approved,
         selectedIds: options?.selectedIds,
         pilotLimit: options?.pilotLimit,
         resumeRepoIds: options?.resumeRepoIds,
+        resumeItemIds: options?.resumeItemIds,
         stop: options?.stop,
         messages: messagesRef.current,
         activeRepo,

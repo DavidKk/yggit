@@ -45,12 +45,21 @@ function CandidateStatusIcon({ status }: { status: 'ok' | 'up_to_date' | 'fail' 
 /** Shared list rows for reviewing, selecting, and switching target projects in batch cards. */
 export function ProjectCandidateRows({ candidates, selectedSet, disabled = false, selectable = true, onToggleItem }: ProjectCandidateRowsProps) {
   const t = useT()
+  const hasMultiTier = candidates.some((c) => (c.severityTier ?? 1) >= 2)
   return (
     <>
       {candidates.map((item) => {
         const isBlockedInPreflight = selectable && item.operable === false
         const checked = !isBlockedInPreflight && selectedSet.has(item.id)
         const statusBadge = statusBadgeForCandidate(item, t)
+        const tierLabel =
+          item.severityTier === 3
+            ? t('gitAgent.projectTierBad') || 'L3 · High risk'
+            : item.severityTier === 2
+              ? t('gitAgent.projectTierWarn') || 'L2 · Confirm'
+              : item.severityTier === 1 && hasMultiTier
+                ? t('gitAgent.projectTierSafe') || 'L1 · Safe'
+                : ''
         const reasonWithSuggestion = item.reasonMessage ? `${item.reasonMessage}${item.suggestion ? ` (${item.suggestion})` : ''}` : item.suggestion || ''
         const metaParts = [item.remote || item.origin, reasonWithSuggestion].filter(Boolean)
 
@@ -84,6 +93,11 @@ export function ProjectCandidateRows({ candidates, selectedSet, disabled = false
                     <LuGitBranch className="size-2.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{item.branch}</span>
                   </span>
+                )}
+                {tierLabel && (
+                  <Badge tone={item.severityTier === 3 ? 'fail' : item.severityTier === 2 ? 'warn' : 'ok'} dot={false} className="py-0 text-[10px]">
+                    {tierLabel}
+                  </Badge>
                 )}
                 {statusBadge && (
                   <Badge tone={statusBadge.tone} data-candidate-status={statusBadge.iconStatus} className="inline-flex items-center gap-1 py-0 text-[10px]">

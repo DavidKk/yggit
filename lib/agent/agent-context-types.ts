@@ -335,7 +335,11 @@ export interface AgentContextValue {
   setPermissionGroupRule?: (categories: readonly AgentPermissionCategory[], action: AgentRuleAction, runtimeScope?: AgentRuntimeScope) => void
   pendingApproval: (ClientServerPendingApproval & { source: 'server' | 'client'; runId?: string }) | null
   resolvePendingApproval: (approved: boolean, options?: { selectedIds?: string[] }) => Promise<void>
-  resolveApprovalCard?: (messageId: string, approved: boolean, options?: { selectedIds?: string[]; pilotLimit?: number; resumeRepoIds?: string[]; stop?: boolean }) => Promise<void>
+  resolveApprovalCard?: (
+    messageId: string,
+    approved: boolean,
+    options?: { selectedIds?: string[]; pilotLimit?: number; resumeRepoIds?: string[]; resumeItemIds?: string[]; stop?: boolean }
+  ) => Promise<void>
   dismissSuggestionCard?: (messageId: string) => void
   updateSuggestionCardPlan?: (messageId: string, projectGroupingPlan: AgentProjectGroupingCardData) => void
   triggerSuggestionAction?: (

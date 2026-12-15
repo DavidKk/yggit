@@ -62,9 +62,19 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     const operable = projectCandidates.filter((item) => item.operable !== false)
     return (operable.length > 0 ? operable : projectCandidates).map((item) => item.id)
   }, [projectCandidates])
+  const defaultSelectedProjectIds = useMemo(() => {
+    const operable = projectCandidates.filter((item) => item.operable !== false)
+    const preferred = operable.filter((item) => item.defaultSelected !== false)
+    if (preferred.length > 0) return preferred.map((item) => item.id)
+    return (operable.length > 0 ? operable : projectCandidates).map((item) => item.id)
+  }, [projectCandidates])
   const allCandidateIds = useMemo(
     () => [...stashCandidates.map((item) => item.id), ...branchCandidates.map((item) => item.id), ...selectableProjectIds],
     [branchCandidates, selectableProjectIds, stashCandidates]
+  )
+  const defaultSelectedCandidateIds = useMemo(
+    () => [...stashCandidates.map((item) => item.id), ...branchCandidates.map((item) => item.id), ...defaultSelectedProjectIds],
+    [branchCandidates, defaultSelectedProjectIds, stashCandidates]
   )
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([])
   const selectedSet = new Set(selectedCandidateIds)
@@ -74,8 +84,8 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
   const partiallySelected = selectedCount > 0 && selectedCount < totalCandidates
 
   useEffect(() => {
-    setSelectedCandidateIds(approvalCard?.selectedIds ?? allCandidateIds)
-  }, [activeApproval?.id, allCandidateIds, approvalCard?.selectedIds])
+    setSelectedCandidateIds(approvalCard?.selectedIds ?? defaultSelectedCandidateIds)
+  }, [activeApproval?.id, approvalCard?.selectedIds, defaultSelectedCandidateIds])
 
   if (!activeApproval) return null
 
@@ -104,11 +114,11 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
     }
   }
 
-  const handleDecision = async (approved: boolean, extraOptions?: { pilotLimit?: number; resumeRepoIds?: string[] }) => {
+  const handleDecision = async (approved: boolean, extraOptions?: { pilotLimit?: number; resumeRepoIds?: string[]; resumeItemIds?: string[]; selectedIds?: string[] }) => {
     if (submitting) return
     setSubmitting(approved ? 'approve' : 'deny')
     try {
-      const baseOptions = approved && hasChecklist ? { selectedIds: selectedCandidateIds } : {}
+      const baseOptions = approved && hasChecklist ? { selectedIds: extraOptions?.selectedIds ?? selectedCandidateIds } : {}
       const mergedOptions =
         approved && (hasChecklist || extraOptions)
           ? {
@@ -194,6 +204,10 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
         ? t('gitAgent.approvalCardStatusRejected') || 'Rejected'
         : t('gitAgent.approvalCardStatusApproved') || 'Executed'
     const selectedSetResolved = new Set(approvalCard?.selectedIds ?? allCandidateIds)
+    const deferredTierCandidates =
+      !isPausedWithRemaining && cardStatus === 'approved' ? projectCandidates.filter((c) => c.operable !== false && !selectedSetResolved.has(c.id)) : []
+    const deferredTierRepoIds = Array.from(new Set(deferredTierCandidates.map((c) => c.repoId).filter(Boolean)))
+    const deferredTierItemIds = Array.from(new Set(deferredTierCandidates.flatMap((c) => c.itemIds ?? []).filter(Boolean)))
     const resolvedStashItems = cardStatus === 'approved' ? stashCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
     const resolvedBranchItems = cardStatus === 'approved' ? branchCandidates.filter((c) => selectedSetResolved.has(c.id)) : []
     const resolvedProjectHints: SpotlightProjectTarget[] = (projectResultsList.length > 0 ? projectResultsList : projectCandidates).map((item) => ({
@@ -275,6 +289,46 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
               <Button type="button" size="sm" variant="accent" disabled={submitting !== null} onClick={() => void handleDecision(true, { resumeRepoIds: remainingRepoIds })}>
                 <LuPlay className="size-3" aria-hidden="true" />
                 <span>{t('gitAgent.approvalContinueRemaining', { count: String(remainingCount) })}</span>
+              </Button>
+            </div>
+          </div>
+        ) : deferredTierCandidates.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
+            <span className="text-[11px] font-medium text-warn">{t('gitAgent.approvalBatchNextTierReady', { count: String(deferredTierCandidates.length) })}</span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {deferredTierRepoIds.length > 5 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="neutral"
+                  disabled={submitting !== null}
+                  onClick={() =>
+                    void handleDecision(true, {
+                      pilotLimit: 5,
+                      selectedIds: deferredTierCandidates.map((c) => c.id),
+                      resumeRepoIds: deferredTierRepoIds,
+                      resumeItemIds: deferredTierItemIds,
+                    })
+                  }
+                >
+                  <span>{t('gitAgent.approvalContinueNext', { count: '5' })}</span>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="accent"
+                disabled={submitting !== null}
+                onClick={() =>
+                  void handleDecision(true, {
+                    selectedIds: deferredTierCandidates.map((c) => c.id),
+                    resumeRepoIds: deferredTierRepoIds,
+                    resumeItemIds: deferredTierItemIds,
+                  })
+                }
+              >
+                <LuPlay className="size-3" aria-hidden="true" />
+                <span>{t('gitAgent.approvalContinueNextTier', { count: String(deferredTierCandidates.length) })}</span>
               </Button>
             </div>
           </div>

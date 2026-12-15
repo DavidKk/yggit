@@ -572,4 +572,143 @@ describe('Project list checklist, Markdown project chips, and auto-switch naviga
       pauseReason: 'rate_limited',
     })
   })
+
+  it('defaults checklist selection to Tier 1 safe items, shows severity tier badges, and supports Layer 2 continuation', async () => {
+    const report = {
+      dryRun: true,
+      succeededItems: [
+        {
+          itemId: 'item_safe_1',
+          repoId: 'repo-admin',
+          repoAlias: 'admin',
+          branch: 'stash@{2}',
+          severityTier: 1,
+          defaultSelected: true,
+          status: 'succeeded',
+          reasonMessage: '来源分支已合并到主分支，可安全清理',
+        },
+        {
+          itemId: 'item_warn_1',
+          repoId: 'repo-admin',
+          repoAlias: 'admin',
+          branch: 'stash@{5}',
+          severityTier: 2,
+          defaultSelected: false,
+          status: 'succeeded',
+          reasonMessage: '已超过 300 天且落后 40 个提交，建议确认清理',
+        },
+      ],
+      unresolvedItems: [
+        {
+          itemId: 'item_bad_1',
+          repoId: 'repo-runner',
+          repoAlias: 'browserless-runner-go',
+          branch: 'master',
+          severityTier: 3,
+          defaultSelected: false,
+          status: 'skipped',
+          reasonMessage: '本地与远程分叉，需人工介入',
+        },
+      ],
+    }
+    const candidates = extractProjectCandidatesFromBatchReport(report)
+    expect(candidates).toHaveLength(3)
+    expect(candidates[0]?.severityTier).toBe(1)
+    expect(candidates[0]?.defaultSelected).toBe(true)
+    expect(candidates[0]?.itemIds).toEqual(['item_safe_1'])
+    expect(candidates[1]?.severityTier).toBe(2)
+    expect(candidates[1]?.defaultSelected).toBe(false)
+    expect(candidates[1]?.id).toBe('repo-admin::t2')
+    expect(candidates[2]?.severityTier).toBe(3)
+    expect(candidates[2]?.operable).toBe(false)
+
+    const resolveApprovalCard = jest.fn(async () => {})
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-tier-pending"
+                approvalCard={{
+                  approval: {
+                    id: 'app-tier-1',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'clean-stale-stashes' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'destructive',
+                    summary: '分批执行：清理过期或已合并暂存',
+                    createdAt: Date.now(),
+                    projectCandidates: candidates,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'clean-stale-stashes' } }],
+                  status: 'pending',
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('第 1 层 · 低风险')
+    expect(host.textContent).toContain('第 2 层 · 需确认')
+    expect(host.textContent).toContain('第 3 层 · 高风险')
+    // Only Tier 1 (1/2 operable) should be selected by default
+    expect(host.textContent).toContain('1/2')
+
+    const runBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('删除'))
+    await act(async () => {
+      runBtn!.click()
+    })
+    expect(resolveApprovalCard).toHaveBeenCalledWith('msg-tier-pending', true, {
+      selectedIds: ['repo-admin'],
+    })
+
+    // Once Tier 1 completes, Layer 2 continuation button appears for the unchecked Tier 2 item
+    resolveApprovalCard.mockClear()
+    await act(async () => {
+      root.render(
+        <LocaleProvider key="zh" initialLocale="zh">
+          <SpotlightContext.Provider value={buildSpotlightCtx()}>
+            <AgentContext.Provider value={buildAgentCtx({ resolveApprovalCard })}>
+              <AgentApprovalBanner
+                messageId="msg-tier-done"
+                approvalCard={{
+                  approval: {
+                    id: 'app-tier-1',
+                    tool: 'execute_workdesk_batch',
+                    args: { taskId: 'clean-stale-stashes' },
+                    commandPreview: 'execute_workdesk_batch()',
+                    risk: 'destructive',
+                    summary: '分批执行：清理过期或已合并暂存',
+                    createdAt: Date.now(),
+                    projectCandidates: candidates,
+                  },
+                  calls: [{ toolName: 'execute_workdesk_batch', parsedArgs: { taskId: 'clean-stale-stashes' } }],
+                  status: 'approved',
+                  selectedIds: ['repo-admin'],
+                  projectResults: [{ ...candidates[0], status: 'succeeded', reasonMessage: '已删除暂存' }],
+                  resultSummary: '- `admin` (`stash@{2}`) · 已清理暂存',
+                  batchProgress: { phase: 'done', completed: 1, total: 1, succeeded: 1, unresolved: 0 },
+                }}
+              />
+            </AgentContext.Provider>
+          </SpotlightContext.Provider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.textContent).toContain('第 1 层已完成 · 还有 1 项第 2 层待确认')
+    const continueTier2Btn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('继续第 2 层 (1)'))
+    expect(continueTier2Btn).toBeDefined()
+    await act(async () => {
+      continueTier2Btn!.click()
+    })
+    expect(resolveApprovalCard).toHaveBeenCalledWith('msg-tier-done', true, {
+      selectedIds: ['repo-admin::t2'],
+      resumeRepoIds: ['repo-admin'],
+      resumeItemIds: ['item_warn_1'],
+    })
+  })
 })

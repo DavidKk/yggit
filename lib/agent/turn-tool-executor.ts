@@ -52,7 +52,7 @@ export type TurnToolExecOptions = {
 function applySelectionToCalls(
   calls: TurnBatchCallInput[],
   selectedIds?: string[],
-  batchControl?: { pilotLimit?: number; resumeRepoIds?: string[] }
+  batchControl?: { pilotLimit?: number; resumeRepoIds?: string[]; resumeItemIds?: string[] }
 ): { adjustedCalls: TurnBatchCallInput[]; skippedIndices: Set<number> } {
   const selectedSet = new Set(selectedIds)
   const skippedIndices = new Set<number>()
@@ -66,10 +66,19 @@ function applySelectionToCalls(
     if (call.toolName === 'execute_workdesk_batch') {
       const hasCandidates = Array.isArray(call.projectCandidates) && call.projectCandidates.length > 0
       const resumeIds = batchControl?.resumeRepoIds?.filter(Boolean)
+      const resumeItemIds = batchControl?.resumeItemIds?.filter(Boolean)
       const pilotLimit = batchControl?.pilotLimit && batchControl.pilotLimit > 0 ? Math.trunc(batchControl.pilotLimit) : undefined
       let repoIds: string[] | undefined
-      if (resumeIds && resumeIds.length > 0) {
+      let itemIds: string[] | undefined
+      if (resumeItemIds && resumeItemIds.length > 0) {
+        itemIds = Array.from(new Set(resumeItemIds))
+        repoIds = resumeIds && resumeIds.length > 0 ? Array.from(new Set(resumeIds)) : undefined
+      } else if (resumeIds && resumeIds.length > 0) {
         repoIds = Array.from(new Set(resumeIds))
+        if (hasCandidates && selectedIds) {
+          const matchingItems = call.projectCandidates!.filter((candidate) => selectedSet.has(candidate.id)).flatMap((candidate) => candidate.itemIds ?? [])
+          if (matchingItems.length > 0) itemIds = Array.from(new Set(matchingItems))
+        }
       } else if (hasCandidates && selectedIds) {
         const approvedProjectTargets = call.projectCandidates!.filter((candidate) => selectedSet.has(candidate.id))
         if (approvedProjectTargets.length === 0) {
@@ -77,12 +86,17 @@ function applySelectionToCalls(
           return call
         }
         repoIds = Array.from(new Set(approvedProjectTargets.map((candidate) => candidate.repoId).filter(Boolean)))
+        const collectedItems = approvedProjectTargets.flatMap((candidate) => candidate.itemIds ?? []).filter(Boolean)
+        if (collectedItems.length > 0 && approvedProjectTargets.length < call.projectCandidates!.filter((c) => c.operable !== false).length) {
+          itemIds = Array.from(new Set(collectedItems))
+        }
       }
       return {
         ...call,
         parsedArgs: {
           ...call.parsedArgs,
           ...(repoIds && repoIds.length > 0 ? { repoIds } : {}),
+          ...(itemIds && itemIds.length > 0 ? { itemIds } : {}),
           ...(pilotLimit ? { pilotLimit } : {}),
         },
       }
@@ -287,12 +301,13 @@ export async function executeDeferredApprovalCalls(params: {
   selectedIds?: string[]
   pilotLimit?: number
   resumeRepoIds?: string[]
+  resumeItemIds?: string[]
   execOptions: TurnToolExecOptions
   preapprove?: boolean
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
-  const { calls, selectedIds, pilotLimit, resumeRepoIds, execOptions, preapprove = true, executeCall } = params
-  const { adjustedCalls, skippedIndices } = applySelectionToCalls(calls, selectedIds, { pilotLimit, resumeRepoIds })
+  const { calls, selectedIds, pilotLimit, resumeRepoIds, resumeItemIds, execOptions, preapprove = true, executeCall } = params
+  const { adjustedCalls, skippedIndices } = applySelectionToCalls(calls, selectedIds, { pilotLimit, resumeRepoIds, resumeItemIds })
 
   const runSteps = async () => {
     const results: ToolExecutionResponse[] = []

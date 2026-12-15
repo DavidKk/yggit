@@ -33,6 +33,7 @@ export async function runResolveApprovalCard(params: {
   selectedIds?: string[]
   pilotLimit?: number
   resumeRepoIds?: string[]
+  resumeItemIds?: string[]
   stop?: boolean
   messages: AgentChatMessage[]
   activeRepo: string
@@ -41,7 +42,7 @@ export async function runResolveApprovalCard(params: {
   spotlightCtx: ReturnType<typeof useOptionalSpotlight>
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
 }): Promise<void> {
-  const { messageId, approved, selectedIds, pilotLimit, resumeRepoIds, stop, messages, activeRepo, permissionConfig, router, spotlightCtx, setMessages } = params
+  const { messageId, approved, selectedIds, pilotLimit, resumeRepoIds, resumeItemIds, stop, messages, activeRepo, permissionConfig, router, spotlightCtx, setMessages } = params
   if (stop) {
     activeBatchControllers.get(messageId)?.abort()
     return
@@ -49,7 +50,9 @@ export async function runResolveApprovalCard(params: {
 
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.approvalCard
-  const isResumingPaused = Boolean(resumeRepoIds && resumeRepoIds.length > 0 && card?.batchProgress?.phase === 'paused')
+  const isResumingPaused = Boolean(
+    ((resumeRepoIds && resumeRepoIds.length > 0) || (resumeItemIds && resumeItemIds.length > 0)) && (card?.batchProgress?.phase === 'paused' || card?.status === 'approved')
+  )
   if (!card || (card.status !== 'pending' && !isResumingPaused)) return
 
   if (!approved) {
@@ -111,6 +114,7 @@ export async function runResolveApprovalCard(params: {
           selectedIds,
           pilotLimit,
           resumeRepoIds,
+          resumeItemIds,
           execOptions: {
             permissionMode: 'skip_all',
             permissionConfig,
@@ -250,6 +254,8 @@ export async function runResolveApprovalCard(params: {
       }
     : undefined
 
+  const persistedSelectedIds = isResumingPaused && selectedIds && card.selectedIds ? Array.from(new Set([...card.selectedIds, ...selectedIds])) : (selectedIds ?? card.selectedIds)
+
   setMessages((prev) =>
     prev.map((m) =>
       m.id === messageId && m.approvalCard
@@ -258,7 +264,7 @@ export async function runResolveApprovalCard(params: {
             approvalCard: {
               ...m.approvalCard,
               status: cardSucceeded ? 'approved' : 'error',
-              ...(selectedIds ? { selectedIds } : {}),
+              ...(persistedSelectedIds ? { selectedIds: persistedSelectedIds } : {}),
               ...(resultSummary ? { resultSummary } : {}),
               ...(mergedProjectResults.length > 0 ? { projectResults: mergedProjectResults } : {}),
               ...(finalBatchProgress ? { batchProgress: finalBatchProgress } : {}),

@@ -601,7 +601,12 @@ export async function executeAgentTool(
         }
         if (finalReport) {
           const { workdeskEngine } = await import('@/lib/workdesk/engine')
-          const scenarioId = finalReport.operation === 'clean_merged_branch' || args.taskId === 'clean-merged-branches' ? 'clean-merged-branch' : 'default-branch-sync'
+          const scenarioId =
+            finalReport.operation === 'clean_merged_branch' || args.taskId === 'clean-merged-branches'
+              ? 'clean-merged-branch'
+              : finalReport.operation === 'clean_stale_stash' || args.taskId === 'clean-stale-stashes'
+                ? 'clean-stale-stash'
+                : 'default-branch-sync'
           const resolvedItems = finalReport.succeededItems.filter((it) => Boolean(it.repoId)).map((it) => ({ repoId: it.repoId, branch: it.branch }))
           if (resolvedItems.length > 0) workdeskEngine.markBatchItemsResolved(scenarioId, resolvedItems)
           return { ok: true, result: finalReport }
@@ -651,7 +656,12 @@ export async function executeAgentTool(
     }
     if (typeof window !== 'undefined' && toolName === 'execute_workdesk_batch' && data?.dryRun !== true && Array.isArray(data?.succeededItems)) {
       const { workdeskEngine } = await import('@/lib/workdesk/engine')
-      const scenarioId = data?.operation === 'clean_merged_branch' || args.taskId === 'clean-merged-branches' ? 'clean-merged-branch' : 'default-branch-sync'
+      const scenarioId =
+        data?.operation === 'clean_merged_branch' || args.taskId === 'clean-merged-branches'
+          ? 'clean-merged-branch'
+          : data?.operation === 'clean_stale_stash' || args.taskId === 'clean-stale-stashes'
+            ? 'clean-stale-stash'
+            : 'default-branch-sync'
       const resolvedItems = (data.succeededItems as Array<{ repoId?: unknown; branch?: unknown }>)
         .filter((item): item is { repoId: string; branch?: unknown } => typeof item?.repoId === 'string' && Boolean(item.repoId))
         .map((item) => ({ repoId: item.repoId, branch: typeof item.branch === 'string' ? item.branch : undefined }))

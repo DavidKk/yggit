@@ -6,6 +6,7 @@ export type ApprovalCopy = {
   batchRun: (taskLabel: string, scope: string) => string
   syncDefaultTask: string
   cleanMergedTask: string
+  cleanStaleStashesTask: string
   workdeskTask: (taskId: string) => string
   reposCount: (n: number) => string
   syncBranch: (branch: string, remote: string, repoName: string) => string
@@ -66,6 +67,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `Batch ${t}${s}`,
     syncDefaultTask: 'Sync default branches',
     cleanMergedTask: 'Clean merged local branches',
+    cleanStaleStashesTask: 'Clean merged or stale stashes',
     workdeskTask: (id) => `Workdesk task "${id}"`,
     reposCount: (n) => `${n} repositories`,
     syncBranch: (b, r, repo) => `Sync branch "${b}"${r ? ` with ${r}` : ''}${repo ? ` in ${repo}` : ''}`,
@@ -122,6 +124,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `分批执行：${t}${s}`,
     syncDefaultTask: '同步默认分支',
     cleanMergedTask: '清理已合并本地分支',
+    cleanStaleStashesTask: '清理过期或已合并暂存',
     workdeskTask: (id) => `工作台任务「${id}」`,
     reposCount: (n) => `${n} 个仓库`,
     syncBranch: (b, r, repo) => `同步分支「${b}」${r ? `（远端 ${r}）` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -178,6 +181,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `分批執行：${t}${s}`,
     syncDefaultTask: '同步預設分支',
     cleanMergedTask: '清理已合併本機分支',
+    cleanStaleStashesTask: '清理過期或已合併暫存',
     workdeskTask: (id) => `工作台任務「${id}」`,
     reposCount: (n) => `${n} 個倉庫`,
     syncBranch: (b, r, repo) => `同步分支「${b}」${r ? `（遠端 ${r}）` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -234,6 +238,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `一括処理: ${t}${s}`,
     syncDefaultTask: 'デフォルトブランチ同期',
     cleanMergedTask: 'マージ済みローカルブランチを削除',
+    cleanStaleStashesTask: 'マージ済みまたは古いスタッシュを削除',
     workdeskTask: (id) => `Workdesk タスク「${id}」`,
     reposCount: (n) => `${n} 件のリポジトリ`,
     syncBranch: (b, r, repo) => `ブランチ「${b}」を同期${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -277,6 +282,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `배치 실행: ${t}${s}`,
     syncDefaultTask: '기본 브랜치 동기화',
     cleanMergedTask: '병합된 로컬 브랜치 정리',
+    cleanStaleStashesTask: '병합되었거나 오래된 스태시 정리',
     workdeskTask: (id) => `Workdesk 작업 "${id}"`,
     reposCount: (n) => `${n}개 저장소`,
     syncBranch: (b, r, repo) => `브랜치 "${b}" 동기화${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -320,6 +326,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `Exécution par lot : ${t}${s}`,
     syncDefaultTask: 'Synchroniser les branches par défaut',
     cleanMergedTask: 'Nettoyer les branches locales fusionnées',
+    cleanStaleStashesTask: 'Nettoyer les remises fusionnées ou obsolètes',
     workdeskTask: (id) => `Tâche Workdesk « ${id} »`,
     reposCount: (n) => `${n} dépôts`,
     syncBranch: (b, r, repo) => `Synchroniser la branche « ${b} »${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -363,6 +370,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `Stapelverarbeitung: ${t}${s}`,
     syncDefaultTask: 'Standard-Branches synchronisieren',
     cleanMergedTask: 'Zusammengeführte lokale Branches bereinigen',
+    cleanStaleStashesTask: 'Zusammengeführte oder veraltete Stashes bereinigen',
     workdeskTask: (id) => `Workdesk-Aufgabe "${id}"`,
     reposCount: (n) => `${n} Repositories`,
     syncBranch: (b, r, repo) => `Branch "${b}" synchronisieren${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -406,6 +414,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `Lote: ${t}${s}`,
     syncDefaultTask: 'Sincronizar ramas predeterminadas',
     cleanMergedTask: 'Limpiar ramas locales fusionadas',
+    cleanStaleStashesTask: 'Limpiar stashes fusionados o antiguos',
     workdeskTask: (id) => `Tarea de Workdesk "${id}"`,
     reposCount: (n) => `${n} repositorios`,
     syncBranch: (b, r, repo) => `Sincronizar rama "${b}"${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -449,6 +458,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `Пакетно: ${t}${s}`,
     syncDefaultTask: 'Синхронизация веток по умолчанию',
     cleanMergedTask: 'Очистка слитых локальных веток',
+    cleanStaleStashesTask: 'Очистка слитых или устаревших stash',
     workdeskTask: (id) => `Задача Workdesk «${id}»`,
     reposCount: (n) => `${n} репоз.`,
     syncBranch: (b, r, repo) => `Синхронизировать ветку «${b}»${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,
@@ -492,6 +502,7 @@ export const APPROVAL_COPY: Record<Locale, ApprovalCopy> = {
     batchRun: (t, s) => `Em lote: ${t}${s}`,
     syncDefaultTask: 'Sincronizar branches padrão',
     cleanMergedTask: 'Limpar branches locais mescladas',
+    cleanStaleStashesTask: 'Limpar stashes mesclados ou antigos',
     workdeskTask: (id) => `Tarefa do Workdesk "${id}"`,
     reposCount: (n) => `${n} repositórios`,
     syncBranch: (b, r, repo) => `Sincronizar branch "${b}"${r ? ` (${r})` : ''}${repo ? ` · ${repo}` : ''}`,

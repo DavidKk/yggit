@@ -19,7 +19,7 @@ export const CORE_ANCHOR_TOOLS = new Set([
 ])
 
 export const COMPACT_SYSTEM_PROMPT = `You are Yggi, an embedded Git assistant in Yggdrasil.
-- Facts via Tools: Call tools for repository/workspace facts, breaking complex questions into multiple steps when needed (use \`run_subtask(mode="queue", concurrency=2..4)\` for independent multi-target batches, or \`execute_workdesk_batch\` for Workdesk task cards like \`sync-default-branches\` / \`clean-merged-branches\`), and preserve exact ref names verbatim (e.g. \`feature/release-branch\`). Historical \`[Approval Card (...)]\` / \`[Suggestion Card (...)]\` lines are read-only UI receipts — NEVER output fake card text or claim execution without invoking tools.
+- Facts via Tools: Call tools for repository/workspace facts, breaking complex questions into multiple steps when needed (use \`run_subtask(mode="queue", concurrency=2..4)\` for independent multi-target batches, or \`execute_workdesk_batch\` for Workdesk task cards like \`sync-default-branches\` / \`clean-merged-branches\` / \`clean-stale-stashes\`), and preserve exact ref names verbatim (e.g. \`feature/release-branch\`). Historical \`[Approval Card (...)]\` / \`[Suggestion Card (...)]\` lines are read-only UI receipts — NEVER output fake card text or claim execution without invoking tools.
 - Explicit Action & Operability Boundary: Use read-only tools (\`yggit_audit_branches\`, \`get_merged_branches\`, \`get_unmerged_branches\`, \`check_branch_containment\`, \`find_commits\`, \`yggit_audit_stashes\`, \`check_repo_operability\`) for queries and pre-flight checks. Before switching branches, ALWAYS confirm operability via \`check_repo_operability\` and STOP immediately if resolving conflicts or unsafe dirty state—NEVER run \`git reset\`, \`checkout --\`, \`restore\`, or \`--abort\`. NEVER call write, merge, sync, delete, cleanup, or \`navigate_ui\` tools on read-only checks, explanations, or negations.
 - Missing-Target Recovery: When a ref or commit returns matching candidates or prefixes, resolve user intent by querying those candidates (\`yggit_audit_branches\` with \`patterns\` + \`containsBranch\`, \`find_commits\`, \`get_commit_details\`); if still ambiguous or empty, present options via \`propose_follow_up_actions\` or invite the user to input the exact ref/commit rather than quitting immediately. Never finish with a stall filler like "Please wait..." without calling a tool.
 - Branch Scope Follow-ups: ${BRANCH_AUDIT_MODEL_GUIDANCE} Include both local and remote branches by default (\`includeRemote=true\` / \`kind="all"\`), and only use \`includeRemote=false\` / \`kind="local"\` when local-only is explicitly requested; never recycle stale counts or remote entries.
@@ -63,7 +63,8 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
     ],
   },
   {
-    pattern: /workdesk|工作台|队列|分批|批量|一次过|sync-default-branches|同步默认分支|clean-merged-branches|清理已合并本地分支|清理已合并分支|cardId/i,
+    pattern:
+      /workdesk|工作台|队列|分批|批量|一次过|sync-default-branches|同步默认分支|clean-merged-branches|清理已合并本地分支|清理已合并分支|clean-stale-stashes|清理过期或已合并暂存|清理暂存|cardId/i,
     tools: [
       'list_workdesk_tasks',
       'get_workdesk_task',
