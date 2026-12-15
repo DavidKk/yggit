@@ -59,7 +59,7 @@ export async function gitPush(
     }
 
     const targetBranch = options?.branch?.trim() || currentBranch
-    const targetRemote = await getTargetRemote(repo, targetBranch, options?.remote)
+    const { targetRemote, remoteBranch } = await getBranchPullRemoteConfig(repo, targetBranch, options?.remote)
 
     // Check if target branch has an upstream
     let hasUpstream = false
@@ -73,10 +73,11 @@ export async function gitPush(
     }
 
     if (targetBranch) {
+      const pushRefspec = remoteBranch && remoteBranch !== targetBranch ? `${targetBranch}:refs/heads/${remoteBranch}` : targetBranch
       if (!hasUpstream || options?.setUpstream) {
-        args.push('-u', targetRemote, targetBranch)
+        args.push('-u', targetRemote, pushRefspec)
       } else {
-        args.push(targetRemote, targetBranch)
+        args.push(targetRemote, pushRefspec)
       }
     } else if (targetRemote) {
       args.push(targetRemote)

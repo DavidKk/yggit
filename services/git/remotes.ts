@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
+import { splitRemoteTrackingBranch } from '@/lib/git/branch-governance'
 import { cleanGitMessage } from '@/lib/git/clean-git-message'
 import { parseGitRemoteLocation } from '@/lib/git/remote-location'
 import { assertSafeGitRemoteUrl, isLoopbackHostname } from '@/lib/security/ssrf'
@@ -149,8 +150,43 @@ export async function gitAddRemote(repo: string, name: string, pullUrl: string, 
 }
 
 /**
+ * Pre-configures upstream tracking via `git config` when the local branch exists,
+ * the remote is configured, and the target remote-tracking ref has not been pushed/fetched yet.
+ */
+async function tryPreconfigureUnpushedUpstream(repo: string, branch: string, upstream: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', repo, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { timeout: 8000, encoding: 'utf8' })
+    const { stdout: remotesStdout } = await execFileAsync('git', ['-C', repo, 'remote'], { timeout: 8000, encoding: 'utf8' })
+    const configuredRemotes = remotesStdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    const parsed = splitRemoteTrackingBranch(upstream, configuredRemotes)
+    if (!parsed || !configuredRemotes.includes(parsed.remoteName)) return false
+
+    const remoteBranch = parsed.branchPath.trim()
+    if (!remoteBranch || remoteBranch.startsWith('-')) return false
+    await execFileAsync('git', ['-C', repo, 'check-ref-format', `refs/heads/${remoteBranch}`], { timeout: 8000, encoding: 'utf8' })
+
+    const remoteRefExists = await execFileAsync('git', ['-C', repo, 'show-ref', '--verify', '--quiet', `refs/remotes/${parsed.remoteName}/${remoteBranch}`], {
+      timeout: 8000,
+      encoding: 'utf8',
+    })
+      .then(() => true)
+      .catch(() => false)
+    if (remoteRefExists) return false
+
+    await execFileAsync('git', ['-C', repo, 'config', '--', `branch.${branch}.remote`, parsed.remoteName], { timeout: 8000, encoding: 'utf8' })
+    await execFileAsync('git', ['-C', repo, 'config', '--', `branch.${branch}.merge`, `refs/heads/${remoteBranch}`], { timeout: 8000, encoding: 'utf8' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Sets the upstream tracking branch for a local branch:
- * git branch --set-upstream-to=<upstream> <branch>
+ * git branch --set-upstream-to=<upstream> <branch> (or pre-configures git config if the remote ref does not exist yet)
  */
 export async function gitSetUpstream(repo: string, branch: string, upstream: string): Promise<{ ok: boolean; message: string }> {
   const trimmedBranch = branch.trim()
@@ -166,6 +202,9 @@ export async function gitSetUpstream(repo: string, branch: string, upstream: str
       })
       return { ok: true, message: `已成功将 ${trimmedBranch} 的上游设置为 ${trimmedUpstream}` }
     } catch (error) {
+      if (await tryPreconfigureUnpushedUpstream(repo, trimmedBranch, trimmedUpstream)) {
+        return { ok: true, message: `已成功将 ${trimmedBranch} 的上游设置为 ${trimmedUpstream}` }
+      }
       throw formatGitExecError(error, '设置上游分支失败')
     }
   })

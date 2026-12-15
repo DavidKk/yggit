@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { gitCheckout, gitCreateBranch, gitPull } from '@/services/git/operations'
+import { gitCheckout, gitCreateBranch, gitPull, gitPush } from '@/services/git/operations'
 import { gitSetUpstream, gitUnsetUpstream } from '@/services/git/remotes'
 
 describe('gitPull for non-current branches', () => {
@@ -124,13 +124,20 @@ describe('gitPull for non-current branches', () => {
       await gitUnsetUpstream(localRepo, 'feat/from-remote')
       expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('')
 
+      await gitSetUpstream(localRepo, 'feat/from-remote', 'origin/feat/preconfigured-target')
+      expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('origin/feat/preconfigured-target')
+
+      await gitPush(localRepo, { branch: 'feat/from-remote' })
+      expect(runGit(bareRemote, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/feat/preconfigured-target')).toBe('feat/preconfigured-target')
+      expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('origin/feat/preconfigured-target')
+
       let missingUpstreamMsg = ''
       try {
-        await gitSetUpstream(localRepo, 'feat/from-remote', 'origin/feat/nonexistent')
+        await gitSetUpstream(localRepo, 'feat/from-remote', 'unknown-remote/feat/nonexistent')
       } catch (err) {
         missingUpstreamMsg = err instanceof Error ? err.message : String(err)
       }
-      expect(missingUpstreamMsg).toContain('origin/feat/nonexistent')
+      expect(missingUpstreamMsg).toContain('unknown-remote/feat/nonexistent')
       expect(missingUpstreamMsg).not.toContain('Command failed:')
       expect(missingUpstreamMsg).not.toMatch(/^(?:hint:|提示：)/m)
     } finally {
