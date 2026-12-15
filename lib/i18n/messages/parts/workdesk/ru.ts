@@ -253,6 +253,20 @@ export const workdeskRu: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: 'Рекомендуемый пресет применён (L1 для {count} рутинных задач)',
       resetManualBtn: 'Сбросить всё в ручной режим',
       resetManualToast: 'Вся автоматизация рабочего стола переведена в ручной режим',
+      presetsLabel: 'Уровни интенсивности автоматизации',
+      armedCount: 'Авто: {count}',
+      customPresetBadge: 'Свой профиль',
+      presetAppliedToast: 'Профиль автоматизации переключён на «{name}»',
+      autonomousConfirmTitle: 'Включить полный автономный режим (L1-L3 + Наблюдение)?',
+      autonomousConfirmDesc:
+        'Полная автономия откроет высокий риск L3 для всех 12 системных задач (конфликты, ветки/worktree, секреты) и все активные правила наблюдения через Yggi Agent (ваши правила разрешений продолжают действовать).',
+      autonomousConfirmBtn: 'Понимаю риск, включить',
+      presets: {
+        manual: { name: 'Всё вручную', badge: 'По умолч.', desc: 'Только проверка и уведомления без автодействий' },
+        conservative: { name: 'Базовый L1', badge: 'Рекоменд.', desc: 'Безопасный авто-L1 для основных веток и влитых stash' },
+        balanced: { name: 'Сбалансир.', badge: 'L1+L2', desc: 'Плюс L2-очистка устаревших stash поверх базового L1' },
+        autonomous: { name: 'Автономный', badge: 'L1-L3', desc: 'Все задачи L1-L3 и правила наблюдения через Yggi Agent' },
+      },
     },
     automation: {
       levelOff: 'Вручную',

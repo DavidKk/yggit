@@ -10,6 +10,7 @@ import { projectAgentTasksToCards, projectAgentTaskToCard } from '@/components/w
 import { WorkdeskBoard } from '@/components/workdesk/WorkdeskBoard'
 import { WorkdeskTaskDetailView } from '@/components/workdesk/WorkdeskTaskDetailView'
 import { WorkdeskTopActions } from '@/components/workdesk/WorkdeskTopActions'
+import { quoteCreateWorkdeskSkillToAgent } from '@/lib/agent/agent-quote'
 import { executeClientOrMcpTool } from '@/lib/agent/client-tool-handlers'
 import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 import { matchesAwarenessScope, mergeSkillsWithWorkdeskTasks } from '@/lib/skills/awareness'
@@ -429,20 +430,44 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     })
     expect(mockUpdateTask).toHaveBeenCalledWith('agent_task_sync', { enabled: false })
 
-    // Recommended automation preset applies L1 safe defaults for routine tasks while leaving manual reset available
-    const recommendedBtn = host.querySelector('[data-testid="workdesk-apply-recommended-preset-btn"]') as HTMLButtonElement | null
-    expect(recommendedBtn).not.toBeNull()
+    // 4-tier automation intensity presets (matches /settings/menus): conservative, balanced, autonomous (with confirm), and manual
+    const conservativeCard = host.querySelector('[data-testid="workdesk-automation-preset-conservative"]') as HTMLButtonElement | null
+    const balancedCard = host.querySelector('[data-testid="workdesk-automation-preset-balanced"]') as HTMLButtonElement | null
+    const autonomousCard = host.querySelector('[data-testid="workdesk-automation-preset-autonomous"]') as HTMLButtonElement | null
+    const manualCard = host.querySelector('[data-testid="workdesk-automation-preset-manual"]') as HTMLButtonElement | null
+    expect(conservativeCard).not.toBeNull()
+    expect(balancedCard).not.toBeNull()
+    expect(autonomousCard).not.toBeNull()
+    expect(manualCard).not.toBeNull()
+
     await act(async () => {
-      recommendedBtn?.click()
+      conservativeCard?.click()
     })
     expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).toContain('sync-default-branches')
 
-    const resetBtn = host.querySelector('[data-testid="workdesk-reset-manual-btn"]') as HTMLButtonElement | null
-    expect(resetBtn?.disabled).toBe(false)
     await act(async () => {
-      resetBtn?.click()
+      balancedCard?.click()
+    })
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).toContain('"clean-stale-stashes":"safe_and_warn"')
+
+    // Switching to Full Auto requires secondary risk confirmation modal
+    await act(async () => {
+      autonomousCard?.click()
+    })
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).not.toContain('merge-diverged-branches')
+    const confirmFullAutoBtn = host.querySelector('[data-testid="workdesk-autonomous-confirm-btn"]') as HTMLButtonElement | null
+    expect(confirmFullAutoBtn).not.toBeNull()
+    await act(async () => {
+      confirmFullAutoBtn?.click()
+    })
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).toContain('"merge-diverged-branches":"all"')
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.watch.v1')).toContain('agent_task_sync')
+
+    await act(async () => {
+      manualCard?.click()
     })
     expect(window.localStorage.getItem('yggit.workdesk.automation_policy.v1')).toBeNull()
+    expect(window.localStorage.getItem('yggit.workdesk.automation_policy.watch.v1')).toBeNull()
   })
 
   it('integrates Skills directly in WorkdeskSettingsSection without NL input box and manages toggles + triggers there', async () => {
@@ -451,9 +476,35 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     })
 
     // Header right action uses Icon + Button + Tooltip; Manage Skills is placed cleanly in the bottom footer
-    expect(host.querySelector('[data-testid="workdesk-add-via-agent-btn"]')?.getAttribute('data-size')).toBe('icon')
+    const addViaAgentBtn = host.querySelector('[data-testid="workdesk-add-via-agent-btn"]') as HTMLButtonElement | null
+    expect(addViaAgentBtn?.getAttribute('data-size')).toBe('icon')
     expect(host.querySelector('[data-tooltip="workdesk.customTasks.addViaAgentBtn"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="workdesk-manage-skills-btn"]')?.getAttribute('data-size')).toBe('sm')
+
+    // Clicking Add via Agent quotes an immutable AgentReference instead of prefilling editable textarea text
+    const capturedAgentEvents: CustomEvent[] = []
+    const captureEvent = (event: Event) => capturedAgentEvents.push(event as CustomEvent)
+    window.addEventListener('yggit:agent_open', captureEvent)
+    await act(async () => {
+      addViaAgentBtn?.click()
+    })
+    expect(capturedAgentEvents).toHaveLength(1)
+    expect(capturedAgentEvents[0]?.detail?.reference).toEqual(
+      expect.objectContaining({
+        kind: 'task',
+        title: 'workdesk.customTasks.addViaAgentBtn',
+        context: 'workdesk.customTasks.agentCreatePrompt',
+        prompt: 'workdesk.customTasks.agentCreatePrompt',
+      })
+    )
+    quoteCreateWorkdeskSkillToAgent()
+    window.removeEventListener('yggit:agent_open', captureEvent)
+    expect(capturedAgentEvents[1]?.detail?.reference).toEqual(
+      expect.objectContaining({
+        kind: 'task',
+        context: expect.stringContaining('create_skill'),
+      })
+    )
 
     // Pure list: no NL input box, no inline edit form, no per-row Run/Configure buttons; clicking title enters detail route
     expect(host.querySelector('input[placeholder="workdesk.customTasks.quickInputPlaceholder"]')).toBeNull()

@@ -134,8 +134,11 @@ describe('i18n message completeness', () => {
       if (!checkedPrefixes.some((p) => key.startsWith(p))) continue
       const val = entries.get(key)
       const enVal = referenceEntries.get(key)
-      if (typeof val === 'string' && typeof enVal === 'string' && val.trim() === enVal.trim()) {
-        untranslated.push(`${key} === "${enVal}"`)
+      if (typeof val === 'string' && typeof enVal === 'string') {
+        if (/^L1(\+L2|-L3)$/.test(enVal.trim())) continue
+        if (val.trim() === enVal.trim()) {
+          untranslated.push(`${key} === "${enVal}"`)
+        }
       }
     }
     expect(untranslated).toEqual([])

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import React, { useEffect, useState } from 'react'
-import { LuArrowLeft, LuCheck, LuFlag, LuLayoutGrid, LuPin, LuPlay, LuRadar, LuRefreshCw, LuSparkles } from 'react-icons/lu'
+import { LuArrowLeft, LuCheck, LuLayoutDashboard, LuLayoutGrid, LuPin, LuPlay, LuRadar, LuRefreshCw, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -220,7 +220,7 @@ export function WorkdeskRuleDetailEditor({ targetId }: WorkdeskRuleDetailEditorP
       <SettingsSectionCard
         title={
           <div className="flex items-center gap-2">
-            <LuFlag className="size-4 text-accent" aria-hidden="true" />
+            <LuLayoutDashboard className="size-4 text-accent" aria-hidden="true" />
             <span>{displayTitle}</span>
             <Badge tone={enabledOnWorkdesk ? 'accent' : 'neutral'} size="mini">
               {enabledOnWorkdesk ? t('workdesk.customTasks.workdeskActiveBadge' as MessageKey) || 'Active' : t('gitAgent.skillDisabled') || 'Disabled'}

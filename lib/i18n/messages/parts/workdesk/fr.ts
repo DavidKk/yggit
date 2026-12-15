@@ -253,6 +253,20 @@ export const workdeskFr: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: 'Préréglage recommandé appliqué ({count} tâches courantes en L1)',
       resetManualBtn: 'Tout remettre en manuel',
       resetManualToast: 'Toute l’automatisation du poste a été remise en mode manuel',
+      presetsLabel: 'Niveaux d’automatisation',
+      armedCount: '{count} automatisé(s)',
+      customPresetBadge: 'Personnalisé',
+      presetAppliedToast: 'Mode d’automatisation réglé sur « {name} »',
+      autonomousConfirmTitle: 'Activer le mode Autonome complet (L1-L3 + Veilles) ?',
+      autonomousConfirmDesc:
+        'Le mode Autonome débloque le niveau haut risque L3 sur les 12 tâches programme (conflits, branches/worktrees, secrets) ainsi que toutes les règles de veille actives via Yggi Agent (vos règles d’autorisation restent appliquées).',
+      autonomousConfirmBtn: 'Accepter le risque et activer',
+      presets: {
+        manual: { name: 'Tout manuel', badge: 'Défaut', desc: 'Détection et alerte seules ; aucune exécution auto' },
+        conservative: { name: 'Sûr L1', badge: 'Recommandé', desc: 'Synchro branches par défaut & nettoyage fusionné L1' },
+        balanced: { name: 'Équilibré L1-L2', badge: 'L1+L2', desc: 'Ajoute le nettoyage L2 des stashes obsolètes au mode Sûr L1' },
+        autonomous: { name: 'Autonome', badge: 'L1-L3', desc: 'Toutes les tâches L1-L3 et veilles confiées à Yggi Agent' },
+      },
     },
     automation: {
       levelOff: 'Manuel',

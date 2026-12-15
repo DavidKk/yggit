@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuChevronsUpDown, LuFlag } from 'react-icons/lu'
+import { LuChevronsUpDown, LuLayoutDashboard } from 'react-icons/lu'
 
 import { GIT_FIND_EVENT } from '@/components/git/gitFind'
 import { GitProjectMenu } from '@/components/git/GitProjectMenu'
@@ -121,7 +121,7 @@ export function WorkdeskHeaderSwitcher() {
         aria-haspopup="dialog"
         onClick={() => setMenuOpen((open) => !open)}
       >
-        {busy || picking ? <Spinner className="size-3.5 shrink-0 text-accent" /> : <LuFlag className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
+        {busy || picking ? <Spinner className="size-3.5 shrink-0 text-accent" /> : <LuLayoutDashboard className="size-3.5 shrink-0 text-accent" aria-hidden="true" />}
         <span className="min-w-0 truncate text-[0.8125rem] font-semibold">{t('workdesk.topbarTitle')}</span>
         <LuChevronsUpDown className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
       </Button>

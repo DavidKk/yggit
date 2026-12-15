@@ -253,6 +253,20 @@ export const workdeskEn: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: 'Applied recommended L1 automation preset ({count} routine tasks active)',
       resetManualBtn: 'Reset All Manual',
       resetManualToast: 'Reset all Workdesk task automation to manual',
+      presetsLabel: 'Automation Intensity Presets',
+      armedCount: '{count} automated',
+      customPresetBadge: 'Custom',
+      presetAppliedToast: 'Switched automation mode to "{name}"',
+      autonomousConfirmTitle: 'Enable Full Autonomous Mode (L1-L3 + Watch)?',
+      autonomousConfirmDesc:
+        'Full Auto unlocks L3 high-risk operations across all 12 program tasks (conflicts, branch/worktree cleanup, secrets) and enables automation for all active Watch rules. New findings will invoke Yggi Agent automatically (destructive/remote actions still follow your permission rules).',
+      autonomousConfirmBtn: 'Acknowledge Risk & Enable Full Auto',
+      presets: {
+        manual: { name: 'All Manual', badge: 'Default', desc: 'Scan & prompt only; zero automatic execution' },
+        conservative: { name: 'Routine L1', badge: 'Recommended', desc: 'L1 safe auto-sync & merged branch/stash cleanup only' },
+        balanced: { name: 'Balanced L1-L2', badge: 'L1+L2', desc: 'Adds stale stash L2 cleanup on top of Routine L1' },
+        autonomous: { name: 'Full Auto', badge: 'L1-L3', desc: 'All L1-L3 program tasks & Watch rules via Yggi Agent' },
+      },
     },
     automation: {
       levelOff: 'Manual',
@@ -295,7 +309,8 @@ export const workdeskEn: { workdesk: WorkdeskMessages } = {
       modalDesc: 'Toggle Skills onto Workdesk and configure board lanes, trigger timings, and scopes here. Add new capabilities via Agent into Skills.',
       addViaAgentBtn: 'Add via Agent',
       manageSkillsBtn: 'Manage Skills',
-      agentCreatePrompt: 'Help me create a new Skill (via create_skill) with the target branch/path scope and whether to enable it on Workdesk.',
+      agentCreatePrompt:
+        'Use create_skill to create a new Workdesk monitoring Skill. Extract target repository, branch/path filters, trigger events (revisit/rewrite/sync), and board lane from the user description; if no scenario was provided yet, briefly ask what they want to monitor first.',
       workdeskActiveBadge: 'Active on Workdesk',
       deleteSkillImpactTitle: 'Skill Is Active on Workdesk',
       deleteSkillImpactDesc: 'Skill "{name}" is currently enabled on Workdesk task "{task}". Deleting it will remove that Workdesk task and its triggers. Delete anyway?',

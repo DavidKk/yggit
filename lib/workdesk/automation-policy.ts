@@ -170,10 +170,122 @@ export function setWatchTaskAutomationEnabled(taskId: string, enabled: boolean):
   return next
 }
 
+export type WorkdeskAutomationPresetId = 'manual' | 'conservative' | 'balanced' | 'autonomous'
+
+export interface WorkdeskAutomationPresetSpec {
+  id: WorkdeskAutomationPresetId
+  program: Readonly<Record<string, Exclude<WorkdeskAutoLevel, 'off'>>>
+  enableAllWatch: boolean
+  requiresConfirm: boolean
+}
+
 export const RECOMMENDED_AUTOMATION_PRESET: Readonly<Record<string, Exclude<WorkdeskAutoLevel, 'off'>>> = {
   'sync-default-branches': 'safe_only',
   'clean-merged-branches': 'safe_only',
   'clean-stale-stashes': 'safe_only',
+}
+
+export const WORKDESK_AUTOMATION_PRESETS: Readonly<Record<WorkdeskAutomationPresetId, WorkdeskAutomationPresetSpec>> = {
+  manual: {
+    id: 'manual',
+    program: {},
+    enableAllWatch: false,
+    requiresConfirm: false,
+  },
+  conservative: {
+    id: 'conservative',
+    program: RECOMMENDED_AUTOMATION_PRESET,
+    enableAllWatch: false,
+    requiresConfirm: false,
+  },
+  balanced: {
+    id: 'balanced',
+    program: {
+      'sync-default-branches': 'safe_only',
+      'clean-merged-branches': 'safe_only',
+      'clean-stale-stashes': 'safe_and_warn',
+    },
+    enableAllWatch: false,
+    requiresConfirm: false,
+  },
+  autonomous: {
+    id: 'autonomous',
+    program: Object.fromEntries(WORKDESK_PROGRAM_TASKS.map((t) => [t.id, 'all' as const])),
+    enableAllWatch: true,
+    requiresConfirm: true,
+  },
+}
+
+/**
+ * Apply one of the 4 one-click automation intensity presets across all Workdesk program tasks
+ * and (for `autonomous`) enabled Watch rules.
+ */
+export function applyWorkdeskAutomationPreset(
+  presetId: WorkdeskAutomationPresetId,
+  watchTaskIds: readonly string[] = []
+): {
+  policies: Record<string, Exclude<WorkdeskAutoLevel, 'off'>>
+  watchPolicies: Record<string, true>
+} {
+  const spec = WORKDESK_AUTOMATION_PRESETS[presetId]
+  const nextPolicies: Record<string, Exclude<WorkdeskAutoLevel, 'off'>> = {}
+  for (const [taskId, level] of Object.entries(spec.program)) {
+    const clamped = clampAutomationLevelForTask(taskId, level)
+    if (clamped !== 'off') nextPolicies[taskId] = clamped
+  }
+
+  const nextWatch: Record<string, true> = {}
+  if (spec.enableAllWatch) {
+    for (const rawId of watchTaskIds) {
+      const clean = rawId.trim()
+      if (clean) nextWatch[clean] = true
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      if (Object.keys(nextPolicies).length === 0) {
+        window.localStorage.removeItem(AUTOMATION_STORAGE_KEY)
+      } else {
+        window.localStorage.setItem(AUTOMATION_STORAGE_KEY, JSON.stringify(nextPolicies))
+      }
+      if (Object.keys(nextWatch).length === 0) {
+        window.localStorage.removeItem(WATCH_AUTOMATION_STORAGE_KEY)
+      } else {
+        window.localStorage.setItem(WATCH_AUTOMATION_STORAGE_KEY, JSON.stringify(nextWatch))
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: nextPolicies, watchPolicies: nextWatch } }))
+  }
+
+  return { policies: nextPolicies, watchPolicies: nextWatch }
+}
+
+/** Detect which intensity preset matches the current configuration, or `null` if customized. */
+export function detectActiveWorkdeskAutomationPreset(
+  policies: Readonly<Record<string, Exclude<WorkdeskAutoLevel, 'off'>>>,
+  watchMap: Readonly<Record<string, true>>,
+  watchTaskIds: readonly string[] = []
+): WorkdeskAutomationPresetId | null {
+  const activePolicyEntries = Object.entries(policies)
+  for (const preset of Object.values(WORKDESK_AUTOMATION_PRESETS)) {
+    const presetEntries = Object.entries(preset.program)
+    if (activePolicyEntries.length !== presetEntries.length) continue
+    const programMatches = presetEntries.every(([id, level]) => policies[id] === level)
+    if (!programMatches) continue
+
+    if (!preset.enableAllWatch) {
+      if (Object.keys(watchMap).length === 0) return preset.id
+    } else {
+      const cleanWatchIds = watchTaskIds.map((id) => id.trim()).filter(Boolean)
+      if (cleanWatchIds.length === 0 || cleanWatchIds.every((id) => watchMap[id] === true)) {
+        return preset.id
+      }
+    }
+  }
+  return null
 }
 
 /**
@@ -199,15 +311,7 @@ export function applyRecommendedAutomationPreset(): Record<string, Exclude<Workd
 
 /** Reset both program and Watch task automation back to full manual (`off`). */
 export function resetAllWorkdeskAutomationToManual(): void {
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.removeItem(AUTOMATION_STORAGE_KEY)
-      window.localStorage.removeItem(WATCH_AUTOMATION_STORAGE_KEY)
-    } catch {
-      // Ignore storage remove errors
-    }
-    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: {}, watchPolicies: {} } }))
-  }
+  applyWorkdeskAutomationPreset('manual')
 }
 
 export function subscribeWorkdeskAutomationPolicies(listener: () => void): () => void {

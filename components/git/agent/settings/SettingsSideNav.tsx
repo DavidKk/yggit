@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuCpu, LuFlag, LuKeyRound, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
+import { LuCpu, LuKeyRound, LuLayoutDashboard, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { SecondarySideNav, type SecondarySideNavItem } from '@/components/layout/SecondarySideNav'
@@ -40,9 +40,9 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
     },
     {
       id: 'workdesk',
-      label: t('workdesk.customTasks.navLabel' as MessageKey) || 'Watch Rules',
+      label: t('workdesk.customTasks.navLabel' as MessageKey) || 'Workdesk Tasks',
       href: modeHref('/settings/workdesk'),
-      icon: <LuFlag className="h-4.5 w-4.5" aria-hidden="true" />,
+      icon: <LuLayoutDashboard className="h-4.5 w-4.5" aria-hidden="true" />,
     },
     {
       id: 'mcp',

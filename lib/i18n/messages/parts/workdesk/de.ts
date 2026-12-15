@@ -253,6 +253,20 @@ export const workdeskDe: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: 'Empfohlenes L1-Preset angewendet ({count} Routineaufgaben aktiv)',
       resetManualBtn: 'Alle auf Manuell',
       resetManualToast: 'Alle Arbeitsbereich-Automatisierungen auf Manuell zurückgesetzt',
+      presetsLabel: 'Automatisierungs-Stufen',
+      armedCount: '{count} automatisch',
+      customPresetBadge: 'Benutzerdefiniert',
+      presetAppliedToast: 'Automatisierungsmodus auf „{name}“ umgestellt',
+      autonomousConfirmTitle: 'Vollautomatischen Modus (L1-L3 + Überwachungen) aktivieren?',
+      autonomousConfirmDesc:
+        'Vollautomatik aktiviert Hochrisiko-Stufe L3 für alle 12 Programmaufgaben (Konflikte, Branch-/Worktree-Bereinigung, Secrets) sowie alle aktiven Überwachungsregeln über Yggi Agent (Ihre Berechtigungsregeln bleiben wirksam).',
+      autonomousConfirmBtn: 'Risiko akzeptieren & aktivieren',
+      presets: {
+        manual: { name: 'Alles Manuell', badge: 'Standard', desc: 'Nur prüfen & melden; keine automatische Ausführung' },
+        conservative: { name: 'Sicher L1', badge: 'Empfohlen', desc: 'Standard-Branches syncen & gemergte Branches/Stashes L1' },
+        balanced: { name: 'Ausgewogen', badge: 'L1+L2', desc: 'Erweitert Sicher L1 um L2-Bereinigung alter Stashes' },
+        autonomous: { name: 'Vollautomatik', badge: 'L1-L3', desc: 'Alle L1-L3-Aufgaben & Überwachungen durch Yggi Agent' },
+      },
     },
     automation: {
       levelOff: 'Manuell',

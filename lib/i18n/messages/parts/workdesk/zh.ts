@@ -252,6 +252,20 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: '已应用推荐自动化配置（{count} 项常规任务开启 L1 自动处理）',
       resetManualBtn: '全部恢复手动',
       resetManualToast: '已将工作台全部自动化配置恢复为手动确认',
+      presetsLabel: '自动化强度预设（一键切换）',
+      armedCount: '已开启 {count} 项自动',
+      customPresetBadge: '自定义',
+      presetAppliedToast: '已切换工作台自动化方案为「{name}」',
+      autonomousConfirmTitle: '确认切换为全权托管模式（L1-L3 + 关注任务）？',
+      autonomousConfirmDesc:
+        '「全权托管」将为全部 12 项程序检测任务开启高危 L3 自动处理（含分支/工作区清理、冲突合并、凭据巡检等），并开启全部已启用关注任务的自动执行。命中问题将直接唤起 Yggi 处理（不可逆或远程操作仍受当前权限策略审批约束）。',
+      autonomousConfirmBtn: '我已知晓风险，启用全权托管',
+      presets: {
+        manual: { name: '全手动', badge: '默认', desc: '仅巡检提示，所有处理均由人工确认后触发' },
+        conservative: { name: '轻量安全', badge: '推荐', desc: '仅同步默认分支、清理已合并分支与暂存开启 L1 自动' },
+        balanced: { name: '均衡高效', badge: 'L1+L2', desc: '在轻量基础上放开 L2 告警暂存自动清理，高危仍人工' },
+        autonomous: { name: '全权托管', badge: 'L1-L3', desc: '全部程序任务 L1-L3 与关注任务均交由 Yggi 自动处理' },
+      },
     },
     automation: {
       levelOff: '手动',
@@ -294,7 +308,8 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       modalDesc: '从 Skill 一键开启工作台任务，集中管理看板列、检测触发时机与过滤范围；新增能力请通过 Agent 对话直接添加到 Skill。',
       addViaAgentBtn: 'Agent 创建 Skill',
       manageSkillsBtn: '管理 Skill',
-      agentCreatePrompt: '请帮我创建一个新的 Skill：说明要关注的仓库、分支模式或目录路径，以及是否开启工作台监控与触发时机。',
+      agentCreatePrompt:
+        '使用 create_skill 创建新的工作台监控 Skill；请结合用户描述提取目标仓库、分支模式、目录前缀、触发时机（revisit/rewrite/sync）及默认看板列；若用户尚未描述具体规则，先礼貌询问场景需求。',
       workdeskActiveBadge: '工作台已开启',
       deleteSkillImpactTitle: '此 Skill 正在工作台开启运行',
       deleteSkillImpactDesc: 'Skill「{name}」当前已开启为工作台任务「{task}」。删除该 Skill 将一并停用并移除对应工作台任务，是否确认删除？',

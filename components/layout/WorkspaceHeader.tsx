@@ -21,7 +21,7 @@ import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/c
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
-import { getLastGitUrl, saveLastGitUrl } from '@/lib/git/last-git-url'
+import { getLastWorkspaceUrl, saveLastWorkspaceUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
@@ -42,15 +42,15 @@ export function WorkspaceHeader() {
   const hideAgent = logicalPath.startsWith('/dev') || isAdmin
   const isSidebarOpen = dockMode !== 'collapsed'
   const sidebarTooltip = isSidebarOpen ? t('gitAgent.collapseYggi') || 'Collapse Yggi' : t('gitAgent.wakeYggi') || 'Wake Yggi'
-  const [lastGitHomeHref, setLastGitHomeHref] = React.useState(() => getLastGitUrl(effectiveMode))
+  const [lastWorkspaceHomeHref, setLastWorkspaceHomeHref] = React.useState(() => getLastWorkspaceUrl(effectiveMode))
   const userInitial = (session.user?.displayName || session.user?.username || '').trim().slice(0, 1).toUpperCase()
 
   React.useEffect(() => {
-    if (typeof window !== 'undefined' && logicalPath.startsWith('/git')) {
-      saveLastGitUrl(window.location.pathname + window.location.search)
+    if (typeof window !== 'undefined' && (logicalPath.startsWith('/git') || logicalPath.startsWith('/workdesk'))) {
+      saveLastWorkspaceUrl(window.location.pathname + window.location.search)
     }
     if (isSettings || isAdmin || isDev) {
-      setLastGitHomeHref(getLastGitUrl(effectiveMode))
+      setLastWorkspaceHomeHref(getLastWorkspaceUrl(effectiveMode))
     }
   }, [pathname, logicalPath, isSettings, isAdmin, isDev, effectiveMode])
 
@@ -59,7 +59,7 @@ export function WorkspaceHeader() {
     : logicalPath.startsWith('/git')
       ? modeHref('/git')
       : isSettings || isAdmin || isDev
-        ? lastGitHomeHref
+        ? lastWorkspaceHomeHref
         : '/'
 
   return (
@@ -107,8 +107,8 @@ export function WorkspaceHeader() {
             <Link
               href={modeHref('/settings/models')}
               onClick={() => {
-                if (logicalPath.startsWith('/git')) {
-                  saveLastGitUrl(window.location.pathname + window.location.search)
+                if (logicalPath.startsWith('/git') || logicalPath.startsWith('/workdesk')) {
+                  saveLastWorkspaceUrl(window.location.pathname + window.location.search)
                 }
               }}
               className={cn(dropdownTriggerClass, isSettings && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}

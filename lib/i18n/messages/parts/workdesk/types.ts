@@ -249,6 +249,19 @@ export interface WorkdeskMessages {
     recommendedAppliedToast: string
     resetManualBtn: string
     resetManualToast: string
+    presetsLabel: string
+    armedCount: string
+    customPresetBadge: string
+    presetAppliedToast: string
+    autonomousConfirmTitle: string
+    autonomousConfirmDesc: string
+    autonomousConfirmBtn: string
+    presets: {
+      manual: { name: string; badge: string; desc: string }
+      conservative: { name: string; badge: string; desc: string }
+      balanced: { name: string; badge: string; desc: string }
+      autonomous: { name: string; badge: string; desc: string }
+    }
   }
   automation?: {
     levelOff: string

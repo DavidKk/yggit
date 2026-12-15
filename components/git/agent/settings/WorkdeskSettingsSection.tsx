@@ -3,14 +3,14 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { LuBot, LuFlag, LuSparkles } from 'react-icons/lu'
+import { LuBot, LuLayoutDashboard, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { useWorkdeskAgentTasks } from '@/components/workdesk/useWorkdeskAgentTasks'
 import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
-import { quotePromptToAgent } from '@/lib/agent/agent-quote'
+import { quoteCreateWorkdeskSkillToAgent } from '@/lib/agent/agent-quote'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { listSkills, subscribeSkills } from '@/lib/skills/storage'
@@ -100,14 +100,16 @@ export function WorkdeskSettingsSection() {
     }
   }
 
+  const enabledWatchTaskIds = useMemo(() => agentTasks.filter((item) => item.enabled).map((item) => item.id), [agentTasks])
+
   return (
     <div className="flex flex-col gap-3 max-w-4xl">
-      <WorkdeskProgramSettingsCard />
+      <WorkdeskProgramSettingsCard watchTaskIds={enabledWatchTaskIds} />
 
       <SettingsSectionCard
         title={
           <div className="flex items-center gap-2">
-            <LuFlag className="size-4 text-accent" aria-hidden="true" />
+            <LuLayoutDashboard className="size-4 text-accent" aria-hidden="true" />
             <span>{t('workdesk.customTasks.modalTitle' as MessageKey) || 'Workdesk Tasks & Triggers'}</span>
           </div>
         }
@@ -121,7 +123,12 @@ export function WorkdeskSettingsSection() {
             tooltipPlacement="bottom"
             aria-label={t('workdesk.customTasks.addViaAgentBtn' as MessageKey) || 'Add via Agent'}
             data-testid="workdesk-add-via-agent-btn"
-            onClick={() => quotePromptToAgent(t('workdesk.customTasks.agentCreatePrompt' as MessageKey) || 'Help me create a new Skill for Workdesk monitoring.')}
+            onClick={() =>
+              quoteCreateWorkdeskSkillToAgent({
+                title: t('workdesk.customTasks.addViaAgentBtn' as MessageKey) || 'Add via Agent',
+                guideContext: t('workdesk.customTasks.agentCreatePrompt' as MessageKey) || undefined,
+              })
+            }
           >
             <LuBot className="size-4" aria-hidden="true" />
           </Button>

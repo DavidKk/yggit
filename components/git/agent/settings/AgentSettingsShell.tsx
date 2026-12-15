@@ -13,7 +13,7 @@ import { ScrollArea } from '@/components/sk'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
-import { getLastGitUrl } from '@/lib/git/last-git-url'
+import { getLastWorkspaceUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
@@ -96,7 +96,7 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
       router.push(modeHref(returnTo))
       return
     }
-    const target = getLastGitUrl(mode)
+    const target = getLastWorkspaceUrl(mode)
     router.push(target)
   }
 
@@ -190,7 +190,7 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
         /* Standalone fallback header when not wrapped by workspace layout */
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-panel-2/60 px-3 py-1.5">
           <div className="flex items-center gap-3">
-            <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+            <BrandLogo href={getLastWorkspaceUrl(mode)} className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
             <span className="h-4 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_16%,transparent)]" aria-hidden="true" />
             <span className="text-xs font-semibold text-ink">{t('gitAgent.settingsTitle')}</span>
           </div>

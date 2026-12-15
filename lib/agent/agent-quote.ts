@@ -230,6 +230,27 @@ export function quoteWorkdeskTaskToAgent(params: {
 }
 
 /**
+ * Open Agent with an immutable quoted Skill creation reference chip so the user simply writes
+ * their target scenario description without editing tool instructions.
+ */
+export function quoteCreateWorkdeskSkillToAgent(options?: { title?: string; guideContext?: string; target?: AgentQuoteTarget }) {
+  const title = options?.title || tNow('workdesk.customTasks.addViaAgentBtn') || 'Create Workdesk Skill'
+  const guideContext =
+    options?.guideContext ||
+    tNow('workdesk.customTasks.agentCreatePrompt') ||
+    'Create a new Workdesk monitoring Skill using `create_skill` based on the user description (infer clear title, board lane, repo/branch/path filters, trigger events, and Workdesk enablement).'
+  quoteToAgent(
+    {
+      title,
+      kind: 'task',
+      context: guideContext,
+      prompt: guideContext,
+    },
+    { target: options?.target }
+  )
+}
+
+/**
  * React hook providing centralized Agent quote capabilities.
  */
 export function useAgentQuote() {

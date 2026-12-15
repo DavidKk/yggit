@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 
 import {
   applyRecommendedAutomationPreset,
+  applyWorkdeskAutomationPreset,
+  detectActiveWorkdeskAutomationPreset,
   getAllowedAutomationLevels,
   getTaskAutomationLevel,
   getWorkdeskAutomationPolicies,
@@ -15,6 +17,7 @@ import {
   setWatchTaskAutomationEnabled,
   subscribeWorkdeskAutomationPolicies,
   type WorkdeskAutoLevel,
+  type WorkdeskAutomationPresetId,
 } from '@/lib/workdesk/automation-policy'
 
 /** Hook reading and updating persisted Workdesk rule & watch task automation policies reactively. */
@@ -51,16 +54,26 @@ export function useWorkdeskAutomation() {
     return next
   }, [])
 
+  const applyPreset = useCallback((presetId: WorkdeskAutomationPresetId, watchTaskIds: readonly string[] = []) => {
+    const res = applyWorkdeskAutomationPreset(presetId, watchTaskIds)
+    setPolicies(res.policies)
+    setWatchMap(res.watchPolicies)
+    return res
+  }, [])
+
   const resetAllManual = useCallback(() => {
     resetAllWorkdeskAutomationToManual()
     setPolicies({})
     setWatchMap({})
   }, [])
 
+  const detectActivePreset = useCallback((watchTaskIds: readonly string[] = []) => detectActiveWorkdeskAutomationPreset(policies, watchMap, watchTaskIds), [policies, watchMap])
+
   const autoEnabledCount = Object.keys(policies).length + Object.keys(watchMap).length
 
   return {
     policies,
+    watchMap,
     getLevel,
     setLevel,
     isSupported: isTaskAutomationSupported,
@@ -68,7 +81,9 @@ export function useWorkdeskAutomation() {
     isWatchEnabled,
     setWatchEnabled,
     applyRecommendedPreset,
+    applyPreset,
     resetAllManual,
+    detectActivePreset,
     autoEnabledCount,
   }
 }

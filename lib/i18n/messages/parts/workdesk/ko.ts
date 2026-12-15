@@ -252,6 +252,20 @@ export const workdeskKo: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: '추천 자동화 프리셋을 적용했습니다 (일반 작업 {count}개 L1 활성)',
       resetManualBtn: '모두 수동으로 초기화',
       resetManualToast: '모든 워크데스크 자동 실행을 수동 확인으로 되돌렸습니다',
+      presetsLabel: '자동화 강도 프리셋',
+      armedCount: '{count}개 자동 활성',
+      customPresetBadge: '사용자 지정',
+      presetAppliedToast: '자동화 모드를 "{name}"(으)로 전환했습니다',
+      autonomousConfirmTitle: '전권 위임 모드(L1-L3 + 감시 규칙)를 켤까요?',
+      autonomousConfirmDesc:
+        '전권 위임 모드는 12개 프로그램 작업 전체의 고위험 L3 작업(충돌 병합, 브랜치·워크트리 정리, 보안 점검 등)과 활성화된 모든 감시 규칙의 자동 처리를 활성화합니다. 탐지 시 Yggi Agent가 자동으로 실행됩니다(파괴적·원격 작업은 권한 설정 준수).',
+      autonomousConfirmBtn: '위험 확인 후 전권 위임 켜기',
+      presets: {
+        manual: { name: '전체 수동', badge: '기본', desc: '점검 및 알림만 표시, 모든 작업은 수동 확인 후 실행' },
+        conservative: { name: '안전 L1', badge: '추천', desc: '기본 브랜치 동기화·병합 브랜치/스태시 정리만 L1 자동 처리' },
+        balanced: { name: '균형 L1-L2', badge: 'L1+L2', desc: '안전 L1에 더해 오래된 L2 스태시 정리까지 자동화' },
+        autonomous: { name: '전권 위임', badge: 'L1-L3', desc: '모든 L1-L3 작업과 감시 규칙을 Yggi Agent에 자동 위임' },
+      },
     },
     automation: {
       levelOff: '수동',

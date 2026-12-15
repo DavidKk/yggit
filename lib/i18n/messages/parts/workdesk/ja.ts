@@ -253,6 +253,20 @@ export const workdeskJa: { workdesk: WorkdeskMessages } = {
       recommendedAppliedToast: '推奨プリセットを適用しました（定型 {count} 件で L1 自動有効）',
       resetManualBtn: 'すべて手動に戻す',
       resetManualToast: 'ワークデスクの自動処理をすべて手動に戻しました',
+      presetsLabel: '自動化レベル プリセット',
+      armedCount: '{count} 件で自動有効',
+      customPresetBadge: 'カスタム',
+      presetAppliedToast: '自動化モードを「{name}」に切り替えました',
+      autonomousConfirmTitle: 'フルオートモード（L1-L3 + 監視ルール）を有効にしますか？',
+      autonomousConfirmDesc:
+        'フルオートでは全 12 件のプログラムタスクで高リスク L3 操作（競合統合・ブランチ/ワークツリー整理・機密検出など）と有効な監視ルールの自動処理がすべてオンになり、検出時に Yggi Agent が自動実行されます（破壊的/リモート操作は権限ルールに従います）。',
+      autonomousConfirmBtn: 'リスクを理解してフルオートを有効化',
+      presets: {
+        manual: { name: 'すべて手動', badge: '既定', desc: '検出と通知のみ行い、操作は常に手動確認後に実行' },
+        conservative: { name: '安全 L1', badge: '推奨', desc: '主幹同期・マージ済みブランチ/Stash 整理のみ L1 自動化' },
+        balanced: { name: 'バランス L1-L2', badge: 'L1+L2', desc: '安全 L1 に加え期限切れ Stash の L2 整理まで自動化' },
+        autonomous: { name: 'フルオート', badge: 'L1-L3', desc: '全タスク L1-L3 と監視ルールを Yggi Agent へ自動委任' },
+      },
     },
     automation: {
       levelOff: '手動',

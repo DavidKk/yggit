@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { LuCheck, LuFlag, LuGlobe } from 'react-icons/lu'
+import { LuCheck, LuGlobe, LuLayoutDashboard } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { GIT_FIND_EVENT } from '@/components/git/gitFind'
@@ -622,7 +622,7 @@ export function GitProjectMenu({
             )}
           >
             <span className="flex items-center gap-2">
-              <LuFlag className="size-3.5 text-accent" aria-hidden="true" />
+              <LuLayoutDashboard className="size-3.5 text-accent" aria-hidden="true" />
               {t('workdesk.topbarTitle') || '工作台'}
             </span>
             {activeWorkdesk ? <LuCheck className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}

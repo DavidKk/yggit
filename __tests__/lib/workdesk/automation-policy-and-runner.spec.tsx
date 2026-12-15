@@ -7,7 +7,9 @@ import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAut
 import * as driverMod from '@/lib/git/driver'
 import {
   applyRecommendedAutomationPreset,
+  applyWorkdeskAutomationPreset,
   AUTO_RETRY_COOLDOWN_MS,
+  detectActiveWorkdeskAutomationPreset,
   getAllowedAutomationLevels,
   getTaskAutomationLevel,
   isTaskAutomationSupported,
@@ -245,6 +247,27 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
     resetAllWorkdeskAutomationToManual()
     expect(getTaskAutomationLevel('sync-default-branches')).toBe('off')
     expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('off')
+    expect(isWatchTaskAutomationEnabled('agent_watch_demo')).toBe(false)
+
+    // 4-level intensity presets: manual -> conservative -> balanced -> autonomous
+    const conservative = applyWorkdeskAutomationPreset('conservative', ['agent_watch_demo'])
+    expect(detectActiveWorkdeskAutomationPreset(conservative.policies, conservative.watchPolicies, ['agent_watch_demo'])).toBe('conservative')
+    expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('safe_only')
+
+    const balanced = applyWorkdeskAutomationPreset('balanced', ['agent_watch_demo'])
+    expect(detectActiveWorkdeskAutomationPreset(balanced.policies, balanced.watchPolicies, ['agent_watch_demo'])).toBe('balanced')
+    expect(getTaskAutomationLevel('clean-stale-stashes')).toBe('safe_and_warn')
+    expect(isWatchTaskAutomationEnabled('agent_watch_demo')).toBe(false)
+
+    const autonomous = applyWorkdeskAutomationPreset('autonomous', ['agent_watch_demo'])
+    expect(detectActiveWorkdeskAutomationPreset(autonomous.policies, autonomous.watchPolicies, ['agent_watch_demo'])).toBe('autonomous')
+    expect(getTaskAutomationLevel('merge-diverged-branches')).toBe('all')
+    expect(isWatchTaskAutomationEnabled('agent_watch_demo')).toBe(true)
+
+    // Manual overrides everything cleanly back to off
+    const manual = applyWorkdeskAutomationPreset('manual', ['agent_watch_demo'])
+    expect(detectActiveWorkdeskAutomationPreset(manual.policies, manual.watchPolicies, ['agent_watch_demo'])).toBe('manual')
+    expect(getTaskAutomationLevel('sync-default-branches')).toBe('off')
     expect(isWatchTaskAutomationEnabled('agent_watch_demo')).toBe(false)
   })
 
