@@ -12,7 +12,6 @@ import {
   LuFileText,
   LuFolderGit2,
   LuGitBranch,
-  LuLayers,
   LuReply,
   LuSearch,
   LuSend,
@@ -29,10 +28,6 @@ import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
-import { resolveAgentChatProjectKey } from '@/lib/agent/chat-storage'
-import { collectContinuousTimelineMessages } from '@/lib/agent/continuous-timeline'
-import { resolveEpisodeScopeLabel } from '@/lib/agent/episode-distiller'
-import { readContinuousStreamPreference, writeContinuousStreamPreference } from '@/lib/agent/episode-store'
 import { getQuotedMessage } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
@@ -52,7 +47,6 @@ import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { AnimatedStatusText } from './AnimatedStatusText'
-import { ContinuousTimelineList } from './ContinuousTimelineList'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -136,17 +130,6 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const [input, setInput] = useState('')
   const [reference, setReference] = useState<AgentReference | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [continuousStream, setContinuousStream] = useState(false)
-  useEffect(() => {
-    setContinuousStream(readContinuousStreamPreference())
-  }, [])
-  const toggleContinuousStream = useCallback(() => {
-    setContinuousStream((prev) => {
-      const next = !prev
-      writeContinuousStreamPreference(next)
-      return next
-    })
-  }, [])
   const rawPreviewBgRun = useGitUiDebugPreviewAgentBgRun()
   const previewBgRun = process.env.NODE_ENV === 'development' && rawPreviewBgRun
   const renderedMessages = useMemo(() => {
@@ -351,20 +334,6 @@ export function AgentWorkspace({ repoPath, className }: Props) {
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0">
-              <Tooltip content={t('gitAgent.continuousStreamTooltip') || 'Continuous cross-repo stream'} placement="bottom">
-                <button
-                  type="button"
-                  onClick={toggleContinuousStream}
-                  aria-pressed={continuousStream}
-                  aria-label={t('gitAgent.continuousStreamLabel') || 'Continuous stream'}
-                  className={cn(
-                    'flex size-6 items-center justify-center rounded transition-all cursor-pointer active:scale-95',
-                    continuousStream ? 'bg-accent/15 text-accent' : 'text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink'
-                  )}
-                >
-                  <LuLayers className="size-3.5" />
-                </button>
-              </Tooltip>
               <ActiveModelRunsPopover runs={globalActiveRuns} onCancelRun={cancelGlobalRun} side="bottom" align="end" compact className="mr-1" />
               {sessionId && <AgentSessionPopover />}
 
@@ -387,17 +356,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
           {/* Message List */}
           <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 select-text">
-            {continuousStream ? (
-              <ContinuousTimelineList
-                activeProjectKey={resolveAgentChatProjectKey('')}
-                activeScopeLabel={resolveEpisodeScopeLabel(resolveAgentChatProjectKey(effectiveRepo), effectiveRepo)}
-                messages={collectContinuousTimelineMessages({
-                  activeProjectKey: resolveAgentChatProjectKey(''),
-                  activeMessages: renderedMessages,
-                  activeRepo: effectiveRepo,
-                })}
-              />
-            ) : renderedMessages.length === 0 ? (
+            {renderedMessages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center px-2 py-6">
                 <AgentFairyIcon className="size-10" active={isProcessing} />
                 <div className="space-y-1 max-w-sm">
