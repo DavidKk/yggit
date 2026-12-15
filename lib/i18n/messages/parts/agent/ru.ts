@@ -25,6 +25,8 @@ export const gitAgentRu: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Спрашивайте о статистике веток, проверке слияний, истории коммитов и диагностике репозитория.',
     toolStatusWorkdeskBatch: 'Выполнение пакетной очереди Workdesk с защитой источника...',
     toolStatusOperability: 'Проверка состояния репозитория и активных конфликтов...',
+    skillsBadgeReadOnly: 'Только чтение',
+    skillsReadOnlyNotice: 'Встроенный системный Skill, задающий правила создания и поддержки Skills агентом. Только просмотр.',
     ...generalMenusRu,
     ...permissionsRu,
     ...memoryRu,

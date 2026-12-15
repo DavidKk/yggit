@@ -72,6 +72,8 @@ export interface SkillDescriptor {
   presetId?: string
   presetVersion?: number
   isCustomized?: boolean
+  /** Marks system meta-Skills as view-only in Skill Management (cannot be edited, disabled, or deleted). */
+  readOnly?: boolean
   triggers?: SkillTriggerSpec
   compactHint?: string
   awareness?: SkillAwarenessConfig

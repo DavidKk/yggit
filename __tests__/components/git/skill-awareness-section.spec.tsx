@@ -53,12 +53,16 @@ jest.mock('@/components/notification/useNotification', () => ({
   useNotification: () => ({ success: jest.fn(), error: jest.fn(), info: jest.fn() }),
 }))
 
-jest.mock('@/lib/skills/storage', () => ({
-  listSkills: jest.fn(async () => MOCK_SKILLS),
-  subscribeSkills: jest.fn(() => () => {}),
-  toggleSkill: jest.fn(async () => {}),
-  saveSkill: jest.fn(async () => {}),
-}))
+jest.mock('@/lib/skills/storage', () => {
+  const actual = jest.requireActual('@/lib/skills/storage')
+  return {
+    listSkills: jest.fn(async () => MOCK_SKILLS),
+    subscribeSkills: jest.fn(() => () => {}),
+    toggleSkill: jest.fn(async () => {}),
+    saveSkill: jest.fn(async () => {}),
+    isReadOnlySystemSkill: actual.isReadOnlySystemSkill,
+  }
+})
 
 jest.mock('@/components/i18n/LocaleProvider', () => ({
   useT: () => (key: string) => key,

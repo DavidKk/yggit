@@ -58,21 +58,25 @@ jest.mock('@/components/confirm/ConfirmProvider', () => ({
 }))
 
 jest.mock('@/components/git/agent/settings/SkillMarkdownComposer', () => ({
-  SkillMarkdownComposer: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => (
-    <div data-testid="skill-preview">
-      <textarea value={value} onChange={(e) => onChange(e.target.value)} />
+  SkillMarkdownComposer: ({ value, onChange, readOnly }: { value: string; onChange: (next: string) => void; readOnly?: boolean }) => (
+    <div data-testid="skill-preview" data-readonly={readOnly ? 'true' : 'false'}>
+      <textarea value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />
     </div>
   ),
 }))
 
-jest.mock('@/lib/skills/storage', () => ({
-  listSkills: jest.fn(async () => mockSkills),
-  subscribeSkills: jest.fn(() => () => {}),
-  saveSkill: (...args: unknown[]) => mockSaveSkill(...args),
-  deleteSkill: (...args: unknown[]) => mockDeleteSkill(...args),
-  toggleSkill: jest.fn(async () => {}),
-  resetPresetSkill: jest.fn(async () => null),
-}))
+jest.mock('@/lib/skills/storage', () => {
+  const actual = jest.requireActual('@/lib/skills/storage')
+  return {
+    listSkills: jest.fn(async () => mockSkills),
+    subscribeSkills: jest.fn(() => () => {}),
+    saveSkill: (...args: unknown[]) => mockSaveSkill(...args),
+    deleteSkill: (...args: unknown[]) => mockDeleteSkill(...args),
+    toggleSkill: jest.fn(async () => {}),
+    resetPresetSkill: jest.fn(async () => null),
+    isReadOnlySystemSkill: actual.isReadOnlySystemSkill,
+  }
+})
 
 jest.mock('@/lib/workdesk/agent-tasks-client', () => {
   const actual = jest.requireActual('@/lib/workdesk/agent-tasks-client')
@@ -243,15 +247,17 @@ jest.mock('@/components/sk', () => ({
   ),
   SwitchToggle: ({
     checked,
+    disabled,
     onCheckedChange,
     'aria-label': ariaLabel,
     'data-testid': testId,
   }: {
     checked: boolean
+    disabled?: boolean
     onCheckedChange: (next: boolean) => void
     'aria-label'?: string
     'data-testid'?: string
-  }) => <input type="checkbox" checked={checked} onChange={(e) => onCheckedChange(e.target.checked)} aria-label={ariaLabel} data-testid={testId} />,
+  }) => <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onCheckedChange(e.target.checked)} aria-label={ariaLabel} data-testid={testId} />,
   TextInput: ({
     value,
     onChange,
@@ -481,7 +487,7 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     expect(host.querySelector('[data-tooltip="workdesk.customTasks.addViaAgentBtn"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="workdesk-manage-skills-btn"]')?.getAttribute('data-size')).toBe('sm')
 
-    // Clicking Add via Agent quotes an immutable AgentReference instead of prefilling editable textarea text
+    // Clicking Add via Agent quotes the built-in Skill authoring meta-Skill as an immutable AgentReference
     const capturedAgentEvents: CustomEvent[] = []
     const captureEvent = (event: Event) => capturedAgentEvents.push(event as CustomEvent)
     window.addEventListener('yggit:agent_open', captureEvent)
@@ -491,17 +497,19 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     expect(capturedAgentEvents).toHaveLength(1)
     expect(capturedAgentEvents[0]?.detail?.reference).toEqual(
       expect.objectContaining({
-        kind: 'task',
-        title: 'workdesk.customTasks.addViaAgentBtn',
-        context: 'workdesk.customTasks.agentCreatePrompt',
-        prompt: 'workdesk.customTasks.agentCreatePrompt',
+        kind: 'skill',
+        skillId: 'builtin_yggit_skill_authoring',
+        title: 'Yggit Skill Authoring Guide',
+        context: expect.stringContaining('workdesk.customTasks.agentCreatePrompt'),
       })
     )
     quoteCreateWorkdeskSkillToAgent()
     window.removeEventListener('yggit:agent_open', captureEvent)
     expect(capturedAgentEvents[1]?.detail?.reference).toEqual(
       expect.objectContaining({
-        kind: 'task',
+        kind: 'skill',
+        skillId: 'builtin_yggit_skill_authoring',
+        title: 'Yggit Skill Authoring Guide',
         context: expect.stringContaining('create_skill'),
       })
     )
@@ -668,6 +676,25 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
     })
     expect(mockDeleteTask).toHaveBeenCalledWith('agent_builtin_sensitive_path_awareness')
     expect(mockDeleteSkill).toHaveBeenCalledWith('builtin_sensitive_path_awareness')
+  })
+
+  it('renders builtin_yggit_skill_authoring in read-only mode in SkillEditor without edit or delete actions', async () => {
+    const authoringSkill = jest.requireActual('@/lib/skills/presets').PRESET_SKILL_BY_ID.get('builtin_yggit_skill_authoring')
+    expect(authoringSkill).toBeDefined()
+    mockSkills = [authoringSkill]
+
+    await act(async () => {
+      root.render(<SkillEditor skillId="builtin_yggit_skill_authoring" />)
+    })
+
+    expect(host.querySelector('[data-testid="skill-readonly-notice"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="skill-preview"]')?.getAttribute('data-readonly')).toBe('true')
+    expect(host.querySelector('[data-testid="skill-awareness-optin-toggle"]')).toBeNull()
+    expect(host.textContent).toContain('gitAgent.skillsBadgeReadOnly')
+    expect(host.textContent).not.toContain('common.save')
+    expect(host.textContent).not.toContain('gitAgent.modelDeleteBtn')
+    const headerToggle = host.querySelector('input[aria-label="Toggle Yggit Skill Authoring Guide"]') as HTMLInputElement | null
+    expect(headerToggle?.disabled).toBe(true)
   })
 
   it('lets Agent create Skills directly into Skills catalog via create_skill tool and separates Skill vs Program cards on WorkdeskBoard', async () => {

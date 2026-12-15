@@ -25,6 +25,8 @@ export const gitAgentPtBR: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Pergunte sobre estatísticas de branches, detecção de merges, histórico de commits ou diagnósticos.',
     toolStatusWorkdeskBatch: 'Executando fila Workdesk controlada por origem...',
     toolStatusOperability: 'Verificando operabilidade e conflitos do repositório...',
+    skillsBadgeReadOnly: 'Somente leitura',
+    skillsReadOnlyNotice: 'Skill integrado do sistema que define como o Agent cria e mantém Skills. Somente visualização.',
     ...generalMenusPtBr,
     ...permissionsPtBr,
     ...memoryPtBr,

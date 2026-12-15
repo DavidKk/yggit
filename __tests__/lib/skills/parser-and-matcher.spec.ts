@@ -2,7 +2,7 @@ import { buildSkillsSystemPrompt, collectSkillDependentToolNames, extractSkillMa
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { PRESET_SKILLS } from '@/lib/skills/presets'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
-import { reconcilePresetSkills } from '@/lib/skills/storage'
+import { deleteSkill, isReadOnlySystemSkill, reconcilePresetSkills, saveSkill, toggleSkill } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
 import { inferWorkdeskDefaultsForSkill } from '@/lib/workdesk/agent-tasks'
 
@@ -259,7 +259,7 @@ compactHint: Check localMergedBranches and propose cleanup.
       expect(healedBranch?.content).toBe(PRESET_SKILLS[0].content)
     })
 
-    it('prioritizes builtin_yggit_skill_authoring Meta-Skill when writing skills or listing skills/tasks', () => {
+    it('prioritizes builtin_yggit_skill_authoring Meta-Skill when writing skills or listing skills/tasks', async () => {
       const ctx = extractSkillMatchContext([
         { role: 'user', content: '查看现有规则' },
         { role: 'tool', name: 'list_skills', content: '[]' },
@@ -268,6 +268,25 @@ compactHint: Check localMergedBranches and propose cleanup.
       const byAfterTool = matchSkillsForPrompt('创建一个新规则', PRESET_SKILLS, ctx)
       expect(byPrompt.some((s) => s.id === 'builtin_yggit_skill_authoring')).toBe(true)
       expect(byAfterTool.some((s) => s.id === 'builtin_yggit_skill_authoring')).toBe(true)
+
+      const authoringPreset = PRESET_SKILLS.find((s) => s.id === 'builtin_yggit_skill_authoring')!
+      expect(authoringPreset.readOnly).toBe(true)
+      expect(isReadOnlySystemSkill(authoringPreset)).toBe(true)
+
+      // Even if dismissed or marked disabled/customized in legacy storage, reconciliation enforces readOnly system state
+      const reconciled = reconcilePresetSkills(
+        [{ ...authoringPreset, enabled: false, isCustomized: true, readOnly: false }],
+        new Set(['builtin_yggit_skill_authoring']),
+        PRESET_SKILLS
+      )
+      const restoredAuthoring = reconciled.merged.find((s) => s.id === 'builtin_yggit_skill_authoring')
+      expect(restoredAuthoring?.readOnly).toBe(true)
+      expect(restoredAuthoring?.enabled).toBe(true)
+      expect(restoredAuthoring?.isCustomized).toBe(false)
+
+      await expect(saveSkill({ ...authoringPreset, content: 'mutated' })).rejects.toThrow(/read-only/i)
+      await expect(deleteSkill('builtin_yggit_skill_authoring')).rejects.toThrow(/read-only/i)
+      await expect(toggleSkill('builtin_yggit_skill_authoring', false)).resolves.toBeUndefined()
     })
 
     it('keeps every preset skill healthy and in English across name, description, compactHint, and markdown body', () => {

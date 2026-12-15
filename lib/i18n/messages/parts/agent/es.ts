@@ -25,6 +25,8 @@ export const gitAgentEs: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Pregunta sobre estadísticas de ramas, detección de merges, historial de commits o diagnósticos.',
     toolStatusWorkdeskBatch: 'Ejecutando cola de Workdesk controlada por origen...',
     toolStatusOperability: 'Comprobando conflictos y operabilidad del repositorio...',
+    skillsBadgeReadOnly: 'Solo lectura',
+    skillsReadOnlyNotice: 'Skill integrado del sistema que define cómo el Agente crea y mantiene Skills. Solo lectura.',
     ...generalMenusEs,
     ...permissionsEs,
     ...memoryEs,

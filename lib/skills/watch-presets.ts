@@ -10,7 +10,8 @@ export const SEMANTIC_AND_AUTHORING_PRESET_SKILLS: SkillDescriptor[] = [
   {
     id: 'builtin_yggit_skill_authoring',
     presetId: 'builtin_yggit_skill_authoring',
-    presetVersion: 3,
+    presetVersion: 4,
+    readOnly: true,
     name: 'Yggit Skill Authoring Guide',
     description:
       'Mandatory meta-guide explaining Yggit Skill modes, structured tools vs read-only context capabilities, and prohibiting raw git commands in background Watch Skills.',
@@ -64,6 +65,7 @@ Whenever you create, edit, or recommend an Agent Skill in Yggit (via \`create_sk
 
 ## 3. Required Metadata Checklist Before Saving
 - Provide concise \`name\`, 1-line \`description\`, \`compactHint\` (<= 180 chars for compact model mode), and either \`triggers\` (Chat Mode) or \`awarenessEnabled: true\` + \`category\` + \`events\` + \`contextCapabilities\` (Workdesk Watch Mode).
+- When invoked from Workdesk Settings ("Add via Agent") to create a new Skill: infer clear \`name\`, board \`category\` (\`branch\` | \`merge\` | \`standard\` | \`review\`), optional \`repoFilter\` / \`branchFilter\` / \`pathFilter\`, \`events\`, and \`contextCapabilities\`, then save via \`create_skill\`. If the user supplied no monitoring scenario yet, briefly ask what they want to monitor first.
 `,
     enabled: true,
     trusted: true,

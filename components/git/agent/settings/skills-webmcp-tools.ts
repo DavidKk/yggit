@@ -1,6 +1,6 @@
 import { webMcpError } from '@/lib/mcp/register-page-tools'
 import type { WebMcpToolDefinition } from '@/lib/mcp/webmcp'
-import { saveSkill, toggleSkill } from '@/lib/skills/storage'
+import { isReadOnlySystemSkill, saveSkill, toggleSkill } from '@/lib/skills/storage'
 import type { AwarenessEventKind, SkillAwarenessConfig, SkillDescriptor } from '@/lib/skills/types'
 
 export interface SkillsWebMcpContext {
@@ -87,6 +87,9 @@ export function buildSkillsWebMcpTools(getContext: () => SkillsWebMcpContext | n
         if (!skillId) return webMcpError('invalid_input', 'skillId is required for this action.')
         const target = ctx.skills.find((s) => s.id === skillId)
         if (!target) return webMcpError('skill_not_found', `Skill "${skillId}" was not found.`)
+        if (isReadOnlySystemSkill(target)) {
+          return webMcpError('read_only', `Skill "${skillId}" is a read-only system Skill and cannot be modified.`)
+        }
 
         if (action === 'toggle') {
           const nextEnabled = typeof input?.enabled === 'boolean' ? input.enabled : !target.enabled

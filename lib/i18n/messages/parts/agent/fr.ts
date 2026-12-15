@@ -25,6 +25,8 @@ export const gitAgentFr: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Posez des questions sur les branches, les fusions, les commits ou le diagnostic du dépôt.',
     toolStatusWorkdeskBatch: 'Exécution par file Workdesk selon l’origine...',
     toolStatusOperability: 'Vérification des conflits et de l’opérabilité du dépôt...',
+    skillsBadgeReadOnly: 'Lecture seule',
+    skillsReadOnlyNotice: 'Skill système intégré définissant la création et la maintenance des Skills par l’Agent. Lecture seule.',
     ...generalMenusFr,
     ...permissionsFr,
     ...memoryFr,

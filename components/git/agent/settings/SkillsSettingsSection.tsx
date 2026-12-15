@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useMemo, useState } from 'react'
-import { LuBookOpen, LuPlus, LuRadar, LuSparkles } from 'react-icons/lu'
+import { LuBookOpen, LuLock, LuPlus, LuRadar, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
@@ -11,7 +11,7 @@ import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { useWorkdeskAgentTasks } from '@/components/workdesk/useWorkdeskAgentTasks'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
-import { listSkills, subscribeSkills, toggleSkill } from '@/lib/skills/storage'
+import { isReadOnlySystemSkill, listSkills, subscribeSkills, toggleSkill } from '@/lib/skills/storage'
 import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
 import { cn } from '@/lib/utils'
 import { findWorkdeskTaskForSkill, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
@@ -127,6 +127,7 @@ export function SkillsSettingsSection() {
 
           {visibleSkills.map((s) => {
             const isPreset = Boolean(s.presetId || s.source.type === 'builtin')
+            const isReadOnly = isReadOnlySystemSkill(s)
             const linkedTask = findWorkdeskTaskForSkill(s, agentTasks)
             const isAwareness = isSkillWorkdeskEnabled(s, agentTasks)
             const isAlwaysBrief = linkedTask ? Boolean(linkedTask.alwaysInclude) : Boolean(s.awareness?.alwaysInclude)
@@ -167,7 +168,13 @@ export function SkillsSettingsSection() {
                           ? 'GitHub'
                           : t('gitAgent.skillsBadgeLocal') || 'Local'}
                     </Badge>
-                    {isPreset && s.isCustomized && (
+                    {isReadOnly && (
+                      <Badge tone="neutral" size="mini" dot={false}>
+                        <LuLock className="size-2.5 mr-0.5 inline-block" aria-hidden="true" />
+                        <span>{t('gitAgent.skillsBadgeReadOnly') || 'Read-only'}</span>
+                      </Badge>
+                    )}
+                    {isPreset && !isReadOnly && s.isCustomized && (
                       <Badge tone="neutral" size="mini">
                         {t('gitAgent.skillsBadgeModified') || 'Modified'}
                       </Badge>
@@ -176,9 +183,18 @@ export function SkillsSettingsSection() {
 
                   <SwitchToggle
                     checked={s.enabled}
-                    onCheckedChange={() => void handleToggle(s.id, s.enabled)}
+                    disabled={isReadOnly}
+                    onCheckedChange={() => {
+                      if (!isReadOnly) void handleToggle(s.id, s.enabled)
+                    }}
                     size="sm"
-                    tooltip={s.enabled ? t('gitAgent.skillsToggleDisable') || 'Disable skill' : t('gitAgent.skillsToggleEnable') || 'Enable skill'}
+                    tooltip={
+                      isReadOnly
+                        ? t('gitAgent.skillsBadgeReadOnly') || 'Read-only'
+                        : s.enabled
+                          ? t('gitAgent.skillsToggleDisable') || 'Disable skill'
+                          : t('gitAgent.skillsToggleEnable') || 'Enable skill'
+                    }
                     aria-label={s.name}
                   />
                 </div>

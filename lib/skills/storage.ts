@@ -48,6 +48,17 @@ function writeDismissedPresetIds(ids: Set<string>): void {
   }
 }
 
+/** Returns true when a Skill is a system-managed read-only meta-Skill that cannot be modified or deleted. */
+export function isReadOnlySystemSkill(skillOrId: Pick<SkillDescriptor, 'id' | 'presetId' | 'readOnly'> | string | null | undefined): boolean {
+  if (!skillOrId) return false
+  if (typeof skillOrId === 'string') {
+    return Boolean(PRESET_SKILL_BY_ID.get(skillOrId)?.readOnly)
+  }
+  if (skillOrId.readOnly) return true
+  const presetKey = skillOrId.presetId || skillOrId.id
+  return Boolean(PRESET_SKILL_BY_ID.get(presetKey)?.readOnly)
+}
+
 /**
  * Pure reconciliation helper: adds missing presets (unless dismissed by the user)
  * and updates non-customized presets to newer presetVersion definitions while preserving user enabled state.
@@ -74,7 +85,8 @@ export function reconcilePresetSkills(
 
   for (const preset of presets) {
     const presetKey = preset.presetId || preset.id
-    if (dismissedPresetIds.has(presetKey)) continue
+    const readOnlySystem = Boolean(preset.readOnly)
+    if (!readOnlySystem && dismissedPresetIds.has(presetKey)) continue
 
     const current = byKey.get(presetKey)
     if (!current) {
@@ -89,11 +101,18 @@ export function reconcilePresetSkills(
         (current.content.includes('Guides merged/unmerged branch follow-ups') || current.content.includes('本地的分支有哪些？'))) ||
       (presetKey.startsWith('builtin_') && /[\u4e00-\u9fff]/.test(current.content) && current.updatedAt === current.createdAt)
 
-    if (current.isCustomized && !legacyBuiltinSnapshot) continue
+    if (!readOnlySystem && current.isCustomized && !legacyBuiltinSnapshot) continue
 
     const currentVersion = current.presetVersion ?? 0
     const nextVersion = preset.presetVersion ?? 1
-    if (legacyBuiltinSnapshot || currentVersion < nextVersion || !current.triggers || !current.compactHint || (preset.awareness && !current.awareness)) {
+    if (
+      legacyBuiltinSnapshot ||
+      currentVersion < nextVersion ||
+      !current.triggers ||
+      !current.compactHint ||
+      (preset.awareness && !current.awareness) ||
+      (readOnlySystem && (!current.readOnly || current.isCustomized || !current.enabled))
+    ) {
       const updated: SkillDescriptor = {
         ...current,
         name: preset.name,
@@ -102,6 +121,7 @@ export function reconcilePresetSkills(
         triggers: preset.triggers,
         compactHint: preset.compactHint,
         ...(preset.awareness ? { awareness: preset.awareness } : {}),
+        ...(readOnlySystem ? { readOnly: true, enabled: true } : {}),
         presetId: presetKey,
         presetVersion: nextVersion,
         isCustomized: false,
@@ -202,6 +222,9 @@ export async function initializePresetSkills(): Promise<void> {
 }
 
 export async function saveSkill(skill: SkillDescriptor): Promise<void> {
+  if (isReadOnlySystemSkill(skill)) {
+    throw new Error('System built-in Skill is read-only and cannot be modified.')
+  }
   const updated: SkillDescriptor = {
     ...skill,
     updatedAt: Date.now(),
@@ -234,6 +257,9 @@ export async function saveSkill(skill: SkillDescriptor): Promise<void> {
 
 export async function deleteSkill(id: string): Promise<void> {
   const target = memorySkills?.find((s) => s.id === id)
+  if (isReadOnlySystemSkill(target || id)) {
+    throw new Error('System built-in Skill is read-only and cannot be deleted.')
+  }
   const presetKey = target?.presetId || (PRESET_SKILL_BY_ID.has(id) ? id : undefined)
   if (presetKey) {
     const dismissed = readDismissedPresetIds()
@@ -264,6 +290,9 @@ export async function resetPresetSkill(id: string): Promise<SkillDescriptor | nu
   const presetKey = existing?.presetId || (PRESET_SKILL_BY_ID.has(id) ? id : '')
   const preset = presetKey ? PRESET_SKILL_BY_ID.get(presetKey) : undefined
   if (!preset) return null
+  if (isReadOnlySystemSkill(existing || preset)) {
+    return existing || preset
+  }
 
   const restored: SkillDescriptor = {
     ...preset,
@@ -284,7 +313,7 @@ export async function restoreAllPresetSkills(): Promise<SkillDescriptor[]> {
 export async function toggleSkill(id: string, enabled: boolean): Promise<void> {
   const skills = await listSkills()
   const target = skills.find((s) => s.id === id)
-  if (!target) return
+  if (!target || isReadOnlySystemSkill(target)) return
   await saveSkill({ ...target, enabled })
 }
 

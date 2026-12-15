@@ -125,7 +125,6 @@ export function WorkdeskSettingsSection() {
             data-testid="workdesk-add-via-agent-btn"
             onClick={() =>
               quoteCreateWorkdeskSkillToAgent({
-                title: t('workdesk.customTasks.addViaAgentBtn' as MessageKey) || 'Add via Agent',
                 guideContext: t('workdesk.customTasks.agentCreatePrompt' as MessageKey) || undefined,
               })
             }

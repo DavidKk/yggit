@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowLeft, LuBookOpen, LuCheck, LuClock, LuFolderOpen, LuGithub, LuPlus, LuRadar, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
+import { LuArrowLeft, LuBookOpen, LuCheck, LuClock, LuFolderOpen, LuGithub, LuLock, LuPlus, LuRadar, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -16,7 +16,7 @@ import { withReturnTo } from '@/lib/navigation/detail-return'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { PRESET_SKILL_BY_ID } from '@/lib/skills/presets'
 import { checkAndUpdateGitHubSkill, discoverSkillsFromGitHub } from '@/lib/skills/providers/github-provider'
-import { deleteSkill, listSkills, resetPresetSkill, saveSkill, toggleSkill } from '@/lib/skills/storage'
+import { deleteSkill, isReadOnlySystemSkill, listSkills, resetPresetSkill, saveSkill, toggleSkill } from '@/lib/skills/storage'
 import { isSkillAwarenessOptedIn, type SkillDescriptor } from '@/lib/skills/types'
 import { cn } from '@/lib/utils'
 import { findWorkdeskTaskForSkill } from '@/lib/workdesk/agent-tasks'
@@ -173,8 +173,10 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   }
 
   // Toggle existing skill status
+  const isReadOnlySkill = isReadOnlySystemSkill(skill)
+
   const handleToggle = async () => {
-    if (!skill) return
+    if (!skill || isReadOnlySkill) return
     await toggleSkill(skill.id, !skill.enabled)
     setSkill({ ...skill, enabled: !skill.enabled })
     notify.success(skill.enabled ? t('gitAgent.skillDisabled') || 'Skill disabled' : t('gitAgent.skillEnabled') || 'Skill enabled')
@@ -199,7 +201,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   }
 
   const handleToggleAwarenessOptIn = (next: boolean) => {
-    if (!skill) return
+    if (!skill || isReadOnlySkill) return
     if (!next && linkedWorkdeskTask?.enabled) {
       confirm({
         title: t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness',
@@ -241,7 +243,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   // Save edits for custom or preset skill content
   const handleSaveContentEdit = async () => {
-    if (!skill) return
+    if (!skill || isReadOnlySkill) return
     const parsed = parseSkillMarkdown(editedContent)
     const isPreset = Boolean(skill.presetId || skill.source.type === 'builtin')
     const presetKey = skill.presetId || skill.id
@@ -265,7 +267,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   // Restore a customized preset Skill back to factory default content
   const handleResetPreset = () => {
-    if (!skill) return
+    if (!skill || isReadOnlySkill) return
     confirm({
       title: t('gitAgent.skillResetPresetConfirmTitle') || 'Reset Preset Skill',
       description: t('gitAgent.skillResetPresetConfirmDesc') || 'Discard custom edits and restore this preset Skill to its default specification?',
@@ -284,7 +286,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   // Delete skill (with explicit confirmation + cleanup when active on Workdesk)
   const handleDelete = () => {
-    if (!skill) return
+    if (!skill || isReadOnlySkill) return
     const isActiveInWorkdesk = Boolean(linkedWorkdeskTask?.enabled)
     confirm({
       title: isActiveInWorkdesk ? t('workdesk.customTasks.deleteSkillImpactTitle' as MessageKey) || 'Skill Is Active on Workdesk' : 'Remove Skill',
@@ -516,7 +518,13 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
             <Badge tone={isPreset ? 'info' : isGitHub ? 'accent' : 'neutral'} size="mini">
               {isPreset ? t('gitAgent.skillsBadgePreset') || t('gitAgent.skillsBadgeBuiltin') || 'Preset' : isGitHub ? 'GitHub' : t('gitAgent.skillsBadgeLocal') || 'Local'}
             </Badge>
-            {isPreset && skill?.isCustomized && (
+            {isReadOnlySkill && (
+              <Badge tone="neutral" size="mini" dot={false}>
+                <LuLock className="size-2.5 mr-0.5 inline-block" aria-hidden="true" />
+                <span>{t('gitAgent.skillsBadgeReadOnly') || 'Read-only'}</span>
+              </Badge>
+            )}
+            {isPreset && !isReadOnlySkill && skill?.isCustomized && (
               <Badge tone="neutral" size="mini">
                 {t('gitAgent.skillsBadgeModified') || 'Modified'}
               </Badge>
@@ -527,20 +535,29 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         titleAction={
           <SwitchToggle
             checked={skill?.enabled ?? true}
+            disabled={isReadOnlySkill}
             onCheckedChange={() => void handleToggle()}
             size="sm"
-            tooltip={skill?.enabled ? 'Disable skill' : 'Enable skill'}
+            tooltip={isReadOnlySkill ? t('gitAgent.skillsBadgeReadOnly') || 'Read-only' : skill?.enabled ? 'Disable skill' : 'Enable skill'}
             aria-label={`Toggle ${skill?.name}`}
           />
         }
       >
         <div className="flex flex-col gap-3">
+          {isReadOnlySkill && (
+            <div className="flex items-center gap-2 rounded-lg border border-info/30 bg-info/8 px-3 py-2 text-[11px] text-ink-soft" data-testid="skill-readonly-notice">
+              <LuLock className="size-3.5 shrink-0 text-info" aria-hidden="true" />
+              <span>{t('gitAgent.skillsReadOnlyNotice') || 'System built-in Skill governing how Agent creates and maintains Skills. View only.'}</span>
+            </div>
+          )}
+
           {/* Comment-style Markdown composer: compact Preview at rest, click anywhere to edit raw SKILL.md */}
           <SkillMarkdownComposer
             key={skill?.id}
             id="skill-detail-markdown-composer"
             value={activeContent}
             onChange={setEditedContent}
+            readOnly={isReadOnlySkill}
             height={420}
             headerActions={
               isGitHub ? (
@@ -565,27 +582,29 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           />
 
           {/* Opt-in switch deciding whether this Skill appears in Workdesk Watch Rules */}
-          <FormField
-            layout="horizontal"
-            align="center"
-            controlAlign="end"
-            className="rounded-lg border border-line/60 bg-paper-2/60 px-3 py-2.5"
-            label={
-              <span className="inline-flex items-center gap-1.5">
-                <LuRadar className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-                <span>{t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}</span>
-              </span>
-            }
-            description={t('workdesk.customTasks.skillAwarenessToggleDesc' as MessageKey)}
-          >
-            <SwitchToggle
-              checked={awarenessOptIn}
-              size="sm"
-              onCheckedChange={handleToggleAwarenessOptIn}
-              aria-label={t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}
-              data-testid="skill-awareness-optin-toggle"
-            />
-          </FormField>
+          {!isReadOnlySkill && (
+            <FormField
+              layout="horizontal"
+              align="center"
+              controlAlign="end"
+              className="rounded-lg border border-line/60 bg-paper-2/60 px-3 py-2.5"
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  <LuRadar className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                  <span>{t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}</span>
+                </span>
+              }
+              description={t('workdesk.customTasks.skillAwarenessToggleDesc' as MessageKey)}
+            >
+              <SwitchToggle
+                checked={awarenessOptIn}
+                size="sm"
+                onCheckedChange={handleToggleAwarenessOptIn}
+                aria-label={t('workdesk.customTasks.skillAwarenessToggleLabel' as MessageKey) || 'Enable Proactive Awareness'}
+                data-testid="skill-awareness-optin-toggle"
+              />
+            </FormField>
+          )}
 
           {/* Clean bottom footer for Source, UpdatedAt & custom skill actions */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3">
@@ -609,22 +628,24 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                 <LuArrowLeft className="size-3.5 mr-1" aria-hidden="true" />
                 <span>{t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}</span>
               </Button>
-              <div className="flex items-center gap-2">
-                {isPreset && skill?.isCustomized && (
-                  <Button variant="default" onClick={handleResetPreset}>
-                    <LuRotateCcw className="size-3.5 mr-1" />
-                    <span>{t('gitAgent.skillResetPresetBtn') || 'Reset'}</span>
+              {!isReadOnlySkill && (
+                <div className="flex items-center gap-2">
+                  {isPreset && skill?.isCustomized && (
+                    <Button variant="default" onClick={handleResetPreset}>
+                      <LuRotateCcw className="size-3.5 mr-1" />
+                      <span>{t('gitAgent.skillResetPresetBtn') || 'Reset'}</span>
+                    </Button>
+                  )}
+                  <Button variant="outline-fail" onClick={handleDelete}>
+                    <LuTrash2 className="size-3.5 mr-1" />
+                    <span>{t('gitAgent.modelDeleteBtn') || 'Delete'}</span>
                   </Button>
-                )}
-                <Button variant="outline-fail" onClick={handleDelete}>
-                  <LuTrash2 className="size-3.5 mr-1" />
-                  <span>{t('gitAgent.modelDeleteBtn') || 'Delete'}</span>
-                </Button>
-                <Button variant="accent" onClick={() => void handleSaveContentEdit()}>
-                  <LuCheck className="size-3.5 mr-1" />
-                  <span>{t('common.save') || 'Save'}</span>
-                </Button>
-              </div>
+                  <Button variant="accent" onClick={() => void handleSaveContentEdit()}>
+                    <LuCheck className="size-3.5 mr-1" />
+                    <span>{t('common.save') || 'Save'}</span>
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>

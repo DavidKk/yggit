@@ -25,6 +25,8 @@ export const gitAgentDe: { gitAgent: GitAgentMessages } = {
     welcomeDesc: 'Fragen Sie nach Branch-Statistiken, Merge-Prüfungen, Commit-Logs oder Repository-Diagnosen.',
     toolStatusWorkdeskBatch: 'Origin-gesteuerte Workdesk-Warteschlange wird ausgeführt...',
     toolStatusOperability: 'Repository-Status und Konflikte werden geprüft...',
+    skillsBadgeReadOnly: 'Schreibgeschützt',
+    skillsReadOnlyNotice: 'Integrierter System-Skill für die Erstellung und Pflege von Skills durch den Agenten. Nur Ansicht.',
     ...generalMenusDe,
     ...permissionsDe,
     ...memoryDe,

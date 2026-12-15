@@ -16,6 +16,7 @@ import {
   LuSearch,
   LuSend,
   LuShieldAlert,
+  LuSparkles,
   LuSquare,
   LuX,
 } from 'react-icons/lu'
@@ -602,9 +603,13 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               <div className="flex items-center px-2.5 pt-2">
                 <span
                   className="flex max-w-full items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent animate-in fade-in zoom-in-95 duration-150"
-                  title={reference.title}
+                  title={reference.summary ? `${reference.title} — ${reference.summary}` : reference.title}
                 >
-                  <LuBot className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                  {reference.kind === 'skill' ? (
+                    <LuSparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                  ) : (
+                    <LuBot className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                  )}
                   <span className="truncate">{reference.title}</span>
                   <button
                     type="button"

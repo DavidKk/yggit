@@ -3,8 +3,9 @@
 import { useCallback } from 'react'
 
 import { tNow } from '@/lib/i18n/current'
+import { PRESET_SKILL_BY_ID } from '@/lib/skills/presets'
 
-export type AgentQuoteKind = 'branch' | 'commit' | 'file' | 'folder' | 'tag' | 'remote' | 'worktree' | 'stash' | 'task' | 'code' | 'reply'
+export type AgentQuoteKind = 'branch' | 'commit' | 'file' | 'folder' | 'tag' | 'remote' | 'worktree' | 'stash' | 'task' | 'skill' | 'code' | 'reply'
 
 export type AgentQuoteTarget = 'sidebar' | 'bottom' | 'auto'
 
@@ -25,6 +26,7 @@ export interface AgentReference {
   stash?: string
   summary?: string
   taskId?: string
+  skillId?: string
   itemId?: string
   solution?: string
   scope?: string
@@ -230,20 +232,26 @@ export function quoteWorkdeskTaskToAgent(params: {
 }
 
 /**
- * Open Agent with an immutable quoted Skill creation reference chip so the user simply writes
- * their target scenario description without editing tool instructions.
+ * Open Agent with an immutable quoted Skill reference (`builtin_yggit_skill_authoring`) so the user simply writes
+ * their target monitoring scenario while Agent receives the read-only Skill authoring specification.
  */
 export function quoteCreateWorkdeskSkillToAgent(options?: { title?: string; guideContext?: string; target?: AgentQuoteTarget }) {
-  const title = options?.title || tNow('workdesk.customTasks.addViaAgentBtn') || 'Create Workdesk Skill'
+  const authoringSkill = PRESET_SKILL_BY_ID.get('builtin_yggit_skill_authoring')
+  const title = options?.title || authoringSkill?.name || tNow('workdesk.customTasks.addViaAgentBtn') || 'Yggit Skill Authoring Guide'
   const guideContext =
     options?.guideContext ||
     tNow('workdesk.customTasks.agentCreatePrompt') ||
     'Create a new Workdesk monitoring Skill using `create_skill` based on the user description (infer clear title, board lane, repo/branch/path filters, trigger events, and Workdesk enablement).'
+  const context = authoringSkill
+    ? `Skill: ${authoringSkill.name} (${authoringSkill.id})\n${authoringSkill.description}\n\n${authoringSkill.compactHint || ''}\n\nGoal:\n${guideContext}`.trim()
+    : guideContext
   quoteToAgent(
     {
       title,
-      kind: 'task',
-      context: guideContext,
+      kind: 'skill',
+      skillId: authoringSkill?.id || 'builtin_yggit_skill_authoring',
+      summary: authoringSkill?.description,
+      context,
       prompt: guideContext,
     },
     { target: options?.target }

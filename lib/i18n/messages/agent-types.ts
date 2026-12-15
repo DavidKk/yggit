@@ -421,7 +421,9 @@ export type GitAgentMessages = {
   skillsBadgeBuiltin?: string
   skillsBadgePreset?: string
   skillsBadgeModified?: string
+  skillsBadgeReadOnly?: string
   skillsBadgeLocal?: string
+  skillsReadOnlyNotice?: string
   skillsToggleDisable?: string
   skillsToggleEnable?: string
   skillResetPresetBtn?: string
