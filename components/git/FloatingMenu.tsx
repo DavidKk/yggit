@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { LuCheck, LuChevronRight, LuInfo, LuTriangleAlert } from 'react-icons/lu'
 
 import type { FloatingMenuItem } from '@/lib/git/branch-context-menu'
+import { markEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
 
 export type { FloatingMenuItem }
@@ -111,7 +112,10 @@ export function FloatingMenu({ anchor, ariaLabel, color, onClose, children, item
       onClose()
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        markEscapeHandled(event)
+        onClose()
+      }
     }
     const handleScroll = (event: Event) => {
       if (event.target instanceof Element && (menuRef.current?.contains(event.target) || event.target.closest('[data-git-floating-submenu]'))) return

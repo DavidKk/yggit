@@ -154,6 +154,13 @@ export const workdeskRu: { workdesk: WorkdeskMessages } = {
       evidenceDesc: 'Нажмите для прямого перехода к истории коммитов или Diff',
       openRepo: 'Открыть репозиторий',
       selectPrompt: 'Выберите элемент слева',
+      selectedCount: 'Выбрано: {count}',
+      addToAgentBtn: 'Добавить в Yggi',
+      quoteSelectedToAgent: 'Отправить {count} выбранных в Yggi',
+      ignoreSelectedBtn: 'Пропустить',
+      ignoreSelectedSuccess: 'Для этой задачи скрыто репозиториев: {count}',
+      selectAllBtn: 'Все',
+      clearSelectionBtn: 'Сбросить',
     },
     problemTitles: {
       merge: 'Разошедшаяся ветка требует слияния',

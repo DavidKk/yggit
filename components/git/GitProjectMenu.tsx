@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { LuCheck, LuGlobe, LuLayoutDashboard } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
-import { GIT_FIND_EVENT } from '@/components/git/gitFind'
+import { GIT_FIND_EVENT, isGitFindChord } from '@/components/git/gitFind'
 import { GIT_SEARCH_DROPDOWN_ATTR } from '@/components/git/GitSearchDropdown'
 import { buildFolderContextItems, buildProjectContextItems } from '@/components/git/project-menu/projectMenuContextItems'
 import { ProjectMenuModals, RemotesListPopover, type RemotesMenuAnchor } from '@/components/git/project-menu/ProjectMenuDialogs'
@@ -27,6 +27,7 @@ import { hasSavedRemote, matchesProjectQuery, projectOpenTarget, remoteIdentity 
 import { addTemporaryRepo, matchesTemporaryRepoQuery, parseRemoteUrl, removeTemporaryRepo, type TemporaryRepo, useTemporaryRepos } from '@/lib/git/temporary-store'
 import type { GitProjectView } from '@/lib/git/types'
 import { isRecordBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
+import { markEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
 
 /** Internal default group identifiers used for persistence and initial state. */
@@ -244,17 +245,36 @@ export function GitProjectMenu({
 
   useEffect(() => {
     if (!open) return
+    function onKeyCapture(event: KeyboardEvent) {
+      if (!isGitFindChord(event)) return
+      if (remoteOpen || cloneTarget || folderOpen || folderDeleting) return
+      const active = document.activeElement
+      if (active instanceof HTMLInputElement && active.closest('[data-git-search-dropdown]')) {
+        event.preventDefault()
+        event.stopPropagation()
+        active.select()
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      panelRef.current?.dispatchEvent(new CustomEvent(GIT_FIND_EVENT, { bubbles: false }))
+    }
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         if (contextMenu) {
+          markEscapeHandled(event)
           setContextMenu(null)
           return
         }
         if (remotesMenuAnchor) {
+          markEscapeHandled(event)
           setRemotesMenuAnchor(null)
           return
         }
-        if (!remoteOpen && !cloneTarget && !folderOpen && !folderDeleting && !searchMenuOpen) onClose()
+        if (!remoteOpen && !cloneTarget && !folderOpen && !folderDeleting && !searchMenuOpen) {
+          markEscapeHandled(event)
+          onClose()
+        }
       }
     }
     function onPointer(event: PointerEvent) {
@@ -278,9 +298,11 @@ export function GitProjectMenu({
       if (target instanceof Element && target.closest(`[${GIT_SEARCH_DROPDOWN_ATTR}]`)) return
       onClose()
     }
+    window.addEventListener('keydown', onKeyCapture, true)
     window.addEventListener('keydown', onKey)
     window.addEventListener('pointerdown', onPointer, true)
     return () => {
+      window.removeEventListener('keydown', onKeyCapture, true)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pointerdown', onPointer, true)
     }

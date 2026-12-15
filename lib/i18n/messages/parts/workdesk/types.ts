@@ -151,6 +151,13 @@ export interface WorkdeskMessages {
     evidenceDesc: string
     openRepo: string
     selectPrompt: string
+    selectedCount: string
+    addToAgentBtn: string
+    quoteSelectedToAgent: string
+    ignoreSelectedBtn: string
+    ignoreSelectedSuccess: string
+    selectAllBtn: string
+    clearSelectionBtn: string
   }
   problemTitles: {
     merge: string

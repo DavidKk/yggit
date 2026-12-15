@@ -154,6 +154,13 @@ export const workdeskJa: { workdesk: WorkdeskMessages } = {
       evidenceDesc: 'クリックしてコミット履歴やファイル Diff に直接移動します',
       openRepo: 'リポジトリを開く',
       selectPrompt: '左側からタスク項目を選択してください',
+      selectedCount: '{count} 件選択中',
+      addToAgentBtn: 'Yggi に追加',
+      quoteSelectedToAgent: '選択した {count} 件を Yggi に引用',
+      ignoreSelectedBtn: '除外',
+      ignoreSelectedSuccess: 'このタスクで {count} 件のリポジトリを除外しました',
+      selectAllBtn: '全選択',
+      clearSelectionBtn: '解除',
     },
     problemTitles: {
       merge: 'マージが必要な乖離ブランチ',

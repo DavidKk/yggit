@@ -12,19 +12,23 @@ import { setWorkdeskContext } from '@/lib/agent/workdesk-context'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { withReturnTo } from '@/lib/navigation/detail-return'
+import { hasOpenUiOverlay, isEditableEscapeTarget, markEscapeHandled, wasEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
-import { dispatchWorkdeskCardQuote, dispatchWorkdeskTaskToAgent } from '@/lib/workdesk/agent-quote'
+import { dispatchWorkdeskCardQuote, dispatchWorkdeskItemsToAgent, dispatchWorkdeskTaskToAgent } from '@/lib/workdesk/agent-quote'
 import { WORKDESK_PRESET_I18N_KEYS, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import { dismissCard, undoDismissCard } from '@/lib/workdesk/storage'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { projectAgentTaskItems, projectAgentTaskToCard, useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
+import { useWorkdeskMultiSelect } from './useWorkdeskMultiSelect'
 import { useWorkdeskWatchRunController } from './useWorkdeskWatchRunController'
 import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
-import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
+import { getCrAnalysis, getItemCardSummary, getItemProblemTitle } from './workdesk-detail-helpers'
 import { CARD_I18N_MAP } from './WorkdeskCard'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
+import { WorkdeskSelectionActionBar } from './WorkdeskSelectionActionBar'
+import { WORKDESK_DEAL_KEYFRAMES, WorkdeskTaskItemCard } from './WorkdeskTaskItemCard'
 
 export { getCrAnalysis, getItemCardSummary, getItemProblemTitle }
 
@@ -311,6 +315,9 @@ export function WorkdeskTaskDetailView({
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
+  const leftColumnRef = useRef<HTMLDivElement>(null)
+  const [isIgnoringSelected, setIsIgnoringSelected] = useState(false)
+
   // Switch item smoothly without triggering Next.js route reload or remounting layout
   const handleSelectItem = useCallback(
     (itemId: string) => {
@@ -324,6 +331,13 @@ export function WorkdeskTaskDetailView({
     },
     [modeHref, taskId]
   )
+
+  const { selectedItems, selectedIdSet, isMultiSelectActive, handleItemClick, selectAll, clearSelection } = useWorkdeskMultiSelect({
+    taskId: effectiveCard?.id || taskId,
+    items: taskItems,
+    activeItemId: activeItem?.id || activeItemId,
+    onSelectItem: handleSelectItem,
+  })
 
   const handleReorderItems = useCallback((sourceId: string, targetId: string) => {
     if (!sourceId || !targetId || sourceId === targetId) return
@@ -381,6 +395,54 @@ export function WorkdeskTaskDetailView({
     [activeItem, cardTitle, effectiveCard, locale, matchedAgentTask]
   )
 
+  const handleSendSelectedToAgent = useCallback(() => {
+    if (!effectiveCard || selectedItems.length === 0) return
+    dispatchWorkdeskItemsToAgent({
+      card: effectiveCard,
+      cardTitle,
+      locale,
+      items: selectedItems,
+      getCrAnalysis,
+    })
+  }, [cardTitle, effectiveCard, locale, selectedItems])
+
+  const ignorableSelectedRepos = useMemo(() => {
+    if (!effectiveCard || effectiveCard.id === 'standard-project-organization') return []
+    const unique = new Map<string, { repoId: string; repoAlias?: string }>()
+    for (const item of selectedItems) {
+      const key = (item.repoId || item.repoAlias || '').trim()
+      if (!key) continue
+      const normalized = key.toLowerCase()
+      if (!unique.has(normalized)) {
+        unique.set(normalized, { repoId: item.repoId || key, repoAlias: item.repoAlias })
+      }
+    }
+    return [...unique.values()]
+  }, [effectiveCard, selectedItems])
+
+  const handleIgnoreSelectedRepos = useCallback(async () => {
+    if (!effectiveCard || ignorableSelectedRepos.length === 0 || isIgnoringSelected) return
+    setIsIgnoringSelected(true)
+    try {
+      for (const repo of ignorableSelectedRepos) {
+        await workdeskEngine.setProjectMark({
+          taskId: effectiveCard.id,
+          repoId: repo.repoId,
+          repoAlias: repo.repoAlias,
+          state: 'ignored',
+          markedBy: 'user',
+        })
+      }
+      if (matchedAgentTask) {
+        await refreshAgentTasks()
+      }
+      clearSelection()
+      notify.success(t('workdesk.detail.ignoreSelectedSuccess' as MessageKey, { count: ignorableSelectedRepos.length }))
+    } finally {
+      setIsIgnoringSelected(false)
+    }
+  }, [clearSelection, effectiveCard, ignorableSelectedRepos, isIgnoringSelected, matchedAgentTask, notify, refreshAgentTasks, t])
+
   // Collect cards upwards into top-left deck before collapsing back to board
   const handleCollapse = useCallback(() => {
     if (isGathering) return
@@ -404,24 +466,40 @@ export function WorkdeskTaskDetailView({
 
   // Return to the Workdesk board when pressing Escape unless an overlay or editable field handles it
   useEffect(() => {
-    const hasOpenOverlay = () => Boolean(document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], [data-popup-open]'))
     let overlayOpenAtKeyDown = false
 
     const handleKeyDownCapture = (event: KeyboardEvent) => {
-      overlayOpenAtKeyDown = event.key === 'Escape' ? hasOpenOverlay() : false
+      overlayOpenAtKeyDown = event.key === 'Escape' ? hasOpenUiOverlay() : false
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       const wasOverlayOpen = overlayOpenAtKeyDown
       overlayOpenAtKeyDown = false
-      if (event.key !== 'Escape') return
-      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (wasEscapeHandled(event) || event.isComposing) return
       const target = event.target instanceof HTMLElement ? event.target : null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+      if (isEditableEscapeTarget(target)) {
         return
       }
-      if (wasOverlayOpen || hasOpenOverlay()) return
-      event.preventDefault()
+      if (wasOverlayOpen || hasOpenUiOverlay()) return
+
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') {
+        const insideLeftList = Boolean(target && leftColumnRef.current?.contains(target))
+        const selectionEmpty = typeof window === 'undefined' || !window.getSelection()?.toString()
+        if ((insideLeftList || target === document.body) && selectionEmpty && taskItems.length > 1) {
+          event.preventDefault()
+          selectAll()
+        }
+        return
+      }
+
+      if (event.key !== 'Escape') return
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (isMultiSelectActive) {
+        markEscapeHandled(event)
+        clearSelection()
+        return
+      }
+      markEscapeHandled(event)
       handleCollapse()
     }
 
@@ -431,7 +509,7 @@ export function WorkdeskTaskDetailView({
       window.removeEventListener('keydown', handleKeyDownCapture, true)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [handleCollapse])
+  }, [clearSelection, handleCollapse, isMultiSelectActive, selectAll, taskItems.length])
 
   useWorkdeskWebMcp({
     enabled: enableWebMcp,
@@ -515,18 +593,13 @@ export function WorkdeskTaskDetailView({
     )
   }
 
-  const renderStateDot = (state: 'safe' | 'warn' | 'bad') => {
-    if (state === 'safe') return <span className="h-3.5 w-1 shrink-0 rounded-full bg-[#28a388]" aria-hidden="true" />
-    if (state === 'warn') return <span className="h-3.5 w-1 shrink-0 rounded-full bg-[#d8a646]" aria-hidden="true" />
-    return <span className="h-3.5 w-1 shrink-0 rounded-full bg-[#d96c61]" aria-hidden="true" />
-  }
-
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       {/* Main Split Layout: Left List + Right Evidence */}
       <div className="flex min-h-0 flex-1">
         {/* Left Column: Task Navigation List */}
         <div
+          ref={leftColumnRef}
           style={{ width: cardWidth ? Math.min(cardWidth, 300) + 24 : undefined }}
           className={cn('relative flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel-2/30', !cardWidth && 'w-64 sm:w-72 lg:w-80')}
         >
@@ -586,34 +659,7 @@ export function WorkdeskTaskDetailView({
           </div>
 
           {/* Keyframes for Dealing Downwards and Gathering Upwards */}
-          <style>{`
-            @keyframes workdeskCardDealDown {
-              0% {
-                transform: translate(var(--deal-x, 0px), var(--deal-y, 0px)) rotate(var(--deal-rot, 0deg));
-                opacity: var(--deal-start-opacity, 1);
-              }
-              25% {
-                opacity: 1;
-              }
-              100% {
-                transform: translate(0px, 0px) rotate(0deg);
-                opacity: 1;
-              }
-            }
-            @keyframes workdeskCardGatherUp {
-              0% {
-                transform: translate(0px, 0px) rotate(0deg);
-                opacity: 1;
-              }
-              75% {
-                opacity: var(--gather-mid-opacity, 1);
-              }
-              100% {
-                transform: translate(var(--deal-x, 0px), var(--deal-y, 0px)) rotate(var(--deal-rot, 0deg));
-                opacity: var(--gather-end-opacity, 1);
-              }
-            }
-          `}</style>
+          <style>{WORKDESK_DEAL_KEYFRAMES}</style>
 
           {/* Dealing Cards List with Progressive Infinite Scrolling */}
           <ScrollArea
@@ -624,136 +670,53 @@ export function WorkdeskTaskDetailView({
             indicator="vertical"
           >
             {renderedItems.map((item, itemIndex) => {
-              const isSelected = item.id === activeItem?.id
-              const isItemDragging = draggingItemId === item.id
-              const isItemOver = dragOverItemId === item.id
-
-              // Deal geometry: Items 1 and 2 start stacked directly behind item 0 (offsets +4px, +6px)
-              // and physically deal downwards out of the deck rather than shrinking inside.
-              const dealX = itemIndex === 1 ? '4px' : itemIndex >= 2 ? '6px' : '0px'
-              const dealY = itemIndex === 1 ? '-70px' : itemIndex >= 2 ? `${-(itemIndex * 74) + 6}px` : '0px'
-              const dealRot = itemIndex === 1 ? '0.6deg' : itemIndex >= 2 ? '1.2deg' : '0deg'
-              const dealStartOpacity = itemIndex <= 2 ? '1' : '0'
-              const gatherMidOpacity = itemIndex <= 2 ? '1' : '0.4'
-              const gatherEndOpacity = itemIndex <= 2 ? '1' : '0'
-
+              const isFocused = item.id === activeItem?.id
+              const isInMultiSelect = isMultiSelectActive && selectedIdSet.has(item.id)
               return (
-                <div
+                <WorkdeskTaskItemCard
                   key={item.id}
-                  data-testid={itemIndex === 1 && isMultiple ? 'card-stack-layer-middle' : itemIndex === 2 && isMultiple ? 'card-stack-layer-bottom' : undefined}
-                  className="relative shrink-0 select-none origin-top-left"
-                  style={
-                    {
-                      zIndex: Math.max(1, 30 - itemIndex),
-                      '--deal-x': dealX,
-                      '--deal-y': dealY,
-                      '--deal-rot': dealRot,
-                      '--deal-start-opacity': dealStartOpacity,
-                      '--gather-mid-opacity': gatherMidOpacity,
-                      '--gather-end-opacity': gatherEndOpacity,
-                      animation:
-                        isGathering && itemIndex > 0
-                          ? `workdeskCardGatherUp 220ms cubic-bezier(0.2, 0.8, 0.2, 1) ${Math.max(0, 3 - Math.min(itemIndex, 3)) * 20}ms both`
-                          : isDealing && itemIndex > 0
-                            ? `workdeskCardDealDown 340ms cubic-bezier(0.16, 1, 0.3, 1) ${Math.min(itemIndex - 1, 5) * 45}ms both`
-                            : undefined,
-                    } as React.CSSProperties
-                  }
-                >
-                  <div
-                    draggable={true}
-                    onDragStart={(e) => {
-                      e.stopPropagation()
-                      e.dataTransfer.setData('text/plain', item.id)
-                      e.dataTransfer.effectAllowed = 'move'
-                      setDraggingItemId(item.id)
-                    }}
-                    onDragEnd={() => {
-                      setDraggingItemId(null)
-                      setDragOverItemId(null)
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      e.dataTransfer.dropEffect = 'move'
-                      if (dragOverItemId !== item.id) {
-                        setDragOverItemId(item.id)
-                      }
-                    }}
-                    onDragLeave={() => {
-                      setDragOverItemId(null)
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      const srcId = e.dataTransfer.getData('text/plain') || draggingItemId
-                      if (srcId && srcId !== item.id) {
-                        handleReorderItems(srcId, item.id)
-                      }
-                      setDraggingItemId(null)
-                      setDragOverItemId(null)
-                    }}
-                    onClick={() => handleSelectItem(item.id)}
-                    className={cn(
-                      'group relative z-10 flex h-[62px] min-h-[62px] w-full cursor-pointer flex-col justify-center rounded-xl border p-2.5 shadow-xs transition-all duration-150 select-none shrink-0',
-                      isSelected
-                        ? 'border-[#b5ddd4] bg-[#f8fcfa] shadow-xs dark:border-emerald-700/60 dark:bg-emerald-950/30'
-                        : 'border-line bg-panel hover:border-[#b5ddd4] hover:bg-[#f8fcfa] hover:shadow-sm dark:hover:border-emerald-700/50 dark:hover:bg-emerald-950/20',
-                      isItemDragging && 'opacity-40 scale-[0.98]',
-                      isItemOver && 'ring-1 ring-accent',
-                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40'
-                    )}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        handleSelectItem(item.id)
-                      }
-                    }}
-                    aria-label={`${item.repoAlias ? `${item.repoAlias} · ${item.name}` : item.name} - ${localizeWorkdeskSummary(item.summary, t)}`}
-                  >
-                    {/* Top row: Title + Quick Quote to Agent + Status Dot (Identical alignment to WorkdeskCard) */}
-                    <div className="flex w-full items-start justify-between gap-2">
-                      <span className="line-clamp-1 text-xs font-semibold leading-tight text-ink transition-colors group-hover:text-ink-vivid">
-                        {item.repoAlias ? `${item.repoAlias} · ${item.name}` : item.name}
-                      </span>
-
-                      {/* Right Status Dot & Agent Quick Action */}
-                      <div className="flex shrink-0 items-center gap-1.5 -mr-0.5">
-                        <Tooltip content={t('git.operations.quoteToAgent') || 'Quote to Yggi'} placement="top">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleSendToAgent(item)
-                            }}
-                            className="flex size-5 items-center justify-center rounded-md text-ink-muted opacity-0 group-hover:opacity-100 hover:bg-accent/15 hover:text-accent transition-all duration-150 cursor-pointer"
-                            aria-label={t('git.operations.quoteToAgent') || 'Quote to Yggi'}
-                          >
-                            <LuBot className="size-3" aria-hidden="true" />
-                          </button>
-                        </Tooltip>
-                        <Tooltip
-                          content={
-                            item.state === 'safe'
-                              ? t('workdesk.ui.stateSafeTooltip' as MessageKey)
-                              : item.state === 'warn'
-                                ? t('workdesk.ui.stateWarnTooltip' as MessageKey)
-                                : t('workdesk.ui.stateBadTooltip' as MessageKey)
-                          }
-                          placement="top"
-                        >
-                          <span className="inline-flex items-center cursor-default">{renderStateDot(item.state)}</span>
-                        </Tooltip>
-                      </div>
-                    </div>
-
-                    {/* Bottom row: Item summary (Identical font size, weight, and mt-1 margin to WorkdeskCard) */}
-                    <div className="mt-1 flex items-center gap-3 text-[11px] font-medium leading-tight text-ink-muted">
-                      <span className="line-clamp-1">{getItemCardSummary(item.summary, t)}</span>
-                    </div>
-                  </div>
-                </div>
+                  item={item}
+                  itemIndex={itemIndex}
+                  isMultiple={isMultiple}
+                  isGathering={isGathering}
+                  isDealing={isDealing}
+                  isFocused={isFocused}
+                  isInMultiSelect={isInMultiSelect}
+                  isMultiSelectActive={isMultiSelectActive}
+                  selectedCount={selectedItems.length}
+                  isItemDragging={draggingItemId === item.id}
+                  isItemOver={dragOverItemId === item.id}
+                  onDragStart={(id) => setDraggingItemId(id)}
+                  onDragEnd={() => {
+                    setDraggingItemId(null)
+                    setDragOverItemId(null)
+                  }}
+                  onDragOver={(id) => {
+                    if (dragOverItemId !== id) {
+                      setDragOverItemId(id)
+                    }
+                  }}
+                  onDragLeave={() => setDragOverItemId(null)}
+                  onDrop={(e, targetId) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    const srcId = e.dataTransfer.getData('text/plain') || draggingItemId
+                    if (srcId && srcId !== targetId) {
+                      handleReorderItems(srcId, targetId)
+                    }
+                    setDraggingItemId(null)
+                    setDragOverItemId(null)
+                  }}
+                  onCardClick={handleItemClick}
+                  onQuoteAgent={() => {
+                    if (isInMultiSelect) {
+                      handleSendSelectedToAgent()
+                    } else {
+                      handleSendToAgent(item)
+                    }
+                  }}
+                  t={t}
+                />
               )
             })}
 
@@ -810,6 +773,18 @@ export function WorkdeskTaskDetailView({
           handleSendToAgent={handleSendToAgent}
         />
       </div>
+
+      <WorkdeskSelectionActionBar
+        selectedCount={selectedItems.length}
+        totalCount={taskItems.length}
+        canIgnore={ignorableSelectedRepos.length > 0}
+        isIgnoring={isIgnoringSelected}
+        t={t}
+        onSelectAll={selectAll}
+        onClearSelection={clearSelection}
+        onAddToAgent={handleSendSelectedToAgent}
+        onIgnoreSelected={() => void handleIgnoreSelectedRepos()}
+      />
     </div>
   )
 }

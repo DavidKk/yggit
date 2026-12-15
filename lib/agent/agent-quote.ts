@@ -35,6 +35,8 @@ export interface AgentReference {
 
 export interface AgentOpenEventDetail {
   reference?: AgentReference
+  references?: AgentReference[]
+  mode?: 'append' | 'replace'
   prompt?: string
   target?: AgentQuoteTarget
 }
@@ -42,6 +44,7 @@ export interface AgentOpenEventDetail {
 export interface QuoteOptions {
   extraPrompt?: string
   target?: AgentQuoteTarget
+  mode?: 'append' | 'replace'
 }
 
 /**
@@ -64,17 +67,29 @@ export function isAgentSidebarOpen(): boolean {
  * - If sidebar IS open, quotes route directly into the sidebar (AgentWorkspace).
  * - Explicit target override ('sidebar' or 'bottom') can be passed in options.
  */
-export function quoteToAgent(referenceOrPrompt: AgentReference | string, options?: QuoteOptions | string) {
+export function quoteToAgent(referenceOrPrompt: AgentReference | AgentReference[] | string, options?: QuoteOptions | string) {
   if (typeof window === 'undefined') return
 
   const extraPrompt = typeof options === 'string' ? options : options?.extraPrompt
   const preferredTarget = typeof options === 'object' ? options?.target : undefined
+  const mode = typeof options === 'object' ? options?.mode : undefined
 
   let reference: AgentReference | undefined
+  let references: AgentReference[] | undefined
   let prompt: string | undefined
 
   if (typeof referenceOrPrompt === 'string') {
     prompt = referenceOrPrompt
+  } else if (Array.isArray(referenceOrPrompt)) {
+    const cleaned = referenceOrPrompt.filter(Boolean)
+    if (cleaned.length === 0) return
+    references = cleaned
+    if (cleaned.length === 1) {
+      reference = cleaned[0]
+      prompt = extraPrompt || cleaned[0].prompt || cleaned[0].title
+    } else {
+      prompt = extraPrompt || cleaned.map((item) => item.prompt || item.title).join('\n\n')
+    }
   } else {
     reference = referenceOrPrompt
     prompt = extraPrompt || reference.prompt || reference.title
@@ -86,6 +101,8 @@ export function quoteToAgent(referenceOrPrompt: AgentReference | string, options
     new CustomEvent<AgentOpenEventDetail>('yggit:agent_open', {
       detail: {
         reference,
+        ...(references ? { references } : {}),
+        ...(mode ? { mode } : {}),
         prompt,
         target: resolvedTarget,
       },
@@ -217,8 +234,9 @@ export function quoteWorkdeskTaskToAgent(params: {
   solution?: string
   scope?: string
   target?: AgentQuoteTarget
+  mode?: 'append' | 'replace'
 }) {
-  const { title, prompt, target, ...rest } = params
+  const { title, prompt, target, mode, ...rest } = params
   const defaultPrompt = prompt || `请协助分析并处理任务【${title}】。`
   quoteToAgent(
     {
@@ -227,7 +245,7 @@ export function quoteWorkdeskTaskToAgent(params: {
       prompt: defaultPrompt,
       ...rest,
     },
-    { target }
+    { target, mode }
   )
 }
 
@@ -254,7 +272,7 @@ export function quoteCreateWorkdeskSkillToAgent(options?: { title?: string; guid
       context,
       prompt: guideContext,
     },
-    { target: options?.target }
+    { target: options?.target, mode: 'replace' }
   )
 }
 
@@ -264,7 +282,7 @@ export function quoteCreateWorkdeskSkillToAgent(options?: { title?: string; guid
 export function useAgentQuote() {
   const isSidebarOpen = typeof window !== 'undefined' ? isAgentSidebarOpen() : false
 
-  const quote = useCallback((referenceOrPrompt: AgentReference | string, options?: QuoteOptions | string) => {
+  const quote = useCallback((referenceOrPrompt: AgentReference | AgentReference[] | string, options?: QuoteOptions | string) => {
     quoteToAgent(referenceOrPrompt, options)
   }, [])
 

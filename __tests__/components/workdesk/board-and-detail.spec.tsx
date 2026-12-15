@@ -685,4 +685,111 @@ describe('Workdesk Components', () => {
     })
     expect(mockReplace).not.toHaveBeenCalled()
   })
+
+  it('supports Cmd+Click and Shift+Click multi-select, Escape clearing multi-select first, and dispatching selected items to Yggi or ignoring them', async () => {
+    const item2: WorkItem = { ...sampleItem, id: 'item2', repoId: 'repo-b', repoAlias: 'Repo B', name: 'main', summary: 'Archived upstream' }
+    const item3: WorkItem = { ...sampleItem, id: 'item3', repoId: 'repo-c', repoAlias: 'Repo C', name: 'master', summary: 'Not found upstream' }
+    const multiCard: WorkCard = { ...sampleCard, id: 'remote-health-audit', title: 'Remote Health', itemIds: ['item1', 'item2', 'item3'] }
+    const onCollapse = jest.fn()
+    const dispatchSpy = jest.spyOn(window, 'dispatchEvent')
+
+    const { workdeskEngine } = await import('@/lib/workdesk/engine')
+    const markSpy = jest.spyOn(workdeskEngine, 'setProjectMark').mockResolvedValue()
+
+    act(() => {
+      root.render(
+        <WorkdeskTaskDetailView taskId="remote-health-audit" initialCard={multiCard} initialItems={[sampleItem, item2, item3]} initialItemId="item1" onCollapse={onCollapse} />
+      )
+    })
+
+    const card1 = host.querySelector('[data-item-id="item1"]') as HTMLElement | null
+    const card3 = host.querySelector('[data-item-id="item3"]') as HTMLElement | null
+    expect(card1).not.toBeNull()
+    expect(card3).not.toBeNull()
+
+    // Cmd+Click on card3 while item1 is focused toggles both item1 & item3
+    act(() => {
+      card3?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))
+    })
+    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).not.toBeNull()
+    expect(card3?.getAttribute('data-multi-selected')).toBe('true')
+    expect(card1?.getAttribute('data-multi-selected')).toBe('true')
+    expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBeNull()
+
+    // Clicking "Add to Yggi" sends both selected items in `detail.references`
+    const addBtn = host.querySelector('[data-testid="workdesk-selection-agent-btn"]') as HTMLButtonElement | null
+    act(() => {
+      addBtn?.click()
+    })
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'yggit:agent_open',
+        detail: expect.objectContaining({
+          mode: 'append',
+          references: expect.arrayContaining([
+            expect.objectContaining({ itemId: 'item1', taskId: 'remote-health-audit' }),
+            expect.objectContaining({ itemId: 'item3', taskId: 'remote-health-audit' }),
+          ]),
+        }),
+      })
+    )
+
+    // First Escape clears multi-select without collapsing the view
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).toBeNull()
+    expect(onCollapse).not.toHaveBeenCalled()
+
+    // Click card1 cleanly, then Shift+Click card3 selects all 3 items (item1..item3)
+    act(() => {
+      card1?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      card3?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))
+    })
+    expect(card1?.getAttribute('data-multi-selected')).toBe('true')
+    expect(host.querySelector('[data-item-id="item2"]')?.getAttribute('data-multi-selected')).toBe('true')
+    expect(card3?.getAttribute('data-multi-selected')).toBe('true')
+
+    // Ignore button marks each selected repository as ignored for this task
+    const ignoreBtn = host.querySelector('[data-testid="workdesk-selection-ignore-btn"]') as HTMLButtonElement | null
+    await act(async () => {
+      ignoreBtn?.click()
+    })
+    expect(markSpy).toHaveBeenCalledTimes(3)
+    expect(markSpy).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'remote-health-audit', repoId: 'repo-b', state: 'ignored', markedBy: 'user' }))
+    expect(host.querySelector('[data-testid="workdesk-selection-action-bar"]')).toBeNull()
+
+    // Second Escape when not multi-selecting collapses back to board
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(onCollapse).toHaveBeenCalledTimes(1)
+
+    markSpy.mockRestore()
+    dispatchSpy.mockRestore()
+  })
+
+  it('builds canonical /git links instead of raw encoded filesystem paths when navigating from Workdesk items', async () => {
+    const { buildWorkdeskGitHref } = await import('@/lib/workdesk/git-links')
+    const localHref = (p: string) => `/local${p}`
+    const project = {
+      id: 'proj-sline',
+      name: 'sline-theme-editor',
+      group: 'Work',
+      host: 'gitlab' as const,
+      localPath: '/Users/davidjones/Develop/sl/sline-theme-editor',
+      httpsUrl: 'https://git.inshopline.com/shopline/center-1/sline-theme-editor.git',
+      local: true,
+      remote: true,
+      authorized: true,
+    }
+
+    expect(buildWorkdeskGitHref({ repoId: project.localPath, project, modeHref: localHref })).toBe(
+      '/local/git/git.inshopline.com/shopline/center-1/sline-theme-editor?remote=https%3A%2F%2Fgit.inshopline.com%2Fshopline%2Fcenter-1%2Fsline-theme-editor.git'
+    )
+    expect(buildWorkdeskGitHref({ repoId: project.localPath, project, branch: 'master', modeHref: localHref })).toBe(
+      '/local/git/git.inshopline.com/shopline/center-1/sline-theme-editor/branch/master?remote=https%3A%2F%2Fgit.inshopline.com%2Fshopline%2Fcenter-1%2Fsline-theme-editor.git'
+    )
+    expect(buildWorkdeskGitHref({ repoId: '/Users/davidjones/Develop/offline-repo', modeHref: localHref })).toMatch(/^\/local\/git\/l_[a-f0-9]+$/)
+  })
 })

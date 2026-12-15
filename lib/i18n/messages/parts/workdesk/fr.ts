@@ -154,6 +154,13 @@ export const workdeskFr: { workdesk: WorkdeskMessages } = {
       evidenceDesc: 'Cliquer pour accéder directement aux commits ou fichiers modifiés',
       openRepo: 'Ouvrir le dépôt',
       selectPrompt: 'Sélectionnez une tâche à gauche',
+      selectedCount: '{count} sélectionné(s)',
+      addToAgentBtn: 'Ajouter à Yggi',
+      quoteSelectedToAgent: 'Citer {count} éléments dans Yggi',
+      ignoreSelectedBtn: 'Ignorer',
+      ignoreSelectedSuccess: '{count} dépôts ignorés pour cette tâche',
+      selectAllBtn: 'Tout',
+      clearSelectionBtn: 'Effacer',
     },
     problemTitles: {
       merge: 'Branche divergente à fusionner',

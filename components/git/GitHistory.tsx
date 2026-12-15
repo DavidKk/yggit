@@ -14,6 +14,7 @@ import { getGitDriver } from '@/lib/git/driver'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import type { MrLogFindRequest } from '@/lib/git/mr-links'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
+import { markEscapeHandled } from '@/lib/ui/escape-guard'
 
 type Props = {
   repo: string
@@ -562,6 +563,7 @@ export function GitHistory({
     if (!showFind) return
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        markEscapeHandled(event)
         if (query) setQuery('')
         closeFind()
         return

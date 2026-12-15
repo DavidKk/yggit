@@ -13,6 +13,8 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     ...gitAgentEn.gitAgent,
     branchAudit: branchAuditJa,
     quoteFollowUpPlaceholder: '追加の質問を入力するか、Enter キーで引用を送信…',
+    clearAllReferences: 'すべて解除',
+    moreReferencesHint: '{count} 件の参照項目',
     barDragHint: 'ドラッグして位置を変更',
     barPlaceholder: 'Yggi に質問する (例: 本日のマージ確認 / ブランチ汚染調査)...',
     barAria: 'Yggi アシスタント',

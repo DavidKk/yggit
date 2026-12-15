@@ -154,6 +154,13 @@ export const workdeskDe: { workdesk: WorkdeskMessages } = {
       evidenceDesc: 'Klicken, um direkt zur Commit-Historie oder zum Diff zu springen',
       openRepo: 'Repository öffnen',
       selectPrompt: 'Bitte links eine Aufgabe auswählen',
+      selectedCount: '{count} ausgewählt',
+      addToAgentBtn: 'Zu Yggi hinzufügen',
+      quoteSelectedToAgent: '{count} ausgewählte Einträge an Yggi senden',
+      ignoreSelectedBtn: 'Ignorieren',
+      ignoreSelectedSuccess: '{count} Repositories für diese Aufgabe ignoriert',
+      selectAllBtn: 'Alle',
+      clearSelectionBtn: 'Leeren',
     },
     problemTitles: {
       merge: 'Divergierter Branch erfordert Merge',

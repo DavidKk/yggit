@@ -1,19 +1,20 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { LuBot, LuSend, LuSparkles, LuSquare, LuX } from 'react-icons/lu'
+import { LuSend, LuSparkles, LuSquare } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import { type AgentOpenEventDetail, type AgentReference, isAgentSidebarOpen } from '@/lib/agent/agent-quote'
-import { getQuotedMessage } from '@/lib/agent/message-reference'
+import { getQuotedMessage, mergeAgentReferences } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { cn } from '@/lib/utils'
 
 import { ActiveModelRunsPopover } from './ActiveModelRunsPopover'
 import { AgentFairyIcon } from './AgentFairyIcon'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
+import { AgentReferencePills } from './AgentReferencePills'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 import { GitAgentBarGhosts } from './GitAgentBarGhosts'
 import { GitAgentQuickCard } from './GitAgentQuickCard'
@@ -57,7 +58,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
   const isAtConcurrentCap = activeRuns.length >= maxConcurrentRuns
 
   const [input, setInput] = useState('')
-  const [reference, setReference] = useState<AgentReference | null>(null)
+  const [references, setReferences] = useState<AgentReference[]>([])
   const isModelBlocked = !isModelAllowed(config.model, modelFilter)
   const [expanded, setExpanded] = useState(false)
   const [displayText, setDisplayText] = useState('')
@@ -234,8 +235,9 @@ export function GitAgentBar({ repoPath, className }: Props) {
       if (detail?.target === 'sidebar' || dockMode !== 'collapsed' || isAgentSidebarOpen()) return
 
       openBar()
-      if (detail?.reference) {
-        setReference(detail.reference)
+      const incoming = detail?.references?.length ? detail.references : detail?.reference ? [detail.reference] : []
+      if (incoming.length > 0) {
+        setReferences((prev) => mergeAgentReferences(prev, incoming, detail?.mode ?? 'append'))
         setTimeout(() => {
           inputRef.current?.focus()
         }, 450)
@@ -363,7 +365,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
       const isInsideCard = Boolean(containerRef.current?.contains(target))
 
       if (!isInsideForm && !isInsideCard) {
-        if (!input.trim() && !reference && !isProcessing) {
+        if (!input.trim() && references.length === 0 && !isProcessing) {
           if (quickCardOpen) {
             handleCollapseCard('close')
           } else {
@@ -374,7 +376,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
     }
     document.addEventListener('pointerdown', handleClickOutside)
     return () => document.removeEventListener('pointerdown', handleClickOutside)
-  }, [expanded, quickCardOpen, input, reference, isProcessing, closeBar, isClosing, isCollapsingCard, handleCollapseCard])
+  }, [expanded, quickCardOpen, input, references.length, isProcessing, closeBar, isClosing, isCollapsingCard, handleCollapseCard])
 
   // Auto-open quick card when processing starts if not docked
   useEffect(() => {
@@ -386,12 +388,13 @@ export function GitAgentBar({ repoPath, className }: Props) {
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const trimmed = input.trim()
-    if ((!trimmed && !reference) || isModelBlocked) return
+    if ((!trimmed && references.length === 0) || isModelBlocked) return
 
+    const currentRefs = references
     setInput('')
-    setReference(null)
+    setReferences([])
     setQuickCardOpen(true)
-    if (reference) await sendMessage(trimmed, repoPath, { quotedMessage: getQuotedMessage(reference, trimmed) })
+    if (currentRefs.length > 0) await sendMessage(trimmed, repoPath, { quotedMessage: getQuotedMessage(currentRefs, trimmed) })
     else await sendMessage(trimmed, repoPath)
   }
 
@@ -681,39 +684,20 @@ export function GitAgentBar({ repoPath, className }: Props) {
               : 'opacity-0 -translate-x-2 pointer-events-none transition-[opacity,transform] duration-150 ease-in'
           )}
         >
-          {/* Reference Citation Chip */}
-          {reference && (
-            <span
-              className="flex max-w-[160px] shrink-0 items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent animate-in fade-in zoom-in-95 duration-150"
-              title={reference.summary ? `${reference.title} — ${reference.summary}` : reference.title}
-            >
-              {reference.kind === 'skill' ? (
-                <LuSparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />
-              ) : (
-                <LuBot className="size-3 shrink-0 text-accent" aria-hidden="true" />
-              )}
-              <span className="truncate">{reference.title}</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setReference(null)
-                }}
-                className="ml-0.5 rounded-full p-0.5 text-accent/70 hover:bg-accent/20 hover:text-accent focus:outline-none cursor-pointer"
-                title={t('common.remove') || 'Remove reference'}
-                aria-label={t('common.remove') || 'Remove reference'}
-              >
-                <LuX className="size-2.5" />
-              </button>
-            </span>
-          )}
+          {/* Reference Citation Chips */}
+          <AgentReferencePills
+            references={references}
+            variant="bar"
+            onRemoveIndex={(idx) => setReferences((prev) => prev.filter((_, i) => i !== idx))}
+            onClearAll={() => setReferences([])}
+          />
 
           <input
             ref={inputRef}
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={reference ? t('gitAgent.quoteFollowUpPlaceholder') : t('gitAgent.barPlaceholder')}
+            placeholder={references.length > 0 ? t('gitAgent.quoteFollowUpPlaceholder') : t('gitAgent.barPlaceholder')}
             className="min-w-0 flex-1 bg-transparent px-1 text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none"
             tabIndex={contentVisible ? 0 : -1}
           />
@@ -753,8 +737,8 @@ export function GitAgentBar({ repoPath, className }: Props) {
 
           {/* Send / Stop Button */}
           {(() => {
-            const hasSubmitPayload = Boolean(input.trim() || reference)
-            const quotedTargetRunId = typeof reference?.quotedRunId === 'string' ? reference.quotedRunId : undefined
+            const hasSubmitPayload = Boolean(input.trim() || references.length > 0)
+            const quotedTargetRunId = references.length === 1 && typeof references[0]?.quotedRunId === 'string' ? references[0].quotedRunId : undefined
             const canSteerTarget = Boolean(quotedTargetRunId && activeRuns.some((r) => r.runId === quotedTargetRunId))
             const canStop = isProcessing && !hasSubmitPayload
             const disabled = !canStop && (!hasSubmitPayload || isModelBlocked || (isAtConcurrentCap && !canSteerTarget))

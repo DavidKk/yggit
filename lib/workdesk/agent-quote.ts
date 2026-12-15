@@ -1,4 +1,4 @@
-import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
+import { type AgentReference, quoteToAgent, quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import { resolveApprovalCopyLocale } from '@/lib/agent/approval-summary-copy'
 import type { Locale } from '@/lib/i18n/locales'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
@@ -70,20 +70,17 @@ export function dispatchWorkdeskCardQuote(params: { card: WorkCard; cardTitle: s
 }
 
 /**
- * Formats workdesk item/watch context and dispatches it into the agent quote store.
+ * Builds a structured AgentReference payload for a single Workdesk finding item.
  */
-export function dispatchWorkdeskTaskToAgent({ card, cardTitle, locale, matchedAgentTask, target, getCrAnalysis }: SendWorkdeskTaskToAgentParams) {
-  if (!target && matchedAgentTask) {
-    quoteWorkdeskTaskToAgent({
-      title: cardTitle,
-      taskId: card.id,
-      scope: card.scope,
-      prompt: `请协助检查并评估工作台关注任务【${cardTitle}】：\n- 关注规则：${matchedAgentTask.instruction}\n- 适用范围：${card.scope}`,
-    })
-    return
-  }
-  if (!target) return
-
+export function buildWorkdeskItemReference(params: {
+  card: WorkCard
+  cardTitle: string
+  locale: string
+  target: WorkItem
+  getCrAnalysis: (cardId: string, item: WorkItem, locale: string) => { cause: string; risk: string; solution: string }
+  includeBranchInTitle?: boolean
+}): AgentReference {
+  const { card, cardTitle, locale, target, getCrAnalysis, includeBranchInTitle = false } = params
   const cr = getCrAnalysis(card.id, target, locale)
   const isEn = locale.startsWith('en')
   const targetBranchMeta = typeof target.meta?.targetBranch === 'string' ? target.meta.targetBranch : ''
@@ -119,11 +116,14 @@ ${cr.solution}
 
 请参考上述推荐解决方案，协助执行或自动化处理此任务。`
 
-  const refTitle = target.repoAlias ? `${cardTitle} · ${target.repoAlias}` : cardTitle
+  const branchSuffix = includeBranchInTitle && target.name ? ` · ${target.name}` : ''
+  const refTitle = target.repoAlias ? `${cardTitle} · ${target.repoAlias}${branchSuffix}` : includeBranchInTitle && target.name ? `${cardTitle} · ${target.name}` : cardTitle
 
-  quoteWorkdeskTaskToAgent({
+  return {
     title: refTitle,
+    kind: 'task',
     prompt,
+    context: prompt,
     taskId: card.id,
     itemId: target.id,
     repoId: target.repoId,
@@ -131,5 +131,44 @@ ${cr.solution}
     branch: target.name,
     summary: target.summary,
     solution: cr.solution,
-  })
+  }
+}
+
+/**
+ * Formats workdesk item/watch context and dispatches it into the agent quote store.
+ */
+export function dispatchWorkdeskTaskToAgent({ card, cardTitle, locale, matchedAgentTask, target, getCrAnalysis }: SendWorkdeskTaskToAgentParams) {
+  if (!target && matchedAgentTask) {
+    quoteWorkdeskTaskToAgent({
+      title: cardTitle,
+      taskId: card.id,
+      scope: card.scope,
+      prompt: `请协助检查并评估工作台关注任务【${cardTitle}】：\n- 关注规则：${matchedAgentTask.instruction}\n- 适用范围：${card.scope}`,
+    })
+    return
+  }
+  if (!target) return
+
+  const ref = buildWorkdeskItemReference({ card, cardTitle, locale, target, getCrAnalysis })
+  quoteToAgent(ref, { mode: 'append' })
+}
+
+/**
+ * Dispatches multiple selected Workdesk items as cumulative Agent references for targeted batch processing.
+ */
+export function dispatchWorkdeskItemsToAgent(params: {
+  card: WorkCard
+  cardTitle: string
+  locale: string
+  items: WorkItem[]
+  getCrAnalysis: (cardId: string, item: WorkItem, locale: string) => { cause: string; risk: string; solution: string }
+}) {
+  const { card, cardTitle, locale, items, getCrAnalysis } = params
+  if (items.length === 0) return
+  if (items.length === 1) {
+    dispatchWorkdeskTaskToAgent({ card, cardTitle, locale, target: items[0], getCrAnalysis })
+    return
+  }
+  const refs = items.map((target) => buildWorkdeskItemReference({ card, cardTitle, locale, target, getCrAnalysis, includeBranchInTitle: true }))
+  quoteToAgent(refs, { mode: 'append' })
 }

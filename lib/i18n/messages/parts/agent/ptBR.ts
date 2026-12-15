@@ -11,6 +11,8 @@ export const gitAgentPtBR: { gitAgent: GitAgentMessages } = {
     ...gitAgentEn.gitAgent,
     barDragHint: 'Arraste para reposicionar',
     barPlaceholder: 'Perguntar ao Yggi (ex: merges de hoje / verificação de branches)...',
+    clearAllReferences: 'Limpar tudo',
+    moreReferencesHint: '{count} itens referenciados',
     settingsTitle: 'Configurações',
     tabModels: 'Provedor de Modelos',
     tabPrivacy: 'Privacidade e Redação',

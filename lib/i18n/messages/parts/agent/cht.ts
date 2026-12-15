@@ -13,6 +13,8 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     ...gitAgentZh.gitAgent,
     branchAudit: branchAuditCht,
     quoteFollowUpPlaceholder: '輸入追問，或按 Enter 傳送引用…',
+    clearAllReferences: '清空引用',
+    moreReferencesHint: '共引用 {count} 項',
     barDragHint: '按住拖曳位置',
     barPlaceholder: '向 Yggi 提問（如：查詢今日 merge / 分支污染排查）...',
     settingsTitle: '設定',

@@ -154,6 +154,13 @@ export const workdeskKo: { workdesk: WorkdeskMessages } = {
       evidenceDesc: '클릭해 커밋 이력이나 파일 Diff로 바로 이동합니다',
       openRepo: '저장소 열기',
       selectPrompt: '왼쪽에서 작업 항목을 선택하세요',
+      selectedCount: '{count}개 선택됨',
+      addToAgentBtn: 'Yggi에 추가',
+      quoteSelectedToAgent: '선택한 {count}개 항목을 Yggi에 인용',
+      ignoreSelectedBtn: '무시',
+      ignoreSelectedSuccess: '이 작업에서 {count}개 저장소를 무시했습니다',
+      selectAllBtn: '전체',
+      clearSelectionBtn: '해제',
     },
     problemTitles: {
       merge: '병합이 필요한 분기 브랜치',

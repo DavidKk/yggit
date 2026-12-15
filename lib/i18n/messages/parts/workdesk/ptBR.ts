@@ -154,6 +154,13 @@ export const workdeskPtBR: { workdesk: WorkdeskMessages } = {
       evidenceDesc: 'Clique para ir direto ao histórico de commits ou Diff',
       openRepo: 'Abrir Repositório',
       selectPrompt: 'Selecione um item de tarefa à esquerda',
+      selectedCount: '{count} selecionado(s)',
+      addToAgentBtn: 'Adicionar ao Yggi',
+      quoteSelectedToAgent: 'Citar {count} itens no Yggi',
+      ignoreSelectedBtn: 'Ignorar',
+      ignoreSelectedSuccess: '{count} repositórios ignorados para esta tarefa',
+      selectAllBtn: 'Tudo',
+      clearSelectionBtn: 'Limpar',
     },
     problemTitles: {
       merge: 'Branch Divergente Requer Merge',

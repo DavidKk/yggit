@@ -11,6 +11,8 @@ export const gitAgentEs: { gitAgent: GitAgentMessages } = {
     ...gitAgentEn.gitAgent,
     barDragHint: 'Arrastra para mover',
     barPlaceholder: 'Preguntar a Yggi (ej: merges de hoy / revisión de ramas)...',
+    clearAllReferences: 'Limpiar todo',
+    moreReferencesHint: '{count} elementos referenciados',
     settingsTitle: 'Configuración',
     tabModels: 'Modelos',
     tabPrivacy: 'Privacidad y Redacción',

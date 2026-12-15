@@ -15,6 +15,7 @@ import type { MessageKey, MessageParams } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
+import { buildWorkdeskGitHref, useWorkdeskProjectLookup } from '@/lib/workdesk/git-links'
 import { recordWorkdeskHandoffEpisode } from '@/lib/workdesk/handoff'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
@@ -61,6 +62,7 @@ export function WorkdeskEvidencePanel({
   handleSendToAgent,
 }: WorkdeskEvidencePanelProps) {
   const modeHref = useModeHref()
+  const matchedProject = useWorkdeskProjectLookup(activeItem?.repoId)
   const confirmModal = useOptionalConfirm()
   const notify = useNotification()
   const [cleaningItemId, setCleaningItemId] = useState<string | null>(null)
@@ -256,7 +258,7 @@ export function WorkdeskEvidencePanel({
                 <span className="w-16 shrink-0 whitespace-nowrap text-[11px] font-medium text-ink-muted sm:w-20">{t('workdesk.detail.targetProject')}</span>
                 <div className="flex min-w-0 flex-1 items-center">
                   <Link
-                    href={modeHref(`/git/${encodeURIComponent(activeItem.repoId)}`)}
+                    href={buildWorkdeskGitHref({ repoId: activeItem.repoId, project: matchedProject, modeHref })}
                     onClick={() => recordWorkdeskHandoffEpisode({ cardId: card.id, cardTitle: card.title, item: activeItem })}
                     className="truncate font-semibold text-ink hover:text-accent hover:underline transition-colors"
                     title={activeItem.repoAlias}
@@ -273,7 +275,7 @@ export function WorkdeskEvidencePanel({
                 <span className="w-16 shrink-0 whitespace-nowrap text-[11px] font-medium text-ink-muted sm:w-20">{t('workdesk.detail.problemBranch')}</span>
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   <Link
-                    href={modeHref(`/git/${encodeURIComponent(activeItem.repoId)}/branch/${encodeURIComponent(activeItem.name)}`)}
+                    href={buildWorkdeskGitHref({ repoId: activeItem.repoId, project: matchedProject, branch: activeItem.name, modeHref })}
                     onClick={() => recordWorkdeskHandoffEpisode({ cardId: card.id, cardTitle: card.title, item: activeItem })}
                     className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink hover:text-accent hover:underline transition-colors break-all select-all"
                     title={activeItem.name}

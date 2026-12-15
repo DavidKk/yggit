@@ -8,6 +8,7 @@ import { Badge } from '@/components/sk'
 import { getDriverMode, useModeHref } from '@/lib/git/driver'
 import type { MessageKey, MessageParams } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { buildWorkdeskGitHref, useWorkdeskProjectLookup } from '@/lib/workdesk/git-links'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 import type { WorkdeskEvidenceCodeBlock, WorkdeskItemEvidencePayload } from '@/services/git/workdesk-item-evidence'
 
@@ -31,6 +32,7 @@ function parseLocalSnippetBlock(snippet: string, filePath: string): WorkdeskEvid
 
 export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; item: WorkItem; t: (key: MessageKey, params?: MessageParams) => string }) {
   const modeHref = useModeHref()
+  const matchedProject = useWorkdeskProjectLookup(item.repoId)
   const [liveEvidence, setLiveEvidence] = useState<WorkdeskItemEvidencePayload | null>(null)
   const [loadingLive, setLoadingLive] = useState(false)
 
@@ -142,7 +144,7 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
 
   const buildFileDiffHref = (filePath: string) => {
     const rev = item.commit || 'WORKTREE'
-    return modeHref(`/git/${encodeURIComponent(item.repoId)}/commit/${encodeURIComponent(rev)}?file=${encodeURIComponent(filePath)}&view=diff`)
+    return buildWorkdeskGitHref({ repoId: item.repoId, project: matchedProject, commit: rev, file: filePath, view: 'diff', modeHref })
   }
 
   return (
@@ -158,7 +160,7 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
             <React.Fragment key={`${ref.role}-${ref.name}`}>
               {idx > 0 && <LuArrowRight className="size-3 text-ink-muted" aria-hidden="true" />}
               <Link
-                href={modeHref(`/git/${encodeURIComponent(item.repoId)}/branch/${encodeURIComponent(ref.name)}`)}
+                href={buildWorkdeskGitHref({ repoId: item.repoId, project: matchedProject, branch: ref.name, modeHref })}
                 className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink hover:border-accent/50 hover:text-accent transition-colors"
               >
                 <LuGitBranch className="size-3 text-accent" aria-hidden="true" />
@@ -190,7 +192,7 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
           {commits.map((c) => (
             <Link
               key={c.oid}
-              href={modeHref(`/git/${encodeURIComponent(item.repoId)}/commit/${encodeURIComponent(c.oid)}`)}
+              href={buildWorkdeskGitHref({ repoId: item.repoId, project: matchedProject, commit: c.oid, modeHref })}
               className="inline-flex max-w-[18rem] items-center gap-1 truncate rounded-md border border-line bg-panel px-1.5 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent transition-colors"
               title={c.subject}
             >

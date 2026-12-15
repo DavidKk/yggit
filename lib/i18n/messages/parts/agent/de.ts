@@ -11,6 +11,8 @@ export const gitAgentDe: { gitAgent: GitAgentMessages } = {
     ...gitAgentEn.gitAgent,
     barDragHint: 'Zum Verschieben ziehen',
     barPlaceholder: 'Yggi fragen (z. B. heutige Merges / Branch-Verschmutzung)...',
+    clearAllReferences: 'Alle leeren',
+    moreReferencesHint: '{count} referenzierte Einträge',
     settingsTitle: 'Einstellungen',
     tabModels: 'Modellanbieter',
     tabPrivacy: 'Datenschutz & Maskierung',

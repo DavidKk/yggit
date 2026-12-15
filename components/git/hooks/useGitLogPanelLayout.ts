@@ -5,6 +5,7 @@ import { type CSSProperties, type Dispatch, type MutableRefObject, type RefObjec
 import { measurePanelFit } from '@/components/git/fitColumn'
 import { MAIN_MIN, SIDEBAR_MIN, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
 import { useGitUiReady } from '@/lib/git/ui-prefs'
+import { markEscapeHandled, wasEscapeHandled } from '@/lib/ui/escape-guard'
 
 export function useGitLogPanelLayout({
   frameRef,
@@ -64,24 +65,24 @@ export function useGitLogPanelLayout({
     function onKeyDown(event: KeyboardEvent) {
       if (busy) return
       if (event.key !== 'Escape') return
-      if (event.defaultPrevented) return
+      if (wasEscapeHandled(event)) return
       if (menuOpen) return
 
       if (filePanelRef.current) {
-        event.preventDefault()
+        markEscapeHandled(event)
         setFilePanel(null)
         return
       }
 
       if (selectedFileRef.current) {
-        event.preventDefault()
+        markEscapeHandled(event)
         setSelectedFile('')
         setSelectedStatus('')
         return
       }
 
       if (selectedRef.current) {
-        event.preventDefault()
+        markEscapeHandled(event)
         setSelectedHash('')
         setSelectedFile('')
         setSelectedStatus('')

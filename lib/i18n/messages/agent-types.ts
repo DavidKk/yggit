@@ -135,6 +135,8 @@ export type GitAgentMessages = {
   clearHistory: string
   inputPlaceholder: string
   quoteFollowUpPlaceholder: string
+  clearAllReferences: string
+  moreReferencesHint: string
   welcomeTitle: string
   welcomeDesc: string
   capabilitiesButton: string

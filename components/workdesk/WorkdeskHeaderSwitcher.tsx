@@ -4,15 +4,17 @@ import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuChevronsUpDown, LuLayoutDashboard } from 'react-icons/lu'
 
-import { GIT_FIND_EVENT } from '@/components/git/gitFind'
+import { GIT_FIND_EVENT, useGitFindShortcut } from '@/components/git/gitFind'
 import { GitProjectMenu } from '@/components/git/GitProjectMenu'
 import { useGitProjectActions } from '@/components/git/hooks/useGitProjectActions'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, Spinner } from '@/components/sk'
 import { getGitDriver, useModeHref } from '@/lib/git/driver'
+import { projectOpenTarget } from '@/lib/git/project-access'
 import type { GitProjectView, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
+import { buildWorkdeskGitHref } from '@/lib/workdesk/git-links'
 
 const NOOP = () => {}
 const NOOP_SELECTION = (_next: GitSelection) => {}
@@ -28,7 +30,9 @@ export function WorkdeskHeaderSwitcher() {
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
   const [searchRequest, setSearchRequest] = useState(0)
+  const switcherRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLButtonElement>(null)
+  useGitFindShortcut(switcherRef)
 
   const applyCatalog = useCallback((body: { projects?: GitProjectView[]; folders?: string[] }) => {
     if (Array.isArray(body.projects)) setProjects(body.projects)
@@ -62,8 +66,13 @@ export function WorkdeskHeaderSwitcher() {
         setSearchRequest((n) => n + 1)
       }
     }
+    const switcher = switcherRef.current
+    switcher?.addEventListener(GIT_FIND_EVENT, onGitFind)
     window.addEventListener(GIT_FIND_EVENT, onGitFind)
-    return () => window.removeEventListener(GIT_FIND_EVENT, onGitFind)
+    return () => {
+      switcher?.removeEventListener(GIT_FIND_EVENT, onGitFind)
+      window.removeEventListener(GIT_FIND_EVENT, onGitFind)
+    }
   }, [])
 
   const closeMenu = useCallback(() => setMenuOpen(false), [])
@@ -73,9 +82,14 @@ export function WorkdeskHeaderSwitcher() {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('yggit:clear_searches', { detail: { repo: path } }))
       }
-      router.push(modeHref(path ? `/git/${encodeURIComponent(path)}` : '/git'))
+      if (!path) {
+        router.push(modeHref('/git'))
+        return
+      }
+      const matched = projects.find((p) => p.localPath === path || p.httpsUrl === path || projectOpenTarget(p) === path)
+      router.push(buildWorkdeskGitHref({ repoId: path, project: matched, modeHref }))
     },
-    [modeHref, router]
+    [modeHref, projects, router]
   )
 
   const reportError = useMemo(
@@ -108,7 +122,7 @@ export function WorkdeskHeaderSwitcher() {
   })
 
   return (
-    <div data-git-find="project-switcher" className="relative min-w-0 inline-flex items-center">
+    <div ref={switcherRef} data-git-find="project-switcher" className="relative min-w-0 inline-flex items-center">
       <Button
         ref={anchorRef}
         variant="plain"

@@ -2,24 +2,7 @@
 
 import Link from 'next/link'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  LuBot,
-  LuCheck,
-  LuCircleAlert,
-  LuClock,
-  LuCopy,
-  LuCpu,
-  LuFileText,
-  LuFolderGit2,
-  LuGitBranch,
-  LuReply,
-  LuSearch,
-  LuSend,
-  LuShieldAlert,
-  LuSparkles,
-  LuSquare,
-  LuX,
-} from 'react-icons/lu'
+import { LuCheck, LuCircleAlert, LuClock, LuCopy, LuCpu, LuFileText, LuFolderGit2, LuGitBranch, LuReply, LuSearch, LuSend, LuShieldAlert, LuSquare, LuX } from 'react-icons/lu'
 
 import { type DebugRegistration, useDebugMenuRegistration } from '@/components/debug/registry'
 import { setGitUiDebugPreviewAgentBgRun, useGitUiDebugPreviewAgentBgRun } from '@/components/git/git-ui-debug'
@@ -29,11 +12,12 @@ import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
-import { getQuotedMessage } from '@/lib/agent/message-reference'
+import { getQuotedMessage, mergeAgentReferences } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { AGENT_MAX_CONCURRENT_RUNS } from '@/lib/agent/types'
 import { copyToClipboard } from '@/lib/clipboard'
+import { hasOpenUiOverlay, isEditableEscapeTarget, markEscapeHandled, wasEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
 
 import { ActiveModelRunsPopover } from './ActiveModelRunsPopover'
@@ -43,6 +27,7 @@ import { AgentFormattedMessage as FormattedMessage } from './AgentFormattedMessa
 import { AgentMessageQuote } from './AgentMessageQuote'
 import { AgentMessageSpotlightButton } from './AgentMessageSpotlightButton'
 import { AgentQuickModelPopover } from './AgentQuickModelPopover'
+import { AgentReferencePills } from './AgentReferencePills'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
@@ -129,7 +114,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   } = useAgent()
 
   const [input, setInput] = useState('')
-  const [reference, setReference] = useState<AgentReference | null>(null)
+  const [references, setReferences] = useState<AgentReference[]>([])
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const rawPreviewBgRun = useGitUiDebugPreviewAgentBgRun()
   const previewBgRun = process.env.NODE_ENV === 'development' && rawPreviewBgRun
@@ -237,8 +222,9 @@ export function AgentWorkspace({ repoPath, className }: Props) {
       if (dockMode === 'collapsed' && detail?.target === 'sidebar') {
         setDockMode('dock-right')
       }
-      if (detail?.reference) {
-        setReference(detail.reference)
+      const incoming = detail?.references?.length ? detail.references : detail?.reference ? [detail.reference] : []
+      if (incoming.length > 0) {
+        setReferences((prev) => mergeAgentReferences(prev, incoming, detail?.mode ?? 'append'))
         setTimeout(() => inputRef.current?.focus(), 150)
       } else if (detail?.prompt) {
         setInput(detail.prompt)
@@ -262,11 +248,12 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault()
     const trimmed = input.trim()
-    if ((!trimmed && !reference) || isModelBlocked) return
+    if ((!trimmed && references.length === 0) || isModelBlocked) return
 
+    const currentRefs = references
     setInput('')
-    setReference(null)
-    await sendMessage(trimmed, effectiveRepo, reference ? { quotedMessage: getQuotedMessage(reference, trimmed) } : undefined)
+    setReferences([])
+    await sendMessage(trimmed, effectiveRepo, currentRefs.length > 0 ? { quotedMessage: getQuotedMessage(currentRefs, trimmed) } : undefined)
   }
 
   const handleCopy = (id: string, text: string) => {
@@ -276,6 +263,41 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   }
 
   const isCollapsed = dockMode === 'collapsed'
+
+  // Collapse the Agent sidebar on Escape when no page detail view, overlay, or active input claims the key
+  useEffect(() => {
+    if (isCollapsed) return
+    let overlayOpenAtKeyDown = false
+
+    const handleKeyDownCapture = (event: KeyboardEvent) => {
+      overlayOpenAtKeyDown = event.key === 'Escape' ? hasOpenUiOverlay() : false
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const wasOverlayOpen = overlayOpenAtKeyDown
+      overlayOpenAtKeyDown = false
+      if (event.key !== 'Escape') return
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (wasEscapeHandled(event) || wasOverlayOpen || hasOpenUiOverlay()) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      const isAgentOwnEmptyInput = target === inputRef.current && !input.trim()
+      if (isEditableEscapeTarget(target) && !isAgentOwnEmptyInput) return
+
+      // Yield to all synchronous bubble listeners on the active page/route before collapsing the sidebar
+      void Promise.resolve().then(() => {
+        if (wasEscapeHandled(event) || hasOpenUiOverlay()) return
+        markEscapeHandled(event)
+        setDockMode('collapsed')
+      })
+    }
+
+    window.addEventListener('keydown', handleKeyDownCapture, true)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDownCapture, true)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [input, isCollapsed, setDockMode])
 
   const persistSidebarWidth = useCallback((width: number) => {
     try {
@@ -535,14 +557,16 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                               type="button"
                               onClick={() => {
                                 const preview = (m.content || matchedActiveRun?.phaseLabel || '').replace(/\s+/g, ' ').trim().slice(0, 48)
-                                setReference({
-                                  kind: 'reply',
-                                  title: preview || t('gitAgent.quoteReply') || 'Quote',
-                                  summary: m.content || matchedActiveRun?.phaseLabel || '',
-                                  quotedMessageId: m.id,
-                                  quotedRunId: matchedActiveRun?.runId || m.runId,
-                                  quotedRole: m.role,
-                                })
+                                setReferences([
+                                  {
+                                    kind: 'reply',
+                                    title: preview || t('gitAgent.quoteReply') || 'Quote',
+                                    summary: m.content || matchedActiveRun?.phaseLabel || '',
+                                    quotedMessageId: m.id,
+                                    quotedRunId: matchedActiveRun?.runId || m.runId,
+                                    quotedRole: m.role,
+                                  },
+                                ])
                                 setTimeout(() => inputRef.current?.focus(), 0)
                               }}
                               className="inline-flex size-5 items-center justify-center rounded hover:bg-[var(--overlay-06)] hover:text-ink cursor-pointer"
@@ -598,34 +622,13 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               </div>
             )}
 
-            {/* Reference Citation Badge */}
-            {reference && (
-              <div className="flex items-center px-2.5 pt-2">
-                <span
-                  className="flex max-w-full items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent animate-in fade-in zoom-in-95 duration-150"
-                  title={reference.summary ? `${reference.title} — ${reference.summary}` : reference.title}
-                >
-                  {reference.kind === 'skill' ? (
-                    <LuSparkles className="size-3 shrink-0 text-accent" aria-hidden="true" />
-                  ) : (
-                    <LuBot className="size-3 shrink-0 text-accent" aria-hidden="true" />
-                  )}
-                  <span className="truncate">{reference.title}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setReference(null)
-                    }}
-                    className="ml-0.5 rounded-full p-0.5 text-accent/70 hover:bg-accent/20 hover:text-accent focus:outline-none cursor-pointer"
-                    title={t('common.remove') || 'Remove'}
-                    aria-label={t('common.remove') || 'Remove'}
-                  >
-                    <LuX className="size-3" />
-                  </button>
-                </span>
-              </div>
-            )}
+            {/* Reference Citation Badges */}
+            <AgentReferencePills
+              references={references}
+              variant="sidebar"
+              onRemoveIndex={(idx) => setReferences((prev) => prev.filter((_, i) => i !== idx))}
+              onClearAll={() => setReferences([])}
+            />
 
             <textarea
               ref={inputRef}
@@ -639,7 +642,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                   void handleSend()
                 }
               }}
-              placeholder={reference ? t('gitAgent.quoteFollowUpPlaceholder') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.inputPlaceholder')}
+              placeholder={references.length > 0 ? t('gitAgent.quoteFollowUpPlaceholder') : isModelBlocked ? t('gitAgent.modelBlockedNotice') : t('gitAgent.inputPlaceholder')}
               className="w-full resize-none border-0 bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-ink placeholder:text-ink-soft/60 outline-none disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-0.5">
@@ -652,8 +655,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                 )}
               </div>
               {(() => {
-                const hasSubmitPayload = Boolean(input.trim() || reference)
-                const quotedTargetRunId = typeof reference?.quotedRunId === 'string' ? reference.quotedRunId : undefined
+                const hasSubmitPayload = Boolean(input.trim() || references.length > 0)
+                const quotedTargetRunId = references.length === 1 && typeof references[0]?.quotedRunId === 'string' ? references[0].quotedRunId : undefined
                 const canSteerTarget = Boolean(quotedTargetRunId && activeRuns.some((r) => r.runId === quotedTargetRunId))
                 const canStop = isProcessing && !hasSubmitPayload
                 const sendDisabled = !canStop && (!hasSubmitPayload || isModelBlocked || (isAtConcurrentCap && !canSteerTarget))

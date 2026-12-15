@@ -681,6 +681,104 @@ describe('GitAgentBar', () => {
     expect(host.textContent).not.toContain('同步默认分支')
   })
 
+  it('accumulates multiple quoted references via append mode, renders overflow popover, and merges them into quotedMessage on submit', async () => {
+    const sendMessage = jest.fn<ReturnType<AgentContextValue['sendMessage']>, Parameters<AgentContextValue['sendMessage']>>(async () => {})
+    const mockContext: AgentContextValue = {
+      config: {
+        provider: 'ollama',
+        model: 'qwen2.5:7b',
+        baseUrl: 'http://localhost:11434',
+        apiKey: '',
+        stream: true,
+      },
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: 'default',
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
+      dockMode: 'collapsed',
+      setDockMode: jest.fn(),
+      messages: [],
+      isProcessing: false,
+      sendMessage,
+      retryMessage: jest.fn(),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <GitAgentBar />
+        </AgentContext.Provider>
+      )
+    })
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('yggit:agent_open', {
+          detail: {
+            mode: 'append',
+            references: [
+              { title: 'Repo A · origin', itemId: 'i1', taskId: 'remote-health-audit', prompt: 'Inspect Repo A' },
+              { title: 'Repo B · origin', itemId: 'i2', taskId: 'remote-health-audit', prompt: 'Inspect Repo B' },
+            ],
+          },
+        })
+      )
+      window.dispatchEvent(
+        new CustomEvent('yggit:agent_open', {
+          detail: {
+            mode: 'append',
+            reference: { title: 'Repo C · origin', itemId: 'i3', taskId: 'remote-health-audit', prompt: 'Inspect Repo C' },
+          },
+        })
+      )
+      jest.advanceTimersByTime(450)
+    })
+
+    const moreBtn = host.querySelector('[data-testid="agent-reference-more-btn"]') as HTMLButtonElement | null
+    expect(moreBtn).not.toBeNull()
+    expect(moreBtn?.textContent).toContain('+2')
+
+    act(() => {
+      moreBtn?.click()
+    })
+    const popover = host.querySelector('[data-testid="agent-reference-popover"]')
+    expect(popover?.textContent).toContain('Repo B · origin')
+    expect(popover?.textContent).toContain('Repo C · origin')
+
+    const form = host.querySelector('form') as HTMLFormElement | null
+    await act(async () => {
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      '',
+      undefined,
+      expect.objectContaining({
+        quotedMessage: expect.objectContaining({
+          role: 'reference',
+          title: 'Repo A · origin (+2)',
+          content: expect.stringContaining('Inspect Repo B'),
+        }),
+      })
+    )
+    const firstCallOptions = sendMessage.mock.calls[0]?.[2]
+    expect(firstCallOptions?.quotedMessage?.content).toContain('Inspect Repo C')
+  })
+
   it('ignores yggit:agent_open when target is sidebar or dockMode is not collapsed', () => {
     const mockContext: AgentContextValue = {
       config: {
@@ -1110,7 +1208,7 @@ describe('GitAgentBar', () => {
 
   it('keeps AgentWorkspace input enabled during background_detached runs and scopes inline stop to runId', async () => {
     Element.prototype.scrollIntoView = jest.fn()
-    const sendMessage = jest.fn(async () => {})
+    const sendMessage = jest.fn<ReturnType<AgentContextValue['sendMessage']>, Parameters<AgentContextValue['sendMessage']>>(async () => {})
     const stopRun = jest.fn()
     const mockContext: AgentContextValue = {
       config: DEFAULT_MODEL_PROFILE.config,
@@ -1194,5 +1292,81 @@ describe('GitAgentBar', () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(sendMessage).toHaveBeenCalledWith('Which branch am I on?', '', undefined)
+  })
+
+  it('collapses AgentWorkspace sidebar on Escape only when no overlay, input, or local page handler consumes Escape', async () => {
+    const { markEscapeHandled } = await import('@/lib/ui/escape-guard')
+    const setDockMode = jest.fn()
+    const mockContext: AgentContextValue = {
+      config: {
+        provider: 'ollama',
+        model: 'qwen2.5:7b',
+        baseUrl: 'http://localhost:11434',
+        apiKey: '',
+        stream: true,
+      },
+      profiles: [DEFAULT_MODEL_PROFILE],
+      activeProfileId: 'default',
+      saveProfile: jest.fn(),
+      deleteProfile: jest.fn(),
+      selectProfile: jest.fn(),
+      toggleProfileEnabled: jest.fn(),
+      redactionOptions: DEFAULT_REDACTION_OPTIONS,
+      setRedactionOptions: jest.fn(),
+      permissionMode: 'ask_dangerous',
+      setPermissionMode: jest.fn(),
+      pendingApproval: null,
+      resolvePendingApproval: jest.fn(async () => {}),
+      dockMode: 'dock-right',
+      setDockMode,
+      messages: [],
+      isProcessing: false,
+      sendMessage: jest.fn(async () => {}),
+      retryMessage: jest.fn(),
+      clearMessages: jest.fn(),
+      activeResultSummary: null,
+      activeRepo: '',
+      setActiveRepo: jest.fn(),
+      modelFilter: DEFAULT_MODEL_FILTER,
+      setModelFilter: jest.fn(),
+    }
+
+    act(() => {
+      root.render(
+        <AgentContext.Provider value={mockContext}>
+          <AgentWorkspace />
+        </AgentContext.Provider>
+      )
+    })
+
+    // 1. Handled by a local view/handler -> sidebar must remain open
+    const localHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') markEscapeHandled(e)
+    }
+    window.addEventListener('keydown', localHandler)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+    window.removeEventListener('keydown', localHandler)
+    expect(setDockMode).not.toHaveBeenCalled()
+
+    // 2. Open dialog overlay -> sidebar must remain open
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+    dialog.remove()
+    expect(setDockMode).not.toHaveBeenCalled()
+
+    // 3. Nothing open / nothing handles Escape -> collapses sidebar
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+    expect(setDockMode).toHaveBeenCalledWith('collapsed')
   })
 })

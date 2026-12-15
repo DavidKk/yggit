@@ -154,6 +154,13 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       evidenceDesc: '可直接点击导航至具体的提交记录或文件差异比对',
       openRepo: '进入项目',
       selectPrompt: '请在左侧选择要查看的子任务',
+      selectedCount: '已选 {count} 项',
+      addToAgentBtn: '加入 Yggi',
+      quoteSelectedToAgent: '引用已选 {count} 项到 Yggi',
+      ignoreSelectedBtn: '忽略',
+      ignoreSelectedSuccess: '已为当前任务忽略 {count} 个仓库',
+      selectAllBtn: '全选',
+      clearSelectionBtn: '清空',
     },
     problemTitles: {
       merge: '分支分叉待合流',

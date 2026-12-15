@@ -255,4 +255,65 @@ describe('Project list context menu open-in-new-tab capability', () => {
     expect(currentItems.find((i) => i.key === 'remove-project')).toBeUndefined()
     expect(currentItems.find((i) => i.key === 'open-new-tab')).toBeDefined()
   })
+
+  it('opens and focuses project search on Cmd+F even when rendered outside GitLogPage (e.g. Workdesk)', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    let root: Root | null = null
+    const anchorRef = createRef<HTMLButtonElement>()
+
+    await act(async () => {
+      root = createRoot(container)
+      root.render(
+        <LocaleProvider initialLocale="en">
+          <NotificationProvider>
+            <ConfirmProvider>
+              <div>
+                <button ref={anchorRef} type="button">
+                  Switcher
+                </button>
+                <GitProjectMenu
+                  open
+                  activeWorkdesk
+                  anchorRef={anchorRef}
+                  currentPath=""
+                  projects={[localProject]}
+                  folders={['AI']}
+                  busy={false}
+                  onClose={jest.fn()}
+                  onShow={jest.fn()}
+                  onOpen={jest.fn()}
+                  onAddLocal={jest.fn()}
+                  onAddRemote={jest.fn(async () => '')}
+                  onClone={jest.fn(async () => '')}
+                  onCreateFolder={jest.fn(async () => '')}
+                  onDeleteFolder={jest.fn(async () => ({ error: '' }))}
+                  onMoveProject={jest.fn(async () => '')}
+                />
+              </div>
+            </ConfirmProvider>
+          </NotificationProvider>
+        </LocaleProvider>
+      )
+    })
+
+    // Initially search dropdown input is closed
+    expect(document.body.querySelector('[data-git-search-dropdown] input')).toBeNull()
+
+    const findEvent = new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true })
+    await act(async () => {
+      window.dispatchEvent(findEvent)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+
+    expect(findEvent.defaultPrevented).toBe(true)
+    const searchInput = document.body.querySelector<HTMLInputElement>('[data-git-search-dropdown] input')
+    expect(searchInput).not.toBeNull()
+    expect(document.activeElement).toBe(searchInput)
+
+    await act(async () => {
+      root?.unmount()
+    })
+    container.remove()
+  })
 })

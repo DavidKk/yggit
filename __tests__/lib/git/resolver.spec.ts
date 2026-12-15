@@ -117,4 +117,32 @@ describe('resolver', () => {
     })
     expect(url).toBe('/local/git/git.internal.corp/team/service?remote=https%3A%2F%2Fgit.internal.corp%2Fteam%2Fservice.git&wt=%2Ftmp%2Fwt-r1')
   })
+
+  it('resolves encoded local filesystem path slugs directly against saved projects', async () => {
+    const fs = await import('node:fs')
+    const projectsMod = await import('@/services/git/projects')
+    const existsSpy = jest.spyOn(fs.default, 'existsSync').mockImplementation((p) => String(p) === '/Users/demo/Develop/sl/sline-theme-editor')
+    const listSpy = jest.spyOn(projectsMod, 'listGitProjects').mockReturnValue([
+      {
+        id: 'proj_sline',
+        name: 'sline-theme-editor',
+        group: 'Work',
+        host: 'gitlab',
+        localPath: '/Users/demo/Develop/sl/sline-theme-editor',
+        httpsUrl: 'https://git.inshopline.com/shopline/sline-theme-editor.git',
+        local: true,
+        remote: true,
+        authorized: true,
+      },
+    ])
+
+    const res = resolveRepoSlug(['%2FUsers%2Fdemo%2FDevelop%2Fsl%2Fsline-theme-editor'])
+    expect(res.resolved.error).toBeUndefined()
+    expect(res.resolved.persistence).toBe('saved')
+    expect(res.resolved.repoPathOrUrl).toBe('/Users/demo/Develop/sl/sline-theme-editor')
+    expect(res.resolved.project?.id).toBe('proj_sline')
+
+    listSpy.mockRestore()
+    existsSpy.mockRestore()
+  })
 })

@@ -154,6 +154,13 @@ export const workdeskEs: { workdesk: WorkdeskMessages } = {
       evidenceDesc: 'Haz clic para ir directo al historial de commits o Diff',
       openRepo: 'Abrir repositorio',
       selectPrompt: 'Selecciona un elemento a la izquierda',
+      selectedCount: '{count} seleccionado(s)',
+      addToAgentBtn: 'Añadir a Yggi',
+      quoteSelectedToAgent: 'Citar {count} elementos en Yggi',
+      ignoreSelectedBtn: 'Ignorar',
+      ignoreSelectedSuccess: '{count} repositorios ignorados para esta tarea',
+      selectAllBtn: 'Todo',
+      clearSelectionBtn: 'Limpiar',
     },
     problemTitles: {
       merge: 'Rama divergente requiere fusión',

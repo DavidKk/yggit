@@ -13,6 +13,8 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     barDragHint: '드래그하여 위치 이동',
     barPlaceholder: 'Yggi에게 질문하기 (예: 오늘 머지 확인 / 브랜치 오염 조사)...',
     barAria: 'Yggi 도우미',
+    clearAllReferences: '모두 지우기',
+    moreReferencesHint: '{count}개의 참조 항목',
     settingsTitle: '설정',
     tabModels: '모델 제공자',
     tabPrivacy: '개인정보 및 마스킹',

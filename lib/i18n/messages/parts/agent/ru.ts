@@ -11,6 +11,8 @@ export const gitAgentRu: { gitAgent: GitAgentMessages } = {
     ...gitAgentEn.gitAgent,
     barDragHint: 'Перетащите для перемещения',
     barPlaceholder: 'Спросить Yggi (например, сегодняшние слияния / проверка веток)...',
+    clearAllReferences: 'Очистить все',
+    moreReferencesHint: 'Ссылок: {count}',
     settingsTitle: 'Настройки',
     tabModels: 'Модели',
     tabPrivacy: 'Приватность и маскирование',
