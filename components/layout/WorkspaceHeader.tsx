@@ -22,7 +22,7 @@ import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastWorkspaceUrl, saveLastWorkspaceUrl } from '@/lib/git/last-git-url'
-import { stripLocalPrefix } from '@/lib/git/route-mode'
+import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
 export function WorkspaceHeader() {
@@ -42,7 +42,7 @@ export function WorkspaceHeader() {
   const hideAgent = logicalPath.startsWith('/dev') || isAdmin
   const isSidebarOpen = dockMode !== 'collapsed'
   const sidebarTooltip = isSidebarOpen ? t('gitAgent.collapseYggi') || 'Collapse Yggi' : t('gitAgent.wakeYggi') || 'Wake Yggi'
-  const [lastWorkspaceHomeHref, setLastWorkspaceHomeHref] = React.useState(() => getLastWorkspaceUrl(effectiveMode))
+  const [lastWorkspaceHomeHref, setLastWorkspaceHomeHref] = React.useState(() => withDriverModePath('/git', effectiveMode))
   const userInitial = (session.user?.displayName || session.user?.username || '').trim().slice(0, 1).toUpperCase()
 
   React.useEffect(() => {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import React, { Suspense, useEffect } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
@@ -14,7 +14,7 @@ import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastWorkspaceUrl } from '@/lib/git/last-git-url'
-import { stripLocalPrefix } from '@/lib/git/route-mode'
+import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 
@@ -68,6 +68,11 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
   const { mode } = useGitDriver()
   const modeHref = useModeHref()
   const inWorkspace = useInWorkspaceHeader()
+  const [workspaceHomeHref, setWorkspaceHomeHref] = useState(() => withDriverModePath('/git', mode))
+
+  useEffect(() => {
+    setWorkspaceHomeHref(getLastWorkspaceUrl(mode))
+  }, [mode])
 
   const detailListFallback = promptId
     ? modeHref('/settings/prompts')
@@ -190,7 +195,7 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
         /* Standalone fallback header when not wrapped by workspace layout */
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-panel-2/60 px-3 py-1.5">
           <div className="flex items-center gap-3">
-            <BrandLogo href={getLastWorkspaceUrl(mode)} className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
+            <BrandLogo href={workspaceHomeHref} className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
             <span className="h-4 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_16%,transparent)]" aria-hidden="true" />
             <span className="text-xs font-semibold text-ink">{t('gitAgent.settingsTitle')}</span>
           </div>
