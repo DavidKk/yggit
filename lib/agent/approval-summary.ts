@@ -16,6 +16,11 @@ function readStr(args: Record<string, unknown>, key: string): string {
   return typeof val === 'string' ? val.trim() : ''
 }
 
+function readStrArray(args: Record<string, unknown>, key: string): string[] {
+  const val = args[key]
+  return Array.isArray(val) ? val.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim()) : []
+}
+
 function formatCompactArgs(args: Record<string, unknown>): string {
   const parts: string[] = []
   for (const [k, v] of Object.entries(args)) {
@@ -170,6 +175,21 @@ export function summarizeStructuredToolCall(toolName: string, args: Record<strin
     }
     if (action === 'move_lane') {
       return { risk: 'write', scope: 'local', category: 'branch_create_rename', commandPreview, summary: c.moveWorkdeskCard(target, laneId || 'default') }
+    }
+  }
+
+  if (toolName === 'yggit_mark_workdesk_project_state') {
+    const taskId = readStr(args, 'taskId') || 'workdesk'
+    const state = readStr(args, 'state') || 'ignored'
+    const repoIds = readStrArray(args, 'repoIds')
+    const scope = repoIds.length > 0 ? repoIds.slice(0, 3).join(', ') : c.workdeskTask(taskId)
+    const stateLabel = state === 'active' ? 'Restore' : state === 'invalid' ? 'Mark Invalid' : 'Ignore'
+    return {
+      risk: 'write',
+      scope: 'local',
+      category: 'branch_create_rename',
+      commandPreview,
+      summary: `${stateLabel} (${c.workdeskTask(taskId)}): ${scope}`,
     }
   }
 

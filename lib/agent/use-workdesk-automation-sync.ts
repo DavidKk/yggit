@@ -144,6 +144,8 @@ export function useWorkdeskAutomationSync(params: {
             taskId: detail.taskId,
             repoId: it.repoId,
             repoAlias: it.repoAlias,
+            markState: 'invalid' as const,
+            markedBy: 'program' as const,
             reason: it.reasonMessage,
             auto: true,
             ignoredAt: detail.executedAt,
@@ -156,12 +158,15 @@ export function useWorkdeskAutomationSync(params: {
         )
       }
 
-      // Omit verbose per-repository succeeded Git output in automatic receipts; highlight only counts + failed/auto-ignored items.
+      // Omit verbose per-repository succeeded Git output in automatic receipts; highlight only counts + failed/invalid items.
       const sanitizedUnresolved = unresolvedReportItems.map((it) =>
         it.autoIgnored
           ? {
               ...it,
-              reasonMessage: it.reasonMessage.includes('已自动忽略') || it.reasonMessage.includes('Auto-ignored') ? it.reasonMessage : `${it.reasonMessage}（已自动忽略 / IGNORE）`,
+              reasonMessage:
+                it.reasonMessage.includes('已标记失效') || it.reasonMessage.includes('已自动忽略') || it.reasonMessage.includes('Auto-ignored')
+                  ? it.reasonMessage
+                  : `${it.reasonMessage}（已标记失效）`,
             }
           : it
       )

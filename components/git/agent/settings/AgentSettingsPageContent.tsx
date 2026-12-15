@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic'
 import React from 'react'
 
+import { WORKDESK_PROGRAM_TASKS } from '@/lib/workdesk/program-tasks'
+
 import { AgentSettingsShell } from './AgentSettingsShell'
 import { SettingsColumns } from './SettingsColumns'
 import { SettingsSectionSkeleton } from './SettingsSectionSkeleton'
@@ -24,6 +26,7 @@ const SkillEditor = dynamic(() => import('./SkillEditor').then((m) => m.SkillEdi
 const SkillsSettingsSection = dynamic(() => import('./SkillsSettingsSection').then((m) => m.SkillsSettingsSection), { loading })
 const SystemPromptDetailEditor = dynamic(() => import('./SystemPromptDetailEditor').then((m) => m.SystemPromptDetailEditor), { loading })
 const SystemPromptsSettingsSection = dynamic(() => import('./SystemPromptsSettingsSection').then((m) => m.SystemPromptsSettingsSection), { loading })
+const WorkdeskProgramTaskDetailEditor = dynamic(() => import('./WorkdeskProgramTaskDetailEditor').then((m) => m.WorkdeskProgramTaskDetailEditor), { loading })
 const WorkdeskRuleDetailEditor = dynamic(() => import('./WorkdeskRuleDetailEditor').then((m) => m.WorkdeskRuleDetailEditor), { loading })
 const WorkdeskSettingsSection = dynamic(() => import('./WorkdeskSettingsSection').then((m) => m.WorkdeskSettingsSection), { loading })
 
@@ -42,7 +45,19 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       {section === 'models' && <ModelChannelSection />}
       {section === 'prompts' && (promptId ? <SystemPromptDetailEditor promptId={promptId} /> : <SystemPromptsSettingsSection />)}
       {section === 'skills' && <div className="max-w-4xl">{skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />}</div>}
-      {section === 'workdesk' && <div className="max-w-4xl">{workdeskSkillId ? <WorkdeskRuleDetailEditor targetId={workdeskSkillId} /> : <WorkdeskSettingsSection />}</div>}
+      {section === 'workdesk' && (
+        <div className="max-w-4xl">
+          {workdeskSkillId ? (
+            WORKDESK_PROGRAM_TASKS.some((task) => task.id === workdeskSkillId) ? (
+              <WorkdeskProgramTaskDetailEditor taskId={workdeskSkillId} />
+            ) : (
+              <WorkdeskRuleDetailEditor targetId={workdeskSkillId} />
+            )
+          ) : (
+            <WorkdeskSettingsSection />
+          )}
+        </div>
+      )}
       {section === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
       {section === 'privacy' && <PrivacyRedactSection />}
       {section === 'permissions' && (

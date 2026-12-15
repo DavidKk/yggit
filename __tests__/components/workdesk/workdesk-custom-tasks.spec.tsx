@@ -4,6 +4,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { SkillEditor } from '@/components/git/agent/settings/SkillEditor'
+import { WorkdeskProgramTaskDetailEditor } from '@/components/git/agent/settings/WorkdeskProgramTaskDetailEditor'
 import { WorkdeskRuleDetailEditor } from '@/components/git/agent/settings/WorkdeskRuleDetailEditor'
 import { WorkdeskSettingsSection } from '@/components/git/agent/settings/WorkdeskSettingsSection'
 import { projectAgentTasksToCards, projectAgentTaskToCard } from '@/components/workdesk/useWorkdeskAgentTasks'
@@ -16,6 +17,7 @@ import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 import { matchesAwarenessScope, mergeSkillsWithWorkdeskTasks } from '@/lib/skills/awareness'
 import type { SkillDescriptor } from '@/lib/skills/types'
 import { evaluateAgentTaskAgainstDelta, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
+import { clearIgnoredWorkdeskTargets, isWorkdeskTargetIgnored, resetIgnoredWorkdeskTargetsCache, setWorkdeskProjectMark } from '@/lib/workdesk/ignored-targets'
 
 // @ts-expect-error global flag for react act
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -47,9 +49,12 @@ jest.mock('next/link', () => ({
   ),
 }))
 
+const mockGetProjects = jest.fn(async () => ({ projects: [] as Array<{ id: string; name: string; label?: string; local: boolean; localPath: string; httpsUrl: string }> }))
+
 jest.mock('@/lib/git/driver', () => ({
   useModeHref: () => (path: string) => path,
   getDriverMode: () => 'local',
+  getGitDriver: () => ({ mode: 'local', getProjects: mockGetProjects }),
 }))
 
 jest.mock('@/components/confirm/ConfirmProvider', () => ({
@@ -1045,5 +1050,42 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
       rightBtn?.click()
     })
     expect(mockRunTask).not.toHaveBeenCalled()
+  })
+
+  it('exposes per-project exception & recovery switches inside Program Task detail config', async () => {
+    resetIgnoredWorkdeskTargetsCache()
+    clearIgnoredWorkdeskTargets()
+    mockGetProjects.mockResolvedValueOnce({
+      projects: [{ id: '/tmp/archived-repo', name: 'archived-repo', label: 'archived-repo', local: true, localPath: '/tmp/archived-repo', httpsUrl: '' }],
+    })
+    setWorkdeskProjectMark({
+      taskId: 'sync-default-branches',
+      repoId: '/tmp/archived-repo',
+      repoAlias: 'archived-repo',
+      state: 'invalid',
+      markedBy: 'agent',
+      reason: 'Remote 404 or archived',
+    })
+
+    await act(async () => {
+      root.render(<WorkdeskProgramTaskDetailEditor taskId="sync-default-branches" />)
+    })
+
+    expect(host.textContent).toContain('archived-repo')
+    expect(host.textContent).toContain('workdesk.programTasks.stateInvalidBadge')
+    expect(host.textContent).toContain('workdesk.programTasks.markedByAgent')
+
+    const toggle = host.querySelector('[data-testid="workdesk-project-mark-toggle-archived-repo"]') as HTMLInputElement | null
+    expect(toggle).not.toBeNull()
+    expect(toggle?.checked).toBe(false)
+
+    await act(async () => {
+      toggle?.click()
+    })
+
+    expect(isWorkdeskTargetIgnored('sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(false)
+    await act(async () => {
+      clearIgnoredWorkdeskTargets()
+    })
   })
 })

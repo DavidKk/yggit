@@ -14,6 +14,7 @@ import {
   type WorkdeskAgentTask,
   type WorkdeskAgentTaskMatch,
 } from '@/lib/workdesk/agent-tasks'
+import { hasUserActiveOverrideInList, isWorkdeskTargetIgnoredInList } from '@/lib/workdesk/ignored-targets'
 import { redactSensitiveContentForAi } from '@/lib/workdesk/sensitive-commit-guard'
 import { findGlobalActiveRunByTaskId } from '@/services/agent/active-runs-registry'
 import { type ActiveServerLlmTarget, parseJsonObjectFromLlm, resolveActiveServerLlmTarget } from '@/services/agent/active-server-profile'
@@ -34,7 +35,7 @@ import {
   WATCH_DIFF_EXCLUDES,
 } from '@/services/git/watch-context-collectors'
 import { buildTaskEvalSignature, readCachedTaskEvaluation, saveTrunkConflictContext, writeCachedTaskEvaluation } from '@/services/git/watch-eval-cache'
-import { listServerAgentTasks, updateServerAgentTask } from '@/services/git/workdesk-agent-tasks-store'
+import { listServerAgentTasks, readServerWorkdeskStore, updateServerAgentTask } from '@/services/git/workdesk-agent-tasks-store'
 
 const execFileAsync = promisify(execFile)
 const GIT_TIMEOUT_MS = 4500
@@ -378,12 +379,25 @@ export async function evaluateAgentTaskWithPureAgent(
     return { status: 'ok', matches: [] }
   }
 
-  const scopedRepos = contexts.filter((ctx) => taskMatchesRepo(task, ctx) && repoHasRelevantActivityForTask(task, ctx, contexts))
+  const caps = resolveTaskContextCapabilities(task)
+  const storeSnapshot = readServerWorkdeskStore(deps?.baseDir)
+  const ignoredTargets = storeSnapshot?.ignoredTargets
+  const needsRemoteSync = caps.includes('upstreamSyncDelta')
+  const scopedRepos = contexts.filter((ctx) => {
+    if (!taskMatchesRepo(task, ctx) || !repoHasRelevantActivityForTask(task, ctx, contexts)) return false
+    if (isWorkdeskTargetIgnoredInList(ignoredTargets, task.id, ctx.repoKey, ctx.repoAlias)) return false
+    if (
+      needsRemoteSync &&
+      isWorkdeskTargetIgnoredInList(ignoredTargets, 'sync-default-branches', ctx.repoKey, ctx.repoAlias) &&
+      !hasUserActiveOverrideInList(ignoredTargets, task.id, ctx.repoKey, ctx.repoAlias)
+    ) {
+      return false
+    }
+    return true
+  })
   if (scopedRepos.length === 0) {
     return { status: 'ok', matches: [] }
   }
-
-  const caps = resolveTaskContextCapabilities(task)
   const evalSignature = buildTaskEvalSignature(
     task,
     scopedRepos.map((r) => ({

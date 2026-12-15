@@ -461,6 +461,7 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   toggle_workdesk_task: { risk: 'write', category: 'branch_create_rename' },
   delete_agent_task: { risk: 'write', category: 'branch_create_rename' },
   run_workdesk_task: { risk: 'write', category: 'branch_create_rename' },
+  yggit_mark_workdesk_project_state: { risk: 'write', category: 'branch_create_rename' },
 }
 
 export interface AssessedAgentToolCall {

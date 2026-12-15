@@ -219,6 +219,56 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
     })
   }
 
+  // --- Group 1b: Remote Health Audit (Lane: branch) ---
+  const remoteHealthFindings = openFindings.filter((f) => f.evidence?.ruleId === 'remote-health-audit' || f.scenarioId === 'remote-health-audit')
+  if (remoteHealthFindings.length > 0) {
+    const cardId = 'remote-health-audit'
+    const itemIds: string[] = []
+    const projectSet = new Set<string>()
+
+    for (const finding of remoteHealthFindings) {
+      const itemId = `item_remote_health_${finding.repoId}_${encodeURIComponent(finding.target?.name || 'origin')}`
+      itemIds.push(itemId)
+      projectSet.add(finding.repoId)
+      const details = (finding.evidence?.details || {}) as Record<string, unknown>
+      const stateKind = (details.stateKind as 'safe' | 'warn' | 'bad') || 'warn'
+      const conclusion = (details.conclusion as string) || '远端源已归档或不存在，无法同步代码'
+
+      items[itemId] = {
+        id: itemId,
+        cardId,
+        repoId: finding.repoId,
+        repoAlias: finding.repoAlias,
+        name: finding.target?.name || 'origin',
+        summary: conclusion,
+        state: stateKind,
+        findingIds: [finding.id],
+        meta: {
+          ruleId: 'remote-health-audit',
+          ...(typeof details.invalidKind === 'string' ? { invalidKind: details.invalidKind } : {}),
+          ...(typeof details.remoteUrl === 'string' ? { remoteUrl: details.remoteUrl } : {}),
+        },
+      }
+    }
+
+    cards.push({
+      id: cardId,
+      groupKey: 'branch:remote-health',
+      title: '失效与归档远程仓库巡检',
+      summary: '识别远端已归档、禁用或 404 不存在的仓库并自动避让同步队列，支持逐项重检或恢复',
+      scope: `${projectSet.size} 个项目`,
+      projectCount: projectSet.size,
+      iconName: 'LuArchive',
+      categoryId: 'branch',
+      categorySource: 'rule',
+      state: 'prepared',
+      itemIds,
+      hidden: inMemoryDismissedIds?.has(cardId) ?? false,
+      createdAt: Math.min(...remoteHealthFindings.map((f) => f.observedAt)),
+      updatedAt: Math.max(...remoteHealthFindings.map((f) => f.observedAt)),
+    })
+  }
+
   // --- Group 2: Worktree & Parallel Development (Lane: branch) ---
   const parallelFindings = openFindings.filter((f) => f.evidence?.ruleId === 'worktree-parallel' || f.evidence?.ruleId === 'feature-branch-health')
   if (parallelFindings.length > 0) {

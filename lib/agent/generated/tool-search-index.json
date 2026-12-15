@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-15T03:50:40.651Z",
-  "toolsHash": "sha256:4b33c007adf2e630ed51eae775b4f9516d28c8520501b48b1f6f2f99656018a5",
+  "generatedAt": "2026-12-15T09:23:16.609Z",
+  "toolsHash": "sha256:c75d265c144bb71d390f8d905f3cc376155c090a006c8754069338aa21503850",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -708,6 +708,13 @@
       "parametersText": "targets",
       "aliases": ["侧边栏高亮标注", "mark sidebar items"],
       "contentHash": "sha256:386f721ad61961fa10a205d17ac258147f2fe48bccb76a2c7ebb8d1874070dc9"
+    },
+    {
+      "name": "yggit_mark_workdesk_project_state",
+      "description": "Mark one or more repositories as ignored, permanently invalid (e.g. archived/deleted remote), or restore them to active for a specific Workdesk program task or custom Watch rule. Users can always toggle these marks back on inside that task settings page.",
+      "parametersText": "taskId: Workdesk task/card ID (e.g. \"sync-default-branches\" or a Watch task ID). Required.\nrepoIds: Repository IDs, paths, or aliases to update. Required.\nstate: Target state: \"ignored\" to exclude from this task, \"invalid\" for dead/archived remotes, or \"active\" to restore.: (active, ignored, invalid)\nreason: Concise explanation for why this mark was set or cleared.",
+      "aliases": [],
+      "contentHash": "sha256:eb5a8e3488181a3eed49984f1915e2e79d34d9c4efa62041e8d053345e7ae7da"
     },
     {
       "name": "yggit_merge_branch",

@@ -9,6 +9,7 @@ import { clearPlatformApiCache } from '@/lib/git/platform-api/rate-limit-guard'
 import { dispatchWorkdeskCardQuote } from '@/lib/workdesk/agent-quote'
 import { executeLocalServerWorkdeskBatchTool, executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { checkLocalRepoOperability } from '@/services/git/repo-operability'
+import { classifySyncError } from '@/services/git/workdesk-batch-diagnosis'
 import { executeWorkdeskBatchTask } from '@/services/git/workdesk-batch-executor'
 
 function git(cwd: string, args: string[]): string {
@@ -347,14 +348,17 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
       expect(report.summaryText).toContain('项目已归档（只读）')
 
       const updatedStore = JSON.parse(fs.readFileSync(path.join(storeDir, 'workdesk-store.json'), 'utf8')) as {
-        findings: Array<{ lifecycle: string }>
-        ignoredTargets?: Array<{ taskId: string; repoAlias?: string; auto?: boolean }>
+        findings: Array<{ scenarioId?: string; lifecycle: string; evidence?: { details?: { invalidKind?: string } } }>
+        ignoredTargets?: Array<{ taskId: string; repoAlias?: string; markState?: string; markedBy?: string; auto?: boolean }>
       }
       expect(updatedStore.findings[0]?.lifecycle).toBe('dismissed')
+      expect(updatedStore.findings.some((f) => f.scenarioId === 'remote-health-audit' && f.lifecycle === 'open' && f.evidence?.details?.invalidKind === 'archived')).toBe(true)
       expect(updatedStore.ignoredTargets).toEqual([
         expect.objectContaining({
           taskId: 'sync-default-branches',
           repoAlias: 'browserless-runner-go',
+          markState: 'invalid',
+          markedBy: 'program',
           auto: true,
         }),
       ])
@@ -367,6 +371,40 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
       })
       expect(secondReport.total).toBe(0)
       expect(syncSpy).toHaveBeenCalledTimes(1)
+
+      // Agent mark tool (`yggit_mark_workdesk_project_state`) can restore back to active or mark ignored on demand
+      const restoreRes = executeLocalServerWorkdeskTool(
+        'yggit_mark_workdesk_project_state',
+        {
+          taskId: 'sync-default-branches',
+          repoIds: ['browserless-runner-go'],
+          state: 'active',
+          reason: 'VPN connected, retry sync',
+        },
+        storeDir
+      )
+      expect(restoreRes.ok).toBe(true)
+      const afterRestoreStore = JSON.parse(fs.readFileSync(path.join(storeDir, 'workdesk-store.json'), 'utf8')) as {
+        findings: Array<{ scenarioId?: string; lifecycle: string }>
+        ignoredTargets?: Array<unknown>
+      }
+      expect(afterRestoreStore.ignoredTargets).toEqual([])
+      expect(afterRestoreStore.findings[0]?.lifecycle).toBe('open')
+
+      // Transient VPN / DNS / timeout failures never mark remote sources permanently invalid
+      const vpnErr = classifySyncError(new Error("fatal: unable to access 'https://git.inshopline.com/org/app.git/': Could not resolve host: git.inshopline.com"), {
+        branch: 'main',
+        remote: 'origin',
+        origin: 'git.inshopline.com',
+      })
+      expect(vpnErr.permanentInvalidRemote).toBe(false)
+      expect(vpnErr.reasonCode).toBe('execution_error')
+
+      const timeoutErr = classifySyncError(new Error('fatal: unable to access https://git.inshopline.com/a/b.git: Operation timed out after 30000 milliseconds'), {
+        branch: 'main',
+        origin: 'git.inshopline.com',
+      })
+      expect(timeoutErr.permanentInvalidRemote).toBe(false)
     } finally {
       syncSpy.mockRestore()
       metaSpy.mockRestore()

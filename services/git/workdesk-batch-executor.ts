@@ -12,6 +12,7 @@ import {
   type WorkdeskBatchTargetItem,
 } from '@/lib/workdesk/batch-queue-types'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
+import { buildRemoteHealthFinding, type RemoteInvalidKind } from '@/lib/workdesk/detectors/remote-health'
 import { isWorkdeskTargetIgnoredInList, mergeIgnoredWorkdeskTargets } from '@/lib/workdesk/ignored-targets'
 import { getWorkdeskBatchTaskCapability, listSupportedWorkdeskBatchTaskIds } from '@/lib/workdesk/task-registry'
 import { gitSyncBranch } from '@/services/git/operations'
@@ -695,6 +696,7 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
       : []
 
     let nextIgnoredTargets = storeSnapshot.ignoredTargets
+    const updatedFindings = [...nextFindings]
     if (autoIgnoredItems.length > 0) {
       nextIgnoredTargets = mergeIgnoredWorkdeskTargets(
         storeSnapshot.ignoredTargets,
@@ -702,10 +704,35 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
           taskId,
           repoId: it.repoId,
           repoAlias: it.repoAlias,
+          markState: 'invalid' as const,
+          markedBy: 'program' as const,
           reason: it.reasonMessage,
           auto: true,
         }))
       )
+      for (const it of autoIgnoredItems) {
+        const msg = it.reasonMessage || ''
+        const invalidKind: RemoteInvalidKind = /归档|archived/i.test(msg)
+          ? 'archived'
+          : /禁用|disabled/i.test(msg)
+            ? 'disabled'
+            : /未配置/i.test(msg)
+              ? 'missing_remote'
+              : 'not_found'
+        const healthFinding = buildRemoteHealthFinding({
+          repoId: it.repoId,
+          repoAlias: it.repoAlias,
+          remoteName: it.remote || 'origin',
+          invalidKind,
+          conclusion: it.reasonMessage,
+        })
+        const existingIdx = updatedFindings.findIndex((f) => f.id === healthFinding.id)
+        if (existingIdx >= 0) {
+          updatedFindings[existingIdx] = healthFinding
+        } else {
+          updatedFindings.push(healthFinding)
+        }
+      }
       storeChanged = true
     }
 
@@ -714,7 +741,7 @@ export async function executeWorkdeskBatchTask(input: ExecuteWorkdeskBatchInput)
         {
           ...storeSnapshot,
           lastChecked: Date.now(),
-          findings: nextFindings,
+          findings: updatedFindings,
           ...(nextIgnoredTargets && nextIgnoredTargets.length > 0 ? { ignoredTargets: nextIgnoredTargets } : {}),
         },
         input.baseDir

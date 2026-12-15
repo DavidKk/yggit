@@ -5,7 +5,7 @@ import { currentLocale } from '@/lib/i18n/current'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import type { WorkdeskBatchExecutionReport } from '@/lib/workdesk/batch-queue-types'
 import type { ScanResult } from '@/lib/workdesk/engine'
-import { addIgnoredWorkdeskTargets } from '@/lib/workdesk/ignored-targets'
+import { addIgnoredWorkdeskTargets, isWorkdeskTargetIgnored } from '@/lib/workdesk/ignored-targets'
 import { isForegroundBusy } from '@/lib/workdesk/scheduler'
 import type { WorkItem } from '@/lib/workdesk/types'
 
@@ -152,6 +152,8 @@ export async function runWorkdeskAutomationSweep(
                     taskId,
                     repoId: it.repoId,
                     repoAlias: it.repoAlias,
+                    markState: 'invalid' as const,
+                    markedBy: 'program' as const,
                     reason: it.reasonMessage,
                     auto: true,
                     ignoredAt: now,
@@ -268,13 +270,17 @@ export async function dispatchWatchTaskAutomation(
   if (!task.enabled || !isWatchTaskAutomationEnabled(task.id)) return false
   if (task.lastRunStatus !== 'ok' || !task.lastResults || task.lastResults.length === 0) return false
 
-  const signature = computeWatchDispatchSignature(task)
+  const activeMatches = task.lastResults.filter((m) => !isWorkdeskTargetIgnored(task.id, m.repoKey, m.repoAlias))
+  if (activeMatches.length === 0) return false
+  const filteredTask: WorkdeskAgentTask = activeMatches.length === task.lastResults.length ? task : { ...task, lastResults: activeMatches }
+
+  const signature = computeWatchDispatchSignature(filteredTask)
   if (dispatchedWatchSignatureByTaskId.get(task.id) === signature) return false
 
   dispatchedWatchSignatureByTaskId.set(task.id, signature)
   try {
-    const prompt = buildWatchAutomationPrompt(task, options.locale)
-    options.onTriggered?.(task, task.lastResults.length)
+    const prompt = buildWatchAutomationPrompt(filteredTask, options.locale)
+    options.onTriggered?.(filteredTask, activeMatches.length)
     await options.sendMessage(prompt)
     return true
   } catch {

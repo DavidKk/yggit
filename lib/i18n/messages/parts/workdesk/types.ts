@@ -14,6 +14,10 @@ export interface WorkdeskMessages {
       title: string
       summary: string
     }
+    remoteHealthAudit: {
+      title: string
+      summary: string
+    }
     worktreeParallelDev: {
       title: string
       summary: string
@@ -259,6 +263,23 @@ export interface WorkdeskMessages {
     ignoredReposHint: string
     clearIgnoredBtn: string
     ignoredClearedToast: string
+    openCardBtn: string
+    taskMarkedCountBadge: string
+    projectMarksTitle: string
+    projectMarksDesc: string
+    restoreAllBtn: string
+    projectMarksSearchPlaceholder: string
+    showMarkedOnlyBtn: string
+    showAllReposBtn: string
+    projectMarksEmpty: string
+    markedByAgent: string
+    markedByProgram: string
+    markedByUser: string
+    stateInvalidBadge: string
+    stateIgnoredBadge: string
+    manualIgnoredReason: string
+    projectRestoredToast: string
+    projectIgnoredToast: string
     presets: {
       manual: { name: string; badge: string; desc: string }
       conservative: { name: string; badge: string; desc: string }

@@ -11,6 +11,7 @@ export const WORKDESK_AGENT_TOOL_NAMES = new Set([
   'toggle_workdesk_task',
   'delete_agent_task',
   'run_workdesk_task',
+  'yggit_mark_workdesk_project_state',
 ])
 
 export const SKILL_AGENT_TOOL_NAMES = new Set(['list_skills', 'create_skill'])
@@ -173,6 +174,32 @@ export const WORKDESK_AGENT_TOOLS: AgentToolDefinition[] = [
           snapshotId: { type: 'string', description: 'Optional delta snapshotId to match against.' },
         },
         required: ['taskId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'yggit_mark_workdesk_project_state',
+      description:
+        'Mark one or more repositories as ignored, permanently invalid (e.g. archived/deleted remote), or restore them to active for a specific Workdesk program task or custom Watch rule. Users can always toggle these marks back on inside that task settings page.',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'Workdesk task/card ID (e.g. "sync-default-branches" or a Watch task ID). Required.' },
+          repoIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Repository IDs, paths, or aliases to update. Required.',
+          },
+          state: {
+            type: 'string',
+            enum: ['active', 'ignored', 'invalid'],
+            description: 'Target state: "ignored" to exclude from this task, "invalid" for dead/archived remotes, or "active" to restore.',
+          },
+          reason: { type: 'string', description: 'Concise explanation for why this mark was set or cleared.' },
+        },
+        required: ['taskId', 'repoIds', 'state'],
       },
     },
   },

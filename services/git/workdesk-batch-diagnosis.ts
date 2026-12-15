@@ -90,20 +90,36 @@ export function classifySyncError(
     }
   }
 
+  // Check transient VPN/network blocking BEFORE repository-not-found heuristics so VPN outages never mark repos invalid.
+  if (
+    /could not resolve host|timed out|operation timed out|failed to connect|connection refused|ssl certificate|connection reset|network is unreachable|unable to access/i.test(
+      lower
+    )
+  ) {
+    return {
+      reasonCode: 'execution_error',
+      reasonMessage: `网络连接异常：无法访问 ${hostLabel}（超时、VPN 未开启或 DNS/证书异常）`,
+      suggestion: '请检查网络与 VPN 连通性后重试，不会误标失效',
+      rateLimited: false,
+      permanentInvalidRemote: false,
+    }
+  }
+
   if (/not allowed to download/i.test(lower) || /\b403\b/.test(lower)) {
     return {
       reasonCode: 'auth_or_remote_missing',
       reasonMessage: `无拉取权限（403）：当前账号无权从 ${hostLabel} 下载该项目代码`,
-      suggestion: '请确认仓库访问权限，或移除已无权的本地项目',
+      suggestion: '请确认仓库访问权限，或可在任务配置中忽略此项目',
       rateLimited: false,
+      permanentInvalidRemote: false,
     }
   }
 
-  if (/could not be found|repository not found|does not appear to be a git repository|not a git repository|does not exist/i.test(lower)) {
+  if (/could not be found|repository\s+['"]?\S*['"]?\s+not found|repository not found|does not appear to be a git repository|not a git repository/i.test(lower)) {
     return {
       reasonCode: 'auth_or_remote_missing',
-      reasonMessage: `远端仓库不存在或已失效：${hostLabel} 未找到对应仓库`,
-      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      reasonMessage: `远端仓库已失效或不存在：${hostLabel} 未找到对应仓库`,
+      suggestion: '已标记远端失效，归入「失效与归档远程仓库巡检」并暂停自动同步',
       rateLimited: false,
       permanentInvalidRemote: true,
     }
@@ -113,7 +129,7 @@ export function classifySyncError(
     return {
       reasonCode: 'auth_or_remote_missing',
       reasonMessage: `未配置有效远端源：${hostLabel} 缺少可用远端地址`,
-      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      suggestion: '已标记远端失效，归入「失效与归档远程仓库巡检」',
       rateLimited: false,
       permanentInvalidRemote: true,
     }
@@ -122,18 +138,10 @@ export function classifySyncError(
   if (/authentication|unauthorized|permission denied|could not read username|auth|\b401\b/i.test(lower)) {
     return {
       reasonCode: 'auth_or_remote_missing',
-      reasonMessage: `远端认证或地址无效：${hostLabel} 拒绝凭证或认证已失效`,
+      reasonMessage: `远端认证失败：${hostLabel} 拒绝凭证或授权已失效`,
       suggestion: '请在「设置 -> 凭据/平台认证」更新授权后再试',
       rateLimited: false,
-    }
-  }
-
-  if (/could not resolve host|timed out|failed to connect|connection refused|ssl certificate|unable to access/i.test(lower)) {
-    return {
-      reasonCode: 'execution_error',
-      reasonMessage: `网络连接异常：无法访问 ${hostLabel}（超时、DNS 或证书异常）`,
-      suggestion: '请检查网络、VPN/内网连通性后重试',
-      rateLimited: false,
+      permanentInvalidRemote: false,
     }
   }
 
@@ -327,7 +335,7 @@ export async function enrichRemoteSyncDiagnosis(
     return {
       ...classified,
       reasonMessage: `项目已归档（只读）：${params.alias} 在远端已归档，当前仅只读不可拉取或同步`,
-      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      suggestion: '已标记远端失效（已归档），归入「失效与归档远程仓库巡检」并暂停自动同步',
       permanentInvalidRemote: true,
     }
   }
@@ -335,7 +343,7 @@ export async function enrichRemoteSyncDiagnosis(
     return {
       ...classified,
       reasonMessage: `远端代码访问已禁用：${params.alias} 当前已关闭代码库下载（${meta.repositoryAccessLevel || 'disabled'}）`,
-      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      suggestion: '已标记远端失效（禁止访问），归入「失效与归档远程仓库巡检」并暂停自动同步',
       permanentInvalidRemote: true,
     }
   }
@@ -344,13 +352,14 @@ export async function enrichRemoteSyncDiagnosis(
       ...classified,
       reasonMessage: `权限不足（访问级别 ${meta.accessLevel}，仅 Guest）：当前账号无权下载 ${params.alias} 代码`,
       suggestion: '需至少 Reporter 及以上权限方可拉取代码',
+      permanentInvalidRemote: false,
     }
   }
   if (remoteDiag.errorCode === 'NOT_FOUND') {
     return {
       ...classified,
       reasonMessage: `远端仓库不存在或已失效（404）：${params.alias}`,
-      suggestion: '已自动忽略（IGNORE），后续不再重复提醒同步',
+      suggestion: '已标记远端失效（404），归入「失效与归档远程仓库巡检」并暂停自动同步',
       permanentInvalidRemote: true,
     }
   }

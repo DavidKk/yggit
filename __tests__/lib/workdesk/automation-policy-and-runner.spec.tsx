@@ -25,7 +25,14 @@ import {
 } from '@/lib/workdesk/automation-policy'
 import { clearWorkdeskAutomationCooldowns, dispatchWatchTaskAutomation, runWorkdeskAutomationSweep } from '@/lib/workdesk/automation-runner'
 import { type ScanResult, workdeskEngine } from '@/lib/workdesk/engine'
-import { clearIgnoredWorkdeskTargets, getIgnoredWorkdeskTargets, isWorkdeskTargetIgnored, resetIgnoredWorkdeskTargetsCache } from '@/lib/workdesk/ignored-targets'
+import {
+  clearIgnoredWorkdeskTargets,
+  getIgnoredWorkdeskTargets,
+  hasUserActiveOverrideInList,
+  isWorkdeskTargetIgnored,
+  resetIgnoredWorkdeskTargetsCache,
+  setWorkdeskProjectMark,
+} from '@/lib/workdesk/ignored-targets'
 import { resetProgramTasksEnabled, setProgramTaskEnabled } from '@/lib/workdesk/program-tasks'
 import * as schedulerMod from '@/lib/workdesk/scheduler'
 
@@ -613,13 +620,24 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
       expect(card.resultSummary).not.toContain('admin')
       expect(card.resultSummary).not.toContain('Fast-forward')
       expect(card.resultSummary).toContain('archived-repo')
-      expect(card.resultSummary).toContain('已自动忽略')
+      expect(card.resultSummary).toContain('已标记失效')
       expect(card.projectResults).toEqual([expect.objectContaining({ name: 'archived-repo', status: 'failed', autoIgnored: true })])
       expect(card.batchProgress?.succeeded).toBe(1)
       expect(card.batchProgress?.unresolved).toBe(1)
       expect(isWorkdeskTargetIgnored('sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(true)
       expect(getIgnoredWorkdeskTargets()).toHaveLength(1)
       expect(markIgnoredSpy).toHaveBeenCalledWith('default-branch-sync', [{ repoId: '/tmp/archived-repo', branch: 'master' }])
+
+      // Manual recovery by user creates an active override so future background scans do not re-lock the repo
+      setWorkdeskProjectMark({
+        taskId: 'sync-default-branches',
+        repoId: '/tmp/archived-repo',
+        repoAlias: 'archived-repo',
+        state: 'active',
+        markedBy: 'user',
+      })
+      expect(isWorkdeskTargetIgnored('sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(false)
+      expect(hasUserActiveOverrideInList(getIgnoredWorkdeskTargets(), 'sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(true)
     } finally {
       markIgnoredSpy.mockRestore()
       clearIgnoredWorkdeskTargets()

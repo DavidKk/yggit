@@ -13,10 +13,19 @@ import { detectDefaultBranchSync } from '@/lib/workdesk/detectors/branch-sync'
 import { detectCodeReview } from '@/lib/workdesk/detectors/code-review'
 import { detectMergeIntegration } from '@/lib/workdesk/detectors/merge-integration'
 import { detectOrganizationHygiene, pruneOrganizedGroupProjects } from '@/lib/workdesk/detectors/organization-hygiene'
+import { detectRemoteHealth } from '@/lib/workdesk/detectors/remote-health'
 import { detectStandardHygiene } from '@/lib/workdesk/detectors/standard-hygiene'
 import { detectWorktreeParallel } from '@/lib/workdesk/detectors/worktree-parallel'
 import { computeEdgeRepoSignature, FINGERPRINT_FORCE_RECHECK_MS, loadProbeFingerprints, type RepoProbeFingerprint, saveProbeFingerprints } from '@/lib/workdesk/fingerprint-cache'
-import { clearIgnoredWorkdeskTargets, getIgnoredWorkdeskTargets, hydrateIgnoredWorkdeskTargets, isWorkdeskTargetIgnored } from '@/lib/workdesk/ignored-targets'
+import {
+  clearIgnoredWorkdeskTargets,
+  getIgnoredWorkdeskTargets,
+  hasUserActiveOverrideInList,
+  hydrateIgnoredWorkdeskTargets,
+  isWorkdeskTargetIgnored,
+  setWorkdeskProjectMark,
+} from '@/lib/workdesk/ignored-targets'
+import { getDisabledProgramTaskIdSet } from '@/lib/workdesk/program-tasks'
 import { isForegroundBusy, subscribeForegroundPause, waitForIdleWindow } from '@/lib/workdesk/scheduler'
 import { getDismissedCardIds, loadWorkdeskStore, saveWorkdeskStore } from '@/lib/workdesk/storage'
 import type { Finding, WorkCard, WorkdeskStoreData, WorkItem } from '@/lib/workdesk/types'
@@ -105,6 +114,8 @@ function evaluateRepoDetectors(project: GitProjectView, logView: GitLogView): Fi
   const findings: Finding[] = []
   const syncFinding = detectDefaultBranchSync({ project, logView })
   if (syncFinding) findings.push(syncFinding)
+  const remoteHealthFinding = detectRemoteHealth({ project, logView })
+  if (remoteHealthFinding) findings.push(remoteHealthFinding)
   findings.push(...detectWorktreeParallel({ project, logView }))
   findings.push(...detectBranchAndStashHygiene({ project, logView }))
   findings.push(...detectMergeIntegration({ project, logView }))
@@ -456,6 +467,39 @@ class WorkdeskEngine {
   }
 
   /**
+   * Manually set or restore a repository mark (`active`, `ignored`, or `invalid`) for a specific Workdesk task.
+   */
+  public async setProjectMark(params: {
+    taskId: string
+    repoId: string
+    repoAlias?: string
+    state: 'active' | 'ignored' | 'invalid'
+    markedBy?: 'program' | 'agent' | 'user'
+    reason?: string
+  }): Promise<void> {
+    const nextTargets = setWorkdeskProjectMark(params)
+    hydrateIgnoredWorkdeskTargets(nextTargets)
+    if (this.cachedResult) {
+      const updated = suppressIgnoredFindings(this.cachedResult.findings)
+      const dismissedIds = getDismissedCardIds()
+      const { cards, items } = clusterFindingsToCards(updated, dismissedIds)
+      const now = Date.now()
+      const nextResult: ScanResult = { lastChecked: now, findings: updated, cards, items }
+      await saveWorkdeskStore(buildPersistedWorkdeskStore(now, updated, this.organizedGroupProjects))
+      this.notify(nextResult)
+    }
+    if (params.state === 'active') {
+      const catalog = await getGitDriver()
+        .getProjects()
+        .catch(() => null)
+      const matched = (catalog?.projects || []).filter((p) => matchesProjectTarget(p, (params.repoId || params.repoAlias || '').toLowerCase()))
+      if (matched.length > 0) {
+        await this.scan({ specificProjects: matched, force: true }).catch(() => {})
+      }
+    }
+  }
+
+  /**
    * Optimistically clear resolved `sync-default-branches` findings for a repo/branch
    * after `sync_branch` succeeds, then refresh ONLY that repository in the background.
    */
@@ -637,6 +681,40 @@ class WorkdeskEngine {
         }
         this.organizedGroupProjects = pruneOrganizedGroupProjects(this.organizedGroupProjects, allProjects)
         allFindings.push(...detectOrganizationHygiene({ projects: allProjects, organizedGroupProjects: this.organizedGroupProjects }))
+
+        if (mode === 'local' && !isPartialScan && typeof fetch === 'function' && !getDisabledProgramTaskIdSet().has('remote-health-audit')) {
+          try {
+            const rhRes = await fetch('/api/git/workdesk/remote-health', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ forceRefresh: force }),
+              signal: controller.signal,
+            })
+            if (rhRes.ok) {
+              const rhPayload = (await rhRes.json()) as { data?: { findings?: Finding[] }; findings?: Finding[] }
+              const remoteFindings = Array.isArray(rhPayload.data?.findings) ? rhPayload.data.findings : Array.isArray(rhPayload.findings) ? rhPayload.findings : []
+              const existingMarks = getIgnoredWorkdeskTargets()
+              for (const rf of remoteFindings) {
+                if (!allFindings.some((f) => f.id === rf.id)) {
+                  allFindings.push(rf)
+                }
+                if (!hasUserActiveOverrideInList(existingMarks, 'sync-default-branches', rf.repoId, rf.repoAlias)) {
+                  const conclusion = typeof rf.evidence?.details?.conclusion === 'string' ? rf.evidence.details.conclusion : undefined
+                  setWorkdeskProjectMark({
+                    taskId: 'sync-default-branches',
+                    repoId: rf.repoId,
+                    repoAlias: rf.repoAlias,
+                    state: 'invalid',
+                    markedBy: 'program',
+                    reason: conclusion,
+                  })
+                }
+              }
+            }
+          } catch {
+            // Network/abort errors never block scan or mark repositories invalid
+          }
+        }
 
         const effectiveFindings = suppressIgnoredFindings(allFindings)
         const dismissedIds = getDismissedCardIds()

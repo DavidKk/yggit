@@ -283,18 +283,38 @@ Follow open-source Git branch naming standards (Conventional Branch & GitHub Flo
   {
     id: 'builtin_workdesk_batch_sop',
     presetId: 'builtin_workdesk_batch_sop',
-    presetVersion: 1,
+    presetVersion: 2,
     name: 'Workdesk Batch Execution & Diagnosis SOP',
     description:
       'Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup, stale/merged stash cleanup) and diagnosing remote 403/archived failures.',
     triggers: {
       scope: 'workdesk',
-      keywords: ['workdesk', 'sync-default-branches', 'clean-merged-branches', 'clean-stale-stashes', 'batch', 'merged branch', 'stale stash', 'default branch', 'archived'],
-      requiredTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch', 'check_repo_operability', 'yggit_inspect_remote_repo'],
+      keywords: [
+        'workdesk',
+        'sync-default-branches',
+        'clean-merged-branches',
+        'clean-stale-stashes',
+        'remote-health-audit',
+        'batch',
+        'merged branch',
+        'stale stash',
+        'default branch',
+        'archived',
+        'ignore',
+      ],
+      requiredTools: [
+        'list_workdesk_tasks',
+        'get_workdesk_task',
+        'get_task_results',
+        'execute_workdesk_batch',
+        'check_repo_operability',
+        'yggit_inspect_remote_repo',
+        'yggit_mark_workdesk_project_state',
+      ],
       afterTools: ['list_workdesk_tasks', 'get_workdesk_task', 'get_task_results', 'execute_workdesk_batch'],
     },
     compactHint:
-      'In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds so all items appear in one queue checklist. On 403 or remote access failures, call yggit_inspect_remote_repo. Never run reset/checkout --.',
+      'In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds. On 403/archived/404, call yggit_inspect_remote_repo; only mark confirmed invalid/archived remotes or user-requested skips via yggit_mark_workdesk_project_state (NEVER ignore VPN/network timeouts). Never run reset/checkout --.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/workdesk-batch-sop',
@@ -303,10 +323,10 @@ Follow open-source Git branch naming standards (Conventional Branch & GitHub Flo
 name: Workdesk Batch Execution & Diagnosis SOP
 description: Standard operating procedure for multi-repository Workdesk batch tasks (branch sync, merged branch cleanup, stale/merged stash cleanup) and diagnosing remote 403/archived failures.
 scope: workdesk
-keywords: [workdesk, sync-default-branches, clean-merged-branches, clean-stale-stashes, batch, stale stash, archived]
-requiredTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch, check_repo_operability, yggit_inspect_remote_repo]
+keywords: [workdesk, sync-default-branches, clean-merged-branches, clean-stale-stashes, remote-health-audit, batch, stale stash, archived, ignore]
+requiredTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch, check_repo_operability, yggit_inspect_remote_repo, yggit_mark_workdesk_project_state]
 afterTools: [list_workdesk_tasks, get_workdesk_task, get_task_results, execute_workdesk_batch]
-compactHint: In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds. On 403/download failures, call yggit_inspect_remote_repo. Never run reset/checkout --.
+compactHint: In multi-repo Workdesk scope, verify task metadata (supportsBatchQueue) via get_workdesk_task and invoke execute_workdesk_batch(taskId) WITHOUT manually slicing repoIds. On 403/download failures, call yggit_inspect_remote_repo; mark confirmed dead remotes or user-requested ignores via yggit_mark_workdesk_project_state (NEVER mark VPN/network timeouts invalid). Never run reset/checkout --.
 ---
 
 # Workdesk Batch Execution & Diagnosis SOP
@@ -320,8 +340,9 @@ Follow this deterministic SOP whenever operating on Workdesk multi-repository ta
    - When the user wants to sync, clean, or process a batch-capable Workdesk task (\`supportsBatchQueue: true\`), invoke \`execute_workdesk_batch(taskId=...)\` directly **without** manually slicing \`repoIds\` into small subsets unless the user explicitly names specific repositories.
    - The runtime executes across all repositories via a bounded 2..4 concurrent origin-paced queue automatically, performs local operability pre-flight checks (preserving conflicts, dirty checkouts, and currently checked-out branches), and presents the full project checklist confirmation card in one step.
    - NEVER use destructive recovery commands (\`git reset\`, \`git checkout --\`, \`restore\`, \`--abort\`).
-3. **Diagnose Remote 403 / Permission / Archived Failures**:
+3. **Diagnose Remote 403 / Permission / Archived Failures & Mark Exceptions**:
    - When \`execute_workdesk_batch\` or a remote pull/fetch fails with \`403\`, \`You are not allowed to download code from this project\`, or \`not found\`, invoke \`yggit_inspect_remote_repo\` for those repositories to check OpenAPI \`archived\`, \`readOnly\`, \`repositoryAccessLevel\`, and permission state, then state the exact cause in the summary.
+   - Use \`yggit_mark_workdesk_project_state\` ONLY when a remote is confirmed \`archived\`/\`disabled\`/\`404\` (\`state: "invalid"\`) or when the user asks to ignore or restore (\`state: "active"\`) specific projects on a task. **NEVER** mark transient VPN/DNS/timeout/401 network errors as \`ignored\` or \`invalid\`.
 `,
     enabled: true,
     trusted: true,

@@ -617,6 +617,8 @@ export async function executeAgentTool(
                 taskId: finalReport.taskId || String(args.taskId || 'sync-default-branches'),
                 repoId: it.repoId,
                 repoAlias: it.repoAlias,
+                markState: 'invalid' as const,
+                markedBy: 'program' as const,
                 reason: it.reasonMessage,
                 auto: true,
               }))
@@ -683,6 +685,23 @@ export async function executeAgentTool(
         .filter((item): item is { repoId: string; branch?: unknown } => typeof item?.repoId === 'string' && Boolean(item.repoId))
         .map((item) => ({ repoId: item.repoId, branch: typeof item.branch === 'string' ? item.branch : undefined }))
       workdeskEngine.markBatchItemsResolved(scenarioId, resolvedItems)
+    }
+    if (typeof window !== 'undefined' && toolName === 'yggit_mark_workdesk_project_state' && Array.isArray(data?.updatedRepos)) {
+      const { workdeskEngine } = await import('@/lib/workdesk/engine')
+      const state = data.state === 'active' || data.state === 'invalid' || data.state === 'ignored' ? data.state : 'ignored'
+      const taskId = typeof data.taskId === 'string' ? data.taskId : String(args.taskId || '')
+      const reason = typeof data.reason === 'string' ? data.reason : undefined
+      for (const repoEntry of data.updatedRepos as Array<{ repoId?: unknown; repoAlias?: unknown }>) {
+        if (typeof repoEntry?.repoId !== 'string' || !repoEntry.repoId) continue
+        await workdeskEngine.setProjectMark({
+          taskId,
+          repoId: repoEntry.repoId,
+          repoAlias: typeof repoEntry.repoAlias === 'string' ? repoEntry.repoAlias : undefined,
+          state,
+          markedBy: 'agent',
+          reason,
+        })
+      }
     }
     // If the data returned spotlight targets, include them
     const spotlightTargets = Array.isArray(data.spotlightTargets) ? (data.spotlightTargets as SpotlightTarget[]) : undefined

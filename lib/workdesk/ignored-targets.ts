@@ -7,6 +7,7 @@ const SCENARIO_TO_TASK_ID: Record<string, string> = {
   'default-branch-sync': 'sync-default-branches',
   'clean-merged-branch': 'clean-merged-branches',
   'clean-stale-stash': 'clean-stale-stashes',
+  'remote-health-audit': 'remote-health-audit',
 }
 
 let memoryTargets: WorkdeskIgnoredTarget[] | null = null
@@ -34,10 +35,14 @@ export function normalizeIgnoredWorkdeskTargets(raw: unknown): WorkdeskIgnoredTa
     if (!taskId || (!repoId && !repoAlias)) continue
     const key = `${taskId}::${normalizeRepoToken(repoId || repoAlias)}`
     const ignoredAt = typeof rec.ignoredAt === 'number' && Number.isFinite(rec.ignoredAt) ? rec.ignoredAt : Date.now()
+    const markState = rec.markState === 'invalid' || rec.markState === 'ignored' || rec.markState === 'active' ? rec.markState : rec.auto ? 'invalid' : 'ignored'
+    const markedBy = rec.markedBy === 'program' || rec.markedBy === 'agent' || rec.markedBy === 'user' ? rec.markedBy : rec.auto ? 'program' : 'user'
     dedup.set(key, {
       taskId,
       repoId: repoId || repoAlias!,
       ...(repoAlias ? { repoAlias } : {}),
+      markState,
+      markedBy,
       ...(typeof rec.reason === 'string' && rec.reason.trim() ? { reason: rec.reason.trim() } : {}),
       ignoredAt,
       ...(rec.auto ? { auto: true } : {}),
@@ -69,7 +74,12 @@ export function matchesIgnoredWorkdeskTarget(
 
 export function isWorkdeskTargetIgnoredInList(targets: ReadonlyArray<WorkdeskIgnoredTarget> | undefined, taskIdOrScenarioId: string, repoId?: string, repoAlias?: string): boolean {
   if (!targets || targets.length === 0) return false
-  return targets.some((entry) => matchesIgnoredWorkdeskTarget(entry, taskIdOrScenarioId, repoId, repoAlias))
+  return targets.some((entry) => entry.markState !== 'active' && matchesIgnoredWorkdeskTarget(entry, taskIdOrScenarioId, repoId, repoAlias))
+}
+
+export function hasUserActiveOverrideInList(targets: ReadonlyArray<WorkdeskIgnoredTarget> | undefined, taskIdOrScenarioId: string, repoId?: string, repoAlias?: string): boolean {
+  if (!targets || targets.length === 0) return false
+  return targets.some((entry) => entry.markState === 'active' && matchesIgnoredWorkdeskTarget(entry, taskIdOrScenarioId, repoId, repoAlias))
 }
 
 export function mergeIgnoredWorkdeskTargets(
@@ -158,6 +168,62 @@ export function clearIgnoredWorkdeskTargets(taskIdOrScenarioId?: string): Workde
   const remaining = readLocalTargets().filter((item) => resolveCanonicalWorkdeskTaskId(item.taskId) !== canonical)
   writeLocalTargets(remaining)
   return remaining
+}
+
+/** Return all non-active marked (`invalid` / `ignored`) repository entries scoped to a specific Workdesk task. */
+export function getWorkdeskTaskMarks(taskIdOrScenarioId: string): WorkdeskIgnoredTarget[] {
+  const canonical = resolveCanonicalWorkdeskTaskId(taskIdOrScenarioId)
+  if (!canonical) return []
+  return readLocalTargets().filter((item) => item.markState !== 'active' && resolveCanonicalWorkdeskTaskId(item.taskId) === canonical)
+}
+
+/** Enable (`state: 'active'`) or mark (`'ignored'` | `'invalid'`) a repository for a specific Workdesk task. */
+export function setWorkdeskProjectMark(params: {
+  taskId: string
+  repoId: string
+  repoAlias?: string
+  state: 'active' | 'ignored' | 'invalid'
+  markedBy?: 'program' | 'agent' | 'user'
+  reason?: string
+}): WorkdeskIgnoredTarget[] {
+  const canonical = resolveCanonicalWorkdeskTaskId(params.taskId)
+  if (!canonical || (!params.repoId.trim() && !params.repoAlias?.trim())) return readLocalTargets()
+  const existingMatch = readLocalTargets().find((item) => matchesIgnoredWorkdeskTarget(item, canonical, params.repoId, params.repoAlias))
+  const filtered = readLocalTargets().filter((item) => !matchesIgnoredWorkdeskTarget(item, canonical, params.repoId, params.repoAlias))
+  if (params.state === 'active') {
+    // When user explicitly restores a program-marked invalid repo, keep a lightweight 'active' override
+    // so subsequent background scans do not immediately re-lock it without user intent.
+    if (params.markedBy === 'user' && existingMatch?.markState === 'invalid') {
+      const next = mergeIgnoredWorkdeskTargets(filtered, [
+        {
+          taskId: canonical,
+          repoId: params.repoId.trim() || params.repoAlias!.trim(),
+          repoAlias: params.repoAlias?.trim() || undefined,
+          markState: 'active',
+          markedBy: 'user',
+          ignoredAt: Date.now(),
+        },
+      ])
+      writeLocalTargets(next)
+      return next
+    }
+    writeLocalTargets(filtered)
+    return filtered
+  }
+  const next = mergeIgnoredWorkdeskTargets(filtered, [
+    {
+      taskId: canonical,
+      repoId: params.repoId.trim() || params.repoAlias!.trim(),
+      repoAlias: params.repoAlias?.trim() || undefined,
+      markState: params.state,
+      markedBy: params.markedBy ?? 'user',
+      reason: params.reason?.trim() || undefined,
+      auto: params.markedBy === 'program',
+      ignoredAt: Date.now(),
+    },
+  ])
+  writeLocalTargets(next)
+  return next
 }
 
 export function subscribeWorkdeskIgnoredTargets(listener: () => void): () => void {

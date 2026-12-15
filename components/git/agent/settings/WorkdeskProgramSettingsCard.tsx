@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   LuChevronDown,
@@ -23,11 +24,12 @@ import { Badge, Button, Modal, SwitchToggle, TextInput } from '@/components/sk'
 import { useWorkdeskAutomation } from '@/components/workdesk/useWorkdeskAutomation'
 import { useWorkdeskProgramTasks } from '@/components/workdesk/useWorkdeskProgramTasks'
 import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
+import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { WORKDESK_AUTOMATION_PRESETS, type WorkdeskAutomationPresetId } from '@/lib/workdesk/automation-policy'
 import { workdeskEngine } from '@/lib/workdesk/engine'
-import { getIgnoredWorkdeskTargets, subscribeWorkdeskIgnoredTargets } from '@/lib/workdesk/ignored-targets'
+import { getIgnoredWorkdeskTargets, getWorkdeskTaskMarks, subscribeWorkdeskIgnoredTargets } from '@/lib/workdesk/ignored-targets'
 import { WORKDESK_PROGRAM_TASKS, type WorkdeskProgramTaskCategory } from '@/lib/workdesk/program-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
@@ -49,19 +51,19 @@ interface Props {
 export function WorkdeskProgramSettingsCard({ watchTaskIds = [] }: Props) {
   const t = useT()
   const notify = useNotification()
+  const modeHref = useModeHref()
   const { isEnabled, setEnabled, enableAll, enabledCount, totalCount, disabledCount } = useWorkdeskProgramTasks()
   const { applyPreset, detectActivePreset, autoEnabledCount } = useWorkdeskAutomation()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const [confirmAutonomousOpen, setConfirmAutonomousOpen] = useState(false)
-  const [ignoredCount, setIgnoredCount] = useState(() => getIgnoredWorkdeskTargets().length)
+  const [ignoredCount, setIgnoredCount] = useState(() => getIgnoredWorkdeskTargets().filter((item) => item.markState !== 'active').length)
 
   useEffect(() => {
-    setIgnoredCount(getIgnoredWorkdeskTargets().length)
-    return subscribeWorkdeskIgnoredTargets(() => {
-      setIgnoredCount(getIgnoredWorkdeskTargets().length)
-    })
+    const syncMarks = () => setIgnoredCount(getIgnoredWorkdeskTargets().filter((item) => item.markState !== 'active').length)
+    syncMarks()
+    return subscribeWorkdeskIgnoredTargets(syncMarks)
   }, [])
 
   const toggleGroupCollapsed = useCallback((groupId: string) => {
@@ -239,16 +241,34 @@ export function WorkdeskProgramSettingsCard({ watchTaskIds = [] }: Props) {
                       <div className="flex flex-col divide-y divide-line/45 bg-panel">
                         {items.map(({ task, title, summary }) => {
                           const enabled = isEnabled(task.id)
+                          const markedForTaskCount = getWorkdeskTaskMarks(task.id).length
                           return (
                             <div
                               key={task.id}
                               data-testid={`workdesk-program-task-row-${task.id}`}
                               className="flex items-center justify-between gap-3 px-3 py-2 transition-colors hover:bg-[var(--overlay-06)]"
                             >
-                              <div className="min-w-0 flex-1">
-                                <div className={cn('truncate text-xs font-medium', enabled ? 'text-ink' : 'text-ink-soft line-through decoration-ink-soft/40')}>{title}</div>
+                              <Link
+                                href={modeHref(`/settings/workdesk/${encodeURIComponent(task.id)}`)}
+                                className="group min-w-0 flex-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      'truncate text-xs font-medium group-hover:text-accent transition-colors',
+                                      enabled ? 'text-ink' : 'text-ink-soft line-through decoration-ink-soft/40'
+                                    )}
+                                  >
+                                    {title}
+                                  </span>
+                                  {markedForTaskCount > 0 && (
+                                    <Badge tone="warn" size="mini" dot={false}>
+                                      {t('workdesk.programTasks.taskMarkedCountBadge' as MessageKey, { count: markedForTaskCount }) || `${markedForTaskCount} marked`}
+                                    </Badge>
+                                  )}
+                                </div>
                                 <div className="line-clamp-1 text-[11px] text-ink-soft">{summary}</div>
-                              </div>
+                              </Link>
                               <div className="flex shrink-0 items-center gap-2.5">
                                 {enabled && <WorkdeskAutomationLevelSelect taskId={task.id} compact />}
                                 <SwitchToggle

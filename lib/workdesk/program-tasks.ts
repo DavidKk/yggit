@@ -12,6 +12,7 @@ export interface WorkdeskProgramTaskMeta {
 
 export const WORKDESK_PROGRAM_TASKS: readonly WorkdeskProgramTaskMeta[] = [
   { id: 'sync-default-branches', i18nKey: 'syncDefaultBranches', categoryId: 'branch' },
+  { id: 'remote-health-audit', i18nKey: 'remoteHealthAudit', categoryId: 'branch' },
   { id: 'worktree-parallel-dev', i18nKey: 'worktreeParallelDev', categoryId: 'branch' },
   { id: 'clean-merged-branches', i18nKey: 'cleanMergedBranches', categoryId: 'branch' },
   { id: 'clean-stale-stashes', i18nKey: 'cleanStaleStashes', categoryId: 'branch' },

@@ -1,6 +1,8 @@
 import { WORKDESK_TASK_PRESETS } from '@/lib/workdesk/agent-tasks'
 import type { WorkdeskBatchTargetItem } from '@/lib/workdesk/batch-queue-types'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
+import { matchesIgnoredWorkdeskTarget, mergeIgnoredWorkdeskTargets, resolveCanonicalWorkdeskTaskId } from '@/lib/workdesk/ignored-targets'
+import { listGitCatalog } from '@/services/git/projects'
 import {
   createServerAgentTask,
   deleteServerAgentTask,
@@ -9,6 +11,7 @@ import {
   readServerWorkdeskStore,
   runServerAgentWorkdeskTask,
   updateServerAgentTask,
+  writeServerWorkdeskStore,
 } from '@/services/git/workdesk-agent-tasks-store'
 import { executeWorkdeskBatchTask } from '@/services/git/workdesk-batch-executor'
 
@@ -139,6 +142,76 @@ export function executeLocalServerWorkdeskTool(tool: string, args: Record<string
       const snapshotId = typeof args.snapshotId === 'string' ? args.snapshotId.trim() : undefined
       const res = runServerAgentWorkdeskTask(taskId, { snapshotId }, baseDir)
       return res.ok ? { ok: true, data: { task: res.task, matches: res.matches } } : { ok: false, error: res.error }
+    }
+
+    case 'yggit_mark_workdesk_project_state': {
+      const taskId = resolveCanonicalWorkdeskTaskId(typeof args.taskId === 'string' ? args.taskId : '')
+      const state = args.state === 'active' || args.state === 'ignored' || args.state === 'invalid' ? args.state : ''
+      const rawRepoIds = Array.isArray(args.repoIds) ? args.repoIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : []
+      if (!taskId || !state || rawRepoIds.length === 0) {
+        return { ok: false, error: 'taskId, repoIds, and state (active|ignored|invalid) are required' }
+      }
+      const reason = typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : undefined
+      const catalog = listGitCatalog().projects
+      const resolvedEntries = rawRepoIds.map((raw) => {
+        const lower = raw.trim().toLowerCase()
+        const hit = catalog.find(
+          (p) => p.id.toLowerCase() === lower || p.name.toLowerCase() === lower || (p.label || '').toLowerCase() === lower || (p.localPath || '').toLowerCase() === lower
+        )
+        return {
+          repoId: hit?.id || raw.trim(),
+          repoAlias: hit?.label || hit?.name || raw.trim().split('/').pop() || raw.trim(),
+        }
+      })
+
+      const storeSnapshot = readServerWorkdeskStore(baseDir) ?? { version: 1, lastChecked: Date.now(), findings: [] }
+      const currentMarks = storeSnapshot.ignoredTargets ?? []
+      let nextMarks = currentMarks
+      if (state === 'active') {
+        nextMarks = currentMarks.filter((entry) => !resolvedEntries.some((r) => matchesIgnoredWorkdeskTarget(entry, taskId, r.repoId, r.repoAlias)))
+      } else {
+        const filtered = currentMarks.filter((entry) => !resolvedEntries.some((r) => matchesIgnoredWorkdeskTarget(entry, taskId, r.repoId, r.repoAlias)))
+        nextMarks = mergeIgnoredWorkdeskTargets(
+          filtered,
+          resolvedEntries.map((r) => ({
+            taskId,
+            repoId: r.repoId,
+            repoAlias: r.repoAlias,
+            markState: state,
+            markedBy: 'agent' as const,
+            reason,
+          }))
+        )
+      }
+
+      const nextFindings = Array.isArray(storeSnapshot.findings)
+        ? storeSnapshot.findings.map((f) => {
+            const scenario = f.scenarioId || f.evidence?.ruleId || ''
+            if (resolveCanonicalWorkdeskTaskId(scenario) !== taskId) return f
+            const matched = resolvedEntries.some((r) => r.repoId === f.repoId || (r.repoAlias && r.repoAlias === f.repoAlias))
+            if (!matched) return f
+            return { ...f, lifecycle: state === 'active' ? ('open' as const) : ('dismissed' as const) }
+          })
+        : []
+
+      writeServerWorkdeskStore(
+        {
+          ...storeSnapshot,
+          lastChecked: Date.now(),
+          findings: nextFindings,
+          ignoredTargets: nextMarks,
+        },
+        baseDir
+      )
+      return {
+        ok: true,
+        data: {
+          taskId,
+          state,
+          updatedRepos: resolvedEntries,
+          ...(reason ? { reason } : {}),
+        },
+      }
     }
 
     default:

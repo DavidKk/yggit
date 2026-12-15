@@ -106,11 +106,13 @@ export interface RepoMatchResult {
   status: 'matched' | 'multiple' | 'unmatched'
 }
 
-/** Persisted Workdesk target ignored for a specific task (e.g. archived/missing remote source). */
+/** Persisted per-task Workdesk resource mark (invalid remote, ignored, or user-forced active override). */
 export interface WorkdeskIgnoredTarget {
   taskId: string
   repoId: string
   repoAlias?: string
+  markState?: 'invalid' | 'ignored' | 'active'
+  markedBy?: 'program' | 'agent' | 'user'
   reason?: string
   ignoredAt: number
   auto?: boolean

@@ -551,20 +551,26 @@ export function WorkdeskTaskDetailView({
                   <LuBot className="size-3.5" aria-hidden="true" />
                 </button>
               </Tooltip>
-              {matchedAgentTask && (
-                <Tooltip content={t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules'} placement="bottom">
-                  <Link
-                    href={withReturnTo(
-                      modeHref(`/settings/workdesk/${encodeURIComponent(matchedAgentTask.skillId || matchedAgentTask.id)}`),
-                      modeHref(`/workdesk/tasks/${encodeURIComponent(effectiveCard.id)}`)
-                    )}
-                    className="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink transition-colors"
-                    aria-label={t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules'}
-                  >
-                    <LuSlidersHorizontal className="size-3.5" aria-hidden="true" />
-                  </Link>
-                </Tooltip>
-              )}
+              <Tooltip
+                content={
+                  matchedAgentTask ? t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules' : t('workdesk.programTasks.settingsBtn' as MessageKey) || 'Task Settings'
+                }
+                placement="bottom"
+              >
+                <Link
+                  href={withReturnTo(
+                    modeHref(`/settings/workdesk/${encodeURIComponent(matchedAgentTask ? matchedAgentTask.skillId || matchedAgentTask.id : effectiveCard.id)}`),
+                    modeHref(`/workdesk/tasks/${encodeURIComponent(effectiveCard.id)}`)
+                  )}
+                  className="flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-hover hover:text-ink transition-colors"
+                  aria-label={
+                    matchedAgentTask ? t('workdesk.customTasks.manageBtn' as MessageKey) || 'Watch Rules' : t('workdesk.programTasks.settingsBtn' as MessageKey) || 'Task Settings'
+                  }
+                  data-testid="workdesk-detail-settings-link"
+                >
+                  <LuSlidersHorizontal className="size-3.5" aria-hidden="true" />
+                </Link>
+              </Tooltip>
               <Tooltip content={t('workdesk.detail.closeTaskSet')} placement="bottom">
                 <button
                   type="button"
