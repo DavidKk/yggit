@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
+import { cleanGitMessage } from '@/lib/git/clean-git-message'
 import { parseGitRemoteLocation } from '@/lib/git/remote-location'
 import { assertSafeGitRemoteUrl, isLoopbackHostname } from '@/lib/security/ssrf'
 import { getServiceMode } from '@/lib/service-mode'
@@ -47,6 +48,21 @@ function assertValidRemoteName(name: string): string {
   return clean
 }
 
+function formatGitExecError(error: unknown, fallback: string): Error {
+  const err = error as { stderr?: unknown; stdout?: unknown; message?: unknown } | null
+  const stderr = typeof err?.stderr === 'string' ? err.stderr.trim() : ''
+  const stdout = typeof err?.stdout === 'string' ? err.stdout.trim() : ''
+  const rawMessage = typeof err?.message === 'string' ? err.message.replace(/^Command failed:[^\n]*\n?/i, '').trim() : ''
+  const cleaned = cleanGitMessage(stderr || stdout || rawMessage, '')
+  if (!cleaned) return new Error(fallback)
+  const concise = cleaned
+    .split(/\r?\n/)
+    .filter((line) => !/^(?:hint:|提示：)/i.test(line))
+    .join('\n')
+    .trim()
+  return new Error(concise || cleaned || fallback)
+}
+
 /**
  * Returns the URL configured for a specific git remote.
  */
@@ -72,7 +88,7 @@ export async function gitSetRemoteUrl(repo: string, remote: string, newUrl: stri
       await execFileAsync('git', ['-C', repo, 'remote', 'set-url', '--', cleanRemote, safeUrl], { timeout: 8000, encoding: 'utf8' })
       return { ok: true, message: `已成功更新远程源 ${cleanRemote} 的地址` }
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : `更新远程源 ${cleanRemote} 失败`)
+      throw formatGitExecError(error, `更新远程源 ${cleanRemote} 失败`)
     }
   })
 }
@@ -88,7 +104,7 @@ export async function gitRenameRemote(repo: string, oldName: string, newName: st
       await execFileAsync('git', ['-C', repo, 'remote', 'rename', '--', cleanOld, cleanNew], { timeout: 8000, encoding: 'utf8' })
       return { ok: true, message: `已成功将远程源重命名为 ${cleanNew}` }
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : `重命名远程源 ${cleanOld} 失败`)
+      throw formatGitExecError(error, `重命名远程源 ${cleanOld} 失败`)
     }
   })
 }
@@ -103,7 +119,7 @@ export async function gitRemoveRemote(repo: string, remote: string): Promise<{ o
       await execFileAsync('git', ['-C', repo, 'remote', 'remove', '--', cleanRemote], { timeout: 8000, encoding: 'utf8' })
       return { ok: true, message: `已成功删除远程源 ${cleanRemote}` }
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : `删除远程源 ${cleanRemote} 失败`)
+      throw formatGitExecError(error, `删除远程源 ${cleanRemote} 失败`)
     }
   })
 }
@@ -127,7 +143,7 @@ export async function gitAddRemote(repo: string, name: string, pullUrl: string, 
       }
       return { ok: true, message: `已成功添加远程源 ${trimmedName}` }
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : `添加远程源 ${trimmedName} 失败`)
+      throw formatGitExecError(error, `添加远程源 ${trimmedName} 失败`)
     }
   })
 }
@@ -144,10 +160,13 @@ export async function gitSetUpstream(repo: string, branch: string, upstream: str
   }
   return withLocalRepoWriteLock(repo, async () => {
     try {
-      await execFileAsync('git', ['-C', repo, 'branch', `--set-upstream-to=${trimmedUpstream}`, '--', trimmedBranch], { timeout: 8000, encoding: 'utf8' })
+      await execFileAsync('git', ['-C', repo, '-c', 'advice.setUpstreamFailure=false', 'branch', `--set-upstream-to=${trimmedUpstream}`, '--', trimmedBranch], {
+        timeout: 8000,
+        encoding: 'utf8',
+      })
       return { ok: true, message: `已成功将 ${trimmedBranch} 的上游设置为 ${trimmedUpstream}` }
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : `设置上游分支失败`)
+      throw formatGitExecError(error, '设置上游分支失败')
     }
   })
 }
@@ -166,7 +185,7 @@ export async function gitUnsetUpstream(repo: string, branch: string): Promise<{ 
       await execFileAsync('git', ['-C', repo, 'branch', '--unset-upstream', '--', trimmedBranch], { timeout: 8000, encoding: 'utf8' })
       return { ok: true, message: `已解除 ${trimmedBranch} 的上游分支关联` }
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : `解除上游分支关联失败`)
+      throw formatGitExecError(error, '解除上游分支关联失败')
     }
   })
 }

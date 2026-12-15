@@ -123,6 +123,16 @@ describe('gitPull for non-current branches', () => {
 
       await gitUnsetUpstream(localRepo, 'feat/from-remote')
       expect(runGit(localRepo, 'for-each-ref', '--format=%(upstream:short)', 'refs/heads/feat/from-remote')).toBe('')
+
+      let missingUpstreamMsg = ''
+      try {
+        await gitSetUpstream(localRepo, 'feat/from-remote', 'origin/feat/nonexistent')
+      } catch (err) {
+        missingUpstreamMsg = err instanceof Error ? err.message : String(err)
+      }
+      expect(missingUpstreamMsg).toContain('origin/feat/nonexistent')
+      expect(missingUpstreamMsg).not.toContain('Command failed:')
+      expect(missingUpstreamMsg).not.toMatch(/^(?:hint:|提示：)/m)
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }

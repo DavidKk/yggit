@@ -7,6 +7,7 @@ import { AddRemoteModal, EditRemoteModal, SetUpstreamModal } from '@/components/
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Modal } from '@/components/sk'
+import { readApiErrorMessage } from '@/lib/api-error'
 import { cleanLinkedWorktreesForBranch, findLinkedWorktreesForBranch } from '@/lib/git/branch-hygiene'
 import { getGitDriver } from '@/lib/git/driver'
 import { applyOptimisticRemoteAdd, applyOptimisticRemoteUpdate } from '@/lib/git/optimistic-updates'
@@ -38,6 +39,14 @@ export interface SidebarModalsProps {
   setAddRemoteOpen: (open: boolean) => void
   setUpstreamBranch: string | null
   setSetUpstreamBranch: (branch: string | null) => void
+}
+
+function extractRemoteActionErrorMessage(data: unknown, fallback: string): string {
+  if (data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string') {
+    const directMessage = (data as { message: string }).message.trim()
+    if (directMessage) return directMessage
+  }
+  return readApiErrorMessage(data, fallback)
 }
 
 export function SidebarModals({
@@ -200,8 +209,10 @@ export function SidebarModals({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repo: view.repo, action: 'setUpstream', branch, upstream }),
       })
-      const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.message || data.error || 'Failed to set upstream branch')
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.ok) {
+        throw new Error(extractRemoteActionErrorMessage(data, 'Failed to set upstream branch'))
+      }
       notify.success(t('git.operations.upstreamSet', { branch, upstream }) || `Successfully set upstream for ${branch} to ${upstream}`)
       setSetUpstreamBranch(null)
       await onRefresh?.()
@@ -223,8 +234,10 @@ export function SidebarModals({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repo: view.repo, action: 'unsetUpstream', branch }),
       })
-      const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.message || data.error || 'Failed to unset upstream branch')
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.ok) {
+        throw new Error(extractRemoteActionErrorMessage(data, 'Failed to unset upstream branch'))
+      }
       notify.success(t('git.operations.upstreamUnset', { branch }) || `Removed upstream tracking for ${branch}`)
       setSetUpstreamBranch(null)
       await onRefresh?.()
