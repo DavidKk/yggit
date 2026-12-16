@@ -136,12 +136,12 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
   Object.defineProperty(navigator, 'modelContext', { configurable: true, value: { registerTool: legacyRegister, unregisterTool } })
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(28)
+  expect(tools.size).toBe(29)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   window.history.replaceState(null, '', '/local/settings')
   unregisterTool.mockClear()
   await render(view)
-  expect(unregisterTool).toHaveBeenCalledTimes(28)
+  expect(unregisterTool).toHaveBeenCalledTimes(29)
   expect(unregisterTool).toHaveBeenCalledWith(stateTool.name)
   expect(tools.size).toBe(0)
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
@@ -150,7 +150,7 @@ it('cleans up synchronous browser registrations through the legacy unregister AP
 it('keeps live tools through canonical URL and selection changes, and unregisters on route changes', async () => {
   const view = makeView('/private/alpha')
   await render(view)
-  expect(tools.size).toBe(28)
+  expect(tools.size).toBe(29)
   const stateTool = tools.get('yggit_get_sidebar_state')!
   const registrations = registerTool.mock.calls.length
   window.history.replaceState(null, '', '/local/git/alpha/commit/abcdef1')
@@ -164,7 +164,7 @@ it('keeps live tools through canonical URL and selection changes, and unregister
   await expect(stateTool.execute({})).resolves.toMatchObject({ error: { code: 'context_stale' } })
   window.history.replaceState(null, '', '/local/git/alpha')
   await render(view)
-  expect(tools.size).toBe(28)
+  expect(tools.size).toBe(29)
 })
 
 it('returns the local repository context with sanitized remotes when workspace status is unavailable', async () => {
@@ -312,7 +312,7 @@ it('invalidates previous handles synchronously at repository load start and re-r
   await render(makeView('/private/beta'))
   expect(tools.size).toBe(0)
   await act(async () => controls.onViewLoaded())
-  expect(tools.size).toBe(28)
+  expect(tools.size).toBe(29)
   await expect(tools.get(stateTool.name)!.execute({})).resolves.toMatchObject({ repository: 'beta' })
 })
 
