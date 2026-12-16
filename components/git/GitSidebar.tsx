@@ -16,11 +16,16 @@ import { type BatchDeleteBranchesModalState } from '@/components/git/sidebar/Sid
 import { SidebarCleanupTools, SidebarSectionTools } from '@/components/git/sidebar/SidebarSectionTools'
 import {
   buildBranchTree,
+  buildRankedRemoteTrees,
   collectFolderIds,
   groupRemotes,
   isSectionMap,
   isSectionQueries,
   nameMatch,
+  rankSidebarStashes,
+  rankSidebarSubmodules,
+  rankSidebarTags,
+  rankSidebarWorktrees,
   SECTION_DEFAULT,
   SECTION_EMPTY_KEY,
   type SectionId,
@@ -49,7 +54,6 @@ import { useHygieneIgnore } from '@/lib/git/hygiene-ignore'
 import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
 import type { PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
-import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { isBoolean, isRecordBoolean, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
@@ -187,61 +191,29 @@ export function GitSidebar({
             ahead: branch.ahead,
             behind: branch.behind,
             upstream: branch.upstream,
-          }))
+          })),
+        localNeedle
       ),
     [branchFocus, localNeedle, view.branches]
   )
 
   const remoteGroups = useMemo(() => groupRemotes(view.remotes), [view.remotes])
-  const remoteTrees = useMemo(
-    () =>
-      remoteGroups
-        .map((group) => {
-          const branches = group.branches.filter(
-            (remote) =>
-              (branchFocus?.branch.kind === 'remote' && branchFocus.branch.name === remote.name) ||
-              nameMatch(remote.name, remoteNeedle) ||
-              nameMatch(remote.branch || '', remoteNeedle) ||
-              nameMatch(remote.remote, remoteNeedle)
-          )
-          return {
-            source: group.source,
-            count: branches.length,
-            branches: group.branches,
-            tree: buildBranchTree(
-              branches.map((remote) => ({
-                name: remote.name,
-                path: remote.branch || remote.name,
-                title: remote.name,
-                tip: remote.tip,
-              }))
-            ),
-          }
-        })
-        .filter((group) => !remoteNeedle || group.count > 0),
-    [branchFocus, remoteGroups, remoteNeedle]
-  )
+  const remoteTrees = useMemo(() => buildRankedRemoteTrees(remoteGroups, remoteNeedle, branchFocus), [branchFocus, remoteGroups, remoteNeedle])
 
   const [hiddenStashes, setHiddenStashes] = useGitUiPref(repoPrefKey(view.repo, 'hiddenStashes'), [] as string[], Array.isArray)
   const [hiddenTags, _setHiddenTags] = useGitUiPref(repoPrefKey(view.repo, 'hiddenTags'), [] as string[], Array.isArray)
   const [hiddenBranches, setHiddenBranches] = useGitUiPref(repoPrefKey(view.repo, 'hiddenBranches'), [] as string[], Array.isArray)
   const [pinnedBranches, setPinnedBranches] = useGitUiPref(repoPrefKey(view.repo, 'pinnedBranches'), [] as string[], Array.isArray)
 
-  const filteredStashes = useMemo(
-    () => view.stashes.filter((stash) => !isStashHidden(hiddenStashes, stash) && (nameMatch(stash.name, stashNeedle) || nameMatch(stash.subject, stashNeedle))),
-    [stashNeedle, view.stashes, hiddenStashes]
-  )
+  const filteredStashes = useMemo(() => rankSidebarStashes(view.stashes, hiddenStashes, stashNeedle), [stashNeedle, view.stashes, hiddenStashes])
   const { selectedStashes, selectedStashSet, handleStashClick, clearStashSelection } = useStashMultiSelect({
     prefRepo,
     selection,
     filteredStashes,
     onSelect,
   })
-  const filteredTags = useMemo(() => view.tags.filter((tag) => !hiddenTags.includes(tag.name)).filter((tag) => nameMatch(tag.name, tagNeedle)), [tagNeedle, view.tags, hiddenTags])
-  const filteredWorktrees = useMemo(
-    () => view.worktrees.filter((entry) => nameMatch(entry.branch || '', worktreeNeedle) || nameMatch(entry.path, worktreeNeedle)),
-    [view.worktrees, worktreeNeedle]
-  )
+  const filteredTags = useMemo(() => rankSidebarTags(view.tags, hiddenTags, tagNeedle), [tagNeedle, view.tags, hiddenTags])
+  const filteredWorktrees = useMemo(() => rankSidebarWorktrees(view.worktrees, worktreeNeedle), [view.worktrees, worktreeNeedle])
   const { selectedWorktrees, selectedWorktreeSet, handleWorktreeClick, clearWorktreeSelection } = useWorktreeMultiSelect({
     prefRepo,
     selection,
@@ -285,10 +257,7 @@ export function GitSidebar({
       }),
     [view.stashes, view.branches, view.primaryBranch, ignoredHygiene]
   )
-  const filteredSubmodules = useMemo(
-    () => view.submodules.filter((sub) => nameMatch(sub.path, submoduleNeedle) || nameMatch(sub.describe || '', submoduleNeedle)),
-    [submoduleNeedle, view.submodules]
-  )
+  const filteredSubmodules = useMemo(() => rankSidebarSubmodules(view.submodules, submoduleNeedle), [submoduleNeedle, view.submodules])
 
   const localMatchCount = useMemo(() => view.branches.filter((branch) => nameMatch(branch.name, localNeedle)).length, [localNeedle, view.branches])
   const remoteMatchCount = useMemo(

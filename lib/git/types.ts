@@ -195,6 +195,8 @@ export type GitLogView = {
   locatedIndex?: number
   marks: Record<string, BranchMark>
   worktree: GitWorktree | null
+  /** True when returned from a fast-first-paint query before background worktree/hygiene enrichment completes. */
+  dehydrated?: boolean
   sensitiveFindings?: RepoSensitiveFinding[]
   caseIssues?: GitCaseIssue[]
 }

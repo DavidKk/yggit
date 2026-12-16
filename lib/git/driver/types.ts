@@ -12,6 +12,8 @@ export interface ReadLogOptions {
   skip?: number
   take?: number
   locate?: string
+  /** Return commit graph & refs immediately while deferring heavy worktree/branch-hygiene scans to background hydration. */
+  fast?: boolean
   signal?: AbortSignal
   onProgress?: (stage: string) => void
 }

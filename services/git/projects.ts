@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { ROOT_PATH } from '@/constants/paths'
+import { DATA_DIR } from '@/constants/paths'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { normalizeRemote, projectId } from '@/lib/git/identity'
 import { isPrivateRemote } from '@/lib/git/project-access'
@@ -18,7 +18,7 @@ import { classifyRemoteAuthFailure, consumeEphemeralAskpassEnv } from './local-a
 import { throwIfLocalPermissionError } from './local-permission'
 
 const execFileAsync = promisify(execFile)
-const DIR = path.join(ROOT_PATH, 'data', 'git-projects')
+const DIR = path.join(DATA_DIR, 'git-projects')
 const CATALOG = path.join(DIR, 'catalog.json')
 const CREDENTIALS = path.join(DIR, 'credentials.json')
 const LAST = path.join(DIR, 'last.json')

@@ -29,13 +29,19 @@ describe('branch hover isolation & topology traversal', () => {
     jest.useRealTimers()
   })
 
-  it('collects reachable branch commits without queue shift regressions', () => {
+  it('collects reachable branch commits without queue shift regressions or false slash-prefix collisions', () => {
     const commits = sampleCommits()
     expect(Array.from(getBranchCommitHashes('feature/demo', commits))).toEqual(['f1', 'c0'])
     expect(Array.from(getBranchCommitHashes('main', commits))).toEqual(['c2', 'c1', 'c0'])
+
+    const pagedCommits: GitCommit[] = [
+      { hash: 'a1', short: 'a1', parents: ['unloaded-base'], refs: ['HEAD -> feat/JZY-3420/demo'], author: 'Dev', date: '2026-12-03', subject: 'feat' },
+      { hash: 'b1', short: 'b1', parents: ['other-base'], refs: ['origin/merge/JZY-3420/demo'], author: 'Dev', date: '2026-12-02', subject: 'merge' },
+    ]
+    expect(Array.from(getBranchCommitHashes('feat/JZY-3420/demo', pagedCommits, ['origin']))).toEqual(['a1', 'unloaded-base'])
   })
 
-  it('highlights branch lineage in GitGraph without re-rendering parent wrappers', async () => {
+  it('highlights only the hovered branch lines and hides unrelated branch strokes & connectors without re-rendering parent wrappers', async () => {
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
@@ -64,6 +70,11 @@ describe('branch hover isolation & topology traversal', () => {
       const mainRow = host.querySelector('[data-git-commit-hash="c2"]')!
       expect(mainRow.className).not.toContain('opacity-25')
 
+      const strokePaths = () => Array.from(host.querySelectorAll<SVGPathElement>('svg g[stroke-linecap="round"] path'))
+      const edgePathsBefore = strokePaths()
+      expect(edgePathsBefore.length).toBeGreaterThan(0)
+      expect(edgePathsBefore.every((p) => p.getAttribute('opacity') === '1')).toBe(true)
+
       await act(async () => {
         scheduleBranchHoverPreview('feature/demo', 1000)
         jest.advanceTimersByTime(1000)
@@ -73,10 +84,27 @@ describe('branch hover isolation & topology traversal', () => {
       expect(host.querySelector('[data-git-commit-hash="c2"]')!.className).toContain('opacity-25')
       expect(host.querySelector('[data-git-commit-hash="f1"]')!.className).not.toContain('opacity-25')
 
+      // Only strokes belonging to feature/demo (f1 -> c0) remain visible (opacity="1"); main strokes fade to opacity="0"
+      const edgePathsDuring = strokePaths()
+      const visibleEdges = edgePathsDuring.filter((p) => p.getAttribute('opacity') === '1')
+      const hiddenEdges = edgePathsDuring.filter((p) => p.getAttribute('opacity') === '0')
+      expect(visibleEdges.length).toBeGreaterThan(0)
+      expect(hiddenEdges.length).toBeGreaterThan(0)
+      for (const edge of visibleEdges) {
+        expect(edge.getAttribute('data-git-edge-child')).toBe('f1')
+        expect(edge.getAttribute('data-git-edge-parent')).toBe('c0')
+      }
+
+      // Main branch's badge connector line is suppressed while feature/demo's badge line remains rendered
+      const badgeLines = Array.from(host.querySelectorAll('[data-git-graph-pan] svg > line'))
+      expect(badgeLines.length).toBe(1)
+
       await act(async () => {
         clearBranchHoverPreview()
       })
       expect(host.querySelector('[data-git-commit-hash="c2"]')!.className).not.toContain('opacity-25')
+      const edgePathsAfter = strokePaths()
+      expect(edgePathsAfter.every((p) => p.getAttribute('opacity') === '1')).toBe(true)
     } finally {
       await act(async () => root.unmount())
       host.remove()

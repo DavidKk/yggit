@@ -14,6 +14,7 @@ import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
+import { DesktopUpdateReadyBadge } from '@/components/layout/DesktopUpdateReadyBadge'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { useWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { Tooltip } from '@/components/sk'
@@ -63,7 +64,7 @@ export function WorkspaceHeader() {
         : '/'
 
   return (
-    <header className={WORKSPACE_HEADER_BAR_CLASS}>
+    <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
       <BrandLogo
         href={homeHref}
         className="shrink-0"
@@ -97,6 +98,7 @@ export function WorkspaceHeader() {
           </>
         )}
 
+        {!isAdmin ? <DesktopUpdateReadyBadge /> : null}
         {!isAdmin ? <DownloadCenter /> : null}
         {mode === 'edge' && !isAdmin && !isDev ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />

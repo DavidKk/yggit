@@ -48,6 +48,7 @@ jest.mock('@/components/i18n/LocaleSwitcher', () => ({
 
 jest.mock('@/components/confirm/ConfirmProvider', () => ({
   useConfirm: () => jest.fn(),
+  useOptionalConfirm: () => jest.fn(),
 }))
 
 jest.mock('@/components/notification/useNotification', () => ({
@@ -84,6 +85,7 @@ jest.mock('@/components/git/GitToolbar', () => ({
 
 jest.mock('@/lib/agent/agent-context', () => ({
   useAgent: () => ({ dockMode: 'collapsed', setDockMode: jest.fn(), isProcessing: false }),
+  useOptionalAgent: () => ({ dockMode: 'collapsed', setDockMode: jest.fn(), isProcessing: false }),
 }))
 
 let root: Root

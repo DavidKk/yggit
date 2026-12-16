@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yggit-update-download-and-verify"
+description = "Enables the yggit_update_download_and_verify command without any pre-configured scope."
+commands.allow = ["yggit_update_download_and_verify"]
+
+[[permission]]
+identifier = "deny-yggit-update-download-and-verify"
+description = "Denies the yggit_update_download_and_verify command without any pre-configured scope."
+commands.deny = ["yggit_update_download_and_verify"]

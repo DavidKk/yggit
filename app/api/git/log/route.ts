@@ -14,6 +14,7 @@ export const GET = defineApiRoute('get:/api/git/log', async ({ request }) => {
   const search = url.searchParams.get('q') || url.searchParams.get('search') || undefined
   const ref = url.searchParams.get('ref') || undefined
   const branch = url.searchParams.get('branch') || undefined
+  const fast = url.searchParams.get('fast') === '1'
 
   try {
     if (repo && parseGitHubRepo(repo)) {
@@ -24,13 +25,16 @@ export const GET = defineApiRoute('get:/api/git/log', async ({ request }) => {
       return await searchGitCommits({ repo, ref: ref || branch, query: search, limit: take })
     }
 
-    if (locate || skip > 0 || take !== undefined) {
+    if (!fast && (locate || skip > 0 || take !== undefined)) {
       return await readGitHistory({ repo, ref: ref || branch, skip, take, locate })
     }
     return await readGitLog({
       repo,
       branch,
       ref,
+      skip,
+      locate,
+      fast,
     })
   } catch (error) {
     return apiErrorFromThrown(error, 'git 失败')

@@ -24,16 +24,68 @@ interface WorkerOutMessage {
 }
 
 export const TOOL_EMBEDDING_DOWNLOAD_ID = `browser-local:${TOOL_EMBEDDING_MODEL_SPEC.id}`
+export const EMBEDDING_WORKER_IDLE_MS = 3 * 60 * 1000
 
 let workerInstance: Worker | null = null
 let activeLoadPromise: Promise<void> | null = null
 let embedTailQueue: Promise<unknown> = Promise.resolve()
+let activeWorkerTasks = 0
+let idleHibernateTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearIdleHibernateTimer(): void {
+  if (idleHibernateTimer !== null) {
+    clearTimeout(idleHibernateTimer)
+    idleHibernateTimer = null
+  }
+}
+
+function terminateEmbeddingWorkerNow(): void {
+  clearIdleHibernateTimer()
+  if (!workerInstance) return
+  try {
+    workerInstance.postMessage({ type: 'unload', requestId: makeRequestId() })
+  } catch {
+    // Ignore postMessage errors during idle hibernation
+  }
+  workerInstance.terminate()
+  workerInstance = null
+  activeLoadPromise = null
+}
+
+function scheduleIdleHibernate(): void {
+  clearIdleHibernateTimer()
+  if (!workerInstance || activeWorkerTasks > 0) return
+  idleHibernateTimer = setTimeout(() => {
+    idleHibernateTimer = null
+    if (activeWorkerTasks === 0) {
+      terminateEmbeddingWorkerNow()
+    }
+  }, EMBEDDING_WORKER_IDLE_MS)
+  ;(idleHibernateTimer as unknown as { unref?: () => void })?.unref?.()
+}
+
+function beginWorkerTask(): void {
+  activeWorkerTasks += 1
+  clearIdleHibernateTimer()
+}
+
+function endWorkerTask(): void {
+  activeWorkerTasks = Math.max(0, activeWorkerTasks - 1)
+  if (activeWorkerTasks === 0) {
+    scheduleIdleHibernate()
+  }
+}
+
+export function isEmbeddingWorkerAlive(): boolean {
+  return workerInstance !== null
+}
 
 function makeRequestId(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `emb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 }
 
 function getOrCreateEmbeddingWorker(): Worker {
+  clearIdleHibernateTimer()
   if (!workerInstance) {
     workerInstance = createToolEmbeddingWorker()
   }
@@ -145,6 +197,7 @@ export async function ensureToolEmbeddingModel(options?: { mirrorUrl?: string; o
   }
   tracker.markPreparing()
 
+  beginWorkerTask()
   activeLoadPromise = new Promise<void>((resolve, reject) => {
     let worker: Worker
     try {
@@ -183,6 +236,7 @@ export async function ensureToolEmbeddingModel(options?: { mirrorUrl?: string; o
     worker.postMessage({ type: 'load', requestId, mirrorUrl })
   }).finally(() => {
     activeLoadPromise = null
+    endWorkerTask()
   })
 
   return activeLoadPromise
@@ -198,10 +252,12 @@ export async function embedTextsInWorker(texts: string[], options?: { mirrorUrl?
 
   const run = async (): Promise<number[][] | null> => {
     const mirrorUrl = options?.mirrorUrl !== undefined ? options.mirrorUrl : getToolEmbeddingMirrorUrl()
+    beginWorkerTask()
     let worker: Worker
     try {
       worker = getOrCreateEmbeddingWorker()
     } catch {
+      endWorkerTask()
       return null
     }
 
@@ -231,6 +287,8 @@ export async function embedTextsInWorker(texts: string[], options?: { mirrorUrl?
 
       worker.addEventListener('message', handleMessage)
       worker.postMessage({ type: 'embed', requestId, texts, mirrorUrl })
+    }).finally(() => {
+      endWorkerTask()
     })
   }
 
@@ -240,15 +298,7 @@ export async function embedTextsInWorker(texts: string[], options?: { mirrorUrl?
 }
 
 export async function clearToolEmbeddingStorage(): Promise<number> {
-  if (workerInstance) {
-    try {
-      workerInstance.postMessage({ type: 'unload', requestId: makeRequestId() })
-    } catch {
-      // Ignore postMessage errors during cleanup
-    }
-    workerInstance.terminate()
-    workerInstance = null
-  }
+  terminateEmbeddingWorkerNow()
   removeBrowserDownload(TOOL_EMBEDDING_DOWNLOAD_ID)
   await clearDynamicToolVectors()
   return clearToolEmbeddingModelCache()

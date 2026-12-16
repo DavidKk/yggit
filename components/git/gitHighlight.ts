@@ -215,11 +215,28 @@ const BASE_NAME_LANG: Record<string, BundledLanguage> = {
 let highlighterPromise: Promise<Highlighter> | null = null
 const loadingLangs = new Map<string, Promise<void>>()
 const MAX_TOKEN_CACHE_ENTRIES = 36
-const tokenCache = new Map<string, ThemedToken[][]>()
+const MAX_TOKEN_CACHE_CHARS = 480_000
+const MAX_SINGLE_CACHE_CHARS = 200_000
+const tokenCache = new Map<string, { tokens: ThemedToken[][]; chars: number }>()
+let tokenCacheChars = 0
 const inflightTokenTasks = new Map<string, Promise<ThemedToken[][]>>()
 
+/** Fast 64-bit cyrb53 digest so Map keys never retain full multi-megabyte source strings in heap. */
+function hashCodeDigest(str: string): string {
+  let h1 = 0xdeadbeef ^ str.length
+  let h2 = 0x41c6ce57 ^ str.length
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
 function tokenCacheKey(code: string, lang: GitLang, theme: string): string {
-  return `${theme}\0${lang}\0${code.length}\0${code}`
+  return `${theme}:${lang}:${code.length}:${hashCodeDigest(code)}`
 }
 
 function getCachedTokens(key: string): ThemedToken[][] | undefined {
@@ -227,17 +244,39 @@ function getCachedTokens(key: string): ThemedToken[][] | undefined {
   if (hit) {
     tokenCache.delete(key)
     tokenCache.set(key, hit)
+    return hit.tokens
   }
-  return hit
+  return undefined
 }
 
-function setCachedTokens(key: string, tokens: ThemedToken[][]): void {
-  if (tokenCache.has(key)) tokenCache.delete(key)
-  tokenCache.set(key, tokens)
-  while (tokenCache.size > MAX_TOKEN_CACHE_ENTRIES) {
-    const oldest = tokenCache.keys().next().value
-    if (oldest === undefined) break
-    tokenCache.delete(oldest)
+function setCachedTokens(key: string, tokens: ThemedToken[][], chars: number): void {
+  if (chars > MAX_SINGLE_CACHE_CHARS) return
+  const existing = tokenCache.get(key)
+  if (existing) {
+    tokenCacheChars = Math.max(0, tokenCacheChars - existing.chars)
+    tokenCache.delete(key)
+  }
+  tokenCache.set(key, { tokens, chars })
+  tokenCacheChars += chars
+  while (tokenCache.size > MAX_TOKEN_CACHE_ENTRIES || tokenCacheChars > MAX_TOKEN_CACHE_CHARS) {
+    const oldestKey = tokenCache.keys().next().value
+    if (oldestKey === undefined) break
+    const oldest = tokenCache.get(oldestKey)
+    if (oldest) tokenCacheChars = Math.max(0, tokenCacheChars - oldest.chars)
+    tokenCache.delete(oldestKey)
+  }
+}
+
+export function clearGitTokenCache(): void {
+  tokenCache.clear()
+  tokenCacheChars = 0
+}
+
+export function getGitTokenCacheStats(): { entries: number; totalChars: number; keys: string[] } {
+  return {
+    entries: tokenCache.size,
+    totalChars: tokenCacheChars,
+    keys: Array.from(tokenCache.keys()),
   }
 }
 
@@ -357,7 +396,7 @@ export async function highlightGitCode(content: string, path: string): Promise<T
     } catch {
       tokens = engine.codeToTokens(code, { lang: 'text', theme }).tokens
     }
-    setCachedTokens(requestedKey, tokens)
+    setCachedTokens(requestedKey, tokens, code.length)
     return tokens
   })().finally(() => {
     if (inflightTokenTasks.get(requestedKey) === task) {

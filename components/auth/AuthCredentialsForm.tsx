@@ -143,7 +143,7 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-paper text-ink">
-      <header className={WORKSPACE_HEADER_BAR_CLASS}>
+      <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
         <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
 
         <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />

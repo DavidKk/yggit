@@ -12,6 +12,8 @@ import type { LocalePreference } from '@/lib/i18n'
 import type { ThemePreference } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
+import { AppUpdateSettingsCard } from './AppUpdateSettingsCard'
+import { NotificationSettingsCard } from './NotificationSettingsCard'
 import { SettingsSectionCard } from './SettingsSectionCard'
 import { StorageSettingsSection } from './StorageSettingsSection'
 
@@ -91,6 +93,9 @@ export function GeneralSettingsSection() {
           </FormField>
         </FormSection>
       </SettingsSectionCard>
+
+      <AppUpdateSettingsCard />
+      <NotificationSettingsCard />
       <StorageSettingsSection />
 
       <div className="flex items-center justify-between rounded-xl border border-line/70 bg-panel/60 px-4 py-2.5 text-xs text-ink-soft">

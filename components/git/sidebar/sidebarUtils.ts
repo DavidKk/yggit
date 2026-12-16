@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 
 import { getDriverMode } from '@/lib/git/driver'
+import type { GitHistoryBranch } from '@/lib/git/scope'
+import { extractPathBasename, extractStashMessageLabel, filterAndRankBySearch, scoreSearchFields, scoreSearchText } from '@/lib/git/search-rank'
+import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitSelection } from '@/lib/git/types'
 import { isRecordBoolean } from '@/lib/git/ui-prefs'
 
@@ -68,9 +71,11 @@ export function groupRemotes(remotes: GitLogView['remotes']): Array<{ source: st
     }))
 }
 
-export function buildBranchTree(items: BranchItem[]): BranchNode[] {
+export function buildBranchTree(items: BranchItem[], rawQuery = ''): BranchNode[] {
   type Raw = { name: string; item?: BranchItem; kids: Map<string, Raw> }
+  type RankedNode = { node: BranchNode; bestScore: number }
   const root = new Map<string, Raw>()
+  const query = rawQuery.trim()
 
   for (const item of items) {
     const parts = item.path.split('/').filter(Boolean)
@@ -88,17 +93,115 @@ export function buildBranchTree(items: BranchItem[]): BranchNode[] {
     }
   }
 
-  const toNode = (raw: Raw, prefix: string): BranchNode => {
+  const compareDefault = (left: BranchNode, right: BranchNode) => Number(right.children.length > 0) - Number(left.children.length > 0) || left.label.localeCompare(right.label)
+
+  const compareRanked = (left: RankedNode, right: RankedNode) => {
+    if (query && left.bestScore !== right.bestScore) {
+      return left.bestScore - right.bestScore
+    }
+    return compareDefault(left.node, right.node)
+  }
+
+  const toRankedNode = (raw: Raw, prefix: string): RankedNode => {
     const id = prefix ? `${prefix}/${raw.name}` : raw.name
-    const children = [...raw.kids.values()]
-      .map((child) => toNode(child, id))
-      .sort((left, right) => Number(right.children.length > 0) - Number(left.children.length > 0) || left.label.localeCompare(right.label))
-    return { id, label: raw.name, item: raw.item, children }
+    const rankedChildren = [...raw.kids.values()].map((child) => toRankedNode(child, id)).sort(compareRanked)
+    const children = rankedChildren.map((entry) => entry.node)
+
+    let bestScore = Number.MAX_SAFE_INTEGER
+    if (query) {
+      if (raw.item) {
+        const itemScore = scoreSearchFields(query, [raw.item.path, raw.item.name, raw.name])
+        if (itemScore !== null && itemScore < bestScore) bestScore = itemScore
+      }
+      for (const child of rankedChildren) {
+        if (child.bestScore < bestScore) bestScore = child.bestScore
+      }
+      const labelScore = scoreSearchText(raw.name, query)
+      if (labelScore !== null && labelScore + 500 < bestScore) {
+        bestScore = labelScore + 500
+      }
+    }
+
+    return {
+      node: { id, label: raw.name, item: raw.item, children },
+      bestScore,
+    }
   }
 
   return [...root.values()]
-    .map((raw) => toNode(raw, ''))
-    .sort((left, right) => Number(right.children.length > 0) - Number(left.children.length > 0) || left.label.localeCompare(right.label))
+    .map((raw) => toRankedNode(raw, ''))
+    .sort(compareRanked)
+    .map((entry) => entry.node)
+}
+
+export function buildRankedRemoteTrees(
+  remoteGroups: Array<{ source: string; branches: GitLogView['remotes'] }>,
+  remoteNeedle: string,
+  branchFocus?: { branch: GitHistoryBranch } | null
+) {
+  const query = remoteNeedle.trim()
+  const mapped = remoteGroups
+    .map((group, index) => {
+      const branches = group.branches.filter(
+        (remote) =>
+          (branchFocus?.branch.kind === 'remote' && branchFocus.branch.name === remote.name) ||
+          nameMatch(remote.name, query) ||
+          nameMatch(remote.branch || '', query) ||
+          nameMatch(remote.remote, query)
+      )
+      let bestScore = Number.MAX_SAFE_INTEGER
+      if (query) {
+        for (const remote of branches) {
+          const score = scoreSearchFields(query, [remote.branch || remote.name, remote.name], [remote.remote])
+          if (score !== null && score < bestScore) bestScore = score
+        }
+      }
+      return {
+        source: group.source,
+        count: branches.length,
+        branches: group.branches,
+        tree: buildBranchTree(
+          branches.map((remote) => ({
+            name: remote.name,
+            path: remote.branch || remote.name,
+            title: remote.name,
+            tip: remote.tip,
+          })),
+          query
+        ),
+        bestScore,
+        index,
+      }
+    })
+    .filter((group) => !query || group.count > 0)
+
+  if (!query) {
+    return mapped.map(({ bestScore: _s, index: _i, ...rest }) => rest)
+  }
+
+  return mapped.sort((left, right) => left.bestScore - right.bestScore || left.index - right.index).map(({ bestScore: _s, index: _i, ...rest }) => rest)
+}
+
+export function rankSidebarStashes(stashes: GitLogView['stashes'], hiddenStashes: string[], stashNeedle: string): GitLogView['stashes'] {
+  const visible = stashes.filter((stash) => !isStashHidden(hiddenStashes, stash))
+  if (!stashNeedle.trim()) return visible
+  return filterAndRankBySearch(visible, stashNeedle, (stash, query) => scoreSearchFields(query, [extractStashMessageLabel(stash.subject), stash.name, stash.subject]))
+}
+
+export function rankSidebarTags(tags: GitLogView['tags'], hiddenTags: string[], tagNeedle: string): GitLogView['tags'] {
+  const visible = tags.filter((tag) => !hiddenTags.includes(tag.name))
+  if (!tagNeedle.trim()) return visible
+  return filterAndRankBySearch(visible, tagNeedle, (tag, query) => scoreSearchFields(query, [tag.name]))
+}
+
+export function rankSidebarWorktrees(worktrees: GitLogView['worktrees'], worktreeNeedle: string): GitLogView['worktrees'] {
+  if (!worktreeNeedle.trim()) return worktrees
+  return filterAndRankBySearch(worktrees, worktreeNeedle, (entry, query) => scoreSearchFields(query, [entry.branch, extractPathBasename(entry.path)], [entry.path]))
+}
+
+export function rankSidebarSubmodules(submodules: GitLogView['submodules'], submoduleNeedle: string): GitLogView['submodules'] {
+  if (!submoduleNeedle.trim()) return submodules
+  return filterAndRankBySearch(submodules, submoduleNeedle, (sub, query) => scoreSearchFields(query, [extractPathBasename(sub.path), sub.path], [sub.describe]))
 }
 
 export type BranchRow = { node: BranchNode; depth: number; parentId: string }

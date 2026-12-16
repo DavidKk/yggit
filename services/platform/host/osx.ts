@@ -9,6 +9,7 @@ const OSX_PRIVACY_URI_MAP: Record<LocalPermissionScope, string> = {
   files_and_folders: 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders',
   automation: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation',
   filesystem: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+  notifications: 'x-apple.systempreferences:com.apple.Notifications-Settings.extension',
 }
 
 export class OsxHostShell implements HostShellCapability {

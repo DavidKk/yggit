@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yggit-open-privacy-settings"
+description = "Enables the yggit_open_privacy_settings command without any pre-configured scope."
+commands.allow = ["yggit_open_privacy_settings"]
+
+[[permission]]
+identifier = "deny-yggit-open-privacy-settings"
+description = "Denies the yggit_open_privacy_settings command without any pre-configured scope."
+commands.deny = ["yggit_open_privacy_settings"]

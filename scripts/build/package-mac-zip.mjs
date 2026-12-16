@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Pack electron-builder `dir` output into release zips:
+ * Pack Tauri macOS `.app` output into release zips:
  * `release/mac{,-arm64}/Yggit.app` → `release/Yggit-<version>-<arch>-mac.zip`
  * containing `Yggit.app` + `README_FIRST.txt`.
  *
- * Uses `ditto` (not `zip`) so framework symlinks and the code signature survive.
+ * Uses `ditto` (not `zip`) so `.pnpm` symlinks and the ad-hoc code signature survive.
  */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

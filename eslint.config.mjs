@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     '.next/**',
     '.next-e2e/**',
     '.electron-builder/**',
+    '.desktop-staging/**',
+    '.cache/**',
+    'src-tauri/target/**',
+    'src-tauri/gen/**',
     'release/**',
     'out/**',
     'build/**',
@@ -95,15 +99,15 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ['plugins/**/*.{ts,js,mjs}', 'scripts/**/*.{js,mjs,cjs}', '**/build.mjs', 'services/translate/cli.ts', 'services/translate/import-cache.ts', 'services/extract/**'],
+    files: ['plugins/**/*.{ts,js,mjs}', 'scripts/**/*.{js,mjs,cjs}', '**/build.mjs'],
     rules: {
       'no-console': 'off',
       'prefer-rest-params': 'off',
     },
   },
   {
-    // Electron / 工具链入口为 CommonJS，允许 require
-    files: ['scripts/**/*.cjs', 'electron/**/*.{cjs,js}', 'jest.config.cjs', '.lintstagedrc.cjs', 'commitlint.config.cjs', '.prettierrc.cjs'],
+    // 工具链入口为 CommonJS，允许 require
+    files: ['scripts/**/*.cjs', 'jest.config.cjs', '.lintstagedrc.cjs', 'commitlint.config.cjs', '.prettierrc.cjs'],
     rules: {
       '@typescript-eslint/no-require-imports': 'off',
       'no-console': 'off',

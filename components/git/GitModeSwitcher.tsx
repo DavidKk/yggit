@@ -1,9 +1,11 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { LuGlobe, LuTerminal } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
+import { isDesktopApp } from '@/lib/desktop-bridge'
 import { getGitDriver, useGitDriver } from '@/lib/git/driver'
 import { normalizeRemote } from '@/lib/git/identity'
 import { persistDriverModeCookie, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
@@ -27,6 +29,15 @@ export function GitModeSwitcher({
 }) {
   const t = useT()
   const { setMode, isEdge } = useGitDriver()
+  const [desktopShell, setDesktopShell] = useState(false)
+
+  useEffect(() => {
+    setDesktopShell(isDesktopApp())
+  }, [])
+
+  if (desktopShell) {
+    return null
+  }
 
   const toggleMode = async () => {
     const nextMode: 'edge' | 'local' = isEdge ? 'local' : 'edge'

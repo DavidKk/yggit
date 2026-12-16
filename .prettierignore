@@ -4,6 +4,11 @@ data/
 logs/
 .next/
 .electron-builder/
+.desktop-staging/
+.cache/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
 release/
 coverage/
 out/

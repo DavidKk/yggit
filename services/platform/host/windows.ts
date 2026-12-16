@@ -22,8 +22,9 @@ export class WindowsHostShell implements HostShellCapability {
     return spawnDetached('explorer.exe', [p])
   }
 
-  openPrivacySettings(_scope: LocalPermissionScope): Promise<void> {
-    return spawnDetached('explorer.exe', ['ms-settings:privacy-broadfilesystemaccess'])
+  openPrivacySettings(scope: LocalPermissionScope): Promise<void> {
+    const uri = scope === 'notifications' ? 'ms-settings:notifications' : scope === 'automation' ? 'ms-settings:privacy' : 'ms-settings:privacy-broadfilesystemaccess'
+    return spawnDetached('explorer.exe', [uri])
   }
 
   launchShell(shellApp: string, contentRoot: string, _options?: LaunchShellOptions): Promise<void> {

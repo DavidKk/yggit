@@ -1,7 +1,7 @@
 'use client'
 
 import Editor, { type BeforeMount, DiffEditor, type OnMount } from '@monaco-editor/react'
-import React, { type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useState } from 'react'
+import React, { type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { LuCheck, LuCodeXml, LuCopy, LuEraser, LuEye, LuWrapText } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -73,6 +73,27 @@ export type CodeEditorProps = {
 
 const YGGIT_EDITOR_LIGHT_THEME = 'yggit-editor-light'
 const YGGIT_EDITOR_DARK_THEME = 'yggit-editor-dark'
+const IS_TEST_ENV = process.env.NODE_ENV === 'test'
+
+let localMonacoReady = IS_TEST_ENV
+let localMonacoPromise: Promise<void> | null = null
+
+function ensureLocalMonacoBundle(): Promise<void> {
+  if (localMonacoReady || typeof window === 'undefined') return Promise.resolve()
+  if (!localMonacoPromise) {
+    localMonacoPromise = Promise.all([import('@monaco-editor/react'), import('@/lib/monaco-local')])
+      .then(([reactMonaco, monacoMod]) => {
+        if (reactMonaco?.loader && typeof reactMonaco.loader.config === 'function') {
+          reactMonaco.loader.config({ monaco: monacoMod.default as unknown as Parameters<typeof reactMonaco.loader.config>[0]['monaco'] })
+        }
+        localMonacoReady = true
+      })
+      .catch(() => {
+        localMonacoReady = true
+      })
+  }
+  return localMonacoPromise
+}
 
 function readEditorThemeMode(): 'light' | 'dark' {
   if (typeof document === 'undefined') return 'dark'
@@ -218,6 +239,8 @@ export function CodeEditor({
 }: CodeEditorProps) {
   const t = useT()
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>(readEditorThemeMode)
+  const [monacoReady, setMonacoReady] = useState(localMonacoReady)
+  const editorInstanceRef = useRef<Parameters<OnMount>[0] | null>(null)
   const [copied, setCopied] = useState(false)
   const [internalWordWrap, setInternalWordWrap] = useState<CodeEditorWordWrap>(defaultWordWrap)
   const [internalViewMode, setInternalViewMode] = useState<CodeEditorViewMode>(defaultViewMode)
@@ -240,6 +263,29 @@ export function CodeEditor({
     })
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (effectiveViewMode !== 'source' || monacoReady) return
+    let active = true
+    void ensureLocalMonacoBundle().then(() => {
+      if (active) setMonacoReady(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [effectiveViewMode, monacoReady])
+
+  useEffect(() => {
+    return () => {
+      const editor = editorInstanceRef.current
+      editorInstanceRef.current = null
+      try {
+        editor?.getModel()?.dispose()
+      } catch {
+        // Editor may have already disposed its internal model
+      }
+    }
   }, [])
 
   const setWordWrap = (next: CodeEditorWordWrap) => {
@@ -441,7 +487,9 @@ export function CodeEditor({
               </span>
             )}
 
-            {phase === 'review' && inlineAssist ? (
+            {!monacoReady ? (
+              editorLoading
+            ) : phase === 'review' && inlineAssist ? (
               <DiffEditor
                 height="100%"
                 language={language}
@@ -467,7 +515,10 @@ export function CodeEditor({
                 language={language}
                 theme={monacoTheme}
                 beforeMount={registerYggitEditorThemes}
-                onMount={onEditorMount}
+                onMount={(editor, monaco) => {
+                  editorInstanceRef.current = editor
+                  onEditorMount?.(editor, monaco)
+                }}
                 value={phase === 'generating' && inlineAssist?.candidate ? inlineAssist.candidate : value}
                 onChange={(next) => {
                   if (!disabled && !readOnly && phase !== 'generating' && phase !== 'review') {

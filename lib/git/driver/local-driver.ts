@@ -59,6 +59,7 @@ export class LocalGitDriver implements IGitDriver {
     if (options.skip !== undefined) params.set('skip', String(options.skip))
     if (options.take !== undefined) params.set('take', String(options.take))
     if (options.locate) params.set('locate', options.locate)
+    if (options.fast) params.set('fast', '1')
 
     const url = `/api/git/log?${params.toString()}`
     const res = options.signal ? await fetch(url, { signal: options.signal }) : await fetch(url)

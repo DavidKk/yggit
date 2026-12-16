@@ -6,6 +6,7 @@ import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
 import { UnsavedChangesProvider } from '@/components/confirm/UnsavedChangesProvider'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { NotificationProvider } from '@/components/notification/NotificationProvider'
+import { SystemNotificationBridge } from '@/components/notification/SystemNotificationBridge'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
 import { UndoToastProvider } from '@/components/undo-toast/UndoToastProvider'
 import { AgentProvider } from '@/lib/agent/agent-context'
@@ -45,7 +46,10 @@ export function AppProviders({
             <ConfirmProvider>
               <UnsavedChangesProvider>
                 <SpotlightProvider>
-                  <AgentProvider>{children}</AgentProvider>
+                  <AgentProvider>
+                    <SystemNotificationBridge />
+                    {children}
+                  </AgentProvider>
                 </SpotlightProvider>
               </UnsavedChangesProvider>
             </ConfirmProvider>

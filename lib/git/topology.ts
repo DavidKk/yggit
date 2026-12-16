@@ -150,11 +150,24 @@ export function analyzeMergeTopology(commit: GitCommit, commitMap?: Map<string, 
   return info
 }
 
+export function stripKnownRemotePrefix(refName: string, remoteNames: string[] = ['origin', 'upstream']): string {
+  const cleaned = refName
+    .replace(/^refs\/(heads|remotes)\//, '')
+    .replace(/^HEAD -> /, '')
+    .trim()
+  for (const remote of remoteNames) {
+    if (remote && cleaned.startsWith(`${remote}/`)) {
+      return cleaned.slice(remote.length + 1)
+    }
+  }
+  return cleaned
+}
+
 /**
  * Traces all commits belonging to a branch by starting at the branch's tip ref(s)
- * and traversing back through parent commits.
+ * and traversing back through parent commits (including unloaded boundary parent hashes so page-crossing rails stay connected).
  */
-export function getBranchCommitHashes(branchName: string, commits: GitCommit[]): Set<string> {
+export function getBranchCommitHashes(branchName: string, commits: GitCommit[], remoteNames: string[] = ['origin', 'upstream']): Set<string> {
   const result = new Set<string>()
   if (!branchName || commits.length === 0) return result
 
@@ -163,21 +176,35 @@ export function getBranchCommitHashes(branchName: string, commits: GitCommit[]):
       .replace(/^refs\/(heads|remotes)\//, '')
       .replace(/^HEAD -> /, '')
       .trim()
+  const remotes = remoteNames.length > 0 ? remoteNames : ['origin', 'upstream']
   const target = cleanRef(branchName)
-  const targetBase = target.includes('/') ? target.slice(target.indexOf('/') + 1) : target
-  const startHashes: string[] = []
+  const targetStripped = stripKnownRemotePrefix(target, remotes)
+  const exactHashes: string[] = []
+  const fallbackHashes: string[] = []
 
   for (const commit of commits) {
-    const match = commit.refs.some((r) => {
+    let hasExact = false
+    let hasFallback = false
+    for (const r of commit.refs) {
+      if (r.startsWith('tag: ')) continue
       const cRef = cleanRef(r)
-      const cBase = cRef.includes('/') ? cRef.slice(cRef.indexOf('/') + 1) : cRef
-      return cRef === target || cBase === target || cRef === targetBase || cBase === targetBase
-    })
-    if (match) {
-      startHashes.push(commit.hash)
+      if (!cRef || cRef === 'HEAD') continue
+      if (cRef === target) {
+        hasExact = true
+        break
+      }
+      if (stripKnownRemotePrefix(cRef, remotes) === targetStripped) {
+        hasFallback = true
+      }
+    }
+    if (hasExact) {
+      exactHashes.push(commit.hash)
+    } else if (hasFallback) {
+      fallbackHashes.push(commit.hash)
     }
   }
 
+  const startHashes = exactHashes.length > 0 ? exactHashes : fallbackHashes
   if (startHashes.length === 0) {
     return result
   }
@@ -194,8 +221,14 @@ export function getBranchCommitHashes(branchName: string, commits: GitCommit[]):
     const commit = commitMap.get(hash)
     if (commit?.parents) {
       for (const parent of commit.parents) {
-        if (!result.has(parent) && commitMap.has(parent)) {
-          queue.push(parent)
+        if (!parent) continue
+        if (commitMap.has(parent)) {
+          if (!result.has(parent)) {
+            queue.push(parent)
+          }
+        } else {
+          // Include unloaded boundary parent hash so downward rail strokes to older segments remain highlighted.
+          result.add(parent)
         }
       }
     }

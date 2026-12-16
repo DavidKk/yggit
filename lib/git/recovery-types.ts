@@ -24,7 +24,7 @@ export interface LocalAuthRequiredDetails {
   committedHash?: string
 }
 
-export type LocalPermissionScope = 'files_and_folders' | 'automation' | 'filesystem'
+export type LocalPermissionScope = 'files_and_folders' | 'automation' | 'filesystem' | 'notifications'
 
 export interface LocalPermissionRequiredDetails {
   kind: 'local_permission'

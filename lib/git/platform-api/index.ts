@@ -21,6 +21,7 @@ import type {
   PlatformReviewNote,
   PlatformReviewThread,
 } from '@/lib/git/platform-mr-types'
+import { scoreSearchFields, sortRankedMatches } from '@/lib/git/search-rank'
 
 export { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
 export { clearPlatformApiCache, getOriginCooldownRemainingSec, PlatformApiError, scrubPlatformSecrets } from '@/lib/git/platform-api/rate-limit-guard'
@@ -109,7 +110,7 @@ export async function listPlatformMergeRequests(
   const target = resolvePlatformRepoTarget({ remoteUrl: options.remoteUrl, providerHint: options.providerHint })
   if (!target) return { target: null, items: [] }
 
-  const items =
+  const rawItems =
     target.provider === 'github'
       ? await listGitHubPullRequests({
           target,
@@ -132,6 +133,12 @@ export async function listPlatformMergeRequests(
           forceRefresh: options.forceRefresh,
           onUnauthorized: options.onUnauthorized,
         })
+
+  const items = options.query?.trim()
+    ? sortRankedMatches(rawItems, options.query, (item, q) =>
+        scoreSearchFields(q, [String(item.number), `#${item.number}`, `!${item.number}`, item.sourceBranch, item.title], [item.author.username, item.targetBranch])
+      )
+    : rawItems
 
   return { target, items }
 }

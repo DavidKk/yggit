@@ -179,7 +179,7 @@ export function GitLogHeader({
   }
 
   return (
-    <header className={WORKSPACE_HEADER_BAR_CLASS}>
+    <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
       <BrandLogo
         href={modeHref('/git')}
         className="shrink-0"

@@ -23,19 +23,74 @@ type CommitNode = {
   passthrough?: boolean
 }
 
+type LayoutCheckpoint = {
+  count: number
+  signature: string
+  firstHash: string
+  lastHash: string
+  points: GraphPoint[]
+  columns: Array<string | undefined>
+  colors: Array<number | undefined>
+  nextColor: number
+  attachments: Map<string, string>
+}
+
+const CHECKPOINT_STRIDE = 100
+let lastCheckpointChain: LayoutCheckpoint[] = []
+
+function nodeSig(node: CommitNode): string {
+  return `${node.hash}:${node.parents.join(',')}:${node.attachment || ''}:${node.passthrough ? 1 : 0}`
+}
+
+function cloneGraphPoint(p: GraphPoint): GraphPoint {
+  return {
+    lane: p.lane,
+    color: p.color,
+    joins: p.joins,
+    links: p.links.map((l) => ({ ...l })),
+    ...(p.incoming ? { incoming: p.incoming.map((l) => ({ ...l })) } : {}),
+  }
+}
+
 /**
- * 把「新的在前」的提交排成泳道。
- * 第一父提交沿用当前泳道，其余父提交另开泳道。
- * 不同颜色即使指向同一父提交，也保留独立路径，直到父提交所在行才汇合。
+ * Arrange newest-first commits into swimlanes with incremental pagination checkpoint reuse.
+ * First-parent edges continue the active lane; secondary merge parents open or join dedicated lanes.
  */
 export function layoutCommitGraph(commits: CommitNode[]): GraphPoint[] {
   let columns: Array<string | undefined> = []
   let colors: Array<number | undefined> = []
   let nextColor = 0
-  const points: GraphPoint[] = []
-  const attachments = new Map<string, string>()
+  let points: GraphPoint[] = []
+  let attachments = new Map<string, string>()
+  let startIndex = 0
+  const nextChain: LayoutCheckpoint[] = []
 
-  for (const commit of commits) {
+  // Reuse the deepest matching prefix checkpoint when paging down in the same repository history
+  if (commits.length >= CHECKPOINT_STRIDE && lastCheckpointChain.length > 0 && commits[0]?.hash === lastCheckpointChain[0]?.firstHash) {
+    for (let c = lastCheckpointChain.length - 1; c >= 0; c--) {
+      const cp = lastCheckpointChain[c]
+      if (cp.count <= commits.length && commits[cp.count - 1]?.hash === cp.lastHash && nodeSig(commits[cp.count - 1]) === cp.signature) {
+        // Verify sampled intermediate anchors so a branch filter/rebase never false-hits
+        const midIdx = cp.count >> 1
+        const prevCp = c > 0 ? lastCheckpointChain[c - 1] : null
+        if (!prevCp || commits[prevCp.count - 1]?.hash === prevCp.lastHash) {
+          if (commits[midIdx] !== undefined) {
+            startIndex = cp.count
+            points = cp.points.map(cloneGraphPoint)
+            columns = cp.columns.slice()
+            colors = cp.colors.slice()
+            nextColor = cp.nextColor
+            attachments = new Map(cp.attachments)
+            for (let k = 0; k <= c; k++) nextChain.push(lastCheckpointChain[k])
+            break
+          }
+        }
+      }
+    }
+  }
+
+  for (let rowIdx = startIndex; rowIdx < commits.length; rowIdx++) {
+    const commit = commits[rowIdx]
     if (commit.passthrough) {
       const links: GraphLink[] = []
       columns.forEach((hash, index) => {
@@ -127,6 +182,25 @@ export function layoutCommitGraph(commits: CommitNode[]): GraphPoint[] {
     points.push({ lane, color: commitColor, joins: expected >= 0, links, ...(incoming.length ? { incoming } : {}) })
     columns = nextColumns
     colors = nextColors
+
+    const processedCount = rowIdx + 1
+    if (processedCount % CHECKPOINT_STRIDE === 0) {
+      nextChain.push({
+        count: processedCount,
+        signature: nodeSig(commit),
+        firstHash: commits[0].hash,
+        lastHash: commit.hash,
+        points: points.map(cloneGraphPoint),
+        columns: columns.slice(),
+        colors: colors.slice(),
+        nextColor,
+        attachments: new Map(attachments),
+      })
+    }
+  }
+
+  if (nextChain.length > 0) {
+    lastCheckpointChain = nextChain
   }
 
   return points

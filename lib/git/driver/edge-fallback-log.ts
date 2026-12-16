@@ -283,7 +283,12 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   }
 
   let worktreeStatus: GitWorktree | null = null
-  if (isIncrementalRequest && reader.getLastWorktreeStatus() !== undefined) {
+  let deferredWorktreeScan = false
+  if (options.fast) {
+    const cachedWorktree = reader.getLastWorktreeStatus()
+    worktreeStatus = cachedWorktree ?? null
+    deferredWorktreeScan = cachedWorktree === undefined
+  } else if (isIncrementalRequest && reader.getLastWorktreeStatus() !== undefined) {
     worktreeStatus = reader.getLastWorktreeStatus() ?? null
   } else {
     options.onProgress?.('Checking workspace status...')
@@ -327,5 +332,6 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     locatedIndex: locatedIdx >= 0 ? locatedIdx : undefined,
     marks: {},
     worktree: worktreeStatus,
+    ...(deferredWorktreeScan ? { dehydrated: true } : {}),
   }
 }

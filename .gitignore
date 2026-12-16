@@ -18,6 +18,11 @@
 /dist/
 /release/
 /.electron-builder/
+/.desktop-staging/
+/.cache/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/binaries/
 /tmp/
 .jest-yggit-root/
 .playwright-mcp/
@@ -27,6 +32,7 @@
 # Misc
 .DS_Store
 *.pem
+*.key
 
 # Debug
 npm-debug.log*

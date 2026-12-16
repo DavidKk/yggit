@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { normalizeRemote } from '@/lib/git/identity'
 import { remoteIdentity } from '@/lib/git/project-access'
+import { extractPathBasename, filterAndRankBySearch, scoreSearchFields, scoreSearchText } from '@/lib/git/search-rank'
 
 export interface TemporaryRepo {
   id: string
@@ -107,8 +108,21 @@ export function removeTemporaryRepo(idOrFingerprint: string): void {
   }
 }
 
+export function scoreTemporaryRepoQuery(repo: TemporaryRepo, rawQuery: string): number | null {
+  const query = rawQuery.trim()
+  if (!query) return 0
+  const structured = scoreSearchFields(query, [extractPathBasename(repo.name), repo.name], [repo.remoteUrl])
+  if (structured !== null) return structured
+  const combined = scoreSearchText(`${repo.name} ${repo.remoteUrl}`, query)
+  return combined !== null ? 20_000_000 + combined : null
+}
+
 export function matchesTemporaryRepoQuery(repo: TemporaryRepo, needle: string): boolean {
-  return !needle || `${repo.name} ${repo.remoteUrl}`.toLowerCase().includes(needle)
+  return scoreTemporaryRepoQuery(repo, needle) !== null
+}
+
+export function rankTemporaryReposByQuery(repos: readonly TemporaryRepo[], rawQuery: string): TemporaryRepo[] {
+  return filterAndRankBySearch(repos, rawQuery, scoreTemporaryRepoQuery)
 }
 
 export function findTemporaryRepo(idOrUrl: string): TemporaryRepo | null {
