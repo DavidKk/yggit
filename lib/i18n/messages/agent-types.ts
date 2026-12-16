@@ -1204,4 +1204,54 @@ export type GitAgentMessages = {
   modelEditNamedChannelTitle?: string
   modelEditChannelDesc?: string
   modelNotFoundDesc?: string
+  tabAuth?: string
+  authSectionDesc?: string
+  authRuntimeLocalBadge?: string
+  authRuntimeEdgeBadge?: string
+  authBuiltinCardTitle?: string
+  authBuiltinCardDesc?: string
+  authTeamCardTitle?: string
+  authTeamCardDesc?: string
+  authPatCardTitle?: string
+  authPatCardDesc?: string
+  authAddPatBtn?: string
+  authBadgeBuiltin?: string
+  authBadgeTeam?: string
+  authBadgeOAuth?: string
+  authBadgePat?: string
+  authBadgeConnected?: string
+  authBadgeUnconnected?: string
+  authConnectOAuthBtn?: string
+  authReauthorizeOAuthBtn?: string
+  authUsePatInsteadBtn?: string
+  authUpdatePatBtn?: string
+  authRevokeBtn?: string
+  authOAuthUnconfiguredHint?: string
+  authPatEmptyTitle?: string
+  authPatEmptyDesc?: string
+  authRevokeConfirmTitle?: string
+  authRevokeConfirmDesc?: string
+  authRevokeConfirmBtn?: string
+  authRevokedSuccess?: string
+  authConnectedSuccess?: string
+  authPatModalAddTitle?: string
+  authPatModalEditTitle?: string
+  authPatModalDesc?: string
+  authPatFieldProvider?: string
+  authPatFieldOrigin?: string
+  authPatFieldOriginPlaceholder?: string
+  authPatFieldOriginHint?: string
+  authPatFieldToken?: string
+  authPatFieldTokenPlaceholder?: string
+  authPatOpenCreateLink?: string
+  authPatVerifyAndSaveBtn?: string
+  authDeviceModalTitle?: string
+  authDeviceModalDesc?: string
+  authDeviceCodeLabel?: string
+  authDeviceCodeCopied?: string
+  authDeviceOpenBrowserBtn?: string
+  authDevicePollingHint?: string
+  authDeviceExpiredError?: string
+  authDeviceDeniedError?: string
+  authDeviceRetryBtn?: string
 }

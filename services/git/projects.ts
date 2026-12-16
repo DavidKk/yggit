@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { DATA_DIR } from '@/constants/paths'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { normalizeRemote, projectId } from '@/lib/git/identity'
+import type { PersonalAuthMethod } from '@/lib/git/platform-auth-registry'
 import { isPrivateRemote } from '@/lib/git/project-access'
 import { listRemoteGroup, remoteGroupLocation } from '@/lib/git/remote-groups'
 import type { GitProjectCatalog, GitProjectGroup, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
@@ -53,6 +54,8 @@ type StoredCredential = {
   token: string
   refreshToken?: string
   expiresAt?: number
+  authMethod?: PersonalAuthMethod
+  updatedAt?: number
 }
 
 type RemoteProject = {
@@ -613,6 +616,7 @@ async function saveCredential(input: {
   username?: string
   refreshToken?: string
   expiresAt?: number
+  authMethod?: PersonalAuthMethod
 }): Promise<StoredCredential> {
   const token = normalizeCleanToken(input.token)
   const baseUrl = input.baseUrl.trim().replace(/\/$/, '')
@@ -637,6 +641,8 @@ async function saveCredential(input: {
   else if (existing) delete credential.refreshToken
   if (input.expiresAt !== undefined) credential.expiresAt = input.expiresAt || undefined
   else if (existing) delete credential.expiresAt
+  credential.authMethod = input.authMethod ?? existing?.authMethod ?? 'pat'
+  credential.updatedAt = Date.now()
   if (!existing) credentials.push(credential)
   writeCredentials(credentials)
   return credential
@@ -650,6 +656,7 @@ export async function authorizeGitHostCredentialOnly(input: {
   reuseSaved?: boolean
   refreshToken?: string
   expiresAt?: number
+  authMethod?: PersonalAuthMethod
 }): Promise<{ ok: true; host: Exclude<GitProjectHost, 'local'>; baseUrl: string; label: string }> {
   const baseUrl = input.baseUrl.trim().replace(/\/$/, '')
   const existing = input.reuseSaved ? findCredential(input.host, baseUrl) : undefined
@@ -661,8 +668,24 @@ export async function authorizeGitHostCredentialOnly(input: {
     username: input.username,
     refreshToken: input.refreshToken ?? existing?.refreshToken,
     expiresAt: input.expiresAt ?? existing?.expiresAt,
+    authMethod: input.authMethod ?? existing?.authMethod ?? 'pat',
   })
   return { ok: true, host: credential.host, baseUrl: credential.baseUrl, label: credential.label }
+}
+
+/** Return non-secret metadata of all stored host credentials for `/settings/auth` (never exposes `token` or `refreshToken`). */
+export function listStoredCredentialMetadata() {
+  return readCredentials()
+    .filter((item) => Boolean(item.token && item.baseUrl))
+    .map((item) => ({
+      host: item.host,
+      baseUrl: item.baseUrl.trim().replace(/\/$/, ''),
+      username: item.label || item.username || item.baseUrl,
+      authMethod: (item.authMethod ?? (item.refreshToken ? 'oauth' : 'pat')) as PersonalAuthMethod,
+      updatedAt: item.updatedAt,
+      expiresAt: item.expiresAt,
+      hasRefreshToken: Boolean(item.refreshToken),
+    }))
 }
 
 /** Remove stored host-level credential for an origin without modifying imported project catalog entries. */
@@ -720,17 +743,7 @@ export async function addRemoteProject(input: AddRemoteProjectOptions): Promise<
   const catalog = readCatalog()
   const folders = readFolders()
   const targetGroup = folders[0] || UNGROUPED_FOLDER
-  upsertRemote(
-    catalog,
-    {
-      name: remote.name,
-      remoteKey: remote.key,
-      httpsUrl: remote.httpsUrl,
-      host: remote.kind,
-      group: targetGroup,
-    },
-    credential?.id || ''
-  )
+  upsertRemote(catalog, { name: remote.name, remoteKey: remote.key, httpsUrl: remote.httpsUrl, host: remote.kind, group: targetGroup }, credential?.id || '')
   writeCatalog(catalog, folders.length > 0 ? folders : [targetGroup])
   return { ...listGitCatalog(), projectId: projectId(remote.key) }
 }

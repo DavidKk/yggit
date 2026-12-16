@@ -5,6 +5,7 @@ import { toolEmbeddingCht } from './embedding-locales'
 import { generalMenusCht } from './general-menus-locales-cjk'
 import { memoryCht } from './memory-locales'
 import { permissionsCht } from './permissions-locales-cjk'
+import { platformAuthCht } from './platform-auth-locales'
 import { systemPromptCht } from './system-prompt-locales'
 import { gitAgentZh } from './zh'
 
@@ -531,5 +532,6 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     ...toolEmbeddingCht,
     ...memoryCht,
     ...systemPromptCht,
+    ...platformAuthCht,
   },
 }

@@ -1,14 +1,14 @@
 'use client'
 
 import React from 'react'
-import { LuCpu, LuKeyRound, LuLayoutDashboard, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
+import { LuBadgeCheck, LuCpu, LuKeyRound, LuLayoutDashboard, LuMousePointerClick, LuPlug, LuScrollText, LuSettings, LuShieldCheck, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { SecondarySideNav, type SecondarySideNavGroup } from '@/components/layout/SecondarySideNav'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 
-export type SettingsSectionKey = 'models' | 'prompts' | 'skills' | 'workdesk' | 'mcp' | 'privacy' | 'permissions' | 'general' | 'menus' | 'about'
+export type SettingsSectionKey = 'models' | 'prompts' | 'skills' | 'workdesk' | 'mcp' | 'privacy' | 'permissions' | 'auth' | 'general' | 'menus' | 'about'
 
 interface Props {
   activeSection: SettingsSectionKey
@@ -75,6 +75,12 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
     {
       id: 'security-governance',
       items: [
+        {
+          id: 'auth',
+          label: t('gitAgent.tabAuth') || 'Authorization',
+          href: modeHref('/settings/auth'),
+          icon: <LuBadgeCheck className="h-4.5 w-4.5" aria-hidden="true" />,
+        },
         {
           id: 'privacy',
           label: t('gitAgent.tabPrivacy'),

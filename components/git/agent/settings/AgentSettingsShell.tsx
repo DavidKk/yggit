@@ -30,7 +30,7 @@ export interface AgentSettingsShellProps {
   children: React.ReactNode
 }
 
-const LEGACY_TAB_KEYS = new Set(['models', 'prompts', 'skills', 'workdesk', 'mcp', 'privacy', 'permissions', 'general', 'menus', 'about'])
+const LEGACY_TAB_KEYS = new Set(['models', 'prompts', 'skills', 'workdesk', 'mcp', 'privacy', 'permissions', 'auth', 'general', 'menus', 'about'])
 
 /**
  * Isolates `useSearchParams()` inside its own `<Suspense fallback={null}>` boundary so legacy `?tab=` redirects
@@ -133,6 +133,12 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
     permissions: {
       title: t('gitAgent.permissionsSectionTitle'),
       desc: t('gitAgent.permissionsSectionDesc'),
+    },
+    auth: {
+      title: t('gitAgent.tabAuth') || 'Authorization',
+      desc:
+        t('gitAgent.authSectionDesc') ||
+        'Manage your personal GitHub and GitLab account authorizations in one place. Once authorized, all repositories under the same host reuse it automatically.',
     },
     general: {
       title: t('gitAgent.tabGeneral') || 'General Settings',

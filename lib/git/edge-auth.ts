@@ -124,6 +124,20 @@ export async function clearEdgeGitCredential(urlOrOrigin: string): Promise<void>
   }
   SESSION_CREDENTIALS.delete(origin)
   SKIP_REMOTE_PROJECT_TOKEN_ORIGINS.add(origin)
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('yggit.edge.auth.index.v1')
+      if (raw) {
+        const parsed = JSON.parse(raw) as Array<{ origin?: string }>
+        if (Array.isArray(parsed)) {
+          const lower = origin.toLowerCase()
+          window.localStorage.setItem('yggit.edge.auth.index.v1', JSON.stringify(parsed.filter((e) => e?.origin?.toLowerCase() !== lower)))
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
   if (isWebCryptoVaultSupported()) {
     await deleteEdgeSecret(vaultKeyForOrigin(origin)).catch(() => undefined)
   }
