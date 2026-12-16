@@ -10,6 +10,8 @@ import { ThemeProvider } from '@/components/theme/ThemeProvider'
 
 jest.mock('@/lib/git/driver', () => ({
   getDriverMode: () => 'local',
+  useGitDriver: () => ({ mode: 'local', isEdge: false, isLocal: true, setMode: jest.fn() }),
+  getGitDriver: () => ({ getProjects: async () => ({ projects: [] }), clearCache: jest.fn() }),
 }))
 
 describe('GeneralSettingsSection i18n', () => {

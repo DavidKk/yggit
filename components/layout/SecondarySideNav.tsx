@@ -61,10 +61,10 @@ export function SecondarySideNav<T extends string = string>({
 
   return (
     <aside aria-label={ariaLabel} className={cn('flex w-12 shrink-0 flex-col items-center justify-between border-r border-line bg-paper-2 py-3 select-none md:w-14', className)}>
-      <nav className="flex flex-col items-center gap-1">
+      <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {resolvedGroups.map((group, groupIndex) => (
           <React.Fragment key={group.id}>
-            {groupIndex > 0 && <span role="separator" aria-orientation="horizontal" className="my-1 h-px w-6 bg-line/70" />}
+            {groupIndex > 0 && <span role="separator" aria-orientation="horizontal" className="my-1 h-px w-6 shrink-0 bg-line/70" />}
             {group.items.map((item) => {
               const isActive = activeId === item.id && !isAboutActive
               return (
@@ -76,7 +76,7 @@ export function SecondarySideNav<T extends string = string>({
                     aria-current={isActive ? 'page' : undefined}
                     onClick={onSelect ? () => onSelect(item.id) : undefined}
                     className={cn(
-                      'group relative flex h-9 w-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+                      'group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
                       isActive ? 'bg-accent/15 text-accent shadow-xs' : 'text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink'
                     )}
                   >
@@ -91,7 +91,7 @@ export function SecondarySideNav<T extends string = string>({
       </nav>
 
       {/* Bottom About entry shared by all secondary navigation rails */}
-      <div className="flex flex-col items-center border-t border-line/60 pt-2">
+      <div className="mt-1 flex shrink-0 flex-col items-center border-t border-line/60 pt-2">
         <Tooltip content={aboutLabel} placement="right">
           <Link
             href={resolvedAboutHref}
@@ -100,7 +100,7 @@ export function SecondarySideNav<T extends string = string>({
             aria-current={isAboutActive ? 'page' : undefined}
             onClick={onSelectAbout}
             className={cn(
-              'group relative flex h-9 w-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+              'group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
               isAboutActive ? 'bg-accent/15 text-accent shadow-xs' : 'text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink'
             )}
           >

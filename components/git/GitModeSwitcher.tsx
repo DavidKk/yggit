@@ -8,13 +8,14 @@ import { Tooltip } from '@/components/sk'
 import { isDesktopApp } from '@/lib/desktop-bridge'
 import { getGitDriver, useGitDriver } from '@/lib/git/driver'
 import { normalizeRemote } from '@/lib/git/identity'
-import { persistDriverModeCookie, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { isWebDualModeBuild, persistDriverModeCookie, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { logInfo } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 
 export function GitModeSwitcher({
   className,
   compact = false,
+  withTrailingDivider = false,
   currentRepo,
   currentName,
   currentRemoteUrl,
@@ -22,6 +23,7 @@ export function GitModeSwitcher({
 }: {
   className?: string
   compact?: boolean
+  withTrailingDivider?: boolean
   currentRepo?: string
   currentName?: string
   currentRemoteUrl?: string
@@ -35,7 +37,7 @@ export function GitModeSwitcher({
     setDesktopShell(isDesktopApp())
   }, [])
 
-  if (desktopShell) {
+  if (desktopShell || !isWebDualModeBuild()) {
     return null
   }
 
@@ -153,20 +155,27 @@ export function GitModeSwitcher({
   const label = isEdge ? t('git.driver.modeEdge') : t('git.driver.modeLocal')
 
   return (
-    <Tooltip content={tooltipText} placement="bottom">
-      <button
-        type="button"
-        onClick={() => void toggleMode()}
-        aria-label={label}
-        className={cn(
-          'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-accent select-none',
-          isEdge ? 'border-accent/30 bg-accent/10 text-accent hover:bg-accent/15' : 'border-ok/30 bg-ok/10 text-ok hover:bg-ok/15',
-          className
-        )}
-      >
-        {isEdge ? <LuGlobe className="size-3.5 shrink-0" aria-hidden /> : <LuTerminal className="size-3.5 shrink-0" aria-hidden />}
-        <span className={cn('whitespace-nowrap', compact && 'hidden @min-[1100px]/header:inline')}>{label}</span>
-      </button>
-    </Tooltip>
+    <>
+      <Tooltip content={tooltipText} placement="bottom">
+        <button
+          type="button"
+          data-testid="git-mode-switcher"
+          data-driver-mode={isEdge ? 'edge' : 'local'}
+          onClick={() => void toggleMode()}
+          aria-label={label}
+          className={cn(
+            'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-accent select-none',
+            isEdge ? 'border-accent/30 bg-accent/10 text-accent hover:bg-accent/15' : 'border-ok/30 bg-ok/10 text-ok hover:bg-ok/15',
+            className
+          )}
+        >
+          {isEdge ? <LuGlobe className="size-3.5 shrink-0" aria-hidden /> : <LuTerminal className="size-3.5 shrink-0" aria-hidden />}
+          <span className={cn('whitespace-nowrap', compact && 'hidden @min-[560px]/header:inline')}>{label}</span>
+        </button>
+      </Tooltip>
+      {withTrailingDivider ? (
+        <span data-testid="git-mode-switcher-divider" className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden="true" />
+      ) : null}
+    </>
   )
 }

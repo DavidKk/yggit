@@ -4,8 +4,8 @@ import { Suspense } from 'react'
 import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
 
 export const metadata: Metadata = {
-  title: '新建 System Prompt — 设置 — Yggit',
-  description: '创建新的自定义 Yggi System Prompt 并在模型接入中按需引用。',
+  title: '新建系统提示词 — 设置 — Yggit',
+  description: '创建新的自定义 Yggi 系统提示词并在模型接入中按需引用。',
 }
 
 export default function NewSystemPromptPage() {

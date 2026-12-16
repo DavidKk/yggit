@@ -167,18 +167,26 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
           ? t('gitAgent.promptsDetailViewDesc') || 'Read-only built-in system prompt instructions.'
           : t('gitAgent.promptsDetailEditDesc') || 'View and edit custom system prompt details and instructions.'
   } else if (section === 'skills' && skillId) {
-    displayTitle = skillId === 'new' ? 'New Skill' : 'Skill Details & Configuration'
-    displayDesc = skillId === 'new' ? 'Import a local SKILL.md or link a Skill from a GitHub repository.' : 'View and manage skill instructions, source metadata, and status.'
+    displayTitle = skillId === 'new' ? t('gitAgent.skillNewTitle') || 'New Skill' : t('gitAgent.skillDetailTitle') || 'Skill Details & Configuration'
+    displayDesc =
+      skillId === 'new'
+        ? t('gitAgent.skillNewDesc') || 'Import a local SKILL.md or link a Skill from a GitHub repository.'
+        : t('gitAgent.skillDetailDesc') || 'View and manage skill instructions, source metadata, and status.'
   } else if (section === 'workdesk' && workdeskSkillId) {
     displayTitle = t('workdesk.customTasks.editTaskTitle' as MessageKey) || 'Configure Workdesk Task'
     displayDesc = t('workdesk.customTasks.modalDesc' as MessageKey)
   } else if (section === 'mcp' && mcpServerId) {
-    displayTitle = mcpServerId === 'new' ? 'Add HTTP MCP Server' : 'MCP Server Configuration & Tools'
+    displayTitle = mcpServerId === 'new' ? t('gitAgent.mcpNewTitle') || 'Add HTTP MCP Server' : t('gitAgent.mcpDetailTitle') || 'MCP Server Configuration & Tools'
     displayDesc =
-      mcpServerId === 'new' ? 'Connect an external HTTP tool service following the Model Context Protocol.' : 'Check MCP Server connection status and manage tool permissions.'
+      mcpServerId === 'new'
+        ? t('gitAgent.mcpNewDesc') || 'Connect an external HTTP tool service following the Model Context Protocol.'
+        : t('gitAgent.mcpDetailDesc') || 'Check MCP Server connection status and manage tool permissions.'
   } else if (section === 'menus' && menuActionId) {
-    displayTitle = menuActionId === 'new' ? 'New Agent Menu Action' : 'Edit Agent Menu Action'
-    displayDesc = menuActionId === 'new' ? 'Configure a custom context-menu Agent prompt.' : 'Edit the context-menu action name, description, and prompt.'
+    displayTitle = menuActionId === 'new' ? t('gitAgent.newAction') || 'New Agent Menu Action' : t('gitAgent.editAction') || 'Edit Agent Menu Action'
+    displayDesc =
+      menuActionId === 'new'
+        ? t('gitAgent.menuActionNewDesc') || t('gitAgent.menuActionsDesc') || 'Configure a custom context-menu Agent prompt.'
+        : t('gitAgent.menuActionEditDesc') || t('gitAgent.menuActionsDesc') || 'Edit the context-menu action name, description, and prompt.'
   }
 
   return (

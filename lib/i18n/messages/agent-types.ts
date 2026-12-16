@@ -1189,4 +1189,19 @@ export type GitAgentMessages = {
   stopRun: string
   concurrentRunningCount: string
   taskPushbackTag: string
+  skillNewTitle?: string
+  skillNewDesc?: string
+  skillDetailTitle?: string
+  skillDetailDesc?: string
+  mcpNewTitle?: string
+  mcpNewDesc?: string
+  mcpDetailTitle?: string
+  mcpDetailDesc?: string
+  menuActionNewDesc?: string
+  menuActionEditDesc?: string
+  modelAddChannelTitle?: string
+  modelAddChannelDesc?: string
+  modelEditNamedChannelTitle?: string
+  modelEditChannelDesc?: string
+  modelNotFoundDesc?: string
 }

@@ -190,7 +190,7 @@ where
     }
 
     let tray_builder = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(tauri::include_image!("icons/tray-icon.png"))
+        .icon_templated(tauri::include_image!("icons/tray-icon.png"))
         .menu(&menu)
         .show_menu_on_left_click(true)
         .tooltip(&payload.labels.header)

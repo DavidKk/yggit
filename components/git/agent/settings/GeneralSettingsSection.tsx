@@ -4,10 +4,11 @@ import Link from 'next/link'
 import React, { useState } from 'react'
 import { LuArrowUpRight, LuMonitor, LuMoon, LuSun } from 'react-icons/lu'
 
+import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { Badge, FormField, FormSection, Select, SwitchToggle } from '@/components/sk'
 import { useTheme } from '@/components/theme/ThemeProvider'
-import { getDriverMode } from '@/lib/git/driver'
+import { useGitDriver } from '@/lib/git/driver'
 import type { LocalePreference } from '@/lib/i18n'
 import type { ThemePreference } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -23,7 +24,7 @@ export function GeneralSettingsSection() {
   const { preference: localePref, setLocale } = useLocale()
   const [branchSpotlightEnabled, setBranchSpotlightEnabled] = useState(true)
 
-  const isEdge = getDriverMode() === 'edge'
+  const { isEdge } = useGitDriver()
 
   const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof LuMonitor }> = [
     { value: 'auto', label: t('theme.auto'), icon: LuMonitor },
@@ -89,7 +90,10 @@ export function GeneralSettingsSection() {
 
           {/* Row 2: Runtime Info */}
           <FormField layout="horizontal" controlWidth="wide" controlAlign="end" label={t('gitAgent.generalRuntimeLabel')} description={t('gitAgent.generalRuntimeDesc')}>
-            <Badge tone={isEdge ? 'accent' : 'ok'}>{isEdge ? t('gitAgent.generalRuntimeEdge') : t('gitAgent.generalRuntimeLocal')}</Badge>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Badge tone={isEdge ? 'accent' : 'ok'}>{isEdge ? t('gitAgent.generalRuntimeEdge') : t('gitAgent.generalRuntimeLocal')}</Badge>
+              <GitModeSwitcher />
+            </div>
           </FormField>
         </FormSection>
       </SettingsSectionCard>

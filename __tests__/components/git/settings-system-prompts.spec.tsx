@@ -161,8 +161,13 @@ describe('SystemPromptsSettingsSection, SystemPromptDetailEditor & ModelChannelE
     })
 
     const text = document.body.textContent || ''
-    expect(host.querySelector('a[href="/local/settings/prompts"]')).not.toBeNull()
-    expect(text.indexOf('自定义 System Prompt')).toBeLessThan(text.indexOf('内置预设'))
+    const sideNavLinks = Array.from(host.querySelectorAll('aside nav a'))
+    expect(sideNavLinks[0]?.getAttribute('href')).toBe('/local/settings/general')
+    expect(sideNavLinks[0]?.getAttribute('aria-label')).toBe('通用设置')
+    const promptsLink = host.querySelector('a[href="/local/settings/prompts"]')
+    expect(promptsLink).not.toBeNull()
+    expect(promptsLink?.getAttribute('aria-label')).toBe('系统提示词')
+    expect(text.indexOf('自定义系统提示词')).toBeLessThan(text.indexOf('内置预设'))
     expect(text).toContain('安全审计专用')
     expect(text).toContain('标准完整')
     expect(text).toContain('轻量精简')
@@ -189,7 +194,7 @@ describe('SystemPromptsSettingsSection, SystemPromptDetailEditor & ModelChannelE
     })
     expect(mockPush).toHaveBeenCalledWith('/local/settings/prompts/preset%3Astandard')
 
-    const addBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('新建 Prompt'))
+    const addBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('新建提示词'))
     expect(addBtn).toBeDefined()
     await act(async () => {
       addBtn!.click()

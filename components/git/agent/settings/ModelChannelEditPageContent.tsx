@@ -31,8 +31,14 @@ export function ModelChannelEditPageContent({ profileId, isNew = false }: Props)
 
   const profile = profileId ? profiles.find((p) => p.id === profileId) : undefined
 
-  const title = isNew ? 'Add Model Channel' : profile ? `Edit Model: ${profile.name || profile.config.model}` : 'Edit Model Channel'
-  const desc = isNew ? 'Configure a new model channel and access filters.' : 'Edit channel endpoint and access filters.'
+  const title = isNew
+    ? t('gitAgent.modelAddChannelTitle') || 'Add Model Channel'
+    : profile
+      ? t('gitAgent.modelEditNamedChannelTitle', { name: profile.name || profile.config.model }) || `Edit Model: ${profile.name || profile.config.model}`
+      : t('gitAgent.editModel') || 'Edit Model Channel'
+  const desc = isNew
+    ? t('gitAgent.modelAddChannelDesc') || t('gitAgent.modelDetailsDesc') || 'Configure a new model channel and access filters.'
+    : t('gitAgent.modelEditChannelDesc') || t('gitAgent.modelDetailsDesc') || 'Edit channel endpoint and access filters.'
 
   const handleTopBack = () => {
     navigateToPreviousPage({
@@ -96,7 +102,7 @@ export function ModelChannelEditPageContent({ profileId, isNew = false }: Props)
             <div className="grid w-full gap-3">
               {profileId && !profile && !isNew ? (
                 <div className="rounded-xl border border-line bg-panel p-6 text-center space-y-3">
-                  <p className="text-xs text-ink-soft">Model configuration not found. It may have been removed or not loaded yet.</p>
+                  <p className="text-xs text-ink-soft">{t('gitAgent.modelNotFoundDesc') || 'Model configuration not found. It may have been removed or not loaded yet.'}</p>
                   <button type="button" onClick={handleBackToList} className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline cursor-pointer">
                     <LuArrowLeft className="size-3.5" />
                     {t('workdesk.customTasks.backToListBtn' as MessageKey) || 'Back to List'}
