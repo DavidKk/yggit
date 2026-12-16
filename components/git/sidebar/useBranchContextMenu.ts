@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuBot, LuEraser, LuTrash2 } from 'react-icons/lu'
+import { LuBot, LuEraser, LuEye, LuEyeOff, LuTrash2 } from 'react-icons/lu'
 
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
@@ -20,6 +20,7 @@ export interface UseBranchContextMenuOptions {
   view: GitLogView
   isEdge: boolean
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   contextConfig: ContextMenuUserConfig
   notify: {
     success: (msg: string) => void
@@ -36,6 +37,7 @@ export interface UseBranchContextMenuOptions {
   onPushBranch?: (branch: string) => void
   onPullBranch?: (branch: string) => void
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
+  onSetSoloBranches?: (branches: import('@/lib/git/scope').GitHistoryBranch[]) => void
   onRefresh?: () => Promise<void> | void
   setSetUpstreamBranch: (b: string | null) => void
   setPinnedBranches: React.Dispatch<React.SetStateAction<string[]>>
@@ -62,6 +64,7 @@ export function useBranchContextMenu({
   view,
   isEdge: _isEdge,
   soloBranch,
+  soloBranches,
   contextConfig,
   notify,
   onCheckoutBranch,
@@ -73,6 +76,7 @@ export function useBranchContextMenu({
   onPushBranch,
   onPullBranch,
   onSoloBranch,
+  onSetSoloBranches,
   onRefresh,
   runWithGraphRollback,
   setSetUpstreamBranch,
@@ -111,9 +115,28 @@ export function useBranchContextMenu({
         kind === 'local' ? activeSelected.filter((b) => !b.current && (!currentBranchName || b.name !== currentBranchName)).map((b) => b.name) : activeSelected.map((b) => b.name)
 
       const multiItems: FloatingMenuItem[] = []
+      const activeSoloList = soloBranches ?? (soloBranch ? [soloBranch] : [])
+      if (onSetSoloBranches) {
+        const selectedTargets = activeSelected.map((b) => ({ kind, name: b.name }))
+        const isExactSoloMatch =
+          activeSoloList.length === selectedTargets.length && selectedTargets.every((sel) => activeSoloList.some((s) => s.kind === sel.kind && s.name === sel.name))
+        multiItems.push({
+          key: 'solo-selected-branches',
+          label: isExactSoloMatch
+            ? t('git.operations.unsoloBranch') || 'Unsolo branches'
+            : t('git.operations.soloSelectedBranches', { count: selectedTargets.length }) || `Focus on ${selectedTargets.length} selected branches`,
+          icon: React.createElement(isExactSoloMatch ? LuEyeOff : LuEye, { className: 'size-3.5 shrink-0 text-accent' }),
+          checked: isExactSoloMatch,
+          onSelect: () => {
+            onSetSoloBranches(isExactSoloMatch ? [] : selectedTargets)
+            clearActiveSelection?.()
+          },
+        })
+      }
       if (branchesToDelete.length > 0 && (!_isEdge || kind === 'local')) {
         multiItems.push({
           key: 'delete-selected-branches',
+          dividerBefore: multiItems.length > 0,
           label:
             t('git.operations.deleteSelectedBranches', { count: branchesToDelete.length }) ||
             `Delete ${branchesToDelete.length} selected ${kind === 'remote' ? 'remote ' : ''}branches`,
@@ -210,6 +233,7 @@ export function useBranchContextMenu({
       isCurrentBranch,
       hasWorktrees: view.worktrees.length > 0,
       soloBranch,
+      soloBranches,
       config: contextConfig,
       ...(linkedWorktree && switchTarget
         ? {
@@ -231,6 +255,7 @@ export function useBranchContextMenu({
       onPullBranch: (name) => void onPullBranch?.(name),
       onSetUpstream: (b) => setSetUpstreamBranch(b),
       onSoloBranch,
+      onToggleSoloBranch: onSoloBranch ? (name, rem) => onSoloBranch(name, rem) : undefined,
       onPinBranch: (b) => {
         setPinnedBranches((prev) => (prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]))
         notify.success(`Toggled pin for branch ${b}`)

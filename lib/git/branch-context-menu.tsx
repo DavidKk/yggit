@@ -46,6 +46,7 @@ export interface BuildBranchMenuOptions {
   isCommitOnCurrentBranch?: boolean
   hasWorktrees?: boolean
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   config: ContextMenuUserConfig
   t?: (key: any, vars?: any) => string
   onNotify?: (type: 'success' | 'error', message: string) => void
@@ -61,6 +62,7 @@ export interface BuildBranchMenuOptions {
   onUndoCommit?: () => void
   onStashAction?: (action: 'apply' | 'pop' | 'drop' | 'save', index?: number) => void
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
+  onToggleSoloBranch?: (branch: string, isRemote?: boolean) => void
   onSetUpstream?: (branchName: string) => void
   onPinBranch?: (branchName: string) => void
   isPinned?: boolean
@@ -331,6 +333,9 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
       ...action,
       dividerBefore: isNewCategory,
     })
+    if (actionId === 'solo-branch' && allActions['exit-all-solo']) {
+      items.push(allActions['exit-all-solo'])
+    }
     prevQuickCategory = cat
   }
 
@@ -361,11 +366,14 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
   }
 
   // 4. SOLO branch view entry (when branch is specified and solo view is supported, focused on branch)
-  if (branchName && onSoloBranch && resolvedTarget === 'branch') {
+  if (branchName && (onSoloBranch || options.onToggleSoloBranch) && resolvedTarget === 'branch' && !items.some((item) => item.key === 'solo-branch')) {
     items.push({
       ...allActions['solo-branch'],
       dividerBefore: items.length > 0,
     })
+    if (allActions['exit-all-solo']) {
+      items.push(allActions['exit-all-solo'])
+    }
   }
 
   // Helper: ensure the first item of a secondary group gets dividerBefore: true to separate from previous group

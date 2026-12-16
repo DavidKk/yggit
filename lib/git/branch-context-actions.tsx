@@ -53,6 +53,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     remoteUrl,
     isRemote,
     soloBranch,
+    soloBranches,
     config: _config,
     onCheckoutBranch,
     onCreateBranch,
@@ -66,6 +67,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     onUndoCommit,
     onStashAction,
     onSoloBranch,
+    onToggleSoloBranch,
     onSetUpstream,
     onPinBranch,
     isPinned,
@@ -83,15 +85,22 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
   } = options
 
   const soloName = fullBranch || branchName
-  const isSolo = soloBranch?.kind === (isRemote ? 'remote' : 'local') && soloBranch.name === soloName
+  const activeSoloBranches = soloBranches ?? (soloBranch ? [soloBranch] : [])
+  const targetKind = isRemote ? 'remote' : 'local'
+  const isSolo = activeSoloBranches.some((b) => b.kind === targetKind && b.name === soloName)
+  const showExitAllSolo = Boolean(onSoloBranch && activeSoloBranches.length > 0 && (activeSoloBranches.length > 1 || !isSolo))
 
-  return {
+  const actions: Record<string, FloatingMenuItem> = {
     'solo-branch': {
       key: 'solo-branch',
       label: isSolo ? tr('git.operations.unsoloBranch', 'Unsolo branch') : tr('git.operations.soloBranch', 'Solo branch'),
       icon: isSolo ? <LuEyeOff className="size-4 shrink-0 text-accent" /> : <LuEye className="size-4 shrink-0 text-accent" />,
       checked: isSolo,
       onSelect: () => {
+        if (onToggleSoloBranch && soloName) {
+          onToggleSoloBranch(soloName, Boolean(isRemote))
+          return
+        }
         if (onSoloBranch) {
           onSoloBranch(isSolo ? null : soloName || null, Boolean(isRemote))
         }
@@ -431,4 +440,17 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
       },
     },
   }
+
+  if (showExitAllSolo) {
+    actions['exit-all-solo'] = {
+      key: 'exit-all-solo',
+      label: `${tr('git.operations.exitSolo', 'Show All Branches')} (${activeSoloBranches.length})`,
+      icon: <LuEyeOff className="size-4 shrink-0 text-ink-soft" />,
+      onSelect: () => {
+        onSoloBranch?.(null)
+      },
+    }
+  }
+
+  return actions
 }

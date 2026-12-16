@@ -622,6 +622,8 @@ export const gitZh: GitMessages = {
     groupView: '视图',
     soloBranch: '只看此分支',
     unsoloBranch: '取消只看',
+    soloSelectedBranches: '只看选中分支 ({count})',
+    soloMultiSummary: '当前只看 {count} 个分支',
     exitSolo: '取消只看',
     exitSoloTip: '取消只看模式，恢复展示所有分支',
     soloActiveHint: '当前仅展示此分支提交，其他已隐藏',

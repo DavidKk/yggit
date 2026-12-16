@@ -462,7 +462,6 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
               const isContextActive = contextMenu?.type === 'commit' && contextMenu.commit.hash === commit.hash
               const isHovered = isContextActive || hoveredHash === commit.hash
               const isHoverBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(commit.hash)
-              if (isHoverBranchDimmed && !isHovered) return null
 
               const showBadgeLine = chips.length > 0 || Boolean(branch && isHovered)
               const isCommitCurrent = showBadgeLine ? isCommitCurrentBranch(commit, chips, checkedOut, headIndex, index, currentBranch) : false
@@ -480,7 +479,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
                     stroke={color}
                     strokeWidth={isCommitCurrent ? 2 : 1}
                     strokeDasharray={isCommitCurrent ? undefined : '3 3'}
-                    strokeOpacity={isCommitCurrent ? 1 : 0.7}
+                    strokeOpacity={isHoverBranchDimmed && !isHovered ? 0.18 : isCommitCurrent ? 1 : 0.7}
                     strokeLinecap="round"
                   />
                 )

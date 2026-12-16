@@ -44,6 +44,7 @@ export interface GraphSegmentViewProps {
   hiddenRemotes?: string[]
   soloRemote?: string | null
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   checkedOut: Set<string>
   currentBranch?: string
   conflicts?: Record<string, MergeConflictRecord>
@@ -101,6 +102,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   hiddenRemotes,
   soloRemote,
   soloBranch,
+  soloBranches,
   checkedOut,
   currentBranch,
   conflicts,
@@ -300,6 +302,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               remoteNames={remoteNames}
               remoteProviders={remoteProviders}
               soloBranch={soloBranch}
+              soloBranches={soloBranches}
               checkedOut={checkedOut}
               currentBranch={currentBranch}
               conflictRecord={conflicts?.[commit.hash]}

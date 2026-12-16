@@ -83,6 +83,7 @@ function GitGraphComponent({
   onRefresh,
   currentBranch,
   soloBranch,
+  soloBranches,
   onSoloBranch,
   soloRemote,
   hiddenRemotes,
@@ -271,6 +272,7 @@ function GitGraphComponent({
       worktreeBranches,
       worktree,
       soloBranch,
+      soloBranches,
       onSoloBranch,
       contextConfig,
       t,
@@ -596,6 +598,7 @@ function GitGraphComponent({
                   hiddenRemotes={hiddenRemotes}
                   soloRemote={soloRemote}
                   soloBranch={soloBranch}
+                  soloBranches={soloBranches}
                   checkedOut={checkedOut}
                   currentBranch={currentBranch}
                   conflicts={conflicts}

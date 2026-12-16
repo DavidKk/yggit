@@ -41,7 +41,7 @@ describe('branch hover isolation & topology traversal', () => {
     expect(Array.from(getBranchCommitHashes('feat/JZY-3420/demo', pagedCommits, ['origin']))).toEqual(['a1', 'unloaded-base'])
   })
 
-  it('highlights only the hovered branch lines and hides unrelated branch strokes & connectors without re-rendering parent wrappers', async () => {
+  it('highlights the hovered branch lines and dims unrelated branch strokes & connectors semi-transparently like nodes without re-rendering parent wrappers', async () => {
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
@@ -84,20 +84,23 @@ describe('branch hover isolation & topology traversal', () => {
       expect(host.querySelector('[data-git-commit-hash="c2"]')!.className).toContain('opacity-25')
       expect(host.querySelector('[data-git-commit-hash="f1"]')!.className).not.toContain('opacity-25')
 
-      // Only strokes belonging to feature/demo (f1 -> c0) remain visible (opacity="1"); main strokes fade to opacity="0"
+      // Hovered branch strokes (f1 -> c0) stay full opacity ("1"), while unrelated branch strokes dim semi-transparently ("0.25") matching nodes
       const edgePathsDuring = strokePaths()
-      const visibleEdges = edgePathsDuring.filter((p) => p.getAttribute('opacity') === '1')
-      const hiddenEdges = edgePathsDuring.filter((p) => p.getAttribute('opacity') === '0')
-      expect(visibleEdges.length).toBeGreaterThan(0)
-      expect(hiddenEdges.length).toBeGreaterThan(0)
-      for (const edge of visibleEdges) {
+      const activeEdges = edgePathsDuring.filter((p) => p.getAttribute('opacity') === '1')
+      const dimmedEdges = edgePathsDuring.filter((p) => p.getAttribute('opacity') === '0.25')
+      expect(activeEdges.length).toBeGreaterThan(0)
+      expect(dimmedEdges.length).toBeGreaterThan(0)
+      expect(edgePathsDuring.some((p) => p.getAttribute('opacity') === '0')).toBe(false)
+      for (const edge of activeEdges) {
         expect(edge.getAttribute('data-git-edge-child')).toBe('f1')
         expect(edge.getAttribute('data-git-edge-parent')).toBe('c0')
       }
 
-      // Main branch's badge connector line is suppressed while feature/demo's badge line remains rendered
+      // Both badge connector lines remain rendered, with the non-hovered main branch connector dimmed semi-transparently
       const badgeLines = Array.from(host.querySelectorAll('[data-git-graph-pan] svg > line'))
-      expect(badgeLines.length).toBe(1)
+      expect(badgeLines.length).toBe(2)
+      expect(badgeLines.some((line) => line.getAttribute('stroke-opacity') === '0.18')).toBe(true)
+      expect(badgeLines.some((line) => Number(line.getAttribute('stroke-opacity')) >= 0.7)).toBe(true)
 
       await act(async () => {
         clearBranchHoverPreview()

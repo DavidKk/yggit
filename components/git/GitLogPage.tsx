@@ -24,7 +24,7 @@ import { useGitProjectActions } from '@/components/git/hooks/useGitProjectAction
 import { useOptimisticGitActions } from '@/components/git/hooks/useOptimisticGitActions'
 import { useSegmentedHistory } from '@/components/git/hooks/useSegmentedHistory'
 import { useSelectedMrContext } from '@/components/git/hooks/useSelectedMrContext'
-import { useSoloBranchQuerySync } from '@/components/git/hooks/useSoloBranchQuerySync'
+import { computeNextSoloBranches, normalizeSoloBranchTargets, useSoloBranchQuerySync } from '@/components/git/hooks/useSoloBranchQuerySync'
 import { GIT_WORLD_TREE_BG_STYLE, GitLogActiveFileViewer, GitLogNoRepoState, GitLogWorkspaceOverlays } from '@/components/git/log-page/GitLogFilePanel'
 import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
 import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
@@ -165,7 +165,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   // 3-second hover timer for branch spotlight
   const scope = historyFilter.filter?.scope ?? (view ? '*' : '')
-  const soloBranch = historyFilter.filter?.branches.length === 1 ? historyFilter.filter.branches[0] : null
+  const soloBranches = historyFilter.filter?.branches ?? []
+  const soloBranch = soloBranches.length === 1 ? soloBranches[0] : null
   const { handleBranchHoverStart, handleBranchHoverEnd, select, locateStatus, cancelLocate, dismissLocate, jumpToLocated, jumpToTop, markHistoryInteraction } = useGitLogNavigation(
     {
       view,
@@ -207,12 +208,14 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     historyApplied: Boolean(historyFilter.filter),
     setBranchFilter,
   })
-  async function setSoloBranch(name: string | null, isRemote?: boolean) {
-    if (!name) clearPendingBranch()
-    const remote = isRemote ?? (!view?.branches.some((branch) => branch.name === name) && view?.remotes.some((branch) => branch.name === name))
-    const kind = remote ? 'remote' : 'local'
-    const result = await setBranchFilter(name ? [{ kind, name }] : [])
+  async function setSoloBranches(nextBranches: GitHistoryBranch[]) {
+    const deduped = normalizeSoloBranchTargets(nextBranches)
+    if (deduped.length === 0) clearPendingBranch()
+    const result = await setBranchFilter(deduped)
     if (!result.ok && result.error?.code !== 'context_stale') notification.error(t('git.page.noCommitsInRef'))
+  }
+  async function setSoloBranch(name: string | null, isRemote?: boolean) {
+    await setSoloBranches(computeNextSoloBranches(historyFilter.filter?.branches ?? [], name, isRemote, view))
   }
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   const scopeRef = useRef('')
@@ -638,7 +641,9 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   width={sidebarWidth}
                   remoteUpdates={remoteCheck?.updates || []}
                   soloBranch={soloBranch}
+                  soloBranches={soloBranches}
                   onSoloBranch={setSoloBranch}
+                  onSetSoloBranches={setSoloBranches}
                   soloRemote={soloRemote}
                   onSoloRemote={setSoloRemote}
                   hiddenRemotes={hiddenRemotes}
@@ -698,6 +703,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onConsumePendingFind={mr.consumePendingLogFind}
                   locateStatus={locateStatus}
                   soloBranch={soloBranch}
+                  soloBranches={soloBranches}
                   soloRemote={soloRemote}
                   hiddenRemotes={hiddenRemotes}
                   onJumpToLocated={jumpToLocated}

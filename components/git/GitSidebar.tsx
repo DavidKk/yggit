@@ -79,7 +79,9 @@ type Props = {
   onPullBranch?: (branch: string) => void
   onStashAction?: (action: 'apply' | 'pop' | 'drop', index: number) => void
   soloBranch?: GitHistoryBranch | null
+  soloBranches?: readonly GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
+  onSetSoloBranches?: (branches: GitHistoryBranch[]) => void
   soloRemote?: string | null
   onSoloRemote?: (remote: string | null) => void
   hiddenRemotes?: string[]
@@ -111,7 +113,9 @@ export function GitSidebar({
   onPullBranch,
   onStashAction,
   soloBranch,
+  soloBranches,
   onSoloBranch,
+  onSetSoloBranches,
   soloRemote,
   onSoloRemote,
   hiddenRemotes,
@@ -477,6 +481,7 @@ export function GitSidebar({
     view,
     isEdge,
     soloBranch,
+    soloBranches,
     contextConfig,
     notify,
     onCheckoutBranch,
@@ -488,6 +493,7 @@ export function GitSidebar({
     onPushBranch,
     onPullBranch,
     onSoloBranch,
+    onSetSoloBranches,
     onRefresh,
     runWithGraphRollback,
     setSetUpstreamBranch,
@@ -568,6 +574,9 @@ export function GitSidebar({
     onCheckoutBranch,
     setSetUpstreamBranch,
     soloBranch,
+    soloBranches,
+    onSoloBranch,
+    onSetSoloBranches,
     onBranchHoverStart,
     onBranchHoverEnd,
     remoteMatchCount,

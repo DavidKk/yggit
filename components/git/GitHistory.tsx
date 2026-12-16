@@ -64,6 +64,7 @@ type Props = {
   onRefresh?: () => Promise<void> | void
   currentBranch?: string
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   soloRemote?: string | null
   hiddenRemotes?: string[]
@@ -142,6 +143,7 @@ export function GitHistory({
   onRefresh,
   currentBranch,
   soloBranch,
+  soloBranches,
   onSoloBranch,
   soloRemote,
   hiddenRemotes,
@@ -682,6 +684,7 @@ export function GitHistory({
         onRefresh={onRefresh}
         currentBranch={currentBranch}
         soloBranch={soloBranch}
+        soloBranches={soloBranches}
         onSoloBranch={onSoloBranch}
         soloRemote={soloRemote}
         hiddenRemotes={hiddenRemotes}

@@ -48,6 +48,7 @@ export type GitGraphProps = {
   onRefresh?: () => Promise<void> | void
   currentBranch?: string
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   soloRemote?: string | null
   hiddenRemotes?: string[]
@@ -269,7 +270,7 @@ function coalesceStrokes(strokes: Stroke[], lineageHashes?: Set<string> | null, 
     const isBranch = Boolean(hasBranch && stroke.childHash && stroke.parentHash && branchHashes?.has(stroke.childHash) && branchHashes?.has(stroke.parentHash))
     const isHighlighted = hasBranch ? isBranch : isLineage || isSpotlight
     const strokeWidth = isHighlighted ? (stroke.dashed ? 2.6 : isTrunk ? 3.2 : 2.6) : stroke.dashed ? 1.4 : isTrunk ? 2.5 : 1.8
-    const opacity = hasBranch ? (isBranch ? 1 : 0) : anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1
+    const opacity = hasBranch ? (isBranch ? 1 : 0.25) : anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1
     const finalStroke = isHighlighted ? (stroke.color !== undefined ? laneColor(stroke.color) : 'var(--accent)') : strokePaint
     const needsBridgeMask = Boolean(stroke.bridge && Math.abs((stroke.fromLane ?? 0) - (stroke.toLane ?? 0)) > 1)
     const dashed = Boolean(stroke.dashed)

@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuCloud, LuGitBranch } from 'react-icons/lu'
+import { LuCloud, LuEye, LuGitBranch } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { handleTreeParentKey } from '@/components/git/treeExpandKey'
@@ -68,12 +68,48 @@ export function LocalBranchStatusBadges({
   )
 }
 
+/** Pure eye-icon solo indicator for focused branch rows (no trailing X); clicking unsolos that branch. */
+export function SidebarSoloBadge({ title, testId = 'sidebar-branch-solo-badge', onClear }: { label?: string; title?: string; testId?: string; onClear?: () => void }) {
+  if (!onClear) {
+    return (
+      <span data-testid={testId} title={title} aria-label={title} className="inline-flex shrink-0 items-center justify-center text-accent select-none">
+        <LuEye className="size-3.5 shrink-0" aria-hidden="true" />
+      </span>
+    )
+  }
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      data-testid={testId}
+      aria-label={title}
+      title={title}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        onClear()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          e.stopPropagation()
+          onClear()
+        }
+      }}
+      className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-accent transition-colors hover:bg-accent/18 select-none"
+    >
+      <LuEye className="size-3.5 shrink-0" aria-hidden="true" />
+    </span>
+  )
+}
+
 export interface SidebarRowProps {
   label: string
   branchName?: string
   title?: string
   current?: boolean
   isSolo?: boolean
+  onUnsolo?: () => void
   active: boolean
   adjacentPrevActive?: boolean
   depth?: number
@@ -112,6 +148,7 @@ export function SidebarRow({
   title,
   current,
   isSolo,
+  onUnsolo,
   active,
   adjacentPrevActive = false,
   depth = 0,
@@ -221,9 +258,7 @@ export function SidebarRow({
           <span className="truncate">{label}</span>
         </span>
         {statusSlot}
-        {isSolo ? (
-          <span className="shrink-0 rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
-        ) : null}
+        {isSolo ? <SidebarSoloBadge label={t('git.operations.soloBadge') || 'Solo'} title={t('git.operations.unsoloBranch') || 'Unsolo branch'} onClear={onUnsolo} /> : null}
       </div>
       {hasRightContent ? (
         <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">

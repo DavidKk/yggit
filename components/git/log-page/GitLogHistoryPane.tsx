@@ -1,7 +1,7 @@
 'use client'
 
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { LuX } from 'react-icons/lu'
+import { LuEye, LuX } from 'react-icons/lu'
 
 import { GitHistory } from '@/components/git/GitHistory'
 import type { LocateStatusState } from '@/components/git/GitLocateBanner'
@@ -43,6 +43,7 @@ interface GitLogHistoryPaneProps {
   locateStatus: LocateStatusState | null
   activeHoverBranch?: string | null
   soloBranch: GitHistoryBranch | null
+  soloBranches?: readonly GitHistoryBranch[]
   soloRemote: string | null
   hiddenRemotes: string[]
   onJumpToLocated: (hash: string) => void
@@ -106,6 +107,7 @@ export function GitLogHistoryPane({
   locateStatus,
   activeHoverBranch,
   soloBranch,
+  soloBranches,
   soloRemote,
   hiddenRemotes,
   onJumpToLocated,
@@ -138,16 +140,27 @@ export function GitLogHistoryPane({
 }: GitLogHistoryPaneProps) {
   const t = useT()
   const filtered = filterBranches.length > 0
-  const filterLabel = filterBranches.map((branch) => branch.name).join(', ')
+  const resolvedSoloBranches = soloBranches ?? filterBranches
+  const allFilterNames = filterBranches.map((branch) => branch.name).join(', ')
+  const headerSummary =
+    filterBranches.length === 1
+      ? filterBranches[0]!.name
+      : t('git.operations.soloMultiSummary', { count: filterBranches.length }) || `Showing only ${filterBranches.length} branches`
   return (
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-line" aria-label={sectionLabel}>
       {error ? <p className="m-0 px-3 py-2 text-xs text-fail">{error}</p> : null}
       {filtered ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-1 text-xs">
-          <span className="truncate text-ink" title={filterLabel}>
-            {filterLabel}
+        <div data-testid="solo-branch-toolbar-header" className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-1 text-xs">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-ink" title={allFilterNames}>
+            <LuEye aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
+            <span className="truncate">{headerSummary}</span>
           </span>
-          <button type="button" className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-accent hover:bg-panel-2" onClick={onClearBranchFilter}>
+          <button
+            type="button"
+            data-testid="solo-branch-clear-all"
+            className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-2 py-1 text-accent transition-colors hover:bg-panel-2"
+            onClick={onClearBranchFilter}
+          >
             <LuX aria-hidden="true" className="size-3" />
             {t('git.operations.exitSolo')}
           </button>
@@ -204,6 +217,7 @@ export function GitLogHistoryPane({
           onOpenConflictView={onOpenConflictView}
           currentBranch={view.branch}
           soloBranch={soloBranch}
+          soloBranches={resolvedSoloBranches}
           onSoloBranch={onSoloBranch}
           soloRemote={soloRemote}
           hiddenRemotes={hiddenRemotes}

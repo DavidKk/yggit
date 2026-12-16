@@ -112,6 +112,7 @@ export function RefChipsCell({
   onRenameBranch,
   currentBranch,
   soloBranch,
+  soloBranches,
   onSoloBranch,
 }: {
   chips: RefChip[]
@@ -132,6 +133,7 @@ export function RefChipsCell({
   onRenameBranch?: (oldName: string) => Promise<void> | void
   currentBranch?: string
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
 }) {
   const t = useT()
@@ -232,7 +234,9 @@ export function RefChipsCell({
       isCurrentBranch,
       remoteNames,
       soloBranch,
+      soloBranches,
       onSoloBranch,
+      onToggleSoloBranch: onSoloBranch ? (name, rem) => onSoloBranch(name, rem) : undefined,
       config: contextConfig,
       t,
       onNotify: (type, msg) => {

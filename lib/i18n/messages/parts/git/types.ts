@@ -602,6 +602,8 @@ export type GitMessages = {
     groupView: string
     soloBranch: string
     unsoloBranch: string
+    soloSelectedBranches?: string
+    soloMultiSummary?: string
     exitSolo: string
     exitSoloTip: string
     soloActiveHint: string

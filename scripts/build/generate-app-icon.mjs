@@ -106,106 +106,70 @@ try pngData.write(to: URL(fileURLWithPath: dstPath))
 print("[generate-app-icon] wrote 1024x1024 white squircle icon -> \\(dstPath)")
 
 // Also generate a crisp 44x44 (22pt @2x) Apple-HIG template tray icon:
-// White circular badge (33px / 16.5pt diameter) with bold negative-space World Tree & Git-branch knockout.
+// 8x supersampled white circular badge (35px / 17.5pt diameter) punched out directly by the authentic World Tree LOGO silhouette (.destinationOut).
 let traySize = 44.0
-guard let trayCtx = CGContext(
+let superScale = 8.0
+let hiTraySize = traySize * superScale
+guard let hiTrayCtx = CGContext(
   data: nil,
-  width: Int(traySize),
-  height: Int(traySize),
+  width: Int(hiTraySize),
+  height: Int(hiTraySize),
   bitsPerComponent: 8,
-  bytesPerRow: 0,
+  bytesPerRow: Int(hiTraySize) * 4,
   space: colorSpace,
   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
 ) else {
-  fputs("Failed to allocate tray CGContext\\n", stderr)
+  fputs("Failed to allocate supersampled tray CGContext\\n", stderr)
   exit(1)
 }
-trayCtx.interpolationQuality = .high
-trayCtx.setAllowsAntialiasing(true)
-trayCtx.setShouldAntialias(true)
+hiTrayCtx.interpolationQuality = .high
+hiTrayCtx.setAllowsAntialiasing(true)
+hiTrayCtx.setShouldAntialias(true)
 
-let trayNsCtx = NSGraphicsContext(cgContext: trayCtx, flipped: false)
+let hiTrayNsCtx = NSGraphicsContext(cgContext: hiTrayCtx, flipped: false)
 NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = trayNsCtx
+NSGraphicsContext.current = hiTrayNsCtx
 
-// 1. Outer solid white disc (center: 22,22; radius: 16.5 -> 16.5pt @2x Apple HIG menu bar badge)
-let cx = 22.0
-let cy = 22.0
-let discRadius = 16.5
-let discRect = NSRect(x: cx - discRadius, y: cy - discRadius, width: discRadius * 2.0, height: discRadius * 2.0)
+let discRadius = 17.5 * superScale
+let discRect = NSRect(x: hiTraySize / 2.0 - discRadius, y: hiTraySize / 2.0 - discRadius, width: discRadius * 2.0, height: discRadius * 2.0)
 let discPath = NSBezierPath(ovalIn: discRect)
 NSColor.white.setFill()
 discPath.fill()
 
-// 2. Carve out geometric World Tree + Git branch silhouette in transparent negative space (.clear)
-trayCtx.setBlendMode(.clear)
-NSColor.black.setStroke()
-NSColor.black.setFill()
-
-func strokeCurve(_ build: (NSBezierPath) -> Void, width: CGFloat) {
-  let p = NSBezierPath()
-  p.lineCapStyle = .round
-  p.lineJoinStyle = .round
-  p.lineWidth = width
-  build(p)
-  p.stroke()
+// Carve the authentic World Tree LOGO alpha silhouette directly out of the white disc (3 passes to crisp fine branches & roots)
+let knockoutSize = discRadius * 2.0 * 0.98
+let knockoutRect = NSRect(x: (hiTraySize - knockoutSize) / 2.0, y: (hiTraySize - knockoutSize) / 2.0, width: knockoutSize, height: knockoutSize)
+for _ in 0..<3 {
+  srcImage.draw(
+    in: knockoutRect,
+    from: NSRect(origin: .zero, size: srcImage.size),
+    operation: .destinationOut,
+    fraction: 1.0
+  )
 }
-
-// Canopy overarching crown arc (umbrella of Yggdrasil framing the Y-branches)
-strokeCurve({ p in
-  p.move(to: NSPoint(x: 11.8, y: 24.4))
-  p.curve(
-    to: NSPoint(x: 32.2, y: 24.4),
-    controlPoint1: NSPoint(x: 14.0, y: 34.8),
-    controlPoint2: NSPoint(x: 30.0, y: 34.8)
-  )
-}, width: 2.6)
-
-// Central trunk rising from root base up into the crown apex
-strokeCurve({ p in
-  p.move(to: NSPoint(x: 22.0, y: 11.8))
-  p.line(to: NSPoint(x: 22.0, y: 30.8))
-}, width: 2.9)
-
-// Bold Y-shaped Git-branch boughs spreading from trunk into left & right canopy
-strokeCurve({ p in
-  p.move(to: NSPoint(x: 22.0, y: 19.8))
-  p.curve(
-    to: NSPoint(x: 14.6, y: 26.8),
-    controlPoint1: NSPoint(x: 19.6, y: 22.4),
-    controlPoint2: NSPoint(x: 17.0, y: 24.8)
-  )
-  p.move(to: NSPoint(x: 22.0, y: 19.8))
-  p.curve(
-    to: NSPoint(x: 29.4, y: 26.8),
-    controlPoint1: NSPoint(x: 24.4, y: 22.4),
-    controlPoint2: NSPoint(x: 27.0, y: 24.8)
-  )
-}, width: 2.5)
-
-// Grounded Yggdrasil root arcs flaring symmetrically at the base
-strokeCurve({ p in
-  p.move(to: NSPoint(x: 22.0, y: 14.8))
-  p.curve(
-    to: NSPoint(x: 14.8, y: 11.4),
-    controlPoint1: NSPoint(x: 19.8, y: 12.8),
-    controlPoint2: NSPoint(x: 17.2, y: 11.8)
-  )
-  p.move(to: NSPoint(x: 22.0, y: 14.8))
-  p.curve(
-    to: NSPoint(x: 29.2, y: 11.4),
-    controlPoint1: NSPoint(x: 24.2, y: 12.8),
-    controlPoint2: NSPoint(x: 26.8, y: 11.8)
-  )
-}, width: 2.4)
-
-trayCtx.setBlendMode(.normal)
 NSGraphicsContext.restoreGraphicsState()
+
+guard let hiTrayCg = hiTrayCtx.makeImage(),
+      let trayCtx = CGContext(
+        data: nil,
+        width: Int(traySize),
+        height: Int(traySize),
+        bitsPerComponent: 8,
+        bytesPerRow: Int(traySize) * 4,
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ) else {
+  fputs("Failed to downsample tray CGContext\\n", stderr)
+  exit(1)
+}
+trayCtx.interpolationQuality = .high
+trayCtx.draw(hiTrayCg, in: CGRect(x: 0, y: 0, width: traySize, height: traySize))
+
 if let trayCg = trayCtx.makeImage() {
   let trayRep = NSBitmapImageRep(cgImage: trayCg)
   if let trayPng = trayRep.representation(using: .png, properties: [:]) {
     try trayPng.write(to: URL(fileURLWithPath: trayDstPath))
-    print("[generate-app-icon] wrote 44x44 white circular knockout tray icon -> \\(trayDstPath)")
+    print("[generate-app-icon] wrote 44x44 white circular LOGO-silhouette knockout tray icon -> \\(trayDstPath)")
   }
 }
 `
