@@ -604,6 +604,18 @@ export type GitMessages = {
     unsoloBranch: string
     soloSelectedBranches?: string
     soloMultiSummary?: string
+    viewBranchChanges?: string
+    compareSelectedBranches?: string
+    branchChangesTitle?: string
+    branchCompareBase?: string
+    branchCompareTarget?: string
+    branchCompareSwap?: string
+    branchCompareIncludeWorktree?: string
+    branchCompareSearchBase?: string
+    branchCompareSummary?: string
+    branchCompareNoChanges?: string
+    branchCompareQuoteAgent?: string
+    branchCompareExit?: string
     exitSolo: string
     exitSoloTip: string
     soloActiveHint: string

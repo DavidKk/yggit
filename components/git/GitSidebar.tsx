@@ -49,7 +49,6 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { evaluateCleanableStashes, evaluateCleanableWorktrees, evaluateStaleDivergedBranches, selectCleanableMergedBranches } from '@/lib/git/branch-hygiene'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
-import { triggerFocusFlash } from '@/lib/git/focus-flash'
 import { useHygieneIgnore } from '@/lib/git/hygiene-ignore'
 import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
 import type { PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
@@ -82,6 +81,8 @@ type Props = {
   soloBranches?: readonly GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   onSetSoloBranches?: (branches: GitHistoryBranch[]) => void
+  onViewBranchChanges?: (branchName: string, isRemote?: boolean) => void
+  onCompareBranches?: (first: GitHistoryBranch, second: GitHistoryBranch) => void
   soloRemote?: string | null
   onSoloRemote?: (remote: string | null) => void
   hiddenRemotes?: string[]
@@ -116,6 +117,8 @@ export function GitSidebar({
   soloBranches,
   onSoloBranch,
   onSetSoloBranches,
+  onViewBranchChanges,
+  onCompareBranches,
   soloRemote,
   onSoloRemote,
   hiddenRemotes,
@@ -149,14 +152,26 @@ export function GitSidebar({
   const [remoteDefault, setRemoteDefault] = useGitUiPref(repoPrefKey(prefRepo, 'remoteDefault'), true, isBoolean)
   const [queries, setQueries] = useGitUiPref(repoPrefKey(prefRepo, 'sectionQueries'), {} as Partial<Record<SectionId, string>>, isSectionQueries)
   const [searchMenuOpen, setSearchMenuOpen] = useState<Partial<Record<SectionId, boolean>>>({})
-  const [branchFocus, setBranchFocus] = useState<{ branch: GitHistoryBranch; rowId: string } | null>(null)
+  const asideRef = useRef<HTMLElement>(null)
+  const spotlight = useOptionalSpotlight()
+  const { locateFocus, branchFocus, setBranchFocus, focusBranch, focusCurrentBranch } = useSidebarLocate({
+    asideRef,
+    ready,
+    view,
+    spotlight,
+    setOpen,
+    setOpenFolders,
+    setOpenRemotes,
+    setQueries,
+    onSelect,
+  })
   const active = selectionKey(selection)
 
   const clearAllSearches = useCallback(() => {
     setBranchFocus(null)
     setQueries({})
     setSearchMenuOpen({})
-  }, [setQueries])
+  }, [setBranchFocus, setQueries])
 
   useEffect(() => {
     setQueries({})
@@ -411,57 +426,6 @@ export function GitSidebar({
   }
 
   const [contextConfig] = useContextMenuConfig()
-  const asideRef = useRef<HTMLElement>(null)
-  const spotlight = useOptionalSpotlight()
-
-  const { locateFocus } = useSidebarLocate({
-    asideRef,
-    ready,
-    view,
-    spotlight,
-    setOpen,
-    setOpenFolders,
-    setOpenRemotes,
-    setQueries,
-    onSelect,
-  })
-
-  const focusBranch = useCallback(
-    (branch: GitHistoryBranch) => {
-      const remote = branch.kind === 'remote' ? view.remotes.find((entry) => entry.name === branch.name) : undefined
-      if (branch.kind === 'remote' ? !remote : !view.branches.some((entry) => entry.name === branch.name)) return
-      const path = remote?.branch || branch.name
-      const prefix = remote ? `remote:${remote.remote}` : 'local'
-      setOpen((prev) => ({ ...prev, [branch.kind]: true }))
-      if (remote) setOpenRemotes((prev) => ({ ...prev, [remote.remote]: true }))
-      const parts = path.split('/')
-      setOpenFolders((prev) => {
-        const next = { ...prev }
-        for (let depth = 1; depth < parts.length; depth += 1) {
-          next[`${prefix}:${parts.slice(0, depth).join('/')}`] = true
-        }
-        return next
-      })
-      setBranchFocus({ branch, rowId: `${prefix}:${path}` })
-    },
-    [setOpen, setOpenFolders, setOpenRemotes, view.branches, view.remotes]
-  )
-  const focusCurrentBranch = useCallback(() => focusBranch({ kind: 'local', name: view.branch || view.head }), [focusBranch, view.branch, view.head])
-
-  useEffect(() => {
-    if (!branchFocus || !ready) return
-    const aside = asideRef.current
-    let cleanupFlash: (() => void) | undefined
-    const frame = window.requestAnimationFrame(() => {
-      const row = [...(aside?.querySelectorAll<HTMLElement>('[data-navigation-id]') ?? [])].find((el) => el.dataset.navigationId === branchFocus.rowId)
-      const el = row?.querySelector<HTMLElement>('[data-git-sidebar-branch]')
-      cleanupFlash = triggerFocusFlash(el, aside)
-    })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      cleanupFlash?.()
-    }
-  }, [branchFocus, ready])
 
   const filterSection = useCallback(
     (section: SectionId, query: string, expand = Boolean(query.trim())) => {
@@ -469,7 +433,7 @@ export function GitSidebar({
       setQueries((prev) => ({ ...prev, [section]: query }))
       if (expand) setOpen((prev) => ({ ...prev, [section]: true }))
     },
-    [setOpen, setQueries]
+    [setBranchFocus, setOpen, setQueries]
   )
   useImperativeHandle(controlsRef, () => ({ focusBranch, focusCurrentBranch, filterSection: (section, query) => filterSection(section, query, true) }), [
     filterSection,
@@ -494,6 +458,8 @@ export function GitSidebar({
     onPullBranch,
     onSoloBranch,
     onSetSoloBranches,
+    onViewBranchChanges,
+    onCompareBranches,
     onRefresh,
     runWithGraphRollback,
     setSetUpstreamBranch,

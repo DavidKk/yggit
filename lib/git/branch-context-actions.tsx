@@ -10,6 +10,7 @@ import {
   LuCopy,
   LuEye,
   LuEyeOff,
+  LuFileDiff,
   LuFolderGit2,
   LuFolderPlus,
   LuGitBranch,
@@ -30,6 +31,7 @@ import {
   LuUser,
 } from 'react-icons/lu'
 
+import { dispatchOpenBranchComparison } from '@/lib/git/branch-compare'
 import { makeShareUrl } from '@/lib/git/resolver'
 import { buildRollbackMenuActions } from '@/lib/git/rollback-menu-actions'
 import { formatIssueShareCard, makeIssueShareUrl } from '@/lib/git/share-card'
@@ -74,6 +76,7 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
     onHideBranch,
     isHidden,
     onCompareWorkdir,
+    onViewBranchChanges,
     onResetBranch,
     onRevertCommit,
     onOpenRollbackWizard,
@@ -104,6 +107,20 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
         if (onSoloBranch) {
           onSoloBranch(isSolo ? null : soloName || null, Boolean(isRemote))
         }
+      },
+    },
+    'view-branch-changes': {
+      key: 'view-branch-changes',
+      label: tr('git.operations.viewBranchChanges', 'View Branch Overall Changes'),
+      icon: <LuFileDiff className="size-4 shrink-0 text-accent" />,
+      onSelect: () => {
+        const targetBranchName = fullBranch || branchName || ''
+        if (!targetBranchName) return
+        if (onViewBranchChanges) {
+          onViewBranchChanges(targetBranchName, Boolean(isRemote))
+          return
+        }
+        dispatchOpenBranchComparison({ mode: 'single', branchName: targetBranchName, isRemote: Boolean(isRemote) })
       },
     },
     'copy-branch': {

@@ -1,12 +1,13 @@
 'use client'
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { EmptyState, VirtualList } from '@/components/sk'
+import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import type { ConflictSeverity, ConflictSummaryCounts } from '@/lib/git/conflict-types'
 import { getGitDriver } from '@/lib/git/driver'
@@ -24,13 +25,14 @@ import {
   type ConflictCounts,
   type FileView,
   filterAndSortCommitFiles,
+  flattenPathRows,
+  flattenTreeRows,
   folderPaths,
   getAncestorPaths,
   groupByPath,
   isFileView,
   mergeOpenPathsForFiles,
   tally,
-  type TreeNode,
   type WorktreeLayout,
 } from './commit-panel/commitTreeUtils'
 import { GitCommitBox } from './commit-panel/GitCommitBox'
@@ -60,12 +62,16 @@ type Props = {
   onOpenFileHistory?: (path: string) => void
   onOpenFileBlame?: (path: string) => void
   onFilesLoaded?: (files: GitFileChange[]) => void
+  onChangesLoaded?: (changes: GitCommitChanges) => void
   onBothTouchedLoaded?: (files: string[]) => void
   onCommitSuccess?: (params: { hash?: string; subject: string; remainingFilesCount?: number }) => void
   onClose: () => void
   onRefresh?: () => Promise<void> | void
   mrDetail?: PlatformMergeRequestDetail | null
   onOpenMrView?: () => void
+  diffRequest?: BranchComparisonDiffRequest | null
+  subHeaderSlot?: ReactNode
+  subHeaderKey?: string
 }
 
 function GitCommitPanelInner({
@@ -83,12 +89,15 @@ function GitCommitPanelInner({
   onOpenFileHistory,
   onOpenFileBlame,
   onFilesLoaded,
+  onChangesLoaded,
   onBothTouchedLoaded,
   onCommitSuccess,
   onClose,
   onRefresh,
   mrDetail,
   onOpenMrView,
+  diffRequest = null,
+  subHeaderSlot = null,
 }: Props) {
   const t = useT()
   const notify = useNotification()
@@ -177,7 +186,7 @@ function GitCommitPanelInner({
   } | null>(null)
   const fileNeedle = fileQuery.trim().toLowerCase()
   const [preferredView, setView] = useGitUiPref('commit.fileView', 'tree' as FileView, isFileView)
-  const view = isWorktree && preferredView === 'all' ? 'tree' : preferredView
+  const view = (isWorktree || Boolean(diffRequest)) && preferredView === 'all' ? 'tree' : preferredView
   const [expandDefault, setExpandDefault] = useGitUiPref('commit.treeExpandDefault', true, isBoolean)
   const [openPaths, setOpenPaths] = useState<Set<string>>(() => new Set())
   const expandDefaultRef = useRef(expandDefault)
@@ -186,6 +195,8 @@ function GitCommitPanelInner({
   selectedPathRef.current = selectedPath
   const onFilesLoadedRef = useRef(onFilesLoaded)
   onFilesLoadedRef.current = onFilesLoaded
+  const onChangesLoadedRef = useRef(onChangesLoaded)
+  onChangesLoadedRef.current = onChangesLoaded
   const onBothTouchedLoadedRef = useRef(onBothTouchedLoaded)
   onBothTouchedLoadedRef.current = onBothTouchedLoaded
   const tRef = useRef(t)
@@ -214,8 +225,16 @@ function GitCommitPanelInner({
       setOpenPaths(new Set())
     }
     const driver = getGitDriver()
+    const previewBase = diffRequest?.previewBase
+    const previewHead = diffRequest?.previewHead
+    const perspective = diffRequest?.perspective
     driver
-      .readCommitDiff({ repo, hash: commit.hash, tree: true })
+      .readCommitDiff({
+        repo,
+        hash: commit.hash,
+        tree: true,
+        ...(previewBase && previewHead ? { perspective, previewBase, previewHead } : {}),
+      })
       .then((body) => {
         if (cancelled) return
         if (!body || !body.files) {
@@ -223,6 +242,7 @@ function GitCommitPanelInner({
           return
         }
         setChanges(body)
+        onChangesLoadedRef.current?.(body)
         onFilesLoadedRef.current?.(body.files || [])
         onBothTouchedLoadedRef.current?.(body.bothTouchedFiles || [])
         setOpenPaths((prev) => mergeOpenPathsForFiles(prev, body.files, expandDefaultRef.current, selectedPathRef.current))
@@ -233,7 +253,7 @@ function GitCommitPanelInner({
     return () => {
       cancelled = true
     }
-  }, [repo, commit.hash])
+  }, [repo, commit.hash, diffRequest?.perspective, diffRequest?.previewBase, diffRequest?.previewHead])
 
   useEffect(() => {
     if (view !== 'all' || allFiles || !changes) return
@@ -342,27 +362,8 @@ function GitCommitPanelInner({
   }, [activeTree, conflictCounts, conflictFileResolutions])
 
   const isSearching = Boolean(fileNeedle || filterConflicts)
-
-  const treeRows = useMemo(() => {
-    const rows: Array<{ node: TreeNode; depth: number; parentId?: string }> = []
-    const visit = (nodes: TreeNode[], depth: number, parentId?: string) => {
-      for (const node of nodes) {
-        rows.push({ node, depth, parentId })
-        if (node.children.length && (isSearching || openPaths.has(node.path))) visit(node.children, depth + 1, node.path)
-      }
-    }
-    visit(activeTree, 0)
-    return rows
-  }, [activeTree, openPaths, isSearching])
-
-  const pathRows = useMemo(
-    () =>
-      pathGroups.flatMap((group) => [
-        { id: `dir:${group.dir}`, group, header: true },
-        ...group.files.map((file) => ({ id: `file:${file.path}`, group: { dir: group.dir, files: [file] }, header: false })),
-      ]),
-    [pathGroups]
-  )
+  const treeRows = useMemo(() => flattenTreeRows(activeTree, openPaths, isSearching), [activeTree, openPaths, isSearching])
+  const pathRows = useMemo(() => flattenPathRows(pathGroups), [pathGroups])
 
   const allOpen = folders.length > 0 && folders.every((path) => openPaths.has(path))
   const canExpand = (view === 'tree' || view === 'all') && folders.length > 0
@@ -609,7 +610,9 @@ function GitCommitPanelInner({
         mrNumber={mrDetail?.number}
         mrProvider={mrDetail?.provider}
         onOpenMrView={onOpenMrView}
+        hideAllFilesView={Boolean(diffRequest)}
       />
+      {subHeaderSlot}
 
       {/* Main Content Area */}
       {error ? (
@@ -658,8 +661,8 @@ function GitCommitPanelInner({
         <EmptyState
           density="compact"
           className="px-3 py-8"
-          title={fileNeedle ? t('git.sidebar.noMatches') : t('git.commit.noChanges')}
-          message={fileNeedle ? t('git.sidebar.noMatchesHint') : t('git.commit.noChangesMsg')}
+          title={fileNeedle ? t('git.sidebar.noMatches') : diffRequest ? t('git.operations.branchCompareNoChanges') || t('git.commit.noChanges') : t('git.commit.noChanges')}
+          message={fileNeedle ? t('git.sidebar.noMatchesHint') : diffRequest ? '' : t('git.commit.noChangesMsg')}
         />
       ) : view === 'path' ? (
         <VirtualList

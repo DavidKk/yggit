@@ -69,6 +69,7 @@ export interface BuildBranchMenuOptions {
   onHideBranch?: (branchName: string) => void
   isHidden?: boolean
   onCompareWorkdir?: (branchName: string) => void
+  onViewBranchChanges?: (branchName: string, isRemote?: boolean) => void
   onResetBranch?: (hash: string, mode: 'soft' | 'mixed') => void
   onRevertCommit?: (hash: string) => void
   onOpenRollbackWizard?: (hash: string, strategy?: RollbackStrategyId) => void
@@ -209,7 +210,7 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     if (['checkout-branch', 'new-branch', 'rename-branch', 'delete-branch'].includes(id)) return 'branch'
     if (['merge-branch', 'rebase-branch'].includes(id)) return 'merge'
     if (['pull-branch', 'push-branch', 'set-upstream'].includes(id)) return 'sync'
-    if (['stash-changes', 'cherry-pick', 'compare-workdir'].includes(id)) return 'workspace'
+    if (['stash-changes', 'cherry-pick', 'compare-workdir', 'view-branch-changes'].includes(id)) return 'workspace'
     if (['rollback-wizard', 'revert-commit', 'reset-commit', 'rollback-isolated-mr', 'rollback-cherry-pick-rebuild', 'rollback-file-3way'].includes(id)) return 'rollback'
     if (['copy-branch', 'copy-hash', 'copy-subject', 'copy-author', 'copy-date', 'copy-share-link', 'copy-issue-card'].includes(id)) return 'copy'
     return 'other'
@@ -246,6 +247,7 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
         'pin-branch',
         'hide-branch',
         'solo-branch',
+        'view-branch-changes',
         'copy-branch',
         'copy-full-branch',
       ].includes(actionId)
@@ -365,14 +367,24 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     }
   }
 
-  // 4. SOLO branch view entry (when branch is specified and solo view is supported, focused on branch)
-  if (branchName && (onSoloBranch || options.onToggleSoloBranch) && resolvedTarget === 'branch' && !items.some((item) => item.key === 'solo-branch')) {
-    items.push({
-      ...allActions['solo-branch'],
-      dividerBefore: items.length > 0,
-    })
-    if (allActions['exit-all-solo']) {
-      items.push(allActions['exit-all-solo'])
+  // 4. SOLO branch view & Branch Overall Changes entry (when branch is specified, focused on branch)
+  if (branchName && resolvedTarget === 'branch') {
+    let addedFocusSection = false
+    if ((onSoloBranch || options.onToggleSoloBranch) && !items.some((item) => item.key === 'solo-branch')) {
+      items.push({
+        ...allActions['solo-branch'],
+        dividerBefore: items.length > 0,
+      })
+      addedFocusSection = true
+      if (allActions['exit-all-solo']) {
+        items.push(allActions['exit-all-solo'])
+      }
+    }
+    if (!items.some((item) => item.key === 'view-branch-changes')) {
+      items.push({
+        ...allActions['view-branch-changes'],
+        dividerBefore: !addedFocusSection && items.length > 0,
+      })
     }
   }
 
@@ -543,6 +555,9 @@ export function buildBranchContextMenu(options: BuildBranchMenuOptions): Floatin
     const viewChildren: FloatingMenuItem[] = []
 
     // Sub-group 1: Compare & diff
+    if (isActionAllowed('view-branch-changes') && !items.some((item) => item.key === 'view-branch-changes')) {
+      viewChildren.push(allActions['view-branch-changes'])
+    }
     if (isActionAllowed('compare-workdir')) {
       viewChildren.push(allActions['compare-workdir'])
     }

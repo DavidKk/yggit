@@ -1,12 +1,13 @@
 'use client'
 
 import React from 'react'
-import { LuBot, LuEraser, LuEye, LuEyeOff, LuTrash2 } from 'react-icons/lu'
+import { LuBot, LuEraser, LuEye, LuEyeOff, LuGitCompare, LuTrash2 } from 'react-icons/lu'
 
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import type { FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { quotePromptToAgent } from '@/lib/agent/agent-quote'
+import { dispatchOpenBranchComparison } from '@/lib/git/branch-compare'
 import { buildBranchContextMenu } from '@/lib/git/branch-context-menu'
 import type { ContextMenuUserConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
@@ -38,6 +39,8 @@ export interface UseBranchContextMenuOptions {
   onPullBranch?: (branch: string) => void
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   onSetSoloBranches?: (branches: import('@/lib/git/scope').GitHistoryBranch[]) => void
+  onViewBranchChanges?: (branchName: string, isRemote?: boolean) => void
+  onCompareBranches?: (first: import('@/lib/git/scope').GitHistoryBranch, second: import('@/lib/git/scope').GitHistoryBranch) => void
   onRefresh?: () => Promise<void> | void
   setSetUpstreamBranch: (b: string | null) => void
   setPinnedBranches: React.Dispatch<React.SetStateAction<string[]>>
@@ -77,6 +80,8 @@ export function useBranchContextMenu({
   onPullBranch,
   onSoloBranch,
   onSetSoloBranches,
+  onViewBranchChanges,
+  onCompareBranches,
   onRefresh,
   runWithGraphRollback,
   setSetUpstreamBranch,
@@ -115,9 +120,24 @@ export function useBranchContextMenu({
         kind === 'local' ? activeSelected.filter((b) => !b.current && (!currentBranchName || b.name !== currentBranchName)).map((b) => b.name) : activeSelected.map((b) => b.name)
 
       const multiItems: FloatingMenuItem[] = []
+      const selectedTargets = activeSelected.map((b) => ({ kind, name: b.name }))
+      if (selectedTargets.length === 2) {
+        multiItems.push({
+          key: 'compare-selected-branches',
+          label: t('git.operations.compareSelectedBranches') || 'Compare Selected Branches',
+          icon: React.createElement(LuGitCompare, { className: 'size-3.5 shrink-0 text-accent' }),
+          onSelect: () => {
+            if (onCompareBranches) {
+              onCompareBranches(selectedTargets[0]!, selectedTargets[1]!)
+            } else {
+              dispatchOpenBranchComparison({ mode: 'pair', first: selectedTargets[0]!, second: selectedTargets[1]! })
+            }
+            clearActiveSelection?.()
+          },
+        })
+      }
       const activeSoloList = soloBranches ?? (soloBranch ? [soloBranch] : [])
       if (onSetSoloBranches) {
-        const selectedTargets = activeSelected.map((b) => ({ kind, name: b.name }))
         const isExactSoloMatch =
           activeSoloList.length === selectedTargets.length && selectedTargets.every((sel) => activeSoloList.some((s) => s.kind === sel.kind && s.name === sel.name))
         multiItems.push({
@@ -256,6 +276,7 @@ export function useBranchContextMenu({
       onSetUpstream: (b) => setSetUpstreamBranch(b),
       onSoloBranch,
       onToggleSoloBranch: onSoloBranch ? (name, rem) => onSoloBranch(name, rem) : undefined,
+      onViewBranchChanges,
       onPinBranch: (b) => {
         setPinnedBranches((prev) => (prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]))
         notify.success(`Toggled pin for branch ${b}`)

@@ -1,9 +1,10 @@
 'use client'
 
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from 'react'
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 
 import type { AgentSidebarAnnotation, SidebarSpotlightSection, SpotlightContextValue } from '@/lib/agent/spotlight-context'
 import { triggerFocusFlash } from '@/lib/git/focus-flash'
+import type { GitHistoryBranch } from '@/lib/git/scope'
 import type { GitLogView, GitSelection } from '@/lib/git/types'
 
 import type { SectionId } from './sidebarUtils'
@@ -34,6 +35,10 @@ interface UseSidebarLocateOptions {
  */
 export function useSidebarLocate({ asideRef, ready, view, spotlight, setOpen, setOpenFolders, setOpenRemotes, setQueries, onSelect }: UseSidebarLocateOptions): {
   locateFocus: SidebarLocateFocus | null
+  branchFocus: { branch: GitHistoryBranch; rowId: string } | null
+  setBranchFocus: Dispatch<SetStateAction<{ branch: GitHistoryBranch; rowId: string } | null>>
+  focusBranch: (branch: GitHistoryBranch) => void
+  focusCurrentBranch: () => void
 } {
   const sidebarSpotlightTargets = spotlight?.sidebarTargets
   const focusedSidebarItem = spotlight?.focusedSidebarItem
@@ -43,6 +48,7 @@ export function useSidebarLocate({ asideRef, ready, view, spotlight, setOpen, se
   const setSidebarExtraInventory = spotlight?.setSidebarExtraInventory
 
   const [locateFocus, setLocateFocus] = useState<SidebarLocateFocus | null>(null)
+  const [branchFocus, setBranchFocus] = useState<{ branch: GitHistoryBranch; rowId: string } | null>(null)
   const latestRef = useRef({ asideRef, view, setOpen, setOpenFolders, setOpenRemotes, setQueries, onSelect })
   latestRef.current = { asideRef, view, setOpen, setOpenFolders, setOpenRemotes, setQueries, onSelect }
 
@@ -230,5 +236,43 @@ export function useSidebarLocate({ asideRef, ready, view, spotlight, setOpen, se
     return () => window.removeEventListener('yggit:locate_sidebar_item', onLocateEvent)
   }, [])
 
-  return { locateFocus }
+  const focusBranch = useCallback(
+    (branch: GitHistoryBranch) => {
+      const remote = branch.kind === 'remote' ? view.remotes.find((entry) => entry.name === branch.name) : undefined
+      if (branch.kind === 'remote' ? !remote : !view.branches.some((entry) => entry.name === branch.name)) return
+      const path = remote?.branch || branch.name
+      const prefix = remote ? `remote:${remote.remote}` : 'local'
+      setOpen((prev) => ({ ...prev, [branch.kind]: true }))
+      if (remote) setOpenRemotes((prev) => ({ ...prev, [remote.remote]: true }))
+      const parts = path.split('/')
+      setOpenFolders((prev) => {
+        const next = { ...prev }
+        for (let depth = 1; depth < parts.length; depth += 1) {
+          next[`${prefix}:${parts.slice(0, depth).join('/')}`] = true
+        }
+        return next
+      })
+      setBranchFocus({ branch, rowId: `${prefix}:${path}` })
+    },
+    [setOpen, setOpenFolders, setOpenRemotes, view.branches, view.remotes]
+  )
+
+  const focusCurrentBranch = useCallback(() => focusBranch({ kind: 'local', name: view.branch || view.head }), [focusBranch, view.branch, view.head])
+
+  useEffect(() => {
+    if (!branchFocus || !ready) return
+    const aside = asideRef.current
+    let cleanupFlash: (() => void) | undefined
+    const frame = window.requestAnimationFrame(() => {
+      const row = [...(aside?.querySelectorAll<HTMLElement>('[data-navigation-id]') ?? [])].find((el) => el.dataset.navigationId === branchFocus.rowId)
+      const el = row?.querySelector<HTMLElement>('[data-git-sidebar-branch]')
+      cleanupFlash = triggerFocusFlash(el, aside)
+    })
+    return () => {
+      window.cancelAnimationFrame(frame)
+      cleanupFlash?.()
+    }
+  }, [asideRef, branchFocus, ready])
+
+  return { locateFocus, branchFocus, setBranchFocus, focusBranch, focusCurrentBranch }
 }

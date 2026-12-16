@@ -187,6 +187,13 @@ export function buildQuickActionCatalog(t: MenuTranslator): QuickActionDef[] {
       icon: LuEye,
     },
     {
+      id: 'view-branch-changes',
+      label: trOr(t, 'git.operations.viewBranchChanges', 'View Branch Overall Changes'),
+      category: 'workspace',
+      description: trOr(t, 'git.operations.viewBranchChanges', 'View all net code changes introduced since this branch diverged from its base branch'),
+      icon: LuFileDiff,
+    },
+    {
       id: 'create-tag',
       label: trOr(t, 'git.operations.createTag', 'Create Tag…'),
       category: 'branch',

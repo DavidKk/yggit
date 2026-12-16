@@ -39,6 +39,7 @@ import { MrDetailView } from '@/components/git/mr/MrDetailView'
 import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState, ScrollArea } from '@/components/sk'
+import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { MergeComparisonPerspective, PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
 import { type GitCommit } from '@/lib/git/types'
@@ -81,6 +82,7 @@ type Props = {
   mrReviewState?: ReturnType<typeof useMrReviewThreads> | null
   onOpenMrView?: () => void
   onSelectConflictFile?: (path: string) => void
+  diffRequest?: BranchComparisonDiffRequest | null
 }
 
 export function GitFileDiff({
@@ -117,6 +119,7 @@ export function GitFileDiff({
   mrReviewState = null,
   onOpenMrView,
   onSelectConflictFile,
+  diffRequest = null,
 }: Props) {
   const t = useT()
   const [tabInternal, setTabInternal] = useState<'diff' | 'history' | 'blame'>(initialTab || 'diff')
@@ -125,9 +128,9 @@ export function GitFileDiff({
   const [perspective, setPerspective] = useState<MergeComparisonPerspective>('merge-result')
   const fileMrReview = useMemo(() => (mrDetail ? (mrReviewState?.buildFileBridge(path) ?? null) : null), [mrDetail, mrReviewState, path])
   const { changes, hunks, error, loading, loadingMore, loadMoreContent } = useGitFileChanges(repo, hash, path, {
-    perspective,
-    previewBase: mrDetail?.previewTargetTip,
-    previewHead: mrDetail?.previewSourceTip,
+    perspective: diffRequest?.perspective ?? perspective,
+    previewBase: diffRequest?.previewBase ?? mrDetail?.previewTargetTip,
+    previewHead: diffRequest?.previewHead ?? mrDetail?.previewSourceTip,
   })
 
   useEffect(() => {
@@ -196,6 +199,7 @@ export function GitFileDiff({
     conflictViewMode: conflictViewModeProp,
     onConflictViewModeChange,
     preferConflict:
+      !diffRequest &&
       !suppressAutoConflict &&
       activeTab === 'diff' &&
       Boolean(changes) &&
@@ -211,8 +215,10 @@ export function GitFileDiff({
   const resultBlameMap = useGitBlame(repo, path, hash)
 
   const parentHash = hash === 'WORKTREE' ? 'HEAD' : `${hash}~1`
-  const beforeBlameMap = useGitBlame(repo, path, parentHash)
-  const afterBlameMap = useGitBlame(repo, path, hash)
+  const beforeRef = diffRequest ? changes?.mergeBaseHash || diffRequest.previewBase : parentHash
+  const afterRef = diffRequest ? (diffRequest.previewHead === 'WORKTREE' ? 'HEAD' : diffRequest.previewHead) : hash
+  const beforeBlameMap = useGitBlame(repo, path, beforeRef)
+  const afterBlameMap = useGitBlame(repo, path, afterRef)
   const [wordWrap, setWordWrap] = useGitUiPref('diff.wordWrap', false, isBoolean)
   const [viewport, setViewport] = useGitUiPref('diff.viewport', 'group' as Viewport, isViewport)
   const paneKey = kind === 'svg' ? 'preview.svgPane' : 'preview.markdownPane'
@@ -272,7 +278,7 @@ export function GitFileDiff({
     ],
     [t]
   )
-  const hasMergePerspectives = Boolean(commit && commit.parents.length >= 2) || Boolean(mrDetail?.previewTargetTip && mrDetail?.previewSourceTip)
+  const hasMergePerspectives = !diffRequest && (Boolean(commit && commit.parents.length >= 2) || Boolean(mrDetail?.previewTargetTip && mrDetail?.previewSourceTip))
   const fileConflictKnown = Boolean(
     hasConflict || conflict?.hasConflict || remergeRecord?.hasConflict || remergeFiles.includes(path) || mrDetail?.previewConflictFiles?.includes(path) || regions.length > 0
   )
@@ -492,7 +498,7 @@ export function GitFileDiff({
         findShortcut={findShortcut}
         findInputRef={findInputRef}
         onToggleFind={() => setShowFind((prev) => !prev)}
-        showConflictToggle={fileConflictKnown || Boolean(commit && commit.parents.length > 1) || hasMergePerspectives}
+        showConflictToggle={!diffRequest && (fileConflictKnown || Boolean(commit && commit.parents.length > 1) || hasMergePerspectives)}
         fileConflictKnown={fileConflictKnown}
         onToggleConflict={() => {
           if (fileConflictKnown || conflictActive) {

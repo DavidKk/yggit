@@ -1,14 +1,19 @@
 import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { promisify } from 'node:util'
+
+import { createTwoFilesPatch } from 'diff'
 
 import { looksBinaryBuffer } from '@/lib/git/binary'
 import { DEFAULT_CONTENT_SEGMENT_BYTES } from '@/lib/git/content-segments'
 import type { MergeComparisonPerspective } from '@/lib/git/platform-mr-types'
-import type { GitCommitChanges, GitFileChange } from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange } from '@/lib/git/types'
 
 const execFileAsync = promisify(execFile)
 const LOCAL_MAX_BUFFER = 32 * 1024 * 1024
 const PATCH_LIMIT = DEFAULT_CONTENT_SEGMENT_BYTES
+const CONTENT_LIMIT = 2 * 1024 * 1024
 const STATUS = new Set(['A', 'M', 'D', 'R', 'C', 'T', 'U'])
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i
 
@@ -51,20 +56,45 @@ async function runGitBuffer(repo: string, args: string[]): Promise<Buffer> {
   return stdout as Buffer
 }
 
+function resolveRepoDiskPath(repo: string, pickedFile: string): string {
+  const clean = pickedFile.trim()
+  if (!clean || clean.startsWith('-') || path.isAbsolute(clean) || clean.includes('\0') || clean.split(/[\\/]/).includes('..')) {
+    throw new Error('Invalid file path')
+  }
+  const root = path.resolve(repo)
+  const resolved = path.resolve(root, clean)
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+    throw new Error('Path escapes repository root')
+  }
+  return resolved
+}
+
+async function computeAheadBehindCounts(repo: string, leftTip: string, rightTip: string): Promise<{ aheadCount?: number; behindCount?: number }> {
+  const raw = (await runGitText(repo, ['rev-list', '--left-right', '--count', `${leftTip}...${rightTip}`]).catch(() => '')).trim()
+  if (!raw) return {}
+  const [behindRaw, aheadRaw] = raw.split(/\s+/)
+  const behindCount = Number.parseInt(behindRaw || '', 10)
+  const aheadCount = Number.parseInt(aheadRaw || '', 10)
+  if (!Number.isFinite(behindCount) || !Number.isFinite(aheadCount)) return {}
+  return { aheadCount, behindCount }
+}
+
 export async function inspectMergeEndpoints(params: {
   repo: string
   revision: string
   previewBase?: string
   previewHead?: string
-}): Promise<{ leftTip: string; rightTip: string; mergeBaseHash?: string; isPreview: boolean } | null> {
+}): Promise<{ leftTip: string; rightTip: string; mergeBaseHash?: string; isPreview: boolean; isWorktreePreview: boolean } | null> {
   const { repo, revision, previewBase, previewHead } = params
   let leftTip = ''
   let rightTip = ''
   let isPreview = false
+  let isWorktreePreview = false
 
   if (previewBase && previewHead) {
     leftTip = sanitizeRevisionArg(previewBase)
-    rightTip = sanitizeRevisionArg(previewHead)
+    isWorktreePreview = previewHead.trim() === GIT_WORKTREE_HASH
+    rightTip = isWorktreePreview ? 'HEAD' : sanitizeRevisionArg(previewHead)
     isPreview = true
   } else {
     const parentsLine = (await runGitText(repo, ['rev-list', '--parents', '-n', '1', revision]).catch(() => '')).trim()
@@ -75,7 +105,7 @@ export async function inspectMergeEndpoints(params: {
   }
 
   const mergeBaseHash = (await runGitText(repo, ['merge-base', leftTip, rightTip]).catch(() => '')).trim() || undefined
-  return { leftTip, rightTip, mergeBaseHash, isPreview }
+  return { leftTip, rightTip, mergeBaseHash, isPreview, isWorktreePreview }
 }
 
 /**
@@ -220,7 +250,7 @@ export async function readMergePerspectiveChanges(params: {
   const endpoints = await inspectMergeEndpoints({ repo, revision, previewBase, previewHead })
   if (!endpoints) return null
 
-  const { leftTip, rightTip, mergeBaseHash, isPreview } = endpoints
+  const { leftTip, rightTip, mergeBaseHash, isPreview, isWorktreePreview } = endpoints
   // Historical merge-result delegates to native `first-parent` diff in show.ts while still attaching overlap metadata.
   if (!isPreview && (perspective === 'merge-result' || perspective === 'remerge-3way')) {
     return null
@@ -228,8 +258,61 @@ export async function readMergePerspectiveChanges(params: {
 
   const fromRef = perspective === 'source-intent' ? mergeBaseHash || leftTip : perspective === 'target-concurrent' ? mergeBaseHash || rightTip : leftTip
   const toRef = perspective === 'target-concurrent' ? leftTip : rightTip
+  const useWorktreeTarget = isWorktreePreview && perspective !== 'target-concurrent'
 
   if (pickedFile) {
+    if (useWorktreeTarget) {
+      const absDiskPath = resolveRepoDiskPath(repo, pickedFile)
+      const [untrackedOut, beforeBlob, diskBlob] = await Promise.all([
+        runGitText(repo, ['ls-files', '--others', '--exclude-standard', '--', pickedFile]).catch(() => ''),
+        runGitBuffer(repo, ['show', `${fromRef}:${pickedFile}`]).then(
+          (buffer) => ({ buffer, missing: false as const }),
+          () => ({ buffer: Buffer.alloc(0), missing: true as const })
+        ),
+        readFile(absDiskPath).then(
+          (buffer) => ({ buffer, missing: false as const }),
+          () => ({ buffer: Buffer.alloc(0), missing: true as const })
+        ),
+      ])
+      const isUntrackedOnDisk = Boolean(untrackedOut.trim())
+      const forceBinary = IMAGE_EXT.test(pickedFile)
+      const binary = forceBinary || (!diskBlob.missing && looksBinaryBuffer(diskBlob.buffer)) || (!beforeBlob.missing && looksBinaryBuffer(beforeBlob.buffer))
+      const contentTruncated = !diskBlob.missing && diskBlob.buffer.byteLength > CONTENT_LIMIT
+      const oversized = contentTruncated || (!beforeBlob.missing && beforeBlob.buffer.byteLength > CONTENT_LIMIT)
+      const text = binary || diskBlob.missing ? undefined : diskBlob.buffer.subarray(0, CONTENT_LIMIT).toString('utf8')
+
+      let patchText = ''
+      if (!binary && !oversized) {
+        if (isUntrackedOnDisk) {
+          const beforeText = beforeBlob.missing ? '' : beforeBlob.buffer.toString('utf8')
+          const afterText = text ?? ''
+          patchText =
+            beforeBlob.missing && diskBlob.missing
+              ? ''
+              : !beforeBlob.missing && !diskBlob.missing && Buffer.compare(beforeBlob.buffer, diskBlob.buffer) === 0
+                ? ''
+                : createTwoFilesPatch(beforeBlob.missing ? '/dev/null' : `a/${pickedFile}`, diskBlob.missing ? '/dev/null' : `b/${pickedFile}`, beforeText, afterText, '', '', {
+                    context: 3,
+                  })
+        } else {
+          patchText = await runGitText(repo, ['-c', 'core.quotePath=false', 'diff', '--unified=3', fromRef, '--', pickedFile]).catch(() => '')
+        }
+      }
+
+      return {
+        hash: revision,
+        files: [],
+        patch: patchText.slice(0, PATCH_LIMIT),
+        truncated: oversized || patchText.length > PATCH_LIMIT,
+        content: text,
+        contentMissing: diskBlob.missing,
+        contentBinary: binary,
+        contentTruncated,
+        perspective,
+        mergeBaseHash,
+      }
+    }
+
     const [patchText, blob] = await Promise.all([
       runGitText(repo, ['diff', '--unified=3', fromRef, toRef, '--', pickedFile]),
       runGitBuffer(repo, ['show', `${toRef}:${pickedFile}`]).then(
@@ -253,10 +336,74 @@ export async function readMergePerspectiveChanges(params: {
     }
   }
 
-  const [bothTouchedFiles, statusText, patchText] = await Promise.all([
+  if (useWorktreeTarget) {
+    const [counts, leftChangedRaw, statusText, untrackedBuf, patchText] = await Promise.all([
+      computeAheadBehindCounts(repo, leftTip, rightTip),
+      mergeBaseHash ? runGitText(repo, ['-c', 'core.quotePath=false', 'diff', '--name-only', mergeBaseHash, leftTip]).catch(() => '') : Promise.resolve(''),
+      runGitText(repo, ['-c', 'core.quotePath=false', 'diff', '--name-status', '--find-renames', fromRef]),
+      runGitBuffer(repo, ['ls-files', '--others', '--exclude-standard', '-z']).catch(() => Buffer.alloc(0)),
+      filesOnly ? Promise.resolve('') : runGitText(repo, ['-c', 'core.quotePath=false', 'diff', '--unified=3', fromRef]).catch(() => ''),
+    ])
+
+    const trackedFiles = parseGitNameStatus(statusText)
+    const byPath = new Map<string, GitFileChange>()
+    for (const entry of trackedFiles) {
+      byPath.set(entry.path, entry)
+    }
+
+    const untrackedPaths = untrackedBuf.toString('utf8').split('\0').filter(Boolean)
+    await Promise.all(
+      untrackedPaths.map(async (untrackedPath) => {
+        const existing = byPath.get(untrackedPath)
+        if (!existing) {
+          byPath.set(untrackedPath, { status: 'A', path: untrackedPath, oldPath: '' })
+          return
+        }
+        if (existing.status === 'D') {
+          // File existed in `fromRef`, was `git rm`-ed in an intermediate commit, and recreated untracked on disk.
+          const [baseBuf, diskBuf] = await Promise.all([
+            runGitBuffer(repo, ['show', `${fromRef}:${untrackedPath}`]).catch(() => null),
+            readFile(resolveRepoDiskPath(repo, untrackedPath)).catch(() => null),
+          ])
+          if (baseBuf && diskBuf && Buffer.compare(baseBuf, diskBuf) === 0) {
+            byPath.delete(untrackedPath)
+          } else {
+            byPath.set(untrackedPath, { status: 'M', path: untrackedPath, oldPath: '' })
+          }
+        }
+      })
+    )
+
+    const files = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path))
+    const leftSet = new Set(
+      leftChangedRaw
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    )
+    const bothTouchedFiles = files
+      .map((f) => f.path)
+      .filter((p) => leftSet.has(p))
+      .sort()
+    const truncated = patchText.length > PATCH_LIMIT
+
+    return {
+      hash: revision,
+      files,
+      patch: truncated ? patchText.slice(0, PATCH_LIMIT) : patchText,
+      truncated,
+      perspective,
+      mergeBaseHash,
+      ...counts,
+      ...(bothTouchedFiles.length > 0 ? { bothTouchedFiles } : {}),
+    }
+  }
+
+  const [counts, bothTouchedFiles, statusText, patchText] = await Promise.all([
+    isPreview ? computeAheadBehindCounts(repo, leftTip, rightTip) : Promise.resolve({}),
     computeBothTouchedFiles({ repo, leftTip, rightTip, mergeBaseHash }),
-    runGitText(repo, ['diff', '--name-status', '--find-renames', fromRef, toRef]),
-    filesOnly ? Promise.resolve('') : runGitText(repo, ['diff', '--unified=3', fromRef, toRef]),
+    runGitText(repo, ['-c', 'core.quotePath=false', 'diff', '--name-status', '--find-renames', fromRef, toRef]),
+    filesOnly ? Promise.resolve('') : runGitText(repo, ['-c', 'core.quotePath=false', 'diff', '--unified=3', fromRef, toRef]),
   ])
 
   const truncated = patchText.length > PATCH_LIMIT
@@ -267,6 +414,7 @@ export async function readMergePerspectiveChanges(params: {
     truncated,
     perspective,
     mergeBaseHash,
+    ...counts,
     ...(bothTouchedFiles.length > 0 ? { bothTouchedFiles } : {}),
   }
 }

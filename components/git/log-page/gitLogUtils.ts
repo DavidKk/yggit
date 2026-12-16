@@ -1,7 +1,11 @@
+import { useCallback, useRef, useState } from 'react'
+
 import { gitFileKind } from '@/components/git/fileKind'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
+import { buildPendingCommitPlaceholder } from '@/lib/git/history-segments'
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
-import type { GitLogView, GitProjectView, GitSelection } from '@/lib/git/types'
+import { GIT_WORKTREE_COMMIT, GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitProjectView, type GitSelection, gitStashAsCommit } from '@/lib/git/types'
 
 export type GitLogPageProps = {
   initial: GitLogView | { error: string; repo: string }
@@ -115,4 +119,42 @@ export function syncApplyViewUrl({
   if (canonical && currentTarget !== canonical) {
     window.history.replaceState(window.history.state, '', canonical)
   }
+}
+
+export function useGitProjectCatalogState() {
+  const [projects, setProjects] = useState<GitProjectView[]>([])
+  const [folders, setFolders] = useState<string[]>([])
+  const projectsRef = useRef<GitProjectView[]>(projects)
+  projectsRef.current = projects
+  const foldersRef = useRef<string[]>(folders)
+  foldersRef.current = folders
+
+  const applyCatalog = useCallback((body: { projects?: GitProjectView[]; folders?: string[] }) => {
+    if (Array.isArray(body.projects)) setProjects(body.projects)
+    if (Array.isArray(body.folders)) setFolders(body.folders)
+  }, [])
+
+  const refreshProjects = useCallback(async () => {
+    try {
+      const driver = getGitDriver()
+      const catalog = await driver.getProjects()
+      applyCatalog(catalog)
+    } catch {
+      if (getDriverMode() === 'local') {
+        const response = await fetch('/api/git/projects')
+        const body = (await response.json()) as { ok?: boolean; projects?: GitProjectView[]; folders?: string[] }
+        if (response.ok && body.ok !== false) applyCatalog(body)
+      }
+    }
+  }, [applyCatalog])
+
+  return { projects, folders, projectsRef, foldersRef, applyCatalog, refreshProjects }
+}
+
+export function resolveBaseSelectedCommit(view: GitLogView | null, commits: GitCommit[], selectedHash: string, selection: GitSelection): GitCommit | null {
+  if (selectedHash === GIT_WORKTREE_HASH) return GIT_WORKTREE_COMMIT
+  const selectedStash = view?.stashes.find((item) => item.hash === selectedHash)
+  if (selectedStash) return gitStashAsCommit(selectedStash)
+  const matchedCommit = commits.find((commit) => commit.hash === selectedHash || (selectedHash && selectedHash.length >= 6 && commit.hash.startsWith(selectedHash)))
+  return matchedCommit || buildPendingCommitPlaceholder(view, selectedHash, selection)
 }
