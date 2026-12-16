@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { branchAuditZh } from './branch-audit-locales'
 import { toolEmbeddingZh } from './embedding-locales'
+import { mcpInboundZh } from './mcp-inbound-locales'
 import { memoryZh } from './memory-locales'
 import { platformAuthZh } from './platform-auth-locales'
 import { systemPromptZh } from './system-prompt-locales'
@@ -1036,5 +1037,6 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     ...memoryZh,
     ...systemPromptZh,
     ...platformAuthZh,
+    ...mcpInboundZh,
   },
 }

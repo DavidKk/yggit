@@ -90,6 +90,7 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'post:/api/git/workdesk': 'agent:use',
   'delete:/api/git/workdesk': 'agent:use',
   'post:/api/git/workdesk/probe': 'agent:use',
+  'post:/api/mcp': 'repo:read',
   'post:/api/mcp/oauth/token': 'agent:use',
 
   'proxy:git': 'proxy:use',

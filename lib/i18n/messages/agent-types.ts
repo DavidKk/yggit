@@ -1254,4 +1254,26 @@ export type GitAgentMessages = {
   authDeviceExpiredError?: string
   authDeviceDeniedError?: string
   authDeviceRetryBtn?: string
+  mcpInboundTitle?: string
+  mcpInboundDesc?: string
+  mcpInboundTooltip?: string
+  mcpInboundBadgeReadOnly?: string
+  mcpInboundBadgeLoopback?: string
+  mcpInboundBadgeEdgeDisabled?: string
+  mcpInboundEdgeDisabledHint?: string
+  mcpInboundEndpointLabel?: string
+  mcpInboundCopyEndpointBtn?: string
+  mcpInboundCopyConfigBtn?: string
+  mcpInboundCopySkillBtn?: string
+  mcpInboundPreviewConfigBtn?: string
+  mcpInboundPreviewSkillBtn?: string
+  mcpInboundHidePreviewBtn?: string
+  mcpInboundCopiedEndpoint?: string
+  mcpInboundCopiedConfig?: string
+  mcpInboundCopiedSkill?: string
+  mcpInboundToolsHeading?: string
+  mcpInboundToolPeerDesc?: string
+  mcpInboundToolConflictDesc?: string
+  mcpInboundToolDiagDesc?: string
+  mcpInboundToolMergesDesc?: string
 }

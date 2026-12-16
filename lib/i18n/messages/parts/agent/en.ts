@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { branchAuditEn } from './branch-audit-locales'
 import { toolEmbeddingEn } from './embedding-locales'
+import { mcpInboundEn } from './mcp-inbound-locales'
 import { memoryEn } from './memory-locales'
 import { platformAuthEn } from './platform-auth-locales'
 import { systemPromptEn } from './system-prompt-locales'
@@ -1042,5 +1043,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     ...memoryEn,
     ...systemPromptEn,
     ...platformAuthEn,
+    ...mcpInboundEn,
   },
 }
