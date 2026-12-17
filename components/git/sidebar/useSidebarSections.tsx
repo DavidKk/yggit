@@ -82,6 +82,9 @@ export interface UseSidebarSectionsOptions {
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   setSetUpstreamBranch: (branch: string | null) => void
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
+  onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
+  onSetSoloBranches?: (branches: import('@/lib/git/scope').GitHistoryBranch[]) => void
   onBranchHoverStart?: (branchName: string) => void
   onBranchHoverEnd?: () => void
   remoteMatchCount: number
@@ -140,6 +143,9 @@ export function useSidebarSections({
   onCheckoutBranch,
   setSetUpstreamBranch,
   soloBranch,
+  soloBranches,
+  onSoloBranch,
+  onSetSoloBranches: _onSetSoloBranches,
   onBranchHoverStart,
   onBranchHoverEnd,
   remoteMatchCount,
@@ -198,6 +204,10 @@ export function useSidebarSections({
     return archivedGov ? <RemoteArchivedBadge governance={archivedGov} remoteNames={archivedNames} /> : undefined
   }, [governanceByRemoteName])
 
+  const activeSoloBranches = useMemo(() => soloBranches ?? (soloBranch ? [soloBranch] : []), [soloBranch, soloBranches])
+  const localSoloSet = useMemo(() => new Set(activeSoloBranches.filter((b) => b.kind === 'local').map((b) => b.name)), [activeSoloBranches])
+  const remoteSoloSet = useMemo(() => new Set(activeSoloBranches.filter((b) => b.kind === 'remote').map((b) => b.name)), [activeSoloBranches])
+
   const openWorktreeFolder = useCallback(
     (targetPath: string) => openFolderInHost(targetPath, () => notify.error(t('git.errors.openFolder') || 'Could not open folder')),
     [notify, t]
@@ -239,6 +249,8 @@ export function useSidebarSections({
                   onCheckoutBranch={onCheckoutBranch}
                   onSetUpstream={(b) => setSetUpstreamBranch(b)}
                   soloBranch={soloBranch?.kind === 'local' ? soloBranch.name : null}
+                  soloBranches={localSoloSet}
+                  onToggleSoloBranch={onSoloBranch ? (name) => onSoloBranch(name, false) : undefined}
                   parentId={row.parentId}
                   repo={view.repo}
                   ciByBranch={ciByBranch}
@@ -407,6 +419,8 @@ export function useSidebarSections({
                           onFolderContextMenu={handleFolderContextMenu}
                           onCheckoutBranch={onCheckoutBranch}
                           soloBranch={soloBranch?.kind === 'remote' ? soloBranch.name : null}
+                          soloBranches={remoteSoloSet}
+                          onToggleSoloBranch={onSoloBranch ? (name) => onSoloBranch(name, true) : undefined}
                           idPrefix={`remote:${group.source}`}
                           parentId={row.parentId}
                           repo={view.repo}
@@ -698,6 +712,10 @@ export function useSidebarSections({
       onSelect,
       focusRowId,
       soloBranch,
+      activeSoloBranches,
+      localSoloSet,
+      remoteSoloSet,
+      onSoloBranch,
       remoteMatchCount,
       remoteAllOpen,
       remoteTrees,

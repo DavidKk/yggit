@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { ROOT_PATH } from '@/constants/paths'
+import { DATA_DIR } from '@/constants/paths'
 import type { GitProjectHost } from '@/lib/git/types'
 
-const DIR = path.join(ROOT_PATH, 'data', 'git-projects')
+const DIR = path.join(DATA_DIR, 'git-projects')
 const OAUTH_APPS = path.join(DIR, 'oauth-apps.json')
 
 type StoredOAuthAppConfig = {

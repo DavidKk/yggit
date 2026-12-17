@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, memo, type ReactNode, type Ref } from 'react'
+import { Fragment, memo, type ReactNode, type Ref, useMemo } from 'react'
 
 import { type FloatingAnchor, type refChips } from '@/components/git/RefChipsCell'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
@@ -48,6 +48,7 @@ export type GitGraphProps = {
   onRefresh?: () => Promise<void> | void
   currentBranch?: string
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
   soloRemote?: string | null
   hiddenRemotes?: string[]
@@ -104,11 +105,20 @@ export const BRANCH_DEFAULT = 160
 export const GRAPH_MIN = GRAPH_MIN_WIDTH
 export const GRAPH_DEFAULT_WIDTH = 240
 
+const DATE_KEY_CACHE_MAX = 4096
+const dateKeyCache = new Map<string, string>()
+
 export function toDateKey(dateStr?: string): string {
   if (!dateStr) return ''
+  const cached = dateKeyCache.get(dateStr)
+  if (cached !== undefined) return cached
   const d = new Date(dateStr)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const key = Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (dateKeyCache.size >= DATE_KEY_CACHE_MAX) {
+    dateKeyCache.clear()
+  }
+  dateKeyCache.set(dateStr, key)
+  return key
 }
 
 export function stashFindHit(stash: GitStash, needle: string) {
@@ -258,9 +268,9 @@ function coalesceStrokes(strokes: Stroke[], lineageHashes?: Set<string> | null, 
       hasSpotlight && stroke.childHash && stroke.parentHash && spotlightHashes?.has(stroke.childHash.toLowerCase()) && spotlightHashes?.has(stroke.parentHash.toLowerCase())
     )
     const isBranch = Boolean(hasBranch && stroke.childHash && stroke.parentHash && branchHashes?.has(stroke.childHash) && branchHashes?.has(stroke.parentHash))
-    const isHighlighted = isLineage || isSpotlight || isBranch
-    const strokeWidth = isHighlighted ? (stroke.dashed ? 2.6 : isTrunk ? 3.8 : 3.0) : stroke.dashed ? 1.4 : isTrunk ? 2.5 : 1.8
-    const opacity = anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1
+    const isHighlighted = hasBranch ? isBranch : isLineage || isSpotlight
+    const strokeWidth = isHighlighted ? (stroke.dashed ? 2.6 : isTrunk ? 3.2 : 2.6) : stroke.dashed ? 1.4 : isTrunk ? 2.5 : 1.8
+    const opacity = hasBranch ? (isBranch ? 1 : 0.25) : anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1
     const finalStroke = isHighlighted ? (stroke.color !== undefined ? laneColor(stroke.color) : 'var(--accent)') : strokePaint
     const needsBridgeMask = Boolean(stroke.bridge && Math.abs((stroke.fromLane ?? 0) - (stroke.toLane ?? 0)) > 1)
     const dashed = Boolean(stroke.dashed)
@@ -335,7 +345,7 @@ export const GraphStrokes = memo(function GraphStrokes({
   spotlightHashes?: Set<string> | null
   branchHashes?: Set<string> | null
 }) {
-  const renderedStrokes = coalesceStrokes(strokes, lineageHashes, spotlightHashes, branchHashes)
+  const renderedStrokes = useMemo(() => coalesceStrokes(strokes, lineageHashes, spotlightHashes, branchHashes), [strokes, lineageHashes, spotlightHashes, branchHashes])
 
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">

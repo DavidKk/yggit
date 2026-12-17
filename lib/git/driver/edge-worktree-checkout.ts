@@ -18,6 +18,7 @@ export const PRUNED_WORKTREE_DIRS = new Set([
   '.temp',
   '.playwright-mcp',
   '.playwright-cli',
+  '.desktop-staging',
   '.electron-builder',
   '.jest-yggit-root',
   'test-results',

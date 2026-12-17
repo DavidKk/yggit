@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-15T09:23:16.609Z",
-  "toolsHash": "sha256:c75d265c144bb71d390f8d905f3cc376155c090a006c8754069338aa21503850",
+  "generatedAt": "2026-12-16T14:17:09.813Z",
+  "toolsHash": "sha256:4ccc0fd6c7e042d88d2a43cc73035b5a98fb7dec8259be171de7450ba176d647",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -722,6 +722,13 @@
       "parametersText": "branch\nexpectedHead",
       "aliases": ["合并分支", "git merge", "merge branch"],
       "contentHash": "sha256:788adfbd3e0509f62ccf154bc66223e6300480a75f42666691d9f6450dbcc582"
+    },
+    {
+      "name": "yggit_open_branch_comparison",
+      "description": "Open Branch Overall Changes (three-dot merge-base net diff) in the right-hand file tree panel for a target branch against an explicit or auto-inferred base branch.",
+      "parametersText": "target\nbase\nincludeWorktree",
+      "aliases": [],
+      "contentHash": "sha256:9458d3b61fea6b4ef3e59252c03b728fc5f6a2d874efe8187507ba81b9806747"
     },
     {
       "name": "yggit_open_commit_file",

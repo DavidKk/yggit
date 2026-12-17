@@ -23,8 +23,8 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Button, EmptyState, ScrollArea } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
-import { hasSavedRemote, matchesProjectQuery, projectOpenTarget, remoteIdentity } from '@/lib/git/project-access'
-import { addTemporaryRepo, matchesTemporaryRepoQuery, parseRemoteUrl, removeTemporaryRepo, type TemporaryRepo, useTemporaryRepos } from '@/lib/git/temporary-store'
+import { hasSavedRemote, projectOpenTarget, rankProjectFoldersByQuery, rankProjectsByQuery, remoteIdentity } from '@/lib/git/project-access'
+import { addTemporaryRepo, parseRemoteUrl, rankTemporaryReposByQuery, removeTemporaryRepo, type TemporaryRepo, useTemporaryRepos } from '@/lib/git/temporary-store'
 import type { GitProjectView } from '@/lib/git/types'
 import { isRecordBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 import { markEscapeHandled } from '@/lib/ui/escape-guard'
@@ -337,12 +337,8 @@ export function GitProjectMenu({
   }, [localFocusRequest])
 
   const needle = query.trim().toLowerCase()
-  const listed = useMemo(() => projects.filter((project) => matchesProjectQuery(project, needle)), [needle, projects])
-
-  const visibleFolders = useMemo(() => {
-    if (!needle) return folders
-    return folders.filter((folder) => listed.some((project) => project.group === folder))
-  }, [folders, listed, needle])
+  const listed = useMemo(() => rankProjectsByQuery(projects, query), [projects, query])
+  const visibleFolders = useMemo(() => rankProjectFoldersByQuery(folders, listed, query), [folders, listed, query])
 
   const temporaryRepos = useTemporaryRepos()
   const parsedRemoteInput = useMemo(() => parseRemoteUrl(query), [query])
@@ -350,7 +346,7 @@ export function GitProjectMenu({
   const [temporaryExpanded, setTemporaryExpanded] = useState(true)
 
   const availableTemporary = useMemo(() => temporaryRepos.filter((repo) => !hasSavedRemote(projects, repo.remoteUrl)), [projects, temporaryRepos])
-  const listedTemporary = useMemo(() => availableTemporary.filter((repo) => matchesTemporaryRepoQuery(repo, needle)), [availableTemporary, needle])
+  const listedTemporary = useMemo(() => rankTemporaryReposByQuery(availableTemporary, query), [availableTemporary, query])
 
   const handleFavoriteTemporary = async (temp: TemporaryRepo) => {
     setFavoriteLoadingId(temp.id)

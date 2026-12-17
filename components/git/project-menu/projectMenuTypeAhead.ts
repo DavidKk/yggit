@@ -1,3 +1,4 @@
+import { scoreSearchFields } from '@/lib/git/search-rank'
 import type { TemporaryRepo } from '@/lib/git/temporary-store'
 import type { GitProjectView } from '@/lib/git/types'
 
@@ -11,6 +12,18 @@ type TypeAheadCandidate = {
   key: string
   names: string[]
   expandGroup?: string
+}
+
+function rankPrefixCandidates(items: TypeAheadCandidate[], prefix: string): TypeAheadCandidate[] {
+  return items
+    .map((item, index) => ({
+      item,
+      index,
+      score: matchesPrefix(item.names, prefix) ? (scoreSearchFields(prefix, item.names) ?? Number.MAX_SAFE_INTEGER) : null,
+    }))
+    .filter((entry): entry is { item: TypeAheadCandidate; index: number; score: number } => entry.score !== null)
+    .sort((left, right) => left.score - right.score || left.index - right.index)
+    .map((entry) => entry.item)
 }
 
 function matchesPrefix(names: string[], prefix: string): boolean {
@@ -88,12 +101,12 @@ export function findTypeAheadMatch({
     }
   }
 
-  const visibleMatches = visibleItems.filter((item) => matchesPrefix(item.names, needle))
+  const visibleMatches = rankPrefixCandidates(visibleItems, needle)
   if (visibleMatches.length > 0) {
     return { key: visibleMatches[0].key, nextBuffer: needle }
   }
 
-  const collapsedMatches = collapsedItems.filter((item) => matchesPrefix(item.names, needle))
+  const collapsedMatches = rankPrefixCandidates(collapsedItems, needle)
   if (collapsedMatches.length > 0) {
     return {
       key: collapsedMatches[0].key,
@@ -116,7 +129,7 @@ export function findTypeAheadMatch({
     }
   }
 
-  const folderMatches = folderItems.filter((item) => matchesPrefix(item.names, needle))
+  const folderMatches = rankPrefixCandidates(folderItems, needle)
   if (folderMatches.length > 0) {
     return { key: folderMatches[0].key, nextBuffer: needle }
   }

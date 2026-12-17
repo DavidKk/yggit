@@ -273,6 +273,28 @@ describe('branch context menu & config', () => {
 
       activeSoloItem?.onSelect?.()
       expect(onSoloBranch).toHaveBeenCalledWith(null, false)
+
+      // Multi-branch additive solo mode (`soloBranches` + `onToggleSoloBranch`)
+      const onToggleSoloBranch = jest.fn()
+      const onClearAllSolo = jest.fn()
+      const secondBranchMenu = buildBranchContextMenu({
+        branchName: 'stg/normal',
+        commit: mockCommit,
+        repo: 'owner/repo',
+        config: DEFAULT_CONTEXT_MENU_CONFIG,
+        soloBranches: [{ kind: 'local', name: 'feature/solo-test' }],
+        onSoloBranch: onClearAllSolo,
+        onToggleSoloBranch,
+      })
+
+      const addSecondSoloItem = secondBranchMenu.find((i) => i.key === 'solo-branch')
+      const exitAllFromSecond = secondBranchMenu.find((i) => i.key === 'exit-all-solo')
+      expect(addSecondSoloItem?.checked).toBe(false)
+      expect(exitAllFromSecond).toBeDefined()
+      addSecondSoloItem?.onSelect?.()
+      expect(onToggleSoloBranch).toHaveBeenCalledWith('stg/normal', false)
+      exitAllFromSecond?.onSelect?.()
+      expect(onClearAllSolo).toHaveBeenCalledWith(null)
     })
 
     describe('branch name copying & remote prefix handling', () => {

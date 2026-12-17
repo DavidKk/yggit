@@ -98,20 +98,24 @@ export function prefetchTopCommitDiff(view: GitLogView): void {
 /** Load a repo's log with per-repo in-flight deduplication and cache updates. */
 export async function fetchRepoLogDeduplicated(
   repo: string,
-  options: { locate?: string; signal?: AbortSignal; onProgress?: (stage: string) => void; mode?: GitDriverMode } = {}
+  options: { locate?: string; fast?: boolean; signal?: AbortSignal; onProgress?: (stage: string) => void; mode?: GitDriverMode } = {}
 ): Promise<GitLogView> {
   const mode = options.mode ?? getDriverMode()
   const identity = repoLogCacheKey(repo)
-  const key = `${mode}:${identity}`
+  const key = options.fast ? `${mode}:${identity}:fast` : `${mode}:${identity}`
   const canShareInFlight = !options.locate && !options.signal && Boolean(identity)
   if (canShareInFlight && inFlightLoads.has(key)) {
     return inFlightLoads.get(key)!
   }
   const driver = getGitDriver(mode)
-  const promise = runWithForegroundPriority(() => driver.readLog({ repo, locate: options.locate, signal: options.signal, onProgress: options.onProgress }))
+  const promise = runWithForegroundPriority(() => driver.readLog({ repo, locate: options.locate, fast: options.fast, signal: options.signal, onProgress: options.onProgress }))
     .then((view) => {
       if (!options.locate && !options.signal?.aborted) {
-        setCachedRepoLog(repo, view, mode)
+        const existing = getCachedRepoLog(repo, mode)
+        // Do not overwrite an already-hydrated cache entry with a fast dehydrated snapshot
+        if (!view.dehydrated || !existing || existing.view.dehydrated) {
+          setCachedRepoLog(repo, view, mode)
+        }
       }
       return view
     })

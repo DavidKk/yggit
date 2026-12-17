@@ -4,6 +4,7 @@ import git from 'isomorphic-git'
 import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange, type GitLogView, type GitWorktree, type GitWorktreeEntry } from '@/lib/git/types'
 
+import { blobsEqual, diffEdgeChangedPaths, loadEdgePreviewChanges, normalizeEdgeCaseRenames } from './edge-branch-compare'
 import type { EdgeRefsSnapshot } from './edge-git-refs'
 import type { MultiBranchLogSession } from './edge-log-walker'
 import { type EdgeMergeBaseContext, findEdgeMergeBases } from './edge-merge-base'
@@ -52,14 +53,6 @@ function setBoundedPromiseCache<T>(cache: Map<string, Promise<T>>, key: string, 
   return value
 }
 
-function blobsEqual(a: Uint8Array | null, b: Uint8Array | null): boolean {
-  if (a === b) return true
-  if (!a || !b || a.byteLength !== b.byteLength) return false
-  for (let i = 0; i < a.byteLength; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
-}
 const IGNORED_WORKTREE_TOP_DIRS = new Set(['.git', ...PRUNED_WORKTREE_DIRS])
 
 function mapStatusMatrixRows(matrix: Array<[string, number, number, number]>): GitFileChange[] {
@@ -252,7 +245,11 @@ export class EdgeRepositoryReader {
   readChanges(options: ReadCommitDiffOptions): Promise<GitCommitChanges> {
     const perspective = options.perspective || 'merge-result'
     const key = JSON.stringify([options.hash, options.tree, options.all, options.file, perspective, options.previewBase || '', options.previewHead || ''])
-    if (!/^[a-f0-9]{40}$/i.test(options.hash) || options.previewBase || options.previewHead) return this.loadChanges(options)
+    const cacheablePreview =
+      !options.previewBase && !options.previewHead
+        ? true
+        : Boolean(options.previewBase && options.previewHead && OID_PATTERN.test(options.previewBase) && OID_PATTERN.test(options.previewHead))
+    if (!OID_PATTERN.test(options.hash) || !cacheablePreview) return this.loadChanges(options)
     const hit = this.results.get(key)
     if (hit) {
       this.results.delete(key)
@@ -646,25 +643,21 @@ export class EdgeRepositoryReader {
     return { content: binary ? '' : new TextDecoder().decode(blob), binary }
   }
 
-  private async diffChangedPaths(leftRef: string, rightRef: string): Promise<Set<string>> {
-    const changed = new Set<string>()
-    await git.walk({
-      fs: this.fs,
-      dir: '/',
-      cache: this.cache,
-      trees: [git.TREE({ ref: leftRef }), git.TREE({ ref: rightRef })],
-      map: async (path, [before, after]) => {
-        const [beforeOid, afterOid] = await Promise.all([before?.oid(), after?.oid()])
-        if (beforeOid === afterOid) return null
-        const [beforeType, afterType] = await Promise.all([before?.type(), after?.type()])
-        if (beforeType === 'tree' || afterType === 'tree' || beforeType === 'commit' || afterType === 'commit') return
-        changed.add(path)
-      },
-    })
-    return changed
-  }
-
   private async loadChanges(options: ReadCommitDiffOptions): Promise<GitCommitChanges> {
+    if (options.previewBase && options.previewHead) {
+      return loadEdgePreviewChanges(
+        {
+          fs: this.fs,
+          cache: this.cache,
+          head: () => this.head(),
+          findMergeBases: (first, second) => this.findMergeBases(first, second),
+          blob: (commitHash, filePath) => this.blob(commitHash, filePath),
+          diskBlob: (filePath) => this.diskBlob(filePath),
+          worktreeFiles: () => this.worktreeFiles(),
+        },
+        options
+      )
+    }
     const { hash, file, all } = options
     const perspective = options.perspective || 'merge-result'
     const { fs, cache } = this
@@ -686,7 +679,10 @@ export class EdgeRepositoryReader {
       const bases = await this.findMergeBases(commitParents[0], commitParents[1]).catch(() => [])
       mergeBaseHash = bases[0]
       if (!file && mergeBaseHash) {
-        const [leftSet, rightSet] = await Promise.all([this.diffChangedPaths(mergeBaseHash, commitParents[0]), this.diffChangedPaths(mergeBaseHash, commitParents[1])])
+        const [leftSet, rightSet] = await Promise.all([
+          diffEdgeChangedPaths(fs, cache, mergeBaseHash, commitParents[0]),
+          diffEdgeChangedPaths(fs, cache, mergeBaseHash, commitParents[1]),
+        ])
         bothTouchedFiles = [...rightSet].filter((p) => leftSet.has(p)).sort()
       }
       if (perspective === 'source-intent' && mergeBaseHash) {
@@ -777,40 +773,4 @@ export class EdgeRepositoryReader {
       ...(bothTouchedFiles?.length ? { bothTouchedFiles } : {}),
     }
   }
-}
-
-function normalizeEdgeCaseRenames(raw: GitFileChange[]): GitFileChange[] {
-  const issues = detectCaseIssuesInFileChanges(raw)
-  if (issues.length === 0) return raw
-
-  const next = raw.map((item) => ({ ...item }))
-  for (const issue of issues) {
-    if (issue.kind === 'rename') {
-      const delIdx = next.findIndex((f) => f.path === issue.oldPath && f.status === 'D')
-      const addIdx = next.findIndex((f) => f.path === issue.newPath)
-      if (delIdx >= 0 && addIdx >= 0) {
-        const delEntry = next[delIdx]
-        const addEntry = next[addIdx]
-        next[addIdx] = {
-          ...addEntry,
-          status: 'R',
-          oldPath: delEntry.path,
-          staged: Boolean(delEntry.staged && addEntry.staged),
-          unstaged: Boolean(delEntry.unstaged || addEntry.unstaged),
-          caseIssue: 'rename',
-        }
-        next.splice(delIdx, 1)
-      } else if (addIdx >= 0) {
-        next[addIdx] = { ...next[addIdx], oldPath: next[addIdx].oldPath || issue.oldPath, caseIssue: 'rename' }
-      }
-    } else if (issue.kind === 'collision') {
-      for (const p of issue.paths) {
-        const idx = next.findIndex((f) => f.path === p)
-        if (idx >= 0) {
-          next[idx] = { ...next[idx], caseIssue: 'collision' }
-        }
-      }
-    }
-  }
-  return next
 }

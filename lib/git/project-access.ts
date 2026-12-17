@@ -1,4 +1,5 @@
 import { normalizeRemote } from '@/lib/git/identity'
+import { extractPathBasename, filterAndRankBySearch, scoreSearchFields, scoreSearchText } from '@/lib/git/search-rank'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
 import { parseGitHubRepo } from '@/services/git/remote-provider'
 
@@ -50,7 +51,42 @@ export function projectSource(project: GitProjectView): string {
 }
 
 export function matchesProjectQuery(project: GitProjectView, needle: string): boolean {
-  return !needle || `${project.name} ${project.label || ''} ${project.group} ${projectSource(project)}`.toLowerCase().includes(needle)
+  return scoreProjectQuery(project, needle) !== null
+}
+
+export function scoreProjectQuery(project: GitProjectView, rawQuery: string): number | null {
+  const query = rawQuery.trim()
+  if (!query) return 0
+  const source = projectSource(project)
+  const structuredScore = scoreSearchFields(query, [project.label, project.name, extractPathBasename(project.localPath)], [project.group, source])
+  if (structuredScore !== null) return structuredScore
+  const combinedScore = scoreSearchText(`${project.name} ${project.label || ''} ${project.group} ${source}`, query)
+  return combinedScore !== null ? 20_000_000 + combinedScore : null
+}
+
+export function rankProjectsByQuery(projects: readonly GitProjectView[], rawQuery: string): GitProjectView[] {
+  return filterAndRankBySearch(projects, rawQuery, scoreProjectQuery)
+}
+
+export function rankProjectFoldersByQuery(folders: readonly string[], rankedProjects: readonly GitProjectView[], rawQuery: string): string[] {
+  const query = rawQuery.trim()
+  if (!query) return [...folders]
+
+  const bestScoreByFolder = new Map<string, number>()
+  for (const project of rankedProjects) {
+    const score = scoreProjectQuery(project, query)
+    if (score === null) continue
+    const prev = bestScoreByFolder.get(project.group)
+    if (prev === undefined || score < prev) {
+      bestScoreByFolder.set(project.group, score)
+    }
+  }
+
+  return folders
+    .map((folder, index) => ({ folder, index, score: bestScoreByFolder.get(folder) }))
+    .filter((entry): entry is { folder: string; index: number; score: number } => entry.score !== undefined)
+    .sort((left, right) => left.score - right.score || left.index - right.index)
+    .map((entry) => entry.folder)
 }
 
 export interface ResolvedRemoteSource {

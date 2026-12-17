@@ -13,7 +13,7 @@ import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { graphScene, ROW } from '@/lib/git/graph-scene'
 import { buildGraphViewportLayout, GRAPH_MIN_WIDTH, type GraphViewportLayout, resolveGraphNodePosition, resolveGraphPointPosition } from '@/lib/git/graph-viewport'
 import type { BranchCiStatusSummary, PlatformProvider } from '@/lib/git/platform-mr-types'
-import { type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
 const EMPTY_CHIPS: RefChip[] = []
@@ -44,6 +44,7 @@ export interface GraphSegmentViewProps {
   hiddenRemotes?: string[]
   soloRemote?: string | null
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   checkedOut: Set<string>
   currentBranch?: string
   conflicts?: Record<string, MergeConflictRecord>
@@ -101,6 +102,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   hiddenRemotes,
   soloRemote,
   soloBranch,
+  soloBranches,
   checkedOut,
   currentBranch,
   conflicts,
@@ -228,6 +230,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
                 scene={scene}
                 nodeX={wipPos.displayX}
                 pinnedSide={wipPos.pinnedSide}
+                isBranchDimmed={isHoverBranchActive && isBranchActive && !branchHashes?.has(GIT_WORKTREE_HASH)}
                 headIndex={headIndex}
                 selectedHash={selectedHash}
                 contextMenu={contextMenu}
@@ -248,6 +251,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
                 scene={scene}
                 nodeX={stashPos.displayX}
                 pinnedSide={stashPos.pinnedSide}
+                isBranchDimmed={isHoverBranchActive && isBranchActive && !branchHashes?.has(row.stash.hash)}
                 selectedHash={selectedHash}
                 findNeedle={findNeedle}
                 contextMenu={contextMenu}
@@ -298,6 +302,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               remoteNames={remoteNames}
               remoteProviders={remoteProviders}
               soloBranch={soloBranch}
+              soloBranches={soloBranches}
               checkedOut={checkedOut}
               currentBranch={currentBranch}
               conflictRecord={conflicts?.[commit.hash]}

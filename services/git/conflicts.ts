@@ -4,12 +4,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { ROOT_PATH } from '@/constants/paths'
+import { DATA_DIR } from '@/constants/paths'
 import { containsConflictMarkers, remergeHeaderPath, summarizeCommitConflicts } from '@/lib/git/conflict-regions'
 import { CONFLICT_ANALYSIS_VERSION, type ConflictSummaryCounts } from '@/lib/git/conflict-types'
 
 const execFileAsync = promisify(execFile)
-const CONFLICTS_DIR = path.join(ROOT_PATH, 'data', 'git-conflicts')
+const CONFLICTS_DIR = path.join(DATA_DIR, 'git-conflicts')
 
 export { CONFLICT_ANALYSIS_VERSION }
 

@@ -25,6 +25,7 @@ import { useWorkdeskAutomation } from '@/components/workdesk/useWorkdeskAutomati
 import { useWorkdeskProgramTasks } from '@/components/workdesk/useWorkdeskProgramTasks'
 import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
 import { useModeHref } from '@/lib/git/driver'
+import { filterAndRankBySearch, scoreSearchFields } from '@/lib/git/search-rank'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { WORKDESK_AUTOMATION_PRESETS, type WorkdeskAutomationPresetId } from '@/lib/workdesk/automation-policy'
@@ -73,19 +74,24 @@ export function WorkdeskProgramSettingsCard({ watchTaskIds = [] }: Props) {
   const normalizedQuery = searchQuery.trim().toLowerCase()
   const activePresetId = useMemo(() => detectActivePreset(watchTaskIds), [detectActivePreset, watchTaskIds])
 
-  const filteredProgramLanes = useMemo(
-    () =>
-      LANE_GROUPS.map((lane) => {
-        const items = WORKDESK_PROGRAM_TASKS.filter((task) => task.categoryId === lane.id).map((task) => ({
-          task,
-          title: t(`workdesk.cards.${task.i18nKey}.title` as MessageKey),
-          summary: t(`workdesk.cards.${task.i18nKey}.summary` as MessageKey),
-        }))
-        const matched = normalizedQuery ? items.filter((item) => item.title.toLowerCase().includes(normalizedQuery) || item.summary.toLowerCase().includes(normalizedQuery)) : items
-        return { lane, items: matched }
-      }).filter((group) => group.items.length > 0),
-    [normalizedQuery, t]
-  )
+  const filteredProgramLanes = useMemo(() => {
+    const groups = LANE_GROUPS.map((lane, laneIndex) => {
+      const items = WORKDESK_PROGRAM_TASKS.filter((task) => task.categoryId === lane.id).map((task) => ({
+        task,
+        title: t(`workdesk.cards.${task.i18nKey}.title` as MessageKey),
+        summary: t(`workdesk.cards.${task.i18nKey}.summary` as MessageKey),
+      }))
+      const matched = normalizedQuery ? filterAndRankBySearch(items, normalizedQuery, (item, q) => scoreSearchFields(q, [item.title, item.task.id], [item.summary])) : items
+      const bestScore =
+        normalizedQuery && matched.length > 0
+          ? (scoreSearchFields(normalizedQuery, [matched[0].title, matched[0].task.id], [matched[0].summary]) ?? Number.MAX_SAFE_INTEGER)
+          : laneIndex
+      return { lane, items: matched, bestScore, laneIndex }
+    }).filter((group) => group.items.length > 0)
+
+    if (!normalizedQuery) return groups
+    return groups.sort((left, right) => left.bestScore - right.bestScore || left.laneIndex - right.laneIndex)
+  }, [normalizedQuery, t])
 
   const getPresetMeta = (presetId: WorkdeskAutomationPresetId) => ({
     name: t(`workdesk.programTasks.presets.${presetId}.name` as MessageKey) || presetId,

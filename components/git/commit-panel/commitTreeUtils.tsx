@@ -222,6 +222,8 @@ export interface CommitPanelMemoComparable {
   conflictFileResolutions?: Record<string, ConflictSummaryCounts>
   defaultConflictsOnly?: boolean
   mrDetail?: { number: number; headSha?: string } | null
+  diffRequest?: { perspective: string; previewBase: string; previewHead: string } | null
+  subHeaderKey?: string
 }
 
 export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(prev: T, next: T): boolean {
@@ -230,6 +232,14 @@ export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(pr
   if (prev.width !== next.width) return false
   if (prev.title !== next.title) return false
   if (prev.selectedPath !== next.selectedPath) return false
+  if (prev.subHeaderKey !== next.subHeaderKey) return false
+  if (
+    prev.diffRequest?.perspective !== next.diffRequest?.perspective ||
+    prev.diffRequest?.previewBase !== next.diffRequest?.previewBase ||
+    prev.diffRequest?.previewHead !== next.diffRequest?.previewHead
+  ) {
+    return false
+  }
   if (Boolean(prev.defaultConflictsOnly) !== Boolean(next.defaultConflictsOnly)) return false
   if (prev.mrDetail?.number !== next.mrDetail?.number || prev.mrDetail?.headSha !== next.mrDetail?.headSha) return false
   if (prev.commit.hash !== next.commit.hash || prev.commit.subject !== next.commit.subject) return false
@@ -266,6 +276,27 @@ export function filterAndSortCommitFiles(
     return filtered
   }
   return filtered.slice().sort((a, b) => compareConflictSeverity(fileResolutions?.[a.path]?.highestSeverity, fileResolutions?.[b.path]?.highestSeverity))
+}
+
+export function flattenTreeRows(activeTree: TreeNode[], openPaths: Set<string>, isSearching: boolean): Array<{ node: TreeNode; depth: number; parentId?: string }> {
+  const rows: Array<{ node: TreeNode; depth: number; parentId?: string }> = []
+  const visit = (nodes: TreeNode[], depth: number, parentId?: string) => {
+    for (const node of nodes) {
+      rows.push({ node, depth, parentId })
+      if (node.children.length && (isSearching || openPaths.has(node.path))) visit(node.children, depth + 1, node.path)
+    }
+  }
+  visit(activeTree, 0)
+  return rows
+}
+
+export function flattenPathRows(
+  pathGroups: Array<{ dir: string; files: GitFileChange[] }>
+): Array<{ id: string; group: { dir: string; files: GitFileChange[] }; header: boolean }> {
+  return pathGroups.flatMap((group) => [
+    { id: `dir:${group.dir}`, group, header: true },
+    ...group.files.map((file) => ({ id: `file:${file.path}`, group: { dir: group.dir, files: [file] }, header: false })),
+  ])
 }
 
 export function fileName(path: string): string {

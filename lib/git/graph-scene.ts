@@ -46,17 +46,42 @@ function commitIndexForBase(commits: GitCommit[], base: string): number {
 
 export type GraphRow = { kind: 'worktree' } | { kind: 'stash'; stash: GitStash; baseIndex: number } | { kind: 'commit'; index: number }
 
+const TIMESTAMP_CACHE_MAX = 4096
+const parsedDateMsCache = new Map<string, number>()
+
+function parseCommitDateMs(dateStr: string): number {
+  if (!dateStr) return Number.NaN
+  const cached = parsedDateMsCache.get(dateStr)
+  if (cached !== undefined) return cached
+  const ms = Date.parse(dateStr)
+  if (parsedDateMsCache.size >= TIMESTAMP_CACHE_MAX) {
+    parsedDateMsCache.clear()
+  }
+  parsedDateMsCache.set(dateStr, ms)
+  return ms
+}
+
 /** Keep Git's commit order; insert stashes by creation date, always above their base. */
 export function buildGraphRows(commits: GitCommit[], stashes: GitStash[], worktree: GitWorktree | null): GraphRow[] {
-  const dates = commits.map((commit) => Date.parse(commit.date))
-  const oldest = Math.min(...dates.filter(Number.isFinite))
+  if (stashes.length === 0) {
+    const rows: GraphRow[] = worktree ? [{ kind: 'worktree' }] : []
+    for (let index = 0; index < commits.length; index++) {
+      rows.push({ kind: 'commit', index })
+    }
+    return rows
+  }
+  const dates = commits.map((commit) => parseCommitDateMs(commit.date))
+  let oldest = Number.POSITIVE_INFINITY
+  for (const ms of dates) {
+    if (Number.isFinite(ms) && ms < oldest) oldest = ms
+  }
   const grouped = new Map<number, Array<Extract<GraphRow, { kind: 'stash' }>>>()
   const seen = new Set(commits.map((commit) => commit.hash))
-  for (const stash of [...stashes].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0))) {
+  for (const stash of [...stashes].sort((a, b) => (parseCommitDateMs(b.date) || 0) - (parseCommitDateMs(a.date) || 0))) {
     if (seen.has(stash.hash)) continue
     seen.add(stash.hash)
     const baseIndex = commitIndexForBase(commits, stash.base)
-    const date = Date.parse(stash.date)
+    const date = parseCommitDateMs(stash.date)
     // Older stashes arrive as history is paged in. Recent ones stay visible even if the base is outside the scope/page.
     if (baseIndex < 0 && commits.length && !(date >= oldest)) continue
     let insertAt = dates.findIndex((commitDate) => commitDate <= date)

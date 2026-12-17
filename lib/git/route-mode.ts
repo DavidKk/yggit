@@ -6,8 +6,16 @@ export const DRIVER_MODE_COOKIE_MAX_AGE = 60 * 60 * 24 * 30
 
 const DUAL_MODE_WORKSPACE_PREFIXES = ['/git', '/workdesk', '/settings', '/import', '/privacy'] as const
 
-function isCloudBuild(): boolean {
+export function isCloudBuild(): boolean {
   return process.env.NEXT_PUBLIC_YGGIT_TARGET === 'cloud' || process.env.NEXT_PUBLIC_CHAYA_TARGET === 'cloud'
+}
+
+/**
+ * Returns true when the current build target supports dual Edge <-> Local mode switching in Web browsers
+ * (both `pnpm dev` and local `pnpm start` server builds, excluding Edge-only `cloud` deployments).
+ */
+export function isWebDualModeBuild(): boolean {
+  return !isCloudBuild()
 }
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {

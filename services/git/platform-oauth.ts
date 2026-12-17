@@ -283,6 +283,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
       token: accessToken,
       refreshToken,
       expiresAt,
+      authMethod: 'oauth',
     })
     clearPlatformApiCache(`${session.origin}::`)
     return {
@@ -358,6 +359,7 @@ export async function refreshGitLabOAuthCredential(originUrl: string): Promise<s
         token: nextAccess,
         refreshToken: nextRefresh,
         expiresAt: nextExpiresAt,
+        authMethod: 'oauth',
       })
       clearPlatformApiCache(`${origin}::`)
       return nextAccess

@@ -13,6 +13,7 @@ import { listMcpServers, subscribeMcp, toggleMcpServer } from '@/lib/mcp/storage
 import type { McpServerConfig } from '@/lib/mcp/types'
 import { cn } from '@/lib/utils'
 
+import { McpInboundDiagnosticsCard } from './McpInboundDiagnosticsCard'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
 export function McpSettingsSection() {
@@ -44,6 +45,7 @@ export function McpSettingsSection() {
 
   return (
     <div className="flex flex-col gap-3">
+      <McpInboundDiagnosticsCard />
       <SettingsSectionCard
         title={
           <div className="flex items-center gap-2">

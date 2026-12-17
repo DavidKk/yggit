@@ -26,7 +26,7 @@ function Wordmark({ className }: { className?: string }) {
   const accent = name.endsWith('it') ? 'it' : ''
   const lead = accent ? name.slice(0, -accent.length) : name
   return (
-    <span className={cn('font-display font-semibold leading-none text-ink', className)}>
+    <span data-brand-wordmark="" className={cn('font-display font-semibold leading-none text-ink', className)}>
       {lead}
       {accent ? <span className="text-accent">{accent}</span> : null}
     </span>

@@ -72,3 +72,26 @@ self.addEventListener('fetch', (event) => {
     )
   }
 })
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const data = event.notification.data || {}
+  const rawHref = data.href || '/workdesk'
+  const rawId = data.id || ''
+  const targetUrl = new URL(rawHref, self.location.origin).href
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          client.postMessage({ type: 'yggit:notification-click', href: rawHref, id: rawId })
+          return client.focus()
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl)
+      }
+      return undefined
+    })
+  )
+})

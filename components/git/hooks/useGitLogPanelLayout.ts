@@ -23,6 +23,7 @@ export function useGitLogPanelLayout({
   setSelectedFile,
   setSelectedStatus,
   setSelectedHash,
+  onDismissSelection,
 }: {
   frameRef: RefObject<HTMLDivElement | null>
   sidebarWidth: number
@@ -39,12 +40,15 @@ export function useGitLogPanelLayout({
   setSelectedFile: Dispatch<SetStateAction<string>>
   setSelectedStatus: Dispatch<SetStateAction<string>>
   setSelectedHash: Dispatch<SetStateAction<string>>
+  onDismissSelection?: () => void
 }) {
   const sidebarWidthRef = useRef(sidebarWidth)
   const treeWidthRef = useRef(treeWidth)
   const selectedRef = useRef(selected)
   selectedRef.current = selected
   selectedFileRef.current = selectedFile
+  const onDismissSelectionRef = useRef(onDismissSelection)
+  onDismissSelectionRef.current = onDismissSelection
 
   const prefsReady = useGitUiReady()
   const frameStyle = (
@@ -83,6 +87,7 @@ export function useGitLogPanelLayout({
 
       if (selectedRef.current) {
         markEscapeHandled(event)
+        onDismissSelectionRef.current?.()
         setSelectedHash('')
         setSelectedFile('')
         setSelectedStatus('')

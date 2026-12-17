@@ -140,6 +140,7 @@ export function buildCommitContextItems(params: {
   worktreeBranches: string[]
   worktree?: GitWorktree | null
   soloBranch?: import('@/lib/git/scope').GitHistoryBranch | null
+  soloBranches?: readonly import('@/lib/git/scope').GitHistoryBranch[]
   onSoloBranch?: (name: string | null, isRemote?: boolean) => void
   contextConfig: Parameters<typeof buildBranchContextMenu>[0]['config']
   t: TFn
@@ -166,6 +167,7 @@ export function buildCommitContextItems(params: {
     worktreeBranches,
     worktree,
     soloBranch,
+    soloBranches,
     onSoloBranch,
     contextConfig,
     t,
@@ -209,7 +211,9 @@ export function buildCommitContextItems(params: {
     isCommitOnCurrentBranch,
     hasWorktrees: worktreeBranches.length > 0 || Boolean(worktree),
     soloBranch,
+    soloBranches,
     onSoloBranch,
+    onToggleSoloBranch: onSoloBranch ? (name, rem) => onSoloBranch(name, rem) : undefined,
     config: contextConfig,
     t,
     onNotify: (type, msg) => {

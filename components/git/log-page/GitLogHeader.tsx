@@ -23,6 +23,7 @@ import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { buildWorktreeLabelMap } from '@/lib/git/parse'
+import { isWebDualModeBuild } from '@/lib/git/route-mode'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -179,7 +180,7 @@ export function GitLogHeader({
   }
 
   return (
-    <header className={WORKSPACE_HEADER_BAR_CLASS}>
+    <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
       <BrandLogo
         href={modeHref('/git')}
         className="shrink-0"
@@ -198,9 +199,10 @@ export function GitLogHeader({
       {projectSwitcher}
       {toolbar}
       <div className="ml-auto flex shrink-0 items-center gap-1 @min-[960px]/header:gap-1.5">
-        {process.env.NODE_ENV === 'development' && (
+        {isWebDualModeBuild() && (
           <GitModeSwitcher
             compact
+            withTrailingDivider
             currentRepo={view?.repo}
             currentName={view?.displayPath || (view?.repo ? repoName(view.repo, view.displayPath) : '')}
             currentRemoteUrl={view?.remoteUrl}
@@ -213,7 +215,6 @@ export function GitLogHeader({
             }}
           />
         )}
-        <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden />
         {isEdge ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />

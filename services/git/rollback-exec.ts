@@ -3,14 +3,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { ROOT_PATH } from '@/constants/paths'
+import { DATA_DIR } from '@/constants/paths'
 import type { ExecuteRollbackInput, ExecuteRollbackResult, RollbackSessionState } from '@/lib/git/rollback-types'
 import { runLocalGit, runLocalGitWithInput } from '@/services/git/local-auth'
 import { sanitizeRevisionArg } from '@/services/git/merge-perspective'
 import { resolveGitRepo } from '@/services/git/read'
 import { withLocalRepoWriteLock } from '@/services/git/repo-lock'
 
-const SESSIONS_DIR = path.join(ROOT_PATH, 'data', 'rollback-sessions')
+const SESSIONS_DIR = path.join(DATA_DIR, 'rollback-sessions')
 
 function sessionFilePath(repo: string): string {
   const id = createHash('sha1').update(repo).digest('hex').slice(0, 16)

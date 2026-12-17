@@ -75,6 +75,7 @@ export function useProjectMenuShortcuts({
   const typeAheadBufferRef = useRef('')
   const typeAheadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const focusOriginRef = useRef<'keyboard' | null>(null)
+  const prevTrimmedQueryRef = useRef('')
 
   const navItems = useMemo<ProjectNavItem[]>(() => {
     if (!open) return []
@@ -172,6 +173,7 @@ export function useProjectMenuShortcuts({
       setHighlightedKey(null)
       clearTypeAhead()
       focusOriginRef.current = null
+      prevTrimmedQueryRef.current = ''
     }
     return () => {
       if (typeAheadTimerRef.current) {
@@ -185,9 +187,11 @@ export function useProjectMenuShortcuts({
 
   useEffect(() => {
     if (!open) return
+    const queryChanged = trimmedQuery !== prevTrimmedQueryRef.current
+    prevTrimmedQueryRef.current = trimmedQuery
     if (trimmedQuery) {
-      // Auto-highlight the first matching result while filtering so ArrowDown/Enter act immediately.
-      if (!highlightedKey || !navItems.some((item) => item.key === highlightedKey)) {
+      // Auto-highlight the top-ranked matching result whenever the query changes so Enter opens it immediately.
+      if (queryChanged || !highlightedKey || !navItems.some((item) => item.key === highlightedKey)) {
         setHighlightedKey(navItems[0]?.key ?? null)
       }
       return

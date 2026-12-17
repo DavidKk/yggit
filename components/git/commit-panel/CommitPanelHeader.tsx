@@ -56,6 +56,7 @@ export interface CommitPanelHeaderProps {
   mrNumber?: number
   mrProvider?: 'github' | 'gitlab'
   onOpenMrView?: () => void
+  hideAllFilesView?: boolean
 }
 
 export function CommitPanelHeader({
@@ -84,6 +85,7 @@ export function CommitPanelHeader({
   mrNumber,
   mrProvider,
   onOpenMrView,
+  hideAllFilesView = false,
 }: CommitPanelHeaderProps) {
   const t = useT()
   const worktreeShortcuts = useWorktreeShortcutLabels()
@@ -256,7 +258,7 @@ export function CommitPanelHeader({
               group: t('git.commit.fileViewsAria') || 'View',
               onSelect: () => setView('path'),
             },
-            ...(!isWorktree
+            ...(!isWorktree && !hideAllFilesView
               ? [
                   {
                     key: 'view-all',

@@ -289,6 +289,10 @@
   opacity: 0;
 }
 
+.git-graph-col-pill[data-branch-dimmed='true'] {
+  opacity: 0;
+}
+
 /* GitKraken-style sticky cell geometry for off-viewport right-pinned and left-pinned nodes */
 .git-graph-col-pill[data-pinned='right'] {
   left: calc(var(--git-branch-w) + max(0px, calc(var(--node-x, 0px) - var(--git-graph-scroll-x, 0px) - 12px)));
@@ -452,4 +456,52 @@ nextjs-portal,
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+/* Immersive macOS overlay titlebar integration for Tauri desktop shell */
+html[data-desktop-os='macos']:not([data-window-fullscreen='true']) .yggit-desktop-titlebar {
+  padding-left: 80px;
+}
+
+html[data-desktop-os='macos'] .yggit-desktop-titlebar [data-brand-wordmark] {
+  display: none !important;
+}
+
+/* Scroll-Settle & Spring physics for horizontal Git graph panning */
+@media (prefers-reduced-motion: no-preference) {
+  [data-graph-spring='true'] [data-git-graph-dot] {
+    transition:
+      left 280ms cubic-bezier(0.22, 1.28, 0.36, 1),
+      transform 150ms ease,
+      opacity 150ms ease,
+      box-shadow 150ms ease,
+      background-color 150ms ease,
+      color 150ms ease !important;
+  }
+
+  [data-graph-spring='true'] [data-git-wip-dot='true'] {
+    transition: cx 280ms cubic-bezier(0.22, 1.28, 0.36, 1);
+  }
+
+  [data-graph-spring='true'] .git-graph-col-pill {
+    transition:
+      left 280ms cubic-bezier(0.22, 1.28, 0.36, 1),
+      width 280ms cubic-bezier(0.22, 1.28, 0.36, 1),
+      opacity 120ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  [data-graph-spring='true'] [data-git-node-tether='true'] {
+    animation: git-tether-fade-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes git-tether-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

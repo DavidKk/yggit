@@ -56,6 +56,90 @@ describe('GitKraken-style scrollable graph with sticky right node pinning & hove
     expect(offRight.pinned).toBe(true)
     expect(offRight.pinnedSide).toBe('right')
     expect(offRight.tether).toEqual({ x1: 86, x2: 138 })
+
+    // During active horizontal pan (freePan: true), nodes stay on their natural rails without sticky clamping
+    const freePanLayout = buildGraphViewportLayout({ viewWidth: 100, scrollLeft: 60, maxLaneCount: 10, freePan: true })
+    expect(freePanLayout.freePan).toBe(true)
+    expect(freePanLayout.leftGutterWidth).toBe(0)
+    expect(freePanLayout.rightGutterWidth).toBe(0)
+    expect(resolveGraphNodePosition(1, 8, freePanLayout)).toMatchObject({ displayX: xAt(1), pinned: false, pinnedSide: null })
+    expect(resolveGraphNodePosition(8, 8, freePanLayout)).toMatchObject({ displayX: xAt(8), pinned: false, pinnedSide: null })
+  })
+
+  it('unlocks nodes onto natural rails during active horizontal scroll and springs into sticky slots on settle', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+    jest.useFakeTimers()
+    window.localStorage.setItem('yggit.git.ui.v1:graph.viewWidth', JSON.stringify(80))
+
+    const mkCommit = (hash: string, parents: string[], refs: string[] = []): GitCommit => ({
+      hash,
+      short: hash,
+      parents,
+      refs,
+      author: 'Dev User',
+      date: '2026-12-15T10:00:00Z',
+      subject: `commit ${hash}`,
+    })
+
+    const commits: GitCommit[] = [
+      mkCommit('m1', ['b0', 'f1', 'f2', 'f3', 'f4', 'f5'], ['HEAD -> main']),
+      mkCommit('f1', ['b0'], ['origin/feat-1']),
+      mkCommit('f2', ['b0'], ['origin/feat-2']),
+      mkCommit('f3', ['b0'], ['origin/feat-3']),
+      mkCommit('f4', ['b0'], ['origin/feat-4']),
+      mkCommit('f5', ['b0'], ['origin/feat-5']),
+      mkCommit('b0', []),
+    ]
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => {
+        root.render(
+          <NotificationProvider>
+            <GitGraph commits={commits} worktree={null} remoteNames={['origin']} highlight="main" />
+          </NotificationProvider>
+        )
+      })
+
+      const pan = host.querySelector<HTMLElement>('[data-git-graph-pan]')!
+      Object.defineProperty(pan, 'scrollWidth', { configurable: true, value: 240 })
+      Object.defineProperty(pan, 'clientWidth', { configurable: true, value: 80 })
+
+      // Simulate active horizontal scrolling
+      await act(async () => {
+        pan.scrollLeft = 48
+        pan.dispatchEvent(new Event('scroll', { bubbles: false }))
+      })
+
+      // During active scrolling: freePan is true and nodes sit on natural rail coordinates
+      expect(pan.getAttribute('data-git-graph-freepan')).toBe('true')
+      const lane0DotDuringPan = host.querySelector<HTMLElement>('[data-git-node-hash="m1"]')!
+      expect(lane0DotDuringPan.style.left).toBe(`${xAt(0)}px`)
+      expect(lane0DotDuringPan.getAttribute('data-git-node-pinned')).toBeNull()
+
+      // After idle settle timer (140ms): data-graph-spring activates and off-left lane 0 springs to left sticky slot (48 + 14 = 62px)
+      await act(async () => {
+        jest.advanceTimersByTime(160)
+      })
+
+      const frame = host.querySelector<HTMLElement>('[data-git-graph-frame]')!
+      expect(pan.getAttribute('data-git-graph-freepan')).toBeNull()
+      expect(frame.getAttribute('data-graph-spring')).toBe('true')
+      expect(lane0DotDuringPan.style.left).toBe('62px')
+      expect(lane0DotDuringPan.getAttribute('data-git-node-pinned')).toBe('left')
+
+      // Spring attribute clears after settle animation finishes
+      await act(async () => {
+        jest.advanceTimersByTime(340)
+      })
+      expect(frame.getAttribute('data-graph-spring')).toBeNull()
+    } finally {
+      jest.useRealTimers()
+      await act(async () => root.unmount())
+      host.remove()
+    }
   })
 
   it('preserves 100% of graphScene strokes unbroken and keeps overflow-x-auto horizontal scrolling enabled at minimum width', async () => {

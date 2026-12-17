@@ -14,6 +14,7 @@ import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
+import { DesktopUpdateReadyBadge } from '@/components/layout/DesktopUpdateReadyBadge'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { useWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { Tooltip } from '@/components/sk'
@@ -22,7 +23,7 @@ import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastWorkspaceUrl, saveLastWorkspaceUrl } from '@/lib/git/last-git-url'
-import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { isWebDualModeBuild, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
 export function WorkspaceHeader() {
@@ -63,7 +64,7 @@ export function WorkspaceHeader() {
         : '/'
 
   return (
-    <header className={WORKSPACE_HEADER_BAR_CLASS}>
+    <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
       <BrandLogo
         href={homeHref}
         className="shrink-0"
@@ -89,14 +90,10 @@ export function WorkspaceHeader() {
       <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1 @min-[960px]/header:gap-1.5">
         <div ref={ctx?.setActionsNode} className="flex items-center gap-1 @min-[960px]/header:gap-1.5" />
 
-        {/* Git Mode Switcher (Edge / Local) retained across development workspace view (hidden in /dev and /admin) */}
-        {!isDev && !isAdmin && process.env.NODE_ENV === 'development' && (
-          <>
-            <GitModeSwitcher compact />
-            <span className="mx-0.5 h-3.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden="true" />
-          </>
-        )}
+        {/* Git Mode Switcher (Edge / Local) shown on all Web dual-mode runs (`pnpm dev` & local `pnpm start`), hidden in Desktop App, Cloud-only builds, /dev, and /admin */}
+        {!isDev && !isAdmin && isWebDualModeBuild() ? <GitModeSwitcher compact withTrailingDivider /> : null}
 
+        {!isAdmin ? <DesktopUpdateReadyBadge /> : null}
         {!isAdmin ? <DownloadCenter /> : null}
         {mode === 'edge' && !isAdmin && !isDev ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />

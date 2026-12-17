@@ -24,6 +24,7 @@ import {
   probePlatformStatus,
   resolvePlatformRepoTarget,
 } from '@/lib/git/platform-api'
+import { dispatchPlatformAuthUpdated, YGGIT_PLATFORM_AUTH_UPDATED_EVENT } from '@/lib/git/platform-auth-registry'
 import type { MrListScope, PlatformAuthStatus, PlatformMergeRequestDetail, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import { useGitUiPref } from '@/lib/git/ui-prefs'
 
@@ -226,10 +227,12 @@ export function useMergeRequests({ repo, remoteUrl, remoteName, currentBranch, s
       }
     }, 300_000)
     window.addEventListener('yggit:projects_updated', onProjectsUpdated)
+    window.addEventListener(YGGIT_PLATFORM_AUTH_UPDATED_EVENT, onProjectsUpdated)
     window.addEventListener('yggit:mr_refresh', onMrRefresh)
     return () => {
       window.clearInterval(autoInterval)
       window.removeEventListener('yggit:projects_updated', onProjectsUpdated)
+      window.removeEventListener(YGGIT_PLATFORM_AUTH_UPDATED_EVENT, onProjectsUpdated)
       window.removeEventListener('yggit:mr_refresh', onMrRefresh)
     }
   }, [enabled, loadList, repo])
@@ -343,6 +346,7 @@ export function useMergeRequests({ repo, remoteUrl, remoteName, currentBranch, s
     }
     clearPlatformApiCache(`${target.origin}::`)
     clearMrClientCache(repo)
+    dispatchPlatformAuthUpdated(target.origin)
     setError('')
     await loadList({ forceRefresh: true })
     return true

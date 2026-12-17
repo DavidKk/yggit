@@ -16,11 +16,16 @@ import { type BatchDeleteBranchesModalState } from '@/components/git/sidebar/Sid
 import { SidebarCleanupTools, SidebarSectionTools } from '@/components/git/sidebar/SidebarSectionTools'
 import {
   buildBranchTree,
+  buildRankedRemoteTrees,
   collectFolderIds,
   groupRemotes,
   isSectionMap,
   isSectionQueries,
   nameMatch,
+  rankSidebarStashes,
+  rankSidebarSubmodules,
+  rankSidebarTags,
+  rankSidebarWorktrees,
   SECTION_DEFAULT,
   SECTION_EMPTY_KEY,
   type SectionId,
@@ -44,12 +49,10 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { evaluateCleanableStashes, evaluateCleanableWorktrees, evaluateStaleDivergedBranches, selectCleanableMergedBranches } from '@/lib/git/branch-hygiene'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { useGitDriver } from '@/lib/git/driver'
-import { triggerFocusFlash } from '@/lib/git/focus-flash'
 import { useHygieneIgnore } from '@/lib/git/hygiene-ignore'
 import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
 import type { PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
-import { isStashHidden } from '@/lib/git/stash-visibility'
 import type { GitLogView, GitRemoteProbe, GitSelection, GitWorktreeEntry } from '@/lib/git/types'
 import { isBoolean, isRecordBoolean, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
@@ -75,7 +78,11 @@ type Props = {
   onPullBranch?: (branch: string) => void
   onStashAction?: (action: 'apply' | 'pop' | 'drop', index: number) => void
   soloBranch?: GitHistoryBranch | null
+  soloBranches?: readonly GitHistoryBranch[]
   onSoloBranch?: (branch: string | null, isRemote?: boolean) => void
+  onSetSoloBranches?: (branches: GitHistoryBranch[]) => void
+  onViewBranchChanges?: (branchName: string, isRemote?: boolean) => void
+  onCompareBranches?: (first: GitHistoryBranch, second: GitHistoryBranch) => void
   soloRemote?: string | null
   onSoloRemote?: (remote: string | null) => void
   hiddenRemotes?: string[]
@@ -107,7 +114,11 @@ export function GitSidebar({
   onPullBranch,
   onStashAction,
   soloBranch,
+  soloBranches,
   onSoloBranch,
+  onSetSoloBranches,
+  onViewBranchChanges,
+  onCompareBranches,
   soloRemote,
   onSoloRemote,
   hiddenRemotes,
@@ -141,14 +152,26 @@ export function GitSidebar({
   const [remoteDefault, setRemoteDefault] = useGitUiPref(repoPrefKey(prefRepo, 'remoteDefault'), true, isBoolean)
   const [queries, setQueries] = useGitUiPref(repoPrefKey(prefRepo, 'sectionQueries'), {} as Partial<Record<SectionId, string>>, isSectionQueries)
   const [searchMenuOpen, setSearchMenuOpen] = useState<Partial<Record<SectionId, boolean>>>({})
-  const [branchFocus, setBranchFocus] = useState<{ branch: GitHistoryBranch; rowId: string } | null>(null)
+  const asideRef = useRef<HTMLElement>(null)
+  const spotlight = useOptionalSpotlight()
+  const { locateFocus, branchFocus, setBranchFocus, focusBranch, focusCurrentBranch } = useSidebarLocate({
+    asideRef,
+    ready,
+    view,
+    spotlight,
+    setOpen,
+    setOpenFolders,
+    setOpenRemotes,
+    setQueries,
+    onSelect,
+  })
   const active = selectionKey(selection)
 
   const clearAllSearches = useCallback(() => {
     setBranchFocus(null)
     setQueries({})
     setSearchMenuOpen({})
-  }, [setQueries])
+  }, [setBranchFocus, setQueries])
 
   useEffect(() => {
     setQueries({})
@@ -187,61 +210,29 @@ export function GitSidebar({
             ahead: branch.ahead,
             behind: branch.behind,
             upstream: branch.upstream,
-          }))
+          })),
+        localNeedle
       ),
     [branchFocus, localNeedle, view.branches]
   )
 
   const remoteGroups = useMemo(() => groupRemotes(view.remotes), [view.remotes])
-  const remoteTrees = useMemo(
-    () =>
-      remoteGroups
-        .map((group) => {
-          const branches = group.branches.filter(
-            (remote) =>
-              (branchFocus?.branch.kind === 'remote' && branchFocus.branch.name === remote.name) ||
-              nameMatch(remote.name, remoteNeedle) ||
-              nameMatch(remote.branch || '', remoteNeedle) ||
-              nameMatch(remote.remote, remoteNeedle)
-          )
-          return {
-            source: group.source,
-            count: branches.length,
-            branches: group.branches,
-            tree: buildBranchTree(
-              branches.map((remote) => ({
-                name: remote.name,
-                path: remote.branch || remote.name,
-                title: remote.name,
-                tip: remote.tip,
-              }))
-            ),
-          }
-        })
-        .filter((group) => !remoteNeedle || group.count > 0),
-    [branchFocus, remoteGroups, remoteNeedle]
-  )
+  const remoteTrees = useMemo(() => buildRankedRemoteTrees(remoteGroups, remoteNeedle, branchFocus), [branchFocus, remoteGroups, remoteNeedle])
 
   const [hiddenStashes, setHiddenStashes] = useGitUiPref(repoPrefKey(view.repo, 'hiddenStashes'), [] as string[], Array.isArray)
   const [hiddenTags, _setHiddenTags] = useGitUiPref(repoPrefKey(view.repo, 'hiddenTags'), [] as string[], Array.isArray)
   const [hiddenBranches, setHiddenBranches] = useGitUiPref(repoPrefKey(view.repo, 'hiddenBranches'), [] as string[], Array.isArray)
   const [pinnedBranches, setPinnedBranches] = useGitUiPref(repoPrefKey(view.repo, 'pinnedBranches'), [] as string[], Array.isArray)
 
-  const filteredStashes = useMemo(
-    () => view.stashes.filter((stash) => !isStashHidden(hiddenStashes, stash) && (nameMatch(stash.name, stashNeedle) || nameMatch(stash.subject, stashNeedle))),
-    [stashNeedle, view.stashes, hiddenStashes]
-  )
+  const filteredStashes = useMemo(() => rankSidebarStashes(view.stashes, hiddenStashes, stashNeedle), [stashNeedle, view.stashes, hiddenStashes])
   const { selectedStashes, selectedStashSet, handleStashClick, clearStashSelection } = useStashMultiSelect({
     prefRepo,
     selection,
     filteredStashes,
     onSelect,
   })
-  const filteredTags = useMemo(() => view.tags.filter((tag) => !hiddenTags.includes(tag.name)).filter((tag) => nameMatch(tag.name, tagNeedle)), [tagNeedle, view.tags, hiddenTags])
-  const filteredWorktrees = useMemo(
-    () => view.worktrees.filter((entry) => nameMatch(entry.branch || '', worktreeNeedle) || nameMatch(entry.path, worktreeNeedle)),
-    [view.worktrees, worktreeNeedle]
-  )
+  const filteredTags = useMemo(() => rankSidebarTags(view.tags, hiddenTags, tagNeedle), [tagNeedle, view.tags, hiddenTags])
+  const filteredWorktrees = useMemo(() => rankSidebarWorktrees(view.worktrees, worktreeNeedle), [view.worktrees, worktreeNeedle])
   const { selectedWorktrees, selectedWorktreeSet, handleWorktreeClick, clearWorktreeSelection } = useWorktreeMultiSelect({
     prefRepo,
     selection,
@@ -285,10 +276,7 @@ export function GitSidebar({
       }),
     [view.stashes, view.branches, view.primaryBranch, ignoredHygiene]
   )
-  const filteredSubmodules = useMemo(
-    () => view.submodules.filter((sub) => nameMatch(sub.path, submoduleNeedle) || nameMatch(sub.describe || '', submoduleNeedle)),
-    [submoduleNeedle, view.submodules]
-  )
+  const filteredSubmodules = useMemo(() => rankSidebarSubmodules(view.submodules, submoduleNeedle), [submoduleNeedle, view.submodules])
 
   const localMatchCount = useMemo(() => view.branches.filter((branch) => nameMatch(branch.name, localNeedle)).length, [localNeedle, view.branches])
   const remoteMatchCount = useMemo(
@@ -438,57 +426,6 @@ export function GitSidebar({
   }
 
   const [contextConfig] = useContextMenuConfig()
-  const asideRef = useRef<HTMLElement>(null)
-  const spotlight = useOptionalSpotlight()
-
-  const { locateFocus } = useSidebarLocate({
-    asideRef,
-    ready,
-    view,
-    spotlight,
-    setOpen,
-    setOpenFolders,
-    setOpenRemotes,
-    setQueries,
-    onSelect,
-  })
-
-  const focusBranch = useCallback(
-    (branch: GitHistoryBranch) => {
-      const remote = branch.kind === 'remote' ? view.remotes.find((entry) => entry.name === branch.name) : undefined
-      if (branch.kind === 'remote' ? !remote : !view.branches.some((entry) => entry.name === branch.name)) return
-      const path = remote?.branch || branch.name
-      const prefix = remote ? `remote:${remote.remote}` : 'local'
-      setOpen((prev) => ({ ...prev, [branch.kind]: true }))
-      if (remote) setOpenRemotes((prev) => ({ ...prev, [remote.remote]: true }))
-      const parts = path.split('/')
-      setOpenFolders((prev) => {
-        const next = { ...prev }
-        for (let depth = 1; depth < parts.length; depth += 1) {
-          next[`${prefix}:${parts.slice(0, depth).join('/')}`] = true
-        }
-        return next
-      })
-      setBranchFocus({ branch, rowId: `${prefix}:${path}` })
-    },
-    [setOpen, setOpenFolders, setOpenRemotes, view.branches, view.remotes]
-  )
-  const focusCurrentBranch = useCallback(() => focusBranch({ kind: 'local', name: view.branch || view.head }), [focusBranch, view.branch, view.head])
-
-  useEffect(() => {
-    if (!branchFocus || !ready) return
-    const aside = asideRef.current
-    let cleanupFlash: (() => void) | undefined
-    const frame = window.requestAnimationFrame(() => {
-      const row = [...(aside?.querySelectorAll<HTMLElement>('[data-navigation-id]') ?? [])].find((el) => el.dataset.navigationId === branchFocus.rowId)
-      const el = row?.querySelector<HTMLElement>('[data-git-sidebar-branch]')
-      cleanupFlash = triggerFocusFlash(el, aside)
-    })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      cleanupFlash?.()
-    }
-  }, [branchFocus, ready])
 
   const filterSection = useCallback(
     (section: SectionId, query: string, expand = Boolean(query.trim())) => {
@@ -496,7 +433,7 @@ export function GitSidebar({
       setQueries((prev) => ({ ...prev, [section]: query }))
       if (expand) setOpen((prev) => ({ ...prev, [section]: true }))
     },
-    [setOpen, setQueries]
+    [setBranchFocus, setOpen, setQueries]
   )
   useImperativeHandle(controlsRef, () => ({ focusBranch, focusCurrentBranch, filterSection: (section, query) => filterSection(section, query, true) }), [
     filterSection,
@@ -508,6 +445,7 @@ export function GitSidebar({
     view,
     isEdge,
     soloBranch,
+    soloBranches,
     contextConfig,
     notify,
     onCheckoutBranch,
@@ -519,6 +457,9 @@ export function GitSidebar({
     onPushBranch,
     onPullBranch,
     onSoloBranch,
+    onSetSoloBranches,
+    onViewBranchChanges,
+    onCompareBranches,
     onRefresh,
     runWithGraphRollback,
     setSetUpstreamBranch,
@@ -599,6 +540,9 @@ export function GitSidebar({
     onCheckoutBranch,
     setSetUpstreamBranch,
     soloBranch,
+    soloBranches,
+    onSoloBranch,
+    onSetSoloBranches,
     onBranchHoverStart,
     onBranchHoverEnd,
     remoteMatchCount,

@@ -4,21 +4,29 @@ import Link from 'next/link'
 import { type Dispatch, type SetStateAction } from 'react'
 import { LuFileClock, LuFingerprint, LuFolderGit2, LuX } from 'react-icons/lu'
 
+import { BranchCompareHeader } from '@/components/git/commit-panel/BranchCompareHeader'
 import { CreateBranchModal, RenameBranchModal } from '@/components/git/GitBranchModal'
+import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
 import { GitFileDiff } from '@/components/git/GitFileDiff'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
+import type { useBranchComparison } from '@/components/git/hooks/useBranchComparison'
 import type { useGitFileViewState } from '@/components/git/hooks/useGitFileViewState'
 import type { useMrReviewThreads } from '@/components/git/hooks/useMrReviewThreads'
-import { mergeConflictWithMrPreview } from '@/components/git/hooks/useSelectedMrContext'
+import { mergeConflictWithMrPreview, type useSelectedMrContext } from '@/components/git/hooks/useSelectedMrContext'
+import { TREE_MIN } from '@/components/git/log-page/gitLogUtils'
 import { MrDetailView } from '@/components/git/mr/MrDetailView'
+import { MrAuthBridgeModals } from '@/components/git/mr/MrSidebarSection'
+import { PanelSplitter } from '@/components/git/PanelSplitter'
+import { RollbackBridgeModal } from '@/components/git/rollback/RollbackStrategyModal'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { Button, EmptyState, Spinner, Tooltip } from '@/components/sk'
+import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { useModeHref } from '@/lib/git/driver'
 import type { MrDetailLogNavigation } from '@/lib/git/mr-links'
 import type { PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
-import type { GitCommit } from '@/lib/git/types'
+import type { GitCommit, GitFileChange, GitLogView } from '@/lib/git/types'
 
 export function GitLogFilePanel({
   repo,
@@ -98,6 +106,7 @@ export function GitLogActiveFileViewer({
   mrDetail = null,
   mrReviewState = null,
   mrLogNav = null,
+  diffRequest = null,
   t,
 }: {
   repo: string
@@ -114,6 +123,7 @@ export function GitLogActiveFileViewer({
   mrDetail?: PlatformMergeRequestDetail | null
   mrReviewState?: ReturnType<typeof useMrReviewThreads> | null
   mrLogNav?: MrDetailLogNavigation | null
+  diffRequest?: BranchComparisonDiffRequest | null
   t: ReturnType<typeof useT>
 }) {
   const {
@@ -263,8 +273,115 @@ export function GitLogActiveFileViewer({
         setMrViewActive(false)
         onOpenConflictView(selected.hash, nextPath)
       }}
+      diffRequest={diffRequest}
       onClose={closeFileDiff}
     />
+  )
+}
+
+export function GitLogRightCommitPane({
+  view,
+  selected,
+  selectedIsWorktree,
+  activeIsComparison,
+  branchComparison,
+  treeWidth,
+  resizeTree,
+  commitTree,
+  fitTree,
+  conflicts,
+  conflictViewActive,
+  filePanel,
+  selectedFile,
+  selectedWorktreeScope,
+  mr,
+  handleCommitFilesLoaded,
+  handleCommitSuccess,
+  forceRefresh,
+  openMrView,
+  selectCommitFile,
+  setSelectedFile,
+  setFilePanel,
+  closeRightFileTree,
+  t,
+}: {
+  view: GitLogView
+  selected: GitCommit
+  selectedIsWorktree: boolean
+  activeIsComparison: boolean
+  branchComparison: ReturnType<typeof useBranchComparison>
+  treeWidth: number
+  resizeTree: (next: number) => void
+  commitTree: () => void
+  fitTree: () => void
+  conflicts: Record<string, MergeConflictRecord>
+  conflictViewActive: boolean
+  filePanel: { type: 'history' | 'blame'; path: string; hash?: string } | null
+  selectedFile: string
+  selectedWorktreeScope?: 'unstaged' | 'staged'
+  mr: ReturnType<typeof useSelectedMrContext>
+  handleCommitFilesLoaded: (files: GitFileChange[]) => void
+  handleCommitSuccess: (params: { hash?: string; subject: string; remainingFilesCount?: number }) => void
+  forceRefresh: () => Promise<void> | void
+  openMrView: (hash?: string) => void
+  selectCommitFile: (path: string, status: string, conflictRecord?: MergeConflictRecord, scope?: 'unstaged' | 'staged') => void
+  setSelectedFile: Dispatch<SetStateAction<string>>
+  setFilePanel: Dispatch<SetStateAction<{ type: 'history' | 'blame'; path: string; hash?: string } | null>>
+  closeRightFileTree: () => void
+  t: ReturnType<typeof useT>
+}) {
+  return (
+    <>
+      <PanelSplitter label={t('git.splitter.tree')} value={treeWidth} min={TREE_MIN} max={720} line={false} onResize={resizeTree} onResizeEnd={commitTree} onAutoFit={fitTree} />
+      <GitCommitPanel
+        repo={view.repo}
+        remoteUrl={view.remoteUrl}
+        commit={selected}
+        width={treeWidth}
+        title={activeIsComparison ? t('git.operations.branchChangesTitle') || t('git.panel.files') : selectedIsWorktree ? t('git.panel.worktree') : t('git.panel.files')}
+        conflictFiles={activeIsComparison ? undefined : mr.effectiveConflictFiles}
+        conflictFileCounts={activeIsComparison ? undefined : mr.effectiveConflictFileCounts}
+        conflictFileResolutions={activeIsComparison ? undefined : conflicts[selected.hash]?.fileResolutions}
+        defaultConflictsOnly={activeIsComparison ? false : conflictViewActive}
+        selectedPath={filePanel ? filePanel.path : selectedFile}
+        selectedScope={activeIsComparison ? undefined : selectedWorktreeScope}
+        onFilesLoaded={handleCommitFilesLoaded}
+        onChangesLoaded={activeIsComparison ? branchComparison.handleComparisonChangesLoaded : undefined}
+        onBothTouchedLoaded={mr.setBothTouchedFiles}
+        onCommitSuccess={handleCommitSuccess}
+        onRefresh={forceRefresh}
+        mrDetail={activeIsComparison ? null : mr.mrDetail}
+        onOpenMrView={() => openMrView(selected.hash)}
+        diffRequest={branchComparison.diffRequest}
+        subHeaderKey={
+          branchComparison.session
+            ? `${branchComparison.session.base.kind}:${branchComparison.session.base.name}->${branchComparison.session.target.kind}:${branchComparison.session.target.name}:${branchComparison.session.includeWorktree ? 1 : 0}`
+            : undefined
+        }
+        subHeaderSlot={
+          branchComparison.session ? (
+            <BranchCompareHeader
+              view={view}
+              session={branchComparison.session}
+              onSelectBase={branchComparison.setBaseBranch}
+              onSwap={branchComparison.swapBranches}
+              onToggleIncludeWorktree={branchComparison.setIncludeWorktree}
+              onQuoteAgent={branchComparison.quoteComparisonToAgent}
+            />
+          ) : null
+        }
+        onSelect={(path, status, scope) => selectCommitFile(path, status, activeIsComparison ? undefined : mr.effectiveConflictRecord, scope)}
+        onOpenFileHistory={(path) => {
+          setSelectedFile(path)
+          setFilePanel({ type: 'history', path, hash: selected?.hash })
+        }}
+        onOpenFileBlame={(path) => {
+          setSelectedFile(path)
+          setFilePanel({ type: 'blame', path, hash: selected?.hash })
+        }}
+        onClose={closeRightFileTree}
+      />
+    </>
   )
 }
 
@@ -338,6 +455,9 @@ export function GitLogWorkspaceOverlays({
   progressStage,
   t,
   repo,
+  remoteUrl,
+  currentBranch,
+  onRollbackCompleted,
   existingBranches,
   rename,
   createBranch,
@@ -346,6 +466,9 @@ export function GitLogWorkspaceOverlays({
   progressStage: string
   t: ReturnType<typeof useT>
   repo?: string
+  remoteUrl?: string
+  currentBranch?: string
+  onRollbackCompleted?: () => Promise<void> | void
   existingBranches?: string[]
   rename: {
     modal: { open: boolean; oldName: string }
@@ -372,6 +495,12 @@ export function GitLogWorkspaceOverlays({
         executeCreateBranch={createBranch.execute}
         busy={busy}
       />
+      {repo ? (
+        <>
+          <MrAuthBridgeModals repo={repo} remoteUrl={remoteUrl} currentBranch={currentBranch || ''} />
+          <RollbackBridgeModal repo={repo} onCompleted={onRollbackCompleted || (() => {})} />
+        </>
+      ) : null}
     </>
   )
 }

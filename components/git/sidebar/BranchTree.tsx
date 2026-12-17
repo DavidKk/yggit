@@ -13,7 +13,7 @@ import type { BranchCiStatusSummary, PlatformBranchGovernance } from '@/lib/git/
 import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
-import { LocalBranchStatusBadges, SidebarRow } from './SidebarRow'
+import { LocalBranchStatusBadges, SidebarRow, SidebarSoloBadge } from './SidebarRow'
 import { type BranchItem, type BranchNode, resolveSidebarLeftDotLayout, sidebarRowStateClass } from './sidebarUtils'
 
 export interface BranchTreeProps {
@@ -30,6 +30,8 @@ export interface BranchTreeProps {
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   onSetUpstream?: (branch: string) => void
   soloBranch?: string | null
+  soloBranches?: ReadonlySet<string>
+  onToggleSoloBranch?: (branch: string) => void
   idPrefix?: string
   parentId?: string
   repo?: string
@@ -61,6 +63,8 @@ export function BranchTree({
   onCheckoutBranch,
   onSetUpstream,
   soloBranch,
+  soloBranches,
+  onToggleSoloBranch,
   idPrefix = kind,
   parentId,
   repo: _repo,
@@ -118,7 +122,8 @@ export function BranchTree({
                   : node.item.title
               }
               current={node.item.current}
-              isSolo={soloBranch === node.item.name}
+              isSolo={Boolean(soloBranches ? soloBranches.has(node.item.name) : soloBranch === node.item.name)}
+              onUnsolo={onToggleSoloBranch ? () => onToggleSoloBranch(node.item!.name) : undefined}
               active={isSelected}
               depth={depth}
               parentId={parentId}
@@ -293,8 +298,12 @@ export function BranchTree({
                     active={branchActive}
                   />
                 ) : null}
-                {node.item && soloBranch === node.item.name ? (
-                  <span className="shrink-0 rounded bg-accent/20 px-1 py-0.2 text-[10px] font-semibold text-accent select-none">{t('git.operations.soloBadge') || 'Solo'}</span>
+                {node.item && (soloBranches ? soloBranches.has(node.item.name) : soloBranch === node.item.name) ? (
+                  <SidebarSoloBadge
+                    label={t('git.operations.soloBadge') || 'Solo'}
+                    title={t('git.operations.unsoloBranch') || 'Unsolo branch'}
+                    onClear={onToggleSoloBranch ? () => onToggleSoloBranch(node.item!.name) : undefined}
+                  />
                 ) : null}
               </div>
               {node.item &&

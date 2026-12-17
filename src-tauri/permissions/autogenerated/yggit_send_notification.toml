@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yggit-send-notification"
+description = "Enables the yggit_send_notification command without any pre-configured scope."
+commands.allow = ["yggit_send_notification"]
+
+[[permission]]
+identifier = "deny-yggit-send-notification"
+description = "Denies the yggit_send_notification command without any pre-configured scope."
+commands.deny = ["yggit_send_notification"]

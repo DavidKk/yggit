@@ -195,6 +195,8 @@ export type GitLogView = {
   locatedIndex?: number
   marks: Record<string, BranchMark>
   worktree: GitWorktree | null
+  /** True when returned from a fast-first-paint query before background worktree/hygiene enrichment completes. */
+  dehydrated?: boolean
   sensitiveFindings?: RepoSensitiveFinding[]
   caseIssues?: GitCaseIssue[]
 }
@@ -230,6 +232,10 @@ export type GitCommitChanges = {
   mergeBaseHash?: string
   /** Files modified on BOTH sides relative to mergeBase (cross-branch semantic risk). */
   bothTouchedFiles?: string[]
+  /** Commits reachable from target/head but not from base (`mergeBase..head`). */
+  aheadCount?: number
+  /** Commits reachable from base but not from target/head (`mergeBase..base`). */
+  behindCount?: number
 }
 
 /** Custom folder name in the project switcher (filesystem-style groups). */

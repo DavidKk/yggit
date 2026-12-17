@@ -11,7 +11,7 @@ import { GraphHoverCard } from '@/components/git/graph/GraphHoverCard'
 import type { GraphOverlayHoverNode } from '@/components/git/graph/GraphNodesOverlay'
 import { BRANCH_DEFAULT, BRANCH_MIN, type GitGraphProps, GRAPH_DEFAULT_WIDTH, GRAPH_MIN, type GraphContextMenu, MESSAGE_MIN } from '@/components/git/graph/GraphPrimitives'
 import { GraphSegmentView } from '@/components/git/graph/GraphSegmentView'
-import { useGraphPanning } from '@/components/git/graph/useGraphPanning'
+import { useGraphHorizontalViewport } from '@/components/git/graph/useGraphPanning'
 import { useGraphVirtualViewport } from '@/components/git/graph/useGraphVirtualViewport'
 import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
 import { buildRemoteProviderMap } from '@/components/git/mr/MrProviderIcon'
@@ -30,8 +30,8 @@ import { COL, graphScene, PAD } from '@/lib/git/graph-scene'
 import { buildGraphViewportLayout } from '@/lib/git/graph-viewport'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import { isStashHidden, setStashHidden } from '@/lib/git/stash-visibility'
-import { getBranchCommitHashes } from '@/lib/git/topology'
-import { type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
+import { getBranchCommitHashes, stripKnownRemotePrefix } from '@/lib/git/topology'
+import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import { isPositiveNumber, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
 
 function assignStashesToSegment(segment: GitHistorySegment, segmentIndex: number, totalSegments: number, stashes: GitStash[]): GitStash[] {
@@ -83,6 +83,7 @@ function GitGraphComponent({
   onRefresh,
   currentBranch,
   soloBranch,
+  soloBranches,
   onSoloBranch,
   soloRemote,
   hiddenRemotes,
@@ -139,12 +140,6 @@ function GitGraphComponent({
 
   const effectiveHoverBranch = activeHoverBranch ?? storeHoverBranch
   const isHoverBranchActive = Boolean(effectiveHoverBranch)
-  const branchHashes = useMemo(() => {
-    if (!effectiveHoverBranch) return null
-    return getBranchCommitHashes(effectiveHoverBranch, commits)
-  }, [effectiveHoverBranch, commits])
-  const isBranchActive = Boolean(branchHashes && branchHashes.size > 0)
-
   const spotlightHashes = useMemo(() => {
     if (!spotlightMap || spotlightMap.size === 0) return null
     return new Set(Array.from(spotlightMap.keys()))
@@ -220,8 +215,24 @@ function GitGraphComponent({
     ]
   }, [baseSegments, isDebugSplitActive])
 
+  const allLoadedCommits = useMemo(() => {
+    if (resolvedSegments.length === 0) return commits
+    if (resolvedSegments.length === 1 && resolvedSegments[0].commits === commits) return commits
+    return resolvedSegments.flatMap((seg) => seg.commits)
+  }, [commits, resolvedSegments])
+
+  const branchHashes = useMemo(() => {
+    if (!effectiveHoverBranch) return null
+    const hashes = getBranchCommitHashes(effectiveHoverBranch, allLoadedCommits, remoteNames)
+    if (hashes.size > 0 && worktree && currentBranch && stripKnownRemotePrefix(effectiveHoverBranch, remoteNames) === stripKnownRemotePrefix(currentBranch, remoteNames)) {
+      hashes.add(GIT_WORKTREE_HASH)
+    }
+    return hashes
+  }, [allLoadedCommits, currentBranch, effectiveHoverBranch, remoteNames, worktree])
+  const isBranchActive = Boolean(branchHashes && branchHashes.size > 0)
+
   const currentBranchLineage = useMemo(() => {
-    const allCommits = resolvedSegments.flatMap((seg) => seg.commits)
+    const allCommits = allLoadedCommits
     const headCandidate =
       allCommits.find((c) => c.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))) ||
       (currentBranch ? allCommits.find((c) => c.refs.some((r) => r === currentBranch || r === `refs/heads/${currentBranch}`)) : undefined)
@@ -248,7 +259,7 @@ function GitGraphComponent({
       }
     }
     return { actualHeadHash, ancestorHashes: ancestors }
-  }, [commits, currentBranch, resolvedSegments])
+  }, [allLoadedCommits, commits, currentBranch, resolvedSegments])
 
   const commitContextItems = (commit: GitCommit, branchNames?: string[] | string, target?: 'branch' | 'commit' | 'graph'): FloatingMenuItem[] =>
     buildCommitContextItems({
@@ -261,6 +272,7 @@ function GitGraphComponent({
       worktreeBranches,
       worktree,
       soloBranch,
+      soloBranches,
       onSoloBranch,
       contextConfig,
       t,
@@ -324,17 +336,27 @@ function GitGraphComponent({
   const [liveGraphWidth, setLiveGraphWidth] = useState(graphView)
   const rafGraphWidthRef = useRef<number | null>(null)
   const prefsReady = useGitUiReady()
-  const [graphEdge, setGraphEdge] = useState({ left: false, right: false, scrollLeft: 0 })
-  const graphViewport = useMemo(
-    () => buildGraphViewportLayout({ viewWidth: liveGraphWidth, scrollLeft: graphEdge.scrollLeft, maxLaneCount }),
-    [liveGraphWidth, graphEdge.scrollLeft, maxLaneCount]
-  )
   const frameRef = useRef<HTMLDivElement>(null)
   const graphScrollRef = useRef<HTMLDivElement>(null)
   const branchRef = useRef(branchWidth)
   const graphRef = useRef(graphView)
   const cachedRoomRef = useRef<number | null>(null)
   const columns = `var(--git-branch-w) var(--git-graph-w) minmax(${MESSAGE_MIN}px, 1fr)`
+
+  const dismissHoverNode = useCallback(() => setHoveredNode((curr) => (curr ? null : curr)), [])
+  const { graphEdge, isHorizontalPanning, isSpringSettling, handleHorizontalPanScroll, syncGraphEdgeImmediate, scheduleImmediateEdgeSync } = useGraphHorizontalViewport({
+    frameRef,
+    graphScrollRef,
+    branchRef,
+    graphRef,
+    contentWidth,
+    onDismissHover: dismissHoverNode,
+  })
+
+  const graphViewport = useMemo(
+    () => buildGraphViewportLayout({ viewWidth: liveGraphWidth, scrollLeft: graphEdge.scrollLeft, maxLaneCount, freePan: isHorizontalPanning }),
+    [liveGraphWidth, graphEdge.scrollLeft, maxLaneCount, isHorizontalPanning]
+  )
 
   // Defer inline vars until hydrate so GitUiBootScript values win on first paint.
   const frameStyle = (
@@ -346,29 +368,6 @@ function GitGraphComponent({
       : {}
   ) as CSSProperties
 
-  const syncGraphEdge = useCallback(() => {
-    const node = graphScrollRef.current || frameRef.current?.querySelector<HTMLDivElement>('[data-git-graph-pan]')
-    if (!node) return
-    const max = Math.max(0, node.scrollWidth - node.clientWidth)
-    const left = node.scrollLeft > 1
-    const right = node.scrollLeft < max - 1
-    const scrollLeft = node.scrollLeft
-    setGraphEdge((prev) => {
-      if (prev.scrollLeft !== scrollLeft) {
-        setHoveredNode((curr) => (curr ? null : curr))
-      }
-      return prev.left === left && prev.right === right && prev.scrollLeft === scrollLeft ? prev : { left, right, scrollLeft }
-    })
-    frameRef.current?.style.setProperty('--git-graph-scroll-x', `${scrollLeft}px`)
-    if (frameRef.current) {
-      for (const el of frameRef.current.querySelectorAll<HTMLElement>('[data-git-graph-pan]')) {
-        if (el !== node && Math.abs(el.scrollLeft - scrollLeft) > 0.5) {
-          el.scrollLeft = scrollLeft
-        }
-      }
-    }
-  }, [])
-
   useEffect(() => {
     branchRef.current = branchWidth
     graphRef.current = graphView
@@ -376,8 +375,8 @@ function GitGraphComponent({
     document.documentElement.style.setProperty('--git-branch-w', `${branchWidth}px`)
     document.documentElement.style.setProperty('--git-graph-w', `${graphView}px`)
     frameRef.current?.style.setProperty('--git-graph-scroll-x', '0px')
-    requestAnimationFrame(syncGraphEdge)
-  }, [branchWidth, graphView, syncGraphEdge])
+    scheduleImmediateEdgeSync()
+  }, [branchWidth, graphView, scheduleImmediateEdgeSync])
 
   useEffect(() => {
     return () => {
@@ -385,7 +384,7 @@ function GitGraphComponent({
     }
   }, [])
   const checkedOut = useMemo(() => new Set(worktreeBranches), [worktreeBranches])
-  const room = () => cachedRoomRef.current ?? (cachedRoomRef.current = frameRef.current?.clientWidth ?? 960)
+  const room = () => cachedRoomRef.current ?? (cachedRoomRef.current = frameRef.current?.clientWidth || 960)
   const applyBranch = (next: number) => {
     branchRef.current = next
     frameRef.current?.style.setProperty('--git-branch-w', `${next}px`)
@@ -398,11 +397,11 @@ function GitGraphComponent({
         rafGraphWidthRef.current = requestAnimationFrame(() => {
           rafGraphWidthRef.current = null
           setLiveGraphWidth(graphRef.current)
-          syncGraphEdge()
+          syncGraphEdgeImmediate()
         })
       }
     },
-    [syncGraphEdge]
+    [syncGraphEdgeImmediate]
   )
   const resizeBranch = (delta: number) => {
     const max = Math.max(BRANCH_MIN, room() - graphRef.current - MESSAGE_MIN)
@@ -420,7 +419,7 @@ function GitGraphComponent({
     cachedRoomRef.current = null
     setLiveGraphWidth(graphRef.current)
     setGraphView(graphRef.current)
-    requestAnimationFrame(syncGraphEdge)
+    scheduleImmediateEdgeSync()
   }
   const fitBranch = () => {
     const frame = frameRef.current
@@ -446,7 +445,7 @@ function GitGraphComponent({
         el.scrollLeft = 0
       }
     }
-    requestAnimationFrame(syncGraphEdge)
+    scheduleImmediateEdgeSync()
   }
 
   useEffect(() => {
@@ -455,18 +454,8 @@ function GitGraphComponent({
       applyGraph(max)
       setGraphView(max)
     }
-    requestAnimationFrame(syncGraphEdge)
-  }, [applyGraph, contentWidth, setGraphView, syncGraphEdge])
-
-  // Native wheel and drag-pan interactions for the graph column
-  useGraphPanning({
-    frameRef,
-    graphScrollRef,
-    branchRef,
-    graphRef,
-    contentWidth,
-    syncGraphEdge,
-  })
+    scheduleImmediateEdgeSync()
+  }, [applyGraph, contentWidth, scheduleImmediateEdgeSync, setGraphView])
 
   if (commits.length === 0 && !worktree && stashes.length === 0) {
     return <EmptyState title={t('git.graph.noCommits')} message={t('git.graph.noCommitsMessage')} density="panel" />
@@ -475,7 +464,13 @@ function GitGraphComponent({
   const firstSegment = segmentScenes[0]?.segment
 
   return (
-    <div ref={frameRef} className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={frameStyle}>
+    <div
+      ref={frameRef}
+      data-git-graph-frame=""
+      data-graph-spring={isSpringSettling ? 'true' : undefined}
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      style={frameStyle}
+    >
       <header className="relative z-20 shrink-0 select-none bg-panel">
         <div className="grid h-8 items-center text-xs text-ink-soft" style={{ gridTemplateColumns: columns }}>
           <span
@@ -603,6 +598,7 @@ function GitGraphComponent({
                   hiddenRemotes={hiddenRemotes}
                   soloRemote={soloRemote}
                   soloBranch={soloBranch}
+                  soloBranches={soloBranches}
                   checkedOut={checkedOut}
                   currentBranch={currentBranch}
                   conflicts={conflicts}
@@ -612,8 +608,8 @@ function GitGraphComponent({
                   hoveredNode={hoveredNode}
                   isScrollingRef={isScrollingRef}
                   graphScrollRef={graphScrollRef}
-                  syncGraphEdge={syncGraphEdge}
-                  graphRightEdgeFade={graphEdge.right && graphViewport.rightGutterWidth === 0 && !graphViewport.compact}
+                  syncGraphEdge={handleHorizontalPanScroll}
+                  graphRightEdgeFade={!isHorizontalPanning && graphEdge.right && graphViewport.rightGutterWidth === 0 && !graphViewport.compact}
                   setContextMenu={setContextMenu}
                   setHoveredHash={setHoveredHash}
                   setHoveredNode={setHoveredNode}

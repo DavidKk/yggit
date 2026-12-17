@@ -187,6 +187,8 @@ describe('system-prompts store & model resolution', () => {
       expect(msg?.modelPromptLabel).toBeTruthy()
       expect(msg?.modelPromptManageLink).toBeTruthy()
       if (locale !== 'en') {
+        expect(msg?.tabPrompts).not.toBe('System Prompt')
+        expect(msg?.tabPrompts).not.toBe(MESSAGES.en.gitAgent.tabPrompts)
         expect(msg?.promptsPresetCardTitle).not.toBe(MESSAGES.en.gitAgent.promptsPresetCardTitle)
         expect(msg?.promptsCustomCardTitle).not.toBe(MESSAGES.en.gitAgent.promptsCustomCardTitle)
       }

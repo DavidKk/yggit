@@ -12,7 +12,7 @@ import { hasLocalPermissionHandler, openWorkspaceProjectMenu, requestLocalPermis
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
 import { LocalActionRecoveryError } from '@/lib/git/recovery-types'
-import { reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
+import { areCommitListsEquivalent, reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
 import { type GitShareViewMode, makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { addTemporaryRepo, parseRemoteUrl } from '@/lib/git/temporary-store'
@@ -219,10 +219,12 @@ export function useGitLogRepoLoader({
     setBusy(true)
     setError('')
     setProgressStage(t('git.page.preparingRepo') || 'Preparing repository...')
+    let backgroundHydrating = false
     try {
       const body = await fetchRepoLogDeduplicated(repo, {
         mode,
         locate: locateHash,
+        fast: true,
         signal: controller.signal,
         onProgress: (stage) => {
           if (gen === loadGenRef.current) setProgressStage(stage)
@@ -230,12 +232,53 @@ export function useGitLogRepoLoader({
       })
       if (gen !== loadGenRef.current || mode !== getDriverMode()) return
       applyView(body)
+      setBusy(false)
+      setProgressStage('')
       prefetchTopCommitDiff(body)
       loadLog.info(`Loaded repository ${body.displayPath || body.repo}`, {
         mode: getDriverMode(),
         branch: body.branch,
         commits: body.commits?.length ?? 0,
+        fastFirstPaint: Boolean(body.dehydrated),
       })
+
+      if (body.dehydrated) {
+        backgroundHydrating = true
+        void fetchRepoLogDeduplicated(repo, {
+          mode,
+          locate: locateHash,
+          fast: false,
+          signal: controller.signal,
+        })
+          .then((fresh) => {
+            if (gen !== loadGenRef.current || mode !== getDriverMode()) return
+            if (areCommitListsEquivalent(body.commits, fresh.commits)) {
+              setView((curr) =>
+                curr && curr.repo === fresh.repo
+                  ? {
+                      ...curr,
+                      dehydrated: undefined,
+                      primaryBranch: fresh.primaryBranch ?? curr.primaryBranch,
+                      branches: fresh.branches,
+                      stashes: fresh.stashes,
+                      worktrees: fresh.worktrees,
+                      submodules: fresh.submodules,
+                      marks: fresh.marks,
+                      worktree: fresh.worktree,
+                    }
+                  : curr
+              )
+            } else if (hasGitLogViewChanged(body, fresh)) {
+              applyView(fresh)
+            }
+          })
+          .catch(() => {
+            // Keep fast-first-paint graph view if background enrichment is aborted
+          })
+          .finally(() => {
+            if (abortRef.current === controller) abortRef.current = null
+          })
+      }
     } catch (loadError) {
       if (gen !== loadGenRef.current || mode !== getDriverMode() || isAbortError(loadError)) return
       loadLog.error(`Failed to load repository ${repo}`, loadError)
@@ -276,7 +319,7 @@ export function useGitLogRepoLoader({
         onError?.(msg)
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null
+      if (!backgroundHydrating && abortRef.current === controller) abortRef.current = null
       if (gen === loadGenRef.current) {
         setBusy(false)
         setProgressStage('')

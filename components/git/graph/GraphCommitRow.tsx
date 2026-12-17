@@ -39,6 +39,7 @@ export interface GraphCommitRowProps {
   remoteNames: string[]
   remoteProviders?: Record<string, PlatformProvider | undefined>
   soloBranch?: GitHistoryBranch | null
+  soloBranches?: readonly GitHistoryBranch[]
   checkedOut: Set<string>
   currentBranch?: string
   conflictRecord: MergeConflictRecord | undefined
@@ -84,6 +85,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   remoteNames,
   remoteProviders,
   soloBranch,
+  soloBranches,
   checkedOut,
   currentBranch,
   conflictRecord,
@@ -158,6 +160,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
         data-pinned={pinnedSide ?? undefined}
         data-selected={selected ? 'true' : 'false'}
         data-branch-hit={isBranchHit ? 'true' : 'false'}
+        data-branch-dimmed={isHoverBranchActive && isBranchActive && !isHoverBranchMember && !selected && !isHovered ? 'true' : undefined}
         style={
           {
             '--row-tint': color,
@@ -230,10 +233,11 @@ export const GraphCommitRow = memo(function GraphCommitRow({
                 onRenameBranch={onRenameBranch}
                 currentBranch={currentBranch}
                 soloBranch={soloBranch}
+                soloBranches={soloBranches}
                 onSoloBranch={onSoloBranch}
               />
               <span
-                className={cn('min-w-2 flex-1', isCommitCurrent ? 'h-0.5' : 'h-px')}
+                className={cn('min-w-2 flex-1 transition-opacity duration-150', isCommitCurrent ? 'h-0.5' : 'h-px')}
                 style={{
                   background: isCommitCurrent ? color : undefined,
                   backgroundImage: isCommitCurrent ? undefined : `repeating-linear-gradient(to right, ${color} 0, ${color} 3px, transparent 3px, transparent 6px)`,

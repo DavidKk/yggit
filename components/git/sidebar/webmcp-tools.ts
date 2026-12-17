@@ -1,4 +1,5 @@
 import { buildStashSidebarAnnotations, evaluateAndFilterStashes, parseStashFilterCriteria, STASH_FILTER_INPUT_PROPERTIES } from '@/lib/agent/stash-audit-helper'
+import { dispatchOpenBranchComparison, inferBestBaseBranch } from '@/lib/git/branch-compare'
 import type { GitDriverMode } from '@/lib/git/driver/types'
 import { type GitHistoryBranch, MAX_HISTORY_BRANCHES } from '@/lib/git/scope'
 import { isStashHidden } from '@/lib/git/stash-visibility'
@@ -335,6 +336,47 @@ export function buildGitSidebarTools(getContext: () => GitSidebarToolContext | n
           if (!branches.some((entry) => entry.kind === branch.kind && entry.name === branch.name)) branches.push(branch)
         }
         return setBranchFilter(branches)
+      }
+    ),
+    define(
+      'yggit_open_branch_comparison',
+      'Open Branch Overall Changes (three-dot merge-base net diff) in the right-hand file tree panel for a target branch against an explicit or auto-inferred base branch.',
+      navigation,
+      {
+        target: { type: 'object', properties: branchProperties, required: ['kind', 'name'], additionalProperties: false },
+        base: { type: 'object', properties: branchProperties, required: ['kind', 'name'], additionalProperties: false },
+        includeWorktree: { type: 'boolean' },
+      },
+      ['target'],
+      ({ view }, input) => {
+        const target = findBranch(view, input.target)
+        if (!target) return branchNotFoundError(view, input.target)
+        let resolvedBase: GitHistoryBranch | undefined
+        if (input.base !== undefined) {
+          const explicitBase = findBranch(view, input.base)
+          if (!explicitBase) return branchNotFoundError(view, input.base)
+          if (explicitBase.kind === target.kind && explicitBase.name === target.name) {
+            return webMcpError('invalid_input', 'Base branch and target branch must be different.')
+          }
+          resolvedBase = explicitBase
+        } else {
+          resolvedBase = inferBestBaseBranch({ view, target })?.base
+        }
+        const includeWorktree = typeof input.includeWorktree === 'boolean' ? input.includeWorktree : undefined
+        dispatchOpenBranchComparison({
+          mode: 'single',
+          branchName: target.name,
+          isRemote: target.kind === 'remote',
+          base: resolvedBase,
+          includeWorktree,
+        })
+        return {
+          ok: true,
+          status: 'opened',
+          target,
+          base: resolvedBase ?? null,
+          includeWorktree: Boolean(includeWorktree && target.kind === 'local' && target.name === view.branch),
+        }
       }
     ),
     define(

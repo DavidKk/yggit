@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { ROOT_PATH } from '@/constants/paths'
+import { DATA_DIR } from '@/constants/paths'
 import type { BranchMark } from '@/lib/git/types'
 
-const MARKS_DIR = path.join(ROOT_PATH, 'data', 'git-marks')
+const MARKS_DIR = path.join(DATA_DIR, 'git-marks')
 
 function marksFile(repo: string): string {
   const id = createHash('sha1').update(repo).digest('hex').slice(0, 16)

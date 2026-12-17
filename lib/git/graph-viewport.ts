@@ -26,6 +26,8 @@ export interface GraphViewportLayout {
   rightGutterWidth: number
   /** True when the column is narrowed enough (`<= 50px`) that all nodes align into a single centered column. */
   compact: boolean
+  /** True during active horizontal panning so nodes stay on natural rails without per-frame sticky re-renders. */
+  freePan: boolean
 }
 
 export interface ResolvedGraphNodePosition {
@@ -41,11 +43,12 @@ export interface ResolvedGraphNodePosition {
  * Compute horizontal viewport parameters for the Git graph column.
  * Always preserves the full unbroken branch rails canvas so horizontal scrolling works at every width.
  */
-export function buildGraphViewportLayout(params: { viewWidth: number; scrollLeft: number; maxLaneCount: number }): GraphViewportLayout {
+export function buildGraphViewportLayout(params: { viewWidth: number; scrollLeft: number; maxLaneCount: number; freePan?: boolean }): GraphViewportLayout {
   const viewWidth = Math.max(GRAPH_MIN_WIDTH, Number.isFinite(params.viewWidth) && params.viewWidth > 0 ? params.viewWidth : GRAPH_MIN_WIDTH)
   const maxLaneCount = Math.max(1, Math.floor(params.maxLaneCount || 1))
   const contentWidth = Math.max(PAD + maxLaneCount * COL, GRAPH_MIN_WIDTH)
   const compact = viewWidth <= GRAPH_SINGLE_COL_THRESHOLD && contentWidth > viewWidth
+  const freePan = Boolean(params.freePan) && contentWidth > viewWidth
   const canvasWidth = !compact && contentWidth > viewWidth ? Math.max(contentWidth + 4, viewWidth) : Math.max(contentWidth, viewWidth)
   const maxScroll = Math.max(0, canvasWidth - viewWidth)
   const scrollLeft = Math.max(0, Math.min(maxScroll, Number.isFinite(params.scrollLeft) ? params.scrollLeft : 0))
@@ -53,8 +56,8 @@ export function buildGraphViewportLayout(params: { viewWidth: number; scrollLeft
 
   const firstLaneX = xAt(0)
   const lastLaneX = xAt(maxLaneCount - 1)
-  const leftGutterWidth = !compact && contentWidth > viewWidth && firstLaneX < scrollLeft + STICKY_SIDE_INSET ? GRAPH_STICKY_GUTTER_WIDTH : 0
-  const rightGutterWidth = !compact && contentWidth > viewWidth && lastLaneX > viewRight - STICKY_SIDE_INSET ? GRAPH_STICKY_GUTTER_WIDTH : 0
+  const leftGutterWidth = !freePan && !compact && contentWidth > viewWidth && firstLaneX < scrollLeft + STICKY_SIDE_INSET ? GRAPH_STICKY_GUTTER_WIDTH : 0
+  const rightGutterWidth = !freePan && !compact && contentWidth > viewWidth && lastLaneX > viewRight - STICKY_SIDE_INSET ? GRAPH_STICKY_GUTTER_WIDTH : 0
 
   return {
     viewWidth,
@@ -65,6 +68,7 @@ export function buildGraphViewportLayout(params: { viewWidth: number; scrollLeft
     leftGutterWidth,
     rightGutterWidth,
     compact,
+    freePan,
   }
 }
 
@@ -75,6 +79,16 @@ export function resolveGraphNodePosition(lane: number, nodeRadius: number, viewp
 
 /** Resolve a raw scene X coordinate (`wip` dot or `stash` mark) against the scrollable viewport. */
 export function resolveGraphPointPosition(rawX: number, nodeRadius: number, viewport: GraphViewportLayout): ResolvedGraphNodePosition {
+  if (viewport.freePan) {
+    return {
+      railX: rawX,
+      displayX: rawX,
+      pinned: false,
+      pinnedSide: null,
+      tether: null,
+    }
+  }
+
   const viewLeft = viewport.scrollLeft
   const viewRight = viewport.scrollLeft + viewport.viewWidth
 

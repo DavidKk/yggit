@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Grant strictly scoped directory picker, privacy settings, tray icon, notification, and verified updater IPC to the local loopback workbench window.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
+  },
+  "permissions": [
+    "core:default",
+    "notification:default",
+    "allow-yggit-pick-directory",
+    "allow-yggit-open-privacy-settings",
+    "allow-yggit-sync-tray",
+    "allow-yggit-send-notification",
+    "allow-yggit-notification-permission",
+    "allow-yggit-notification-request-permission",
+    "allow-yggit-update-get-state",
+    "allow-yggit-update-check",
+    "allow-yggit-update-download-and-verify",
+    "allow-yggit-update-install-and-restart",
+    "allow-yggit-window-start-dragging",
+    "allow-yggit-window-toggle-maximize"
+  ]
+}

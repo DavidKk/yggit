@@ -21,6 +21,7 @@ const McpSettingsSection = dynamic(() => import('./McpSettingsSection').then((m)
 const MenuSettingsSection = dynamic(() => import('./MenuSettingsSection').then((m) => m.MenuSettingsSection), { loading })
 const ModelChannelSection = dynamic(() => import('./ModelChannelSection').then((m) => m.ModelChannelSection), { loading })
 const PermissionsSettingsSection = dynamic(() => import('./PermissionsSettingsSection').then((m) => m.PermissionsSettingsSection), { loading })
+const PlatformAuthSettingsSection = dynamic(() => import('./auth/PlatformAuthSettingsSection').then((m) => m.PlatformAuthSettingsSection), { loading })
 const PrivacyRedactSection = dynamic(() => import('./PrivacyRedactSection').then((m) => m.PrivacyRedactSection), { loading })
 const SkillEditor = dynamic(() => import('./SkillEditor').then((m) => m.SkillEditor), { loading })
 const SkillsSettingsSection = dynamic(() => import('./SkillsSettingsSection').then((m) => m.SkillsSettingsSection), { loading })
@@ -63,6 +64,11 @@ export function AgentSettingsPageContent({ section = 'models', menuActionId, ski
       {section === 'permissions' && (
         <div className="max-w-4xl">
           <PermissionsSettingsSection />
+        </div>
+      )}
+      {section === 'auth' && (
+        <div className="max-w-4xl">
+          <PlatformAuthSettingsSection />
         </div>
       )}
       {section === 'general' && (

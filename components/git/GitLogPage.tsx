@@ -4,10 +4,10 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useAgentQuoteGlobalShortcut } from '@/components/git/agent/agentQuoteShortcut'
-import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitDebug } from '@/components/git/GitDebug'
 import { useGitFindShortcut } from '@/components/git/gitFind'
 import { GitSidebar } from '@/components/git/GitSidebar'
+import { useBranchComparison } from '@/components/git/hooks/useBranchComparison'
 import { useGitAgentSpotlightSync } from '@/components/git/hooks/useGitAgentSpotlightSync'
 import { useGitBranchActions } from '@/components/git/hooks/useGitBranchActions'
 import { useGitCommitSelection } from '@/components/git/hooks/useGitCommitSelection'
@@ -24,32 +24,29 @@ import { useGitProjectActions } from '@/components/git/hooks/useGitProjectAction
 import { useOptimisticGitActions } from '@/components/git/hooks/useOptimisticGitActions'
 import { useSegmentedHistory } from '@/components/git/hooks/useSegmentedHistory'
 import { useSelectedMrContext } from '@/components/git/hooks/useSelectedMrContext'
-import { useSoloBranchQuerySync } from '@/components/git/hooks/useSoloBranchQuerySync'
-import { GIT_WORLD_TREE_BG_STYLE, GitLogActiveFileViewer, GitLogNoRepoState, GitLogWorkspaceOverlays } from '@/components/git/log-page/GitLogFilePanel'
+import { computeNextSoloBranches, normalizeSoloBranchTargets, useSoloBranchQuerySync } from '@/components/git/hooks/useSoloBranchQuerySync'
+import { GIT_WORLD_TREE_BG_STYLE, GitLogActiveFileViewer, GitLogNoRepoState, GitLogRightCommitPane, GitLogWorkspaceOverlays } from '@/components/git/log-page/GitLogFilePanel'
 import { GitLogHeader } from '@/components/git/log-page/GitLogHeader'
 import { GitLogHistoryPane } from '@/components/git/log-page/GitLogHistoryPane'
-import { type GitLogPageProps, highlightOf, isError, isGitSelection, selectionFor, SIDEBAR_MIN, syncApplyViewUrl, TREE_MIN } from '@/components/git/log-page/gitLogUtils'
-import { MrAuthBridgeModals } from '@/components/git/mr/MrSidebarSection'
+import {
+  type GitLogPageProps,
+  highlightOf,
+  isError,
+  isGitSelection,
+  resolveBaseSelectedCommit,
+  selectionFor,
+  SIDEBAR_MIN,
+  syncApplyViewUrl,
+  useGitProjectCatalogState,
+} from '@/components/git/log-page/gitLogUtils'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
-import { RollbackBridgeModal } from '@/components/git/rollback/RollbackStrategyModal'
 import { useGitSidebarWebMcp } from '@/components/git/sidebar/useGitSidebarWebMcp'
 import { useMergeConflicts } from '@/components/git/useMergeConflicts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useInWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { useNotification } from '@/components/notification/useNotification'
-import { getDriverMode, getGitDriver } from '@/lib/git/driver'
-import { buildPendingCommitPlaceholder } from '@/lib/git/history-segments'
 import { type GitHistoryBranch, gitSelectionHash } from '@/lib/git/scope'
-import {
-  GIT_WORKTREE_COMMIT,
-  GIT_WORKTREE_HASH,
-  type GitCommit,
-  type GitLogView,
-  type GitProjectView,
-  type GitRemoteCheck,
-  type GitSelection,
-  gitStashAsCommit,
-} from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitRemoteCheck, type GitSelection } from '@/lib/git/types'
 import { isPositiveNumber, readGitUiPref, repoPrefKey, useGitUiPref, writeGitUiPref } from '@/lib/git/ui-prefs'
 
 export function GitLogPage({ initial, initialCommitHash, initialFilePath, initialFileView, initialSoloBranch, initialPersistence: _initialPersistence }: GitLogPageProps) {
@@ -67,12 +64,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [projectSearchRequest, setProjectSearchRequest] = useState(0)
-  const [projects, setProjects] = useState<GitProjectView[]>([])
-  const [folders, setFolders] = useState<string[]>([])
-  const projectsRef = useRef<GitProjectView[]>(projects)
-  projectsRef.current = projects
-  const foldersRef = useRef<string[]>(folders)
-  foldersRef.current = folders
+  const { projects, folders, projectsRef, foldersRef, applyCatalog, refreshProjects } = useGitProjectCatalogState()
   const baseHistory = useSegmentedHistory(failed ? null : initial)
   const historyFilter = useGitHistoryFilter(view)
   const { isCurrent: isCurrentHistory } = historyFilter
@@ -165,7 +157,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   // 3-second hover timer for branch spotlight
   const scope = historyFilter.filter?.scope ?? (view ? '*' : '')
-  const soloBranch = historyFilter.filter?.branches.length === 1 ? historyFilter.filter.branches[0] : null
+  const soloBranches = historyFilter.filter?.branches ?? []
+  const soloBranch = soloBranches.length === 1 ? soloBranches[0] : null
   const { handleBranchHoverStart, handleBranchHoverEnd, select, locateStatus, cancelLocate, dismissLocate, jumpToLocated, jumpToTop, markHistoryInteraction } = useGitLogNavigation(
     {
       view,
@@ -207,12 +200,14 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     historyApplied: Boolean(historyFilter.filter),
     setBranchFilter,
   })
-  async function setSoloBranch(name: string | null, isRemote?: boolean) {
-    if (!name) clearPendingBranch()
-    const remote = isRemote ?? (!view?.branches.some((branch) => branch.name === name) && view?.remotes.some((branch) => branch.name === name))
-    const kind = remote ? 'remote' : 'local'
-    const result = await setBranchFilter(name ? [{ kind, name }] : [])
+  async function setSoloBranches(nextBranches: GitHistoryBranch[]) {
+    const deduped = normalizeSoloBranchTargets(nextBranches)
+    if (deduped.length === 0) clearPendingBranch()
+    const result = await setBranchFilter(deduped)
     if (!result.ok && result.error?.code !== 'context_stale') notification.error(t('git.page.noCommitsInRef'))
+  }
+  async function setSoloBranch(name: string | null, isRemote?: boolean) {
+    await setSoloBranches(computeNextSoloBranches(historyFilter.filter?.branches ?? [], name, isRemote, view))
   }
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   const scopeRef = useRef('')
@@ -237,25 +232,6 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     },
     [prependSegment, segments, isCurrentHistory]
   )
-
-  const applyCatalog = useCallback((body: { projects?: GitProjectView[]; folders?: string[] }) => {
-    if (Array.isArray(body.projects)) setProjects(body.projects)
-    if (Array.isArray(body.folders)) setFolders(body.folders)
-  }, [])
-
-  const refreshProjects = useCallback(async () => {
-    try {
-      const driver = getGitDriver()
-      const catalog = await driver.getProjects()
-      applyCatalog(catalog)
-    } catch {
-      if (getDriverMode() === 'local') {
-        const response = await fetch('/api/git/projects')
-        const body = (await response.json()) as { ok?: boolean; projects?: GitProjectView[]; folders?: string[] }
-        if (response.ok && body.ok !== false) applyCatalog(body)
-      }
-    }
-  }, [applyCatalog])
 
   const viewRef = useRef(view)
   viewRef.current = view
@@ -344,17 +320,23 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     })
   }
 
-  const selectedStash = view?.stashes.find((item) => item.hash === selectedHash)
-  const matchedCommit = commits.find((commit) => commit.hash === selectedHash || (selectedHash && selectedHash.length >= 6 && commit.hash.startsWith(selectedHash)))
-  const selected =
-    selectedHash === GIT_WORKTREE_HASH
-      ? GIT_WORKTREE_COMMIT
-      : selectedStash
-        ? gitStashAsCommit(selectedStash)
-        : matchedCommit || buildPendingCommitPlaceholder(view, selectedHash, selection)
-  const selectedIsWorktree = selectedHash === GIT_WORKTREE_HASH
+  const branchComparison = useBranchComparison({
+    view,
+    commits,
+    selectedFile,
+    setSelectedHash,
+    setSelectedFile,
+    setSelectedStatus,
+    setFilePanel,
+    setConflictViewActive,
+    setLineageHashes,
+    selectBranch: select,
+  })
+  const activeIsComparison = Boolean(branchComparison.session && branchComparison.comparisonCommit)
+  const selected = branchComparison.comparisonCommit ?? resolveBaseSelectedCommit(view, commits, selectedHash, selection)
+  const selectedIsWorktree = !activeIsComparison && selectedHash === GIT_WORKTREE_HASH
 
-  const { handleLocateCommit, handleCommitFilesLoaded } = useGitCommitSelection({
+  const { handleLocateCommit: rawLocateCommit, handleCommitFilesLoaded } = useGitCommitSelection({
     view,
     viewRef,
     scope,
@@ -378,6 +360,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelection,
     setView,
   })
+  const handleLocateCommit = useCallback(
+    (hash: string) => {
+      branchComparison.closeComparison()
+      return rawLocateCommit(hash)
+    },
+    [branchComparison, rawLocateCommit]
+  )
   locateCommitRef.current = handleLocateCommit
 
   const { frameStyle, resizeSidebar, resizeTree, commitSidebar, commitTree, fitSidebar, fitTree } = useGitLogPanelLayout({
@@ -396,6 +385,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedFile,
     setSelectedStatus,
     setSelectedHash,
+    onDismissSelection: branchComparison.closeComparison,
   })
 
   useAgentQuoteGlobalShortcut({
@@ -552,6 +542,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   })
 
   const closeRightFileTree = () => {
+    branchComparison.closeComparison()
     closeFileDiff()
     setSelectedHash('')
     setLineageHashes(null)
@@ -622,9 +613,10 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onOpenConflictView={handleOpenConflictView}
                   onLocateCommit={handleLocateCommit}
                   bothTouchedFiles={mr.bothTouchedFiles}
-                  mrDetail={mr.mrDetail}
-                  mrReviewState={mr.mrReviewState}
-                  mrLogNav={mr.mrLogNav}
+                  mrDetail={activeIsComparison ? null : mr.mrDetail}
+                  mrReviewState={activeIsComparison ? null : mr.mrReviewState}
+                  mrLogNav={activeIsComparison ? null : mr.mrLogNav}
+                  diffRequest={branchComparison.diffRequest}
                   t={t}
                 />
               ) : null
@@ -638,12 +630,23 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   width={sidebarWidth}
                   remoteUpdates={remoteCheck?.updates || []}
                   soloBranch={soloBranch}
+                  soloBranches={soloBranches}
                   onSoloBranch={setSoloBranch}
+                  onSetSoloBranches={setSoloBranches}
+                  onViewBranchChanges={(name, isRemote) => {
+                    branchComparison.openForSingleBranch(name, isRemote)
+                  }}
+                  onCompareBranches={(first, second) => {
+                    branchComparison.openForBranchPair(first, second)
+                  }}
                   soloRemote={soloRemote}
                   onSoloRemote={setSoloRemote}
                   hiddenRemotes={hiddenRemotes}
                   onToggleHideRemote={(remote) => setHiddenRemotes((prev) => (prev.includes(remote) ? prev.filter((r) => r !== remote) : [...prev, remote]))}
-                  onSelect={select}
+                  onSelect={(next) => {
+                    branchComparison.closeComparison()
+                    select(next)
+                  }}
                   onOpenRepo={(repo) => void load(repo)}
                   onSwitchWorktree={(worktreePath) => void load(worktreePath, { worktreeSwitch: true })}
                   onAddWorktree={handleAddWorktree}
@@ -657,7 +660,10 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onBranchHoverEnd={handleBranchHoverEnd}
                   onRefresh={forceRefresh}
                   runWithGraphRollback={runWithGraphRollback}
-                  onSelectMr={(item) => void mr.handleSelectMr(item)}
+                  onSelectMr={(item) => {
+                    branchComparison.closeComparison()
+                    void mr.handleSelectMr(item)
+                  }}
                 />
                 <PanelSplitter
                   label={t('git.splitter.sidebar')}
@@ -698,6 +704,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onConsumePendingFind={mr.consumePendingLogFind}
                   locateStatus={locateStatus}
                   soloBranch={soloBranch}
+                  soloBranches={soloBranches}
                   soloRemote={soloRemote}
                   hiddenRemotes={hiddenRemotes}
                   onJumpToLocated={jumpToLocated}
@@ -729,7 +736,10 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onRefresh={forceRefresh}
                   onSetLineageHashes={setLineageHashes}
                   onLocateCommit={handleLocateCommit}
-                  onSetSelectedHash={setSelectedHash}
+                  onSetSelectedHash={(next) => {
+                    branchComparison.closeComparison()
+                    setSelectedHash(next)
+                  }}
                   onSetSelectedFile={setSelectedFile}
                   onSetSelectedStatus={setSelectedStatus}
                   onSetConflictViewActive={setConflictViewActive}
@@ -737,47 +747,32 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
               </>
             )}
             {selected ? (
-              <>
-                <PanelSplitter
-                  label={t('git.splitter.tree')}
-                  value={treeWidth}
-                  min={TREE_MIN}
-                  max={720}
-                  line={false}
-                  onResize={resizeTree}
-                  onResizeEnd={commitTree}
-                  onAutoFit={fitTree}
-                />
-                <GitCommitPanel
-                  repo={view.repo}
-                  remoteUrl={view.remoteUrl}
-                  commit={selected}
-                  width={treeWidth}
-                  title={selectedIsWorktree ? t('git.panel.worktree') : t('git.panel.files')}
-                  conflictFiles={mr.effectiveConflictFiles}
-                  conflictFileCounts={mr.effectiveConflictFileCounts}
-                  conflictFileResolutions={conflicts[selected.hash]?.fileResolutions}
-                  defaultConflictsOnly={conflictViewActive}
-                  selectedPath={filePanel ? filePanel.path : selectedFile}
-                  selectedScope={selectedWorktreeScope}
-                  onFilesLoaded={handleCommitFilesLoaded}
-                  onBothTouchedLoaded={mr.setBothTouchedFiles}
-                  onCommitSuccess={handleCommitSuccess}
-                  onRefresh={forceRefresh}
-                  mrDetail={mr.mrDetail}
-                  onOpenMrView={() => openMrView(selected.hash)}
-                  onSelect={(path, status, scope) => selectCommitFile(path, status, mr.effectiveConflictRecord, scope)}
-                  onOpenFileHistory={(path) => {
-                    setSelectedFile(path)
-                    setFilePanel({ type: 'history', path, hash: selected?.hash })
-                  }}
-                  onOpenFileBlame={(path) => {
-                    setSelectedFile(path)
-                    setFilePanel({ type: 'blame', path, hash: selected?.hash })
-                  }}
-                  onClose={closeRightFileTree}
-                />
-              </>
+              <GitLogRightCommitPane
+                view={view}
+                selected={selected}
+                selectedIsWorktree={selectedIsWorktree}
+                activeIsComparison={activeIsComparison}
+                branchComparison={branchComparison}
+                treeWidth={treeWidth}
+                resizeTree={resizeTree}
+                commitTree={commitTree}
+                fitTree={fitTree}
+                conflicts={conflicts}
+                conflictViewActive={conflictViewActive}
+                filePanel={filePanel}
+                selectedFile={selectedFile}
+                selectedWorktreeScope={selectedWorktreeScope}
+                mr={mr}
+                handleCommitFilesLoaded={handleCommitFilesLoaded}
+                handleCommitSuccess={handleCommitSuccess}
+                forceRefresh={forceRefresh}
+                openMrView={openMrView}
+                selectCommitFile={selectCommitFile}
+                setSelectedFile={setSelectedFile}
+                setFilePanel={setFilePanel}
+                closeRightFileTree={closeRightFileTree}
+                t={t}
+              />
             ) : null}
           </div>
         )}
@@ -787,17 +782,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           progressStage={progressStage}
           t={t}
           repo={view && !isError(view) ? view.repo : undefined}
+          remoteUrl={view && !isError(view) ? mr.mrDetail?.remoteUrl || view.remoteUrl : undefined}
+          currentBranch={view && !isError(view) ? view.branch : undefined}
+          onRollbackCompleted={forceRefresh}
           existingBranches={view && !isError(view) ? view.branches.map((b) => b.name) : undefined}
           rename={{ modal: renameModal, setModal: setRenameModal, execute: executeRenameBranch }}
           createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: executeCreateBranch }}
         />
-
-        {view && !isError(view) ? (
-          <>
-            <MrAuthBridgeModals repo={view.repo} remoteUrl={mr.mrDetail?.remoteUrl || view.remoteUrl} currentBranch={view.branch} />
-            <RollbackBridgeModal repo={view.repo} onCompleted={forceRefresh} />
-          </>
-        ) : null}
       </div>
     </div>
   )

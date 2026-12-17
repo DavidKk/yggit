@@ -7,6 +7,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle, TextInput } from '@/components/sk'
 import { getGitDriver } from '@/lib/git/driver'
+import { scoreSearchFields } from '@/lib/git/search-rank'
 import type { GitProjectView } from '@/lib/git/types'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -84,14 +85,29 @@ export function WorkdeskTaskProjectMarksCard({ taskId }: WorkdeskTaskProjectMark
       })
     }
 
-    const q = searchQuery.trim().toLowerCase()
-    const filtered = q ? out.filter((r) => r.repoAlias.toLowerCase().includes(q) || r.repoId.toLowerCase().includes(q) || (r.mark?.reason || '').toLowerCase().includes(q)) : out
-    return filtered.sort((a, b) => {
-      const aMarked = a.mark ? 0 : 1
-      const bMarked = b.mark ? 0 : 1
-      if (aMarked !== bMarked) return aMarked - bMarked
-      return a.repoAlias.localeCompare(b.repoAlias)
-    })
+    const q = searchQuery.trim()
+    if (!q) {
+      return out.sort((a, b) => {
+        const aMarked = a.mark ? 0 : 1
+        const bMarked = b.mark ? 0 : 1
+        if (aMarked !== bMarked) return aMarked - bMarked
+        return a.repoAlias.localeCompare(b.repoAlias)
+      })
+    }
+    return out
+      .map((row) => ({
+        row,
+        score: scoreSearchFields(q, [row.repoAlias], [row.repoId, row.mark?.reason]),
+      }))
+      .filter((entry): entry is { row: ProjectRowModel; score: number } => entry.score !== null)
+      .sort((left, right) => {
+        if (left.score !== right.score) return left.score - right.score
+        const aMarked = left.row.mark ? 0 : 1
+        const bMarked = right.row.mark ? 0 : 1
+        if (aMarked !== bMarked) return aMarked - bMarked
+        return left.row.repoAlias.localeCompare(right.row.repoAlias)
+      })
+      .map((entry) => entry.row)
   }, [marks, projects, searchQuery, taskId])
 
   const visibleRows = useMemo(() => {

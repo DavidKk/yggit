@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 
 import { ROOT_PATH } from '@/constants/paths'
 import { maskUserHomePath } from '@/lib/format-home-path'
+import { resolvePrimaryBranchName } from '@/lib/git/branch-hygiene'
 import { GIT_LOG_PAGE_SIZE, normalizeRemote } from '@/lib/git/identity'
 import {
   GIT_BRANCH_REF_FORMAT,
@@ -419,11 +420,12 @@ export async function enrichWorktreeDirtyState(worktrees: GitWorktreeEntry[], ac
   )
 }
 
-export async function readGitLog(input?: { repo?: string; branch?: string; ref?: string; skip?: number; locate?: string }): Promise<GitLogView> {
+export async function readGitLog(input?: { repo?: string; branch?: string; ref?: string; skip?: number; locate?: string; fast?: boolean }): Promise<GitLogView> {
   if (input?.repo && parseGitHubRepo(input.repo)) {
     return await readRemoteGitLog(input.repo, input.branch || input.ref, input.skip)
   }
   const repo = await resolveGitRepo(input?.repo)
+  const isFast = Boolean(input?.fast)
   const ephemeralRepo = isEphemeralRepoPath(repo)
   if (!ephemeralRepo) {
     writeLastOpenedRepo(repo)
@@ -449,9 +451,9 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
       gitOptional(repo, ['for-each-ref', 'refs/tags', '--sort=-creatordate', '--format=%(refname:short)%00%(*objectname)%00%(objectname)']),
       gitOptional(repo, ['stash', 'list', '--format=%gd%x1f%H%x1f%P%x1f%cI%x1f%gs']),
       gitOptional(repo, ['worktree', 'list', '--porcelain']),
-      gitOptional(repo, ['submodule', 'status']),
+      isFast ? Promise.resolve('') : gitOptional(repo, ['submodule', 'status']),
       readLogPage(repo, historyRef, startIndex),
-      readWorktree(repo),
+      isFast ? Promise.resolve(null) : readWorktree(repo),
       originUrl(repo),
       getProjectRemotes(repo),
     ])
@@ -468,17 +470,24 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
   }
   const remotes = parseGitRemotes(remoteText)
   const parsedStashes = parseGitStashes(stashText)
-  const { primaryBranch, branches, stashes } = await enrichRepoHygieneMetadata({
-    repo,
-    branches: rawBranches,
-    remotes,
-    stashes: parsedStashes,
-    gitOptional,
-  })
+  const { primaryBranch, branches, stashes } = isFast
+    ? {
+        primaryBranch: resolvePrimaryBranchName(rawBranches, remotes),
+        branches: rawBranches,
+        stashes: parsedStashes,
+      }
+    : await enrichRepoHygieneMetadata({
+        repo,
+        branches: rawBranches,
+        remotes,
+        stashes: parsedStashes,
+        gitOptional,
+      })
 
   const requested = (input?.branch || '').trim()
   const branch = requested && branches.some((item) => item.name === requested) ? requested : head
-  const worktrees = await enrichWorktreeDirtyState(buildWorktreeEntries(worktreeText, repo), repo, status)
+  const rawWorktreeEntries = buildWorktreeEntries(worktreeText, repo)
+  const worktrees = isFast ? rawWorktreeEntries : await enrichWorktreeDirtyState(rawWorktreeEntries, repo, status)
   return {
     repo,
     displayPath: displayPath(repo),
@@ -493,12 +502,13 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
     tags: parseGitTags(tagText),
     stashes,
     worktrees,
-    submodules: parseGitSubmodules(submoduleText, repo),
+    submodules: isFast ? [] : parseGitSubmodules(submoduleText, repo),
     commits: page.commits,
     hasMore: page.hasMore,
     hasPrev: startIndex > 0,
     startIndex,
     marks: readBranchMarks(repo),
     worktree: status,
+    ...(isFast ? { dehydrated: true } : {}),
   }
 }

@@ -39,8 +39,8 @@ function pageExtensions(target: BuildTarget): string[] {
 
 export default function nextConfig(phase: string): NextConfig {
   const target = buildTarget(phase)
-  const electron = (process.env.YGGIT_ELECTRON_BUILD || process.env.CHAYA_ELECTRON_BUILD) === '1'
-  if (electron && target === 'cloud') throw new Error('YGGIT_ELECTRON_BUILD 需要 server 构建，不能与 cloud 同时开启')
+  const desktop = (process.env.YGGIT_DESKTOP_BUILD || process.env.YGGIT_ELECTRON_BUILD || process.env.CHAYA_ELECTRON_BUILD) === '1'
+  if (desktop && target === 'cloud') throw new Error('YGGIT_DESKTOP_BUILD 需要 server 构建，不能与 cloud 同时开启')
   const customDistDir = process.env.NEXT_DIST_DIR?.trim()
   return {
     ...(customDistDir ? { distDir: customDistDir } : {}),
@@ -62,10 +62,8 @@ export default function nextConfig(phase: string): NextConfig {
         { source: '/translate/:path*', destination: '/', permanent: false },
       ]
     },
-    // Native PTY binding (Gemini / Antigravity login); bundling would drop its prebuilt `.node` files.
-    serverExternalPackages: ['@lydell/node-pty'],
-    // Electron installers need standalone; skip for Vercel / plain `next build`
-    ...(electron ? { output: 'standalone' as const } : {}),
+    // Desktop installers need standalone; skip for Vercel / plain `next build`
+    ...(desktop ? { output: 'standalone' as const } : {}),
     webpack(config, { dev, isServer }) {
       if (!isServer) {
         config.resolve = config.resolve || {}

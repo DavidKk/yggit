@@ -39,6 +39,7 @@ export function WorktreeRow({
   scene,
   nodeX: explicitNodeX,
   pinnedSide = null,
+  isBranchDimmed = false,
   headIndex,
   selectedHash,
   contextMenu,
@@ -51,6 +52,7 @@ export function WorktreeRow({
   scene: ReturnType<typeof graphScene>
   nodeX?: number
   pinnedSide?: 'left' | 'right' | null
+  isBranchDimmed?: boolean
   headIndex: number
   selectedHash?: string
   contextMenu: GraphContextMenu | null
@@ -86,6 +88,7 @@ export function WorktreeRow({
         className="git-graph-col-pill"
         data-pinned={pinnedSide ?? undefined}
         data-selected={isSelected ? 'true' : 'false'}
+        data-branch-dimmed={isBranchDimmed && !isSelected ? 'true' : undefined}
         style={{ '--row-tint': color, '--node-x': `${nodeX}px`, '--node-radius': `${nodeRadius}px` } as CSSProperties}
       />
       <div className="git-message-col-pill" data-selected={isSelected ? 'true' : 'false'} style={{ '--row-tint': color } as CSSProperties} />
@@ -94,7 +97,10 @@ export function WorktreeRow({
         tabIndex={0}
         aria-selected={isSelected}
         data-git-commit-hash={GIT_WORKTREE_HASH}
-        className="group/commit grid h-[26px] max-h-[26px] w-full min-w-0 cursor-pointer select-text items-center justify-start gap-0 rounded-none border-0 bg-transparent px-0 text-left leading-none font-normal outline-none focus:outline-none focus-visible:outline-none"
+        className={cn(
+          'group/commit grid h-[26px] max-h-[26px] w-full min-w-0 cursor-pointer select-text items-center justify-start gap-0 rounded-none border-0 bg-transparent px-0 text-left leading-none font-normal outline-none focus:outline-none focus-visible:outline-none transition-opacity duration-150',
+          isBranchDimmed && !isSelected && 'opacity-25 hover:opacity-100'
+        )}
         style={{ gridTemplateColumns: columns }}
         onClick={() => {
           const sel = window.getSelection()
@@ -152,6 +158,7 @@ export function StashRow({
   scene,
   nodeX: explicitNodeX,
   pinnedSide = null,
+  isBranchDimmed = false,
   selectedHash,
   findNeedle,
   contextMenu,
@@ -163,6 +170,7 @@ export function StashRow({
   scene: ReturnType<typeof graphScene>
   nodeX?: number
   pinnedSide?: 'left' | 'right' | null
+  isBranchDimmed?: boolean
   selectedHash?: string
   findNeedle: string
   contextMenu: GraphContextMenu | null
@@ -185,6 +193,7 @@ export function StashRow({
         className="git-graph-col-pill"
         data-pinned={pinnedSide ?? undefined}
         data-selected={selected ? 'true' : 'false'}
+        data-branch-dimmed={isBranchDimmed && !selected ? 'true' : undefined}
         style={{ '--row-tint': color, '--node-x': `${nodeX}px`, '--node-radius': `${nodeRadius}px` } as CSSProperties}
       />
       <div className="git-message-col-pill" data-selected={selected ? 'true' : 'false'} style={{ '--row-tint': color } as CSSProperties} />
@@ -194,8 +203,9 @@ export function StashRow({
         aria-selected={selected}
         data-git-commit-hash={stash.hash}
         className={cn(
-          'group/commit grid h-[26px] max-h-[26px] w-full min-w-0 cursor-pointer select-text items-center justify-start gap-0 rounded-none border-0 bg-transparent px-0 text-left leading-none font-normal outline-none focus:outline-none focus-visible:outline-none',
-          findNeedle && !findHit && 'opacity-35'
+          'group/commit grid h-[26px] max-h-[26px] w-full min-w-0 cursor-pointer select-text items-center justify-start gap-0 rounded-none border-0 bg-transparent px-0 text-left leading-none font-normal outline-none focus:outline-none focus-visible:outline-none transition-opacity duration-150',
+          findNeedle && !findHit && 'opacity-35',
+          isBranchDimmed && !selected && 'opacity-25 hover:opacity-100'
         )}
         style={{ gridTemplateColumns: columns }}
         onClick={() => {

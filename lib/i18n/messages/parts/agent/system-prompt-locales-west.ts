@@ -1,7 +1,7 @@
 import type { SystemPromptLocaleKeys } from './system-prompt-locales'
 
 export const systemPromptFr: SystemPromptLocaleKeys = {
-  tabPrompts: 'System Prompts',
+  tabPrompts: 'Prompts système',
   promptsSectionDesc: 'Gérez vos invites système personnalisées ci-dessus et consultez les modèles intégrés ci-dessous. Cliquez sur un titre pour ouvrir le détail.',
   promptsPresetCardTitle: 'Modèles intégrés',
   promptsPresetCardDesc: 'Instructions par défaut sélectionnées selon le type de modèle. Cliquez sur un titre pour consulter le texte.',
@@ -155,7 +155,7 @@ export const systemPromptDe: SystemPromptLocaleKeys = {
 }
 
 export const systemPromptEs: SystemPromptLocaleKeys = {
-  tabPrompts: 'System Prompts',
+  tabPrompts: 'Prompts del sistema',
   promptsSectionDesc: 'Administra prompts del sistema personalizados arriba y consulta las plantillas integradas abajo. Haz clic en un título para ver los detalles.',
   promptsPresetCardTitle: 'Plantillas integradas',
   promptsPresetCardDesc: 'Instrucciones predeterminadas según el tipo de modelo. Haz clic en un título para ver el contenido.',
@@ -231,7 +231,7 @@ export const systemPromptEs: SystemPromptLocaleKeys = {
 }
 
 export const systemPromptPtBR: SystemPromptLocaleKeys = {
-  tabPrompts: 'System Prompts',
+  tabPrompts: 'Prompts do sistema',
   promptsSectionDesc: 'Gerencie prompts personalizados acima e visualize os padrões integrados abaixo. Clique em um título para abrir os detalhes.',
   promptsPresetCardTitle: 'Padrões integrados',
   promptsPresetCardDesc: 'Instruções padrão correspondentes ao tipo de modelo. Clique em um título para visualizar.',
@@ -307,7 +307,7 @@ export const systemPromptPtBR: SystemPromptLocaleKeys = {
 }
 
 export const systemPromptRu: SystemPromptLocaleKeys = {
-  tabPrompts: 'System Prompts',
+  tabPrompts: 'Системные промпты',
   promptsSectionDesc: 'Управляйте пользовательскими системными промптами сверху и просматривайте встроенные шаблоны снизу. Нажмите на заголовок для просмотра деталей.',
   promptsPresetCardTitle: 'Встроенные шаблоны',
   promptsPresetCardDesc: 'Системные инструкции по умолчанию для разных типов моделей. Нажмите на заголовок для просмотра.',
