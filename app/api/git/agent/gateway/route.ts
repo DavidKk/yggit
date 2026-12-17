@@ -4,6 +4,7 @@ import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
 import { resolveStoredApiKey } from '@/lib/security/credential-vault'
 import { executePinnedOutboundResponse, sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { forwardAuthenticatedTeamRequest, getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 export const runtime = 'nodejs'
 
@@ -17,6 +18,25 @@ export const POST = defineApiRoute('post:/api/git/agent/gateway', async ({ reque
   try {
     const payload = await request.json()
     const { endpoint, apiKey, profileId, headers: customHeaders = {}, ...chatBody } = payload
+
+    const teamStatus = getClientTeamBindingStatus()
+    const isTeamProfile = typeof profileId === 'string' && profileId.startsWith('team:')
+    if (teamStatus.connected && (isTeamProfile || teamStatus.governance?.lockPersonalModels !== false)) {
+      const teamModelId = isTeamProfile ? profileId.slice('team:'.length) : undefined
+      const teamRes = await forwardAuthenticatedTeamRequest('/api/team/llm/completions', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...chatBody,
+          ...(teamModelId ? { model: teamModelId } : {}),
+        }),
+      })
+      const teamData = await teamRes.json().catch(() => null)
+      if (!teamRes.ok) {
+        return apiBadRequest(teamData?.error || `Team LLM Gateway returned ${teamRes.status}`)
+      }
+      return teamData
+    }
+
     const resolvedApiKey =
       typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : typeof profileId === 'string' && profileId.trim() ? resolveStoredApiKey(profileId.trim()) : undefined
 

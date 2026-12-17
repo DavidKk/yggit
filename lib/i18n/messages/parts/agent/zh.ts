@@ -6,6 +6,7 @@ import { mcpInboundZh } from './mcp-inbound-locales'
 import { memoryZh } from './memory-locales'
 import { platformAuthZh } from './platform-auth-locales'
 import { systemPromptZh } from './system-prompt-locales'
+import { teamZh } from './team-locales'
 
 export const gitAgentZh: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -1038,5 +1039,6 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     ...systemPromptZh,
     ...platformAuthZh,
     ...mcpInboundZh,
+    ...teamZh,
   },
 }

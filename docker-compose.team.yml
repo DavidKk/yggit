@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: yggit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yggit_change_me}
+      POSTGRES_DB: yggit_team
+    volumes:
+      - yggit_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U yggit -d yggit_team']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  yggit-team-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.team
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '${YGGIT_TEAM_PORT:-9009}:9009'
+    environment:
+      PORT: '9009'
+      DATABASE_URL: postgres://yggit:${POSTGRES_PASSWORD:-yggit_change_me}@postgres:5432/yggit_team
+      YGGIT_DATA_DIR: /data
+      YGGIT_EMBEDDING_DIM: '${YGGIT_EMBEDDING_DIM:-1536}'
+    volumes:
+      - yggit_team_vault:/data
+
+volumes:
+  yggit_pg_data:
+  yggit_team_vault:

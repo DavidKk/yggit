@@ -1,11 +1,28 @@
-// Service Worker for static assets and media caching only (never caches API/Git data or HTML documents).
-const STATIC_CACHE = 'yggit-static-v1'
+// Service Worker for static assets, media caching, and Web notification click routing.
+// Never caches API/Git data, HTML documents, or non-immutable Next.js dev/Turbopack chunks.
+const STATIC_CACHE = 'yggit-static-v2'
 const MEDIA_CACHE = 'yggit-media-v1'
 
 const MEDIA_EXTENSIONS = /\.(?:png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|mp3|ogg|wav)$/i
 
+function isDevOrTurbopackAsset(url) {
+  const pathname = url.pathname
+  return (
+    pathname.includes('turbopack') ||
+    pathname.includes('hmr-client') ||
+    pathname.includes('next-devtools') ||
+    pathname.startsWith('/_next/webpack-hmr') ||
+    /\._\.(?:js|css)$/.test(pathname)
+  )
+}
+
 function isImmutableNextStatic(url) {
-  return url.pathname.startsWith('/_next/static/')
+  return url.pathname.startsWith('/_next/static/') && !isDevOrTurbopackAsset(url)
+}
+
+function hasImmutableCacheHeader(response) {
+  const cacheControl = (response && response.headers && response.headers.get('cache-control')) || ''
+  return /\bimmutable\b/i.test(cacheControl)
 }
 
 function isStaticMediaAsset(url) {
@@ -37,14 +54,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith('/api/') || request.mode === 'navigate') return
 
-  // Content-hashed Next.js static bundles: CacheFirst
+  // Only cache genuinely immutable production Next.js static bundles (never `next dev` no-cache chunks)
   if (isImmutableNextStatic(url)) {
     event.respondWith(
       caches.open(STATIC_CACHE).then(async (cache) => {
         const cached = await cache.match(request)
-        if (cached) return cached
+        if (cached) {
+          if (hasImmutableCacheHeader(cached)) {
+            return cached
+          }
+          void cache.delete(request)
+        }
         const response = await fetch(request)
-        if (response.ok) {
+        if (response.ok && hasImmutableCacheHeader(response)) {
           void cache.put(request, response.clone())
         }
         return response

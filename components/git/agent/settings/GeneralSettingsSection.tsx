@@ -7,6 +7,7 @@ import { LuArrowUpRight, LuMonitor, LuMoon, LuSun } from 'react-icons/lu'
 import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
 import { Badge, FormField, FormSection, Select, SwitchToggle } from '@/components/sk'
+import { TeamConnectionSettingsCard } from '@/components/team/TeamConnectionSettingsCard'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { useGitDriver } from '@/lib/git/driver'
 import type { LocalePreference } from '@/lib/i18n'
@@ -98,6 +99,7 @@ export function GeneralSettingsSection() {
         </FormSection>
       </SettingsSectionCard>
 
+      <TeamConnectionSettingsCard />
       <AppUpdateSettingsCard />
       <NotificationSettingsCard />
       <StorageSettingsSection />

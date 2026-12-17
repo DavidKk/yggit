@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import React from 'react'
+import React, { useState } from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
@@ -11,28 +11,48 @@ import { UsersSettingsSection } from '@/components/git/agent/settings/UsersSetti
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
+import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { getLastGitUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 
+import { AdminGovernancePanel } from './AdminGovernancePanel'
+import { AdminModelsPanel } from './AdminModelsPanel'
+import { AdminOAuthProvidersPanel } from './AdminOAuthProvidersPanel'
 import { type AdminSectionKey, AdminSideNav } from './AdminSideNav'
+import { AdminTeamUsersPanel } from './AdminTeamUsersPanel'
 
 interface AdminPageContentProps {
   section?: AdminSectionKey
 }
 
+function parseTabParam(raw: string | null, fallback: AdminSectionKey): AdminSectionKey {
+  if (raw === 'users' || raw === 'models' || raw === 'oauth' || raw === 'governance') return raw
+  return fallback
+}
+
 /**
- * Standalone Admin Console layout isolated from user-level Settings routes.
- * Mirrors the calm workspace rail & card structure while strictly gating access by admin role.
+ * Client-embedded Admin Console unlocked for Team Server `admin` roles (or local standalone admins).
  */
-export function AdminPageContent({ section = 'users' }: AdminPageContentProps = {}) {
+export function AdminPageContent({ section: defaultSection = 'users' }: AdminPageContentProps = {}) {
   const t = useT()
   const router = useRouter()
   const searchParams = useSearchParams()
   const { session } = useAuthSession()
-  const canViewAdmin = canAccessAdminUsersSettings(session)
+  const { status: teamStatus, isTeamAdmin } = useTeamClientBinding()
+
+  const canViewLocalAdmin = canAccessAdminUsersSettings(session)
+  const canViewAdmin = isTeamAdmin || canViewLocalAdmin
   const inWorkspace = useInWorkspaceHeader()
+
+  const [selectedTab, setSelectedTab] = useState<AdminSectionKey>(() => parseTabParam(searchParams.get('tab'), defaultSection))
+  const activeTab: AdminSectionKey = parseTabParam(searchParams.get('tab'), selectedTab)
+
+  const handleSelectSection = (next: AdminSectionKey) => {
+    setSelectedTab(next)
+    router.replace(next === 'users' ? '/admin' : `/admin?tab=${next}`)
+  }
 
   const handleBack = () => {
     const returnTo = searchParams.get('returnTo') || searchParams.get('from')
@@ -45,12 +65,46 @@ export function AdminPageContent({ section = 'users' }: AdminPageContentProps = 
 
   const sectionMeta: Record<AdminSectionKey, { title: string; desc: string }> = {
     users: {
-      title: t('gitAgent.tabUsers') || 'Users & Access',
-      desc: t('gitAgent.usersSectionDesc') || 'Manage login requirements, built-in RBAC users/roles, and external authentication adapters.',
+      title: t('gitAgent.teamAdminNavUsers') || t('gitAgent.tabUsers') || 'Members & Roles',
+      desc: t('gitAgent.usersSectionDesc') || 'Manage login requirements, RBAC users/roles, and external authentication adapters.',
+    },
+    models: {
+      title: t('gitAgent.teamAdminNavModels') || 'AI & Vector Gateway',
+      desc: t('gitAgent.teamAdminModelsDesc') || 'Configure unified team Chat, Specialist, and /v1/embeddings Vector models.',
+    },
+    oauth: {
+      title: t('gitAgent.teamAdminNavOAuth') || 'Git Platform OAuth',
+      desc: t('gitAgent.teamAdminOAuthDesc') || 'Configure GitHub / GitLab OAuth Client IDs once for the whole team.',
+    },
+    governance: {
+      title: t('gitAgent.teamAdminNavGovernance') || 'Governance & Knowledge',
+      desc: t('gitAgent.teamAdminGovernanceDesc') || 'Manage team-enforced locks, MR check policies, and pgvector architecture specs.',
     },
   }
 
-  const activeMeta = sectionMeta[section]
+  const activeMeta = sectionMeta[activeTab]
+
+  const renderActiveSection = () => {
+    if (activeTab === 'users') {
+      return isTeamAdmin ? <AdminTeamUsersPanel currentUserId={teamStatus.user?.id} /> : <UsersSettingsSection />
+    }
+    if (!isTeamAdmin) {
+      return (
+        <SettingsSectionCard title={activeMeta.title} description={t('gitAgent.teamAdminNotBoundHint') || ''}>
+          <button
+            type="button"
+            onClick={() => router.push('/local/settings/general')}
+            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink hover:bg-panel-2 cursor-pointer"
+          >
+            <span>{t('gitAgent.tabGeneral') || 'Open General Settings'}</span>
+          </button>
+        </SettingsSectionCard>
+      )
+    }
+    if (activeTab === 'models') return <AdminModelsPanel />
+    if (activeTab === 'oauth') return <AdminOAuthProvidersPanel />
+    return <AdminGovernancePanel />
+  }
 
   return (
     <div className="flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden bg-paper text-ink select-text">
@@ -73,7 +127,7 @@ export function AdminPageContent({ section = 'users' }: AdminPageContentProps = 
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden bg-paper">
-        {canViewAdmin ? <AdminSideNav activeSection={section} /> : null}
+        {canViewAdmin ? <AdminSideNav activeSection={activeTab} onSelectSection={handleSelectSection} showTeamSections /> : null}
 
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="shrink-0 border-b border-line bg-paper-2 p-3">
@@ -99,7 +153,7 @@ export function AdminPageContent({ section = 'users' }: AdminPageContentProps = 
           <div className="@container/settings flex-1 min-h-0 overflow-y-auto p-3 pb-24">
             <div className="grid w-full gap-3">
               {canViewAdmin ? (
-                <UsersSettingsSection />
+                renderActiveSection()
               ) : (
                 <div className="max-w-xl">
                   <SettingsSectionCard

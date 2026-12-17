@@ -8,6 +8,7 @@ import { memoryCht } from './memory-locales'
 import { permissionsCht } from './permissions-locales-cjk'
 import { platformAuthCht } from './platform-auth-locales'
 import { systemPromptCht } from './system-prompt-locales'
+import { teamCht } from './team-locales'
 import { gitAgentZh } from './zh'
 
 export const gitAgentCht: { gitAgent: GitAgentMessages } = {
@@ -535,5 +536,6 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     ...systemPromptCht,
     ...platformAuthCht,
     ...mcpInboundCht,
+    ...teamCht,
   },
 }

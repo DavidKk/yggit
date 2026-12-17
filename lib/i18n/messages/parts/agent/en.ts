@@ -6,6 +6,7 @@ import { mcpInboundEn } from './mcp-inbound-locales'
 import { memoryEn } from './memory-locales'
 import { platformAuthEn } from './platform-auth-locales'
 import { systemPromptEn } from './system-prompt-locales'
+import { teamEn } from './team-locales'
 
 export const gitAgentEn: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -1044,5 +1045,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     ...systemPromptEn,
     ...platformAuthEn,
     ...mcpInboundEn,
+    ...teamEn,
   },
 }

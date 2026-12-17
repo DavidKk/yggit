@@ -1290,4 +1290,47 @@ export type GitAgentMessages = {
   mcpInboundStatusNotDetected?: string
   mcpInboundDistributeSuccess?: string
   mcpInboundRemoveSuccess?: string
+  teamConnTitle?: string
+  teamConnDesc?: string
+  teamServerUrlLabel?: string
+  teamServerUrlPlaceholder?: string
+  teamProbeBtn?: string
+  teamProbing?: string
+  teamNeedsSetupHint?: string
+  teamSetupTokenLabel?: string
+  teamAdminUserLabel?: string
+  teamAdminPassLabel?: string
+  teamBootstrapBtn?: string
+  teamLoginModePassword?: string
+  teamLoginModeToken?: string
+  teamLoginBtn?: string
+  teamConnectTokenBtn?: string
+  teamConnectedBadge?: string
+  teamSyncBtn?: string
+  teamDisconnectBtn?: string
+  teamOpenAdminBtn?: string
+  teamConnectedSuccess?: string
+  teamDisconnectedSuccess?: string
+  teamSyncedSuccess?: string
+  teamPatHeading?: string
+  teamPatDesc?: string
+  teamPatNamePlaceholder?: string
+  teamPatCreateBtn?: string
+  teamPatCopyMcpBtn?: string
+  teamPatCopiedToast?: string
+  teamPatRevokeBtn?: string
+  teamAdminNavUsers?: string
+  teamAdminNavModels?: string
+  teamAdminNavOAuth?: string
+  teamAdminNavGovernance?: string
+  teamAdminModelsDesc?: string
+  teamAdminOAuthDesc?: string
+  teamAdminGovernanceDesc?: string
+  teamAdminNotBoundHint?: string
+  teamManagedReadonlyBanner?: string
+  teamAdminSavedUserToast?: string
+  teamAdminSavedModelToast?: string
+  teamAdminSavedOAuthToast?: string
+  teamAdminSavedGovernanceToast?: string
+  teamAdminIndexedKnowledgeToast?: string
 }

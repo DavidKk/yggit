@@ -6,12 +6,13 @@ import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import { canUseDisk } from '@/lib/service-mode'
 import { listLocalPlatformCredentials, revokeLocalPlatformAuthorization } from '@/services/git/platform-device-oauth'
 import { authorizeGitHostCredentialOnly } from '@/services/git/projects'
+import { resolveEffectiveManagedOAuthProviders } from '@/services/team/client-binding'
 
 export const runtime = 'nodejs'
 
 export const GET = defineApiRoute('get:/api/git/auth/credentials', async () => {
   return apiOk({
-    definitions: resolveManagedOAuthProviders(),
+    definitions: canUseDisk() ? resolveEffectiveManagedOAuthProviders() : resolveManagedOAuthProviders(),
     credentials: canUseDisk() ? listLocalPlatformCredentials() : [],
   })
 })

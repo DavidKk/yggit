@@ -24,6 +24,7 @@ import {
   readConflictWorktreeFile,
 } from '@/services/git/mr-conflict-worktree'
 import { resolveGitRepo } from '@/services/git/read'
+import { forwardAuthenticatedTeamRequest, getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 import { runSpecialistAgent, type SpecialistLlmStepFn } from './specialist-runner'
 
@@ -235,6 +236,35 @@ export async function resolveBranchConflictsWithSpecialist(params: ResolveConfli
       QUICK_MR_WORKFLOW_PRESET_SKILL.content,
     ].join('\n')
 
+    // Query bound Team Server pgvector hybrid memory for prior conflict-resolution episodes & team architecture specs
+    let teamMemoryPromptBlock = ''
+    const teamBinding = getClientTeamBindingStatus()
+    const repoIdentityGuess = (params.remoteUrl || callerPath).replace(/^https?:\/\//i, '').replace(/\.git$/i, '')
+    if (teamBinding.connected) {
+      const memRes = await forwardAuthenticatedTeamRequest('/api/team/memory/query', {
+        method: 'POST',
+        body: JSON.stringify({
+          repoIdentity: repoIdentityGuess,
+          query: `conflict resolution ${sourceBranch} ${targetBranch} ${conflictFiles.join(' ')}`,
+          touchedPaths: conflictFiles,
+          limit: 3,
+        }),
+      }).catch(() => null)
+      const memJson = (await memRes?.json().catch(() => null)) as {
+        ok?: boolean
+        data?: { memories?: Array<{ title: string; summary: string }>; specChunks?: Array<{ heading: string; content: string }> }
+      } | null
+      const memories = memJson?.data?.memories || []
+      const specs = memJson?.data?.specChunks || []
+      if (memories.length > 0 || specs.length > 0) {
+        teamMemoryPromptBlock = [
+          'Team Historical Conflict Memories & Architecture Specs (from Team Server pgvector):',
+          ...memories.map((m) => `- [Prior Resolution] ${m.title}: ${m.summary.slice(0, 500)}`),
+          ...specs.map((s) => `- [Team Spec: ${s.heading}] ${s.content.slice(0, 500)}`),
+        ].join('\n')
+      }
+    }
+
     const userPrompt = [
       `Resolve all merge conflicts for \`${sourceBranch}\` -> \`${targetBranch}\` in isolated session \`${sessionId}\` (merge branch \`${mergeBranch}\`).`,
       `Conflicted files (${conflictFiles.length}): ${conflictFiles.join(', ')}`,
@@ -242,6 +272,7 @@ export async function resolveBranchConflictsWithSpecialist(params: ResolveConfli
         ? `Upstream removed/renamed symbol signals on ${targetBranch}: ${(preflight.upstreamRemovedSymbols as string[]).join('; ')}`
         : '',
       params.note?.trim() ? `Caller context / note: ${params.note.trim()}` : '',
+      teamMemoryPromptBlock,
       initialPreviews.filter(Boolean).length > 0
         ? `Initial 3-way conflict snapshots (stage1=base, stage2=targetBranch, stage3=sourceBranch, working=diff3 conflict markers):\n${JSON.stringify(initialPreviews.filter(Boolean), null, 2).slice(0, 12_000)}`
         : '',
@@ -307,6 +338,19 @@ export async function resolveBranchConflictsWithSpecialist(params: ResolveConfli
         agentSummary: runOutcome.finalContent,
         error: runOutcome.error || 'Conflict Specialist Agent finished without completing deterministic finalize verification.',
       }
+    }
+
+    if (teamBinding.connected && runOutcome.finalContent.trim()) {
+      void forwardAuthenticatedTeamRequest('/api/team/memory/record', {
+        method: 'POST',
+        body: JSON.stringify({
+          repoIdentity: repoIdentityGuess,
+          kind: 'conflict_resolution',
+          title: `Resolved conflicts: ${sourceBranch} -> ${targetBranch} (${conflictFiles.slice(0, 3).join(', ')})`,
+          summary: runOutcome.finalContent.slice(0, 2000),
+          touchedPaths: conflictFiles,
+        }),
+      }).catch(() => null)
     }
 
     return {

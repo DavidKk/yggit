@@ -20,6 +20,7 @@ import { inspectLocalCaseIssues } from '@/services/git/case-sensitivity'
 import { buildLocalGitEnv } from '@/services/git/local-auth'
 import { sanitizeRevisionArg } from '@/services/git/merge-perspective'
 import { parsePorcelainDirtyPaths, scanLocalRepoSensitiveFindings } from '@/services/git/sensitive-scan'
+import { getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 const execFileAsync = promisify(execFile)
 const CUSTOM_RULES_FILE = () => path.join(DATA_DIR, 'git-projects', 'mr-check-rules.json')
@@ -35,17 +36,26 @@ async function runGit(repo: string, args: string[], timeout = 12_000): Promise<s
 }
 
 export function loadPersistedMrCustomCheckRules(customFileOverride?: string): MrCustomCheckRule[] {
+  const teamRules = !customFileOverride ? getClientTeamBindingStatus().governance?.mrCheckRules || [] : []
   const targetFile = customFileOverride || CUSTOM_RULES_FILE()
+  let localRules: MrCustomCheckRule[] = []
   try {
-    if (!fs.existsSync(targetFile)) return []
-    const raw = fs.readFileSync(targetFile, 'utf8').trim()
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as { rules?: unknown }
-    if (!Array.isArray(parsed?.rules)) return []
-    return parsed.rules.filter((item): item is MrCustomCheckRule => Boolean(item && typeof item === 'object' && typeof (item as MrCustomCheckRule).id === 'string'))
+    if (fs.existsSync(targetFile)) {
+      const raw = fs.readFileSync(targetFile, 'utf8').trim()
+      if (raw) {
+        const parsed = JSON.parse(raw) as { rules?: unknown }
+        if (Array.isArray(parsed?.rules)) {
+          localRules = parsed.rules.filter((item): item is MrCustomCheckRule => Boolean(item && typeof item === 'object' && typeof (item as MrCustomCheckRule).id === 'string'))
+        }
+      }
+    }
   } catch {
-    return []
+    localRules = []
   }
+  const byId = new Map<string, MrCustomCheckRule>()
+  for (const r of localRules) byId.set(r.id, r)
+  for (const r of teamRules) byId.set(r.id, r)
+  return [...byId.values()]
 }
 
 function severityToFailureStatus(severity: MrCheckSeverity): 'blocked' | 'warned' {

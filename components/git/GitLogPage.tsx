@@ -21,6 +21,7 @@ import { useGitLogRepoLoader } from '@/components/git/hooks/useGitLogRepoLoader'
 import { useGitLogWebMcpBridge } from '@/components/git/hooks/useGitLogWebMcpBridge'
 import { useGitLogWindowEvents } from '@/components/git/hooks/useGitLogWindowEvents'
 import { useGitProjectActions } from '@/components/git/hooks/useGitProjectActions'
+import { useGitProjectCatalogState } from '@/components/git/hooks/useGitProjectCatalogState'
 import { useOptimisticGitActions } from '@/components/git/hooks/useOptimisticGitActions'
 import { useSegmentedHistory } from '@/components/git/hooks/useSegmentedHistory'
 import { useSelectedMrContext } from '@/components/git/hooks/useSelectedMrContext'
@@ -37,7 +38,6 @@ import {
   selectionFor,
   SIDEBAR_MIN,
   syncApplyViewUrl,
-  useGitProjectCatalogState,
 } from '@/components/git/log-page/gitLogUtils'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useGitSidebarWebMcp } from '@/components/git/sidebar/useGitSidebarWebMcp'

@@ -98,6 +98,13 @@ const POLICY_PERMISSION_MAP: Record<string, AuthPermission | null> = {
   'post:/api/mcp/distribute': 'repo:write',
   'delete:/api/mcp/distribute': 'repo:write',
   'post:/api/mcp/oauth/token': 'agent:use',
+  'get:/api/team/client': 'settings:read',
+  'post:/api/team/client': 'settings:read',
+  'delete:/api/team/client': 'settings:read',
+  'get:/api/team/proxy': 'settings:read',
+  'post:/api/team/proxy': 'settings:read',
+  'patch:/api/team/proxy': 'settings:read',
+  'delete:/api/team/proxy': 'settings:read',
 
   'proxy:git': 'proxy:use',
 
