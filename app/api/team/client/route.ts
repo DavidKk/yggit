@@ -6,7 +6,10 @@ import {
   disconnectTeamServer,
   getClientTeamBindingStatus,
   loginAndConnectTeamServer,
+  logoutTeamSession,
+  pauseTeamBinding,
   probeTeamServerHealth,
+  resumeTeamBinding,
   syncTeamBindingSnapshot,
 } from '@/services/team/client-binding'
 
@@ -18,7 +21,7 @@ export const GET = defineApiRoute('get:/api/team/client', async ({ request }) =>
   if (probeOrigin) {
     try {
       const probed = await probeTeamServerHealth(probeOrigin)
-      return apiOk(probed)
+      return apiOk({ ...probed, data: probed })
     } catch (error) {
       return apiErrorFromThrown(error, 'Failed to reach Team Server')
     }
@@ -26,7 +29,7 @@ export const GET = defineApiRoute('get:/api/team/client', async ({ request }) =>
 
   const shouldRefresh = url.searchParams.get('refresh') === '1'
   const status = shouldRefresh ? await syncTeamBindingSnapshot() : getClientTeamBindingStatus()
-  return apiOk({ status })
+  return apiOk({ status, data: { status } })
 })
 
 export const POST = defineApiRoute('post:/api/team/client', async ({ request }) => {
@@ -42,7 +45,7 @@ export const POST = defineApiRoute('post:/api/team/client', async ({ request }) 
         displayName: typeof body?.displayName === 'string' ? body.displayName : undefined,
         password: typeof body?.password === 'string' ? body.password : '',
       })
-      return apiOk({ status })
+      return apiOk({ status, data: { status } })
     }
 
     if (action === 'login') {
@@ -51,7 +54,7 @@ export const POST = defineApiRoute('post:/api/team/client', async ({ request }) 
         username: typeof body?.username === 'string' ? body.username : '',
         password: typeof body?.password === 'string' ? body.password : '',
       })
-      return apiOk({ status })
+      return apiOk({ status, data: { status } })
     }
 
     if (action === 'token') {
@@ -59,15 +62,30 @@ export const POST = defineApiRoute('post:/api/team/client', async ({ request }) 
         serverOrigin: typeof body?.serverOrigin === 'string' ? body.serverOrigin : '',
         token: typeof body?.token === 'string' ? body.token : '',
       })
-      return apiOk({ status })
+      return apiOk({ status, data: { status } })
     }
 
     if (action === 'sync') {
       const status = await syncTeamBindingSnapshot()
-      return apiOk({ status })
+      return apiOk({ status, data: { status } })
     }
 
-    return apiBadRequest('Unsupported action. Expected "bootstrap" | "login" | "token" | "sync".')
+    if (action === 'pause') {
+      const status = pauseTeamBinding()
+      return apiOk({ status, data: { status } })
+    }
+
+    if (action === 'resume') {
+      const status = await resumeTeamBinding()
+      return apiOk({ status, data: { status } })
+    }
+
+    if (action === 'logout') {
+      const status = logoutTeamSession()
+      return apiOk({ status, data: { status } })
+    }
+
+    return apiBadRequest('Unsupported action. Expected "bootstrap" | "login" | "token" | "sync" | "pause" | "resume" | "logout".')
   } catch (error) {
     return apiErrorFromThrown(error, 'Failed to connect Team Server')
   }
@@ -75,5 +93,5 @@ export const POST = defineApiRoute('post:/api/team/client', async ({ request }) 
 
 export const DELETE = defineApiRoute('delete:/api/team/client', async () => {
   const status = disconnectTeamServer()
-  return apiOk({ status })
+  return apiOk({ status, data: { status } })
 })

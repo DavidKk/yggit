@@ -1,10 +1,9 @@
 'use client'
 
 import { Menu } from '@base-ui/react/menu'
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import React from 'react'
-import { LuLogOut, LuSettings, LuUser } from 'react-icons/lu'
+import { LuLaptop, LuLogIn, LuLogOut, LuServer, LuSettings, LuUser, LuUsers } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -17,21 +16,26 @@ import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
 import { DesktopUpdateReadyBadge } from '@/components/layout/DesktopUpdateReadyBadge'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { useWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
+import { useNotification } from '@/components/notification/useNotification'
 import { Tooltip } from '@/components/sk'
 import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
+import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastWorkspaceUrl, saveLastWorkspaceUrl } from '@/lib/git/last-git-url'
-import { isWebDualModeBuild, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { isCloudBuild, isWebDualModeBuild, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
 export function WorkspaceHeader() {
   const t = useT()
+  const router = useRouter()
   const pathname = usePathname() || ''
   const logicalPath = stripLocalPrefix(pathname)
   const { mode } = useGitDriver()
   const { session, logout } = useAuthSession()
+  const notify = useNotification()
+  const { status: teamStatus, logoutTeam, pauseTeam, resumeTeam, isModelLocked } = useTeamClientBinding()
   const modeHref = useModeHref()
   const ctx = useWorkspaceHeader()
   const { dockMode, setDockMode, isProcessing } = useAgent()
@@ -39,12 +43,37 @@ export function WorkspaceHeader() {
   const isAdmin = logicalPath.startsWith('/admin')
   const isDev = logicalPath.startsWith('/dev')
   const effectiveMode = isAdmin ? 'local' : mode
-  const showAuthControl = isAdmin || (effectiveMode !== 'local' && (session.authEnabled || Boolean(session.user)))
+
+  const activeUser =
+    effectiveMode === 'local'
+      ? teamStatus.connected && teamStatus.user
+        ? {
+            username: teamStatus.user.username,
+            displayName: teamStatus.user.displayName || teamStatus.user.username,
+            role: teamStatus.user.role,
+            source: 'team' as const,
+          }
+        : isAdmin && session.user
+          ? {
+              username: session.user.username,
+              displayName: session.user.displayName || session.user.username,
+              role: session.user.role,
+              source: session.user.source,
+            }
+          : null
+      : session.user
+        ? {
+            username: session.user.username,
+            displayName: session.user.displayName || session.user.username,
+            role: session.user.role,
+            source: session.user.source,
+          }
+        : null
+
   const hideAgent = logicalPath.startsWith('/dev') || isAdmin
   const isSidebarOpen = dockMode !== 'collapsed'
   const sidebarTooltip = isSidebarOpen ? t('gitAgent.collapseYggi') || 'Collapse Yggi' : t('gitAgent.wakeYggi') || 'Wake Yggi'
   const [lastWorkspaceHomeHref, setLastWorkspaceHomeHref] = React.useState(() => withDriverModePath('/git', effectiveMode))
-  const userInitial = (session.user?.displayName || session.user?.username || '').trim().slice(0, 1).toUpperCase()
 
   React.useEffect(() => {
     if (typeof window !== 'undefined' && (logicalPath.startsWith('/git') || logicalPath.startsWith('/workdesk'))) {
@@ -62,6 +91,61 @@ export function WorkspaceHeader() {
       : isSettings || isAdmin || isDev
         ? lastWorkspaceHomeHref
         : '/'
+
+  const isPausedTeamSession = effectiveMode === 'local' && !teamStatus.connected && Boolean(teamStatus.paused && teamStatus.serverOrigin)
+  const needsLoginAction =
+    !activeUser && !isPausedTeamSession && ((effectiveMode === 'local' && Boolean(teamStatus.serverOrigin)) || (effectiveMode === 'edge' && Boolean(session.authEnabled)))
+  const showConnectTeamEntry = effectiveMode === 'local' && !teamStatus.connected && !isPausedTeamSession && !teamStatus.serverOrigin && !isCloudBuild()
+
+  const profileLabel = activeUser
+    ? activeUser.displayName
+    : isPausedTeamSession
+      ? t('gitAgent.teamPersonalModeBadge') || 'Personal View'
+      : t('gitAgent.teamPersonalWorkspaceLabel') || 'Personal Workspace'
+
+  const handleOpenSettings = (subPath?: string) => {
+    if (logicalPath.startsWith('/git') || logicalPath.startsWith('/workdesk')) {
+      saveLastWorkspaceUrl(window.location.pathname + window.location.search)
+    }
+    router.push(modeHref(subPath || (isModelLocked ? '/settings/general' : '/settings/models')))
+  }
+
+  const handleUserSignOut = async () => {
+    if (effectiveMode === 'local' && (teamStatus.connected || isPausedTeamSession)) {
+      await logoutTeam()
+      if (isAdmin) {
+        router.replace('/login?next=%2Flocal%2Fsettings%2Fusers')
+      }
+      return
+    }
+    await logout()
+  }
+
+  const handleSwitchToPersonal = async () => {
+    try {
+      await pauseTeam()
+      notify.success(t('gitAgent.teamSwitchedToPersonalToast') || 'Switched to Personal View (team session kept)')
+      if (
+        logicalPath.startsWith('/settings/users') ||
+        logicalPath.startsWith('/settings/groups') ||
+        logicalPath.startsWith('/settings/oauth') ||
+        logicalPath.startsWith('/settings/governance')
+      ) {
+        router.replace(modeHref('/settings/general'))
+      }
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleSwitchToTeam = async () => {
+    try {
+      await resumeTeam()
+      notify.success(t('gitAgent.teamSwitchedToTeamToast') || 'Switched back to Team View')
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   return (
     <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
@@ -100,67 +184,108 @@ export function WorkspaceHeader() {
         <LocaleSwitcher compact />
 
         {!isAdmin ? (
-          <Tooltip content={t('gitAgent.settingsTitle')} placement="bottom">
-            <Link
-              href={modeHref('/settings/models')}
-              onClick={() => {
-                if (logicalPath.startsWith('/git') || logicalPath.startsWith('/workdesk')) {
-                  saveLastWorkspaceUrl(window.location.pathname + window.location.search)
-                }
-              }}
-              className={cn(dropdownTriggerClass, isSettings && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
-              aria-label={t('gitAgent.settingsTitle')}
+          <Menu.Root>
+            <Menu.Trigger
+              aria-label={profileLabel}
+              title={profileLabel}
+              data-testid="header-user-menu-trigger"
+              className={cn(
+                dropdownTriggerClass,
+                'size-7 justify-center px-0',
+                (isSettings || activeUser?.source === 'team') && 'border-accent/40 bg-accent/15 text-accent shadow-xs'
+              )}
             >
-              <LuSettings className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="sr-only @min-[1240px]/header:not-sr-only">{t('gitAgent.settingsTitle')}</span>
-            </Link>
-          </Tooltip>
-        ) : null}
-
-        {showAuthControl ? (
-          session.user ? (
-            <Menu.Root>
-              <Tooltip content={`${session.user.displayName} (${session.user.role})`} placement="bottom">
-                <Menu.Trigger
-                  aria-label={session.user.displayName}
-                  className={cn(
-                    dropdownTriggerClass,
-                    'size-7 justify-center rounded-full border-accent/35 bg-accent/15 px-0 text-xs font-semibold text-accent hover:border-accent/55 hover:bg-accent/20 hover:text-accent'
-                  )}
-                >
-                  {userInitial || <LuUser className="size-3.5 shrink-0" aria-hidden="true" />}
-                </Menu.Trigger>
-              </Tooltip>
-              <Menu.Portal>
-                <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
-                  <Menu.Popup aria-label={session.user.displayName} className={dropdownPopupClass}>
-                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
-                      <span className="max-w-36 truncate font-medium text-ink">{session.user.displayName}</span>
-                      <span className="rounded bg-mist px-1.5 py-0.5 text-[10px] text-ink-soft">{session.user.role}</span>
+              <LuUser className="size-3.5 shrink-0" aria-hidden="true" />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
+                <Menu.Popup aria-label={profileLabel} className={dropdownPopupClass}>
+                  <div className="flex flex-col gap-0.5 px-2.5 py-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 font-medium text-ink">
+                      {isPausedTeamSession ? (
+                        <LuLaptop className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                      ) : (
+                        <LuUser className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                      )}
+                      <span className="max-w-40 truncate">{profileLabel}</span>
                     </div>
-                    {session.user.source !== 'external' ? (
-                      <Menu.Item onClick={() => void logout()} className={dropdownItemClass}>
+                    {activeUser ? (
+                      <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
+                        @{activeUser.username}
+                        {activeUser.source === 'team' && (teamStatus.governance?.teamName || teamStatus.teamName)
+                          ? ` · ${teamStatus.governance?.teamName || teamStatus.teamName}`
+                          : ''}
+                      </span>
+                    ) : isPausedTeamSession && teamStatus.savedUser?.username ? (
+                      <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
+                        @{teamStatus.savedUser.username}
+                        {teamStatus.teamName ? ` · ${teamStatus.teamName}` : ''}
+                      </span>
+                    ) : null}
+                  </div>
+                  <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
+
+                  {effectiveMode === 'local' && activeUser?.source === 'team' ? (
+                    <Menu.Item data-testid="header-switch-personal-item" onClick={() => void handleSwitchToPersonal()} className={dropdownItemClass}>
+                      <span className="inline-flex items-center gap-2">
+                        <LuLaptop className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                        {t('gitAgent.teamSwitchToPersonalBtn') || 'Switch to Personal View'}
+                      </span>
+                    </Menu.Item>
+                  ) : isPausedTeamSession ? (
+                    <Menu.Item data-testid="header-switch-team-item" onClick={() => void handleSwitchToTeam()} className={dropdownItemClass}>
+                      <span className="inline-flex items-center gap-2 font-medium text-accent">
+                        <LuUsers className="size-3.5 shrink-0" aria-hidden="true" />
+                        {t('gitAgent.teamSwitchToTeamBtn') || 'Switch back to Team View'}
+                      </span>
+                    </Menu.Item>
+                  ) : null}
+
+                  <Menu.Item data-testid="header-settings-item" onClick={() => handleOpenSettings()} className={dropdownItemClass}>
+                    <span className="inline-flex items-center gap-2">
+                      <LuSettings className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                      {t('gitAgent.settingsTitle')}
+                    </span>
+                  </Menu.Item>
+
+                  {showConnectTeamEntry ? (
+                    <Menu.Item data-testid="header-connect-team-item" onClick={() => handleOpenSettings('/settings/team')} className={dropdownItemClass}>
+                      <span className="inline-flex items-center gap-2">
+                        <LuServer className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                        {t('gitAgent.teamConnectServerBtn') || 'Connect Team Server'}
+                      </span>
+                    </Menu.Item>
+                  ) : null}
+
+                  {(activeUser && activeUser.source !== 'external') || isPausedTeamSession ? (
+                    <>
+                      <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
+                      <Menu.Item onClick={() => void handleUserSignOut()} className={dropdownItemClass}>
                         <span className="inline-flex items-center gap-2">
                           <LuLogOut className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
                           {t('gitAgent.authLogoutBtn') || 'Sign Out'}
                         </span>
                       </Menu.Item>
-                    ) : null}
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
-          ) : (
-            <Tooltip content={t('gitAgent.authLoginSubmit') || 'Sign In'} placement="bottom">
-              <Link
-                href={`/login?next=${encodeURIComponent(pathname || '/git')}`}
-                className={cn(dropdownTriggerClass, 'size-7 justify-center rounded-full border-line/70 bg-panel-2/80 px-0')}
-                aria-label={t('gitAgent.authLoginSubmit') || 'Sign In'}
-              >
-                <LuUser className="size-3.5 shrink-0" aria-hidden="true" />
-              </Link>
-            </Tooltip>
-          )
+                    </>
+                  ) : needsLoginAction ? (
+                    <>
+                      <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
+                      <Menu.Item
+                        data-testid="header-login-item"
+                        onClick={() => router.push(`/login?next=${encodeURIComponent(pathname || withDriverModePath('/git', effectiveMode))}`)}
+                        className={dropdownItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2 font-medium text-accent">
+                          <LuLogIn className="size-3.5 shrink-0" aria-hidden="true" />
+                          {t('gitAgent.authLoginSubmit') || 'Sign In'}
+                        </span>
+                      </Menu.Item>
+                    </>
+                  ) : null}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
         ) : null}
 
         {!hideAgent && (
@@ -168,7 +293,7 @@ export function WorkspaceHeader() {
             <button
               type="button"
               onClick={() => setDockMode(isSidebarOpen ? 'collapsed' : 'dock-right')}
-              className={cn(dropdownTriggerClass, 'size-7 px-0 justify-center', isSidebarOpen && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
+              className={cn(dropdownTriggerClass, 'size-7 justify-center px-0', isSidebarOpen && 'border-accent/40 bg-accent/15 font-semibold text-accent shadow-xs')}
               aria-label={sidebarTooltip}
               aria-pressed={isSidebarOpen}
             >

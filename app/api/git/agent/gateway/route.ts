@@ -1,10 +1,10 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest } from '@/initializer/response'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
-import { resolveStoredApiKey } from '@/lib/security/credential-vault'
 import { executePinnedOutboundResponse, sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 import { forwardAuthenticatedTeamRequest, getClientTeamBindingStatus } from '@/services/team/client-binding'
+import { resolveScopedStoredApiKey } from '@/services/team/scoped-profile-store'
 
 export const runtime = 'nodejs'
 
@@ -38,7 +38,11 @@ export const POST = defineApiRoute('post:/api/git/agent/gateway', async ({ reque
     }
 
     const resolvedApiKey =
-      typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : typeof profileId === 'string' && profileId.trim() ? resolveStoredApiKey(profileId.trim()) : undefined
+      typeof apiKey === 'string' && apiKey.trim()
+        ? apiKey.trim()
+        : typeof profileId === 'string' && profileId.trim()
+          ? await resolveScopedStoredApiKey(profileId.trim())
+          : undefined
 
     const targetUrl = endpoint || 'https://ai-gateway.vercel.sh/v1/chat/completions'
     const incomingHost = request.headers.get('x-forwarded-host') || request.headers.get('host')

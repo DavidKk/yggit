@@ -251,7 +251,7 @@ async function dispatchTeamMcpTool(params: {
     }
 
     case 'yggit_get_team_governance': {
-      const governance = await authStore.getGovernanceBundle()
+      const governance = await authStore.getEffectiveGovernanceBundle(user)
       return { governance }
     }
 

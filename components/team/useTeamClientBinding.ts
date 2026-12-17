@@ -2,9 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import { ROLE_PERMISSIONS } from '@/lib/auth/types'
 import { useGitDriver } from '@/lib/git/driver'
 import { dispatchPlatformAuthUpdated } from '@/lib/git/platform-auth-registry'
 import { isCloudBuild } from '@/lib/git/route-mode'
+import { notifyManagedTeamSkillsUpdated } from '@/lib/skills/storage'
+import { syncWorkspaceScopeFromTeamStatus } from '@/lib/team/scoped-user-config'
+import { useTeamDebugOverride } from '@/lib/team/team-debug'
 import type { ClientTeamBindingStatus, TeamHealthResponse } from '@/lib/team/types'
 
 export const YGGIT_TEAM_BINDING_UPDATED_EVENT = 'yggit:team_binding_updated'
@@ -48,6 +52,7 @@ export function useTeamClientBinding() {
         } | null
         const resolvedStatus = body?.status ?? body?.data?.status
         if (res.ok && body?.ok && resolvedStatus) {
+          syncWorkspaceScopeFromTeamStatus(resolvedStatus)
           setStatus(resolvedStatus)
         }
       } finally {
@@ -96,6 +101,7 @@ export function useTeamClientBinding() {
     if (!res.ok || !body?.ok || !resolvedStatus) {
       throw new Error(extractApiErrorMessage(body?.error, `HTTP ${res.status}`))
     }
+    syncWorkspaceScopeFromTeamStatus(resolvedStatus)
     setStatus(resolvedStatus)
     dispatchTeamBindingUpdated()
     return resolvedStatus
@@ -110,19 +116,85 @@ export function useTeamClientBinding() {
     } | null
     const resolvedStatus = body?.status ?? body?.data?.status
     if (res.ok && resolvedStatus) {
+      syncWorkspaceScopeFromTeamStatus(resolvedStatus)
       setStatus(resolvedStatus)
     } else {
+      syncWorkspaceScopeFromTeamStatus({ connected: false })
       setStatus({ connected: false })
     }
     dispatchTeamBindingUpdated()
   }, [])
 
-  const isTeamAdmin = Boolean(status.connected && status.user?.role === 'admin')
-  const isModelLocked = Boolean(status.connected && status.user && status.user.role !== 'admin' && status.governance?.lockPersonalModels !== false)
-  const isRuleLocked = Boolean(status.connected && status.user && status.user.role !== 'admin' && status.governance?.lockPersonalRules !== false)
+  const debugMode = useTeamDebugOverride()
+
+  const effectiveStatus: ClientTeamBindingStatus =
+    debugMode === 'needs-setup' || debugMode === 'login'
+      ? { connected: false }
+      : debugMode === 'personal'
+        ? {
+            connected: false,
+            paused: true,
+            serverOrigin: status.serverOrigin || 'http://localhost:9010',
+            savedUser: status.user || {
+              id: 'debug-personal',
+              username: 'personal-preview',
+              displayName: 'Personal Mode',
+              role: 'developer',
+              permissions: [...ROLE_PERMISSIONS.developer],
+              source: 'builtin',
+              disabled: false,
+              createdAt: new Date(0).toISOString(),
+              updatedAt: new Date(0).toISOString(),
+            },
+          }
+        : debugMode === 'member' || debugMode === 'member-open'
+          ? {
+              connected: true,
+              paused: false,
+              serverOrigin: status.serverOrigin || 'http://localhost:9010',
+              user: {
+                id: 'debug-member',
+                username: status.user?.username || 'member-preview',
+                displayName: status.user?.displayName || 'Member Preview',
+                role: 'developer',
+                permissions: [...ROLE_PERMISSIONS.developer],
+                source: 'builtin',
+                disabled: false,
+                createdAt: new Date(0).toISOString(),
+                updatedAt: new Date(0).toISOString(),
+              },
+              llmGateway: status.llmGateway,
+              oauthProviders: status.oauthProviders,
+              governance: {
+                lockPersonalModels: debugMode === 'member',
+                lockPersonalRules: debugMode === 'member',
+                mandatorySecretScan: status.governance?.mandatorySecretScan ?? true,
+                mandatoryCaseCollisionGuard: status.governance?.mandatoryCaseCollisionGuard ?? true,
+                teamSkills: status.governance?.teamSkills || [],
+                mrCheckRules: status.governance?.mrCheckRules || [],
+              },
+            }
+          : status
+
+  const isTeamAdmin = Boolean(effectiveStatus.connected && effectiveStatus.user?.role === 'admin')
+  const isModelLocked = Boolean(
+    effectiveStatus.connected && effectiveStatus.user && effectiveStatus.user.role !== 'admin' && effectiveStatus.governance?.lockPersonalModels !== false
+  )
+  const isRuleLocked = Boolean(
+    effectiveStatus.connected && effectiveStatus.user && effectiveStatus.user.role !== 'admin' && effectiveStatus.governance?.lockPersonalRules !== false
+  )
+
+  useEffect(() => {
+    if (effectiveStatus.connected) {
+      notifyManagedTeamSkillsUpdated(effectiveStatus.governance?.teamSkills || [])
+    } else if (!loading) {
+      notifyManagedTeamSkillsUpdated([])
+    }
+  }, [effectiveStatus.connected, effectiveStatus.governance?.teamSkills, loading])
 
   return {
-    status,
+    status: effectiveStatus,
+    debugMode,
     loading,
     isTeamAdmin,
     isModelLocked,
@@ -132,6 +204,9 @@ export function useTeamClientBinding() {
     loginTeam: (params: { serverOrigin: string; username: string; password: string }) => postAction({ action: 'login', ...params }),
     connectWithToken: (params: { serverOrigin: string; token: string }) => postAction({ action: 'token', ...params }),
     syncPolicy: () => postAction({ action: 'sync' }),
+    pauseTeam: () => postAction({ action: 'pause' }),
+    resumeTeam: () => postAction({ action: 'resume' }),
+    logoutTeam: () => postAction({ action: 'logout' }),
     disconnect,
   }
 }

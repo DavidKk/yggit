@@ -455,7 +455,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     modelsEndpointPlaceholder: '默认 /models，或填相对路径 / 完整 URL',
     modelSelectNeedKeyPlaceholder: '请先填写上方 API Key，再拉取或输入模型 ID',
     modelSelectPlaceholder: '点击右侧按钮拉取，或直接输入模型 ID',
-    tabUsers: '用户与权限',
+    tabUsers: '成员管理',
     usersSectionDesc: '配置登录鉴权开关、内置用户角色权限（RBAC）及自部署外部认证系统对接。',
     authLoginTitle: '登录 Yggit',
     authLoginDesc: '当前实例已开启访问鉴权，请登录后查看仓库并执行操作。',

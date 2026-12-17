@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
 
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { canUseDisk } from '@/lib/service-mode'
+import { getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 import { hasEnvAdminPassword, isEnvAdminConfigured, isEnvAdminIdentifier, resolveEnvAdminSessionUser, verifyEnvAdminCredentials } from './env-admin'
 import { resolveRequiredPermissionForPolicy } from './policy'
@@ -147,7 +149,27 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
   }
 
   const rawToken = parseCookieValue(request.headers.get('cookie'), AUTH_COOKIE_NAME)
-  if (!rawToken) return null
+  if (!rawToken) {
+    if (canUseDisk() && process.env.YGGIT_AUTH_DB_PATH !== ':memory:') {
+      const teamBinding = getClientTeamBindingStatus()
+      const teamUser = teamBinding.connected ? teamBinding.user : null
+      if (teamUser && !teamUser.disabled) {
+        const now = Date.now()
+        return {
+          id: teamUser.id,
+          username: teamUser.username,
+          displayName: teamUser.displayName || teamUser.username,
+          role: teamUser.role,
+          permissions: resolveEffectivePermissions(teamUser.role, teamUser.permissions),
+          disabled: false,
+          source: teamUser.source,
+          createdAt: now,
+          updatedAt: now,
+        }
+      }
+    }
+    return null
+  }
 
   const payload = await verifySessionToken(rawToken, getOrCreateSessionSecret())
   if (!payload) return null

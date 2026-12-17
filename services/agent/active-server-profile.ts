@@ -1,7 +1,8 @@
 import type { AgentModelProfile } from '@/lib/agent/model-profiles'
 import { AGENT_PRESETS, type EphemeralAgentConfig } from '@/lib/agent/types'
 import { listStoredProfiles } from '@/lib/security/credential-vault'
-import { resolveUnsealedTeamBindingAuth } from '@/services/team/client-binding'
+import { getClientTeamBindingStatus, isPersonalModelMutationLocked, resolveUnsealedTeamBindingAuth } from '@/services/team/client-binding'
+import { readCachedTeamProfiles } from '@/services/team/scoped-profile-store'
 
 export interface ActiveServerLlmTarget {
   profileId: string
@@ -44,6 +45,25 @@ export function resolveActiveServerLlmTarget(): ActiveServerLlmTarget | null {
           temperature: 0.1,
         },
       }
+    }
+  }
+
+  const teamStatus = getClientTeamBindingStatus()
+  if (teamStatus.connected && !teamStatus.paused && teamStatus.serverOrigin && teamStatus.user?.id) {
+    if (isPersonalModelMutationLocked()) return null
+    const cachedTeam = readCachedTeamProfiles(teamStatus.serverOrigin, teamStatus.user.id)
+    if (!cachedTeam || cachedTeam.profiles.length === 0) return null
+    const active = cachedTeam.profiles.find((p) => p.id === cachedTeam.activeId)
+    const chosen = isProfileRunnableOnServer(active) ? active : cachedTeam.profiles.find((p) => isProfileRunnableOnServer(p))
+    if (!chosen) return null
+    return {
+      profileId: chosen.id,
+      profileName: chosen.name || chosen.config.model || chosen.config.provider,
+      config: {
+        ...chosen.config,
+        stream: false,
+        temperature: 0.1,
+      },
     }
   }
 

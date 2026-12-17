@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import React from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
@@ -8,14 +9,21 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
+import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useModeHref } from '@/lib/git/driver'
 import type { MessageKey } from '@/lib/i18n'
 import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 
+import { AgentSettingsShell } from './AgentSettingsShell'
 import { ModelChannelEditor } from './ModelChannelEditor'
+import { SettingsSectionSkeleton } from './SettingsSectionSkeleton'
 import { SettingsSideNav } from './SettingsSideNav'
+
+const AdminModelChannelEditor = dynamic(() => import('@/components/admin/AdminModelChannelEditor').then((m) => m.AdminModelChannelEditor), {
+  loading: () => <SettingsSectionSkeleton />,
+})
 
 interface Props {
   profileId?: string
@@ -28,6 +36,27 @@ export function ModelChannelEditPageContent({ profileId, isNew = false }: Props)
   const modeHref = useModeHref()
   const inWorkspace = useInWorkspaceHeader()
   const { profiles } = useAgent()
+  const { loading: teamLoading, isTeamAdmin } = useTeamClientBinding()
+
+  if (teamLoading) {
+    return (
+      <AgentSettingsShell section="models" itemId={isNew ? 'new' : profileId}>
+        <div className="max-w-4xl">
+          <SettingsSectionSkeleton />
+        </div>
+      </AgentSettingsShell>
+    )
+  }
+
+  if (isTeamAdmin) {
+    return (
+      <AgentSettingsShell section="models" itemId={isNew ? 'new' : profileId || 'new'}>
+        <div className="max-w-4xl">
+          <AdminModelChannelEditor modelId={isNew ? 'new' : profileId || 'new'} />
+        </div>
+      </AgentSettingsShell>
+    )
+  }
 
   const profile = profileId ? profiles.find((p) => p.id === profileId) : undefined
 

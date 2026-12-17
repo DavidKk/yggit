@@ -2,6 +2,8 @@
 
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { readScopedGeneralTheme, writeScopedGeneralTheme } from '@/lib/team/general-prefs'
+import { isTeamWorkspaceScopeActive, subscribeScopedUserConfig } from '@/lib/team/scoped-user-config'
 import {
   applyDocumentTheme,
   detectSystemTheme,
@@ -37,18 +39,30 @@ export function ThemeProvider({ children, initialTheme = 'dark', initialPreferen
   const theme = themeForPreference(preference, systemTheme)
 
   useEffect(() => {
-    const stored = readStoredTheme()
-    setPreference(stored ?? initialPreference)
+    const resolveEffective = () => {
+      if (isTeamWorkspaceScopeActive()) {
+        return readScopedGeneralTheme() ?? 'auto'
+      }
+      return readStoredTheme() ?? initialPreference
+    }
+    setPreference(resolveEffective())
     setSystemTheme(detectSystemTheme(initialTheme))
     setReady(true)
+
+    const unsubscribeScoped = subscribeScopedUserConfig(() => {
+      setPreference(resolveEffective())
+    }, ['general_prefs'])
 
     try {
       const mq = window.matchMedia('(prefers-color-scheme: dark)')
       const onChange = () => setSystemTheme(mq.matches ? 'dark' : 'light')
       mq.addEventListener('change', onChange)
-      return () => mq.removeEventListener('change', onChange)
+      return () => {
+        unsubscribeScoped()
+        mq.removeEventListener('change', onChange)
+      }
     } catch {
-      // Keep the resolved theme if media queries are unavailable.
+      return () => unsubscribeScoped()
     }
   }, [initialPreference, initialTheme])
 
@@ -56,13 +70,19 @@ export function ThemeProvider({ children, initialTheme = 'dark', initialPreferen
     // Leave the pre-paint result intact until browser preferences are restored.
     if (!ready) return
     applyDocumentTheme(theme)
-    writeStoredTheme(preference)
+    if (!isTeamWorkspaceScopeActive()) {
+      writeStoredTheme(preference)
+    }
     writeResolvedTheme(theme)
   }, [theme, preference, ready])
 
   const setTheme = useCallback((next: ThemePreference) => {
     setPreference(next)
-    writeStoredTheme(next)
+    if (isTeamWorkspaceScopeActive()) {
+      writeScopedGeneralTheme(next)
+    } else {
+      writeStoredTheme(next)
+    }
   }, [])
 
   useEffect(() => {

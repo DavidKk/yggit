@@ -1,3 +1,5 @@
+import { isTeamWorkspaceScopeActive, readScopedUserConfig, subscribeScopedUserConfig, writeScopedUserConfig } from '@/lib/team/scoped-user-config'
+
 import { isSmallModelConfig } from './model-context-window'
 import {
   AGENT_SYSTEM_PROMPT,
@@ -82,43 +84,53 @@ function emptyStoredState(): StoredSystemPromptsState {
   }
 }
 
+function normalizeStoredState(parsed: Partial<StoredSystemPromptsState> | null): StoredSystemPromptsState {
+  if (!parsed || typeof parsed !== 'object') return emptyStoredState()
+  const customPrompts: AgentSystemPromptRecord[] = []
+  if (Array.isArray(parsed.customPrompts)) {
+    const seen = new Set<string>([PRESET_STANDARD_PROMPT_ID, PRESET_COMPACT_PROMPT_ID])
+    for (const item of parsed.customPrompts) {
+      if (!item || typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id)) continue
+      if (typeof item.name !== 'string' || !item.name.trim() || typeof item.content !== 'string' || !item.content.trim()) continue
+      seen.add(item.id)
+      customPrompts.push({
+        id: item.id,
+        name: item.name.trim(),
+        description: typeof item.description === 'string' ? item.description.trim() : '',
+        content: item.content,
+        kind: 'custom',
+        targetTier: item.targetTier === 'compact' ? 'compact' : 'standard',
+        updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : 0,
+      })
+    }
+  }
+  return {
+    version: 1,
+    customPrompts,
+  }
+}
+
 function readStoredState(): StoredSystemPromptsState {
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<Partial<StoredSystemPromptsState>>('system_prompts')
+    return normalizeStoredState(scoped)
+  }
   if (typeof window === 'undefined') return emptyStoredState()
   try {
     const raw = window.localStorage.getItem(SYSTEM_PROMPTS_STORAGE_KEY)
     if (!raw) return emptyStoredState()
-    const parsed = JSON.parse(raw) as Partial<StoredSystemPromptsState> | null
-    if (!parsed || typeof parsed !== 'object') return emptyStoredState()
-
-    const customPrompts: AgentSystemPromptRecord[] = []
-    if (Array.isArray(parsed.customPrompts)) {
-      const seen = new Set<string>([PRESET_STANDARD_PROMPT_ID, PRESET_COMPACT_PROMPT_ID])
-      for (const item of parsed.customPrompts) {
-        if (!item || typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id)) continue
-        if (typeof item.name !== 'string' || !item.name.trim() || typeof item.content !== 'string' || !item.content.trim()) continue
-        seen.add(item.id)
-        customPrompts.push({
-          id: item.id,
-          name: item.name.trim(),
-          description: typeof item.description === 'string' ? item.description.trim() : '',
-          content: item.content,
-          kind: 'custom',
-          targetTier: item.targetTier === 'compact' ? 'compact' : 'standard',
-          updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : 0,
-        })
-      }
-    }
-
-    return {
-      version: 1,
-      customPrompts,
-    }
+    return normalizeStoredState(JSON.parse(raw) as Partial<StoredSystemPromptsState> | null)
   } catch {
     return emptyStoredState()
   }
 }
 
 function writeStoredState(state: StoredSystemPromptsState): void {
+  if (isTeamWorkspaceScopeActive()) {
+    void writeScopedUserConfig('system_prompts', state)
+    notifySystemPromptSubscribers()
+    return
+  }
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(SYSTEM_PROMPTS_STORAGE_KEY, JSON.stringify(state))
@@ -227,6 +239,7 @@ export function duplicateSystemPrompt(id: string, customName?: string): AgentSys
 
 export function subscribeSystemPrompts(listener: () => void): () => void {
   listeners.add(listener)
+  const unsubscribeScoped = subscribeScopedUserConfig(() => listener(), ['system_prompts'])
   if (typeof window !== 'undefined') {
     const onStorage = (event: StorageEvent) => {
       if (event.key === SYSTEM_PROMPTS_STORAGE_KEY) {
@@ -236,11 +249,13 @@ export function subscribeSystemPrompts(listener: () => void): () => void {
     window.addEventListener('storage', onStorage)
     return () => {
       listeners.delete(listener)
+      unsubscribeScoped()
       window.removeEventListener('storage', onStorage)
     }
   }
   return () => {
     listeners.delete(listener)
+    unsubscribeScoped()
   }
 }
 

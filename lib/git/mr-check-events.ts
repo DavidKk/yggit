@@ -8,6 +8,7 @@ export interface MrBranchPolicyConfig {
   allowedTargetGlobs?: string[]
   blockedTargetGlobs?: string[]
   requiredSourceGlobs?: string[]
+  blockedSourceGlobs?: string[]
 }
 
 export interface MrAncestryGuardConfig {

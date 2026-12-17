@@ -8,6 +8,7 @@ import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderCont
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
 import { getServerAuthSession } from '@/lib/auth/server-session'
 import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
+import { getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 export const metadata: Metadata = {
   title: 'Yggit',
@@ -17,13 +18,19 @@ export const metadata: Metadata = {
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { status, pathname } = await getServerAuthSession()
   const isAdminTarget = stripLocalPrefix(pathname || '').startsWith('/admin')
+  const isLocalClientRoute = driverModeFromPathname(pathname) === 'local' || isAdminTarget
 
-  if (status.authEnabled && !status.user) {
-    const targetNext = isAdminTarget ? '/admin' : pathname
-    if (status.needsSetup && (driverModeFromPathname(targetNext) === 'local' || isAdminTarget)) {
-      redirect(`/setup?next=${encodeURIComponent(targetNext)}`)
+  if (isLocalClientRoute) {
+    // In Personal/Desktop Client mode, user login exists exclusively when a Team Server is configured.
+    if (isAdminTarget) {
+      const teamBinding = getClientTeamBindingStatus()
+      if (teamBinding.serverOrigin && !teamBinding.connected) {
+        const targetNext = pathname && pathname !== '/admin' ? pathname : '/local/settings/users'
+        redirect(`/login?next=${encodeURIComponent(targetNext)}`)
+      }
     }
-    const nextParam = targetNext && targetNext !== '/' ? `?next=${encodeURIComponent(targetNext)}` : ''
+  } else if (status.authEnabled && !status.user) {
+    const nextParam = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : ''
     redirect(`/login${nextParam}`)
   }
 

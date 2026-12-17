@@ -51,8 +51,20 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Local data / config
+# Local data / config / databases
 /data/
+/.data/
+/.yggit-team/
+/team-data/
+/pgdata/
+/postgres-data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.dump
 *.config.local.json
 .cursor/
 .husky/

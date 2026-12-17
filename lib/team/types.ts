@@ -9,9 +9,20 @@ export interface TeamHealthResponse {
   ok: boolean
   service: 'yggit-team-server'
   version: string
+  teamName?: string
   needsSetup: boolean
   authModes: string[]
   embeddingDim: number
+}
+
+export interface TeamGroupSummary {
+  id: string
+  name: string
+  description: string
+  memberIds: string[]
+  memberCount: number
+  createdAt: string
+  updatedAt: string
 }
 
 export interface TeamUserSummary {
@@ -20,6 +31,7 @@ export interface TeamUserSummary {
   displayName: string
   role: AuthRole
   permissions: AuthPermission[]
+  groupIds?: string[]
   disabled: boolean
   source: 'builtin' | 'signet' | 'external' | 'env'
   createdAt: string
@@ -69,20 +81,41 @@ export interface TeamOAuthProviderAdminEntry {
   updatedAt?: string
 }
 
+export interface TeamSkillEntry {
+  id: string
+  name: string
+  description: string
+  content: string
+  enabled: boolean
+  /** Empty or omitted means distributed to all team members; otherwise restricted to matching group IDs. */
+  groupIds?: string[]
+  sourceType?: 'local' | 'github'
+  sourceUri?: string
+  sourceBranch?: string
+  sourceDirectory?: string
+  updatedAt?: string
+}
+
 export interface TeamGovernanceBundle {
+  teamName?: string
   lockPersonalModels: boolean
   lockPersonalRules: boolean
   mandatorySecretScan: boolean
   mandatoryCaseCollisionGuard: boolean
-  teamSkills: Array<{
-    id: string
-    name: string
-    description: string
-    content: string
-    enabled: boolean
-  }>
+  teamSkills: TeamSkillEntry[]
   mrCheckRules: MrCustomCheckRule[]
   updatedAt?: string
+}
+
+export const SYNCABLE_USER_CONFIG_KEYS = ['general_prefs', 'system_prompts', 'context_menus', 'mcp_servers', 'personal_skills', 'workdesk_rules', 'personal_models'] as const
+
+export type UserConfigKey = (typeof SYNCABLE_USER_CONFIG_KEYS)[number]
+
+export interface UserConfigEntry<T = unknown> {
+  configKey: UserConfigKey
+  payload: T
+  version: number
+  updatedAt: string
 }
 
 export interface TeamBootstrapPayload {
@@ -90,6 +123,7 @@ export interface TeamBootstrapPayload {
   llmGateway: TeamLlmGatewayPublicConfig
   oauthProviders: ManagedOAuthProviderDefinition[]
   governance: TeamGovernanceBundle
+  userConfigs?: Partial<Record<UserConfigKey, UserConfigEntry>>
 }
 
 export type TeamMemoryKind = 'conflict_resolution' | 'rollback_lesson' | 'troubleshooting'
@@ -142,11 +176,15 @@ export interface TeamBranchActivityItem {
 
 export interface ClientTeamBindingStatus {
   connected: boolean
+  paused?: boolean
   serverOrigin?: string
+  teamName?: string
   user?: TeamUserSummary | null
+  savedUser?: TeamUserSummary | null
   llmGateway?: TeamLlmGatewayPublicConfig | null
   oauthProviders?: ManagedOAuthProviderDefinition[]
   governance?: TeamGovernanceBundle | null
+  userConfigs?: Partial<Record<UserConfigKey, UserConfigEntry>>
   lastSyncedAt?: number
   syncError?: string
 }

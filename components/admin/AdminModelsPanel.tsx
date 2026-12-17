@@ -1,35 +1,36 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useState } from 'react'
-import { LuCpu, LuPlus, LuStar, LuTrash2 } from 'react-icons/lu'
+import { LuCpu, LuPencil, LuPlus, LuStar } from 'react-icons/lu'
 
 import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSectionCard'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Badge, Button, Select } from '@/components/sk'
-import { FORM_CONTROL_H, formControlChrome } from '@/components/sk/control'
+import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
+import { AGENT_PRESETS, type AgentProviderType } from '@/lib/agent/types'
+import { useModeHref } from '@/lib/git/driver'
 import type { TeamLlmGatewayModelEntry } from '@/lib/team/types'
-import { cn } from '@/lib/utils'
 
 export function AdminModelsPanel() {
   const t = useT()
+  const router = useRouter()
+  const modeHref = useModeHref()
   const notify = useNotification()
   const [models, setModels] = useState<TeamLlmGatewayModelEntry[]>([])
-  const [name, setName] = useState('')
-  const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1')
-  const [modelId, setModelId] = useState('')
-  const [apiKey, setApiKey] = useState('')
-  const [purpose, setPurpose] = useState<'chat' | 'specialist' | 'embedding'>('chat')
-  const [embeddingDim, setEmbeddingDim] = useState('1536')
-  const [isDefault, setIsDefault] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
 
   const loadModels = useCallback(async () => {
-    const res = await fetch('/api/team/proxy/admin/models')
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { models?: TeamLlmGatewayModelEntry[] } } | null
-    if (body?.ok && Array.isArray(body.data?.models)) {
-      setModels(body.data.models)
+    setLoading(true)
+    try {
+      const res = await fetch('/api/team/proxy/admin/models')
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { models?: TeamLlmGatewayModelEntry[] } } | null
+      if (body?.ok && Array.isArray(body.data?.models)) {
+        setModels(body.data.models)
+      }
+    } finally {
+      setLoading(false)
     }
   }, [])
 
@@ -46,150 +47,108 @@ export function AdminModelsPanel() {
     dispatchTeamBindingUpdated()
   }
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!modelId.trim() || busy) return
-    setBusy(true)
+  const handleToggleEnabled = async (entry: TeamLlmGatewayModelEntry, nextEnabled: boolean) => {
     try {
       const res = await fetch('/api/team/proxy/admin/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: name.trim() || modelId.trim(),
-          provider: 'openai',
-          baseUrl: baseUrl.trim() || 'https://api.openai.com/v1',
-          model: modelId.trim(),
-          purpose,
-          apiKey: apiKey.trim() || undefined,
-          isDefault,
-          ...(purpose === 'embedding' ? { embeddingDimensions: Number(embeddingDim) || 1536 } : {}),
+          id: entry.id,
+          name: entry.name,
+          provider: entry.provider,
+          baseUrl: entry.baseUrl,
+          model: entry.model,
+          purpose: entry.purpose,
+          enabled: nextEnabled,
+          isDefault: entry.isDefault,
+          embeddingDimensions: entry.embeddingDimensions,
         }),
       })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; data?: { models?: TeamLlmGatewayModelEntry[] } } | null
       if (!res.ok || !body?.ok) throw new Error(body?.error || `HTTP ${res.status}`)
       setModels(body.data?.models || [])
-      setName('')
-      setModelId('')
-      setApiKey('')
       await syncLocalClientSnapshot()
-      notify.success(t('gitAgent.teamAdminSavedModelToast') || 'Saved Team LLM / Embedding model')
     } catch (err) {
       notify.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(false)
     }
   }
 
-  const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/team/proxy/admin/models?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { models?: TeamLlmGatewayModelEntry[] } } | null
-    if (body?.ok) {
-      setModels(body.data?.models || [])
-      await syncLocalClientSnapshot()
-    }
+  const purposeLabel = (purpose: TeamLlmGatewayModelEntry['purpose']) => {
+    if (purpose === 'specialist') return t('gitAgent.teamAdminPurposeSpecialist')
+    if (purpose === 'embedding') return t('gitAgent.teamAdminPurposeEmbedding')
+    return t('gitAgent.teamAdminPurposeChat')
   }
 
   return (
     <SettingsSectionCard
-      title={t('gitAgent.teamAdminNavModels') || 'AI & Vector Gateway'}
-      description={t('gitAgent.teamAdminModelsDesc') || 'Configure unified team Chat, Specialist, and /v1/embeddings Vector models.'}
+      title={t('gitAgent.modelList')}
+      description={t('gitAgent.teamAdminModelsDesc')}
+      titleAction={
+        <Button variant="accent" size="sm" type="button" data-testid="admin-add-model-btn" onClick={() => router.push(modeHref('/settings/models/new'))}>
+          <LuPlus className="size-3.5" aria-hidden="true" />
+          <span>{t('gitAgent.addModel')}</span>
+        </Button>
+      }
     >
-      <div className="flex flex-col gap-3.5 text-xs">
-        <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-2.5 rounded-lg border border-line bg-panel p-3">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <Select
-              value={purpose}
-              options={[
-                { value: 'chat', label: 'Chat / Composer LLM' },
-                { value: 'specialist', label: 'Conflict & MR Specialist LLM' },
-                { value: 'embedding', label: 'pgvector Embedding (/v1/embeddings)' },
-              ]}
-              onChange={(v) => setPurpose(v as 'chat' | 'specialist' | 'embedding')}
-            />
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Display Name (e.g. Team Claude / BGE-M3)"
-              className={cn(FORM_CONTROL_H, formControlChrome, 'px-2.5 text-xs text-ink outline-none')}
-            />
-            <input
-              type="text"
-              value={modelId}
-              onChange={(e) => setModelId(e.target.value)}
-              placeholder="Model ID (e.g. gpt-4.1 / text-embedding-3-small)"
-              className={cn(FORM_CONTROL_H, formControlChrome, 'px-2.5 text-xs font-mono text-ink outline-none')}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              type="text"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="Base URL (https://api.openai.com/v1)"
-              className={cn(FORM_CONTROL_H, formControlChrome, 'px-2.5 text-xs font-mono text-ink outline-none')}
-            />
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Upstream API Key (AES-256-GCM sealed on server)"
-              className={cn(FORM_CONTROL_H, formControlChrome, 'px-2.5 text-xs font-mono text-ink outline-none')}
-            />
-            {purpose === 'embedding' ? (
-              <Select
-                value={embeddingDim}
-                options={[
-                  { value: '768', label: '768 dims (nomic / bge-base)' },
-                  { value: '1024', label: '1024 dims (bge-m3)' },
-                  { value: '1536', label: '1536 dims (text-embedding-3-small)' },
-                  { value: '3072', label: '3072 dims (text-embedding-3-large)' },
-                ]}
-                onChange={setEmbeddingDim}
-              />
-            ) : (
-              <label className="inline-flex items-center gap-2 px-2 text-xs text-ink cursor-pointer">
-                <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
-                <span>Set as default for {purpose}</span>
-              </label>
-            )}
-          </div>
-
-          <div className="flex justify-end">
-            <Button variant="accent" size="sm" type="submit" data-testid="admin-add-model-btn" disabled={busy || !modelId.trim()}>
-              <LuPlus className="size-3.5 mr-1" aria-hidden="true" />
-              <span>Save Team Model</span>
-            </Button>
-          </div>
-        </form>
-
-        {models.length > 0 ? (
-          <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
-            {models.map((m) => (
-              <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <LuCpu className="size-3.5 text-accent shrink-0" aria-hidden="true" />
-                  <span className="font-semibold text-ink">{m.name}</span>
-                  <code className="font-mono text-[11px] text-ink-soft">{m.model}</code>
-                  <Badge tone={m.purpose === 'embedding' ? 'ok' : 'accent'}>{m.purpose}</Badge>
-                  {m.embeddingDimensions ? <Badge tone="neutral">{m.embeddingDimensions}d</Badge> : null}
-                  {m.isDefault ? (
-                    <Badge tone="neutral">
-                      <LuStar className="size-2.5 mr-0.5 inline" />
-                      default
+      {!loading && models.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-paper-2 p-5 text-center">
+          <LuCpu className="mb-1.5 size-6 text-ink-soft/40" aria-hidden="true" />
+          <div className="text-xs font-semibold text-ink">{t('gitAgent.teamAdminModelsEmptyTitle')}</div>
+          <p className="mt-0.5 max-w-sm text-[11px] text-ink-soft">{t('gitAgent.teamAdminModelsEmptyDesc')}</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel-2/35">
+          {models.map((m) => {
+            const presetName = AGENT_PRESETS[m.provider as AgentProviderType]?.name || m.provider
+            return (
+              <li key={m.id} className="flex flex-wrap items-center gap-2.5 px-3 py-2">
+                <button
+                  type="button"
+                  aria-label={t('gitAgent.editModel')}
+                  onClick={() => router.push(modeHref(`/settings/models/${encodeURIComponent(m.id)}`))}
+                  className="group min-w-0 flex-1 cursor-pointer text-left hover:text-accent"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="block text-xs font-semibold break-words transition-colors group-hover:text-accent">{m.name || m.model}</span>
+                    <LuPencil className="size-3 shrink-0 text-ink-soft/40 transition-colors group-hover:text-accent" aria-hidden="true" />
+                    <Badge tone={m.purpose === 'embedding' ? 'ok' : 'accent'} size="mini" dot={false}>
+                      {purposeLabel(m.purpose)}
                     </Badge>
-                  ) : null}
-                  {m.hasApiKey ? <Badge tone="ok">Key Sealed</Badge> : null}
+                    {m.embeddingDimensions ? (
+                      <Badge tone="neutral" size="mini" dot={false}>
+                        {m.embeddingDimensions}d
+                      </Badge>
+                    ) : null}
+                    {m.isDefault ? (
+                      <Badge tone="neutral" size="mini" dot={false}>
+                        <LuStar className="mr-0.5 inline size-2.5" aria-hidden="true" />
+                        {t('gitAgent.teamAdminModelDefaultBadge')}
+                      </Badge>
+                    ) : null}
+                    {m.hasApiKey ? (
+                      <Badge tone="ok" size="mini">
+                        {t('gitAgent.teamAdminKeySealedBadge')}
+                      </Badge>
+                    ) : null}
+                    {!m.enabled ? (
+                      <Badge tone="warn" size="mini" dot={false}>
+                        {t('gitAgent.teamAdminModelDisabledBadge')}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-ink-soft">
+                    {presetName} · {m.model} · {m.baseUrl}
+                  </p>
+                </button>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <SwitchToggle size="sm" checked={m.enabled} onCheckedChange={(next) => void handleToggleEnabled(m, next)} aria-label={m.name || m.model} />
                 </div>
-                <Button variant="neutral" size="xs" type="button" onClick={() => void handleDelete(m.id)}>
-                  <LuTrash2 className="size-3 text-danger" aria-hidden="true" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </SettingsSectionCard>
   )
 }

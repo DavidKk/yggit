@@ -1,21 +1,21 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
-import { LuBookOpen, LuSave } from 'react-icons/lu'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { LuSave } from 'react-icons/lu'
 
 import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSectionCard'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, FormField, FormSection, Spinner, SwitchToggle } from '@/components/sk'
-import { FORM_CONTROL_H, formControlChrome } from '@/components/sk/control'
+import { Badge, Button, FormField, FormSection, SwitchToggle, TextInput } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
+import type { MrCheckSeverity, MrCheckStage, MrCustomCheckRule } from '@/lib/git/mr-check-events'
 import type { TeamGovernanceBundle } from '@/lib/team/types'
-import { cn } from '@/lib/utils'
 
 export function AdminGovernancePanel() {
   const t = useT()
   const notify = useNotification()
   const [bundle, setBundle] = useState<TeamGovernanceBundle>({
+    teamName: '',
     lockPersonalModels: true,
     lockPersonalRules: true,
     mandatorySecretScan: true,
@@ -24,11 +24,6 @@ export function AdminGovernancePanel() {
     mrCheckRules: [],
   })
   const [savingGov, setSavingGov] = useState(false)
-
-  const [docId, setDocId] = useState('')
-  const [repoScope, setRepoScope] = useState('*')
-  const [markdown, setMarkdown] = useState('')
-  const [indexingDoc, setIndexingDoc] = useState(false)
 
   const loadGovernance = useCallback(async () => {
     const res = await fetch('/api/team/proxy/admin/governance')
@@ -42,14 +37,14 @@ export function AdminGovernancePanel() {
     void loadGovernance()
   }, [loadGovernance])
 
-  const handleSaveGovernance = async () => {
+  const persistGovernance = async (nextBundle: TeamGovernanceBundle) => {
     if (savingGov) return
     setSavingGov(true)
     try {
       const res = await fetch('/api/team/proxy/admin/governance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bundle),
+        body: JSON.stringify(nextBundle),
       })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; data?: TeamGovernanceBundle } | null
       if (!res.ok || !body?.ok || !body.data) throw new Error(body?.error || `HTTP ${res.status}`)
@@ -60,7 +55,7 @@ export function AdminGovernancePanel() {
         body: JSON.stringify({ action: 'sync' }),
       }).catch(() => null)
       dispatchTeamBindingUpdated()
-      notify.success(t('gitAgent.teamAdminSavedGovernanceToast') || 'Published team governance policies')
+      notify.success(t('gitAgent.teamAdminSavedGovernanceToast'))
     } catch (err) {
       notify.error(err instanceof Error ? err.message : String(err))
     } finally {
@@ -68,66 +63,124 @@ export function AdminGovernancePanel() {
     }
   }
 
-  const handleIndexKnowledge = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!docId.trim() || !markdown.trim() || indexingDoc) return
-    setIndexingDoc(true)
-    try {
-      const res = await fetch('/api/team/proxy/admin/knowledge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          docId: docId.trim(),
-          repoScope: repoScope.trim() || '*',
-          markdown: markdown.trim(),
-        }),
-      })
-      const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; data?: { chunkCount?: number } } | null
-      if (!res.ok || !body?.ok) throw new Error(body?.error || `HTTP ${res.status}`)
-      notify.success(t('gitAgent.teamAdminIndexedKnowledgeToast') || 'Indexed Markdown chunks into Team pgvector store')
-      setDocId('')
-      setMarkdown('')
-    } catch (err) {
-      notify.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      setIndexingDoc(false)
-    }
+  const builtinPresets: MrCustomCheckRule[] = useMemo(
+    () => [
+      {
+        id: 'team_rule_conventional_commit',
+        name: t('gitAgent.teamAdminMrRulePresetConventional'),
+        description: t('gitAgent.teamAdminMrRulePresetConventionalDesc'),
+        enabled: false,
+        stage: 'before_sync',
+        severity: 'warning',
+        executor: {
+          kind: 'commit-regex-guard',
+          config: {
+            pattern: '^(feat|fix|chore|refactor|docs|test|build|ci)(\\([^)]+\\))?:\\s+.+',
+            targetField: 'subject',
+            remediationHint: t('gitAgent.teamAdminMrRulePresetConventionalHint') || 'Use Conventional Commits (e.g. feat(scope): summary).',
+          },
+        },
+      },
+      {
+        id: 'team_rule_main_ancestry',
+        name: t('gitAgent.teamAdminMrRulePresetMainAncestry'),
+        description: t('gitAgent.teamAdminMrRulePresetMainAncestryDesc'),
+        enabled: false,
+        stage: 'before_sync',
+        severity: 'blocking',
+        executor: {
+          kind: 'git-ancestry-guard',
+          config: { mustIncludeRef: 'TARGET' },
+        },
+      },
+      {
+        id: 'team_rule_temp_branch_guard',
+        name: t('gitAgent.teamAdminMrRulePresetTypecheck'),
+        description: t('gitAgent.teamAdminMrRulePresetTypecheckDesc'),
+        enabled: false,
+        stage: 'before_sync',
+        severity: 'blocking',
+        executor: {
+          kind: 'branch-glob-policy',
+          config: { blockedSourceGlobs: ['temp/*', 'temp/**', 'wip/*', 'wip/**', 'debug/*', 'debug/**'] },
+        },
+      },
+    ],
+    [t]
+  )
+
+  const displayRules: MrCustomCheckRule[] = useMemo(() => {
+    const existing = bundle.mrCheckRules || []
+    const byId = new Map(existing.map((r) => [r.id, r]))
+    const builtinIds = new Set(builtinPresets.map((p) => p.id))
+    const mergedBuiltins = builtinPresets.map((preset) => {
+      const saved = byId.get(preset.id)
+      return saved ? { ...preset, enabled: saved.enabled } : preset
+    })
+    const customRules = existing.filter((r) => !builtinIds.has(r.id))
+    return [...mergedBuiltins, ...customRules]
+  }, [builtinPresets, bundle.mrCheckRules])
+
+  const handleToggleRule = (rule: MrCustomCheckRule, nextEnabled: boolean) => {
+    const existing = bundle.mrCheckRules || []
+    const idx = existing.findIndex((r) => r.id === rule.id)
+    const nextRules = idx >= 0 ? existing.map((r, i) => (i === idx ? { ...r, enabled: nextEnabled } : r)) : [...existing, { ...rule, enabled: nextEnabled }]
+    const nextBundle: TeamGovernanceBundle = { ...bundle, mrCheckRules: nextRules }
+    setBundle(nextBundle)
+    void persistGovernance(nextBundle)
+  }
+
+  const stageLabel = (stage: MrCheckStage) => {
+    if (stage === 'before_sync') return t('gitAgent.teamAdminMrRuleStageBeforeSync')
+    if (stage === 'after_premerge') return t('gitAgent.teamAdminMrRuleStageAfterPremerge')
+    if (stage === 'after_conflict_resolve') return t('gitAgent.teamAdminMrRuleStageAfterConflict')
+    return t('gitAgent.teamAdminMrRuleStageAfterCreated')
+  }
+
+  const severityLabel = (severity: MrCheckSeverity) => {
+    if (severity === 'blocking') return t('gitAgent.teamAdminMrRuleSeverityBlocking')
+    if (severity === 'warning') return t('gitAgent.teamAdminMrRuleSeverityWarning')
+    return t('gitAgent.teamAdminMrRuleSeverityInfo')
   }
 
   return (
     <div className="flex flex-col gap-3">
       <SettingsSectionCard
-        title={t('gitAgent.teamAdminNavGovernance') || 'Governance & Member Locks'}
-        description={t('gitAgent.teamAdminGovernanceDesc') || 'Manage team-enforced locks, hygiene guards, and pgvector knowledge specs.'}
+        title={t('gitAgent.teamAdminNavGovernance')}
+        description={t('gitAgent.teamAdminGovernanceDesc')}
+        titleAction={
+          <Button variant="accent" size="sm" type="button" loading={savingGov} onClick={() => void persistGovernance(bundle)}>
+            <LuSave className="size-3.5" aria-hidden="true" />
+            <span>{t('gitAgent.teamAdminPublishGovBtn')}</span>
+          </Button>
+        }
       >
         <FormSection divided>
           <FormField
             layout="horizontal"
             controlWidth="wide"
-            controlAlign="end"
-            label="Lock Personal Model Configuration"
-            description="Hide personal API key inputs on non-admin Clients and route 100% of AI requests through the Team Gateway."
+            htmlFor="team-governance-name"
+            label={t('gitAgent.teamAdminTeamNameLabel') || 'Team Name'}
+            description={t('gitAgent.teamAdminTeamNameDesc') || 'Display name for this Team Server shown across connected clients and team switchers.'}
           >
+            <TextInput
+              id="team-governance-name"
+              value={bundle.teamName || ''}
+              placeholder={t('gitAgent.teamAdminTeamNamePlaceholder') || 'e.g. Core Platform Team'}
+              maxLength={64}
+              onChange={(e) => setBundle((prev) => ({ ...prev, teamName: e.target.value }))}
+            />
+          </FormField>
+
+          <FormField layout="horizontal" controlAlign="end" label={t('gitAgent.teamAdminLockModelsLabel')} description={t('gitAgent.teamAdminLockModelsDesc')}>
             <SwitchToggle checked={bundle.lockPersonalModels} onCheckedChange={(next) => setBundle((prev) => ({ ...prev, lockPersonalModels: next }))} size="sm" />
           </FormField>
 
-          <FormField
-            layout="horizontal"
-            controlWidth="wide"
-            controlAlign="end"
-            label="Lock Personal Skills & Workdesk Rules"
-            description="Prevent non-admin members from overriding team-standard Skills, Prompts, and Workdesk rules."
-          >
+          <FormField layout="horizontal" controlAlign="end" label={t('gitAgent.teamAdminLockRulesLabel')} description={t('gitAgent.teamAdminLockRulesDesc')}>
             <SwitchToggle checked={bundle.lockPersonalRules} onCheckedChange={(next) => setBundle((prev) => ({ ...prev, lockPersonalRules: next }))} size="sm" />
           </FormField>
 
-          <FormField
-            layout="horizontal"
-            controlWidth="wide"
-            controlAlign="end"
-            label="Mandatory Pre-Commit Secret & Case-Collision Guards"
-            description="Enforce deterministic client-side secret regex scanning and macOS case-sensitivity checks across all members."
-          >
+          <FormField layout="horizontal" controlAlign="end" label={t('gitAgent.teamAdminMandatoryGuardsLabel')} description={t('gitAgent.teamAdminMandatoryGuardsDesc')}>
             <SwitchToggle
               checked={bundle.mandatorySecretScan}
               onCheckedChange={(next) => setBundle((prev) => ({ ...prev, mandatorySecretScan: next, mandatoryCaseCollisionGuard: next }))}
@@ -135,50 +188,32 @@ export function AdminGovernancePanel() {
             />
           </FormField>
         </FormSection>
-
-        <div className="mt-3 flex justify-end border-t border-line pt-3">
-          <Button variant="accent" size="sm" type="button" disabled={savingGov} onClick={() => void handleSaveGovernance()}>
-            {savingGov ? <Spinner className="size-3.5 mr-1 text-current" /> : <LuSave className="size-3.5 mr-1" aria-hidden="true" />}
-            <span>Publish Governance Policy</span>
-          </Button>
-        </div>
       </SettingsSectionCard>
 
-      <SettingsSectionCard
-        title="Team Architecture & SOP Vector Knowledge Base (pgvector)"
-        description="Upload Markdown architecture standards or MR checklists. Team Server chunks and indexes them into PostgreSQL pgvector + FTS for automatic semantic recall during conflict resolution and code reviews."
-      >
-        <form onSubmit={(e) => void handleIndexKnowledge(e)} className="flex flex-col gap-2.5 text-xs">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              type="text"
-              value={docId}
-              onChange={(e) => setDocId(e.target.value)}
-              placeholder="Document ID (e.g. frontend-release-sop)"
-              className={cn(FORM_CONTROL_H, formControlChrome, 'px-2.5 text-xs font-mono text-ink outline-none')}
-            />
-            <input
-              type="text"
-              value={repoScope}
-              onChange={(e) => setRepoScope(e.target.value)}
-              placeholder="Repo Scope (* for all repos, or git.company.com/org/repo)"
-              className={cn(FORM_CONTROL_H, formControlChrome, 'px-2.5 text-xs font-mono text-ink outline-none')}
-            />
-          </div>
-          <textarea
-            rows={6}
-            value={markdown}
-            onChange={(e) => setMarkdown(e.target.value)}
-            placeholder="# Architecture Standard&#10;## Conflict & API Compatibility Rules&#10;- Never drop public RPC fields..."
-            className="w-full resize-none rounded-lg border border-line bg-panel p-2.5 text-xs leading-relaxed text-ink outline-none focus:border-accent/60"
-          />
-          <div className="flex justify-end">
-            <Button variant="accent" size="sm" type="submit" disabled={indexingDoc || !docId.trim() || !markdown.trim()}>
-              {indexingDoc ? <Spinner className="size-3.5 mr-1 text-current" /> : <LuBookOpen className="size-3.5 mr-1" aria-hidden="true" />}
-              <span>Chunk & Index into pgvector</span>
-            </Button>
-          </div>
-        </form>
+      <SettingsSectionCard title={t('gitAgent.teamAdminMrRulesTitle')} description={t('gitAgent.teamAdminMrRulesDesc')}>
+        <FormSection divided>
+          {displayRules.map((rule) => (
+            <FormField
+              key={rule.id}
+              layout="horizontal"
+              controlAlign="end"
+              label={rule.name}
+              labelExtra={
+                <span className="inline-flex items-center gap-1">
+                  <Badge tone="neutral" size="mini" dot={false}>
+                    {stageLabel(rule.stage)}
+                  </Badge>
+                  <Badge tone={rule.severity === 'blocking' ? 'fail' : rule.severity === 'warning' ? 'warn' : 'info'} size="mini" dot={false}>
+                    {severityLabel(rule.severity)}
+                  </Badge>
+                </span>
+              }
+              description={rule.description}
+            >
+              <SwitchToggle size="sm" checked={rule.enabled} disabled={savingGov} onCheckedChange={(next) => handleToggleRule(rule, next)} aria-label={rule.name} />
+            </FormField>
+          ))}
+        </FormSection>
       </SettingsSectionCard>
     </div>
   )

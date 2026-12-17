@@ -4,6 +4,7 @@ import { notifyAgentRunsChanged } from '@/lib/agent/local-server-sync'
 import { getDriverMode } from '@/lib/git/driver'
 import { saveSkill } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
+import { isTeamWorkspaceScopeActive, readScopedUserConfig, writeScopedUserConfig } from '@/lib/team/scoped-user-config'
 import {
   type AgentTaskCategory,
   type AgentTaskOrigin,
@@ -34,6 +35,13 @@ interface EdgeTasksStoreShape {
 }
 
 function readEdgeTasks(): WorkdeskAgentTask[] {
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<EdgeTasksStoreShape>('workdesk_rules')
+    if (scoped && Array.isArray(scoped.tasks)) {
+      return scoped.tasks.filter((t) => !isRetiredWorkdeskPresetTask(t))
+    }
+    return buildDefaultSeededPresetTasks()
+  }
   if (typeof window === 'undefined') return []
   try {
     const raw = window.localStorage.getItem(EDGE_TASKS_STORAGE_KEY)
@@ -52,6 +60,12 @@ function readEdgeTasks(): WorkdeskAgentTask[] {
 }
 
 function writeEdgeTasks(tasks: WorkdeskAgentTask[]): void {
+  if (isTeamWorkspaceScopeActive()) {
+    const payload: EdgeTasksStoreShape = { version: 1, initialized: true, dismissedPresetIds: [], tasks }
+    void writeScopedUserConfig('workdesk_rules', payload)
+    notifyWorkdeskAgentTasksChanged()
+    return
+  }
   if (typeof window !== 'undefined') {
     try {
       const payload: EdgeTasksStoreShape = { version: 1, initialized: true, dismissedPresetIds: [], tasks }

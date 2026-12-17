@@ -206,7 +206,29 @@ export function resolveAgentMenuActionText(
   return { label, prompt }
 }
 
+import { isTeamWorkspaceScopeActive, readScopedUserConfig, subscribeScopedUserConfig, writeScopedUserConfig } from '@/lib/team/scoped-user-config'
+
+function normalizeContextMenuConfig(parsed: Partial<ContextMenuUserConfig> | null | undefined): ContextMenuUserConfig {
+  if (!parsed || typeof parsed !== 'object') return DEFAULT_CONTEXT_MENU_CONFIG
+  return {
+    ...DEFAULT_CONTEXT_MENU_CONFIG,
+    ...parsed,
+    quickActions: Array.isArray(parsed.quickActions) ? parsed.quickActions : DEFAULT_CONTEXT_MENU_CONFIG.quickActions,
+    enabledGroups: {
+      ...DEFAULT_CONTEXT_MENU_CONFIG.enabledGroups,
+      ...(parsed.enabledGroups || {}),
+    },
+    disabledStashActions: Array.isArray(parsed.disabledStashActions) ? parsed.disabledStashActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledStashActions,
+    disabledRollbackActions: Array.isArray(parsed.disabledRollbackActions) ? parsed.disabledRollbackActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledRollbackActions,
+    agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : DEFAULT_CONTEXT_MENU_CONFIG.agentActions,
+  }
+}
+
 export function loadContextMenuConfig(): ContextMenuUserConfig {
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<Partial<ContextMenuUserConfig>>('context_menus')
+    return normalizeContextMenuConfig(scoped)
+  }
   if (typeof window === 'undefined') return DEFAULT_CONTEXT_MENU_CONFIG
   try {
     let raw = localStorage.getItem(CONTEXT_MENU_STORAGE_KEY)
@@ -228,25 +250,20 @@ export function loadContextMenuConfig(): ContextMenuUserConfig {
       }
     }
     if (!raw) return DEFAULT_CONTEXT_MENU_CONFIG
-    const parsed = JSON.parse(raw)
-    return {
-      ...DEFAULT_CONTEXT_MENU_CONFIG,
-      ...parsed,
-      quickActions: Array.isArray(parsed.quickActions) ? parsed.quickActions : DEFAULT_CONTEXT_MENU_CONFIG.quickActions,
-      enabledGroups: {
-        ...DEFAULT_CONTEXT_MENU_CONFIG.enabledGroups,
-        ...(parsed.enabledGroups || {}),
-      },
-      disabledStashActions: Array.isArray(parsed.disabledStashActions) ? parsed.disabledStashActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledStashActions,
-      disabledRollbackActions: Array.isArray(parsed.disabledRollbackActions) ? parsed.disabledRollbackActions : DEFAULT_CONTEXT_MENU_CONFIG.disabledRollbackActions,
-      agentActions: Array.isArray(parsed.agentActions) ? parsed.agentActions : DEFAULT_CONTEXT_MENU_CONFIG.agentActions,
-    }
+    return normalizeContextMenuConfig(JSON.parse(raw) as Partial<ContextMenuUserConfig>)
   } catch {
     return DEFAULT_CONTEXT_MENU_CONFIG
   }
 }
 
 export function saveContextMenuConfig(config: ContextMenuUserConfig): void {
+  if (isTeamWorkspaceScopeActive()) {
+    void writeScopedUserConfig('context_menus', config)
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('yggit-context-menu-config-changed', { detail: config }))
+    }
+    return
+  }
   if (typeof window === 'undefined') return
   try {
     localStorage.setItem(CONTEXT_MENU_STORAGE_KEY, JSON.stringify(config))
@@ -271,9 +288,14 @@ export function useContextMenuConfig(): [ContextMenuUserConfig, (config: Context
       }
     }
 
+    const unsubscribeScoped = subscribeScopedUserConfig(() => {
+      setConfig(loadContextMenuConfig())
+    }, ['context_menus'])
+
     window.addEventListener('yggit-context-menu-config-changed', handleUpdate)
     window.addEventListener('storage', handleUpdate)
     return () => {
+      unsubscribeScoped()
       window.removeEventListener('yggit-context-menu-config-changed', handleUpdate)
       window.removeEventListener('storage', handleUpdate)
     }

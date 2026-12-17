@@ -4,9 +4,9 @@ import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/l
 import { RedactionEngine } from '@/lib/agent/redact/engine'
 import { StreamingUnmasker, unmaskText, unmaskToolArguments } from '@/lib/agent/redact/unmask'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCompletionResponse, type AgentToolCall, type AgentToolDefinition, type EphemeralAgentConfig } from '@/lib/agent/types'
-import { resolveStoredApiKey } from '@/lib/security/credential-vault'
 import { executePinnedOutboundResponse, sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { resolveScopedStoredApiKey } from '@/services/team/scoped-profile-store'
 
 export interface ServerLlmStepOptions {
   config: EphemeralAgentConfig
@@ -34,7 +34,7 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
     typeof config.apiKey === 'string' && config.apiKey.trim()
       ? config.apiKey.trim()
       : typeof profileId === 'string' && profileId.trim()
-        ? resolveStoredApiKey(profileId.trim())
+        ? await resolveScopedStoredApiKey(profileId.trim())
         : undefined
 
   const sanitizedMessages = (isCli ? withBrowserToolInstructions(messages, tools) : messages).map((m) => {

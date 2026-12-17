@@ -39,6 +39,7 @@ export function useAgentProfiles(pathname: string | null) {
   const [profiles, setProfiles] = useState<AgentModelProfile[]>([])
   const [activeProfileId, setActiveProfileId] = useState('')
   const [profilesLoaded, setProfilesLoaded] = useState(false)
+  const [teamBindingTick, setTeamBindingTick] = useState(0)
   const loadedProfileScopeRef = useRef<string | null>(null)
   const profilesLoadedRef = useRef(profilesLoaded)
   profilesLoadedRef.current = profilesLoaded
@@ -51,8 +52,13 @@ export function useAgentProfiles(pathname: string | null) {
   useEffect(() => {
     if (typeof window === 'undefined') return
     const syncMode = () => setDriverMode(getDriverMode())
+    const syncTeamBinding = () => setTeamBindingTick((prev) => prev + 1)
     window.addEventListener('yggit:driver_mode_changed', syncMode)
-    return () => window.removeEventListener('yggit:driver_mode_changed', syncMode)
+    window.addEventListener('yggit:team_binding_updated', syncTeamBinding)
+    return () => {
+      window.removeEventListener('yggit:driver_mode_changed', syncMode)
+      window.removeEventListener('yggit:team_binding_updated', syncTeamBinding)
+    }
   }, [])
 
   useEffect(() => {
@@ -63,7 +69,7 @@ export function useAgentProfiles(pathname: string | null) {
     let cancelled = false
     const useLocalServerStore = driverMode === 'local' && typeof fetch === 'function'
     const allowed = isAllowedAgentPath(pathname || '')
-    const scopeKey = `${driverMode}:${allowed ? '1' : '0'}`
+    const scopeKey = `${driverMode}:${allowed ? '1' : '0'}:${driverMode === 'local' ? teamBindingTick : 0}`
     if (loadedProfileScopeRef.current === scopeKey) {
       return
     }
@@ -179,7 +185,7 @@ export function useAgentProfiles(pathname: string | null) {
     return () => {
       cancelled = true
     }
-  }, [pathname, driverMode])
+  }, [pathname, driverMode, teamBindingTick])
 
   useEffect(() => {
     if (!profilesLoaded) return

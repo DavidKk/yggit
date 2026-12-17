@@ -103,7 +103,7 @@ describe('Unified Edge vs Local API mode access guard', () => {
       method: 'GET',
       headers: {
         host: 'localhost:3001',
-        referer: 'http://localhost:3001/admin?tab=models',
+        referer: 'http://localhost:3001/admin/models',
         'sec-fetch-site': 'same-origin',
       },
     })

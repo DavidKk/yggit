@@ -6,10 +6,12 @@ import { normalizeAuthRole, resolveEffectivePermissions } from '@/lib/auth/types
 import { normalizePlatformOriginInput } from '@/lib/git/platform-auth-registry'
 import type {
   TeamGovernanceBundle,
+  TeamGroupSummary,
   TeamLlmGatewayModelEntry,
   TeamLlmGatewayPublicConfig,
   TeamOAuthProviderAdminEntry,
   TeamPersonalAccessTokenSummary,
+  TeamSkillEntry,
   TeamTokenScope,
   TeamUserSummary,
 } from '@/lib/team/types'
@@ -26,6 +28,8 @@ import {
   verifyTeamPassword,
 } from './crypto-vault'
 import type { TeamDbClient } from './db'
+import { createTeamGroup, deleteTeamGroup, listTeamGroups, listUserGroupMap, setUserGroups, updateTeamGroup } from './group-store'
+import { filterTeamSkillsForUser, upsertTeamSkillsList } from './skills-helper'
 
 interface StoredLlmModelRecord extends Omit<TeamLlmGatewayModelEntry, 'hasApiKey'> {
   sealedApiKey?: SealedTeamSecret | null
@@ -191,11 +195,21 @@ export class TeamAuthAndConfigStore {
   }
 
   async listUsers(): Promise<TeamUserSummary[]> {
-    const res = await this.db.query('SELECT * FROM team_users ORDER BY created_at ASC')
-    return res.rows.map(mapUserRow)
+    const [res, groupMap] = await Promise.all([this.db.query('SELECT * FROM team_users ORDER BY created_at ASC'), listUserGroupMap(this.db)])
+    return res.rows.map((row) => {
+      const user = mapUserRow(row)
+      return { ...user, groupIds: groupMap.get(user.id) || [] }
+    })
   }
 
-  async createUser(params: { username: string; displayName?: string; password?: string; role?: string; source?: TeamUserSummary['source'] }): Promise<TeamUserSummary> {
+  async createUser(params: {
+    username: string
+    displayName?: string
+    password?: string
+    role?: string
+    source?: TeamUserSummary['source']
+    groupIds?: string[]
+  }): Promise<TeamUserSummary> {
     const username = params.username.trim().toLowerCase()
     if (!/^[a-z0-9._@-]{2,64}$/.test(username)) {
       throw new Error('Username must be 2-64 characters (letters, digits, ., _, -, @)')
@@ -211,10 +225,11 @@ export class TeamAuthAndConfigStore {
        RETURNING *`,
       [id, username, (params.displayName || username).trim(), passwordHash, role, JSON.stringify(permissions), params.source || 'builtin']
     )
-    return mapUserRow(res.rows[0]!)
+    const assignedGroups = Array.isArray(params.groupIds) && params.groupIds.length > 0 ? await setUserGroups(this.db, id, params.groupIds) : []
+    return { ...mapUserRow(res.rows[0]!), groupIds: assignedGroups }
   }
 
-  async updateUser(userId: string, patch: { displayName?: string; role?: string; disabled?: boolean; password?: string }): Promise<TeamUserSummary> {
+  async updateUser(userId: string, patch: { displayName?: string; role?: string; disabled?: boolean; password?: string; groupIds?: string[] }): Promise<TeamUserSummary> {
     const existingRes = await this.db.query('SELECT * FROM team_users WHERE id = $1', [userId])
     const existing = existingRes.rows[0]
     if (!existing) throw new Error('User not found')
@@ -232,11 +247,35 @@ export class TeamAuthAndConfigStore {
        RETURNING *`,
       [userId, nextDisplayName, nextRole, JSON.stringify(nextPerms), nextDisabled, nextPasswordHash]
     )
-    return mapUserRow(res.rows[0]!)
+    let groupIds: string[]
+    if (Array.isArray(patch.groupIds)) {
+      groupIds = await setUserGroups(this.db, userId, patch.groupIds)
+    } else {
+      const groupMap = await listUserGroupMap(this.db)
+      groupIds = groupMap.get(userId) || []
+    }
+    return { ...mapUserRow(res.rows[0]!), groupIds }
   }
 
   async deleteUser(userId: string): Promise<void> {
+    await this.db.query('DELETE FROM team_user_groups WHERE user_id = $1', [userId]).catch(() => null)
     await this.db.query('DELETE FROM team_users WHERE id = $1', [userId])
+  }
+
+  async listGroups(): Promise<TeamGroupSummary[]> {
+    return listTeamGroups(this.db)
+  }
+
+  async createGroup(params: { name: string; description?: string; memberIds?: string[] }): Promise<TeamGroupSummary> {
+    return createTeamGroup(this.db, params)
+  }
+
+  async updateGroup(groupId: string, patch: { name?: string; description?: string; memberIds?: string[] }): Promise<TeamGroupSummary> {
+    return updateTeamGroup(this.db, groupId, patch)
+  }
+
+  async deleteGroup(groupId: string): Promise<void> {
+    await deleteTeamGroup(this.db, groupId)
   }
 
   async authenticatePassword(
@@ -253,7 +292,9 @@ export class TeamAuthAndConfigStore {
     if (!verifyTeamPassword(password, row.password_hash as string | null)) {
       throw new Error('Invalid username or password')
     }
-    const user = mapUserRow(row)
+    const userBase = mapUserRow(row)
+    const groupMap = await listUserGroupMap(this.db)
+    const user: TeamUserSummary = { ...userBase, groupIds: groupMap.get(userBase.id) || [] }
     const scopes: TeamTokenScope[] = user.role === 'admin' ? ['client:bind', 'mcp:read', 'mcp:specialist', 'admin:manage'] : ['client:bind', 'mcp:read', 'mcp:specialist']
     const issued = await this.issuePersonalAccessToken({
       userId: user.id,
@@ -319,7 +360,9 @@ export class TeamAuthAndConfigStore {
 
     void this.db.query('UPDATE personal_access_tokens SET last_used_at = NOW() WHERE id = $1', [row.pat_id]).catch(() => null)
     const scopes: TeamTokenScope[] = Array.isArray(row.pat_scopes) ? (row.pat_scopes as TeamTokenScope[]) : ['mcp:read']
-    return { user: mapUserRow(row), scopes }
+    const userBase = mapUserRow(row)
+    const groupMap = await listUserGroupMap(this.db)
+    return { user: { ...userBase, groupIds: groupMap.get(userBase.id) || [] }, scopes }
   }
 
   async listPersonalAccessTokens(userId: string): Promise<TeamPersonalAccessTokenSummary[]> {
@@ -507,6 +550,7 @@ export class TeamAuthAndConfigStore {
 
   async getGovernanceBundle(): Promise<TeamGovernanceBundle> {
     const defaultBundle: TeamGovernanceBundle = {
+      teamName: '',
       lockPersonalModels: true,
       lockPersonalRules: true,
       mandatorySecretScan: true,
@@ -518,13 +562,37 @@ export class TeamAuthAndConfigStore {
     return {
       ...defaultBundle,
       ...payload,
+      teamName: typeof payload?.teamName === 'string' ? payload.teamName.trim().slice(0, 64) : '',
       ...(updatedAt ? { updatedAt } : {}),
     }
+  }
+
+  async getEffectiveGovernanceBundle(user: TeamUserSummary): Promise<TeamGovernanceBundle> {
+    const bundle = await this.getGovernanceBundle()
+    return {
+      ...bundle,
+      teamSkills: filterTeamSkillsForUser(bundle.teamSkills, user),
+    }
+  }
+
+  async upsertTeamSkills(incoming: Array<Record<string, unknown>>, updatedBy: string): Promise<TeamSkillEntry[]> {
+    const current = await this.getGovernanceBundle()
+    const nextSkills = upsertTeamSkillsList(current.teamSkills, incoming)
+    const updated = await this.updateGovernanceBundle({ teamSkills: nextSkills }, updatedBy)
+    return updated.teamSkills
+  }
+
+  async deleteTeamSkill(id: string, updatedBy: string): Promise<TeamSkillEntry[]> {
+    const current = await this.getGovernanceBundle()
+    const nextSkills = current.teamSkills.filter((s) => s.id !== id)
+    const updated = await this.updateGovernanceBundle({ teamSkills: nextSkills }, updatedBy)
+    return updated.teamSkills
   }
 
   async updateGovernanceBundle(patch: Partial<TeamGovernanceBundle>, updatedBy: string): Promise<TeamGovernanceBundle> {
     const current = await this.getGovernanceBundle()
     const merged: TeamGovernanceBundle = {
+      teamName: typeof patch.teamName === 'string' ? patch.teamName.trim().slice(0, 64) : current.teamName || '',
       lockPersonalModels: typeof patch.lockPersonalModels === 'boolean' ? patch.lockPersonalModels : current.lockPersonalModels,
       lockPersonalRules: typeof patch.lockPersonalRules === 'boolean' ? patch.lockPersonalRules : current.lockPersonalRules,
       mandatorySecretScan: typeof patch.mandatorySecretScan === 'boolean' ? patch.mandatorySecretScan : current.mandatorySecretScan,

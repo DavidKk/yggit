@@ -105,6 +105,16 @@ async function evaluateCustomRule(rule: MrCustomCheckRule, input: RunMrStageChec
 
     case 'branch-glob-policy': {
       const cfg = rule.executor.config
+      if (cfg.blockedSourceGlobs?.length && matchesAnyMrBranchGlob(input.sourceBranch, cfg.blockedSourceGlobs)) {
+        return {
+          ruleId: rule.id,
+          ruleName: rule.name,
+          stage: input.stage,
+          severity: rule.severity,
+          status: failStatus,
+          summary: `Source branch "${input.sourceBranch}" matches blocked temporary pattern (${cfg.blockedSourceGlobs.join(', ')})`,
+        }
+      }
       if (cfg.requiredSourceGlobs?.length && !matchesAnyMrBranchGlob(input.sourceBranch, cfg.requiredSourceGlobs)) {
         return {
           ruleId: rule.id,
@@ -146,7 +156,8 @@ async function evaluateCustomRule(rule: MrCustomCheckRule, input: RunMrStageChec
     }
 
     case 'git-ancestry-guard': {
-      const requiredRef = sanitizeRevisionArg(rule.executor.config.mustIncludeRef)
+      const configuredRef = rule.executor.config.mustIncludeRef?.trim()
+      const requiredRef = sanitizeRevisionArg(!configuredRef || configuredRef === 'TARGET' ? input.targetRef || input.targetBranch : configuredRef)
       const srcRef = sanitizeRevisionArg(input.sourceRef || input.sourceBranch)
       try {
         await runGit(execRepo, ['merge-base', '--is-ancestor', requiredRef, srcRef])

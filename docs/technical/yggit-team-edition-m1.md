@@ -101,10 +101,11 @@ Because there is no unauthenticated web `/setup` page exposed to opportunistic b
 ### 4.1 Relational Multi-Tenant Schema (`services/team-server/schema.ts`)
 
 1. **`team_users`**: `id`, `username` (`UNIQUE`), `display_name`, `password_hash`, `role` (`'admin' | 'developer' | 'viewer'`), `permissions` (`JSONB`), `disabled`, `source`, `created_at`, `updated_at`.
-2. **`personal_access_tokens`**: `id`, `user_id` (`REFERENCES team_users ON DELETE CASCADE`), `name`, `token_prefix`, `token_sha256` (`UNIQUE`), `scopes` (`JSONB`), `last_used_at`, `expires_at`, `created_at`.
-3. **`user_agent_threads`**: `(user_id, project_key, thread_id)` composite PK, `title`, `messages` (`JSONB`), `updated_at` — strict per-user conversation isolation.
-4. **`user_platform_credentials`**: `(user_id, origin)` composite PK, `provider`, `username`, `auth_method`, `sealed_secret` (AES-256-GCM bound to AAD `uid + origin`), `expires_at`, `updated_at`.
-5. **`team_kv_configs`**: `config_key` PK (`'llm_gateway' | 'oauth_providers' | 'governance_bundle' | 'mr_check_rules'`), `payload` (`JSONB` with upstream API keys & OAuth secrets AES-256-GCM sealed), `updated_by`, `updated_at`.
+2. **`team_groups` & `team_user_groups`**: `team_groups` (`id`, `name UNIQUE`, `description`, `created_at`, `updated_at`) and many-to-many membership join table `team_user_groups` (`(user_id, group_id)` composite PK with `ON DELETE CASCADE` on both FKs), managed via `GET/POST/PATCH/DELETE /api/admin/groups` and exposed as `groupIds` on `TeamUserSummary`.
+3. **`personal_access_tokens`**: `id`, `user_id` (`REFERENCES team_users ON DELETE CASCADE`), `name`, `token_prefix`, `token_sha256` (`UNIQUE`), `scopes` (`JSONB`), `last_used_at`, `expires_at`, `created_at`.
+4. **`user_agent_threads`**: `(user_id, project_key, thread_id)` composite PK, `title`, `messages` (`JSONB`), `updated_at` — strict per-user conversation isolation.
+5. **`user_platform_credentials`**: `(user_id, origin)` composite PK, `provider`, `username`, `auth_method`, `sealed_secret` (AES-256-GCM bound to AAD `uid + origin`), `expires_at`, `updated_at`.
+6. **`team_kv_configs`**: `config_key` PK (`'llm_gateway' | 'oauth_providers' | 'governance_bundle' | 'mr_check_rules'`), `payload` (`JSONB` with upstream API keys & OAuth secrets AES-256-GCM sealed), `updated_by`, `updated_at`.
 
 ### 4.2 Dynamic `pgvector` HNSW + Full-Text Hybrid Tables
 

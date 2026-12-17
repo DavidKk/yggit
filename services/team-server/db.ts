@@ -80,6 +80,26 @@ export async function runTeamMigrations(db: TeamDbClient, requestedDim?: number)
     `)
 
     await db.query(`
+      CREATE TABLE IF NOT EXISTS team_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS team_user_groups (
+        user_id TEXT NOT NULL REFERENCES team_users(id) ON DELETE CASCADE,
+        group_id TEXT NOT NULL REFERENCES team_groups(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, group_id)
+      )
+    `)
+    await db.query('CREATE INDEX IF NOT EXISTS idx_team_user_groups_group ON team_user_groups (group_id)')
+
+    await db.query(`
       CREATE TABLE IF NOT EXISTS personal_access_tokens (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES team_users(id) ON DELETE CASCADE,
@@ -125,6 +145,17 @@ export async function runTeamMigrations(db: TeamDbClient, requestedDim?: number)
         payload JSONB NOT NULL,
         updated_by TEXT,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS user_kv_configs (
+        user_id TEXT NOT NULL REFERENCES team_users(id) ON DELETE CASCADE,
+        config_key TEXT NOT NULL,
+        payload JSONB NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, config_key)
       )
     `)
 

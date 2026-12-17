@@ -5,9 +5,13 @@ import path from 'node:path'
 import {
   bootstrapAndConnectTeamServer,
   disconnectTeamServer,
+  getClientTeamBindingStatus,
   isPersonalModelMutationLocked,
   loginAndConnectTeamServer,
+  pauseTeamBinding,
   resolveEffectiveManagedOAuthProviders,
+  resolveUnsealedTeamBindingAuth,
+  resumeTeamBinding,
 } from '@/services/team/client-binding'
 import { TeamAuthAndConfigStore } from '@/services/team-server/auth-store'
 import type { TeamDbClient, TeamDbQueryResult } from '@/services/team-server/db'
@@ -24,8 +28,11 @@ function createInMemoryTeamDb(): TeamDbClient {
   const kv = new Map<string, { payload: unknown; updated_by?: string; updated_at: string }>()
   const threads = new Map<string, Record<string, unknown>>()
   const creds = new Map<string, Record<string, unknown>>()
+  const userKv = new Map<string, { user_id: string; config_key: string; payload: unknown; version: number; updated_at: string }>()
   const memories: Array<Record<string, unknown>> = []
   const activities = new Map<string, Record<string, unknown>>()
+  const groups = new Map<string, Record<string, unknown>>()
+  const userGroups = new Map<string, { user_id: string; group_id: string; created_at: string }>()
 
   return {
     async close() {},
@@ -76,6 +83,28 @@ function createInMemoryTeamDb(): TeamDbClient {
         }
         users.set(row.id, row)
         return { rows: [row as unknown as T], rowCount: 1 }
+      }
+
+      if (norm.startsWith('SELECT * FROM team_users WHERE id =')) {
+        const hit = users.get(String(params[0]))
+        return { rows: hit ? [hit as unknown as T] : [], rowCount: hit ? 1 : 0 }
+      }
+
+      if (norm.startsWith('UPDATE team_users SET')) {
+        const [id, displayName, role, permsJson, disabled, passwordHash] = params
+        const existing = users.get(String(id))
+        if (!existing) return { rows: [], rowCount: 0 }
+        const updated = {
+          ...existing,
+          display_name: String(displayName),
+          role: String(role),
+          permissions: JSON.parse(String(permsJson)),
+          disabled: Boolean(disabled),
+          password_hash: passwordHash ? String(passwordHash) : null,
+          updated_at: new Date().toISOString(),
+        }
+        users.set(String(id), updated)
+        return { rows: [updated as unknown as T], rowCount: 1 }
       }
 
       if (norm.startsWith('SELECT * FROM team_users WHERE username =')) {
@@ -166,6 +195,38 @@ function createInMemoryTeamDb(): TeamDbClient {
         return { rows: matched as unknown as T[], rowCount: matched.length }
       }
 
+      if (norm.startsWith('SELECT config_key, payload, version, updated_at FROM user_kv_configs')) {
+        const uid = String(params[0])
+        if (norm.includes('config_key = $2')) {
+          const hit = userKv.get(`${uid}::${String(params[1])}`)
+          return { rows: hit ? [hit as unknown as T] : [], rowCount: hit ? 1 : 0 }
+        }
+        const keyFilter = Array.isArray(params[1]) ? new Set(params[1].map(String)) : null
+        const matched = [...userKv.values()].filter((row) => row.user_id === uid && (!keyFilter || keyFilter.has(row.config_key)))
+        return { rows: matched as unknown as T[], rowCount: matched.length }
+      }
+
+      if (norm.startsWith('INSERT INTO user_kv_configs')) {
+        const [uid, cfgKey, rawJson] = params
+        const compound = `${uid}::${cfgKey}`
+        const existing = userKv.get(compound)
+        const nextRow = {
+          user_id: String(uid),
+          config_key: String(cfgKey),
+          payload: JSON.parse(String(rawJson)),
+          version: existing ? existing.version + 1 : 1,
+          updated_at: new Date().toISOString(),
+        }
+        userKv.set(compound, nextRow)
+        return { rows: [nextRow as unknown as T], rowCount: 1 }
+      }
+
+      if (norm.startsWith('DELETE FROM user_kv_configs')) {
+        const [uid, cfgKey] = params
+        const deleted = userKv.delete(`${uid}::${cfgKey}`)
+        return { rows: [], rowCount: deleted ? 1 : 0 }
+      }
+
       if (norm.startsWith('INSERT INTO team_episodic_memories')) {
         const [id, repoIdentity, kind, title, summary, touchedPaths, authorUserId] = params
         memories.push({
@@ -206,6 +267,91 @@ function createInMemoryTeamDb(): TeamDbClient {
         const repoIdentity = String(params[0])
         const matched = [...activities.values()].filter((a) => a.repo_identity === repoIdentity)
         return { rows: matched as unknown as T[], rowCount: matched.length }
+      }
+
+      if (norm.startsWith('INSERT INTO team_groups')) {
+        const [id, name, description] = params
+        for (const g of groups.values()) {
+          if (g.name === name) throw new Error('Duplicate group name')
+        }
+        const row = {
+          id: String(id),
+          name: String(name),
+          description: String(description || ''),
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }
+        groups.set(row.id, row)
+        return { rows: [row as unknown as T], rowCount: 1 }
+      }
+
+      if (norm.startsWith('SELECT * FROM team_groups WHERE id =')) {
+        const hit = groups.get(String(params[0]))
+        return { rows: hit ? [hit as unknown as T] : [], rowCount: hit ? 1 : 0 }
+      }
+
+      if (norm.startsWith('SELECT * FROM team_groups ORDER BY')) {
+        return { rows: [...groups.values()] as unknown as T[], rowCount: groups.size }
+      }
+
+      if (norm.startsWith('UPDATE team_groups SET')) {
+        const [id, name, description] = params
+        const existing = groups.get(String(id))
+        if (!existing) return { rows: [], rowCount: 0 }
+        const updated = {
+          ...existing,
+          name: String(name),
+          description: String(description || ''),
+          updated_at: new Date().toISOString(),
+        }
+        groups.set(String(id), updated)
+        return { rows: [updated as unknown as T], rowCount: 1 }
+      }
+
+      if (norm.startsWith('DELETE FROM team_groups WHERE id =')) {
+        const existed = groups.delete(String(params[0]))
+        return { rows: [], rowCount: existed ? 1 : 0 }
+      }
+
+      if (norm.startsWith('INSERT INTO team_user_groups')) {
+        const uid = String(params[0])
+        const gid = String(params[1])
+        userGroups.set(`${uid}::${gid}`, { user_id: uid, group_id: gid, created_at: new Date().toISOString() })
+        return { rows: [], rowCount: 1 }
+      }
+
+      if (norm.startsWith('SELECT user_id, group_id FROM team_user_groups')) {
+        return { rows: [...userGroups.values()] as unknown as T[], rowCount: userGroups.size }
+      }
+
+      if (norm.startsWith('SELECT user_id FROM team_user_groups WHERE group_id =')) {
+        const gid = String(params[0])
+        const matched = [...userGroups.values()].filter((r) => r.group_id === gid).map((r) => ({ user_id: r.user_id }))
+        return { rows: matched as unknown as T[], rowCount: matched.length }
+      }
+
+      if (norm.startsWith('DELETE FROM team_user_groups WHERE group_id =')) {
+        const gid = String(params[0])
+        let count = 0
+        for (const [k, v] of userGroups.entries()) {
+          if (v.group_id === gid) {
+            userGroups.delete(k)
+            count += 1
+          }
+        }
+        return { rows: [], rowCount: count }
+      }
+
+      if (norm.startsWith('DELETE FROM team_user_groups WHERE user_id =')) {
+        const uid = String(params[0])
+        let count = 0
+        for (const [k, v] of userGroups.entries()) {
+          if (v.user_id === uid) {
+            userGroups.delete(k)
+            count += 1
+          }
+        }
+        return { rows: [], rowCount: count }
       }
 
       return { rows: [], rowCount: 0 }
@@ -449,6 +595,22 @@ describe('Team Edition M1: Headless Server, Day-0 Setup Token, RBAC, user_id Iso
       overlappingPaths: ['src/checkout/pricing.ts'],
     })
 
+    // Pause (switch to Personal Mode) preserves sealed token while unlocking client completely, and resume restores Team Mode in 1 click
+    const pausedStatus = pauseTeamBinding(clientDevDir)
+    expect(pausedStatus.connected).toBe(false)
+    expect(pausedStatus.paused).toBe(true)
+    expect(pausedStatus.savedUser?.username).toBe('alice')
+    expect(isPersonalModelMutationLocked(clientDevDir)).toBe(false)
+    expect(resolveUnsealedTeamBindingAuth(clientDevDir)).toBeNull()
+    expect(resolveEffectiveManagedOAuthProviders(clientDevDir).some((p) => p.clientId === 'gl-team-app-client-id')).toBe(false)
+
+    const resumedStatus = await resumeTeamBinding(clientDevDir, mockFetch)
+    expect(resumedStatus.connected).toBe(true)
+    expect(resumedStatus.paused).toBe(false)
+    expect(resumedStatus.user?.username).toBe('alice')
+    expect(isPersonalModelMutationLocked(clientDevDir)).toBe(true)
+    expect(getClientTeamBindingStatus(clientDevDir).connected).toBe(true)
+
     // Disconnect restores personal unlocked state immediately
     disconnectTeamServer(clientDevDir)
     expect(isPersonalModelMutationLocked(clientDevDir)).toBe(false)
@@ -465,5 +627,116 @@ describe('Team Edition M1: Headless Server, Day-0 Setup Token, RBAC, user_id Iso
       { heading: 'Release SOP', content: 'Keep public fields.' },
       { heading: 'Conflict Rule', content: 'Carry source intent on target latest structure.' },
     ])
+  })
+
+  it('supports Team Member Grouping CRUD (/api/admin/groups) and bidirectional member groupIds assignment', async () => {
+    const db = createInMemoryTeamDb()
+    const authStore = new TeamAuthAndConfigStore(db, serverDir)
+    const boot = await authStore.initializeOnBoot()
+    const vectorStore = new TeamVectorKnowledgeStore(db, false)
+    const handler = createTeamFetchHandler({ db, authStore, vectorStore, pgvectorAvailable: false })
+    const mockFetch: typeof fetch = async (input, init) => handler(new Request(String(input), init))
+
+    const adminBind = await bootstrapAndConnectTeamServer(
+      {
+        serverOrigin: 'http://team.internal:9009',
+        setupToken: boot.generatedSetupToken!,
+        username: 'alice',
+        displayName: 'Alice Admin',
+        password: 'AdminPassword123!',
+        dataDir: clientAdminDir,
+      },
+      mockFetch
+    )
+    const adminLogin = await authStore.authenticatePassword('alice', 'AdminPassword123!')
+    const adminHeaders = { Authorization: `Bearer ${adminLogin.rawToken}`, 'Content-Type': 'application/json' }
+
+    // 1. Create a group with Alice pre-assigned
+    const createGroupRes = await mockFetch('http://team.internal:9009/api/admin/groups', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Frontend Core',
+        description: 'Theme & Storefront squad',
+        memberIds: [adminBind.user!.id],
+      }),
+    })
+    expect(createGroupRes.status).toBe(200)
+    const createdGroup = ((await createGroupRes.json()) as { data: { group: { id: string; name: string; memberCount: number; memberIds: string[] } } }).data.group
+    expect(createdGroup).toMatchObject({
+      name: 'Frontend Core',
+      memberCount: 1,
+      memberIds: [adminBind.user!.id],
+    })
+
+    // 2. Create a second group and assign a newly created member via groupIds on /api/admin/users
+    const infraRes = await mockFetch('http://team.internal:9009/api/admin/groups', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'Platform Infra', description: 'CI/CD & Kubernetes' }),
+    })
+    const infraGroup = ((await infraRes.json()) as { data: { group: { id: string } } }).data.group
+
+    const createBobRes = await mockFetch('http://team.internal:9009/api/admin/users', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        username: 'bob',
+        displayName: 'Bob Dev',
+        password: 'BobPassword123!',
+        role: 'developer',
+        groupIds: [createdGroup.id, infraGroup.id],
+      }),
+    })
+    expect(createBobRes.status).toBe(200)
+    const bobUser = ((await createBobRes.json()) as { data: { user: { id: string; groupIds: string[] } } }).data.user
+    expect(bobUser.groupIds).toEqual([createdGroup.id, infraGroup.id])
+
+    // 3. List groups reflects updated memberCount
+    const listGroupsRes = await mockFetch('http://team.internal:9009/api/admin/groups', { headers: adminHeaders })
+    const listedGroups = ((await listGroupsRes.json()) as { data: { groups: Array<{ id: string; memberCount: number }> } }).data.groups
+    expect(listedGroups.find((g) => g.id === createdGroup.id)?.memberCount).toBe(2)
+    expect(listedGroups.find((g) => g.id === infraGroup.id)?.memberCount).toBe(1)
+
+    // 4. Non-admin receives 403 on /api/admin/groups
+    const bobLogin = await authStore.authenticatePassword('bob', 'BobPassword123!')
+    const forbiddenRes = await mockFetch('http://team.internal:9009/api/admin/groups', {
+      headers: { Authorization: `Bearer ${bobLogin.rawToken}` },
+    })
+    expect(forbiddenRes.status).toBe(403)
+
+    // 5. Delete group removes grouping tag without deleting Bob's user account
+    const delRes = await mockFetch(`http://team.internal:9009/api/admin/groups?id=${encodeURIComponent(infraGroup.id)}`, {
+      method: 'DELETE',
+      headers: adminHeaders,
+    })
+    expect(delRes.status).toBe(200)
+
+    const usersAfterRes = await mockFetch('http://team.internal:9009/api/admin/users', { headers: adminHeaders })
+    const usersAfter = ((await usersAfterRes.json()) as { data: { users: Array<{ id: string; groupIds: string[] }> } }).data.users
+    expect(usersAfter.find((u) => u.id === bobUser.id)?.groupIds).toEqual([createdGroup.id])
+
+    // 6. Team Skills CRUD (/api/admin/skills) & group-scoped bootstrap/MCP distribution
+    const upsertSkillsRes = await mockFetch('http://team.internal:9009/api/admin/skills', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        skills: [
+          { id: 'tsk_all', name: 'Global Hygiene', description: 'For everyone', content: '# Global', enabled: true },
+          { id: 'tsk_fe', name: 'Frontend Release', description: 'FE only', content: '# FE', enabled: true, groupIds: [createdGroup.id] },
+          { id: 'tsk_infra', name: 'Infra Only', description: 'Hidden from FE', content: '# Infra', enabled: true, groupIds: ['grp_other'] },
+        ],
+      }),
+    })
+    expect(upsertSkillsRes.status).toBe(200)
+
+    const bobGovRes = await mockFetch('http://team.internal:9009/api/mcp', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${bobLogin.rawToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'gov-1', method: 'tools/call', params: { name: 'yggit_get_team_governance', arguments: {} } }),
+    })
+    const bobGovBody = await bobGovRes.json()
+    const bobGov = JSON.parse(bobGovBody.result.content[0].text) as { governance: { teamSkills: Array<{ id: string }> } }
+    expect(bobGov.governance.teamSkills.map((s) => s.id)).toEqual(['tsk_all', 'tsk_fe'])
   })
 })

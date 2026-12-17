@@ -1,9 +1,16 @@
 import { SKILLS_DATABASE } from '@/lib/storage/databases'
+import { isTeamWorkspaceScopeActive, readScopedUserConfig, subscribeScopedUserConfig, writeScopedUserConfig } from '@/lib/team/scoped-user-config'
 
 import { PRESET_SKILL_BY_ID, PRESET_SKILLS, RETIRED_PRESET_SKILL_IDS } from './presets'
+import { getManagedTeamSkills, syncManagedTeamSkills } from './team-bridge'
 import type { SkillDescriptor } from './types'
 
 const DISMISSED_PRESETS_KEY = 'yggit.skills.dismissed_presets.v1'
+
+interface TeamPersonalSkillsPayload {
+  dismissedPresets?: string[]
+  skills?: SkillDescriptor[]
+}
 
 let memorySkills: SkillDescriptor[] | null = null
 let memoryDismissedPresets = new Set<string>()
@@ -21,6 +28,16 @@ function notifyListeners() {
 }
 
 function readDismissedPresetIds(): Set<string> {
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<TeamPersonalSkillsPayload>('personal_skills')
+    const result = new Set<string>()
+    if (Array.isArray(scoped?.dismissedPresets)) {
+      for (const item of scoped.dismissedPresets) {
+        if (typeof item === 'string' && item.trim()) result.add(item.trim())
+      }
+    }
+    return result
+  }
   const result = new Set(memoryDismissedPresets)
   if (typeof window === 'undefined') return result
   try {
@@ -38,7 +55,20 @@ function readDismissedPresetIds(): Set<string> {
   return result
 }
 
-function writeDismissedPresetIds(ids: Set<string>): void {
+function writeDismissedPresetIds(ids: Set<string>, options?: { syncRemote?: boolean }): void {
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<TeamPersonalSkillsPayload>('personal_skills')
+    const existingSkills = Array.isArray(scoped?.skills) ? scoped.skills : []
+    void writeScopedUserConfig(
+      'personal_skills',
+      {
+        dismissedPresets: Array.from(ids),
+        skills: existingSkills,
+      },
+      { syncRemote: options?.syncRemote }
+    )
+    return
+  }
   memoryDismissedPresets = new Set(ids)
   if (typeof window === 'undefined') return
   try {
@@ -173,14 +203,37 @@ async function persistSkillsBatch(items: SkillDescriptor[], db: IDBDatabase | nu
   })
 }
 
+function mergeWithManagedTeamSkills(localSkills: SkillDescriptor[]): SkillDescriptor[] {
+  const teamSkills = getManagedTeamSkills()
+  if (teamSkills.length === 0) return localSkills
+  const seen = new Set(teamSkills.map((s) => s.id))
+  return [...teamSkills, ...localSkills.filter((s) => !seen.has(s.id))]
+}
+
+export function notifyManagedTeamSkillsUpdated(entries: Parameters<typeof syncManagedTeamSkills>[0]): void {
+  if (syncManagedTeamSkills(entries)) {
+    notifyListeners()
+  }
+}
+
 export async function listSkills(): Promise<SkillDescriptor[]> {
   const dismissed = readDismissedPresetIds()
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<TeamPersonalSkillsPayload>('personal_skills')
+    const raw = Array.isArray(scoped?.skills) ? scoped.skills : []
+    const { merged, changed, removed } = reconcilePresetSkills(raw, dismissed)
+    if (changed.length > 0 || removed.length > 0) {
+      await writeScopedUserConfig('personal_skills', { dismissedPresets: Array.from(dismissed), skills: merged }, { syncRemote: false })
+    }
+    return mergeWithManagedTeamSkills(merged)
+  }
+
   const db = await openSkillsDb()
   if (!db) {
     const base = memorySkills ?? [...PRESET_SKILLS]
     const { merged } = reconcilePresetSkills(base, dismissed)
     memorySkills = merged
-    return merged
+    return mergeWithManagedTeamSkills(merged)
   }
 
   return new Promise((resolve) => {
@@ -206,11 +259,11 @@ export async function listSkills(): Promise<SkillDescriptor[]> {
           }
         }
         memorySkills = merged
-        resolve(merged)
+        resolve(mergeWithManagedTeamSkills(merged))
       }
-      req.onerror = () => resolve(reconcilePresetSkills([], dismissed).merged)
+      req.onerror = () => resolve(mergeWithManagedTeamSkills(reconcilePresetSkills([], dismissed).merged))
     } catch {
-      resolve(reconcilePresetSkills([], dismissed).merged)
+      resolve(mergeWithManagedTeamSkills(reconcilePresetSkills([], dismissed).merged))
     }
   })
 }
@@ -230,14 +283,31 @@ export async function saveSkill(skill: SkillDescriptor): Promise<void> {
     updatedAt: Date.now(),
   }
 
-  if (updated.presetId) {
-    const dismissed = readDismissedPresetIds()
-    if (dismissed.delete(updated.presetId)) {
+  const dismissed = readDismissedPresetIds()
+  if (updated.presetId && dismissed.delete(updated.presetId)) {
+    if (!isTeamWorkspaceScopeActive()) {
       writeDismissedPresetIds(dismissed)
     }
   }
 
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<TeamPersonalSkillsPayload>('personal_skills')
+    const raw = Array.isArray(scoped?.skills) ? scoped.skills : []
+    const reconciled = reconcilePresetSkills(raw, dismissed).merged
+    const managedIds = new Set(getManagedTeamSkills().map((s) => s.id))
+    const userOnly = reconciled.filter((s) => !managedIds.has(s.id))
+    const idx = userOnly.findIndex((s) => s.id === updated.id)
+    const nextSkills = idx !== -1 ? userOnly.map((s) => (s.id === updated.id ? updated : s)) : [...userOnly, updated]
+    await writeScopedUserConfig('personal_skills', {
+      dismissedPresets: Array.from(dismissed),
+      skills: nextSkills,
+    })
+    notifyListeners()
+    return
+  }
+
   const db = await openSkillsDb()
+
   if (db) {
     await persistSkillsBatch([updated], db)
   }
@@ -256,13 +326,31 @@ export async function saveSkill(skill: SkillDescriptor): Promise<void> {
 }
 
 export async function deleteSkill(id: string): Promise<void> {
+  const dismissed = readDismissedPresetIds()
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<TeamPersonalSkillsPayload>('personal_skills')
+    const raw = Array.isArray(scoped?.skills) ? scoped.skills : []
+    const teamTarget = raw.find((s) => s.id === id)
+    if (isReadOnlySystemSkill(teamTarget || id)) {
+      throw new Error('System built-in Skill is read-only and cannot be deleted.')
+    }
+    const presetKey = teamTarget?.presetId || (PRESET_SKILL_BY_ID.has(id) ? id : undefined)
+    if (presetKey) dismissed.add(presetKey)
+    const nextSkills = raw.filter((s) => s.id !== id)
+    await writeScopedUserConfig('personal_skills', {
+      dismissedPresets: Array.from(dismissed),
+      skills: nextSkills,
+    })
+    notifyListeners()
+    return
+  }
+
   const target = memorySkills?.find((s) => s.id === id)
   if (isReadOnlySystemSkill(target || id)) {
     throw new Error('System built-in Skill is read-only and cannot be deleted.')
   }
   const presetKey = target?.presetId || (PRESET_SKILL_BY_ID.has(id) ? id : undefined)
   if (presetKey) {
-    const dismissed = readDismissedPresetIds()
     dismissed.add(presetKey)
     writeDismissedPresetIds(dismissed)
   }
@@ -306,7 +394,7 @@ export async function resetPresetSkill(id: string): Promise<SkillDescriptor | nu
 }
 
 export async function restoreAllPresetSkills(): Promise<SkillDescriptor[]> {
-  writeDismissedPresetIds(new Set())
+  writeDismissedPresetIds(new Set(), { syncRemote: true })
   return listSkills()
 }
 
@@ -319,7 +407,9 @@ export async function toggleSkill(id: string, enabled: boolean): Promise<void> {
 
 export function subscribeSkills(listener: SkillsChangeListener): () => void {
   listeners.add(listener)
+  const unsubscribeScoped = subscribeScopedUserConfig(() => listener(), ['personal_skills'])
   return () => {
     listeners.delete(listener)
+    unsubscribeScoped()
   }
 }

@@ -2,9 +2,9 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
-import { AdminPageContent } from '@/components/admin/AdminPageContent'
 import { AuthSessionProvider } from '@/components/auth/AuthSessionProvider'
 import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
+import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
 import { SettingsSideNav } from '@/components/git/agent/settings/SettingsSideNav'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderContext'
@@ -14,10 +14,11 @@ import { type AuthSessionStatus, canAccessAdminUsersSettings, ROLE_PERMISSIONS }
 
 const replaceMock = jest.fn()
 const pushMock = jest.fn()
+let mockPathname = '/settings/users'
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: replaceMock, push: pushMock }),
-  usePathname: () => '/local/admin',
+  usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(),
 }))
 
@@ -48,6 +49,7 @@ describe('Admin-only Users & Access settings', () => {
     root = createRoot(host)
     replaceMock.mockClear()
     pushMock.mockClear()
+    mockPathname = '/settings/users'
   })
 
   afterEach(async () => {
@@ -140,7 +142,7 @@ describe('Admin-only Users & Access settings', () => {
               <ConfirmProvider>
                 <AuthSessionProvider initialSession={devSession}>
                   <WorkspaceHeaderProvider>
-                    <AdminPageContent section="users" />
+                    <AgentSettingsPageContent section="users" />
                   </WorkspaceHeaderProvider>
                 </AuthSessionProvider>
               </ConfirmProvider>
@@ -150,12 +152,12 @@ describe('Admin-only Users & Access settings', () => {
       )
     })
 
-    expect(host.querySelector('a[href*="/admin"]')).toBeNull()
+    expect(host.querySelector('a[href*="/settings/users"]')).toBeNull()
     expect(host.textContent).toContain('仅限管理员访问')
     expect(fetchSpy).not.toHaveBeenCalledWith('/api/auth/users', expect.anything())
   })
 
-  it('keeps SettingsSideNav completely free of admin Users links even for admin users, while AdminPageContent shows it for admin', async () => {
+  it('shows Users section for standalone Web admin and hides Personal Member Management on /local/settings/users', async () => {
     const adminSession = buildSession({
       authEnabled: true,
       user: {
@@ -181,9 +183,9 @@ describe('Admin-only Users & Access settings', () => {
       )
     })
 
-    expect(host.querySelector('a[href*="/settings/users"]')).toBeNull()
+    expect(host.querySelector('a[href="/settings/users"]')).not.toBeNull()
     expect(host.querySelector('a[href*="/admin"]')).toBeNull()
-    expect(host.querySelector('a[href="/local/settings/about"]')).not.toBeNull()
+    expect(host.querySelector('a[href="/settings/about"]')).not.toBeNull()
 
     globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }) as Response)
 
@@ -195,7 +197,7 @@ describe('Admin-only Users & Access settings', () => {
               <ConfirmProvider>
                 <AuthSessionProvider initialSession={adminSession}>
                   <WorkspaceHeaderProvider>
-                    <AdminPageContent section="users" />
+                    <AgentSettingsPageContent section="users" />
                   </WorkspaceHeaderProvider>
                 </AuthSessionProvider>
               </ConfirmProvider>
@@ -205,7 +207,33 @@ describe('Admin-only Users & Access settings', () => {
       )
     })
 
-    expect(host.querySelector('aside[aria-label="Admin Console Navigation"] a[href="/admin"]')).not.toBeNull()
-    expect(host.querySelector('aside[aria-label="Admin Console Navigation"] a[href="/local/settings/about"]')).not.toBeNull()
+    expect(host.querySelector('aside[aria-label="Agent Settings Navigation"] a[href="/settings/users"]')).not.toBeNull()
+    expect(host.querySelector('aside[aria-label="Agent Settings Navigation"] a[href="/settings/about"]')).not.toBeNull()
+    expect(host.querySelector('a[href*="/admin"]')).toBeNull()
+
+    // In Personal Local mode without Team Server, /local/settings/users hides Personal Member Management
+    mockPathname = '/local/settings/users'
+    const soloLocalSession = buildSession({ authEnabled: false, user: null })
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh" initialPreference="zh">
+          <ThemeProvider initialTheme="light" initialPreference="light">
+            <NotificationProvider>
+              <ConfirmProvider>
+                <AuthSessionProvider initialSession={soloLocalSession}>
+                  <WorkspaceHeaderProvider>
+                    <AgentSettingsPageContent section="users" />
+                  </WorkspaceHeaderProvider>
+                </AuthSessionProvider>
+              </ConfirmProvider>
+            </NotificationProvider>
+          </ThemeProvider>
+        </LocaleProvider>
+      )
+    })
+
+    expect(host.querySelector('a[href="/local/settings/users"]')).toBeNull()
+    expect(host.querySelector('a[href="/local/settings/team"]')).not.toBeNull()
+    expect(host.textContent).toContain('Team Server')
   })
 })

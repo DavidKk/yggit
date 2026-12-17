@@ -9,8 +9,9 @@ import { type SealedTeamSecret, sealTeamSecret, unsealTeamSecret } from '@/servi
 interface PersistedClientBindingFile {
   v: 1
   serverOrigin: string
-  sealedToken: SealedTeamSecret
-  snapshot: TeamBootstrapPayload
+  paused?: boolean
+  sealedToken?: SealedTeamSecret | null
+  snapshot?: TeamBootstrapPayload | null
   lastSyncedAt: number
 }
 
@@ -41,7 +42,7 @@ function readPersistedBinding(dataDir = DATA_DIR): PersistedClientBindingFile | 
     const file = bindingFilePath(dataDir)
     if (!fs.existsSync(file)) return null
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<PersistedClientBindingFile>
-    if (parsed?.v !== 1 || typeof parsed.serverOrigin !== 'string' || !parsed.sealedToken || !parsed.snapshot) {
+    if (parsed?.v !== 1 || typeof parsed.serverOrigin !== 'string' || !parsed.serverOrigin.trim()) {
       return null
     }
     return parsed as PersistedClientBindingFile
@@ -68,23 +69,79 @@ export function disconnectTeamServer(dataDir = DATA_DIR): ClientTeamBindingStatu
   return { connected: false }
 }
 
+export function logoutTeamSession(dataDir = DATA_DIR): ClientTeamBindingStatus {
+  const stored = readPersistedBinding(dataDir)
+  if (!stored) return { connected: false }
+  writePersistedBinding(
+    {
+      v: 1,
+      serverOrigin: stored.serverOrigin,
+      sealedToken: null,
+      snapshot: null,
+      lastSyncedAt: Date.now(),
+    },
+    dataDir
+  )
+  return { connected: false, serverOrigin: stored.serverOrigin }
+}
+
 export function getClientTeamBindingStatus(dataDir = DATA_DIR): ClientTeamBindingStatus {
   const stored = readPersistedBinding(dataDir)
   if (!stored) return { connected: false }
+  if (!stored.sealedToken || !stored.snapshot) {
+    return {
+      connected: false,
+      paused: false,
+      serverOrigin: stored.serverOrigin,
+      lastSyncedAt: stored.lastSyncedAt,
+    }
+  }
+  if (stored.paused) {
+    return {
+      connected: false,
+      paused: true,
+      serverOrigin: stored.serverOrigin,
+      teamName: stored.snapshot.governance?.teamName || undefined,
+      savedUser: stored.snapshot.user,
+      lastSyncedAt: stored.lastSyncedAt,
+    }
+  }
   return {
     connected: true,
+    paused: false,
     serverOrigin: stored.serverOrigin,
+    teamName: stored.snapshot.governance?.teamName || undefined,
     user: stored.snapshot.user,
     llmGateway: stored.snapshot.llmGateway,
     oauthProviders: stored.snapshot.oauthProviders,
     governance: stored.snapshot.governance,
+    userConfigs: stored.snapshot.userConfigs,
     lastSyncedAt: stored.lastSyncedAt,
   }
 }
 
-export function resolveUnsealedTeamBindingAuth(dataDir = DATA_DIR): { serverOrigin: string; token: string; snapshot: TeamBootstrapPayload } | null {
+export function pauseTeamBinding(dataDir = DATA_DIR): ClientTeamBindingStatus {
   const stored = readPersistedBinding(dataDir)
-  if (!stored) return null
+  if (!stored || !stored.sealedToken || !stored.snapshot) {
+    return getClientTeamBindingStatus(dataDir)
+  }
+  writePersistedBinding(
+    {
+      ...stored,
+      paused: true,
+    },
+    dataDir
+  )
+  return getClientTeamBindingStatus(dataDir)
+}
+
+export function resolveUnsealedTeamBindingAuth(
+  dataDir = DATA_DIR,
+  options?: { allowPaused?: boolean }
+): { serverOrigin: string; token: string; snapshot: TeamBootstrapPayload } | null {
+  const stored = readPersistedBinding(dataDir)
+  if (!stored || !stored.sealedToken || !stored.snapshot) return null
+  if (stored.paused && !options?.allowPaused) return null
   try {
     const token = unsealTeamSecret(stored.sealedToken, `${BINDING_AAD_PREFIX}${stored.serverOrigin}`)
     return { serverOrigin: stored.serverOrigin, token, snapshot: stored.snapshot }
@@ -152,6 +209,7 @@ function saveVerifiedBinding(origin: string, rawToken: string, snapshot: TeamBoo
     {
       v: 1,
       serverOrigin: origin,
+      paused: false,
       sealedToken,
       snapshot,
       lastSyncedAt: now,
@@ -235,7 +293,7 @@ export async function connectTeamServerWithToken(
 
 export async function syncTeamBindingSnapshot(dataDir = DATA_DIR, fetchImpl: typeof fetch = fetch): Promise<ClientTeamBindingStatus> {
   const auth = resolveUnsealedTeamBindingAuth(dataDir)
-  if (!auth) return { connected: false }
+  if (!auth) return getClientTeamBindingStatus(dataDir)
   try {
     const snapshot = await fetchBootstrapWithToken(auth.serverOrigin, auth.token, fetchImpl)
     return saveVerifiedBinding(auth.serverOrigin, auth.token, snapshot, dataDir)
@@ -244,6 +302,23 @@ export async function syncTeamBindingSnapshot(dataDir = DATA_DIR, fetchImpl: typ
       ...getClientTeamBindingStatus(dataDir),
       syncError: err instanceof Error ? err.message : String(err),
     }
+  }
+}
+
+export async function resumeTeamBinding(dataDir = DATA_DIR, fetchImpl: typeof fetch = fetch): Promise<ClientTeamBindingStatus> {
+  const auth = resolveUnsealedTeamBindingAuth(dataDir, { allowPaused: true })
+  if (!auth) {
+    throw new Error('No saved Team Server session to resume')
+  }
+  try {
+    const snapshot = await fetchBootstrapWithToken(auth.serverOrigin, auth.token, fetchImpl)
+    return saveVerifiedBinding(auth.serverOrigin, auth.token, snapshot, dataDir)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    if (message.includes('(401)') || message.includes('(403)')) {
+      logoutTeamSession(dataDir)
+    }
+    throw err
   }
 }
 

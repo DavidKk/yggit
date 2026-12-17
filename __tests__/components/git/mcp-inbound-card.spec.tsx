@@ -85,27 +85,29 @@ describe('McpInboundDiagnosticsCard settings UI', () => {
     expect(host.textContent).toContain('yggit_get_recent_merges')
 
     const buttons = Array.from(host.querySelectorAll('button'))
-    const copyConfigBtn = buttons.find((b) => b.textContent?.includes('JSON'))
-    expect(copyConfigBtn).toBeDefined()
+    const copyConfigBtn = host.querySelector('[data-testid="mcp-copy-config-btn"]') as HTMLButtonElement
+    expect(copyConfigBtn).not.toBeNull()
+    expect(copyConfigBtn.textContent).toContain('复制配置')
 
     await act(async () => {
-      copyConfigBtn?.click()
+      copyConfigBtn.click()
     })
     expect(writeTextMock).toHaveBeenCalledTimes(1)
     expect(writeTextMock.mock.calls[0][0]).toContain('"yggit-diagnostics"')
 
-    const previewSkillBtn = buttons.find((b) => b.textContent?.includes('预览 SKILL.md'))
+    const previewSkillBtn = buttons.find((b) => b.textContent?.includes('预览 Skill'))
     await act(async () => {
       previewSkillBtn?.click()
     })
     expect(host.querySelector('pre')?.textContent).toContain('name: yggit-diagnostics')
 
-    // Verify detected external Agent list and one-click distribution action
+    // Verify detected external Agent list and compact Install All distribution action
     expect(host.textContent).toContain('Claude Code')
-    const distributeAllBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('一键下发至已检测 Agent'))
-    expect(distributeAllBtn).toBeDefined()
+    const distributeAllBtn = host.querySelector('[data-testid="mcp-distribute-all-btn"]') as HTMLButtonElement
+    expect(distributeAllBtn).not.toBeNull()
+    expect(distributeAllBtn.textContent).toContain('全部下发')
     await act(async () => {
-      distributeAllBtn?.click()
+      distributeAllBtn.click()
     })
     expect(host.textContent).toContain('已同步')
   })

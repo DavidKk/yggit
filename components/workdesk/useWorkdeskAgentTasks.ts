@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { YGGIT_TEAM_BINDING_UPDATED_EVENT } from '@/components/team/useTeamClientBinding'
+import { subscribeScopedUserConfig } from '@/lib/team/scoped-user-config'
 import { cleanScopeList, resolveAgentTaskOrigin, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import {
   createWorkdeskAgentTaskUi,
@@ -121,10 +123,14 @@ export function useWorkdeskAgentTasks() {
     const onChanged = () => {
       if (active) void refresh()
     }
+    const unsubscribeScoped = subscribeScopedUserConfig(onChanged, ['workdesk_rules'])
     window.addEventListener(WORKDESK_AGENT_TASKS_CHANGED_EVENT, onChanged)
+    window.addEventListener(YGGIT_TEAM_BINDING_UPDATED_EVENT, onChanged)
     return () => {
       active = false
+      unsubscribeScoped()
       window.removeEventListener(WORKDESK_AGENT_TASKS_CHANGED_EVENT, onChanged)
+      window.removeEventListener(YGGIT_TEAM_BINDING_UPDATED_EVENT, onChanged)
     }
   }, [refresh])
 

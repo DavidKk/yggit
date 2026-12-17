@@ -2,8 +2,8 @@ import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiError, apiOk } from '@/initializer/response'
 import type { AgentModelProfile } from '@/lib/agent/model-profiles'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
-import { deleteStoredProfile, listStoredProfiles, saveStoredProfile, setActiveStoredProfile } from '@/lib/security/credential-vault'
 import { getClientTeamBindingStatus, isPersonalModelMutationLocked } from '@/services/team/client-binding'
+import { deleteScopedStoredProfile, listScopedStoredProfiles, saveScopedStoredProfile, setActiveScopedStoredProfile } from '@/services/team/scoped-profile-store'
 
 export const runtime = 'nodejs'
 
@@ -39,7 +39,7 @@ export const GET = defineApiRoute('get:/api/git/agent/profiles', async ({ reques
   if (teamLocked && teamProfiles) {
     return apiOk({ stored: teamProfiles, teamLocked: true })
   }
-  const data = listStoredProfiles()
+  const data = await listScopedStoredProfiles()
   return apiOk({
     stored: teamProfiles && (!data || data.profiles.length === 0) ? teamProfiles : data,
     teamLocked,
@@ -62,15 +62,15 @@ export const POST = defineApiRoute('post:/api/git/agent/profiles', async ({ requ
     }
 
     if (body?.action === 'select' && body.profileId) {
-      setActiveStoredProfile(body.profileId)
-      return apiOk({ stored: listStoredProfiles() })
+      const stored = await setActiveScopedStoredProfile(body.profileId)
+      return apiOk({ stored })
     }
 
     if (!body?.profile || typeof body.profile.id !== 'string' || !body.profile.config) {
       return apiBadRequest('Invalid profile payload')
     }
 
-    const stored = saveStoredProfile(body.profile, {
+    const stored = await saveScopedStoredProfile(body.profile, {
       clearApiKey: Boolean(body.clearApiKey),
       setActive: body.setActive !== false,
     })
@@ -91,6 +91,6 @@ export const DELETE = defineApiRoute('delete:/api/git/agent/profiles', async ({ 
   if (!id) {
     return apiBadRequest('Missing profile id')
   }
-  const stored = deleteStoredProfile(id)
+  const stored = await deleteScopedStoredProfile(id)
   return apiOk({ stored })
 })

@@ -8,6 +8,7 @@ import { type SealedTeamSecret, sealTeamSecret, unsealTeamSecret } from './crypt
 import { ensureVectorDimension, normalizeEmbeddingDimension, type TeamDbClient } from './db'
 import { computeTeamEmbedding, proxyTeamChatCompletion } from './llm-gateway'
 import { handleTeamMcpJsonRpc } from './mcp-handler'
+import { deleteUserConfig, getUserConfig, isValidUserConfigKey, listUserConfigs, upsertUserConfig } from './user-configs'
 import { splitMarkdownIntoKnowledgeChunks, type TeamVectorKnowledgeStore } from './vector-store'
 
 export interface TeamServerContext {
@@ -66,7 +67,7 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         status: 204,
         headers: {
           'Access-Control-Allow-Origin': request.headers.get('origin') || '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Authorization, Content-Type',
         },
       })
@@ -74,11 +75,12 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
 
     // 1. Public Health & Day-0 Bootstrap Endpoints
     if (method === 'GET' && (pathname === '/' || pathname === '/api/team/health')) {
-      const needsSetup = await ctx.authStore.needsSetup()
+      const [needsSetup, governance] = await Promise.all([ctx.authStore.needsSetup(), ctx.authStore.getGovernanceBundle().catch(() => null)])
       const payload: TeamHealthResponse = {
         ok: true,
         service: 'yggit-team-server',
         version: ctx.version || '0.1.0',
+        ...(governance?.teamName ? { teamName: governance.teamName } : {}),
         needsSetup,
         authModes: ['password', 'sso-handoff'],
         embeddingDim: normalizeEmbeddingDimension(ctx.embeddingDim),
@@ -184,10 +186,11 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
 
     // 4. Member Bootstrap, Self-Service PATs, Per-User Threads & Per-User Platform Credentials
     if (method === 'GET' && pathname === '/api/team/bootstrap') {
-      const [llmGateway, adminOAuth, governance] = await Promise.all([
+      const [llmGateway, adminOAuth, governance, userConfigs] = await Promise.all([
         ctx.authStore.getPublicLlmGatewayConfig(),
         ctx.authStore.listAdminOAuthProviders(),
-        ctx.authStore.getGovernanceBundle(),
+        ctx.authStore.getEffectiveGovernanceBundle(caller),
+        listUserConfigs(ctx.db, caller.id, { includeSecrets: false }),
       ])
       const oauthProviders: ManagedOAuthProviderDefinition[] = adminOAuth
         .filter((p) => p.enabled && p.clientId)
@@ -206,6 +209,7 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         llmGateway,
         oauthProviders,
         governance,
+        userConfigs,
       }
       return jsonRes(200, { ok: true, data: payload })
     }
@@ -321,6 +325,68 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
       }
     }
 
+    // Per-user persistent configuration store (isolated per team user & distinct from local device prefs)
+    if (pathname === '/api/team/user-configs' || pathname.startsWith('/api/team/user-configs/')) {
+      const pathKey = pathname.startsWith('/api/team/user-configs/') ? decodeURIComponent(pathname.slice('/api/team/user-configs/'.length)).trim() : ''
+      const includeSecrets = url.searchParams.get('includeSecrets') === '1'
+
+      if (method === 'GET') {
+        if (pathKey) {
+          if (!isValidUserConfigKey(pathKey)) {
+            return jsonRes(400, { ok: false, error: `Unsupported config key: ${pathKey}` })
+          }
+          const entry = await getUserConfig(ctx.db, caller.id, pathKey, { includeSecrets })
+          return jsonRes(200, { ok: true, data: { entry } })
+        }
+        const rawSingleKey = url.searchParams.get('key')?.trim()
+        if (rawSingleKey) {
+          if (!isValidUserConfigKey(rawSingleKey)) {
+            return jsonRes(400, { ok: false, error: `Unsupported config key: ${rawSingleKey}` })
+          }
+          const entry = await getUserConfig(ctx.db, caller.id, rawSingleKey, { includeSecrets })
+          return jsonRes(200, { ok: true, data: { entry } })
+        }
+        const rawKeys = url.searchParams.get('keys')?.trim()
+        const keys = rawKeys
+          ? rawKeys
+              .split(',')
+              .map((k) => k.trim())
+              .filter(isValidUserConfigKey)
+          : undefined
+        const configs = await listUserConfigs(ctx.db, caller.id, { keys, includeSecrets })
+        return jsonRes(200, { ok: true, data: { configs } })
+      }
+
+      if (method === 'PUT' || method === 'POST') {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+        const targetKey = pathKey || (typeof body?.configKey === 'string' ? body.configKey.trim() : '')
+        if (!targetKey || !isValidUserConfigKey(targetKey)) {
+          return jsonRes(400, { ok: false, error: `Unsupported or missing config key: ${targetKey || '(empty)'}` })
+        }
+        const payloadValue = body && 'payload' in body ? body.payload : body
+        const expectedVersion = typeof body?.expectedVersion === 'number' && Number.isInteger(body.expectedVersion) ? body.expectedVersion : undefined
+        const result = await upsertUserConfig(ctx.db, {
+          userId: caller.id,
+          configKey: targetKey,
+          payload: payloadValue,
+          expectedVersion,
+        })
+        if (result.conflict) {
+          return jsonRes(409, { ok: false, conflict: true, error: 'Config version conflict', data: { entry: result.entry } })
+        }
+        return jsonRes(200, { ok: true, data: { entry: result.entry } })
+      }
+
+      if (method === 'DELETE') {
+        const targetKey = pathKey || url.searchParams.get('key')?.trim() || ''
+        if (!targetKey || !isValidUserConfigKey(targetKey)) {
+          return jsonRes(400, { ok: false, error: `Unsupported config key: ${targetKey || '(empty)'}` })
+        }
+        const deleted = await deleteUserConfig(ctx.db, caller.id, targetKey)
+        return jsonRes(200, { ok: true, data: { deleted } })
+      }
+    }
+
     // 5. Team LLM Gateway & Hybrid pgvector Memory Endpoints
     if (method === 'POST' && pathname === '/api/team/llm/completions') {
       if (caller.role === 'viewer') return jsonRes(403, { ok: false, error: 'Viewer role cannot invoke LLM completions' })
@@ -391,11 +457,13 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         if (method === 'POST') {
           const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
           try {
+            const groupIds = Array.isArray(body?.groupIds) ? body.groupIds.filter((x): x is string => typeof x === 'string') : undefined
             const created = await ctx.authStore.createUser({
               username: typeof body?.username === 'string' ? body.username : '',
               displayName: typeof body?.displayName === 'string' ? body.displayName : undefined,
               password: typeof body?.password === 'string' ? body.password : undefined,
               role: typeof body?.role === 'string' ? body.role : 'developer',
+              groupIds,
             })
             return jsonRes(200, { ok: true, data: { user: created } })
           } catch (err) {
@@ -406,18 +474,66 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
           const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
           const id = typeof body?.id === 'string' ? body.id : ''
           if (!id) return jsonRes(400, { ok: false, error: 'User `id` is required' })
-          const updated = await ctx.authStore.updateUser(id, {
-            displayName: typeof body?.displayName === 'string' ? body.displayName : undefined,
-            role: typeof body?.role === 'string' ? body.role : undefined,
-            disabled: typeof body?.disabled === 'boolean' ? body.disabled : undefined,
-            password: typeof body?.password === 'string' ? body.password : undefined,
-          })
-          return jsonRes(200, { ok: true, data: { user: updated } })
+          try {
+            const groupIds = Array.isArray(body?.groupIds) ? body.groupIds.filter((x): x is string => typeof x === 'string') : undefined
+            const updated = await ctx.authStore.updateUser(id, {
+              displayName: typeof body?.displayName === 'string' ? body.displayName : undefined,
+              role: typeof body?.role === 'string' ? body.role : undefined,
+              disabled: typeof body?.disabled === 'boolean' ? body.disabled : undefined,
+              password: typeof body?.password === 'string' ? body.password : undefined,
+              groupIds,
+            })
+            return jsonRes(200, { ok: true, data: { user: updated } })
+          } catch (err) {
+            return jsonRes(400, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
         }
         if (method === 'DELETE') {
           const id = url.searchParams.get('id') || ''
           if (!id || id === caller.id) return jsonRes(400, { ok: false, error: 'Valid non-self user `id` is required' })
           await ctx.authStore.deleteUser(id)
+          return jsonRes(200, { ok: true, data: { deleted: true } })
+        }
+      }
+
+      if (pathname === '/api/admin/groups') {
+        if (method === 'GET') {
+          return jsonRes(200, { ok: true, data: { groups: await ctx.authStore.listGroups() } })
+        }
+        if (method === 'POST') {
+          const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+          try {
+            const memberIds = Array.isArray(body?.memberIds) ? body.memberIds.filter((x): x is string => typeof x === 'string') : undefined
+            const created = await ctx.authStore.createGroup({
+              name: typeof body?.name === 'string' ? body.name : '',
+              description: typeof body?.description === 'string' ? body.description : undefined,
+              memberIds,
+            })
+            return jsonRes(200, { ok: true, data: { group: created } })
+          } catch (err) {
+            return jsonRes(400, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        }
+        if (method === 'PATCH') {
+          const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+          const id = typeof body?.id === 'string' ? body.id : ''
+          if (!id) return jsonRes(400, { ok: false, error: 'Group `id` is required' })
+          try {
+            const memberIds = Array.isArray(body?.memberIds) ? body.memberIds.filter((x): x is string => typeof x === 'string') : undefined
+            const updated = await ctx.authStore.updateGroup(id, {
+              name: typeof body?.name === 'string' ? body.name : undefined,
+              description: typeof body?.description === 'string' ? body.description : undefined,
+              memberIds,
+            })
+            return jsonRes(200, { ok: true, data: { group: updated } })
+          } catch (err) {
+            return jsonRes(400, { ok: false, error: err instanceof Error ? err.message : String(err) })
+          }
+        }
+        if (method === 'DELETE') {
+          const id = url.searchParams.get('id') || ''
+          if (!id) return jsonRes(400, { ok: false, error: 'Group `id` query parameter is required' })
+          await ctx.authStore.deleteGroup(id)
           return jsonRes(200, { ok: true, data: { deleted: true } })
         }
       }
@@ -489,6 +605,27 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         if (method === 'DELETE') {
           const id = url.searchParams.get('id') || ''
           return jsonRes(200, { ok: true, data: { providers: await ctx.authStore.deleteAdminOAuthProvider(id, caller.username) } })
+        }
+      }
+
+      if (pathname === '/api/admin/skills') {
+        if (method === 'GET') {
+          const gov = await ctx.authStore.getGovernanceBundle()
+          return jsonRes(200, { ok: true, data: { skills: gov.teamSkills } })
+        }
+        if (method === 'POST') {
+          const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+          const rawItems = Array.isArray(body?.skills) ? body.skills : body ? [body] : []
+          const validItems = rawItems.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+          if (validItems.length === 0) return jsonRes(400, { ok: false, error: 'Skill payload is required' })
+          const skills = await ctx.authStore.upsertTeamSkills(validItems, caller.username)
+          return jsonRes(200, { ok: true, data: { skills } })
+        }
+        if (method === 'DELETE') {
+          const id = url.searchParams.get('id') || ''
+          if (!id) return jsonRes(400, { ok: false, error: 'Skill `id` query parameter is required' })
+          const skills = await ctx.authStore.deleteTeamSkill(id, caller.username)
+          return jsonRes(200, { ok: true, data: { skills } })
         }
       }
 

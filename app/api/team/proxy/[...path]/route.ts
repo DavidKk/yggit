@@ -19,6 +19,8 @@ async function handleProxy(request: Request, params: Promise<{ path?: string[] }
   }
 
   const reqUrl = new URL(request.url)
+  // Never expose unsealed server secrets to browser proxy callers
+  reqUrl.searchParams.delete('includeSecrets')
   const method = request.method.toUpperCase()
   const hasBody = method !== 'GET' && method !== 'HEAD'
   const rawBody = hasBody ? await request.text() : undefined
@@ -42,5 +44,6 @@ type ProxyRouteContext = { params: Promise<{ path?: string[] }> }
 
 export const GET = defineApiRoute<ProxyRouteContext>('get:/api/team/proxy', async ({ request, context }) => handleProxy(request, context.params))
 export const POST = defineApiRoute<ProxyRouteContext>('post:/api/team/proxy', async ({ request, context }) => handleProxy(request, context.params))
+export const PUT = defineApiRoute<ProxyRouteContext>('put:/api/team/proxy', async ({ request, context }) => handleProxy(request, context.params))
 export const PATCH = defineApiRoute<ProxyRouteContext>('patch:/api/team/proxy', async ({ request, context }) => handleProxy(request, context.params))
 export const DELETE = defineApiRoute<ProxyRouteContext>('delete:/api/team/proxy', async ({ request, context }) => handleProxy(request, context.params))

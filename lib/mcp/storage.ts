@@ -1,4 +1,5 @@
 import { MCP_DATABASE } from '@/lib/storage/databases'
+import { isTeamWorkspaceScopeActive, readScopedUserConfig, subscribeScopedUserConfig, writeScopedUserConfig } from '@/lib/team/scoped-user-config'
 
 import type { McpServerConfig } from './types'
 
@@ -36,6 +37,11 @@ function openMcpDb(): Promise<IDBDatabase | null> {
 }
 
 export async function listMcpServers(): Promise<McpServerConfig[]> {
+  if (isTeamWorkspaceScopeActive()) {
+    const scoped = readScopedUserConfig<{ servers?: McpServerConfig[] }>('mcp_servers')
+    return Array.isArray(scoped?.servers) ? scoped.servers : []
+  }
+
   const db = await openMcpDb()
   if (!db) {
     return memoryMcpServers || []
@@ -64,6 +70,15 @@ export async function saveMcpServer(server: McpServerConfig): Promise<void> {
     updatedAt: Date.now(),
   }
 
+  if (isTeamWorkspaceScopeActive()) {
+    const current = await listMcpServers()
+    const idx = current.findIndex((s) => s.id === updated.id)
+    const next = idx !== -1 ? current.map((s) => (s.id === updated.id ? updated : s)) : [...current, updated]
+    await writeScopedUserConfig('mcp_servers', { servers: next })
+    notifyListeners()
+    return
+  }
+
   const db = await openMcpDb()
   if (db) {
     try {
@@ -89,6 +104,14 @@ export async function saveMcpServer(server: McpServerConfig): Promise<void> {
 }
 
 export async function deleteMcpServer(id: string): Promise<void> {
+  if (isTeamWorkspaceScopeActive()) {
+    const current = await listMcpServers()
+    const next = current.filter((s) => s.id !== id)
+    await writeScopedUserConfig('mcp_servers', { servers: next })
+    notifyListeners()
+    return
+  }
+
   const db = await openMcpDb()
   if (db) {
     try {
@@ -124,7 +147,9 @@ export async function toggleMcpTool(serverId: string, toolName: string, enabled:
 
 export function subscribeMcp(listener: McpChangeListener): () => void {
   listeners.add(listener)
+  const unsubscribeScoped = subscribeScopedUserConfig(() => listener(), ['mcp_servers'])
   return () => {
     listeners.delete(listener)
+    unsubscribeScoped()
   }
 }
