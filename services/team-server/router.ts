@@ -449,6 +449,7 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
           )
           if (purpose === 'embedding' && embDim && ctx.pgvectorAvailable !== false) {
             await ensureVectorDimension(ctx.db, embDim).catch(() => null)
+            ctx.embeddingDim = embDim
           }
           return jsonRes(200, { ok: true, data: config })
         }

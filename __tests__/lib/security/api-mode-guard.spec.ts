@@ -98,6 +98,22 @@ describe('Unified Edge vs Local API mode access guard', () => {
     expect(assertApiAccessAllowed(headReq, 'get:/api/git/projects')).toBeNull()
   })
 
+  it('allows local-only Team proxy requests from /admin when disk runtime is enabled, and blocks in cloud mode', () => {
+    const adminReq = new Request('http://localhost:3001/api/team/proxy/admin/models', {
+      method: 'GET',
+      headers: {
+        host: 'localhost:3001',
+        referer: 'http://localhost:3001/admin?tab=models',
+        'sec-fetch-site': 'same-origin',
+      },
+    })
+    expect(assertApiAccessAllowed(adminReq, 'get:/api/team/proxy')).toBeNull()
+
+    process.env.YGGIT_SERVICE = 'remote'
+    expect(assertApiAccessAllowed(adminReq, 'get:/api/team/proxy')?.status).toBe(403)
+    delete process.env.YGGIT_SERVICE
+  })
+
   it('rejects real Edge-mode requests at Git, Watch, and Agent Profile route handlers with 403', async () => {
     const edgeGetHeaders = {
       host: 'localhost:3001',

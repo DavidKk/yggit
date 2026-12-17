@@ -139,7 +139,8 @@ export function assertStrictSameOriginWorkspaceRequest(
     if (!canUseDisk()) {
       return forbiddenJson(`This ${options.label} is disabled in cloud or edge runtime`)
     }
-    if (driverModeFromPathname(refererUrl.pathname) !== 'local') {
+    const isAdminRoute = refererUrl.pathname === '/admin' || refererUrl.pathname.startsWith('/admin/')
+    if (driverModeFromPathname(refererUrl.pathname) !== 'local' && !isAdminRoute) {
       return forbiddenJson(`This ${options.label} requires the local runtime; Edge mode access is forbidden`)
     }
   }
