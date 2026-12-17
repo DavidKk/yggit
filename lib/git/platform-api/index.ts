@@ -24,6 +24,17 @@ import type {
 import { scoreSearchFields, sortRankedMatches } from '@/lib/git/search-rank'
 
 export { resolvePlatformRepoTarget } from '@/lib/git/platform-api/endpoint-resolver'
+export {
+  buildMrUpdateMarker,
+  composeIncrementalMrDescription,
+  type ExistingOpenMrRecord,
+  extractLastMrUpdateMarkerSha,
+  findOpenPlatformMergeRequestByBranches,
+  type UpsertMergeRequestInput,
+  type UpsertMergeRequestResult,
+  upsertPlatformMergeRequest,
+  YGGIT_MR_UPDATE_MARKER_PREFIX,
+} from '@/lib/git/platform-api/mr-write'
 export { clearPlatformApiCache, getOriginCooldownRemainingSec, PlatformApiError, scrubPlatformSecrets } from '@/lib/git/platform-api/rate-limit-guard'
 export { buildPlatformTargetSignature, resolveDistinctPlatformRemotes, type ResolvedRemotePlatformSource } from '@/lib/git/platform-api/remote-sources'
 

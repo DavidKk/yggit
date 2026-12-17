@@ -10,6 +10,7 @@ import {
   parsePostMrCommentArgs,
   parseReadMrCommentsArgs,
 } from '@/lib/agent/mr-comment-tools'
+import { QUICK_MR_AGENT_TOOL_NAMES } from '@/lib/agent/quick-mr-tools'
 import { buildRemoteRepoDiagnosisSummary, parseInspectRemoteRepoArgs, REMOTE_REPO_INSPECT_TOOL_NAME } from '@/lib/agent/remote-repo-tools'
 import { ROLLBACK_EXEC_TOOL_NAME, ROLLBACK_PROBE_TOOL_NAME } from '@/lib/agent/rollback-tools'
 import { executeDiscoverTools, TOOL_DISCOVER_NAME } from '@/lib/agent/tool-discovery'
@@ -19,6 +20,7 @@ import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { CherryPickRebuildExportMode, RollbackStrategyId } from '@/lib/git/rollback-types'
+import { executeLocalServerQuickMrTool } from '@/services/agent/server-quick-mr-tools'
 import { executeLocalServerWorkdeskBatchTool, executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
@@ -90,6 +92,10 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
 
     if (WORKDESK_AGENT_TOOL_NAMES.has(tool)) {
       return executeLocalServerWorkdeskTool(tool, args)
+    }
+
+    if (QUICK_MR_AGENT_TOOL_NAMES.has(tool)) {
+      return await executeLocalServerQuickMrTool(tool, args, repo)
     }
 
     if (tool === TOOL_DISCOVER_NAME) {

@@ -11,6 +11,7 @@ import type { GitFileChange } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
 import { CustomScrollTextarea } from './CustomScrollTextarea'
+import { GitMessageComposerFields } from './GitMessageComposerFields'
 
 export interface GitCommitBoxProps {
   openCommit: boolean
@@ -160,67 +161,23 @@ export function GitCommitBox({
           {bottomTab === 'commit' ? (
             /* Commit Form */
             <div className={cn('flex flex-col gap-1.5', expandToFill && 'flex-1 min-h-0')}>
-              {/* Commit Summary */}
-              <div className="relative flex items-center">
-                <input
-                  ref={commitSummaryRef}
-                  type="text"
-                  value={commitSummary}
-                  aria-keyshortcuts={worktreeShortcuts.focusCommitMessage}
-                  placeholder={t('git.operations.commitPlaceholder') || 'Commit summary (required)'}
-                  onChange={(e) => setCommitSummary(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Tab' && !e.shiftKey) {
-                      e.preventDefault()
-                      commitDescRef.current?.focus()
-                    }
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault()
-                      void handleCommitSubmit()
-                    }
-                  }}
-                  className="w-full bg-transparent pr-14 text-xs font-medium text-ink placeholder:text-ink-soft/60 focus:outline-none"
-                />
-                <div className="absolute right-0 flex items-center gap-1.5">
-                  <span className={cn('text-[10px] tabular-nums select-none', commitSummary.length > 72 ? 'text-warn font-semibold' : 'text-ink-soft/70')}>
-                    {72 - commitSummary.length}
-                  </span>
-                  <Tooltip content={`${t('git.operations.generateCommitAiTip') || 'Generate commit message with AI'} (${worktreeShortcuts.aiCompose})`}>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      aria-keyshortcuts={worktreeShortcuts.aiCompose}
-                      disabled={aiComposing}
-                      onClick={handleAiCompose}
-                      className="flex size-5 cursor-pointer items-center justify-center rounded text-ink-soft hover:bg-accent/15 hover:text-accent transition-colors disabled:opacity-60 disabled:cursor-wait"
-                    >
-                      {aiComposing ? <Spinner className="size-3 text-accent" /> : <LuSparkles className="size-3" />}
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-
-              {/* Subtle Divider between Summary and Description */}
-              <div className="h-px w-full bg-line/60 my-0.5" />
-
-              {/* Commit Description */}
-              <CustomScrollTextarea
-                ref={commitDescRef}
-                rows={expandToFill ? undefined : Math.min(6, Math.max(3, commitDesc ? commitDesc.split('\n').length : 3))}
-                value={commitDesc}
-                placeholder={t('git.operations.commitDescPlaceholder') || 'Description (optional)'}
-                onChange={(e) => setCommitDesc(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault()
-                    void handleCommitSubmit()
-                  }
-                }}
-                wrapperClassName={expandToFill ? 'flex-1 min-h-[56px]' : 'shrink-0'}
-                className={cn(
-                  'resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]',
-                  expandToFill ? 'h-full' : 'max-h-[140px]'
-                )}
+              <GitMessageComposerFields
+                summary={commitSummary}
+                onSummaryChange={setCommitSummary}
+                summaryPlaceholder={t('git.operations.commitPlaceholder') || 'Commit summary (required)'}
+                summaryRef={commitSummaryRef}
+                summaryAriaKeyshortcuts={worktreeShortcuts.focusCommitMessage}
+                maxSummaryLengthHint={72}
+                description={commitDesc}
+                onDescriptionChange={setCommitDesc}
+                descriptionPlaceholder={t('git.operations.commitDescPlaceholder') || 'Description (optional)'}
+                descriptionRef={commitDescRef}
+                onAiCompose={handleAiCompose}
+                aiComposing={aiComposing}
+                aiComposeTooltip={`${t('git.operations.generateCommitAiTip') || 'Generate commit message with AI'} (${worktreeShortcuts.aiCompose})`}
+                aiComposeAriaKeyshortcuts={worktreeShortcuts.aiCompose}
+                onSubmitShortcut={handleCommitSubmit}
+                expandToFill={expandToFill}
               />
 
               {/* Separated Commit Button & Amend Icon Button */}

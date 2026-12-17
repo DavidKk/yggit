@@ -6,6 +6,8 @@ import { MR_APPROVAL_AGENT_TOOL_NAMES } from '@/lib/agent/mr-approval-tools'
 import { executeEdgeMrCommentTool } from '@/lib/agent/mr-comment-edge'
 import { MR_COMMENT_AGENT_TOOL_NAMES } from '@/lib/agent/mr-comment-tools'
 import { classifyProjects } from '@/lib/agent/project-categorizer'
+import { executeEdgeQuickMrTool } from '@/lib/agent/quick-mr-edge'
+import { QUICK_MR_AGENT_TOOL_NAMES } from '@/lib/agent/quick-mr-tools'
 import { REMOTE_REPO_AGENT_TOOL_NAMES } from '@/lib/agent/remote-repo-tools'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import type { AgentToolDefinition } from '@/lib/agent/types'
@@ -457,6 +459,10 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
 
   if (WORKDESK_AGENT_TOOL_NAMES.has(toolName) && getDriverMode() !== 'local') {
     return executeEdgeWorkdeskAgentTool(toolName, args)
+  }
+
+  if (QUICK_MR_AGENT_TOOL_NAMES.has(toolName) && getDriverMode() !== 'local') {
+    return executeEdgeQuickMrTool(toolName, args)
   }
 
   if ((MR_COMMENT_AGENT_TOOL_NAMES.has(toolName) || MR_APPROVAL_AGENT_TOOL_NAMES.has(toolName) || REMOTE_REPO_AGENT_TOOL_NAMES.has(toolName)) && getDriverMode() !== 'local') {

@@ -1,11 +1,40 @@
 export const YGGIT_DIAGNOSTIC_MCP_PROTOCOL_VERSION = '2025-03-26'
 
+export const YGGIT_DIAGNOSTIC_MCP_SERVER_KEY = 'yggit-diagnostics'
+
+export const YGGIT_DIAGNOSTIC_SKILL_VERSION = '0.2.0'
+
 export const YGGIT_DIAGNOSTIC_MCP_SERVER_INFO = {
-  name: 'yggit-diagnostics',
-  version: '0.1.0',
+  name: YGGIT_DIAGNOSTIC_MCP_SERVER_KEY,
+  version: YGGIT_DIAGNOSTIC_SKILL_VERSION,
 } as const
 
-export type YggitDiagnosticToolName = 'yggit_get_peer_activity' | 'yggit_predict_conflicts' | 'yggit_get_repo_diagnostics' | 'yggit_get_recent_merges'
+export const YGGIT_DIAGNOSTIC_MCP_INSTRUCTIONS = [
+  'Yggit Git Diagnostics & Specialist Agent Coordination Server.',
+  '1. Before editing shared modules or public contracts, call `yggit_get_peer_activity` with `repoPath` set to your current working directory to see whether sibling worktrees or active branches are modifying the same files, and `yggit_get_recent_merges` to check recent trunk merges or reverts.',
+  '2. Before running `git commit` or opening an MR/PR, call `yggit_predict_conflicts` (in-memory `git merge-tree` + deleted export/dependency checks) and `yggit_get_repo_diagnostics` (redacted secret scan, macOS case-sensitivity collisions, and open Workdesk warnings).',
+  '3. When merge conflicts are detected or you are ready to open/update an MR/PR: call `yggit_resolve_mr_conflicts` to delegate semantic conflict resolution in an isolated `merge/*` worktree to Yggit Conflict Specialist Agent (leaving your current working tree untouched), or call `yggit_submit_mr` (pass `title` + `description` for direct 0-token submit, or omit `title` / set `mode: "specialist"` to delegate full MR authoring + conflict resolution to Yggit Specialist Agent).',
+].join('\n')
+
+export type YggitReadOnlyDiagnosticToolName = 'yggit_get_peer_activity' | 'yggit_predict_conflicts' | 'yggit_get_repo_diagnostics' | 'yggit_get_recent_merges'
+
+export type YggitSpecialistWriteToolName = 'yggit_resolve_mr_conflicts' | 'yggit_submit_mr'
+
+export type YggitDiagnosticToolName = YggitReadOnlyDiagnosticToolName | YggitSpecialistWriteToolName
+
+export type ExternalCodingAgentId = 'universal-agents' | 'claude-code' | 'cursor' | 'codex' | 'antigravity'
+
+export interface ExternalAgentDistributionStatus {
+  id: ExternalCodingAgentId
+  label: string
+  detected: boolean
+  skillPath: string
+  skillInstalled: boolean
+  skillUpToDate: boolean
+  mcpConfigPath: string | null
+  mcpConfigured: boolean
+  mcpEndpointMatches: boolean
+}
 
 export interface McpToolSchemaDefinition {
   name: YggitDiagnosticToolName
@@ -25,12 +54,59 @@ export interface McpToolSchemaDefinition {
   }
 }
 
+export interface McpPromptSchemaDefinition {
+  name: string
+  description: string
+  arguments: Array<{
+    name: string
+    description: string
+    required: boolean
+  }>
+}
+
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
 } as const
+
+const ISOLATED_SPECIALIST_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+} as const
+
+export const YGGIT_DIAGNOSTIC_MCP_PROMPTS: McpPromptSchemaDefinition[] = [
+  {
+    name: 'yggit-precommit-check',
+    description: 'Run Yggit read-only peer overlap, merge-tree conflict, broken-export, and Workdesk hygiene checks for the current worktree.',
+    arguments: [
+      {
+        name: 'repoPath',
+        description: 'Absolute path to the current Git worktree or repository directory.',
+        required: true,
+      },
+    ],
+  },
+  {
+    name: 'yggit-resolve-conflicts',
+    description: 'Delegate isolated semantic merge conflict resolution and MR/PR submission to Yggit Conflict & MR Specialist Agent.',
+    arguments: [
+      {
+        name: 'repoPath',
+        description: 'Absolute path to the current Git worktree or repository directory.',
+        required: true,
+      },
+      {
+        name: 'targetBranch',
+        description: 'Optional target branch name (defaults to auto-detected main/master).',
+        required: false,
+      },
+    ],
+  },
+]
 
 export const YGGIT_DIAGNOSTIC_MCP_TOOLS: McpToolSchemaDefinition[] = [
   {
@@ -132,17 +208,124 @@ export const YGGIT_DIAGNOSTIC_MCP_TOOLS: McpToolSchemaDefinition[] = [
       ...READ_ONLY_ANNOTATIONS,
     },
   },
+  {
+    name: 'yggit_resolve_mr_conflicts',
+    description:
+      'Invoke Yggit Conflict Resolution Domain Service & Specialist Agent. Runs deterministic git merge-tree pre-checks first (0 tokens if clean); when conflicts exist, creates an isolated temporary merge/* worktree (never touches caller working tree), invokes Yggit tuned Conflict Specialist Agent to semantically resolve conflicts, verifies zero conflict markers & TARGET_DRIFT=none, and pushes the clean merge/* branch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repoPath: {
+          type: 'string',
+          description: 'Absolute path to the caller Git worktree or repository directory.',
+        },
+        sourceBranch: {
+          type: 'string',
+          description: 'Optional source branch to merge (defaults to the caller worktree current checked-out branch).',
+        },
+        targetBranch: {
+          type: 'string',
+          description: 'Optional target branch to merge into (defaults to auto-detected main/master).',
+        },
+        remoteUrl: {
+          type: 'string',
+          description: 'Optional HTTPS remote URL when repository has multiple remotes.',
+        },
+        pushMergeBranch: {
+          type: 'boolean',
+          description: 'Whether to push the resolved merge/* branch to remote after deterministic verification passes (default: true).',
+        },
+        createCompanionMr: {
+          type: 'boolean',
+          description: 'Whether to also open the companion merge/* -> targetBranch conflict-resolution MR/PR via platform OpenAPI (default: false).',
+        },
+        note: {
+          type: 'string',
+          description: 'Optional business intent hint to help the Conflict Specialist Agent resolve ambiguous blocks.',
+        },
+      },
+      required: ['repoPath'],
+      additionalProperties: false,
+    },
+    annotations: {
+      title: 'Resolve Merge Conflicts via Yggit Specialist Agent',
+      ...ISOLATED_SPECIALIST_ANNOTATIONS,
+    },
+  },
+  {
+    name: 'yggit_submit_mr',
+    description:
+      'Submit or incrementally update a GitLab Merge Request or GitHub Pull Request via Yggit MR Domain Service. Supports Direct Submit (provide `title` + `description` for 0-token deterministic creation when conflict-free) and Agent-to-Agent Specialist Delegation (omit `title` or set `mode: "specialist"` to let Yggit Specialist Agent inspect net branch diffs, author MR content, and automatically resolve conflicts in an isolated merge/* worktree).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repoPath: {
+          type: 'string',
+          description: 'Absolute path to the caller Git worktree or repository directory.',
+        },
+        sourceBranch: {
+          type: 'string',
+          description: 'Optional source branch (defaults to caller worktree current checked-out branch).',
+        },
+        targetBranch: {
+          type: 'string',
+          description: 'Optional target branch (defaults to auto-detected main/master).',
+        },
+        remoteUrl: {
+          type: 'string',
+          description: 'Optional HTTPS remote URL when repository has multiple remotes.',
+        },
+        title: {
+          type: 'string',
+          description: 'Optional MR/PR title. Provide for direct deterministic submit; omit to let Yggit MR Specialist Agent author from progressive branch diffs.',
+        },
+        description: {
+          type: 'string',
+          description: 'Optional Markdown description (or incremental update section if an open MR/PR already exists).',
+        },
+        note: {
+          type: 'string',
+          description: 'Optional ticket ID or reviewer focus hints for Yggit Specialist Agent.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['auto', 'direct', 'specialist'],
+          description: 'Execution mode: "auto" (default), "direct" (deterministic submit, requires title), or "specialist" (always delegate to Yggit Specialist Agent).',
+        },
+        autoResolveConflicts: {
+          type: 'boolean',
+          description: 'When conflicts exist, automatically invoke Yggit Conflict Specialist Agent in an isolated merge/* worktree and open a companion MR/PR (default: true).',
+        },
+        draft: {
+          type: 'boolean',
+          description: 'Whether to mark a newly created MR/PR as Draft.',
+        },
+      },
+      required: ['repoPath'],
+      additionalProperties: false,
+    },
+    annotations: {
+      title: 'Submit MR/PR or Delegate to Yggit Specialist Agent',
+      ...ISOLATED_SPECIALIST_ANNOTATIONS,
+    },
+  },
 ]
+
+const SPECIALIST_WRITE_TOOL_SET = new Set<string>(['yggit_resolve_mr_conflicts', 'yggit_submit_mr'])
 
 export function isYggitDiagnosticToolName(value: unknown): value is YggitDiagnosticToolName {
   return typeof value === 'string' && YGGIT_DIAGNOSTIC_MCP_TOOLS.some((tool) => tool.name === value)
+}
+
+export function isYggitSpecialistWriteToolName(value: unknown): value is YggitSpecialistWriteToolName {
+  return typeof value === 'string' && SPECIALIST_WRITE_TOOL_SET.has(value)
 }
 
 export function buildMcpClientConfigSnippet(endpointUrl: string): string {
   return JSON.stringify(
     {
       mcpServers: {
-        'yggit-diagnostics': {
+        [YGGIT_DIAGNOSTIC_MCP_SERVER_KEY]: {
           type: 'http',
           url: endpointUrl,
         },
@@ -155,20 +338,27 @@ export function buildMcpClientConfigSnippet(endpointUrl: string): string {
 
 export function buildYggitDiagnosticsSkillMarkdown(endpointUrl: string): string {
   return `---
-name: yggit-diagnostics
-description: Query local Yggit read-only Git & Workdesk diagnostics (${endpointUrl}) to spot sibling worktree file overlaps, predicted merge-tree conflicts, broken upstream exports, and secret/case hygiene issues before editing shared files or committing.
+name: ${YGGIT_DIAGNOSTIC_MCP_SERVER_KEY}
+description: Query local Yggit Git diagnostics and invoke Yggit Conflict & MR Specialist Agents (${endpointUrl}) to spot peer worktree overlaps, predict conflicts, resolve 3-way merge conflicts in isolated merge/* worktrees, and submit MRs/PRs without polluting your context or working tree.
+metadata:
+  version: "${YGGIT_DIAGNOSTIC_SKILL_VERSION}"
+  endpoint: "${endpointUrl}"
 ---
 
-# Yggit Read-Only Git Diagnostics
+# Yggit Git Diagnostics & Specialist Agent Delegation
 
-When working in a Git repository or \`git worktree\` while Yggit is running locally:
+When working in a Git repository or \`git worktree\` while Yggit is running locally (\`${endpointUrl}\`):
 
 1. **Before modifying shared modules or public contracts**:
    - Call \`yggit_get_peer_activity\` with \`repoPath\` set to your current working directory to check whether sibling worktrees or active unmerged branches are concurrently touching the same files.
    - If rebasing or starting a task on an active codebase, call \`yggit_get_recent_merges\` to check recent trunk merges and any \`Revert\` commits.
 
 2. **Before running \`git commit\` or opening an MR/PR**:
-   - Call \`yggit_predict_conflicts\` to run an in-memory \`git merge-tree\` check against trunk and sibling worktrees, and inspect \`removedSymbols\` / \`removedDependencies\` for silent compile-breaking drift.
+   - Call \`yggit_predict_conflicts\` to run an in-memory \`git merge-tree\` check against trunk and sibling worktrees, and inspect \`removedSymbols\` / \`removedDependencies\`.
    - Call \`yggit_get_repo_diagnostics\` to catch accidental secrets, macOS case-only rename collisions, and open Workdesk warnings early.
+
+3. **When resolving merge conflicts or submitting an MR / PR**:
+   - **Conflict Resolution (Delegate to Yggit Conflict Specialist Agent)**: Instead of cluttering your context window or mutating your current working tree, call \`yggit_resolve_mr_conflicts\` (\`repoPath\`, optional \`sourceBranch\`, \`targetBranch\`, \`note\`). Yggit creates an isolated \`merge/*\` worktree, resolves conflicts semantically with deterministic post-checks (zero conflict markers & \`TARGET_DRIFT=none\`), and pushes the clean \`merge/*\` branch.
+   - **Submit MR / PR**: Call \`yggit_submit_mr\`. Pass \`title\` + \`description\` for instant 0-token direct submission when conflict-free, or omit \`title\` / set \`mode: "specialist"\` to delegate full progressive branch diff authoring and dual-MR conflict resolution to Yggit's internal Specialist Agent.
 `
 }

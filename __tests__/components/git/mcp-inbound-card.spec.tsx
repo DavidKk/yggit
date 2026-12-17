@@ -16,10 +16,39 @@ describe('McpInboundDiagnosticsCard settings UI', () => {
   let host: HTMLDivElement
   let root: Root
   const writeTextMock = jest.fn().mockResolvedValue(undefined)
+  const originalFetch = global.fetch
 
   beforeEach(() => {
     mockDriverMode = 'local'
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+    global.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase()
+      const installed = method === 'POST'
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          data: {
+            distributed: installed ? ['universal-agents', 'claude-code'] : undefined,
+            warnings: [],
+            targets: [
+              {
+                id: 'claude-code',
+                label: 'Claude Code',
+                detected: true,
+                skillPath: '~/.claude/skills/yggit-diagnostics/SKILL.md',
+                skillInstalled: installed,
+                skillUpToDate: installed,
+                mcpConfigPath: '~/.claude.json',
+                mcpConfigured: installed,
+                mcpEndpointMatches: installed,
+              },
+            ],
+          },
+        }),
+      } as unknown as Response
+    }) as typeof fetch
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: writeTextMock },
@@ -35,6 +64,7 @@ describe('McpInboundDiagnosticsCard settings UI', () => {
       root.unmount()
     })
     host.remove()
+    global.fetch = originalFetch
   })
 
   it('renders loopback endpoint, 4 read-only diagnostic tools, config/SKILL preview, and copy actions in Local mode', async () => {
@@ -69,6 +99,15 @@ describe('McpInboundDiagnosticsCard settings UI', () => {
       previewSkillBtn?.click()
     })
     expect(host.querySelector('pre')?.textContent).toContain('name: yggit-diagnostics')
+
+    // Verify detected external Agent list and one-click distribution action
+    expect(host.textContent).toContain('Claude Code')
+    const distributeAllBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('一键下发至已检测 Agent'))
+    expect(distributeAllBtn).toBeDefined()
+    await act(async () => {
+      distributeAllBtn?.click()
+    })
+    expect(host.textContent).toContain('已同步')
   })
 
   it('shows disabled notice when rendered in Edge mode', async () => {

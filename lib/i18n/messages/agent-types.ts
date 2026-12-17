@@ -1276,4 +1276,18 @@ export type GitAgentMessages = {
   mcpInboundToolConflictDesc?: string
   mcpInboundToolDiagDesc?: string
   mcpInboundToolMergesDesc?: string
+  mcpInboundDistributeHeading?: string
+  mcpInboundProtocolHint?: string
+  mcpInboundSyncMcpToggle?: string
+  mcpInboundInstallDetectedBtn?: string
+  mcpInboundInstallOneBtn?: string
+  mcpInboundUpdateOneBtn?: string
+  mcpInboundRemoveOneBtn?: string
+  mcpInboundStatusSynced?: string
+  mcpInboundStatusSkillOnly?: string
+  mcpInboundStatusOutdated?: string
+  mcpInboundStatusDetected?: string
+  mcpInboundStatusNotDetected?: string
+  mcpInboundDistributeSuccess?: string
+  mcpInboundRemoveSuccess?: string
 }

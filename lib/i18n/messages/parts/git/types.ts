@@ -1204,6 +1204,38 @@ export type GitMessages = {
     checksInspectConflict: string
     checksBadgeSummary: string
     checksHistoryHint: string
+    quickMrAction: string
+    quickPrAction: string
+    quickMrModalTitle: string
+    quickPrModalTitle: string
+    quickMrModalDesc: string
+    quickMrRemoteLabel: string
+    quickMrSourceLabel: string
+    quickMrTargetLabel: string
+    quickMrSearchBranchPlaceholder: string
+    quickMrCurrentBadge: string
+    quickMrDefaultBadge: string
+    quickMrSameBranchHint: string
+    quickMrExistingUpdateHint: string
+    quickMrAuthRequiredHint: string
+    quickMrNoteLabel: string
+    quickMrNotePlaceholder: string
+    quickMrContentLabel: string
+    quickPrContentLabel: string
+    quickMrAiFillBtn: string
+    quickMrAiFilling: string
+    quickMrTitlePlaceholder: string
+    quickMrDescPlaceholder: string
+    quickMrDirectSubmitBtn: string
+    quickPrDirectSubmitBtn: string
+    quickMrDirectSubmitting: string
+    quickMrSubmitBtn: string
+    quickPrSubmitBtn: string
+    quickMrAiGeneratedToast: string
+    quickMrNoDiffToast: string
+    quickMrCreatedToast: string
+    quickMrUpdatedToast: string
+    quickMrSubmitFailedToast: string
   }
   rollback: {
     menuGroupTitle: string

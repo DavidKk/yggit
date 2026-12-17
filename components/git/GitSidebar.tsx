@@ -733,6 +733,9 @@ export function GitSidebar({
           remoteUrl={view.remoteUrl}
           remoteSources={view.remoteSources}
           currentBranch={view.branch}
+          primaryBranch={view.primaryBranch}
+          branches={view.branches}
+          remotes={view.remotes}
           onSelectMr={onSelectMr || (() => {})}
         />
       </nav>

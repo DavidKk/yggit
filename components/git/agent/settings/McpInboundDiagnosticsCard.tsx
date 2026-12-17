@@ -9,6 +9,7 @@ import { Badge, Button } from '@/components/sk'
 import { useGitDriver } from '@/lib/git/driver'
 import { buildMcpClientConfigSnippet, buildYggitDiagnosticsSkillMarkdown } from '@/lib/mcp/diagnostic-schemas'
 
+import { McpAgentDistributionList } from './McpAgentDistributionList'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
 type CopiedTarget = 'endpoint' | 'config' | 'skill' | null
@@ -174,6 +175,8 @@ export function McpInboundDiagnosticsCard() {
               {previewMode === 'config' ? configSnippet : skillMarkdown}
             </pre>
           )}
+
+          <McpAgentDistributionList endpointUrl={endpointUrl} />
         </div>
       )}
     </SettingsSectionCard>

@@ -212,6 +212,16 @@ export function AgentWorkspace({ repoPath, className }: Props) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, pendingApproval])
 
+  const handleSendPrompt = useCallback(
+    async (promptText: string) => {
+      const trimmed = promptText.trim()
+      if (!trimmed || isModelBlocked) return
+      setInput('')
+      await sendMessage(trimmed, effectiveRepo)
+    },
+    [isModelBlocked, sendMessage, effectiveRepo]
+  )
+
   useEffect(() => {
     const handleOpen = (e: Event) => {
       const detail = (e as CustomEvent<AgentOpenEventDetail>).detail
@@ -227,23 +237,17 @@ export function AgentWorkspace({ repoPath, className }: Props) {
         setReferences((prev) => mergeAgentReferences(prev, incoming, detail?.mode ?? 'append'))
         setTimeout(() => inputRef.current?.focus(), 150)
       } else if (detail?.prompt) {
-        setInput(detail.prompt)
-        setTimeout(() => inputRef.current?.focus(), 150)
+        if (detail.autoSend && !isModelBlocked) {
+          void handleSendPrompt(detail.prompt)
+        } else {
+          setInput(detail.prompt)
+          setTimeout(() => inputRef.current?.focus(), 150)
+        }
       }
     }
     window.addEventListener('yggit:agent_open', handleOpen)
     return () => window.removeEventListener('yggit:agent_open', handleOpen)
-  }, [dockMode, setDockMode])
-
-  const handleSendPrompt = useCallback(
-    async (promptText: string) => {
-      const trimmed = promptText.trim()
-      if (!trimmed || isModelBlocked) return
-      setInput('')
-      await sendMessage(trimmed, effectiveRepo)
-    },
-    [isModelBlocked, sendMessage, effectiveRepo]
-  )
+  }, [dockMode, handleSendPrompt, isModelBlocked, setDockMode])
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault()

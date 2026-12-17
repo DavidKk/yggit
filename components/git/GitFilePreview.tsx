@@ -14,7 +14,9 @@ import type { MrCodeReviewBridge } from '@/components/git/mr/GitPaneReviewSlot'
 import { useGitBlame } from '@/components/git/useGitBlame'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState, ScrollArea } from '@/components/sk'
+import { MarkdownFrontmatterBlock } from '@/components/sk/MarkdownFrontmatterBlock'
 import { useThemeMode } from '@/components/theme/ThemeProvider'
+import { splitMarkdownFrontmatter } from '@/lib/markdown-frontmatter'
 import { cn } from '@/lib/utils'
 
 export type GitFilePane = 'code' | 'preview'
@@ -104,7 +106,7 @@ function resolveRepoRelativePath(baseFilePath: string, relativeSrc: string): str
 }
 
 function rewriteRelativeMarkdownImages(html: string, repo: string, hash: string, filePath: string): string {
-  if (!html || !repo || !hash) return html
+  if (typeof html !== 'string' || !html || !repo || !hash) return typeof html === 'string' ? html : ''
   return html.replace(/<img\b([^>]*?)\bsrc=(['"])([^'"]+)\2([^>]*)>/gi, (full, before, quote, src, after) => {
     const trimmed = src.trim()
     if (/^(https?:|data:|blob:|\/)/i.test(trimmed)) return full
@@ -118,18 +120,25 @@ function rewriteRelativeMarkdownImages(html: string, repo: string, hash: string,
 function MarkdownPreview({ content, repo, hash, path }: { content: string; repo: string; hash: string; path: string }) {
   const theme = useThemeMode()
   const containerRef = useRef<HTMLDivElement>(null)
+  const { frontmatter, body } = useMemo(() => splitMarkdownFrontmatter(content), [content])
   const [html, setHtml] = useState<string>(() => {
+    if (!body.trim()) return ''
     try {
       marked.setOptions({ gfm: true, breaks: false })
-      return marked.parse(content, { async: false }) as string
+      const parsed = marked.parse(body, { async: false })
+      return typeof parsed === 'string' ? parsed : ''
     } catch {
       return ''
     }
   })
 
   useEffect(() => {
+    if (!body.trim()) {
+      setHtml('')
+      return
+    }
     let cancelled = false
-    void renderMarkdownWithHighlight(content, theme)
+    void renderMarkdownWithHighlight(body, theme)
       .then((rendered: string) => {
         if (!cancelled) setHtml(rendered)
       })
@@ -137,7 +146,8 @@ function MarkdownPreview({ content, repo, hash, path }: { content: string; repo:
         if (!cancelled) {
           try {
             marked.setOptions({ gfm: true, breaks: false })
-            setHtml(marked.parse(content, { async: false }) as string)
+            const parsed = marked.parse(body, { async: false })
+            if (typeof parsed === 'string') setHtml(parsed)
           } catch {
             // Keep existing html
           }
@@ -146,7 +156,7 @@ function MarkdownPreview({ content, repo, hash, path }: { content: string; repo:
     return () => {
       cancelled = true
     }
-  }, [content, theme])
+  }, [body, theme])
 
   const resolvedHtml = useMemo(() => rewriteRelativeMarkdownImages(html, repo, hash, path), [html, repo, hash, path])
 
@@ -157,7 +167,8 @@ function MarkdownPreview({ content, repo, hash, path }: { content: string; repo:
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-8 py-7 pb-[calc(100vh-140px)] font-sans">
-      <article ref={containerRef} className={cn(markdownBody)} dangerouslySetInnerHTML={{ __html: resolvedHtml }} />
+      <MarkdownFrontmatterBlock entries={frontmatter} variant="card" />
+      {body.trim() ? <article ref={containerRef} className={cn(markdownBody)} dangerouslySetInnerHTML={{ __html: resolvedHtml }} /> : null}
     </div>
   )
 }

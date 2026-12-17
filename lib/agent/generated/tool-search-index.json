@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T14:17:09.813Z",
-  "toolsHash": "sha256:4ccc0fd6c7e042d88d2a43cc73035b5a98fb7dec8259be171de7450ba176d647",
+  "generatedAt": "2026-12-17T03:14:24.881Z",
+  "toolsHash": "sha256:bdb8fb220cc746fd2dc915e0ad6e7810ba59ca51a1b0ab3b42e58c4f4a4914fa",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -437,6 +437,13 @@
       "contentHash": "sha256:e2cc693eb4ac066dbc7c81d52daca0f9d30763c8089747b3b25a4765a0170589"
     },
     {
+      "name": "yggit_create_or_update_merge_request",
+      "description": "Create a new Merge Request (GitLab) / Pull Request (GitHub) via OpenAPI, OR idempotently preserve an existing open MR/PR human description and append an incremental updateSectionMarkdown block (falling back to an MR note/PR comment if body > 48KB). Never auto-merges.",
+      "parametersText": "repo: Optional repository path or identifier.\nremoteUrl: Optional remote URL.\nsourceBranch: Source branch name (e.g. feature branch or merge/* branch).\ntargetBranch: Target branch name.\ntitle: MR / PR title.\ndescription: Full structured Markdown description when creating a new MR/PR.\nupdateSectionMarkdown: Incremental \"## Latest Update\" Markdown section appended when an open MR/PR already exists on source->target.\nsourceTipSha: Current source branch tip commit SHA recorded in the idempotent update anchor.\ndraft: Create as Draft MR/PR when true (default: false).\nforceAppend: Force appending updateSectionMarkdown even if sourceTipSha matches last anchor.",
+      "aliases": [],
+      "contentHash": "sha256:533f3b87d8d482504706fe74ab8b3bf6998084229b966072650476ef2f39d23a"
+    },
+    {
       "name": "yggit_create_project_folder",
       "description": "Open the New Folder form for the user to name the folder and submit.",
       "parametersText": "",
@@ -521,6 +528,13 @@
       "contentHash": "sha256:df4628ee45bd3bf32a41e98df30c9af8748ebf1d7b42cc20e853d2f76df62f37"
     },
     {
+      "name": "yggit_finalize_conflict_merge_worktree",
+      "description": "Run after_conflict_resolve checks (zero conflict markers, scope isolation, TARGET_DRIFT=none, custom checks), commit the merge resolution, push merge/* branch to remote, and clean up the temporary worktree.",
+      "parametersText": "sessionId: Session ID returned by yggit_prepare_conflict_merge_worktree.\ncommitMessage: Merge resolution commit message.\npushMergeBranch: Push merge/* branch to remote after committing (default: true).\nabort: Set true to abort and clean up the temporary conflict worktree without committing.",
+      "aliases": [],
+      "contentHash": "sha256:f640f94335636d132e2589208a127957630393e7de3b63dc9abeaaca5986dc7e"
+    },
+    {
       "name": "yggit_focus_branch",
       "description": "Reveal, highlight, and select an exact branch in the sidebar without checking it out. Use the full remote branch name, for example origin/main.",
       "parametersText": "kind: (local, remote)\nname",
@@ -603,6 +617,13 @@
       "parametersText": "",
       "aliases": [],
       "contentHash": "sha256:34ecfc9d285a20dbafd48e9d2220cf420d4a42c0a9604b17792d40df55bd5c2f"
+    },
+    {
+      "name": "yggit_inspect_branch_changes_overview",
+      "description": "Read-only L0 overview of full-branch net changes (merge-base..source): returns commit list, net changed files with +/- counts, isConfig flags, and any existing open MR/PR on the same source->target pair (including lastUpdateMarkerSha for incremental updates). Always call this before reading individual file diffs.",
+      "parametersText": "repo: Optional repository path or identifier.\nremoteUrl: Optional remote URL in multi-remote repositories.\nsourceBranch: Source branch name.\ntargetBranch: Target branch name.",
+      "aliases": [],
+      "contentHash": "sha256:a99de22cb68161511be96cbde267faf5b8b5bcc6f4b071fbf4de19bf293fa775"
     },
     {
       "name": "yggit_inspect_delta_snapshot",
@@ -794,6 +815,20 @@
       "contentHash": "sha256:4cf2b7c057751c42a1fe12f9f91cc0717dfbd11688fde643ee4902e521bb802f"
     },
     {
+      "name": "yggit_preflight_mr_pipeline",
+      "description": "Run Quick MR/PR preflight checks (before_sync & after_premerge lifecycle events), fetch latest remote source/target refs, optionally push unpushed source commits, and run in-memory git merge-tree conflict simulation + merge lineage attribution.",
+      "parametersText": "repo: Optional repository path or identifier (defaults to active repository).\nremoteUrl: Optional remote URL in multi-remote repositories.\nsourceBranch: Source branch to merge from.\ntargetBranch: Target branch to merge into.\npushSource: Push local sourceBranch to remote before pre-merge check if ahead (default: true).",
+      "aliases": [],
+      "contentHash": "sha256:9b3349fa4acce2045e5a2a34ec9946c516673163cda073efd9f32cf4dd8a3a73"
+    },
+    {
+      "name": "yggit_prepare_conflict_merge_worktree",
+      "description": "When preflight detects merge conflicts, create an isolated temporary Git worktree checked out to merge/<slug> from the latest remote target branch and initiate a diff3 no-commit merge of sourceBranch without disturbing the user working tree.",
+      "parametersText": "repo: Optional repository path or identifier.\nremoteUrl: Optional remote URL.\nsourceBranch: Conflicting source branch name.\ntargetBranch: Target branch name.\nmergeBranchName: Optional custom merge/* branch name override.",
+      "aliases": [],
+      "contentHash": "sha256:c55fcfec2dbdb1941a6435b21e6e782e663cd0b5203140c7b242e85b58f32312"
+    },
+    {
       "name": "yggit_probe_rollback_impact",
       "description": "Inspect downstream colleague commits, predicted dry-run conflicts, erased commits, and Merge re-merge silent-drop warnings before executing a rollback (local mode only).",
       "parametersText": "hash\nfiles",
@@ -820,6 +855,20 @@
       "parametersText": "branch\nremote\nsetUpstream\nexpectedHead",
       "aliases": ["推送分支", "git push", "push branch"],
       "contentHash": "sha256:397cb3a4d3b01043f2528d04c4e123a441f838e540d9af02edf46bd6ab40ccd8"
+    },
+    {
+      "name": "yggit_read_branch_file_diff",
+      "description": "Read-only L1 paginated and secret-redacted Unified Diff reader for 1 to 8 selected files on sourceBranch relative to merge-base(target, source) or baseShaOverride. Use selectively on core logic files and all isConfig=true files instead of dumping the entire branch diff at once.",
+      "parametersText": "repo: Optional repository path or identifier.\nremoteUrl: Optional remote URL.\nsourceBranch: Source branch name.\ntargetBranch: Target branch name.\nbaseShaOverride: Optional commit SHA (e.g. existingOpenMr.lastUpdateMarkerSha) to read only incremental diffs since the last MR update.\npaths: 1 to 8 file paths from L0 overview to read diffs for.\noffsetLine: 0-based starting diff line offset for pagination on large files (default: 0).\nmaxLinesPerFile: Maximum diff lines per file (default: 220, max: 500).",
+      "aliases": [],
+      "contentHash": "sha256:784626de33fa2af2a3e9e30cf1ef0c688b753200efeabff0060b4943fa2108aa"
+    },
+    {
+      "name": "yggit_read_conflict_worktree_file",
+      "description": "Read-only file reader inside an active isolated conflict worktree session. Use to inspect diff3 conflict markers or read neighboring caller/type files to verify call-chain compatibility against target branch structure.",
+      "parametersText": "sessionId: Session ID returned by yggit_prepare_conflict_merge_worktree.\nfilePath: Repository-relative file path to inspect.\noffsetLine: 0-based starting line offset (default: 0).\nmaxLines: Maximum lines to read (default: 300).",
+      "aliases": [],
+      "contentHash": "sha256:22d15bf655c116adcc0a8bba8c5aeb4d67fedb0078c03375e843d63083608ce5"
     },
     {
       "name": "yggit_read_mr_comments",
@@ -953,6 +1002,13 @@
       "parametersText": "id",
       "aliases": ["切换工作树", "进入worktree", "switch worktree"],
       "contentHash": "sha256:933af3eeaaef1ec1dc3f39048d638429a9ad3a7a7a9cb731879cfac8fa34c9c6"
+    },
+    {
+      "name": "yggit_write_conflict_worktree_file",
+      "description": "Write resolved file content and stage it inside an active isolated conflict worktree session. Set isCallChainAdaptation=true when adapting a non-conflicted downstream caller/type file required by target branch structure.",
+      "parametersText": "sessionId: Session ID returned by yggit_prepare_conflict_merge_worktree.\nfilePath: Repository-relative file path to write and stage.\ncontent: Complete resolved file text with zero conflict markers.\nisCallChainAdaptation: Set true if this file was not originally in sourceBranch diff but needed adaptation to keep call chains compiling.",
+      "aliases": [],
+      "contentHash": "sha256:839a470013de409c101278540947ce543c4996caa32a10e7542581a67b22839e"
     }
   ]
 }

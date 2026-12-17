@@ -16,6 +16,7 @@ import { resolveGitRepo } from '@/services/git/read'
 import { parsePorcelainDirtyPaths, scanLocalRepoSensitiveFindings } from '@/services/git/sensitive-scan'
 import { analyzeUpstreamDiffSignals, collectUpstreamSyncContext, WATCH_DIFF_EXCLUDES } from '@/services/git/watch-context-collectors'
 import { readServerWorkdeskStore } from '@/services/git/workdesk-agent-tasks-store'
+import { resolveBranchConflictsWithSpecialist, submitMergeRequestViaDomainService } from '@/services/specialist/mr-conflict-specialist'
 
 const execFileAsync = promisify(execFile)
 const GIT_TIMEOUT_MS = 10_000
@@ -528,5 +529,34 @@ export async function dispatchDiagnosticMcpTool(name: YggitDiagnosticToolName, a
         targetBranch: typeof args.targetBranch === 'string' ? args.targetBranch : undefined,
         days: typeof args.days === 'number' ? args.days : undefined,
       })
+    case 'yggit_resolve_mr_conflicts': {
+      const res = await resolveBranchConflictsWithSpecialist({
+        repoPath,
+        sourceBranch: typeof args.sourceBranch === 'string' ? args.sourceBranch : undefined,
+        targetBranch: typeof args.targetBranch === 'string' ? args.targetBranch : undefined,
+        remoteUrl: typeof args.remoteUrl === 'string' ? args.remoteUrl : undefined,
+        pushMergeBranch: typeof args.pushMergeBranch === 'boolean' ? args.pushMergeBranch : undefined,
+        createCompanionMr: typeof args.createCompanionMr === 'boolean' ? args.createCompanionMr : undefined,
+        note: typeof args.note === 'string' ? args.note : undefined,
+      })
+      return res as unknown as Record<string, unknown>
+    }
+    case 'yggit_submit_mr': {
+      const rawMode = typeof args.mode === 'string' ? args.mode : undefined
+      const mode = rawMode === 'direct' || rawMode === 'specialist' || rawMode === 'auto' ? rawMode : 'auto'
+      const res = await submitMergeRequestViaDomainService({
+        repoPath,
+        sourceBranch: typeof args.sourceBranch === 'string' ? args.sourceBranch : undefined,
+        targetBranch: typeof args.targetBranch === 'string' ? args.targetBranch : undefined,
+        remoteUrl: typeof args.remoteUrl === 'string' ? args.remoteUrl : undefined,
+        title: typeof args.title === 'string' ? args.title : undefined,
+        description: typeof args.description === 'string' ? args.description : undefined,
+        note: typeof args.note === 'string' ? args.note : undefined,
+        mode,
+        autoResolveConflicts: typeof args.autoResolveConflicts === 'boolean' ? args.autoResolveConflicts : undefined,
+        draft: typeof args.draft === 'boolean' ? args.draft : undefined,
+      })
+      return res as unknown as Record<string, unknown>
+    }
   }
 }
