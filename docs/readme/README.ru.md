@@ -23,7 +23,7 @@
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Yggit объединяет **органический граф коммитов 
 
 ---
 
+### Командная работа и SOP-политики (опциональный Team Server)
+
+Подключайте один или несколько headless-серверов **Team Server** (`pnpm start:team` / `pnpm build:server`), сохраняя локальные репозитории у себя:
+
+- **Радар кросс-машинных конфликтов и 30s-карточка решения** — выявляйте пересекающиеся незакоммиченные правки коллег по Worktree, оценивайте готовность веток и разбирайте задачи в едином разделе **Входящие (Inbox)**.
+- **Атрибуция коммитов и групповые политики** — трейлеры `Generated-By` / `Agent-Task`, правила `.yggit.json`, распределение Skills/MCP и проверок по группам, каталоги рабочих пространств и диплинки `yggit://open`.
+- **Корпоративная авторизация и синхронизация** — быстрое переключение между несколькими Team Server, шифрованная синхронизация настроек, PAT-токены, TOTP 2FA и Passkey (WebAuthn).
+
+---
+
 ## Создано для AI Coding
 
 Когда несколько AI-агентов одновременно меняют разные ветки и worktree, состояние Git быстро усложняется. Yggit помогает удерживать порядок:
@@ -85,27 +95,27 @@ Yggit объединяет **органический граф коммитов 
 
 ## Режимы работы
 
-Yggit работает в трёх режимах (`YGGIT_SERVICE`) с единым интерфейсом:
+Yggit работает в трёх режимах (`YGGIT_SERVICE`) с единым интерфейсом (плюс опциональный **Team Server**):
 
-| Режим              | Как работает                                            | Доступ к диску и Git                                                                                        |
-| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Local**          | Node.js-сервер рядом с вашими репозиториями             | Полный нативный Git CLI, локальные файлы, шифрованное хранилище и локальные CLI-агенты                      |
-| **Desktop App**    | Автономное Electron-приложение (`YGGIT_SERVICE=app`)    | Полный нативный Git CLI, локальные файлы и интеграция с ОС                                                  |
-| **Edge / Browser** | Браузерный режим без установки (`YGGIT_SERVICE=remote`) | Без серверного диска — открывает локальные папки в Chromium через File System Access API (`isomorphic-git`) |
+| Режим              | Как работает                                                       | Доступ к диску и Git                                                                                        |
+| ------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| **Local**          | Node.js-сервер рядом с вашими репозиториями                        | Полный нативный Git CLI, локальные файлы, шифрованное хранилище и локальные CLI-агенты                      |
+| **Desktop App**    | Нативная оболочка Tauri v2 + Node 25 sidecar (`YGGIT_SERVICE=app`) | Полный нативный Git CLI, уведомления/трей, `yggit://` и проверяемое автообновление                          |
+| **Edge / Browser** | Браузерный режим без установки (`YGGIT_SERVICE=remote`)            | Без серверного диска — открывает локальные папки в Chromium через File System Access API (`isomorphic-git`) |
 
 ---
 
 ## Приватность по дизайну
 
 - **Без аккаунта**: начинайте работу сразу, без регистрации и телеметрии.
-- **Локальное хранение**: индексы, кэши и зашифрованные токены остаются на вашем устройстве.
+- **Локальное хранение**: индексы, кэши и зашифрованные токены остаются на вашем устройстве (или на вашем Team Server при включении синхронизации).
 - **Прозрачные внешние границы**: запросы отправляются только на настроенные вами LLM/MCP-эндпоинты с опциональным клиентским маскированием. Подробнее в `/settings/privacy`.
 
 ---
 
 ## Быстрый старт
 
-Требуются **Node.js ≥ 22.19.0** и **pnpm**.
+Требуются **Node.js ≥ 24.0.0** и **pnpm** (а также **Rust** для сборки десктопной оболочки Tauri v2).
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-Откройте [http://localhost:3000](http://localhost:3000) (или LAN-адрес из логов запуска).
+Откройте [http://localhost:9009](http://localhost:9009) (или LAN-адрес из логов запуска).
 
 <details>
-<summary>Команды разработки, тестирования и сборки Desktop App</summary>
+<summary>Команды разработки, Team Server, тестирования и сборки Tauri Desktop</summary>
 
-| Команда             | Назначение                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Запуск dev-сервера (по умолчанию слушает LAN)                                         |
-| `pnpm dev:lan`      | Явный LAN dev-сервер                                                                  |
-| `pnpm dev:loopback` | Только loopback (`127.0.0.1`)                                                         |
-| `pnpm build`        | Сборка production-бандла Next.js                                                      |
-| `pnpm build:app`    | Сборка standalone App и подготовка `.electron-builder/app-root`                       |
-| `pnpm dist:mac`     | Сборка `.app` и `.zip` для macOS (`x64` + `arm64`)                                    |
-| `pnpm dist:win`     | Сборка NSIS-установщика Windows (`.exe`)                                              |
-| `pnpm dist:dir`     | Сборка распакованного каталога для локальной проверки                                 |
-| `pnpm electron`     | Запуск Electron с Next dev-сервером                                                   |
-| `pnpm start`        | Запуск production-сервера                                                             |
-| `pnpm ok`           | Запуск `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest и сборки |
-| `pnpm ok:ci`        | Полная CI-проверка                                                                    |
+| Команда             | Назначение                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | Запуск dev-сервера на порту `9009` (по умолчанию слушает LAN)                                   |
+| `pnpm dev:app`      | Запуск Next.js HMR вместе с нативным окном Tauri v2                                             |
+| `pnpm dev:lan`      | Явный LAN dev-сервер                                                                            |
+| `pnpm dev:loopback` | Только loopback (`127.0.0.1`)                                                                   |
+| `pnpm start:team`   | Запуск headless Team Server (PostgreSQL + pgvector)                                             |
+| `pnpm build`        | Сборка production-бандла Next.js (`next build --webpack`)                                       |
+| `pnpm build:server` | Сборка автономного Team Server (`dist/team-server/yggit-team-server.mjs`)                       |
+| `pnpm build:app`    | Сборка standalone App, загрузка Node sidecar и подготовка `.desktop-staging/app-root`           |
+| `pnpm dist:mac`     | Сборка `.app` и `.zip` для macOS (`x64` / `arm64`)                                              |
+| `pnpm dist:win`     | Сборка NSIS-установщика Windows (`.exe`)                                                        |
+| `pnpm dist:linux`   | Сборка Linux-пакетов `.deb`, `.rpm` и `.AppImage`                                               |
+| `pnpm dist:dir`     | Сборка распакованного каталога Tauri для локальной проверки                                     |
+| `pnpm tauri:open`   | Запуск оболочки Tauri v2 с внешним Next dev-сервером                                            |
+| `pnpm start`        | Запуск production-сервера                                                                       |
+| `pnpm ok`           | Запуск `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest, сборки и E2E      |
+| `pnpm ok:ci`        | Полная CI-проверка (`format:check`, `lint:check`, `typecheck`, `embedding:check`, Jest, сборка) |
 
 </details>
+
+## Проверка подписей релизов Desktop
+
+Сборки в [GitHub Actions](../../.github/workflows/build-app.yml) сопровождаются бесплатными доказательствами целостности и происхождения:
+
+- **GitHub Artifact Attestations (SLSA Build Provenance)**:
+  ```bash
+  gh attestation verify <путь-к-установщику> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 и GPG-подписи (Linux / Windows)**: Проверяйте `SHA256SUMS` (и `SHA256SUMS.asc` / `*.asc` / `KEYS.asc`, если приложены к релизу); встроенное автообновление проверяет закреплённые подписи Ed25519 (Minisign) (`.sig` и `latest.json.sig`).
+- **Примечания по доверию ОС**:
+  - **Windows**: В CI подготовлена бесплатная open-source подпись Authenticode через SignPath Foundation; неподписанные превью-сборки могут вызывать запрос SmartScreen при двойном клике.
+  - **macOS**: Сейчас релизы имеют ad-hoc подпись без платного сертификата Apple Developer ID, поэтому при первом запуске Gatekeeper может запросить подтверждение (**Системные настройки -> Конфиденциальность и безопасность -> Открыть в любом случае**).
 
 ## Документация
 

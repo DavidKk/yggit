@@ -23,7 +23,7 @@ Visualiza el historial de Git, gestiona worktrees, detecta problemas en tus repo
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Conecta tus modelos favoritos sin ataduras:
 
 ---
 
+### Colaboración en equipo y gobernanza SOP (Team Server opcional)
+
+Conecta uno o varios **Team Servers** headless (`pnpm start:team` / `pnpm build:server`) manteniendo tus repositorios en local:
+
+- **Radar de conflictos entre máquinas y tarjeta de decisión 30s** — Detecta archivos modificados compartidos entre worktrees de compañeros, revisa la preparación de ramas en 30 segundos y gestiona todo en la **Bandeja de entrada**.
+- **Atribución de commits y gobernanza por grupos** — Trailers `Generated-By` / `Agent-Task`, reglas en `.yggit.json`, verificación y distribución de Skills/MCP por grupo, catálogos de workspaces y enlaces profundos `yggit://open`.
+- **Autenticación empresarial y sincronización** — Cambio rápido entre múltiples Team Servers, sincronización cifrada de ajustes, tokens PAT, TOTP 2FA y Passkey (WebAuthn).
+
+---
+
 ## Diseñado para AI Coding
 
 Cuando varios agentes de IA trabajan en paralelo sobre distintas ramas y worktrees, el estado de Git se vuelve complejo rápidamente. Yggit te ayuda a mantener el control:
@@ -85,27 +95,27 @@ Cuando varios agentes de IA trabajan en paralelo sobre distintas ramas y worktre
 
 ## Modos de ejecución
 
-Yggit funciona en tres modos (`YGGIT_SERVICE`) compartiendo la misma experiencia:
+Yggit funciona en tres modos (`YGGIT_SERVICE`) compartiendo la misma experiencia (con federación opcional a **Team Server**):
 
-| Modo               | Cómo funciona                                           | Acceso a disco y Git                                                                                         |
-| ------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **Local**          | Servidor Node.js junto a tus repositorios               | Git CLI nativo completo, acceso local a archivos, almacenamiento cifrado y adaptadores CLI locales           |
-| **Desktop App**    | Aplicación Electron independiente (`YGGIT_SERVICE=app`) | Git CLI nativo completo, acceso local a archivos e integración de escritorio                                 |
-| **Edge / Browser** | Modo navegador sin instalación (`YGGIT_SERVICE=remote`) | Sin disco en servidor — abre carpetas locales en Chromium mediante File System Access API (`isomorphic-git`) |
+| Modo               | Cómo funciona                                                 | Acceso a disco y Git                                                                                         |
+| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Local**          | Servidor Node.js junto a tus repositorios                     | Git CLI nativo completo, acceso local a archivos, almacenamiento cifrado y adaptadores CLI locales           |
+| **Desktop App**    | Shell nativo Tauri v2 + sidecar Node 25 (`YGGIT_SERVICE=app`) | Git CLI nativo completo, notificaciones/bandeja, `yggit://` y auto-actualizador verificado                   |
+| **Edge / Browser** | Modo navegador sin instalación (`YGGIT_SERVICE=remote`)       | Sin disco en servidor — abre carpetas locales en Chromium mediante File System Access API (`isomorphic-git`) |
 
 ---
 
 ## Privacidad por diseño
 
 - **Sin cuenta obligatoria**: Úsalo al instante sin registro ni telemetría.
-- **Almacenamiento local-first**: Índices, cachés y tokens cifrados permanecen en tu equipo.
+- **Almacenamiento local-first**: Índices, cachés y tokens cifrados permanecen en tu equipo (o en tu Team Server propio si activas la sincronización).
 - **Fronteras externas explícitas**: Las peticiones solo se envían a los endpoints LLM o MCP que tú configures, con redacción opcional en el cliente. Consulta `/settings/privacy` en la aplicación.
 
 ---
 
 ## Primeros pasos
 
-Requiere **Node.js ≥ 22.19.0** y **pnpm**.
+Requiere **Node.js ≥ 24.0.0** y **pnpm** (además de **Rust** si compilas la app de escritorio Tauri v2).
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-Abre [http://localhost:3000](http://localhost:3000) (o la URL LAN mostrada al iniciar).
+Abre [http://localhost:9009](http://localhost:9009) (o la URL LAN mostrada al iniciar).
 
 <details>
-<summary>Comandos de desarrollo, pruebas y empaquetado Desktop App</summary>
+<summary>Comandos de desarrollo, Team Server, pruebas y empaquetado Tauri</summary>
 
-| Comando             | Propósito                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Inicia el servidor de desarrollo (escucha en LAN por defecto)                         |
-| `pnpm dev:lan`      | Servidor de desarrollo LAN explícito                                                  |
-| `pnpm dev:loopback` | Servidor solo en loopback (`127.0.0.1`)                                               |
-| `pnpm build`        | Compila el bundle de producción de Next.js                                            |
-| `pnpm build:app`    | Compila el bundle App standalone y prepara `.electron-builder/app-root`               |
-| `pnpm dist:mac`     | Empaqueta `.app` para macOS y `.zip` (`x64` + `arm64`)                                |
-| `pnpm dist:win`     | Empaqueta el instalador NSIS para Windows (`.exe`)                                    |
-| `pnpm dist:dir`     | Empaqueta el directorio de la app sin comprimir para pruebas locales                  |
-| `pnpm electron`     | Ejecuta Electron conectado al servidor de desarrollo Next                             |
-| `pnpm start`        | Inicia el servidor de producción                                                      |
-| `pnpm ok`           | Ejecuta `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest y build |
-| `pnpm ok:ci`        | Verificación completa de CI                                                           |
+| Comando             | Propósito                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| `pnpm dev`          | Inicia el servidor de desarrollo en el puerto `9009` (escucha en LAN por defecto)                |
+| `pnpm dev:app`      | Inicia Next.js HMR junto con la ventana nativa Tauri v2                                          |
+| `pnpm dev:lan`      | Servidor de desarrollo LAN explícito                                                             |
+| `pnpm dev:loopback` | Servidor solo en loopback (`127.0.0.1`)                                                          |
+| `pnpm start:team`   | Inicia el Team Server headless (PostgreSQL + pgvector)                                           |
+| `pnpm build`        | Compila el bundle de producción de Next.js (`next build --webpack`)                              |
+| `pnpm build:server` | Compila el Team Server independiente (`dist/team-server/yggit-team-server.mjs`)                  |
+| `pnpm build:app`    | Compila el bundle App standalone, descarga Node sidecar y prepara `.desktop-staging/app-root`    |
+| `pnpm dist:mac`     | Empaqueta `.app` para macOS y `.zip` (`x64` / `arm64`)                                           |
+| `pnpm dist:win`     | Empaqueta el instalador NSIS para Windows (`.exe`)                                               |
+| `pnpm dist:linux`   | Empaqueta paquetes `.deb`, `.rpm` y `.AppImage` para Linux                                       |
+| `pnpm dist:dir`     | Empaqueta el directorio Tauri sin comprimir para pruebas locales                                 |
+| `pnpm tauri:open`   | Inicia el shell Tauri v2 conectado al servidor Next dev externo                                  |
+| `pnpm start`        | Inicia el servidor de producción                                                                 |
+| `pnpm ok`           | Ejecuta `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest, build y E2E       |
+| `pnpm ok:ci`        | Verificación completa de CI (`format:check`, `lint:check`, `typecheck`, `embedding:check`, Jest) |
 
 </details>
+
+## Verificación de lanzamientos de escritorio
+
+Las compilaciones publicadas por [GitHub Actions](../../.github/workflows/build-app.yml) incluyen pruebas gratuitas de integridad y procedencia:
+
+- **GitHub Artifact Attestations (SLSA Build Provenance)**:
+  ```bash
+  gh attestation verify <ruta-del-instalador> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 y firmas GPG (Linux / Windows)**: Verifica `SHA256SUMS` (y `SHA256SUMS.asc` / `*.asc` / `KEYS.asc` cuando estén presentes en el release); las actualizaciones internas verifican firmas Ed25519 (Minisign) fijadas (`.sig` y `latest.json.sig`).
+- **Notas de confianza del SO**:
+  - **Windows**: La firma gratuita Authenticode para OSS mediante SignPath Foundation ya está preparada en CI; las compilaciones previas sin firmar pueden mostrar SmartScreen al abrirlas con doble clic.
+  - **macOS**: Actualmente las versiones llevan firma ad-hoc sin certificado de pago Apple Developer ID, por lo que Gatekeeper puede pedir confirmación en el primer inicio (**Ajustes del Sistema -> Privacidad y seguridad -> Abrir igualmente**).
 
 ## Documentación
 

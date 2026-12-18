@@ -66,6 +66,8 @@ export const gitOpsFr: GitOpsSubset = {
   groupAgent: 'Diagnostics Agent',
   quoteBranchSimple: 'Citer la branche',
   quoteCommitSimple: 'Citer le commit',
+  cleanupUncheckedIgnoreHint: 'Éléments décochés masqués ensuite',
+  cleanupRestoreIgnored: 'Restaurer {count} exception(s)',
 }
 
 export const gitOpsDe: GitOpsSubset = {
@@ -132,6 +134,8 @@ export const gitOpsDe: GitOpsSubset = {
   groupAgent: 'Agent-Diagnose',
   quoteBranchSimple: 'Branch zitieren',
   quoteCommitSimple: 'Commit zitieren',
+  cleanupUncheckedIgnoreHint: 'Abgewählte Einträge künftig ausblenden',
+  cleanupRestoreIgnored: '{count} Ausnahmen wiederherstellen',
 }
 
 export const gitOpsEs: GitOpsSubset = {
@@ -198,6 +202,8 @@ export const gitOpsEs: GitOpsSubset = {
   groupAgent: 'Diagnóstico del Agente',
   quoteBranchSimple: 'Citar rama',
   quoteCommitSimple: 'Citar commit',
+  cleanupUncheckedIgnoreHint: 'Los no marcados se ocultarán luego',
+  cleanupRestoreIgnored: 'Restaurar {count} excepción(es)',
 }
 
 export const gitOpsPtBr: GitOpsSubset = {
@@ -213,6 +219,8 @@ export const gitOpsPtBr: GitOpsSubset = {
   unsetUpstreamBtn: 'Desvincular',
   upstreamUnset: 'Vínculo remoto removido para {branch}',
   groupCopy: 'Copiar',
+  cleanupUncheckedIgnoreHint: 'Itens desmarcados ficam ocultos depois',
+  cleanupRestoreIgnored: 'Restaurar {count} exceção(ões)',
 }
 
 export const gitOpsRu: GitOpsSubset = {
@@ -279,4 +287,6 @@ export const gitOpsRu: GitOpsSubset = {
   groupAgent: 'Диагностика агента',
   quoteBranchSimple: 'Упомянуть ветку',
   quoteCommitSimple: 'Упомянуть коммит',
+  cleanupUncheckedIgnoreHint: 'Снятые пункты скроются в след. раз',
+  cleanupRestoreIgnored: 'Вернуть исключения ({count})',
 }

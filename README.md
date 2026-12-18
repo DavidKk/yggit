@@ -80,7 +80,9 @@ Connect one or more optional headless **Team Servers** (`pnpm start:team` / `pnp
 - **Commit Attribution & Group-Scoped Governance** — Standardize `Generated-By` / `Agent-Task` trailers, repo-level `.yggit.json` protected paths and check rules, team Skill/MCP distribution, workspace catalogs, and `yggit://open` deep links.
 - **Enterprise-Ready Auth & Sync** — Multi-server profile switching, encrypted personal config sync, PAT token management, TOTP 2FA, and Passkey (WebAuthn) device sign-in.
 
-### Built for AI Coding
+---
+
+## Built for AI Coding
 
 When multiple AI coding agents work across branches and worktrees simultaneously, Git state gets noisy fast. Yggit helps you stay in control:
 

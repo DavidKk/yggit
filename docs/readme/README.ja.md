@@ -23,7 +23,7 @@ Git の履歴を可視化し、Worktree を管理し、リポジトリの課題�
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Yggit は**有機的な世界樹コミットグラフ**、**プロアクティ�
 
 ---
 
+### チーム協業 & SOP ガバナンス（任意のセルフホスト Team Server）
+
+リポジトリをローカルに保持したまま、1 つ以上のヘッドレス **Team Server**（`pnpm start:team` / `pnpm build:server`）を接続できます：
+
+- **マシン横断コンフリクトレーダー & 30 秒判断カード** — チームメンバーの他端末/Worktree にある未コミット変更の衝突を早期検知し、サイドバーの統一「受信箱」と判断カードで要対応ブランチ・MR を整理。
+- **コミット帰属 & グループ別ガバナンス** — `Generated-By` / `Agent-Task` トレーラー、`.yggit.json` による保護パスとチェック制御、グループ単位の Skill/MCP 配布、ワークスペースカタログ、`yggit://open` ディープリンクに対応。
+- **認証と設定同期** — 複数 Team Server の高速切り替え、個人設定の暗号化同期、PAT トークン、TOTP 2FA、Passkey（WebAuthn）に対応。
+
+---
+
 ## AI コーディング時代のための設計
 
 複数の AI エージェントが同時に異なるブランチや Worktree で作業すると、Git の状態はすぐに煩雑になります。Yggit は次の機能で開発を整理します：
@@ -85,27 +95,27 @@ Yggit は**有機的な世界樹コミットグラフ**、**プロアクティ�
 
 ## 実行形態
 
-Yggit は 3 つの実行形態（`YGGIT_SERVICE`）で同じワークスペース体験を提供します：
+Yggit は 3 つの実行形態（`YGGIT_SERVICE`）で同じワークスペース体験を提供します（任意の **Team Server** 連携対応）：
 
-| 形態               | 動作方式                                              | ディスク & Git アクセス                                                                                |
-| ------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Local**          | リポジトリ横で動く Node.js サーバー                   | ネイティブ Git CLI、ローカル読み書き、暗号化ストレージ、ローカル CLI エージェント連携                  |
-| **Desktop App**    | スタンドアロン Electron アプリ（`YGGIT_SERVICE=app`） | ネイティブ Git CLI、ローカル読み書き、デスクトップ統合                                                 |
-| **Edge / Browser** | ブラウザ直接実行（`YGGIT_SERVICE=remote`）            | サーバーディスク不要 — Chromium の File System Access API と `isomorphic-git` でローカルフォルダを開く |
+| 形態               | 動作方式                                                           | ディスク & Git アクセス                                                                                |
+| ------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| **Local**          | リポジトリ横で動く Node.js サーバー                                | ネイティブ Git CLI、ローカル読み書き、暗号化ストレージ、ローカル CLI エージェント連携                  |
+| **Desktop App**    | Tauri v2 ネイティブシェル + Node 25 Sidecar（`YGGIT_SERVICE=app`） | ネイティブ Git CLI、OS 通知/トレイ、`yggit://` ディープリンク、検証済み自動アップデート                |
+| **Edge / Browser** | ブラウザ直接実行（`YGGIT_SERVICE=remote`）                         | サーバーディスク不要 — Chromium の File System Access API と `isomorphic-git` でローカルフォルダを開く |
 
 ---
 
 ## プライバシー設計
 
 - **アカウント登録不要**：サインアップやテレメトリなしですぐに利用できます。
-- **データはローカルに保持**：リポジトリデータや暗号化済みトークンは端末内に保存されます。
+- **データはローカルに保持**：リポジトリデータや暗号化済みトークンは端末内に保存されます（Team 同期有効時は自身の Team Server に同期）。
 - **明確な外部送信境界**：ユーザーが設定した外部 LLM / MCP エンドポイントにのみ送信され、クライアント側リダクションを併用できます。詳細はアプリ内の `/settings/privacy` を参照してください。
 
 ---
 
 ## はじめに
 
-**Node.js ≥ 22.19.0** および **pnpm** が必要です。
+**Node.js ≥ 24.0.0** および **pnpm** が必要です（Tauri v2 デスクトップアプリをビルドする場合は **Rust** ツールチェーンも必要です）。
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-ブラウザで [http://localhost:3000](http://localhost:3000)（または起動ログに表示される LAN URL）を開きます。
+ブラウザで [http://localhost:9009](http://localhost:9009)（または起動ログに表示される LAN URL）を開きます。
 
 <details>
-<summary>開発・テスト・デスクトップアプリビルド用コマンド一覧</summary>
+<summary>開発・Team Server・テスト・Tauri デスクトップビルド用コマンド一覧</summary>
 
-| コマンド            | 用途                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `pnpm dev`          | 開発サーバーを起動（デフォルトで LAN 待受）                                                          |
-| `pnpm dev:lan`      | LAN モードで開発サーバーを起動                                                                       |
-| `pnpm dev:loopback` | ループバック（`127.0.0.1`）のみで起動                                                                |
-| `pnpm build`        | 本番 Next.js バンドルをビルド                                                                        |
-| `pnpm build:app`    | スタンドアロン App バンドルと `.electron-builder/app-root` を生成                                    |
-| `pnpm dist:mac`     | macOS 用 `.app` とリリース `.zip`（`x64` + `arm64`）を作成                                           |
-| `pnpm dist:win`     | Windows 用 NSIS インストーラー（`.exe`）を作成                                                       |
-| `pnpm dist:dir`     | ローカル検証用の非圧縮アプリディレクトリを出力                                                       |
-| `pnpm electron`     | Next 開発サーバーに対して Electron シェルを起動                                                      |
-| `pnpm start`        | 本番サーバーを起動                                                                                   |
-| `pnpm ok`           | `fix:imports`、Prettier、ESLint（`--max-warnings=0`）、型チェック、Jest テスト、本番ビルドを一括実行 |
-| `pnpm ok:ci`        | CI 検証パイプラインを実行                                                                            |
+| コマンド            | 用途                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | ポート `9009` で開発サーバーを起動（デフォルトで LAN 待受）                                       |
+| `pnpm dev:app`      | Next.js HMR と Tauri v2 デスクトップウィンドウを同時起動                                          |
+| `pnpm dev:lan`      | LAN モードで開発サーバーを起動                                                                    |
+| `pnpm dev:loopback` | ループバック（`127.0.0.1`）のみで起動                                                             |
+| `pnpm start:team`   | ヘッドレス Team Server（PostgreSQL + pgvector）を起動                                             |
+| `pnpm build`        | 本番 Next.js バンドルをビルド（`next build --webpack`）                                           |
+| `pnpm build:server` | 独立ヘッドレス Team Server バンドルをビルド（`dist/team-server/yggit-team-server.mjs`）           |
+| `pnpm build:app`    | スタンドアロン App バンドル・Node Sidecar・`.desktop-staging/app-root` を生成                     |
+| `pnpm dist:mac`     | Tauri macOS 用 `.app` とリリース `.zip`（`x64` / `arm64`）を作成                                  |
+| `pnpm dist:win`     | Windows 用 NSIS インストーラー（`.exe`）を作成                                                    |
+| `pnpm dist:linux`   | Linux 用 `.deb` / `.rpm` / `.AppImage` パッケージを作成                                           |
+| `pnpm dist:dir`     | ローカル検証用の非圧縮 Tauri アプリディレクトリを出力                                             |
+| `pnpm tauri:open`   | 外部 Next 開発サーバーに対して Tauri v2 シェルを起動                                              |
+| `pnpm start`        | 本番サーバーを起動                                                                                |
+| `pnpm ok`           | `fix:imports`、Prettier、ESLint（`--max-warnings=0`）、型チェック、Jest、ビルド、E2E を一括実行   |
+| `pnpm ok:ci`        | CI 検証パイプライン（`format:check`、`lint:check`、`typecheck`、`embedding:check`、Jest、ビルド） |
 
 </details>
+
+## デスクトップリリース検証ガイド
+
+[GitHub Actions](../../.github/workflows/build-app.yml) で公開されるリリース成果物には無料の整合性・出所証明が付与されます：
+
+- **GitHub Artifact Attestations（無料・クロスプラットフォーム SLSA 出所証明）**：
+  ```bash
+  gh attestation verify <インストーラーのパス> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 & GPG 分離署名（Linux / Windows）**：`SHA256SUMS`（および公開時の `SHA256SUMS.asc` / `*.asc` / `KEYS.asc`）で検証でき、アプリ内自動アップデートは組み込み Ed25519 (Minisign) 署名（`.sig` と `latest.json.sig`）を検証します。
+- **OS トラストに関する補足**：
+  - **Windows**：SignPath Foundation による無料の OSS 向け Authenticode 署名を CI に組み込み済みです（未署名プレビュー版はダブルクリック時に SmartScreen が表示される場合があります）。
+  - **macOS**：現在有料の Apple Developer ID 証明書を使用せず ad-hoc 署名のため、初回起動時に Gatekeeper の確認が出る場合は「システム設定 -> プライバシーとセキュリティ -> このまま開く」から許可してください。
 
 ## ドキュメント
 

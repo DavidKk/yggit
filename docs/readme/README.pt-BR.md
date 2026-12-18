@@ -23,7 +23,7 @@ Visualize o histórico do Git, gerencie worktrees, descubra problemas no reposit
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Conecte seus modelos preferidos sem aprisionamento:
 
 ---
 
+### Colaboração em equipe e governança SOP (Team Server opcional)
+
+Conecte um ou mais **Team Servers** headless (`pnpm start:team` / `pnpm build:server`) mantendo seus repositórios locais:
+
+- **Radar de conflitos entre máquinas e Cartão de decisão 30s** — Detecte arquivos alterados compartilhados entre worktrees de colegas, avalie a prontidão de branches e gerencie tudo na **Caixa de entrada**.
+- **Atribuição de commits e governança por grupos** — Trailers `Generated-By` / `Agent-Task`, regras `.yggit.json`, distribuição de Skills/MCP e checagens por grupo, catálogos de workspaces e deep links `yggit://open`.
+- **Autenticação e sincronização** — Troca rápida entre múltiplos Team Servers, sincronização criptografada de preferências, tokens PAT, 2FA TOTP e Passkey (WebAuthn).
+
+---
+
 ## Feito para AI Coding
 
 Quando vários agentes de IA trabalham em paralelo em branches e worktrees diferentes, o estado do Git fica confuso rapidamente. O Yggit mantém tudo sob controle:
@@ -85,27 +95,27 @@ Quando vários agentes de IA trabalham em paralelo em branches e worktrees difer
 
 ## Modos de execução
 
-O Yggit roda em três modos (`YGGIT_SERVICE`) mantendo a mesma experiência:
+O Yggit roda em três modos (`YGGIT_SERVICE`) mantendo a mesma experiência (com federação opcional ao **Team Server**):
 
-| Modo               | Como funciona                                          | Acesso a disco e Git                                                                                   |
-| ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| **Local**          | Servidor Node.js junto aos seus repositórios           | Git CLI nativo completo, acesso local a arquivos, armazenamento criptografado e adaptadores CLI locais |
-| **Desktop App**    | Aplicativo Electron independente (`YGGIT_SERVICE=app`) | Git CLI nativo completo, acesso local a arquivos e integração desktop                                  |
-| **Edge / Browser** | Modo navegador sem instalação (`YGGIT_SERVICE=remote`) | Sem disco no servidor — abre pastas locais no Chromium via File System Access API (`isomorphic-git`)   |
+| Modo               | Como funciona                                                 | Acesso a disco e Git                                                                                   |
+| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Local**          | Servidor Node.js junto aos seus repositórios                  | Git CLI nativo completo, acesso local a arquivos, armazenamento criptografado e adaptadores CLI locais |
+| **Desktop App**    | Shell nativo Tauri v2 + sidecar Node 25 (`YGGIT_SERVICE=app`) | Git CLI nativo completo, notificações/bandeja, `yggit://` e auto-updater verificado                    |
+| **Edge / Browser** | Modo navegador sem instalação (`YGGIT_SERVICE=remote`)        | Sem disco no servidor — abre pastas locais no Chromium via File System Access API (`isomorphic-git`)   |
 
 ---
 
 ## Privacidade por design
 
 - **Sem necessidade de conta**: Comece a usar imediatamente, sem cadastro ou telemetria.
-- **Armazenamento local-first**: Índices, caches e tokens criptografados permanecem na sua máquina.
+- **Armazenamento local-first**: Índices, caches e tokens criptografados permanecem na sua máquina (ou no seu próprio Team Server se ativado).
 - **Fronteiras externas explícitas**: As requisições só vão para os endpoints LLM ou MCP configurados por você, com redação opcional no cliente. Veja `/settings/privacy` no aplicativo.
 
 ---
 
 ## Primeiros passos
 
-Requer **Node.js ≥ 22.19.0** e **pnpm**.
+Requer **Node.js ≥ 24.0.0** e **pnpm** (e **Rust** ao compilar o app desktop Tauri v2).
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-Abra [http://localhost:3000](http://localhost:3000) (ou a URL LAN exibida ao iniciar).
+Abra [http://localhost:9009](http://localhost:9009) (ou a URL LAN exibida ao iniciar).
 
 <details>
-<summary>Comandos de desenvolvimento, testes e empacotamento Desktop App</summary>
+<summary>Comandos de desenvolvimento, Team Server, testes e empacotamento Tauri</summary>
 
-| Comando             | Finalidade                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Inicia o servidor de desenvolvimento (escuta na LAN por padrão)                       |
-| `pnpm dev:lan`      | Servidor de desenvolvimento LAN explícito                                             |
-| `pnpm dev:loopback` | Servidor apenas em loopback (`127.0.0.1`)                                             |
-| `pnpm build`        | Compila o bundle de produção Next.js                                                  |
-| `pnpm build:app`    | Compila o bundle App standalone e monta `.electron-builder/app-root`                  |
-| `pnpm dist:mac`     | Empacota `.app` para macOS e `.zip` (`x64` + `arm64`)                                 |
-| `pnpm dist:win`     | Empacota instalador Windows NSIS (`.exe`)                                             |
-| `pnpm dist:dir`     | Empacota diretório descompactado para testes locais                                   |
-| `pnpm electron`     | Inicia o shell Electron conectado ao servidor Next dev                                |
-| `pnpm start`        | Inicia o servidor de produção                                                         |
-| `pnpm ok`           | Executa `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest e build |
-| `pnpm ok:ci`        | Verificação completa de CI                                                            |
+| Comando             | Finalidade                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | Inicia o servidor de desenvolvimento na porta `9009` (escuta na LAN por padrão)                 |
+| `pnpm dev:app`      | Inicia Next.js HMR junto com a janela nativa Tauri v2                                           |
+| `pnpm dev:lan`      | Servidor de desenvolvimento LAN explícito                                                       |
+| `pnpm dev:loopback` | Servidor apenas em loopback (`127.0.0.1`)                                                       |
+| `pnpm start:team`   | Inicia o Team Server headless (PostgreSQL + pgvector)                                           |
+| `pnpm build`        | Compila o bundle de produção Next.js (`next build --webpack`)                                   |
+| `pnpm build:server` | Compila o Team Server independente (`dist/team-server/yggit-team-server.mjs`)                   |
+| `pnpm build:app`    | Compila o bundle App standalone, baixa o Node sidecar e monta `.desktop-staging/app-root`       |
+| `pnpm dist:mac`     | Empacota `.app` para macOS e `.zip` (`x64` / `arm64`)                                           |
+| `pnpm dist:win`     | Empacota instalador Windows NSIS (`.exe`)                                                       |
+| `pnpm dist:linux`   | Empacota pacotes `.deb`, `.rpm` e `.AppImage` para Linux                                        |
+| `pnpm dist:dir`     | Empacota diretório Tauri descompactado para testes locais                                       |
+| `pnpm tauri:open`   | Inicia o shell Tauri v2 conectado ao servidor Next dev externo                                  |
+| `pnpm start`        | Inicia o servidor de produção                                                                   |
+| `pnpm ok`           | Executa `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest, build e E2E      |
+| `pnpm ok:ci`        | Verificação completa de CI (`format:check`, `lint:check`, `typecheck`, `embedding:check`, Jest) |
 
 </details>
+
+## Verificação de releases Desktop
+
+As builds publicadas via [GitHub Actions](../../.github/workflows/build-app.yml) incluem comprovações gratuitas de integridade e procedência:
+
+- **GitHub Artifact Attestations (SLSA Build Provenance)**:
+  ```bash
+  gh attestation verify <caminho-instalador> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 e assinaturas GPG (Linux / Windows)**: Confira `SHA256SUMS` (e `SHA256SUMS.asc` / `*.asc` / `KEYS.asc` quando publicados); as atualizações internas validam assinaturas Ed25519 (Minisign) fixadas (`.sig` e `latest.json.sig`).
+- **Notas de confiança do SO**:
+  - **Windows**: A assinatura gratuita OSS Authenticode via SignPath Foundation já está preparada no CI; builds prévias sem assinatura podem exibir aviso do SmartScreen ao abrir com duplo clique.
+  - **macOS**: As versões atuais usam assinatura ad-hoc sem certificado pago Apple Developer ID, podendo solicitar confirmação do Gatekeeper na primeira abertura (**Ajustes do Sistema -> Privacidade e Segurança -> Abrir mesmo assim**).
 
 ## Documentação
 

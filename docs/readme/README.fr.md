@@ -23,7 +23,7 @@ Visualisez votre historique Git, gérez vos worktrees, détectez les problèmes 
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Connectez vos propres modèles sans verrouillage fournisseur :
 
 ---
 
+### Collaboration d'équipe & Gouvernance SOP (Team Server optionnel)
+
+Connectez un ou plusieurs **Team Servers** headless (`pnpm start:team` / `pnpm build:server`) tout en gardant vos dépôts en local :
+
+- **Radar de conflits multi-machines & Fiche de décision 30s** — Détectez les chevauchements non commités entre worktrees d'équipe, évaluez l'état de fusion en 30 secondes et traitez les tâches dans la **Boîte de réception**.
+- **Attribution des commits & Gouvernance par groupe** — Trailers `Generated-By` / `Agent-Task`, règles `.yggit.json`, distribution de Skills/MCP et contrôles par groupe, catalogues d'espaces et liens profonds `yggit://open`.
+- **Authentification & Synchronisation** — Basculement rapide entre plusieurs Team Servers, synchronisation chiffrée des paramètres personnels, jetons PAT, 2FA TOTP et Passkey (WebAuthn).
+
+---
+
 ## Conçu pour le développement avec IA
 
 Lorsque plusieurs agents IA modifient des branches et worktrees en parallèle, l'état Git devient vite complexe. Yggit vous aide à garder le contrôle :
@@ -85,13 +95,13 @@ Lorsque plusieurs agents IA modifient des branches et worktrees en parallèle, l
 
 ## Modes d'exécution
 
-Yggit propose trois modes (`YGGIT_SERVICE`) partageant la même expérience :
+Yggit propose trois modes (`YGGIT_SERVICE`) partageant la même expérience (avec fédération optionnelle vers **Team Server**) :
 
-| Mode               | Fonctionnement                                             | Accès disque & Git                                                                                           |
-| ------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **Local**          | Serveur Node.js près de vos dépôts                         | Git CLI natif complet, accès fichiers local, stockage chiffré et adaptateurs CLI locaux                      |
-| **Desktop App**    | Application Electron autonome (`YGGIT_SERVICE=app`)        | Git CLI natif complet, accès fichiers local et intégration bureau                                            |
-| **Edge / Browser** | Mode navigateur sans installation (`YGGIT_SERVICE=remote`) | Aucun disque serveur — ouvre les dossiers locaux dans Chromium via File System Access API (`isomorphic-git`) |
+| Mode               | Fonctionnement                                               | Accès disque & Git                                                                                           |
+| ------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| **Local**          | Serveur Node.js près de vos dépôts                           | Git CLI natif complet, accès fichiers local, stockage chiffré et adaptateurs CLI locaux                      |
+| **Desktop App**    | Shell natif Tauri v2 + sidecar Node 25 (`YGGIT_SERVICE=app`) | Git CLI natif complet, notifications/tray natifs, liens `yggit://` et mise à jour auto vérifiée              |
+| **Edge / Browser** | Mode navigateur sans installation (`YGGIT_SERVICE=remote`)   | Aucun disque serveur — ouvre les dossiers locaux dans Chromium via File System Access API (`isomorphic-git`) |
 
 ---
 
@@ -105,7 +115,7 @@ Yggit propose trois modes (`YGGIT_SERVICE`) partageant la même expérience :
 
 ## Démarrage rapide
 
-Nécessite **Node.js ≥ 22.19.0** et **pnpm**.
+Nécessite **Node.js ≥ 24.0.0** et **pnpm** (ainsi que **Rust** pour compiler l'application desktop Tauri v2).
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-Ouvrez [http://localhost:3000](http://localhost:3000) (ou l'URL LAN affichée au démarrage).
+Ouvrez [http://localhost:9009](http://localhost:9009) (ou l'URL LAN affichée au démarrage).
 
 <details>
-<summary>Commandes de développement, tests et packaging Desktop App</summary>
+<summary>Commandes de développement, Team Server, tests et packaging Tauri</summary>
 
-| Commande            | Usage                                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Démarre le serveur de développement (écoute LAN par défaut)                            |
-| `pnpm dev:lan`      | Serveur de développement LAN explicite                                                 |
-| `pnpm dev:loopback` | Serveur local uniquement (`127.0.0.1`)                                                 |
-| `pnpm build`        | Compile le bundle Next.js de production                                                |
-| `pnpm build:app`    | Compile le bundle App autonome et prépare `.electron-builder/app-root`                 |
-| `pnpm dist:mac`     | Empaquette `.app` macOS et `.zip` (`x64` + `arm64`)                                    |
-| `pnpm dist:win`     | Empaquette l'installateur Windows NSIS (`.exe`)                                        |
-| `pnpm dist:dir`     | Génère le dossier d'application non empaqueté pour test local                          |
-| `pnpm electron`     | Lance Electron connecté au serveur de développement Next                               |
-| `pnpm start`        | Démarre le serveur de production                                                       |
-| `pnpm ok`           | Exécute `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest et build |
-| `pnpm ok:ci`        | Vérification CI complète                                                               |
+| Commande            | Usage                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | Démarre le serveur de développement sur le port `9009` (écoute LAN par défaut)              |
+| `pnpm dev:app`      | Lance Next.js HMR avec la fenêtre native Tauri v2                                           |
+| `pnpm dev:lan`      | Serveur de développement LAN explicite                                                      |
+| `pnpm dev:loopback` | Serveur local uniquement (`127.0.0.1`)                                                      |
+| `pnpm start:team`   | Démarre le Team Server headless (PostgreSQL + pgvector)                                     |
+| `pnpm build`        | Compile le bundle Next.js de production (`next build --webpack`)                            |
+| `pnpm build:server` | Compile le Team Server autonome (`dist/team-server/yggit-team-server.mjs`)                  |
+| `pnpm build:app`    | Compile le bundle App autonome, télécharge Node et prépare `.desktop-staging/app-root`      |
+| `pnpm dist:mac`     | Empaquette `.app` macOS et `.zip` (`x64` / `arm64`)                                         |
+| `pnpm dist:win`     | Empaquette l'installateur Windows NSIS (`.exe`)                                             |
+| `pnpm dist:linux`   | Empaquette les paquets Linux `.deb`, `.rpm` et `.AppImage`                                  |
+| `pnpm dist:dir`     | Génère le dossier Tauri non empaqueté pour test local                                       |
+| `pnpm tauri:open`   | Lance le shell Tauri v2 connecté au serveur Next dev externe                                |
+| `pnpm start`        | Démarre le serveur de production                                                            |
+| `pnpm ok`           | Exécute `fix:imports`, Prettier, ESLint (`--max-warnings=0`), typecheck, Jest, build et E2E |
+| `pnpm ok:ci`        | Vérification CI complète (`format:check`, `lint:check`, `typecheck`, `embedding:check`)     |
 
 </details>
+
+## Vérification des versions Desktop
+
+Les builds publiés via [GitHub Actions](../../.github/workflows/build-app.yml) fournissent des preuves gratuites d'intégrité et de provenance :
+
+- **GitHub Artifact Attestations (SLSA Build Provenance)** :
+  ```bash
+  gh attestation verify <chemin-installateur> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 & Signatures GPG (Linux / Windows)** : Vérifiez `SHA256SUMS` (et `SHA256SUMS.asc` / `*.asc` / `KEYS.asc` lorsqu'ils sont publiés) ; les mises à jour intégrées vérifient les signatures Ed25519 (Minisign) épinglées (`.sig` et `latest.json.sig`).
+- **Notes de confiance système** :
+  - **Windows** : La signature gratuite Open Source SignPath Foundation Authenticode est préconfigurée en CI ; les builds préliminaires non signés peuvent déclencher SmartScreen au double-clic.
+  - **macOS** : Les releases utilisent actuellement une signature ad-hoc sans certificat payant Apple Developer ID ; Gatekeeper peut demander une confirmation au premier lancement (**Réglages Système -> Confidentialité et sécurité -> Ouvrir quand même**).
 
 ## Documentation
 
