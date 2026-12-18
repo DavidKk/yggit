@@ -2,9 +2,11 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { AdminConsoleShell } from '@/components/admin/AdminConsoleShell'
 import { AdminGroupEditor } from '@/components/admin/AdminGroupEditor'
 import { AdminGroupMembersEditor } from '@/components/admin/AdminGroupMembersEditor'
 import { AdminGroupsPanel } from '@/components/admin/AdminGroupsPanel'
+import { AdminSideNav } from '@/components/admin/AdminSideNav'
 import { AdminTeamUserEditor } from '@/components/admin/AdminTeamUserEditor'
 import { AdminTeamUsersPanel } from '@/components/admin/AdminTeamUsersPanel'
 import { AuthSessionProvider } from '@/components/auth/AuthSessionProvider'
@@ -45,6 +47,8 @@ jest.mock('@/components/team/useTeamClientBinding', () => ({
     },
     loading: false,
     isTeamAdmin: true,
+    isPersonalModelControlledByTeam: false,
+    isPersonalRuleControlledByTeam: false,
     isModelLocked: false,
     isRuleLocked: false,
   }),
@@ -109,7 +113,7 @@ describe('Team Group Management & /admin Form Consistency', () => {
     globalThis.fetch = originalFetch
   })
 
-  it('registers Group Management inside unified SettingsSideNav without rail text badges and single-source models/skills', async () => {
+  it('separates Team Admin navigation (/admin/*) from Personal Settings navigation (/local/settings/*)', async () => {
     await act(async () => {
       root.render(
         <LocaleProvider initialLocale="zh" initialPreference="zh">
@@ -126,20 +130,42 @@ describe('Team Group Management & /admin Form Consistency', () => {
               user: null,
             }}
           >
-            <SettingsSideNav activeSection="groups" />
+            <AdminSideNav activeSection="groups" />
           </AuthSessionProvider>
         </LocaleProvider>
       )
     })
-    const groupLink = host.querySelector('a[href="/local/settings/groups"]')
+    const groupLink = host.querySelector('a[href="/admin/groups"]')
     expect(groupLink).not.toBeNull()
     expect(groupLink?.getAttribute('aria-label')).toBe('分组管理')
     expect(groupLink?.getAttribute('aria-current')).toBe('page')
     expect(host.querySelector('aside')?.textContent || '').toBe('')
-    expect(host.querySelectorAll('a[href="/local/settings/models"]')).toHaveLength(1)
-    expect(host.querySelectorAll('a[href="/local/settings/skills"]')).toHaveLength(1)
-    const navHrefs = Array.from(host.querySelectorAll('aside nav a')).map((el) => el.getAttribute('href'))
-    expect(navHrefs).toEqual([
+    const adminHrefs = Array.from(host.querySelectorAll('aside nav a')).map((el) => el.getAttribute('href'))
+    expect(adminHrefs).toEqual(['/admin/users', '/admin/groups', '/admin/models', '/admin/oauth', '/admin/skills', '/admin/governance'])
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh" initialPreference="zh">
+          <AuthSessionProvider
+            initialSession={{
+              authEnabled: false,
+              envLocked: false,
+              authMode: 'builtin',
+              signetEnabled: false,
+              needsSetup: false,
+              storageAvailable: true,
+              passwordLoginAvailable: true,
+              envAdminConfigured: false,
+              user: null,
+            }}
+          >
+            <SettingsSideNav activeSection="general" />
+          </AuthSessionProvider>
+        </LocaleProvider>
+      )
+    })
+    const settingsHrefs = Array.from(host.querySelectorAll('aside nav a')).map((el) => el.getAttribute('href'))
+    expect(settingsHrefs).toEqual([
       '/local/settings/general',
       '/local/settings/menus',
       '/local/settings/models',
@@ -147,15 +173,13 @@ describe('Team Group Management & /admin Form Consistency', () => {
       '/local/settings/skills',
       '/local/settings/workdesk',
       '/local/settings/mcp',
+      '/local/settings/security',
+      '/local/settings/tokens',
       '/local/settings/auth',
-      '/local/settings/oauth',
       '/local/settings/privacy',
       '/local/settings/permissions',
       '/local/settings/storage',
       '/local/settings/team',
-      '/local/settings/users',
-      '/local/settings/groups',
-      '/local/settings/governance',
     ])
 
     await act(async () => {
@@ -176,16 +200,17 @@ describe('Team Group Management & /admin Form Consistency', () => {
               }}
             >
               <WorkspaceHeaderProvider>
-                <AgentSettingsShell section="models">
+                <AdminConsoleShell section="models">
                   <div />
-                </AgentSettingsShell>
+                </AdminConsoleShell>
               </WorkspaceHeaderProvider>
             </AuthSessionProvider>
           </ThemeProvider>
         </LocaleProvider>
       )
     })
-    expect(host.querySelector('[data-testid="settings-scope-badge"]')?.textContent).toBe('团队生效 · 全员共用')
+    expect(host.querySelector('[data-testid="admin-scope-badge"]')?.textContent).toContain('团队生效 · 全员共用')
+    expect(host.querySelector('[data-testid="admin-to-personal-settings-link"]')).toBeNull()
 
     await act(async () => {
       root.render(
@@ -215,6 +240,7 @@ describe('Team Group Management & /admin Form Consistency', () => {
       )
     })
     expect(host.querySelector('[data-testid="settings-scope-badge"]')?.textContent).toBe('个人本机 · 仅当前设备')
+    expect(host.querySelector('[data-testid="settings-to-admin-console-link"]')).toBeNull()
   })
 
   it('renders pure list card on AdminGroupsPanel with top-right Add Group button and routes to /new and /[id]', async () => {
@@ -243,15 +269,15 @@ describe('Team Group Management & /admin Form Consistency', () => {
 
     const addBtn = host.querySelector('[data-testid="admin-add-group-btn"]') as HTMLButtonElement
     await act(async () => addBtn.click())
-    expect(pushMock).toHaveBeenCalledWith('/local/settings/groups/new')
+    expect(pushMock).toHaveBeenCalledWith('/admin/groups/new')
 
     const rowBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('前端核心组'))
     await act(async () => rowBtn!.click())
-    expect(pushMock).toHaveBeenCalledWith('/local/settings/groups/grp_fe')
+    expect(pushMock).toHaveBeenCalledWith('/admin/groups/grp_fe')
 
     const membersBtn = host.querySelector('[data-testid="group-members-btn-grp_fe"]') as HTMLButtonElement
     await act(async () => membersBtn.click())
-    expect(pushMock).toHaveBeenCalledWith('/local/settings/groups/grp_fe/members')
+    expect(pushMock).toHaveBeenCalledWith('/admin/groups/grp_fe/members')
   })
 
   it('creates group with only name & description on AdminGroupEditor, and configures members separately on AdminGroupMembersEditor', async () => {
@@ -316,7 +342,7 @@ describe('Team Group Management & /admin Form Consistency', () => {
         description: 'CI/CD 与容器底座',
       },
     ])
-    expect(replaceMock).toHaveBeenCalledWith('/local/settings/groups')
+    expect(replaceMock).toHaveBeenCalledWith('/admin/groups')
 
     // Now test dedicated AdminGroupMembersEditor (/admin/groups/grp_fe/members)
     await act(async () => {
@@ -383,7 +409,7 @@ describe('Team Group Management & /admin Form Consistency', () => {
     const openGroupsBtn = host.querySelector('[data-testid="admin-open-groups-btn"]') as HTMLButtonElement
     expect(openGroupsBtn).not.toBeNull()
     await act(async () => openGroupsBtn.click())
-    expect(pushMock).toHaveBeenCalledWith('/local/settings/groups')
+    expect(pushMock).toHaveBeenCalledWith('/admin/groups')
     const selfTrigger = host.querySelector('[data-testid="user-role-trigger-davidjones"]') as HTMLButtonElement
     const bobTrigger = host.querySelector('[data-testid="user-role-trigger-bob"]') as HTMLButtonElement
     expect(selfTrigger.disabled).toBe(true)

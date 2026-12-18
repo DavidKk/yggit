@@ -9,13 +9,11 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button } from '@/components/sk'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamGroupSummary } from '@/lib/team/types'
 
 export function AdminGroupsPanel() {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const confirm = useConfirm()
   const [groups, setGroups] = useState<TeamGroupSummary[]>([])
@@ -67,7 +65,7 @@ export function AdminGroupsPanel() {
       title={t('gitAgent.teamAdminGroupsCardTitle')}
       description={t('gitAgent.teamAdminGroupsCardDesc')}
       titleAction={
-        <Button variant="accent" size="sm" type="button" data-testid="admin-add-group-btn" onClick={() => router.push(modeHref('/settings/groups/new'))}>
+        <Button variant="accent" size="sm" type="button" data-testid="admin-add-group-btn" onClick={() => router.push('/admin/groups/new')}>
           <LuPlus className="size-3.5" aria-hidden="true" />
           <span>{t('gitAgent.teamAdminAddGroupBtn')}</span>
         </Button>
@@ -87,7 +85,7 @@ export function AdminGroupsPanel() {
             <li key={g.id} className="flex items-center justify-between gap-2.5 px-3 py-2">
               <button
                 type="button"
-                onClick={() => router.push(modeHref(`/settings/groups/${encodeURIComponent(g.id)}`))}
+                onClick={() => router.push(`/admin/groups/${encodeURIComponent(g.id)}`)}
                 className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left hover:text-accent"
               >
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-soft transition-colors group-hover:border-accent/40 group-hover:text-accent">
@@ -111,7 +109,7 @@ export function AdminGroupsPanel() {
                   size="sm"
                   type="button"
                   data-testid={`group-members-btn-${g.id}`}
-                  onClick={() => router.push(modeHref(`/settings/groups/${encodeURIComponent(g.id)}/members`))}
+                  onClick={() => router.push(`/admin/groups/${encodeURIComponent(g.id)}/members`)}
                 >
                   <LuUsers className="size-3.5 text-ink-soft" aria-hidden="true" />
                   <span>{t('gitAgent.teamAdminGroupManageMembersBtn')}</span>

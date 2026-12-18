@@ -1,9 +1,10 @@
 'use client'
 
+import { startAuthentication } from '@simplewebauthn/browser'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useRef, useState } from 'react'
-import { LuArrowLeft, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
+import { LuArrowLeft, LuFingerprint, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
 
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -54,15 +55,23 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
   const [username, setUsername] = useState(mode === 'setup' ? 'admin' : '')
   const [displayName, setDisplayName] = useState(mode === 'setup' ? 'Administrator' : '')
   const [password, setPassword] = useState('')
+  const [totpCode, setTotpCode] = useState('')
+  const [needsTotp, setNeedsTotp] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
   const [enableAuth, setEnableAuth] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [passkeyPending, setPasskeyPending] = useState(false)
   const [signetPending, setSignetPending] = useState(false)
   const [error, setError] = useState('')
 
-  const isBusy = submitting || signetPending
+  const isBusy = submitting || signetPending || passkeyPending
   const isTeamTarget = Boolean(teamServerOrigin)
   const fallbackNext = isTeamTarget ? '/local/git' : '/git'
+  const [webAuthnSupported, setWebAuthnSupported] = useState(false)
+
+  useEffect(() => {
+    setWebAuthnSupported(typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined')
+  }, [])
 
   useEffect(() => {
     if (mode !== 'login' || typeof window === 'undefined') return
@@ -126,11 +135,18 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                   serverOrigin: teamServerOrigin,
                   username: trimmedUser,
                   password,
+                  ...(needsTotp && totpCode.trim() ? { totpCode: totpCode.trim() } : {}),
                 }
           ),
         })
-        const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } | string } | null
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: { code?: string; message?: string } | string } | null
         if (!res.ok || !data?.ok) {
+          const code = typeof data?.error === 'object' ? data.error?.code : undefined
+          if (code === 'TOTP_REQUIRED') {
+            setNeedsTotp(true)
+            setError(t('gitAgent.team2faCodeRequiredPrompt') || 'Please enter your 6-digit 2FA authenticator or recovery code.')
+            return
+          }
           const msg = typeof data?.error === 'string' ? data.error : data?.error?.message || 'Authentication failed'
           setError(msg)
           return
@@ -181,6 +197,59 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
     const target = resolveSafeNextPath(nextPath, fallbackNext)
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- API route issues 302 redirect to external Signet OAuth origin
     window.location.assign(`/api/auth/signet/start?next=${encodeURIComponent(target)}`)
+  }
+
+  const handleTeamPasskeyLogin = async () => {
+    if (isBusy || !teamServerOrigin || !webAuthnSupported) return
+    setPasskeyPending(true)
+    setError('')
+    try {
+      const rpId = window.location.hostname
+      const optRes = await fetch('/api/team/client', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'webauthn-options',
+          serverOrigin: teamServerOrigin,
+          rpId,
+          ...(username.trim() ? { username: username.trim() } : {}),
+        }),
+      })
+      const optData = (await optRes.json().catch(() => null)) as {
+        ok?: boolean
+        challengeId?: string
+        options?: Parameters<typeof startAuthentication>[0]['optionsJSON']
+        error?: { message?: string } | string
+      } | null
+      if (!optRes.ok || !optData?.ok || !optData.challengeId || !optData.options) {
+        throw new Error(typeof optData?.error === 'string' ? optData.error : optData?.error?.message || `HTTP ${optRes.status}`)
+      }
+      const assertion = await startAuthentication({ optionsJSON: optData.options })
+      const loginRes = await fetch('/api/team/client', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'webauthn-login',
+          serverOrigin: teamServerOrigin,
+          challengeId: optData.challengeId,
+          response: assertion,
+          expectedOrigin: window.location.origin,
+          expectedRPID: rpId,
+        }),
+      })
+      const loginData = (await loginRes.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } | string } | null
+      if (!loginRes.ok || !loginData?.ok) {
+        throw new Error(typeof loginData?.error === 'string' ? loginData.error : loginData?.error?.message || 'Device passkey login failed')
+      }
+      dispatchTeamBindingUpdated()
+      const target = resolveSafeNextPath(nextPath, fallbackNext)
+      router.replace(target)
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Device passkey login failed')
+    } finally {
+      setPasskeyPending(false)
+    }
   }
 
   const backHref = isTeamTarget ? '/local/git' : !authEnabled ? resolveSafeNextPath(nextPath, fallbackNext) : null
@@ -297,6 +366,29 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                       }}
                     />
                   </div>
+
+                  {isTeamTarget && mode === 'login' && needsTotp ? (
+                    <div className="flex flex-col gap-1">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-totp">
+                        <LuShieldCheck className="size-3.5 text-accent" aria-hidden="true" />
+                        <span>{t('gitAgent.team2faCodeFieldLabel') || '2FA Code / Recovery Code'}</span>
+                      </label>
+                      <TextInput
+                        id="yggit-auth-totp"
+                        autoFocus
+                        disabled={isBusy}
+                        autoComplete="one-time-code"
+                        placeholder="000000"
+                        maxLength={12}
+                        className="font-mono"
+                        value={totpCode}
+                        onChange={(e) => {
+                          setTotpCode(e.target.value)
+                          if (error) setError('')
+                        }}
+                      />
+                    </div>
+                  ) : null}
                 </>
               ) : null}
 
@@ -328,6 +420,31 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                       ? t('gitAgent.teamLoginBtn')
                       : t('gitAgent.authLoginSubmit')}
                 </Button>
+              ) : null}
+
+              {isTeamTarget && mode === 'login' && webAuthnSupported ? (
+                <div className="mt-1 flex flex-col gap-2">
+                  <div className="relative">
+                    <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                      <div className="w-full border-t border-line" />
+                    </div>
+                    <div className="relative flex justify-center text-[10px] font-medium tracking-wide text-ink-soft uppercase">
+                      <span className="bg-panel px-2">{t('gitAgent.authOrContinueWith')}</span>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="md"
+                    loading={passkeyPending}
+                    disabled={isBusy}
+                    onClick={() => void handleTeamPasskeyLogin()}
+                    className="w-full justify-center"
+                  >
+                    <LuFingerprint className="size-3.5 text-accent" aria-hidden="true" />
+                    <span>{t('gitAgent.teamPasskeyLoginBtn') || 'Sign in with Device Passkey'}</span>
+                  </Button>
+                </div>
               ) : null}
 
               {signetEnabled && !isTeamTarget ? (

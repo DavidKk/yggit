@@ -10,6 +10,8 @@ import { Button } from '@/components/sk'
 import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
+import { withDriverModePath } from '@/lib/git/route-mode'
+import type { MessageKey } from '@/lib/i18n'
 import { WORKDESK_PROGRAM_TASKS } from '@/lib/workdesk/program-tasks'
 
 import { AgentSettingsShell } from './AgentSettingsShell'
@@ -36,28 +38,22 @@ const SkillsSettingsSection = dynamic(() => import('./SkillsSettingsSection').th
 const StorageSettingsSection = dynamic(() => import('./StorageSettingsSection').then((m) => m.StorageSettingsSection), { loading })
 const SystemPromptDetailEditor = dynamic(() => import('./SystemPromptDetailEditor').then((m) => m.SystemPromptDetailEditor), { loading })
 const SystemPromptsSettingsSection = dynamic(() => import('./SystemPromptsSettingsSection').then((m) => m.SystemPromptsSettingsSection), { loading })
+const TeamAccountSecuritySection = dynamic(() => import('@/components/team/TeamAccountSecuritySection').then((m) => m.TeamAccountSecuritySection), { loading })
 const UsersSettingsSection = dynamic(() => import('./UsersSettingsSection').then((m) => m.UsersSettingsSection), { loading })
 const TeamConnectionSettingsCard = dynamic(() => import('@/components/team/TeamConnectionSettingsCard').then((m) => m.TeamConnectionSettingsCard), { loading })
+const TeamProfileEditor = dynamic(() => import('@/components/team/TeamProfileEditor').then((m) => m.TeamProfileEditor), { loading })
+const TeamTokenEditor = dynamic(() => import('@/components/team/TeamTokenEditor').then((m) => m.TeamTokenEditor), { loading })
+const TeamTokensPanel = dynamic(() => import('@/components/team/TeamTokensPanel').then((m) => m.TeamTokensPanel), { loading })
 const WorkdeskProgramTaskDetailEditor = dynamic(() => import('./WorkdeskProgramTaskDetailEditor').then((m) => m.WorkdeskProgramTaskDetailEditor), { loading })
 const WorkdeskRuleDetailEditor = dynamic(() => import('./WorkdeskRuleDetailEditor').then((m) => m.WorkdeskRuleDetailEditor), { loading })
 const WorkdeskSettingsSection = dynamic(() => import('./WorkdeskSettingsSection').then((m) => m.WorkdeskSettingsSection), { loading })
 
-const AdminGovernancePanel = dynamic(() => import('@/components/admin/AdminGovernancePanel').then((m) => m.AdminGovernancePanel), { loading })
-const AdminGroupEditor = dynamic(() => import('@/components/admin/AdminGroupEditor').then((m) => m.AdminGroupEditor), { loading })
-const AdminGroupMembersEditor = dynamic(() => import('@/components/admin/AdminGroupMembersEditor').then((m) => m.AdminGroupMembersEditor), { loading })
-const AdminGroupsPanel = dynamic(() => import('@/components/admin/AdminGroupsPanel').then((m) => m.AdminGroupsPanel), { loading })
-const AdminModelChannelEditor = dynamic(() => import('@/components/admin/AdminModelChannelEditor').then((m) => m.AdminModelChannelEditor), { loading })
-const AdminModelsPanel = dynamic(() => import('@/components/admin/AdminModelsPanel').then((m) => m.AdminModelsPanel), { loading })
-const AdminOAuthProviderEditor = dynamic(() => import('@/components/admin/AdminOAuthProviderEditor').then((m) => m.AdminOAuthProviderEditor), { loading })
-const AdminOAuthProvidersPanel = dynamic(() => import('@/components/admin/AdminOAuthProvidersPanel').then((m) => m.AdminOAuthProvidersPanel), { loading })
-const AdminSkillEditor = dynamic(() => import('@/components/admin/AdminSkillEditor').then((m) => m.AdminSkillEditor), { loading })
-const AdminSkillsPanel = dynamic(() => import('@/components/admin/AdminSkillsPanel').then((m) => m.AdminSkillsPanel), { loading })
 const AdminTeamUserEditor = dynamic(() => import('@/components/admin/AdminTeamUserEditor').then((m) => m.AdminTeamUserEditor), { loading })
-const AdminTeamUsersPanel = dynamic(() => import('@/components/admin/AdminTeamUsersPanel').then((m) => m.AdminTeamUsersPanel), { loading })
 
 interface AgentSettingsPageContentProps {
   itemId?: string
-  subView?: 'members'
+  subView?: 'members' | 'tokens'
+  detailId?: string
   menuActionId?: string
   skillId?: string
   workdeskSkillId?: string
@@ -70,6 +66,7 @@ export function AgentSettingsPageContent({
   section = 'models',
   itemId,
   subView,
+  detailId,
   menuActionId,
   skillId,
   workdeskSkillId,
@@ -81,33 +78,37 @@ export function AgentSettingsPageContent({
   const { isLocal } = useGitDriver()
   const modeHref = useModeHref()
   const { session } = useAuthSession()
-  const { status: teamStatus, loading: teamLoading, isTeamAdmin, isModelLocked, isRuleLocked } = useTeamClientBinding()
+  const { loading: teamLoading, isTeamAdmin, isPersonalModelControlledByTeam, isPersonalRuleControlledByTeam } = useTeamClientBinding()
 
   const canViewWebAuthAdmin = !isLocal && Boolean(session.authEnabled) && canAccessAdminUsersSettings(session)
-  const canViewUsersAdmin = isTeamAdmin || canViewWebAuthAdmin
 
-  const renderNotTeamAdminCard = (title: string) => (
-    <SettingsSectionCard title={title} description={t('gitAgent.teamAdminNotBoundHint') || ''}>
-      <Button variant="default" size="sm" type="button" onClick={() => router.push(modeHref('/settings/team'))}>
-        <span>{t('gitAgent.tabTeam') || t('gitAgent.teamConnTitle')}</span>
-      </Button>
-    </SettingsSectionCard>
-  )
-
-  const renderManagedLockedCard = (title: string) => (
+  const renderManagedLockedCard = (title: string, adminTargetPath?: string) => (
     <SettingsSectionCard title={title} description={t('gitAgent.teamManagedReadonlyBanner') || ''}>
-      <Button variant="default" size="sm" type="button" onClick={() => router.push(modeHref('/settings/team'))}>
-        <span>{t('gitAgent.tabTeam') || t('gitAgent.teamConnTitle')}</span>
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {isTeamAdmin && adminTargetPath ? (
+          <Button variant="accent" size="sm" type="button" onClick={() => router.push(adminTargetPath)}>
+            <span>{t('gitAgent.adminOpenConsoleBtn') || 'Open Team Admin Console'}</span>
+          </Button>
+        ) : null}
+        <Button variant="default" size="sm" type="button" onClick={() => router.push(modeHref('/settings/team'))}>
+          <span>{t('gitAgent.tabTeam') || t('gitAgent.teamConnTitle')}</span>
+        </Button>
+      </div>
     </SettingsSectionCard>
   )
 
   const renderUsersSection = () => {
     if (teamLoading) return <SettingsSectionSkeleton />
-    if (!canViewUsersAdmin) {
-      if (isLocal && !teamStatus.connected) {
-        return renderNotTeamAdminCard(t('gitAgent.teamAdminNavUsers') || t('gitAgent.tabUsers'))
-      }
+    if (isTeamAdmin) {
+      return (
+        <SettingsSectionCard title={t('gitAgent.teamAdminNavUsers') || 'Member Management'} description={t('gitAgent.teamAdminUsersCardDesc') || ''}>
+          <Button variant="accent" size="sm" type="button" onClick={() => router.push('/admin/users')}>
+            <span>{t('gitAgent.adminOpenConsoleBtn') || 'Open Team Admin Console'}</span>
+          </Button>
+        </SettingsSectionCard>
+      )
+    }
+    if (!canViewWebAuthAdmin) {
       return (
         <SettingsSectionCard title={t('gitAgent.adminOnlyTitle') || t('gitAgent.tabUsers')} description={t('gitAgent.adminOnlyDesc')}>
           <Button variant="default" size="sm" type="button" onClick={() => router.push(modeHref('/settings/general'))}>
@@ -117,47 +118,23 @@ export function AgentSettingsPageContent({
       )
     }
     if (itemId) {
-      return <AdminTeamUserEditor userId={itemId} isTeamMode={isTeamAdmin} currentUserId={isTeamAdmin ? teamStatus.user?.id : session.user?.id} />
+      return <AdminTeamUserEditor userId={itemId} isTeamMode={false} currentUserId={session.user?.id} basePath={modeHref('/settings/users')} />
     }
-    return isTeamAdmin ? <AdminTeamUsersPanel currentUserId={teamStatus.user?.id} /> : <UsersSettingsSection />
-  }
-
-  const renderTeamOnlySection = () => {
-    if (teamLoading) return <SettingsSectionSkeleton />
-    if (section === 'groups') {
-      if (!isTeamAdmin) return renderNotTeamAdminCard(t('gitAgent.teamAdminNavGroups') || 'Group Management')
-      if (itemId && subView === 'members') return <AdminGroupMembersEditor groupId={itemId} />
-      return itemId ? <AdminGroupEditor groupId={itemId} /> : <AdminGroupsPanel />
-    }
-    if (section === 'oauth') {
-      if (!isTeamAdmin) return renderNotTeamAdminCard(t('gitAgent.teamAdminNavOAuth') || 'Git Platform OAuth')
-      return itemId ? <AdminOAuthProviderEditor providerId={itemId} /> : <AdminOAuthProvidersPanel />
-    }
-    if (section === 'governance') {
-      if (!isTeamAdmin) return renderNotTeamAdminCard(t('gitAgent.teamAdminNavGovernance') || 'Governance & MR Rules')
-      return <AdminGovernancePanel />
-    }
-    return null
+    return <UsersSettingsSection />
   }
 
   const renderSkillsSection = () => {
     if (teamLoading) return <SettingsSectionSkeleton />
-    if (isTeamAdmin) {
-      return skillId ? <AdminSkillEditor skillId={skillId} /> : <AdminSkillsPanel />
-    }
-    if (isRuleLocked) {
-      return renderManagedLockedCard(t('gitAgent.tabSkills') || 'Agent Skills')
+    if (isPersonalRuleControlledByTeam) {
+      return renderManagedLockedCard(t('gitAgent.tabSkills') || 'Agent Skills', '/admin/skills')
     }
     return skillId ? <SkillEditor skillId={skillId} /> : <SkillsSettingsSection />
   }
 
   const renderModelsSection = () => {
     if (teamLoading) return <SettingsSectionSkeleton />
-    if (isTeamAdmin) {
-      return <div className="max-w-4xl">{itemId ? <AdminModelChannelEditor modelId={itemId} /> : <AdminModelsPanel />}</div>
-    }
-    if (isModelLocked) {
-      return <div className="max-w-4xl">{renderManagedLockedCard(t('gitAgent.tabModels'))}</div>
+    if (isPersonalModelControlledByTeam) {
+      return <div className="max-w-4xl">{renderManagedLockedCard(t('gitAgent.tabModels'), '/admin/models')}</div>
     }
     return <ModelChannelSection />
   }
@@ -167,6 +144,7 @@ export function AgentSettingsPageContent({
       section={section}
       itemId={itemId}
       subView={subView}
+      detailId={detailId}
       menuActionId={menuActionId}
       skillId={skillId}
       workdeskSkillId={workdeskSkillId}
@@ -175,27 +153,52 @@ export function AgentSettingsPageContent({
     >
       {section === 'team' && (
         <div className="max-w-4xl">
-          <TeamConnectionSettingsCard />
-        </div>
-      )}
-      {section === 'users' && <div className="max-w-4xl">{renderUsersSection()}</div>}
-      {(section === 'groups' || section === 'oauth' || section === 'governance') && <div className="max-w-4xl">{renderTeamOnlySection()}</div>}
-      {section === 'models' && renderModelsSection()}
-      {section === 'prompts' && (promptId ? <SystemPromptDetailEditor promptId={promptId} /> : <SystemPromptsSettingsSection />)}
-      {section === 'skills' && <div className="max-w-4xl">{renderSkillsSection()}</div>}
-      {section === 'workdesk' && (
-        <div className="max-w-4xl">
-          {workdeskSkillId ? (
-            WORKDESK_PROGRAM_TASKS.some((task) => task.id === workdeskSkillId) ? (
-              <WorkdeskProgramTaskDetailEditor taskId={workdeskSkillId} />
-            ) : (
-              <WorkdeskRuleDetailEditor targetId={workdeskSkillId} />
-            )
+          {!isLocal ? (
+            <SettingsSectionCard title={t('gitAgent.tabTeam') || t('gitAgent.teamConnTitle')} description={t('gitAgent.generalRuntimeLocal') || ''}>
+              <Button variant="accent" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/team', 'local'))}>
+                <span>{t('gitAgent.generalRuntimeLocal') || 'Switch to Local Mode'}</span>
+              </Button>
+            </SettingsSectionCard>
+          ) : itemId === 'new' ? (
+            <TeamProfileEditor mode="new" showBackToList />
+          ) : itemId && subView === 'tokens' && detailId ? (
+            <TeamTokenEditor profileId={itemId} tokenId={detailId} />
+          ) : itemId && subView === 'tokens' ? (
+            <TeamTokensPanel profileId={itemId} />
+          ) : itemId ? (
+            <TeamProfileEditor mode="edit" profileId={itemId} showBackToList />
           ) : (
-            <WorkdeskSettingsSection />
+            <TeamConnectionSettingsCard />
           )}
         </div>
       )}
+      {section === 'users' && <div className="max-w-4xl">{renderUsersSection()}</div>}
+      {section === 'models' && renderModelsSection()}
+      {section === 'prompts' &&
+        (isPersonalRuleControlledByTeam ? (
+          <div className="max-w-4xl">{renderManagedLockedCard(t('gitAgent.tabPrompts') || 'System Prompts', '/admin/governance')}</div>
+        ) : promptId ? (
+          <SystemPromptDetailEditor promptId={promptId} />
+        ) : (
+          <SystemPromptsSettingsSection />
+        ))}
+      {section === 'skills' && <div className="max-w-4xl">{renderSkillsSection()}</div>}
+      {section === 'workdesk' &&
+        (isPersonalRuleControlledByTeam ? (
+          <div className="max-w-4xl">{renderManagedLockedCard(t('workdesk.customTasks.navLabel' as MessageKey) || 'Workdesk Tasks', '/admin/governance')}</div>
+        ) : (
+          <div className="max-w-4xl">
+            {workdeskSkillId ? (
+              WORKDESK_PROGRAM_TASKS.some((task) => task.id === workdeskSkillId) ? (
+                <WorkdeskProgramTaskDetailEditor taskId={workdeskSkillId} />
+              ) : (
+                <WorkdeskRuleDetailEditor targetId={workdeskSkillId} />
+              )
+            ) : (
+              <WorkdeskSettingsSection />
+            )}
+          </div>
+        ))}
       {section === 'mcp' && <div className="max-w-4xl">{mcpServerId ? <McpServerEditor serverId={mcpServerId} /> : <McpSettingsSection />}</div>}
       {section === 'privacy' && <PrivacyRedactSection />}
       {section === 'permissions' && (
@@ -206,6 +209,26 @@ export function AgentSettingsPageContent({
       {section === 'auth' && (
         <div className="max-w-4xl">
           <PlatformAuthSettingsSection />
+        </div>
+      )}
+      {section === 'security' && (
+        <div className="max-w-4xl">
+          <TeamAccountSecuritySection />
+        </div>
+      )}
+      {section === 'tokens' && (
+        <div className="max-w-4xl">
+          {!isLocal ? (
+            <SettingsSectionCard title={t('gitAgent.teamTokensListTitle') || 'Access Tokens'} description={t('gitAgent.generalRuntimeLocal') || ''}>
+              <Button variant="accent" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/tokens', 'local'))}>
+                <span>{t('gitAgent.generalRuntimeLocal') || 'Switch to Local Mode'}</span>
+              </Button>
+            </SettingsSectionCard>
+          ) : itemId ? (
+            <TeamTokenEditor tokenId={itemId} />
+          ) : (
+            <TeamTokensPanel />
+          )}
         </div>
       )}
       {section === 'storage' && (

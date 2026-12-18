@@ -1,18 +1,12 @@
 import type { Metadata } from 'next'
-import { Suspense } from 'react'
-
-import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
+import { redirect } from 'next/navigation'
 
 export const metadata: Metadata = {
-  title: '分组成员配置 — 设置 — Yggit',
-  description: '为指定团队分组独立添加或移除成员。',
+  title: '分组成员配置 — 重定向 — Yggit',
+  description: '已迁移至独立的团队管理后台 /admin/groups。',
 }
 
-export default async function SettingsGroupMembersPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SettingsGroupMembersRedirectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  return (
-    <Suspense fallback={<div className="h-full w-full bg-paper" />}>
-      <AgentSettingsPageContent section="groups" itemId={decodeURIComponent(id)} subView="members" />
-    </Suspense>
-  )
+  redirect(`/admin/groups/${encodeURIComponent(decodeURIComponent(id))}/members`)
 }

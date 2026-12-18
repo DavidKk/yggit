@@ -25,7 +25,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     if (isAdminTarget) {
       const teamBinding = getClientTeamBindingStatus()
       if (teamBinding.serverOrigin && !teamBinding.connected) {
-        const targetNext = pathname && pathname !== '/admin' ? pathname : '/local/settings/users'
+        const targetNext = pathname && pathname !== '/admin' ? pathname : '/admin/users'
         redirect(`/login?next=${encodeURIComponent(targetNext)}`)
       }
     }

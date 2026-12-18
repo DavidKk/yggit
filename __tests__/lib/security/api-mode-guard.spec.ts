@@ -114,6 +114,29 @@ describe('Unified Edge vs Local API mode access guard', () => {
     delete process.env.YGGIT_SERVICE
   })
 
+  it('allows /login and /setup referers for /api/team/client while keeping Git routes blocked on /login', () => {
+    const loginTeamReq = new Request('http://localhost:3001/api/team/client', {
+      method: 'POST',
+      headers: {
+        host: 'localhost:3001',
+        origin: 'http://localhost:3001',
+        referer: 'http://localhost:3001/login?next=%2Flocal%2Fsettings%2Fusers',
+        'sec-fetch-site': 'same-origin',
+      },
+    })
+    expect(assertApiAccessAllowed(loginTeamReq, 'post:/api/team/client')).toBeNull()
+
+    const loginGitReq = new Request('http://localhost:3001/api/git/projects', {
+      method: 'GET',
+      headers: {
+        host: 'localhost:3001',
+        referer: 'http://localhost:3001/login',
+        'sec-fetch-site': 'same-origin',
+      },
+    })
+    expect(assertApiAccessAllowed(loginGitReq, 'get:/api/git/projects')?.status).toBe(403)
+  })
+
   it('rejects real Edge-mode requests at Git, Watch, and Agent Profile route handlers with 403', async () => {
     const edgeGetHeaders = {
       host: 'localhost:3001',

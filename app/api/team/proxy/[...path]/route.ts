@@ -25,10 +25,16 @@ async function handleProxy(request: Request, params: Promise<{ path?: string[] }
   const hasBody = method !== 'GET' && method !== 'HEAD'
   const rawBody = hasBody ? await request.text() : undefined
 
-  const upstream = await forwardAuthenticatedTeamRequest(`${targetPathname}${reqUrl.search}`, {
-    method,
-    body: rawBody && rawBody.length > 0 ? rawBody : undefined,
-  })
+  const requestedProfileId = targetPathname === '/api/team/tokens' ? request.headers.get('x-team-profile-id')?.trim() || undefined : undefined
+
+  const upstream = await forwardAuthenticatedTeamRequest(
+    `${targetPathname}${reqUrl.search}`,
+    {
+      method,
+      body: rawBody && rawBody.length > 0 ? rawBody : undefined,
+    },
+    requestedProfileId ? { profileId: requestedProfileId } : undefined
+  )
 
   const respText = await upstream.text()
   return new Response(respText, {

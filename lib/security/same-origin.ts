@@ -90,6 +90,7 @@ export function assertStrictSameOriginWorkspaceRequest(
   options: {
     label: string
     requireLocalMode: boolean
+    allowTeamAuthPages?: boolean
     checkAllowedPath?: (pathname: string) => string | null
   }
 ): NextResponse | null {
@@ -140,7 +141,8 @@ export function assertStrictSameOriginWorkspaceRequest(
       return forbiddenJson(`This ${options.label} is disabled in cloud or edge runtime`)
     }
     const isAdminRoute = refererUrl.pathname === '/admin' || refererUrl.pathname.startsWith('/admin/')
-    if (driverModeFromPathname(refererUrl.pathname) !== 'local' && !isAdminRoute) {
+    const isTeamAuthRoute = Boolean(options.allowTeamAuthPages && (refererUrl.pathname === '/login' || refererUrl.pathname === '/setup'))
+    if (driverModeFromPathname(refererUrl.pathname) !== 'local' && !isAdminRoute && !isTeamAuthRoute) {
       return forbiddenJson(`This ${options.label} requires the local runtime; Edge mode access is forbidden`)
     }
   }
@@ -160,5 +162,6 @@ export function assertApiAccessAllowed(request: Request, policyId: string): Next
   return assertStrictSameOriginWorkspaceRequest(request, {
     label: 'local API request',
     requireLocalMode: true,
+    allowTeamAuthPages: policyId.endsWith(':/api/team/client'),
   })
 }

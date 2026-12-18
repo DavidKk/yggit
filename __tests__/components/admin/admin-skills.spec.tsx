@@ -96,11 +96,11 @@ describe('Admin Team Skills (/admin/skills), Governance MR Rules & Client Merge'
 
     const addBtn = host.querySelector('[data-testid="admin-add-skill-btn"]') as HTMLButtonElement
     await act(async () => addBtn.click())
-    expect(pushMock).toHaveBeenCalledWith('/local/settings/skills/new')
+    expect(pushMock).toHaveBeenCalledWith('/admin/skills/new')
 
     const rowBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Frontend Release SOP'))
     await act(async () => rowBtn!.click())
-    expect(pushMock).toHaveBeenCalledWith('/local/settings/skills/tsk_release')
+    expect(pushMock).toHaveBeenCalledWith('/admin/skills/tsk_release')
   })
 
   it('aligns AdminSkillEditor tabs (Local + GitHub Import) and bottom-left Back to List', async () => {

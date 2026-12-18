@@ -18,6 +18,7 @@ interface Props {
   userId: string
   isTeamMode: boolean
   currentUserId?: string
+  basePath?: string
 }
 
 function extractErr(body: { error?: { message?: string } | string } | null | undefined, fallback: string): string {
@@ -25,7 +26,7 @@ function extractErr(body: { error?: { message?: string } | string } | null | und
   return typeof body.error === 'string' ? body.error : body.error.message || fallback
 }
 
-export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId }: Props) {
+export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId, basePath }: Props) {
   const t = useT()
   const router = useRouter()
   const modeHref = useModeHref()
@@ -107,7 +108,7 @@ export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId }: Props
   const selectedGroups = useMemo(() => groupIds.map((gid) => groupById.get(gid)).filter((g): g is TeamGroupSummary => Boolean(g)), [groupById, groupIds])
 
   const handleBack = () => {
-    router.replace(modeHref('/settings/users'))
+    router.replace(basePath || (isTeamMode ? '/admin/users' : modeHref('/settings/users')))
   }
 
   const handleSave = async (e: React.FormEvent) => {

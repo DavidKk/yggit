@@ -10,13 +10,11 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamOAuthProviderAdminEntry } from '@/lib/team/types'
 
 export function AdminOAuthProvidersPanel() {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const [providers, setProviders] = useState<TeamOAuthProviderAdminEntry[]>([])
   const [loading, setLoading] = useState(true)
@@ -82,7 +80,7 @@ export function AdminOAuthProvidersPanel() {
       title={t('gitAgent.teamAdminNavOAuth')}
       description={t('gitAgent.teamAdminOAuthDesc')}
       titleAction={
-        <Button variant="accent" size="sm" type="button" data-testid="admin-add-oauth-btn" onClick={() => router.push(modeHref('/settings/oauth/new'))}>
+        <Button variant="accent" size="sm" type="button" data-testid="admin-add-oauth-btn" onClick={() => router.push('/admin/oauth/new')}>
           <LuPlus className="size-3.5" aria-hidden="true" />
           <span>{t('gitAgent.teamAdminAddOAuthBtn')}</span>
         </Button>
@@ -100,7 +98,7 @@ export function AdminOAuthProvidersPanel() {
             <li key={p.id} className="flex flex-wrap items-center gap-2.5 px-3 py-2">
               <button
                 type="button"
-                onClick={() => router.push(modeHref(`/settings/oauth/${encodeURIComponent(p.id)}`))}
+                onClick={() => router.push(`/admin/oauth/${encodeURIComponent(p.id)}`)}
                 className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left hover:text-accent"
               >
                 <div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink">

@@ -30,13 +30,25 @@ let mockSessionState = {
 let mockTeamStatus: {
   connected: boolean
   paused?: boolean
+  activeProfileId?: string | null
+  profiles?: Array<{
+    id: string
+    label: string
+    serverOrigin: string
+    hasToken: boolean
+    teamName?: string
+    user?: { id: string; username: string; displayName: string; role: 'admin' | 'developer' | 'viewer' }
+  }>
   serverOrigin?: string
+  teamName?: string
   user?: { id: string; username: string; displayName: string; role: 'admin' | 'developer' | 'viewer' }
   savedUser?: { id: string; username: string; displayName: string; role: 'admin' | 'developer' | 'viewer' }
 } = { connected: false }
 
 const pauseTeamMock = jest.fn(async () => undefined)
 const resumeTeamMock = jest.fn(async () => undefined)
+const switchProfileMock = jest.fn(async () => undefined)
+const logoutProfileMock = jest.fn(async () => undefined)
 
 jest.mock('@/components/team/useTeamClientBinding', () => ({
   useTeamClientBinding: () => ({
@@ -45,6 +57,8 @@ jest.mock('@/components/team/useTeamClientBinding', () => ({
     syncPolicy: jest.fn(async () => undefined),
     pauseTeam: pauseTeamMock,
     resumeTeam: resumeTeamMock,
+    switchProfile: switchProfileMock,
+    logoutProfile: logoutProfileMock,
     logoutTeam: jest.fn(async () => undefined),
   }),
 }))
@@ -346,7 +360,7 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     mockTeamStatus = { connected: false }
   })
 
-  it('isolates /admin and Edge/Local header chrome and hides Agent in /admin', async () => {
+  it('shares header chrome and Agent sidebar with /admin while keeping Edge/Local switcher hidden', async () => {
     const adminUser = {
       id: 'u1',
       username: 'david',
@@ -394,7 +408,7 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     expect(host.querySelector('header [data-testid="git-mode-switcher"]')?.getAttribute('data-driver-mode')).toBe('local')
     expect(host.querySelector('header [data-testid="header-user-menu-trigger"]')?.className).toContain('text-accent')
 
-    // Canonical /admin: keeps /local/git brand home link, hides Edge/Local switcher, menu trigger, Ready badge, and Agent sidebar + toggle
+    // Canonical /admin: keeps /local/git brand home link, hides Edge/Local switcher and Ready badge, keeps highlighted user menu trigger and Agent sidebar + toggle
     mockPathname = '/admin'
     window.history.replaceState(null, '', '/admin')
     await act(async () => {
@@ -402,10 +416,10 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
     })
     expect(host.querySelector('header a')?.getAttribute('href')).toBe('/local/git')
     expect(host.querySelector('header [data-testid="git-mode-switcher"]')).toBeNull()
-    expect(host.querySelector('header [data-testid="header-user-menu-trigger"]')).toBeNull()
+    expect(host.querySelector('header [data-testid="header-user-menu-trigger"]')?.className).toContain('text-accent')
     expect(host.querySelector('header [data-testid="caniuse-stub"]')).toBeNull()
-    expect(host.querySelector('header button[aria-label="gitAgent.wakeYggi"]')).toBeNull()
-    expect(host.querySelector('[data-agent-sidebar]')).toBeNull()
+    expect(host.querySelector('header button[aria-label="gitAgent.wakeYggi"]')).not.toBeNull()
+    expect(host.querySelector('[data-agent-sidebar]')).not.toBeNull()
   })
 
   it('uses container queries on header for responsive spacing', async () => {
@@ -471,6 +485,64 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
       switchTeamBtn.click()
     })
     expect(resumeTeamMock).toHaveBeenCalledTimes(1)
+
+    mockTeamStatus = { connected: false }
+  })
+
+  it('supports 1-click multi-team server switching from unified header workspace menu', async () => {
+    switchProfileMock.mockClear()
+    mockPathname = '/local/git'
+    window.history.replaceState(null, '', '/local/git')
+
+    mockTeamStatus = {
+      connected: true,
+      paused: false,
+      activeProfileId: 'srv_a',
+      serverOrigin: 'http://team-a.local:9010',
+      teamName: 'Core Team',
+      user: { id: 'u-1', username: 'davidjones', displayName: 'DavidJones', role: 'admin' },
+      profiles: [
+        {
+          id: 'srv_a',
+          label: 'Core Team',
+          teamName: 'Core Team',
+          serverOrigin: 'http://team-a.local:9010',
+          hasToken: true,
+        },
+        {
+          id: 'srv_b',
+          label: 'Delivery Team',
+          teamName: 'Delivery Team',
+          serverOrigin: 'http://team-b.local:9010',
+          hasToken: true,
+        },
+      ],
+    }
+    await act(async () => {
+      root.render(<Harness />)
+    })
+
+    const trigger = host.querySelector('[data-testid="header-user-menu-trigger"]') as HTMLButtonElement
+    await act(async () => {
+      trigger.click()
+    })
+
+    const teamBBtn = document.body.querySelector('[data-testid="header-workspace-team-srv_b"]') as HTMLElement
+    expect(teamBBtn).not.toBeNull()
+    await act(async () => {
+      teamBBtn.click()
+    })
+    expect(switchProfileMock).toHaveBeenCalledWith('srv_b')
+
+    await act(async () => {
+      trigger.click()
+    })
+    const switchPersonalBtn = document.body.querySelector('[data-testid="header-switch-personal-item"]') as HTMLElement
+    expect(switchPersonalBtn).not.toBeNull()
+    await act(async () => {
+      switchPersonalBtn.click()
+    })
+    expect(pauseTeamMock).toHaveBeenCalledTimes(1)
 
     mockTeamStatus = { connected: false }
   })

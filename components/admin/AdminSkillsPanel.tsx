@@ -9,14 +9,12 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamGroupSummary, TeamSkillEntry } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
 export function AdminSkillsPanel() {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const [skills, setSkills] = useState<TeamSkillEntry[]>([])
   const [groups, setGroups] = useState<TeamGroupSummary[]>([])
@@ -83,7 +81,7 @@ export function AdminSkillsPanel() {
       }
       description={t('gitAgent.teamAdminSkillsCardDesc')}
       titleAction={
-        <Button variant="accent" size="sm" type="button" data-testid="admin-add-skill-btn" onClick={() => router.push(modeHref('/settings/skills/new'))}>
+        <Button variant="accent" size="sm" type="button" data-testid="admin-add-skill-btn" onClick={() => router.push('/admin/skills/new')}>
           <LuPlus className="size-3.5" aria-hidden="true" />
           <span>{t('gitAgent.teamAdminAddSkillBtn')}</span>
         </Button>
@@ -112,7 +110,7 @@ export function AdminSkillsPanel() {
               >
                 <button
                   type="button"
-                  onClick={() => router.push(modeHref(`/settings/skills/${encodeURIComponent(s.id)}`))}
+                  onClick={() => router.push(`/admin/skills/${encodeURIComponent(s.id)}`)}
                   className="group min-w-0 flex-1 cursor-pointer text-left hover:text-accent"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">

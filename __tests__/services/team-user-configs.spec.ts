@@ -77,6 +77,14 @@ function createUserConfigMemoryDb(): TeamDbClient {
         const hit = [...users.values()].find((u) => u.username === params[0])
         return { rows: hit ? [hit as unknown as T] : [], rowCount: hit ? 1 : 0 }
       }
+      if (norm.startsWith('UPDATE team_users SET password_hash = $2')) {
+        const [id, nextHash] = params
+        const existing = users.get(String(id))
+        if (!existing) return { rows: [], rowCount: 0 }
+        const updated = { ...existing, password_hash: String(nextHash), updated_at: new Date().toISOString() }
+        users.set(String(id), updated)
+        return { rows: [updated as unknown as T], rowCount: 1 }
+      }
       if (norm.startsWith('INSERT INTO personal_access_tokens')) {
         const [id, userId, name, prefix, hash, scopesJson, expiresAt] = params
         const row = {
@@ -103,6 +111,33 @@ function createUserConfigMemoryDb(): TeamDbClient {
           rows: [{ ...user, pat_id: pat.id, pat_scopes: pat.scopes, pat_expires_at: pat.expires_at } as unknown as T],
           rowCount: 1,
         }
+      }
+      if (norm.startsWith('SELECT * FROM personal_access_tokens WHERE user_id = $1')) {
+        const matched = [...pats.values()].filter((p) => p.user_id === params[0])
+        return { rows: matched as unknown as T[], rowCount: matched.length }
+      }
+      if (norm.startsWith('SELECT * FROM personal_access_tokens WHERE id = $1 AND user_id = $2')) {
+        const hit = pats.get(String(params[0]))
+        return { rows: hit && hit.user_id === params[1] ? [hit as unknown as T] : [], rowCount: hit && hit.user_id === params[1] ? 1 : 0 }
+      }
+      if (norm.startsWith('UPDATE personal_access_tokens SET name =')) {
+        const [id, userId, nextName, scopesJson, expiresAt] = params
+        const existing = pats.get(String(id))
+        if (!existing || existing.user_id !== userId) return { rows: [], rowCount: 0 }
+        const updated = {
+          ...existing,
+          name: String(nextName),
+          scopes: JSON.parse(String(scopesJson)),
+          expires_at: expiresAt ?? null,
+        }
+        pats.set(String(id), updated)
+        return { rows: [updated as unknown as T], rowCount: 1 }
+      }
+      if (norm.startsWith('DELETE FROM personal_access_tokens WHERE id = $1 AND user_id = $2')) {
+        const hit = pats.get(String(params[0]))
+        if (!hit || hit.user_id !== params[1]) return { rows: [], rowCount: 0 }
+        pats.delete(String(params[0]))
+        return { rows: [], rowCount: 1 }
       }
       if (norm.startsWith('SELECT g.id, g.name')) {
         return { rows: [] as T[], rowCount: groups.size ? 0 : 0 }
@@ -316,6 +351,51 @@ describe('Team Server per-user config sync & Personal-vs-Team isolation', () => 
     const healthAfterName = (await (await handler(new Request('http://team.test/api/team/health'))).json()) as { teamName?: string }
     expect(healthAfterName.teamName).toBe('Core Platform Team')
 
+    // Token management: hides internal client:bind session, supports POST (custom expiry/scopes) and PATCH (rename/expiry)
+    const initialTokensRes = await handler(new Request('http://team.test/api/team/tokens', { method: 'GET', headers: { Authorization: `Bearer ${aliceToken}` } }))
+    const initialTokensBody = (await initialTokensRes.json()) as { data: { tokens: Array<{ id: string }> } }
+    expect(initialTokensBody.data.tokens).toHaveLength(0)
+
+    const createPatRes = await handler(
+      new Request('http://team.test/api/team/tokens', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Cursor Laptop', expiresInDays: 7, scopes: ['mcp:read'] }),
+      })
+    )
+    expect(createPatRes.status).toBe(200)
+    const createdPatJson = (await createPatRes.json()) as {
+      data: { rawToken: string; summary: { id: string; name: string; expiresAt: string | null; scopes: string[] } }
+    }
+    expect(createdPatJson.data.rawToken).toMatch(/^yggit_pat_/)
+    expect(createdPatJson.data.summary.expiresAt).not.toBeNull()
+    expect(createdPatJson.data.summary.scopes).toEqual(['mcp:read'])
+
+    const patchPatRes = await handler(
+      new Request('http://team.test/api/team/tokens', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: createdPatJson.data.summary.id, name: 'Claude Desktop', expiresInDays: null, scopes: ['mcp:read', 'mcp:specialist'] }),
+      })
+    )
+    expect(patchPatRes.status).toBe(200)
+    const patchedPatJson = (await patchPatRes.json()) as { data: { summary: { name: string; expiresAt: string | null; scopes: string[] } } }
+    expect(patchedPatJson.data.summary).toMatchObject({ name: 'Claude Desktop', expiresAt: null, scopes: ['mcp:read', 'mcp:specialist'] })
+
+    // Cannot revoke the caller's active session token via DELETE
+    const allTokensRes = await handler(
+      new Request('http://team.test/api/team/tokens?includeClientSessions=1', { method: 'GET', headers: { Authorization: `Bearer ${aliceToken}` } })
+    )
+    const sessionPat = ((await allTokensRes.json()) as { data: { tokens: Array<{ id: string; scopes: string[] }> } }).data.tokens.find((t) => t.scopes.includes('client:bind'))
+    expect(sessionPat).toBeDefined()
+    const selfDelRes = await handler(
+      new Request(`http://team.test/api/team/tokens?id=${encodeURIComponent(sessionPat!.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${aliceToken}` },
+      })
+    )
+    expect(selfDelRes.status).toBe(400)
+
     // Delete works
     const delRes = await handler(
       new Request('http://team.test/api/team/user-configs/personal_models', {
@@ -459,5 +539,67 @@ describe('Team Server per-user config sync & Personal-vs-Team isolation', () => 
       else (globalThis as Record<string, unknown>).window = prevWindow
       delete (globalThis as Record<string, unknown>).localStorage
     }
+  })
+
+  it('allows authenticated builtin user to change own password after verifying current password', async () => {
+    const db = createUserConfigMemoryDb()
+    const authStore = new TeamAuthAndConfigStore(db, tmpDir)
+    const boot = await authStore.initializeOnBoot()
+    const vectorStore = new TeamVectorKnowledgeStore(db, false)
+    const handler = createTeamFetchHandler({ db, authStore, vectorStore, version: 'test', pgvectorAvailable: false, embeddingDim: 1536 })
+
+    const bootstrapRes = await handler(
+      new Request('http://team.test/api/team/bootstrap-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ setupToken: boot.generatedSetupToken!, username: 'alice', displayName: 'Alice', password: 'old-password-123' }),
+      })
+    )
+    const aliceToken = ((await bootstrapRes.json()) as { data: { rawToken: string } }).data.rawToken
+
+    const wrongRes = await handler(
+      new Request('http://team.test/api/team/auth/change-password', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: 'wrong-password', newPassword: 'new-password-456' }),
+      })
+    )
+    expect(wrongRes.status).toBe(400)
+
+    const shortRes = await handler(
+      new Request('http://team.test/api/team/auth/change-password', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: 'old-password-123', newPassword: 'short' }),
+      })
+    )
+    expect(shortRes.status).toBe(400)
+
+    const okRes = await handler(
+      new Request('http://team.test/api/team/auth/change-password', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: 'old-password-123', newPassword: 'new-password-456' }),
+      })
+    )
+    expect(okRes.status).toBe(200)
+
+    const oldLoginRes = await handler(
+      new Request('http://team.test/api/team/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'alice', password: 'old-password-123' }),
+      })
+    )
+    expect(oldLoginRes.status).toBe(401)
+
+    const newLoginRes = await handler(
+      new Request('http://team.test/api/team/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'alice', password: 'new-password-456' }),
+      })
+    )
+    expect(newLoginRes.status).toBe(200)
   })
 })

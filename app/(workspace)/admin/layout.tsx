@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import type { ReactNode } from 'react'
 
+import { AdminLayoutFrame } from '@/components/admin/AdminLayoutFrame'
 import { getServerAuthSession } from '@/lib/auth/server-session'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { withDriverModePath } from '@/lib/git/route-mode'
@@ -22,7 +23,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
 
   const teamBinding = getClientTeamBindingStatus()
   if (teamBinding.serverOrigin && !teamBinding.connected) {
-    redirect('/login?next=%2Flocal%2Fsettings%2Fusers')
+    redirect('/login?next=%2Fadmin%2Fusers')
   }
   const isBoundTeamAdmin = Boolean(teamBinding.connected && teamBinding.user?.role === 'admin')
   if (teamBinding.connected && !isBoundTeamAdmin) {
@@ -34,5 +35,5 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     redirect('/local/git')
   }
 
-  return children
+  return <AdminLayoutFrame>{children}</AdminLayoutFrame>
 }

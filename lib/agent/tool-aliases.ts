@@ -27,7 +27,7 @@ export const TOOL_SEARCH_ALIASES: Record<string, readonly string[]> = {
   yggit_pull_branch: ['拉取远程更新', 'git pull', 'pull updates'],
   yggit_merge_branch: ['合并分支', 'git merge', 'merge branch'],
   yggit_cherry_pick_commit: ['拣选提交', '摘提交', '摘一个提交过来', '只拿某个提交', 'cherry pick commit'],
-  yggit_revert_commit: ['回滚提交', '撤销某个提交', 'revert commit'],
+  yggit_revert_commit: ['回滚提交', '撤销某个提交', 'revert commit', 'undo commit'],
   probe_rollback_impact: ['回滚风险预检', '回滚会丢什么代码', '回滚影响分析', 'probe rollback impact'],
   yggit_probe_rollback_impact: ['回滚风险预检', '回滚影响分析', 'probe rollback impact'],
   yggit_check_remerge_loss: ['再合并丢失检查', '合并后代码不见了', 'check remerge loss'],

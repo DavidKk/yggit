@@ -12,7 +12,6 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Button, SwitchToggle } from '@/components/sk'
 import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import type { AuthRole } from '@/lib/auth/types'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamGroupSummary, TeamUserSummary } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
@@ -26,7 +25,6 @@ const FILTER_UNGROUPED = '__ungrouped__'
 export function AdminTeamUsersPanel({ currentUserId }: Props) {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const [users, setUsers] = useState<TeamUserSummary[]>([])
   const [groups, setGroups] = useState<TeamGroupSummary[]>([])
@@ -143,11 +141,11 @@ export function AdminTeamUsersPanel({ currentUserId }: Props) {
               </Menu.Portal>
             </Menu.Root>
           ) : null}
-          <Button variant="default" size="sm" type="button" data-testid="admin-open-groups-btn" onClick={() => router.push(modeHref('/settings/groups'))}>
+          <Button variant="default" size="sm" type="button" data-testid="admin-open-groups-btn" onClick={() => router.push('/admin/groups')}>
             <LuFolderTree className="size-3.5 text-ink-soft" aria-hidden="true" />
             <span>{t('gitAgent.teamAdminNavGroups') || 'Groups'}</span>
           </Button>
-          <Button variant="accent" size="sm" type="button" data-testid="admin-add-member-btn" onClick={() => router.push(modeHref('/settings/users/new'))}>
+          <Button variant="accent" size="sm" type="button" data-testid="admin-add-member-btn" onClick={() => router.push('/admin/users/new')}>
             <LuPlus className="size-3.5" aria-hidden="true" />
             <span>{t('gitAgent.teamAdminAddMemberBtn')}</span>
           </Button>
@@ -181,7 +179,7 @@ export function AdminTeamUsersPanel({ currentUserId }: Props) {
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => router.push(modeHref(`/settings/users/${encodeURIComponent(u.id)}`))}
+                    onClick={() => router.push(`/admin/users/${encodeURIComponent(u.id)}`)}
                     className="group inline-flex min-w-0 cursor-pointer items-center gap-2.5 text-left hover:text-accent"
                   >
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-accent/12 text-[11px] font-semibold text-accent">

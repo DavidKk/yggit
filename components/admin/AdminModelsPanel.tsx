@@ -10,13 +10,11 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { AGENT_PRESETS, type AgentProviderType } from '@/lib/agent/types'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamLlmGatewayModelEntry } from '@/lib/team/types'
 
 export function AdminModelsPanel() {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const [models, setModels] = useState<TeamLlmGatewayModelEntry[]>([])
   const [loading, setLoading] = useState(true)
@@ -84,7 +82,7 @@ export function AdminModelsPanel() {
       title={t('gitAgent.modelList')}
       description={t('gitAgent.teamAdminModelsDesc')}
       titleAction={
-        <Button variant="accent" size="sm" type="button" data-testid="admin-add-model-btn" onClick={() => router.push(modeHref('/settings/models/new'))}>
+        <Button variant="accent" size="sm" type="button" data-testid="admin-add-model-btn" onClick={() => router.push('/admin/models/new')}>
           <LuPlus className="size-3.5" aria-hidden="true" />
           <span>{t('gitAgent.addModel')}</span>
         </Button>
@@ -105,7 +103,7 @@ export function AdminModelsPanel() {
                 <button
                   type="button"
                   aria-label={t('gitAgent.editModel')}
-                  onClick={() => router.push(modeHref(`/settings/models/${encodeURIComponent(m.id)}`))}
+                  onClick={() => router.push(`/admin/models/${encodeURIComponent(m.id)}`)}
                   className="group min-w-0 flex-1 cursor-pointer text-left hover:text-accent"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">

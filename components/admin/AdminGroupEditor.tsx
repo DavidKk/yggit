@@ -9,7 +9,6 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, Form, FormActions, FormField, FormSection, TextInput } from '@/components/sk'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamGroupSummary } from '@/lib/team/types'
 
 interface Props {
@@ -19,7 +18,6 @@ interface Props {
 export function AdminGroupEditor({ groupId }: Props) {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const confirm = useConfirm()
   const isNew = groupId === 'new'
@@ -57,7 +55,7 @@ export function AdminGroupEditor({ groupId }: Props) {
   }, [loadData])
 
   const handleBack = () => {
-    router.replace(modeHref('/settings/groups'))
+    router.replace('/admin/groups')
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -143,7 +141,7 @@ export function AdminGroupEditor({ groupId }: Props) {
       description={isNew ? t('gitAgent.teamAdminGroupNewDesc') : t('gitAgent.teamAdminGroupEditDesc')}
       titleAction={
         !isNew ? (
-          <Button variant="default" size="sm" type="button" onClick={() => router.push(modeHref(`/settings/groups/${encodeURIComponent(groupId)}/members`))}>
+          <Button variant="default" size="sm" type="button" onClick={() => router.push(`/admin/groups/${encodeURIComponent(groupId)}/members`)}>
             <LuUsers className="size-3.5" aria-hidden="true" />
             <span>
               {t('gitAgent.teamAdminGroupManageMembersBtn')} ({memberCount})

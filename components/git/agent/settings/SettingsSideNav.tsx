@@ -4,17 +4,16 @@ import React from 'react'
 import {
   LuBot,
   LuFingerprint,
-  LuFolderTree,
   LuHardDrive,
-  LuKeyRound,
+  LuKey,
   LuLayoutDashboard,
   LuLock,
+  LuLockKeyhole,
   LuMousePointerClick,
   LuPlug,
   LuScrollText,
   LuServer,
   LuSettings,
-  LuShield,
   LuShieldCheck,
   LuSparkles,
   LuUsers,
@@ -30,23 +29,7 @@ import { isCloudBuild } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 
 export type SettingsSectionKey =
-  | 'team'
-  | 'users'
-  | 'groups'
-  | 'models'
-  | 'skills'
-  | 'oauth'
-  | 'governance'
-  | 'prompts'
-  | 'workdesk'
-  | 'mcp'
-  | 'privacy'
-  | 'permissions'
-  | 'auth'
-  | 'storage'
-  | 'general'
-  | 'menus'
-  | 'about'
+  'team' | 'users' | 'models' | 'skills' | 'prompts' | 'workdesk' | 'mcp' | 'privacy' | 'permissions' | 'security' | 'tokens' | 'auth' | 'storage' | 'general' | 'menus' | 'about'
 
 type NavItemId = Exclude<SettingsSectionKey, 'about'>
 
@@ -60,25 +43,26 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
   const modeHref = useModeHref()
   const { isLocal } = useGitDriver()
   const { session } = useAuthSession()
-  const { isTeamAdmin, isModelLocked, isRuleLocked } = useTeamClientBinding()
+  const { status: teamStatus, isTeamAdmin, isPersonalModelControlledByTeam, isPersonalRuleControlledByTeam } = useTeamClientBinding()
+  const showAccountSecurityItem = Boolean(teamStatus.connected && teamStatus.user)
   const canViewStandaloneUsers = !isLocal && !isTeamAdmin && Boolean(session.authEnabled) && canAccessAdminUsersSettings(session)
   const showTeamConnectionItem = isLocal && !isCloudBuild()
 
-  const showModelsItem = isTeamAdmin || !isModelLocked
-  const showSkillsItem = isTeamAdmin || !isRuleLocked
+  const showModelsItem = !isPersonalModelControlledByTeam
+  const showRuleControlledItems = !isPersonalRuleControlledByTeam
 
   const agentCapabilityItems: SecondarySideNavGroup<NavItemId>['items'] = [
     ...(showModelsItem
       ? [
           {
             id: 'models' as const,
-            label: isTeamAdmin ? t('gitAgent.teamAdminNavModels') || t('gitAgent.tabModels') : t('gitAgent.tabModels'),
+            label: t('gitAgent.tabModels'),
             href: modeHref('/settings/models'),
             icon: <LuBot className="h-4.5 w-4.5" aria-hidden="true" />,
           },
         ]
       : []),
-    ...(!isRuleLocked
+    ...(showRuleControlledItems
       ? [
           {
             id: 'prompts' as const,
@@ -86,20 +70,12 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
             href: modeHref('/settings/prompts'),
             icon: <LuScrollText className="h-4.5 w-4.5" aria-hidden="true" />,
           },
-        ]
-      : []),
-    ...(showSkillsItem
-      ? [
           {
             id: 'skills' as const,
-            label: isTeamAdmin ? t('gitAgent.teamAdminNavSkills') || t('gitAgent.tabSkills') || 'Team Skills' : t('gitAgent.tabSkills') || 'Skills',
+            label: t('gitAgent.tabSkills') || 'Skills',
             href: modeHref('/settings/skills'),
             icon: <LuSparkles className="h-4.5 w-4.5" aria-hidden="true" />,
           },
-        ]
-      : []),
-    ...(!isRuleLocked
-      ? [
           {
             id: 'workdesk' as const,
             label: t('workdesk.customTasks.navLabel' as MessageKey) || 'Workdesk Tasks',
@@ -127,29 +103,13 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
           },
         ]
       : []),
-    ...(isTeamAdmin || canViewStandaloneUsers
+    ...(canViewStandaloneUsers
       ? [
           {
             id: 'users' as const,
-            label: t('gitAgent.teamAdminNavUsers') || t('gitAgent.tabUsers') || 'Members',
+            label: t('gitAgent.tabUsers') || 'Users',
             href: modeHref('/settings/users'),
             icon: <LuUsers className="h-4.5 w-4.5" aria-hidden="true" />,
-          },
-        ]
-      : []),
-    ...(isTeamAdmin
-      ? [
-          {
-            id: 'groups' as const,
-            label: t('gitAgent.teamAdminNavGroups') || 'Groups',
-            href: modeHref('/settings/groups'),
-            icon: <LuFolderTree className="h-4.5 w-4.5" aria-hidden="true" />,
-          },
-          {
-            id: 'governance' as const,
-            label: t('gitAgent.teamAdminNavGovernance') || 'Governance & MR Rules',
-            href: modeHref('/settings/governance'),
-            icon: <LuShield className="h-4.5 w-4.5" aria-hidden="true" />,
           },
         ]
       : []),
@@ -180,22 +140,28 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
     {
       id: 'security-governance',
       items: [
+        ...(showAccountSecurityItem
+          ? [
+              {
+                id: 'security' as const,
+                label: t('gitAgent.tabSecurity') || 'Account Security',
+                href: modeHref('/settings/security'),
+                icon: <LuLockKeyhole className="h-4.5 w-4.5" aria-hidden="true" />,
+              },
+              {
+                id: 'tokens' as const,
+                label: t('gitAgent.teamTokensListTitle') || 'Access Tokens',
+                href: modeHref('/settings/tokens'),
+                icon: <LuKey className="h-4.5 w-4.5" aria-hidden="true" />,
+              },
+            ]
+          : []),
         {
           id: 'auth',
           label: t('gitAgent.tabAuth') || 'Authorization',
           href: modeHref('/settings/auth'),
           icon: <LuFingerprint className="h-4.5 w-4.5" aria-hidden="true" />,
         },
-        ...(isTeamAdmin
-          ? [
-              {
-                id: 'oauth' as const,
-                label: t('gitAgent.teamAdminNavOAuth') || 'Git Platform OAuth',
-                href: modeHref('/settings/oauth'),
-                icon: <LuKeyRound className="h-4.5 w-4.5" aria-hidden="true" />,
-              },
-            ]
-          : []),
         {
           id: 'privacy',
           label: t('gitAgent.tabPrivacy'),

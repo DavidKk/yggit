@@ -8,6 +8,8 @@ import { type SealedTeamSecret, sealTeamSecret, unsealTeamSecret } from './crypt
 import { ensureVectorDimension, normalizeEmbeddingDimension, type TeamDbClient } from './db'
 import { computeTeamEmbedding, proxyTeamChatCompletion } from './llm-gateway'
 import { handleTeamMcpJsonRpc } from './mcp-handler'
+import { TwoFactorRequiredError } from './security-factors'
+import { handleAuthenticatedSecurityRoutes, handlePublicSecurityAuthRoutes } from './security-routes'
 import { deleteUserConfig, getUserConfig, isValidUserConfigKey, listUserConfigs, upsertUserConfig } from './user-configs'
 import { splitMarkdownIntoKnowledgeChunks, type TeamVectorKnowledgeStore } from './vector-store'
 
@@ -82,7 +84,7 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         version: ctx.version || '0.1.0',
         ...(governance?.teamName ? { teamName: governance.teamName } : {}),
         needsSetup,
-        authModes: ['password', 'sso-handoff'],
+        authModes: ['password', 'webauthn', 'sso-handoff'],
         embeddingDim: normalizeEmbeddingDimension(ctx.embeddingDim),
       }
       return jsonRes(200, payload)
@@ -109,13 +111,27 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         const result = await ctx.authStore.authenticatePassword(
           typeof body?.username === 'string' ? body.username : '',
           typeof body?.password === 'string' ? body.password : '',
-          typeof body?.clientLabel === 'string' ? body.clientLabel : 'Yggit Client'
+          typeof body?.clientLabel === 'string' ? body.clientLabel : 'Yggit Client',
+          typeof body?.totpCode === 'string' ? body.totpCode : undefined
         )
         return jsonRes(200, { ok: true, data: result })
       } catch (err) {
+        if (err instanceof TwoFactorRequiredError) {
+          return jsonRes(401, { ok: false, code: err.code, error: err.message })
+        }
         return jsonRes(401, { ok: false, error: err instanceof Error ? err.message : 'Authentication failed' })
       }
     }
+
+    const publicSecurityRes = await handlePublicSecurityAuthRoutes({
+      pathname,
+      method,
+      request,
+      db: ctx.db,
+      authStore: ctx.authStore,
+      jsonRes,
+    })
+    if (publicSecurityRes) return publicSecurityRes
 
     // Minimal 20-line static HTML SSO callback handoff (zero React/Next.js)
     if (method === 'GET' && pathname === '/api/team/auth/sso/callback') {
@@ -214,23 +230,75 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
       return jsonRes(200, { ok: true, data: payload })
     }
 
+    if (method === 'POST' && pathname === '/api/team/auth/change-password') {
+      const body = (await request.json().catch(() => null)) as { currentPassword?: string; newPassword?: string } | null
+      try {
+        const updatedUser = await ctx.authStore.changeOwnPassword(
+          caller.id,
+          typeof body?.currentPassword === 'string' ? body.currentPassword : '',
+          typeof body?.newPassword === 'string' ? body.newPassword : ''
+        )
+        return jsonRes(200, { ok: true, data: { user: updatedUser } })
+      } catch (err) {
+        return jsonRes(400, { ok: false, error: err instanceof Error ? err.message : 'Failed to change password' })
+      }
+    }
+
+    const authSecurityRes = await handleAuthenticatedSecurityRoutes({
+      pathname,
+      method,
+      url,
+      request,
+      db: ctx.db,
+      authStore: ctx.authStore,
+      caller,
+      currentTokenId: authCtx.tokenId,
+      jsonRes,
+    })
+    if (authSecurityRes) return authSecurityRes
+
     if (pathname === '/api/team/tokens') {
       if (method === 'GET') {
-        const tokens = await ctx.authStore.listPersonalAccessTokens(caller.id)
+        const includeClientSessions = url.searchParams.get('includeClientSessions') === '1'
+        const allTokens = await ctx.authStore.listPersonalAccessTokens(caller.id)
+        const tokens = includeClientSessions ? allTokens : allTokens.filter((tok) => !tok.scopes.includes('client:bind'))
         return jsonRes(200, { ok: true, data: { tokens } })
       }
       if (method === 'POST') {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+        const requestedScopes = Array.isArray(body?.scopes) ? body.scopes.filter((s): s is 'mcp:read' | 'mcp:specialist' => s === 'mcp:read' || s === 'mcp:specialist') : undefined
         const issued = await ctx.authStore.issuePersonalAccessToken({
           userId: caller.id,
           name: typeof body?.name === 'string' ? body.name : 'External Agent Token',
-          expiresInDays: typeof body?.expiresInDays === 'number' ? body.expiresInDays : undefined,
+          scopes: requestedScopes && requestedScopes.length > 0 ? requestedScopes : undefined,
+          expiresInDays: typeof body?.expiresInDays === 'number' || body?.expiresInDays === null ? body.expiresInDays : undefined,
+          expiresAt: typeof body?.expiresAt === 'string' || body?.expiresAt === null ? body.expiresAt : undefined,
         })
         return jsonRes(200, { ok: true, data: issued })
+      }
+      if (method === 'PATCH') {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+        const tokenId = (typeof body?.id === 'string' ? body.id.trim() : '') || url.searchParams.get('id')?.trim() || ''
+        if (!tokenId) return jsonRes(400, { ok: false, error: 'Token `id` is required' })
+        try {
+          const requestedScopes = Array.isArray(body?.scopes) ? body.scopes.filter((s): s is TeamTokenScope => s === 'mcp:read' || s === 'mcp:specialist') : undefined
+          const summary = await ctx.authStore.updatePersonalAccessToken(caller.id, tokenId, {
+            name: typeof body?.name === 'string' ? body.name : undefined,
+            scopes: requestedScopes,
+            expiresInDays: typeof body?.expiresInDays === 'number' || body?.expiresInDays === null ? body.expiresInDays : undefined,
+            expiresAt: typeof body?.expiresAt === 'string' || body?.expiresAt === null ? body.expiresAt : undefined,
+          })
+          return jsonRes(200, { ok: true, data: { summary } })
+        } catch (err) {
+          return jsonRes(404, { ok: false, error: err instanceof Error ? err.message : String(err) })
+        }
       }
       if (method === 'DELETE') {
         const tokenId = url.searchParams.get('id') || ''
         if (!tokenId) return jsonRes(400, { ok: false, error: 'Token `id` query parameter is required' })
+        if (tokenId === authCtx.tokenId) {
+          return jsonRes(400, { ok: false, error: 'Cannot revoke the active client session token; sign out instead.' })
+        }
         const deleted = await ctx.authStore.revokePersonalAccessToken(caller.id, tokenId)
         return jsonRes(200, { ok: true, data: { deleted } })
       }

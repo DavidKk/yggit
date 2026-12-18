@@ -174,9 +174,22 @@ export interface TeamBranchActivityItem {
   updatedAt: string
 }
 
+export interface TeamProfileListItem {
+  id: string
+  label: string
+  serverOrigin: string
+  hasToken: boolean
+  teamName?: string
+  user?: TeamUserSummary | null
+  lastSyncedAt?: number
+}
+
 export interface ClientTeamBindingStatus {
   connected: boolean
   paused?: boolean
+  activeProfileId?: string | null
+  activeProfileLabel?: string
+  profiles?: TeamProfileListItem[]
   serverOrigin?: string
   teamName?: string
   user?: TeamUserSummary | null
@@ -187,4 +200,44 @@ export interface ClientTeamBindingStatus {
   userConfigs?: Partial<Record<UserConfigKey, UserConfigEntry>>
   lastSyncedAt?: number
   syncError?: string
+}
+
+export interface TeamTotpStatus {
+  enabled: boolean
+  verifiedAt: string | null
+  remainingRecoveryCodes: number
+}
+
+export interface TeamTotpSetupPayload {
+  secret: string
+  otpauthUrl: string
+  issuer: string
+}
+
+export interface TeamWebAuthnCredentialSummary {
+  id: string
+  credentialId: string
+  deviceName: string
+  rpId: string
+  deviceType: string
+  backedUp: boolean
+  transports: string[]
+  lastUsedAt: string | null
+  createdAt: string
+}
+
+export interface TeamDeviceSessionSummary {
+  id: string
+  name: string
+  tokenPrefix: string
+  lastUsedAt: string | null
+  expiresAt: string | null
+  createdAt: string
+  isCurrent: boolean
+}
+
+export interface TeamSecurityOverview {
+  totp: TeamTotpStatus
+  passkeys: TeamWebAuthnCredentialSummary[]
+  devices: TeamDeviceSessionSummary[]
 }

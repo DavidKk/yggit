@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-17T03:14:24.881Z",
-  "toolsHash": "sha256:bdb8fb220cc746fd2dc915e0ad6e7810ba59ca51a1b0ab3b42e58c4f4a4914fa",
+  "generatedAt": "2026-12-18T04:34:41.562Z",
+  "toolsHash": "sha256:f2fe5d1df706e8ad8315451a02ccf0bcb93a1bee828c493c5b25f9ab7151cf8d",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -909,8 +909,8 @@
       "name": "yggit_revert_commit",
       "description": "Create a new commit reverting the changes introduced by the specified commit (local mode only). Requires explicit user confirmation in Yggit.",
       "parametersText": "hash\nexpectedHead",
-      "aliases": ["回滚提交", "撤销某个提交", "revert commit"],
-      "contentHash": "sha256:4a829c179713a52804e753ccb9304ef496f7a0653aec3f5f063c2c71f70941a7"
+      "aliases": ["回滚提交", "撤销某个提交", "revert commit", "undo commit"],
+      "contentHash": "sha256:c37f07442a314f2e70ddf94309035355025a8959cc4407b1adda596ad9c33573"
     },
     {
       "name": "yggit_save_stash",

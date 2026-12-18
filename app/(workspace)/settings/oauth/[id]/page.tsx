@@ -1,18 +1,12 @@
 import type { Metadata } from 'next'
-import { Suspense } from 'react'
-
-import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
+import { redirect } from 'next/navigation'
 
 export const metadata: Metadata = {
-  title: '编辑 Git 平台 OAuth — 设置 — Yggit',
-  description: '修改 Git 平台 OAuth 应用配置与加密密钥。',
+  title: '编辑 Git 平台 OAuth — 重定向 — Yggit',
+  description: '已迁移至独立的团队管理后台 /admin/oauth。',
 }
 
-export default async function SettingsOAuthDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SettingsOAuthDetailRedirectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  return (
-    <Suspense fallback={<div className="h-full w-full bg-paper" />}>
-      <AgentSettingsPageContent section="oauth" itemId={decodeURIComponent(id)} />
-    </Suspense>
-  )
+  redirect(`/admin/oauth/${encodeURIComponent(decodeURIComponent(id))}`)
 }

@@ -114,6 +114,35 @@ export async function runTeamMigrations(db: TeamDbClient, requestedDim?: number)
     `)
 
     await db.query(`
+      CREATE TABLE IF NOT EXISTS user_totp_factors (
+        user_id TEXT PRIMARY KEY REFERENCES team_users(id) ON DELETE CASCADE,
+        sealed_secret JSONB NOT NULL,
+        recovery_hashes JSONB NOT NULL DEFAULT '[]'::jsonb,
+        enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        verified_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS user_webauthn_credentials (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES team_users(id) ON DELETE CASCADE,
+        credential_id TEXT NOT NULL UNIQUE,
+        public_key_b64 TEXT NOT NULL,
+        counter INTEGER NOT NULL DEFAULT 0,
+        rp_id TEXT NOT NULL,
+        device_name TEXT NOT NULL,
+        device_type TEXT NOT NULL DEFAULT 'multiDevice',
+        backed_up BOOLEAN NOT NULL DEFAULT FALSE,
+        transports JSONB NOT NULL DEFAULT '[]'::jsonb,
+        last_used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    await db.query('CREATE INDEX IF NOT EXISTS idx_user_webauthn_user ON user_webauthn_credentials (user_id)')
+
+    await db.query(`
       CREATE TABLE IF NOT EXISTS user_agent_threads (
         user_id TEXT NOT NULL REFERENCES team_users(id) ON DELETE CASCADE,
         project_key TEXT NOT NULL,

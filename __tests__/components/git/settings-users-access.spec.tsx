@@ -216,7 +216,7 @@ describe('Admin-only Users & Access settings', () => {
     const soloLocalSession = buildSession({ authEnabled: false, user: null })
     await act(async () => {
       root.render(
-        <LocaleProvider initialLocale="zh" initialPreference="zh">
+        <LocaleProvider key="zh" initialLocale="zh" initialPreference="zh">
           <ThemeProvider initialTheme="light" initialPreference="light">
             <NotificationProvider>
               <ConfirmProvider>
@@ -234,6 +234,7 @@ describe('Admin-only Users & Access settings', () => {
 
     expect(host.querySelector('a[href="/local/settings/users"]')).toBeNull()
     expect(host.querySelector('a[href="/local/settings/team"]')).not.toBeNull()
-    expect(host.textContent).toContain('Team Server')
+    expect(host.textContent).toContain('仅限管理员访问')
+    expect(host.textContent).not.toContain('built-in RBAC')
   })
 })

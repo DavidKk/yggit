@@ -11,7 +11,6 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Form, FormActions, FormField, FormSection, PasswordInput, Select, type SelectOption, SwitchToggle, TextInput } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
-import { useModeHref } from '@/lib/git/driver'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { discoverSkillsFromGitHub, fetchSkillFromGitHub } from '@/lib/skills/providers/github-provider'
 import type { TeamGroupSummary, TeamSkillEntry } from '@/lib/team/types'
@@ -24,7 +23,6 @@ interface Props {
 export function AdminSkillEditor({ skillId }: Props) {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const confirm = useConfirm()
   const isNew = skillId === 'new'
@@ -101,7 +99,7 @@ export function AdminSkillEditor({ skillId }: Props) {
   }
 
   const handleBack = () => {
-    router.replace(modeHref('/settings/skills'))
+    router.replace('/admin/skills')
   }
 
   const handleImportedFile = (text: string, fileName: string) => {

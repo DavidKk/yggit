@@ -10,7 +10,6 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { ApiKeyInput, Button, Form, FormActions, FormField, FormSection, resolveApiKeySaveAction, Select, SwitchToggle, TextInput } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
-import { useModeHref } from '@/lib/git/driver'
 import { normalizePlatformOriginInput } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import type { TeamOAuthProviderAdminEntry } from '@/lib/team/types'
@@ -23,7 +22,6 @@ interface Props {
 export function AdminOAuthProviderEditor({ providerId }: Props) {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const confirm = useConfirm()
   const isNew = providerId === 'new'
@@ -83,7 +81,7 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
   }
 
   const handleBack = () => {
-    router.replace(modeHref('/settings/oauth'))
+    router.replace('/admin/oauth')
   }
 
   const handleSelectProvider = (next: PlatformProvider) => {

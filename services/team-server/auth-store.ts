@@ -29,6 +29,7 @@ import {
 } from './crypto-vault'
 import type { TeamDbClient } from './db'
 import { createTeamGroup, deleteTeamGroup, listTeamGroups, listUserGroupMap, setUserGroups, updateTeamGroup } from './group-store'
+import { checkOrConsumeUserTotpFactor } from './security-factors'
 import { filterTeamSkillsForUser, upsertTeamSkillsList } from './skills-helper'
 
 interface StoredLlmModelRecord extends Omit<TeamLlmGatewayModelEntry, 'hasApiKey'> {
@@ -257,6 +258,34 @@ export class TeamAuthAndConfigStore {
     return { ...mapUserRow(res.rows[0]!), groupIds }
   }
 
+  async changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<TeamUserSummary> {
+    const existingRes = await this.db.query('SELECT * FROM team_users WHERE id = $1', [userId])
+    const existing = existingRes.rows[0]
+    if (!existing || Boolean(existing.disabled)) {
+      throw new Error('User not found or disabled')
+    }
+    const source = (existing.source as string | undefined) || 'builtin'
+    if (source !== 'builtin') {
+      throw new Error('Password changes are managed by your external identity provider')
+    }
+    if (!currentPassword || !verifyTeamPassword(currentPassword, existing.password_hash as string | null)) {
+      throw new Error('Current password is incorrect')
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      throw new Error('New password must be at least 8 characters')
+    }
+    const nextPasswordHash = hashTeamPassword(newPassword)
+    const res = await this.db.query(
+      `UPDATE team_users
+       SET password_hash = $2, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [userId, nextPasswordHash]
+    )
+    const groupMap = await listUserGroupMap(this.db)
+    return { ...mapUserRow(res.rows[0]!), groupIds: groupMap.get(userId) || [] }
+  }
+
   async deleteUser(userId: string): Promise<void> {
     await this.db.query('DELETE FROM team_user_groups WHERE user_id = $1', [userId]).catch(() => null)
     await this.db.query('DELETE FROM team_users WHERE id = $1', [userId])
@@ -278,20 +307,10 @@ export class TeamAuthAndConfigStore {
     await deleteTeamGroup(this.db, groupId)
   }
 
-  async authenticatePassword(
-    usernameInput: string,
-    password: string,
+  async issueClientSessionForRow(
+    row: Record<string, unknown>,
     clientLabel = 'Yggit Client'
   ): Promise<{ user: TeamUserSummary; rawToken: string; tokenSummary: TeamPersonalAccessTokenSummary }> {
-    const username = usernameInput.trim().toLowerCase()
-    const res = await this.db.query('SELECT * FROM team_users WHERE username = $1', [username])
-    const row = res.rows[0]
-    if (!row || Boolean(row.disabled)) {
-      throw new Error('Invalid username or password')
-    }
-    if (!verifyTeamPassword(password, row.password_hash as string | null)) {
-      throw new Error('Invalid username or password')
-    }
     const userBase = mapUserRow(row)
     const groupMap = await listUserGroupMap(this.db)
     const user: TeamUserSummary = { ...userBase, groupIds: groupMap.get(userBase.id) || [] }
@@ -304,11 +323,31 @@ export class TeamAuthAndConfigStore {
     return { user, rawToken: issued.rawToken, tokenSummary: issued.summary }
   }
 
+  async authenticatePassword(
+    usernameInput: string,
+    password: string,
+    clientLabel = 'Yggit Client',
+    totpCode?: string
+  ): Promise<{ user: TeamUserSummary; rawToken: string; tokenSummary: TeamPersonalAccessTokenSummary }> {
+    const username = usernameInput.trim().toLowerCase()
+    const res = await this.db.query('SELECT * FROM team_users WHERE username = $1', [username])
+    const row = res.rows[0]
+    if (!row || Boolean(row.disabled)) {
+      throw new Error('Invalid username or password')
+    }
+    if (!verifyTeamPassword(password, row.password_hash as string | null)) {
+      throw new Error('Invalid username or password')
+    }
+    await checkOrConsumeUserTotpFactor(this.db, String(row.id), totpCode)
+    return this.issueClientSessionForRow(row, clientLabel)
+  }
+
   async issuePersonalAccessToken(params: {
     userId: string
     name: string
     scopes?: TeamTokenScope[]
-    expiresInDays?: number
+    expiresInDays?: number | null
+    expiresAt?: string | null
   }): Promise<{ rawToken: string; summary: TeamPersonalAccessTokenSummary }> {
     const rawSecret = crypto.randomBytes(24).toString('base64url')
     const rawToken = `yggit_pat_${rawSecret}`
@@ -316,7 +355,13 @@ export class TeamAuthAndConfigStore {
     const tokenHash = sha256Hex(rawToken)
     const id = `pat_${crypto.randomBytes(6).toString('hex')}`
     const scopes: TeamTokenScope[] = params.scopes && params.scopes.length > 0 ? params.scopes : ['mcp:read', 'mcp:specialist']
-    const expiresAt = typeof params.expiresInDays === 'number' && params.expiresInDays > 0 ? new Date(Date.now() + params.expiresInDays * 86_400_000).toISOString() : null
+    let expiresAt: string | null = null
+    if (typeof params.expiresInDays === 'number' && params.expiresInDays > 0) {
+      expiresAt = new Date(Date.now() + params.expiresInDays * 86_400_000).toISOString()
+    } else if (typeof params.expiresAt === 'string' && params.expiresAt.trim()) {
+      const parsedMs = new Date(params.expiresAt).getTime()
+      if (!Number.isNaN(parsedMs)) expiresAt = new Date(parsedMs).toISOString()
+    }
 
     const res = await this.db.query(
       `INSERT INTO personal_access_tokens (id, user_id, name, token_prefix, token_sha256, scopes, expires_at, created_at)
@@ -340,7 +385,62 @@ export class TeamAuthAndConfigStore {
     }
   }
 
-  async verifyBearerToken(rawToken: string): Promise<{ user: TeamUserSummary; scopes: TeamTokenScope[] } | null> {
+  async updatePersonalAccessToken(
+    userId: string,
+    tokenId: string,
+    patch: {
+      name?: string
+      scopes?: TeamTokenScope[]
+      expiresInDays?: number | null
+      expiresAt?: string | null
+    }
+  ): Promise<TeamPersonalAccessTokenSummary> {
+    const existingRes = await this.db.query('SELECT * FROM personal_access_tokens WHERE id = $1 AND user_id = $2', [tokenId, userId])
+    const existing = existingRes.rows[0]
+    if (!existing) {
+      throw new Error('Token not found')
+    }
+    const existingScopes: TeamTokenScope[] = Array.isArray(existing.scopes) ? (existing.scopes as TeamTokenScope[]) : ['mcp:read']
+    const nextName = typeof patch.name === 'string' ? patch.name.trim() || String(existing.name) : String(existing.name)
+    let nextScopes = existingScopes
+    if (Array.isArray(patch.scopes)) {
+      const allowedMcp = patch.scopes.filter((s): s is TeamTokenScope => s === 'mcp:read' || s === 'mcp:specialist')
+      const preservedPrivileged = existingScopes.filter((s) => s === 'client:bind' || s === 'admin:manage')
+      const fallbackRead: TeamTokenScope[] = ['mcp:read']
+      nextScopes = [...new Set<TeamTokenScope>([...preservedPrivileged, ...(allowedMcp.length > 0 ? allowedMcp : fallbackRead)])]
+    }
+
+    let nextExpiresAt: string | null = existing.expires_at ? new Date(String(existing.expires_at)).toISOString() : null
+    if (patch.expiresInDays === null || patch.expiresInDays === 0 || patch.expiresAt === null) {
+      nextExpiresAt = null
+    } else if (typeof patch.expiresInDays === 'number' && patch.expiresInDays > 0) {
+      nextExpiresAt = new Date(Date.now() + patch.expiresInDays * 86_400_000).toISOString()
+    } else if (typeof patch.expiresAt === 'string' && patch.expiresAt.trim()) {
+      const parsedMs = new Date(patch.expiresAt).getTime()
+      if (!Number.isNaN(parsedMs)) nextExpiresAt = new Date(parsedMs).toISOString()
+    }
+
+    const updatedRes = await this.db.query(
+      `UPDATE personal_access_tokens
+       SET name = $3, scopes = $4::jsonb, expires_at = $5
+       WHERE id = $1 AND user_id = $2
+       RETURNING *`,
+      [tokenId, userId, nextName, JSON.stringify(nextScopes), nextExpiresAt]
+    )
+    const row = updatedRes.rows[0]!
+    return {
+      id: String(row.id),
+      userId: String(row.user_id),
+      name: String(row.name),
+      tokenPrefix: String(row.token_prefix),
+      scopes: Array.isArray(row.scopes) ? (row.scopes as TeamTokenScope[]) : nextScopes,
+      lastUsedAt: row.last_used_at ? new Date(String(row.last_used_at)).toISOString() : null,
+      expiresAt: row.expires_at ? new Date(String(row.expires_at)).toISOString() : null,
+      createdAt: new Date(String(row.created_at || Date.now())).toISOString(),
+    }
+  }
+
+  async verifyBearerToken(rawToken: string): Promise<{ tokenId: string; user: TeamUserSummary; scopes: TeamTokenScope[] } | null> {
     const trimmed = rawToken.trim()
     if (!trimmed.startsWith('yggit_pat_')) return null
     const tokenHash = sha256Hex(trimmed)
@@ -362,7 +462,7 @@ export class TeamAuthAndConfigStore {
     const scopes: TeamTokenScope[] = Array.isArray(row.pat_scopes) ? (row.pat_scopes as TeamTokenScope[]) : ['mcp:read']
     const userBase = mapUserRow(row)
     const groupMap = await listUserGroupMap(this.db)
-    return { user: { ...userBase, groupIds: groupMap.get(userBase.id) || [] }, scopes }
+    return { tokenId: String(row.pat_id), user: { ...userBase, groupIds: groupMap.get(userBase.id) || [] }, scopes }
   }
 
   async listPersonalAccessTokens(userId: string): Promise<TeamPersonalAccessTokenSummary[]> {

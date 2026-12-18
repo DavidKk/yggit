@@ -8,7 +8,6 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Form, FormActions, Select, type SelectOption } from '@/components/sk'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamGroupSummary, TeamUserSummary } from '@/lib/team/types'
 
 interface Props {
@@ -18,7 +17,6 @@ interface Props {
 export function AdminGroupMembersEditor({ groupId }: Props) {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
 
   const [loading, setLoading] = useState(true)
@@ -71,7 +69,7 @@ export function AdminGroupMembersEditor({ groupId }: Props) {
   const selectedUsers = useMemo(() => memberIds.map((uid) => userById.get(uid)).filter((u): u is TeamUserSummary => Boolean(u)), [memberIds, userById])
 
   const handleBack = () => {
-    router.replace(modeHref('/settings/groups'))
+    router.replace('/admin/groups')
   }
 
   const handleSave = async (e: React.FormEvent) => {

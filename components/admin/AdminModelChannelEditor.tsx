@@ -24,7 +24,6 @@ import {
 } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { AGENT_PRESETS, type AgentProviderType, OPENAPI_ENDPOINT_SUGGESTIONS } from '@/lib/agent/types'
-import { useModeHref } from '@/lib/git/driver'
 import type { TeamLlmGatewayModelEntry } from '@/lib/team/types'
 
 /**
@@ -46,7 +45,6 @@ interface Props {
 export function AdminModelChannelEditor({ modelId }: Props) {
   const t = useT()
   const router = useRouter()
-  const modeHref = useModeHref()
   const notify = useNotification()
   const confirm = useConfirm()
   const isNew = modelId === 'new'
@@ -141,7 +139,7 @@ export function AdminModelChannelEditor({ modelId }: Props) {
   }
 
   const handleBack = () => {
-    router.replace(modeHref('/settings/models'))
+    router.replace('/admin/models')
   }
 
   const handleProviderChange = (nextVal: string) => {
