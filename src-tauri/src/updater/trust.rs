@@ -7,7 +7,7 @@ use url::Url;
 
 /// Compile-time pinned Ed25519 (Minisign) public key for official Yggit desktop releases.
 /// Never overridden by runtime environment variables, local config files, or IPC arguments.
-pub const UPDATER_PUBLIC_KEY_BASE64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM3QTEzREVDQzlCMTMzRDQKUldUVU03SEo3RDJoeDlCZlBzTldLeXY1QjlZZDN1b0dYNGVIYy8vd0diQ3VlbkYrcDdmTnFBd00K";
+pub const UPDATER_PUBLIC_KEY_BASE64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYxRDg0N0E1MTZCRjcxNjEKUldSaGNiOFdwVWZZOFQxOGZRTmZVOGU5cWNvM2F5NnRWK0RDS1lMQVhLSkw0VEJFeXNuSStUU3gK";
 
 /// Official HTTPS release manifest endpoints.
 pub const MANIFEST_ENDPOINT: &str =
