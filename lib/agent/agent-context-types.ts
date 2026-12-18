@@ -35,17 +35,27 @@ import {
 } from './types'
 import { getWorkdeskContext } from './workdesk-context'
 
-export function resolveDispatchTransport(params: { config: EphemeralAgentConfig; modelFilter: ModelFilterOptions; chatMode: GitDriverMode; edgeWorkerSupported: boolean }): {
+export function resolveDispatchTransport(params: {
+  config: EphemeralAgentConfig
+  modelFilter: ModelFilterOptions
+  chatMode: GitDriverMode
+  edgeWorkerSupported: boolean
+  repo?: string
+  workspaceScope?: AgentWorkspaceScope
+  hasPurePageOnlyTools?: boolean
+}): {
   shouldTryServer: boolean
   shouldTryEdgeWorker: boolean
 } {
   const isBrowserOnly = params.config.provider === 'browser-ai' || params.config.provider === 'browser-local'
   const isCli = Boolean(AGENT_PRESETS[params.config.provider]?.isCli)
-  const usesPageCapabilities = typeof window !== 'undefined' && !isCli
+  // Stay inside the active browser tab only when the model is physically browser-bound or when
+  // editing page-local Settings UI state (prompt editor / skills list) outside repo/workdesk scopes.
+  const needsInteractivePageOnly = !isCli && !params.repo && params.workspaceScope !== 'workdesk' && Boolean(params.hasPurePageOnlyTools)
   const isAllowed = isModelAllowed(params.config.model, params.modelFilter)
   return {
-    shouldTryServer: !isBrowserOnly && !usesPageCapabilities && isAllowed && params.chatMode === 'local',
-    shouldTryEdgeWorker: !isBrowserOnly && !usesPageCapabilities && isAllowed && params.chatMode === 'edge' && !isCli && params.edgeWorkerSupported,
+    shouldTryServer: !isBrowserOnly && !needsInteractivePageOnly && isAllowed && params.chatMode === 'local',
+    shouldTryEdgeWorker: !isBrowserOnly && !needsInteractivePageOnly && isAllowed && params.chatMode === 'edge' && !isCli && params.edgeWorkerSupported,
   }
 }
 

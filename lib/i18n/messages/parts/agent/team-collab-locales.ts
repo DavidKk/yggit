@@ -30,6 +30,7 @@ export interface TeamCollabMessages {
   teamClientWorkspacesEmpty?: string
   deepLinkCopyBtnTooltip?: string
   deepLinkCopiedToast?: string
+  foregroundRunNotice?: string
 }
 
 export const teamCollabEn: Required<TeamCollabMessages> = {
@@ -64,6 +65,7 @@ export const teamCollabEn: Required<TeamCollabMessages> = {
   teamClientWorkspacesEmpty: 'No workspace catalogs published for your groups yet.',
   deepLinkCopyBtnTooltip: 'Copy Deep Link',
   deepLinkCopiedToast: 'Copied deep link to clipboard',
+  foregroundRunNotice: 'Running in this browser tab; closing or refreshing the page will interrupt this task.',
 }
 
 export const teamCollabZh: Required<TeamCollabMessages> = {
@@ -98,6 +100,7 @@ export const teamCollabZh: Required<TeamCollabMessages> = {
   teamClientWorkspacesEmpty: '当前团队暂未下发关联仓库清单。',
   deepLinkCopyBtnTooltip: '复制深度链接',
   deepLinkCopiedToast: '已复制现场深度链接',
+  foregroundRunNotice: '当前任务运行在此浏览器标签页，关闭或刷新页面将中断任务。',
 }
 
 export const teamCollabCht: Required<TeamCollabMessages> = {
@@ -132,4 +135,5 @@ export const teamCollabCht: Required<TeamCollabMessages> = {
   teamClientWorkspacesEmpty: '目前團隊暫未下發關聯儲存庫清單。',
   deepLinkCopyBtnTooltip: '複製深度連結',
   deepLinkCopiedToast: '已複製現場深度連結',
+  foregroundRunNotice: '目前任務執行於此瀏覽器分頁，關閉或重新整理頁面將會中斷任務。',
 }

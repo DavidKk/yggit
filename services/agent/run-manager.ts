@@ -149,8 +149,11 @@ function getActiveRunsForThread(threadKey: string): ActiveRunHandle[] {
 export function getServerAgentThread(projectKey: string, options?: { dataDir?: string; sessionId?: string }): LocalServerAgentThread {
   const thread = readCanonicalThread(projectKey, options)
   const recovered = recoverOrphanedThreadRuns(thread, (runId) => activeRuns.has(runId), options)
-  if (recovered !== thread && getActiveRunsForThread(resolveServerThreadKey(projectKey, options?.sessionId)).length > 0) {
-    return writeCanonicalThread(recovered, { ...options, forceDisk: false })
+  if (recovered !== thread) {
+    if (getActiveRunsForThread(resolveServerThreadKey(projectKey, options?.sessionId)).length > 0) {
+      return writeCanonicalThread(recovered, { ...options, forceDisk: false })
+    }
+    evictCanonicalThread(resolveServerThreadKey(projectKey, options?.sessionId), options?.dataDir)
   }
   return recovered
 }
@@ -291,7 +294,7 @@ export function startServerAgentRun(input: StartServerAgentRunInput): { runId: s
     title: latestPromptTitle,
     modelLabel: input.config.model,
     status: 'running',
-    executionMode: 'foreground',
+    executionMode: 'background_detached',
     startedAt: now,
     updatedAt: now,
     permissionMode: permissionConfig.mode,
@@ -457,9 +460,10 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
         permissionConfig,
         onDelta: (delta) => {
           deltaBuf += delta
+          const visible = stripToolCodeBlocks(deltaBuf)
           commitThread((prev) => ({
             ...prev,
-            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: deltaBuf } : m)),
+            messages: prev.messages.map((m) => (m.id === activeAssistantId ? { ...m, content: visible } : m)),
           }))
         },
       })

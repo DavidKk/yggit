@@ -391,7 +391,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       const effectiveConfig: EphemeralAgentConfig = { ...resolvedSnapshot.config, systemPrompt: resolvedPrompt.content }
       const snapshotWithPrompt = { ...resolvedSnapshot, config: effectiveConfig }
       const effectiveProfileId = resolvedSnapshot.activeProfileId
-      if (shouldAttemptRemoteDispatch(effectiveConfig, resolvedSnapshot.modelFilter, chatMode)) {
+      if (shouldAttemptRemoteDispatch(effectiveConfig, resolvedSnapshot.modelFilter, chatMode, { repo, workspaceScope: effectiveWorkspaceScope })) {
         const handledRemotely = await maybeDispatchRemoteOrSteer({
           targetProj,
           targetSess,
@@ -513,6 +513,13 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       if (isRemoteRunning && clientInFlightCount === 0 && serverActiveCount === 0) {
         return
       }
+      const repo = resolveRepoTarget(repoPath)
+      const currentPathname = typeof window !== 'undefined' ? window.location.pathname : pathname
+      const effectiveWorkspaceScope = resolveWorkspaceScope({
+        pathname: currentPathname,
+        projectKey: turnProjectKey,
+        repo,
+      })
       const plan = resolveClientSendPlan({
         prompt: trimmed,
         explicitMode: options?.routingMode,
@@ -523,6 +530,8 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         config,
         modelFilter,
         chatMode,
+        repo,
+        workspaceScope: effectiveWorkspaceScope,
         activeRuns: combinedActiveRuns,
         messages: messagesRef.current,
       })
@@ -538,8 +547,6 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         abortScopeController(turnScopeKey, plan.resolvedTargetRunId)
         setIsProcessing(false, { projectKey: turnProjectKey, sessionId: turnSessionId }, plan.resolvedTargetRunId)
       }
-
-      const repo = resolveRepoTarget(repoPath)
       const turnOriginScopeKey = resolveAgentChatProjectKey(repo, undefined, chatMode)
       const turnOriginScopeLabel = resolveEpisodeScopeLabel(turnOriginScopeKey, repo)
       const runId = `msg_${Date.now()}_${++turnCounterRef.current}`
@@ -582,6 +589,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       messagesRef,
       modelFilter,
       notify,
+      pathname,
       resolveRepoTarget,
       sessionId,
       setIsProcessing,

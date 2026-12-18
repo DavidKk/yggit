@@ -15,8 +15,10 @@ const PLATFORM_SECRET_TOKEN_RE = /\b(gh[pousr]_[A-Za-z0-9_]{12,}|glpat-[A-Za-z0-
  */
 export function sanitizeMemoryText(text: string): string {
   if (!text) return ''
+  const stripped = stripToolCodeBlocks(text)
+  if (!stripped) return ''
   const engine = new RedactionEngine(DEFAULT_REDACTION_OPTIONS)
-  const masked = engine.mask(text).sanitizedText
+  const masked = engine.mask(stripped).sanitizedText
   return masked.replace(PLATFORM_SECRET_TOKEN_RE, '[REDACTED_SECRET]')
 }
 

@@ -126,7 +126,7 @@ export interface ClientServerRunRecord {
   phaseLabel?: string
   taskId?: string
   modelLabel?: string
-  status: 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
+  status: 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
   startedAt: number
   updatedAt: number
   error?: string

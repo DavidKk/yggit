@@ -5,6 +5,66 @@ const DSML_INVOKE_RE = /<[｜|]?\s*DSML\s*[｜|]?\s*invoke\s+name="([^"]+)"[^>]*
 const DSML_PARAM_RE = /<[｜|]?\s*DSML\s*[｜|]?\s*parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?[^>]*>([\s\S]*?)<\/[｜|]?\s*DSML\s*[｜|]?\s*parameter>/gi
 const DSML_WRAPPER_RE = /<[｜|]?\s*DSML\s*[｜|]?\s*(?:function_)?calls[^>]*>([\s\S]*?)<\/[｜|]?\s*DSML\s*[｜|]?\s*(?:function_)?calls>/gi
 const DSML_ANY_TAG_RE = /<[｜|]?\s*DSML\s*[｜|]?[\s\S]*?(?:<\/[｜|]?\s*DSML\s*[｜|]?\s*(?:function_)?(?:calls|invoke|parameter)>|$)/gi
+const XML_TOOL_CALLS_WRAPPER_RE = /<tool_calls(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>([\s\S]*?)<\/tool_calls(?::[a-zA-Z0-9_-]+)?>/gi
+const XML_TOOL_CALL_RE = /<tool_call(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>([\s\S]*?)<\/tool_call(?::[a-zA-Z0-9_-]+)?>/gi
+const XML_ARG_PAIR_RE =
+  /<arg_key(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>([\s\S]*?)<\/arg_key(?::[a-zA-Z0-9_-]+)?>\s*<arg_value(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>([\s\S]*?)<\/arg_value(?::[a-zA-Z0-9_-]+)?>/gi
+const XML_TOOL_BLOCK_OR_UNCLOSED_RE = /<(?:tool_calls|tool_call)(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>[\s\S]*?(?:<\/(?:tool_calls|tool_call)(?::[a-zA-Z0-9_-]+)?>|$)/gi
+const XML_ARG_OR_ORPHAN_TAG_RE =
+  /<(?:arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>[\s\S]*?(?:<\/(?:arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?>|$)|<\/?(?:tool_calls|tool_call|arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>|<\/?(?:tool_calls|tool_call|arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?[^>]*$/gi
+
+function coerceXmlArgValue(raw: string): unknown {
+  const trimmed = raw.trim()
+  if (trimmed === 'true') return true
+  if (trimmed === 'false') return false
+  if (trimmed === 'null') return null
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed)
+    if (Number.isFinite(num)) return num
+  }
+  if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+    try {
+      return JSON.parse(trimmed) as unknown
+    } catch {
+      return trimmed
+    }
+  }
+  return trimmed
+}
+
+function parseXmlToolCalls(body: string, allowedToolNames: Set<string>, startIndex: number, toolParamNames?: ReadonlyMap<string, readonly string[]>): AgentToolCall[] {
+  const results: AgentToolCall[] = []
+  XML_TOOL_CALL_RE.lastIndex = 0
+  let callMatch: RegExpExecArray | null
+  while ((callMatch = XML_TOOL_CALL_RE.exec(body)) !== null) {
+    const inner = (callMatch[1] || '').trim()
+    if (!inner) continue
+    XML_ARG_PAIR_RE.lastIndex = 0
+    const firstArgIdx = inner.search(/<arg_key(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>/i)
+    if (firstArgIdx === -1) {
+      const parsedFallback = parseToolBlockBody(inner, allowedToolNames, startIndex + results.length, toolParamNames)
+      if (parsedFallback.length > 0) {
+        results.push(...parsedFallback)
+      }
+      continue
+    }
+    const name = inner.slice(0, firstArgIdx).trim()
+    if (!name || !allowedToolNames.has(name)) continue
+    const args: Record<string, unknown> = {}
+    let pairMatch: RegExpExecArray | null
+    while ((pairMatch = XML_ARG_PAIR_RE.exec(inner)) !== null) {
+      const key = (pairMatch[1] || '').trim()
+      if (!key) continue
+      args[key] = coerceXmlArgValue(pairMatch[2] ?? '')
+    }
+    results.push({
+      id: `fallback_xml_${Date.now()}_${startIndex + results.length}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    })
+  }
+  return results
+}
 
 function parseDsmlInvokes(body: string, allowedToolNames: Set<string>, startIndex: number): AgentToolCall[] {
   const results: AgentToolCall[] = []
@@ -84,7 +144,7 @@ export function parseFallbackToolCalls(
     return fullMatch
   })
 
-  // Handle DeepSeek DSML XML invoke blocks emitted as plain text (<｜DSML｜ calls> ... <｜DSML｜ invoke ...>)
+  // Handle DeepSeek DSML XML invoke blocks and namespaced XML tool_calls/tool_call blocks (<tool_calls:hex><tool_call:hex>...)
   const afterDsml = afterUnclosedFence
     .replace(DSML_WRAPPER_RE, (fullMatch, body: string) => {
       const dsmlCalls = parseDsmlInvokes(body, allowedToolNames, toolCalls.length)
@@ -98,6 +158,22 @@ export function parseFallbackToolCalls(
       const dsmlCalls = parseDsmlInvokes(`<｜DSML｜ invoke name="${name}">${inner}</｜DSML｜ invoke>`, allowedToolNames, toolCalls.length)
       if (dsmlCalls.length > 0) {
         toolCalls.push(...dsmlCalls)
+        return ''
+      }
+      return fullMatch
+    })
+    .replace(XML_TOOL_CALLS_WRAPPER_RE, (fullMatch, body: string) => {
+      const xmlCalls = parseXmlToolCalls(body, allowedToolNames, toolCalls.length, toolParamNames)
+      if (xmlCalls.length > 0) {
+        toolCalls.push(...xmlCalls)
+        return ''
+      }
+      return fullMatch
+    })
+    .replace(XML_TOOL_CALL_RE, (fullMatch) => {
+      const xmlCalls = parseXmlToolCalls(fullMatch, allowedToolNames, toolCalls.length, toolParamNames)
+      if (xmlCalls.length > 0) {
+        toolCalls.push(...xmlCalls)
         return ''
       }
       return fullMatch
@@ -127,6 +203,8 @@ export function stripToolCodeBlocks(content: string): string {
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*?```/gi, '')
     .replace(/```\s*(?:tool_code|tool_call|function_call)\b[\s\S]*$/i, '')
     .replace(DSML_ANY_TAG_RE, '')
+    .replace(XML_TOOL_BLOCK_OR_UNCLOSED_RE, '')
+    .replace(XML_ARG_OR_ORPHAN_TAG_RE, '')
     .replace(/^\s*Tool(?:\s*\([^)\n]+\))?\s*:\s*\{\s*"(?:name|tool)"\s*:[^\n]*$/gm, '')
     .replace(/^\s*(?:Assistant|助理|助手)\s*[:：]\s*/i, '')
     .trim()
