@@ -33,6 +33,8 @@ const targetIdx = args.indexOf('--target')
 const explicitTarget = targetIdx >= 0 && args[targetIdx + 1] ? args[targetIdx + 1].trim() : ''
 const effectiveTriple = explicitTarget || detectHostTargetTriple()
 
+const tauriCliBin = path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js')
+
 function run(cmd, cmdArgs, extraEnv = {}) {
   const res = spawnSync(cmd, cmdArgs, {
     cwd: root,
@@ -43,6 +45,11 @@ function run(cmd, cmdArgs, extraEnv = {}) {
   if (res.status !== 0) {
     throw new Error(`Command failed (${res.status}): ${cmd} ${cmdArgs.join(' ')}`)
   }
+}
+
+function runTauri(tauriArgs, extraEnv = {}) {
+  // Invoke Tauri's JS entrypoint directly via Node (shell: false) so Windows cmd.exe never strips quotes in `--config` JSON.
+  run(process.execPath, [tauriCliBin, ...tauriArgs], extraEnv)
 }
 
 // 1. Build standalone Next.js bundle (`YGGIT_SERVICE=app`), provision Node v25 sidecar, and prune `.desktop-staging/app-root`
@@ -64,11 +71,11 @@ const isLinuxTarget = mode === '--linux' || (mode === '--dir' && process.platfor
 
 if (isMacTarget) {
   // 2a. Build Tauri `.app` shell, then inject `app-root` preserving `.pnpm` relative symlinks without dereferencing
-  const tauriArgs = ['exec', 'tauri', 'build', '--bundles', 'app']
+  const tauriArgs = ['build', '--bundles', 'app']
   if (explicitTarget) {
     tauriArgs.push('--target', explicitTarget)
   }
-  run('pnpm', tauriArgs)
+  runTauri(tauriArgs)
 
   const targetOutRoot = explicitTarget ? path.join(root, 'src-tauri', 'target', explicitTarget, 'release') : path.join(root, 'src-tauri', 'target', 'release')
   const builtApp = path.join(targetOutRoot, 'bundle', 'macos', 'Yggit.app')
@@ -156,11 +163,11 @@ if (isMacTarget) {
     },
   })
   const bundles = process.env.YGGIT_LINUX_BUNDLES?.trim() || 'deb,rpm,appimage'
-  const tauriArgs = ['exec', 'tauri', 'build', '--bundles', bundles, '--config', overrideConfig]
+  const tauriArgs = ['build', '--bundles', bundles, '--config', overrideConfig]
   if (explicitTarget) {
     tauriArgs.push('--target', explicitTarget)
   }
-  run('pnpm', tauriArgs)
+  runTauri(tauriArgs)
 
   const targetOutRoot = explicitTarget ? path.join(root, 'src-tauri', 'target', explicitTarget, 'release') : path.join(root, 'src-tauri', 'target', 'release')
   mkdirSync(releaseDir, { recursive: true })
@@ -200,11 +207,11 @@ if (isMacTarget) {
       },
     },
   })
-  const tauriArgs = ['exec', 'tauri', 'build', '--bundles', 'nsis', '--config', overrideConfig]
+  const tauriArgs = ['build', '--bundles', 'nsis', '--config', overrideConfig]
   if (explicitTarget) {
     tauriArgs.push('--target', explicitTarget)
   }
-  run('pnpm', tauriArgs)
+  runTauri(tauriArgs)
 
   const targetOutRoot = explicitTarget ? path.join(root, 'src-tauri', 'target', explicitTarget, 'release') : path.join(root, 'src-tauri', 'target', 'release')
   const nsisDir = path.join(targetOutRoot, 'bundle', 'nsis')
