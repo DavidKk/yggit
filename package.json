@@ -23,6 +23,7 @@
     "start:team": "tsx services/team-server/entry.ts",
     "dist:mac": "node scripts/dist.mjs --mac",
     "dist:win": "node scripts/dist.mjs --win",
+    "dist:linux": "node scripts/dist.mjs --linux",
     "dist:dir": "node scripts/dist.mjs --dir",
     "start": "node scripts/start.mjs",
     "start:lan": "node scripts/start.mjs --lan",

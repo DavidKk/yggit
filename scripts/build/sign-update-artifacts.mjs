@@ -138,7 +138,7 @@ const releaseDir = path.join(root, 'release')
 const version = pkgJson.version
 
 if (!platform) {
-  throw new Error('[sign-update] Missing --platform <darwin-aarch64|darwin-x86_64|windows-x86_64>')
+  throw new Error('[sign-update] Missing --platform <darwin-aarch64|darwin-x86_64|windows-x86_64|linux-x86_64|linux-aarch64>')
 }
 
 mkdirSync(releaseDir, { recursive: true })

@@ -3,10 +3,12 @@
  * Build and package the Yggit desktop application with Tauri v2 + embedded Node 25 sidecar.
  *
  * Flags:
- *   --mac              Build macOS `.app` bundle + release `.zip`
- *   --win              Build Windows NSIS `.exe` installer into `release/`
- *   --dir              Build unpacked desktop bundle (e.g. `release/mac-arm64/Yggit.app`) without zipping
- *   --target <triple>  Optional Rust target triple (e.g. `aarch64-apple-darwin`, `x86_64-apple-darwin`)
+ *   --mac               Build macOS `.app` bundle + release `.zip`
+ *   --win               Build Windows NSIS `.exe` installer into `release/`
+ *   --linux             Build Linux `.deb`, `.rpm`, and `.AppImage` bundles into `release/`
+ *   --dir               Build unpacked desktop bundle (e.g. `release/mac-arm64/Yggit.app`) without zipping
+ *   --skip-update-sign  Skip `sign-update-artifacts.mjs` (useful before external Authenticode CI signing)
+ *   --target <triple>   Optional Rust target triple (e.g. `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`)
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,8 +23,11 @@ const releaseDir = path.join(root, 'release')
 const stagedAppRoot = path.join(root, '.desktop-staging', 'app-root')
 
 const args = process.argv.slice(2)
-const mode = args.find((arg) => arg === '--mac' || arg === '--win' || arg === '--dir') || (process.platform === 'darwin' ? '--mac' : '--win')
+const mode =
+  args.find((arg) => arg === '--mac' || arg === '--win' || arg === '--linux' || arg === '--dir') ||
+  (process.platform === 'darwin' ? '--mac' : process.platform === 'linux' ? '--linux' : '--win')
 const skipWeb = args.includes('--skip-web')
+const skipUpdateSign = args.includes('--skip-update-sign') || process.env.YGGIT_SKIP_UPDATE_SIGN === '1'
 const targetIdx = args.indexOf('--target')
 const explicitTarget = targetIdx >= 0 && args[targetIdx + 1] ? args[targetIdx + 1].trim() : ''
 const effectiveTriple = explicitTarget || detectHostTargetTriple()
@@ -54,6 +59,7 @@ if (!existsSync(path.join(stagedAppRoot, 'server.js'))) {
 }
 
 const isMacTarget = mode === '--mac' || (mode === '--dir' && process.platform === 'darwin')
+const isLinuxTarget = mode === '--linux' || (mode === '--dir' && process.platform === 'linux')
 
 if (isMacTarget) {
   // 2a. Build Tauri `.app` shell, then inject `app-root` preserving `.pnpm` relative symlinks without dereferencing
@@ -128,10 +134,57 @@ if (isMacTarget) {
   if (mode === '--mac') {
     run(process.execPath, [path.join(root, 'scripts/build/package-mac-zip.mjs')])
     const updatePlatform = effectiveTriple.startsWith('aarch64') ? 'darwin-aarch64' : 'darwin-x86_64'
-    run(process.execPath, [path.join(root, 'scripts/build/sign-update-artifacts.mjs'), '--platform', updatePlatform, '--app-bundle', releaseApp])
+    if (!skipUpdateSign) {
+      run(process.execPath, [path.join(root, 'scripts/build/sign-update-artifacts.mjs'), '--platform', updatePlatform, '--app-bundle', releaseApp])
+    }
+  }
+} else if (isLinuxTarget) {
+  // 2b-linux. Linux bundles (.deb, .rpm, .AppImage): materialize symlinks so bundled packages contain clean files
+  const linuxAppRoot = path.join(root, '.desktop-staging', 'app-root-linux')
+  rmSync(linuxAppRoot, { recursive: true, force: true })
+  cpSync(stagedAppRoot, linuxAppRoot, {
+    recursive: true,
+    dereference: true,
+  })
+
+  const overrideConfig = JSON.stringify({
+    bundle: {
+      resources: {
+        '../.desktop-staging/app-root-linux': 'app-root',
+      },
+    },
+  })
+  const bundles = process.env.YGGIT_LINUX_BUNDLES?.trim() || 'deb,rpm,appimage'
+  const tauriArgs = ['exec', 'tauri', 'build', '--bundles', bundles, '--config', overrideConfig]
+  if (explicitTarget) {
+    tauriArgs.push('--target', explicitTarget)
+  }
+  run('pnpm', tauriArgs)
+
+  const targetOutRoot = explicitTarget ? path.join(root, 'src-tauri', 'target', explicitTarget, 'release') : path.join(root, 'src-tauri', 'target', 'release')
+  mkdirSync(releaseDir, { recursive: true })
+  const bundleBase = path.join(targetOutRoot, 'bundle')
+  const linuxPlatform = effectiveTriple.startsWith('aarch64') ? 'linux-aarch64' : 'linux-x86_64'
+
+  for (const [subdir, ext] of [
+    ['deb', '.deb'],
+    ['rpm', '.rpm'],
+    ['appimage', '.AppImage'],
+  ]) {
+    const dir = path.join(bundleBase, subdir)
+    if (!existsSync(dir)) continue
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(ext)) continue
+      const dest = path.join(releaseDir, file)
+      copyFileSync(path.join(dir, file), dest)
+      console.log(`[dist] Linux ${subdir} ready: ${path.relative(root, dest)}`)
+      if (ext === '.AppImage' && !skipUpdateSign) {
+        run(process.execPath, [path.join(root, 'scripts/build/sign-update-artifacts.mjs'), '--platform', linuxPlatform, '--installer', dest])
+      }
+    }
   }
 } else {
-  // 2b. Windows NSIS installer: materialize symlinks into `.desktop-staging/app-root-win` (NSIS LZMA solid-compresses duplicates)
+  // 2b-win. Windows NSIS installer: materialize symlinks into `.desktop-staging/app-root-win` (NSIS LZMA solid-compresses duplicates)
   const winAppRoot = path.join(root, '.desktop-staging', 'app-root-win')
   rmSync(winAppRoot, { recursive: true, force: true })
   cpSync(stagedAppRoot, winAppRoot, {
@@ -161,7 +214,9 @@ if (isMacTarget) {
         const dest = path.join(releaseDir, file)
         copyFileSync(path.join(nsisDir, file), dest)
         console.log(`[dist] Windows installer ready: ${path.relative(root, dest)}`)
-        run(process.execPath, [path.join(root, 'scripts/build/sign-update-artifacts.mjs'), '--platform', 'windows-x86_64', '--installer', dest])
+        if (!skipUpdateSign) {
+          run(process.execPath, [path.join(root, 'scripts/build/sign-update-artifacts.mjs'), '--platform', 'windows-x86_64', '--installer', dest])
+        }
       }
     }
   }
