@@ -69,22 +69,30 @@ function signFileWithTauriSigner(targetFilePath, keySource, appVersion) {
       // Write inline private keys to a strict 0600 temp file so Windows cmd/ps quoting & newlines never corrupt keys.
       tempKeyDir = mkdtempSync(path.join(os.tmpdir(), 'yggit-signer-'))
       keyFilePath = path.join(tempKeyDir, 'updater.key')
-      writeFileSync(keyFilePath, keySource.value, 'utf8')
+      const normalizedKey = keySource.value.replace(/\r\n/g, '\n').trim()
+      writeFileSync(keyFilePath, normalizedKey, 'utf8')
       if (process.platform !== 'win32') {
         chmodSync(keyFilePath, 0o600)
       }
     }
 
-    const signArgs = [tauriCliBin, 'signer', 'sign', '-f', keyFilePath, '-p', process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '']
+    const password = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? ''
+    const signArgs = [tauriCliBin, 'signer', 'sign', '-f', keyFilePath, '-p', password]
     if (appVersion) {
       signArgs.push('--app-version', appVersion)
     }
     signArgs.push(targetFilePath)
 
+    // Strip Tauri signing env vars because tauri-cli rejects receiving both -f/--private-key-path and env TAURI_SIGNING_PRIVATE_KEY.
+    const childEnv = { ...process.env }
+    delete childEnv.TAURI_SIGNING_PRIVATE_KEY
+    delete childEnv.TAURI_SIGNING_PRIVATE_KEY_PATH
+    delete childEnv.TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
     const res = spawnSync(process.execPath, signArgs, {
       cwd: root,
       stdio: 'inherit',
-      env: process.env,
+      env: childEnv,
     })
     if (res.status !== 0 || !existsSync(sigPath)) {
       throw new Error(`[sign-update] Failed to sign ${path.basename(targetFilePath)} with tauri signer`)
