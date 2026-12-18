@@ -814,7 +814,7 @@ export const gitEn: GitMessages = {
     reviewStaleBranchesFailed: 'Failed to delete stale branches',
     cleanupGroupMerged: 'Merged into {branch}',
     cleanupGroupAbandoned: 'Abandoned or Missing',
-    cleanupUncheckedIgnoreHint: 'Unchecked items will be ignored as exceptions and hidden next time.',
+    cleanupUncheckedIgnoreHint: 'Unchecked items are hidden next time',
     cleanupIgnoreAllBtn: 'Ignore All ({count})',
     cleanupIgnoreSuccess: 'Ignored {count} item(s) as exceptions',
     cleanupRestoreIgnored: 'Restore {count} ignored exception(s)',

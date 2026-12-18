@@ -778,7 +778,7 @@ export const gitCht: GitMessages = {
     reviewStaleBranchesFailed: '清理超期本機分支失敗',
     cleanupGroupMerged: '已合併到主分支 ({branch})',
     cleanupGroupAbandoned: '廢棄 / 已失效',
-    cleanupUncheckedIgnoreHint: '確認後，未勾選的條目將自動忽略（作為例外），下次不再提示。',
+    cleanupUncheckedIgnoreHint: '未勾選條目將設為例外，下次不再提示',
     cleanupIgnoreAllBtn: '全部忽略 ({count})',
     cleanupIgnoreSuccess: '已將 {count} 項設為例外，下次不再提示',
     cleanupRestoreIgnored: '恢復 {count} 條已忽略例外',

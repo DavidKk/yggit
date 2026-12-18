@@ -132,9 +132,16 @@ export function SidebarGroupedCleanupModal<TMeta>({
       footer={
         <div className="flex w-full flex-col gap-2">
           <div className="flex items-center justify-between gap-2 text-[11px] text-ink-soft">
-            <span>{t('git.operations.cleanupUncheckedIgnoreHint') || 'Unchecked items will be ignored as exceptions and hidden next time.'}</span>
+            <span className="min-w-0 flex-1 truncate whitespace-nowrap" title={t('git.operations.cleanupUncheckedIgnoreHint') || 'Unchecked items are hidden next time'}>
+              {t('git.operations.cleanupUncheckedIgnoreHint') || 'Unchecked items are hidden next time'}
+            </span>
             {ignoredCount > 0 && onRestoreIgnored ? (
-              <button type="button" disabled={busy} onClick={onRestoreIgnored} className="shrink-0 text-accent hover:underline cursor-pointer disabled:opacity-50">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRestoreIgnored}
+                className="shrink-0 whitespace-nowrap text-accent hover:underline cursor-pointer disabled:opacity-50"
+              >
                 {t('git.operations.cleanupRestoreIgnored', { count: ignoredCount }) || `Restore ${ignoredCount} ignored exception(s)`}
               </button>
             ) : null}

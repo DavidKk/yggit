@@ -814,7 +814,7 @@ export const gitZh: GitMessages = {
     reviewStaleBranchesFailed: '清理超期本地分支失败',
     cleanupGroupMerged: '已合并到主分支 ({branch})',
     cleanupGroupAbandoned: '废弃 / 已失效',
-    cleanupUncheckedIgnoreHint: '确认后，未勾选的条目将自动忽略（作为例外），下次不再提示。',
+    cleanupUncheckedIgnoreHint: '未勾选条目将设为例外，下次不再提示',
     cleanupIgnoreAllBtn: '全部忽略 ({count})',
     cleanupIgnoreSuccess: '已将 {count} 项设为例外，下次不再提示',
     cleanupRestoreIgnored: '恢复 {count} 条已忽略例外',
