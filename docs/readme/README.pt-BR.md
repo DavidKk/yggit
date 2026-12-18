@@ -32,9 +32,24 @@ Visualize o histórico do Git, gerencie worktrees, descubra problemas no reposit
 
 ## Por que escolher o Yggit?
 
-O desenvolvimento moderno envolve cada vez mais múltiplos repositórios, branches paralelos, worktrees isolados e agentes de IA trabalhando ao mesmo tempo. Clientes Git tradicionais costumam se limitar a grades rígidas ou visualizadores simples de diff.
+Na era do AI coding, o gargalo deixou de ser digitar commits isolados e passou a ser **coordenar múltiplos repositórios, branches paralelos, worktrees isolados e vários agentes de IA alterando código ao mesmo tempo**. Clientes Git tradicionais param em grades rígidas e diffs pontuais, deixando desvios e riscos de conflito fragmentados.
 
-O Yggit reúne **clareza orgânica de grafo de commits**, **diagnósticos proativos de repositório** e **um assistente de IA aberto e local-first** em um único workspace — rodando direto no navegador, como servidor local ou como aplicativo desktop independente.
+O Yggit foi projetado como um **plano de controle Git aberto e local-first** — reunindo **clareza orgânica em Árvore do Mundo**, **diagnósticos proativos no Workdesk**, **um assistente de IA aberto** e **governança de equipe opcional auto-hospedada** no navegador, servidor local e desktop nativo.
+
+### No que focamos
+
+- **Clareza e impacto líquido acima de comandos crus** — O DAG orgânico em Árvore do Mundo combinado com diffs líquidos por `merge-base` revela em segundos o que realmente mudou em todo o branch.
+- **Prevenção antecipada em vez de dor no merge** — Varreduras contínuas do Workdesk, Inbox unificada e Radar de Conflitos entre máquinas detectam divergências, worktrees esquecidos e edições sobrepostas antes da integração.
+- **Plano de controle aberto para o seu fluxo atual** — Continue usando seu terminal, IDE e agentes favoritos (Claude, Codex, Cursor, Gemini, Antigravity), unificando a visibilidade via worktrees, ferramentas MCP e Commit Attribution.
+- **Soberania local com adoção progressiva em equipe** — Roda sem cadastro e com mascaramento de segredos no cliente; conecte um Team Server headless apenas quando a equipe precisar de radar compartilhado, regras SOP ou catálogos de workspaces.
+
+### O Yggit é para você?
+
+| Combina muito se você…                                                                                                                                  | Não tenta substituir…                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Coordena vários repositórios, branches, worktrees ou agentes de IA em paralelo e quer um cockpit único para acompanhar estado, diffs líquidos e higiene | **Hospedagem GitHub / GitLab** — O Yggit é um plano de controle local/equipe, não um servidor remoto de código                |
+| Quer um workbench Git visual local-first (Browser Edge, Local Node ou Desktop) com seus próprios modelos de IA e redação reversível de segredos         | **Seu terminal ou IDE** — Continue editando e commitando onde preferir; o Yggit complementa seu fluxo sem aprisionamento      |
+| Precisa de cartões de decisão pré-merge, radar de conflitos, atribuição de IA e guardas SOP sem tirar seus repositórios do host Git atual               | **Fluxo CLI mínimo em branch único** — Para um repositório pequeno e linear usando só `commit/push`, Git CLI ou IDE já bastam |
 
 ---
 

@@ -32,9 +32,24 @@ Visualisiere Git-Verläufe, verwalte Worktrees, erkenne Repository-Probleme frü
 
 ## Warum Yggit?
 
-Moderne Softwareentwicklung umfasst zunehmend mehrere Repositories, parallele Branches, isolierte Worktrees und mehrere KI-Coding-Agents, die gleichzeitig arbeiten. Klassische Git-Clients beschränken sich oft auf starre Linienraster oder einfache Diff-Ansichten.
+Im Zeitalter des AI Coding liegt der Engpass nicht mehr im manuellen Tippen einzelner Commits, sondern in der **Koordination paralleler Branches, isolierter Worktrees, mehrerer Repositories und gleichzeitig arbeitender Coding-Agents**. Klassische Git-Clients bleiben bei starren Git-Grids und Einzel-Diffs stehen, sodass Drift und Merge-Risiken zu spät sichtbar werden.
 
-Yggit vereint **organische Commit-Graph-Klarheit**, **proaktive Repository-Diagnose** und einen **offenen, local-first KI-Assistenten** in einem Workspace – direkt im Browser, als lokaler Server oder als eigenständige Desktop-App.
+Yggit ist als **offene, local-first Git Control Plane** konzipiert – und verbindet **organische Weltenbaum-Klarheit**, **proaktive Workdesk-Diagnosen**, **einen offenen KI-Repository-Assistenten** und **optionale Self-Hosted-Team-Governance** einheitlich im Browser, als lokaler Server und als native Desktop-App.
+
+### Worauf wir uns fokussieren
+
+- **Überblick & Netto-Änderung statt Kommando-Ballast** — Der organische Weltenbaum-DAG zusammen mit `merge-base`-Netto-Diffs macht den tatsächlichen Umfang ganzer Branches in Sekunden greifbar.
+- **Frühwarnung statt spätem Merge-Schmerz** — Kontinuierliche Workdesk-Prüfungen, ein einheitlicher Posteingang (Inbox) und optionales maschinenübergreifendes Conflict Radar erkennen Drift, vergessene Worktrees und überschneidende Änderungen vor dem Merge.
+- **Offene Control Plane für deinen bestehenden Workflow** — Nutze weiter dein gewohntes Terminal, deine IDE und Coding-Agents (Claude, Codex, Cursor, Gemini, Antigravity) und bündele ihre Sichtbarkeit über Worktrees, MCP-Tools und Commit Attribution.
+- **Lokale Datensouveränität & schrittweise Team-Nutzung** — Sofort ohne Account mit clientseitiger Geheimnis-Redaktion nutzbar; ein optionaler Headless Team Server kommt erst hinzu, wenn ein Team geteilte Konfliktwarnungen, SOP-Regeln oder Workspace-Kataloge benötigt.
+
+### Ist Yggit das Richtige für dich?
+
+| Ideal, wenn du…                                                                                                                               | Was wir bewusst nicht ersetzen…                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Mehrere Repositories, Branches, Worktrees oder KI-Coding-Agents parallel steuerst und ein Cockpit für Status, Netto-Diffs & Hygiene suchst    | **GitHub / GitLab Hosting** — Yggit verbindet sich als Control Plane mit deinen Remotes, ist aber kein Git-Hosting-Server    |
+| Eine local-first Git-Workbench (Browser Edge, Local Node oder Desktop) mit eigenen KI-Modellen und umkehrbarer Maskierung möchtest            | **Dein Terminal oder deine IDE** — Code schreiben und committen kannst du überall weiter; Yggit ergänzt ohne Lock-in         |
+| Im Team Pre-Merge-Entscheidungskarten, Conflict Radar, AI Commit Attribution und SOP-Schutz willst, ohne Repositories vom Git-Host umzuziehen | **Minimale Single-Branch-CLI-Nutzung** — Für ein kleines lineares Repo mit `commit/push` reichen Git CLI oder IDE völlig aus |
 
 ---
 
