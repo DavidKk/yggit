@@ -143,6 +143,9 @@ describe('Multi-remote MR normalization, cache isolation & grouped sidebar UI', 
     expect(upstreamGroup?.querySelector('span.rounded-full')?.textContent).toBe('0')
 
     const upstreamAuthBtn = container.querySelector('[data-mr-group-auth="upstream"]') as HTMLButtonElement | null
+    const originGroupTools = container.querySelector('[data-mr-group-tools="origin"]')
+    expect(originGroupTools?.className).toContain('opacity-0')
+    expect(originGroupTools?.className).toContain('group-hover/mrgroup:opacity-100')
     expect(container.querySelector('[data-mr-group-auth="origin"]')).not.toBeNull()
     expect(upstreamAuthBtn).not.toBeNull()
     // Ambiguous section-level key button is hidden in multi-remote mode in favor of per-group auth buttons.

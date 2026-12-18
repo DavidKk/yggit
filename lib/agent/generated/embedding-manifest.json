@@ -6,8 +6,8 @@
   "pooling": "cls",
   "normalize": true,
   "dimensions": 384,
-  "toolsHash": "sha256:f2fe5d1df706e8ad8315451a02ccf0bcb93a1bee828c493c5b25f9ab7151cf8d",
-  "generatedAt": "2026-12-18T04:34:41.562Z",
+  "toolsHash": "sha256:9af1c46e0898e076bffdf7f2e75cdbad3bfdf7a513e4a71d53b6100985d2d49c",
+  "generatedAt": "2026-12-18T08:05:25.186Z",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -620,53 +620,58 @@
       "contentHash": "sha256:4d6ec407e174b931fd8000a388d8e667d6e77cd33a84c80b70a130ee4a9ee8ac"
     },
     {
-      "name": "yggit_select_history_node",
+      "name": "yggit_search_sibling_repo_contracts",
       "offset": 122,
+      "contentHash": "sha256:f1d0255823077fb523acc901b4e8369f9ae6cfb13268cabc0b225d3b021d4e6d"
+    },
+    {
+      "name": "yggit_select_history_node",
+      "offset": 123,
       "contentHash": "sha256:bb628cdb2edcfa719642d4654ba751cb36666f78ff2d81eb670b97cfdde2340c"
     },
     {
       "name": "yggit_select_sidebar_item",
-      "offset": 123,
+      "offset": 124,
       "contentHash": "sha256:2213424cfc2c1a27c78249e31c66b42338a7576bc2a55ad4e2f1beeb4ac2104b"
     },
     {
       "name": "yggit_set_branch_history_filter",
-      "offset": 124,
+      "offset": 125,
       "contentHash": "sha256:5c647a47fb6bb32949737ff6dafd365c2c6b54e06588f54e459f06bc62b3865b"
     },
     {
       "name": "yggit_set_graph_branch_state",
-      "offset": 125,
+      "offset": 126,
       "contentHash": "sha256:d2e60c4cc90932847d0dd3f57dfb55f151551a101bb85333ffd914698e82e1ef"
     },
     {
       "name": "yggit_set_stash_hidden",
-      "offset": 126,
+      "offset": 127,
       "contentHash": "sha256:06d11498d08e97a2074f0e10f4cd06574f4f225a349ffa569de8bc0bdc2ced55"
     },
     {
       "name": "yggit_set_tag_hidden",
-      "offset": 127,
+      "offset": 128,
       "contentHash": "sha256:e9e33a8381ffd405a1c08b6bfb71be3a41a408dbdbebc12c548bad5de2c7ca33"
     },
     {
       "name": "yggit_step_commit_file",
-      "offset": 128,
+      "offset": 129,
       "contentHash": "sha256:091eae0e5a3cc46f88005de9dec925475fe1d952b2eb6238caeec5245b46549a"
     },
     {
       "name": "yggit_switch_project",
-      "offset": 129,
+      "offset": 130,
       "contentHash": "sha256:9df9543742d34a09005edecbd835ba3e2cc68a0d26f4732e4b0f90ce40ec6e3d"
     },
     {
       "name": "yggit_switch_worktree",
-      "offset": 130,
+      "offset": 131,
       "contentHash": "sha256:933af3eeaaef1ec1dc3f39048d638429a9ad3a7a7a9cb731879cfac8fa34c9c6"
     },
     {
       "name": "yggit_write_conflict_worktree_file",
-      "offset": 131,
+      "offset": 132,
       "contentHash": "sha256:839a470013de409c101278540947ce543c4996caa32a10e7542581a67b22839e"
     }
   ]

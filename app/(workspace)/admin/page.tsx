@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: '集中管理团队成员、分组、统一 AI 模型、Git 平台 OAuth 与 MR 治理规范。',
 }
 
-const ALLOWED_SECTIONS = new Set(['users', 'groups', 'models', 'oauth', 'skills', 'governance'])
+const ALLOWED_SECTIONS = new Set(['users', 'groups', 'models', 'oauth', 'skills', 'workspaces', 'governance'])
 
 interface Props {
   searchParams?: Promise<{ tab?: string; [key: string]: string | undefined }>

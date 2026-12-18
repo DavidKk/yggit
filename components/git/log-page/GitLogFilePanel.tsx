@@ -5,6 +5,7 @@ import { type Dispatch, type SetStateAction } from 'react'
 import { LuFileClock, LuFingerprint, LuFolderGit2, LuX } from 'react-icons/lu'
 
 import { BranchCompareHeader } from '@/components/git/commit-panel/BranchCompareHeader'
+import { BranchDecisionCard } from '@/components/git/commit-panel/BranchDecisionCard'
 import { CreateBranchModal, RenameBranchModal } from '@/components/git/GitBranchModal'
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
@@ -360,14 +361,17 @@ export function GitLogRightCommitPane({
         }
         subHeaderSlot={
           branchComparison.session ? (
-            <BranchCompareHeader
-              view={view}
-              session={branchComparison.session}
-              onSelectBase={branchComparison.setBaseBranch}
-              onSwap={branchComparison.swapBranches}
-              onToggleIncludeWorktree={branchComparison.setIncludeWorktree}
-              onQuoteAgent={branchComparison.quoteComparisonToAgent}
-            />
+            <>
+              <BranchCompareHeader
+                view={view}
+                session={branchComparison.session}
+                onSelectBase={branchComparison.setBaseBranch}
+                onSwap={branchComparison.swapBranches}
+                onToggleIncludeWorktree={branchComparison.setIncludeWorktree}
+                onQuoteAgent={branchComparison.quoteComparisonToAgent}
+              />
+              <BranchDecisionCard view={view} branchComparison={branchComparison} />
+            </>
           ) : null
         }
         onSelect={(path, status, scope) => selectCommitFile(path, status, activeIsComparison ? undefined : mr.effectiveConflictRecord, scope)}

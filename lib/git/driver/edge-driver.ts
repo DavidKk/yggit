@@ -1,6 +1,7 @@
 import git from 'isomorphic-git'
 
 import { type BranchFilterCriteria } from '@/lib/agent/branch-audit-helper'
+import { parseCommitAttribution } from '@/lib/git/commit-attribution'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DEFAULT_CONTENT_SEGMENT_BYTES, DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment, sliceContentSegment } from '@/lib/git/content-segments'
 import { EDGE_HANDLE_UPDATED_EVENT } from '@/lib/git/edge-permission'
@@ -432,9 +433,13 @@ export class EdgeGitDriver implements IGitDriver {
           short: entry.oid.slice(0, 7),
           parents: entry.commit.parent || [],
           author: entry.commit.author?.name || 'Unknown',
+          ...(entry.commit.author?.email ? { authorEmail: entry.commit.author.email } : {}),
           date: new Date((entry.commit.author?.timestamp || 0) * 1000).toISOString(),
           refs: [],
           subject: (entry.commit.message || '').split('\n')[0] || '',
+          ...(parseCommitAttribution(entry.commit.message, entry.commit.author?.email)
+            ? { attribution: parseCommitAttribution(entry.commit.message, entry.commit.author?.email) }
+            : {}),
         })),
       }
     } catch {

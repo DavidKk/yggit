@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { parseGitWorktrees } from '@/lib/git/parse'
 import type { GitBranch } from '@/lib/git/types'
 import type { YggitDiagnosticToolName } from '@/lib/mcp/diagnostic-schemas'
+import { findProtectedPathMatches } from '@/lib/team/repo-manifest'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
 import { redactSensitiveContentForAi } from '@/lib/workdesk/sensitive-commit-guard'
 import { checkBranchContainment, getGitUnmergedBranches, getTodayMerges } from '@/services/git/agent-impact'
@@ -17,6 +18,8 @@ import { parsePorcelainDirtyPaths, scanLocalRepoSensitiveFindings } from '@/serv
 import { analyzeUpstreamDiffSignals, collectUpstreamSyncContext, WATCH_DIFF_EXCLUDES } from '@/services/git/watch-context-collectors'
 import { readServerWorkdeskStore } from '@/services/git/workdesk-agent-tasks-store'
 import { resolveBranchConflictsWithSpecialist, submitMergeRequestViaDomainService } from '@/services/specialist/mr-conflict-specialist'
+import { readLocalYggitRepoManifest } from '@/services/team/repo-manifest-reader'
+import { searchLocalSiblingRepoContracts } from '@/services/team/workspace-contract-search'
 
 const execFileAsync = promisify(execFile)
 const GIT_TIMEOUT_MS = 10_000
@@ -425,11 +428,16 @@ export async function getRepoDiagnostics(params: { repoPath: string }): Promise<
       summary: redactSensitiveContentForAi(item.summary || ''),
     }))
 
+  const repoManifest = readLocalYggitRepoManifest(ctx.mainRepoPath) || readLocalYggitRepoManifest(ctx.callerPath)
+  const protectedPathTouches = findProtectedPathMatches([...sensitiveRes.dirtyPaths, ...sensitiveRes.untrackedPaths], repoManifest?.protectedPaths)
+
   return {
     repository: path.basename(ctx.mainRepoPath),
     worktreePath: ctx.callerPath,
     branch: ctx.callerBranch,
     defaultBranch: ctx.defaultBranch,
+    repoManifest,
+    protectedPathTouches,
     sensitiveScan: {
       count: sensitiveRes.findings.length,
       findings: sensitiveRes.findings.slice(0, 25).map((f) => ({
@@ -529,6 +537,17 @@ export async function dispatchDiagnosticMcpTool(name: YggitDiagnosticToolName, a
         targetBranch: typeof args.targetBranch === 'string' ? args.targetBranch : undefined,
         days: typeof args.days === 'number' ? args.days : undefined,
       })
+    case 'yggit_search_sibling_repo_contracts': {
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      if (!query) throw new Error('`query` is required')
+      const hits = await searchLocalSiblingRepoContracts({
+        query,
+        excludeLocalPath: repoPath || undefined,
+        groupFilter: typeof args.groupFilter === 'string' ? args.groupFilter : undefined,
+        limitPerRepo: typeof args.limitPerRepo === 'number' ? args.limitPerRepo : 4,
+      })
+      return { query, totalMatchedRepos: hits.length, hits }
+    }
     case 'yggit_resolve_mr_conflicts': {
       const res = await resolveBranchConflictsWithSpecialist({
         repoPath,

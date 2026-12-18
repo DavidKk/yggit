@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { appendCommitAttributionTrailers } from '@/lib/git/commit-attribution'
 import type { MrCustomCheckRule, MrStageCheckReport } from '@/lib/git/mr-check-events'
 import { type UpsertMergeRequestResult, upsertPlatformMergeRequest } from '@/lib/git/platform-api'
 import { redactSensitiveContentForAi } from '@/lib/workdesk/sensitive-commit-guard'
@@ -461,7 +462,8 @@ export async function finalizeConflictMergeWorktree(params: {
     }
   }
 
-  const msg = params.commitMessage?.trim() || `chore(merge): resolve conflicts merging ${session.sourceBranch} into ${session.targetBranch}`
+  const baseMsg = params.commitMessage?.trim() || `chore(merge): resolve conflicts merging ${session.sourceBranch} into ${session.targetBranch}`
+  const msg = appendCommitAttributionTrailers(baseMsg, { agentName: 'yggi-specialist', taskRef: session.sessionId })
   let mergeCommitSha = ''
   let pushed = false
 

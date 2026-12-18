@@ -611,6 +611,9 @@ function GitCommitPanelInner({
         mrProvider={mrDetail?.provider}
         onOpenMrView={onOpenMrView}
         hideAllFilesView={Boolean(diffRequest)}
+        repo={repo}
+        commitHash={commit.hash}
+        diffRequest={diffRequest}
       />
       {subHeaderSlot}
 

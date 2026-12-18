@@ -10,6 +10,7 @@ import { useMultiRemoteBranchGovernance } from '@/components/git/hooks/useBranch
 import type { RunWithGraphRollback } from '@/components/git/hooks/useOptimisticGitActions'
 import { MrSidebarCollapsibleSection } from '@/components/git/mr/MrSidebarSection'
 import { FloatingMenu, type FloatingMenuItem } from '@/components/git/RefChipsCell'
+import { BranchInboxCollapsibleSection } from '@/components/git/sidebar/BranchInboxSection'
 import { confirmAndCleanArchivedRemotes } from '@/components/git/sidebar/cleanArchivedRemotes'
 import { GitSidebarModalsBundle } from '@/components/git/sidebar/GitSidebarModalsBundle'
 import { type BatchDeleteBranchesModalState } from '@/components/git/sidebar/SidebarModals'
@@ -68,6 +69,7 @@ type Props = {
   onSelect: (selection: GitSelection) => void
   onOpenRepo: (repo: string) => void
   onSwitchWorktree?: (worktreePath: string) => void
+  onSelectWorktreeChanges?: () => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => void
   onDeleteBranch?: (branch: string) => void
@@ -104,6 +106,7 @@ export function GitSidebar({
   onSelect,
   onOpenRepo,
   onSwitchWorktree,
+  onSelectWorktreeChanges,
   onCheckoutBranch,
   onCreateBranch,
   onDeleteBranch,
@@ -728,6 +731,15 @@ export function GitSidebar({
             </section>
           )
         })}
+        <BranchInboxCollapsibleSection
+          view={view}
+          remoteUpdates={remoteUpdates}
+          onViewBranchChanges={onViewBranchChanges}
+          onSelect={onSelect}
+          onSelectMr={onSelectMr}
+          onSwitchWorktree={onSwitchWorktree}
+          onSelectWorktreeChanges={onSelectWorktreeChanges}
+        />
         <MrSidebarCollapsibleSection
           repo={view.repo}
           remoteUrl={view.remoteUrl}

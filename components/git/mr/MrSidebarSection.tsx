@@ -116,7 +116,7 @@ function SingleRemoteMrCollapsibleSection({
 
   if (!supported) return null
 
-  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor) || scope !== 'current'
+  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor)
   const handleAuthorizeToken = () =>
     authorize(
       undefined,
@@ -173,20 +173,6 @@ function SingleRemoteMrCollapsibleSection({
           <Button
             variant="plain"
             size="icon"
-            data-testid="quick-mr-trigger"
-            className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
-            aria-label={target?.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
-            tooltip={target?.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
-            onClick={(e) => {
-              e.stopPropagation()
-              setQuickMrOpen(true)
-            }}
-          >
-            <LuPlus className="size-3.5" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="plain"
-            size="icon"
             className={cn('size-6 shrink-0 hover:enabled:bg-[var(--overlay-08)]', status.state === 'ready' ? 'text-ok' : 'text-ink-soft')}
             aria-label={t('git.mr.manageAuthAction')}
             tooltip={manageAuthLabel}
@@ -214,6 +200,20 @@ function SingleRemoteMrCollapsibleSection({
             }}
           >
             <LuListFilter className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            variant="plain"
+            size="icon"
+            data-testid="quick-mr-trigger"
+            className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
+            aria-label={target?.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            tooltip={target?.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setQuickMrOpen(true)
+            }}
+          >
+            <LuPlus className="size-3.5" aria-hidden="true" />
           </Button>
           <GitSearchDropdown
             label={t('git.mr.searchPlaceholder')}
@@ -333,7 +333,7 @@ function MultiRemoteMrCollapsibleSection({
     return sum
   }, [countsBySource, sources])
 
-  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor) || scope !== 'current'
+  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor)
   const scopeLabels: Record<MrListScope, string> = {
     current: t('git.mr.scopeCurrent'),
     mine: t('git.mr.scopeMine'),
@@ -379,20 +379,6 @@ function MultiRemoteMrCollapsibleSection({
           )}
         >
           <Button
-            variant="plain"
-            size="icon"
-            data-testid="quick-mr-trigger"
-            className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
-            aria-label={sources[0]?.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
-            tooltip={sources[0]?.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
-            onClick={(e) => {
-              e.stopPropagation()
-              setQuickMrTargetSource(sources[0] || null)
-            }}
-          >
-            <LuPlus className="size-3.5" aria-hidden="true" />
-          </Button>
-          <Button
             ref={scopeBtnRef}
             variant="plain"
             size="icon"
@@ -412,6 +398,20 @@ function MultiRemoteMrCollapsibleSection({
             }}
           >
             <LuListFilter className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            variant="plain"
+            size="icon"
+            data-testid="quick-mr-trigger"
+            className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
+            aria-label={sources[0]?.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            tooltip={sources[0]?.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setQuickMrTargetSource(sources[0] || null)
+            }}
+          >
+            <LuPlus className="size-3.5" aria-hidden="true" />
           </Button>
           <GitSearchDropdown
             label={t('git.mr.searchPlaceholder')}

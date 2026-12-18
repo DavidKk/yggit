@@ -21,6 +21,7 @@ import { buildLocalGitEnv } from '@/services/git/local-auth'
 import { sanitizeRevisionArg } from '@/services/git/merge-perspective'
 import { parsePorcelainDirtyPaths, scanLocalRepoSensitiveFindings } from '@/services/git/sensitive-scan'
 import { getClientTeamBindingStatus } from '@/services/team/client-binding'
+import { readLocalYggitRepoManifest } from '@/services/team/repo-manifest-reader'
 
 const execFileAsync = promisify(execFile)
 const CUSTOM_RULES_FILE = () => path.join(DATA_DIR, 'git-projects', 'mr-check-rules.json')
@@ -530,7 +531,11 @@ export async function runMrLifecycleStageChecks(input: RunMrStageChecksInput): P
     })
   }
 
-  const allCustomRules = [...loadPersistedMrCustomCheckRules(), ...(input.extraRules || [])]
+  const repoManifest = readLocalYggitRepoManifest(input.repoPath)
+  const requiredRuleIdSet = new Set(repoManifest?.requiredMrCheckIds || [])
+  const allCustomRules = [...loadPersistedMrCustomCheckRules(), ...(input.extraRules || [])].map((rule) =>
+    requiredRuleIdSet.has(rule.id) && !rule.enabled ? { ...rule, enabled: true } : rule
+  )
   const applicableCustom = filterApplicableMrCheckRules(allCustomRules, {
     stage: input.stage,
     sourceBranch: input.sourceBranch,

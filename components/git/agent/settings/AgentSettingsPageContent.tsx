@@ -43,6 +43,7 @@ const UsersSettingsSection = dynamic(() => import('./UsersSettingsSection').then
 const TeamConnectionSettingsCard = dynamic(() => import('@/components/team/TeamConnectionSettingsCard').then((m) => m.TeamConnectionSettingsCard), { loading })
 const TeamProfileEditor = dynamic(() => import('@/components/team/TeamProfileEditor').then((m) => m.TeamProfileEditor), { loading })
 const TeamTokenEditor = dynamic(() => import('@/components/team/TeamTokenEditor').then((m) => m.TeamTokenEditor), { loading })
+const TeamWorkspaceCatalogCard = dynamic(() => import('@/components/team/TeamWorkspaceCatalogCard').then((m) => m.TeamWorkspaceCatalogCard))
 const TeamTokensPanel = dynamic(() => import('@/components/team/TeamTokensPanel').then((m) => m.TeamTokensPanel), { loading })
 const WorkdeskProgramTaskDetailEditor = dynamic(() => import('./WorkdeskProgramTaskDetailEditor').then((m) => m.WorkdeskProgramTaskDetailEditor), { loading })
 const WorkdeskRuleDetailEditor = dynamic(() => import('./WorkdeskRuleDetailEditor').then((m) => m.WorkdeskRuleDetailEditor), { loading })
@@ -168,7 +169,10 @@ export function AgentSettingsPageContent({
           ) : itemId ? (
             <TeamProfileEditor mode="edit" profileId={itemId} showBackToList />
           ) : (
-            <TeamConnectionSettingsCard />
+            <div className="flex flex-col gap-3">
+              <TeamConnectionSettingsCard />
+              <TeamWorkspaceCatalogCard />
+            </div>
           )}
         </div>
       )}

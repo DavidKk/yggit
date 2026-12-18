@@ -350,6 +350,29 @@ export class TeamVectorKnowledgeStore {
     }))
   }
 
+  async listKnowledgeChunksByDocIds(docIds: string[], limit = 20): Promise<TeamKnowledgeChunkItem[]> {
+    const cleanIds = [...new Set(docIds.map((id) => id.trim()).filter(Boolean))].slice(0, 16)
+    if (cleanIds.length === 0) return []
+    const clampedLimit = Math.min(40, Math.max(1, limit))
+    const res = await this.db.query(
+      `SELECT id, doc_id, repo_scope, heading, content, updated_at
+       FROM team_knowledge_chunks
+       WHERE doc_id = ANY($1::text[])
+       ORDER BY doc_id ASC, id ASC
+       LIMIT $2`,
+      [cleanIds, clampedLimit]
+    )
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      docId: String(r.doc_id),
+      repoScope: String(r.repo_scope),
+      heading: String(r.heading),
+      content: String(r.content),
+      score: 1,
+      updatedAt: new Date(String(r.updated_at || Date.now())).toISOString(),
+    }))
+  }
+
   // --- Cross-Machine / Cross-Teammate Branch Activity Heartbeats ---
 
   async reportBranchActivity(params: { repoIdentity: string; userId: string; username: string; branch: string; machineLabel?: string; touchedPaths: string[] }): Promise<void> {

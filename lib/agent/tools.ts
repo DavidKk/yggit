@@ -11,6 +11,7 @@ import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { executeClientDiscoverTools, TOOL_DISCOVER_DEFINITION, TOOL_DISCOVER_NAME } from '@/lib/agent/tool-discovery'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
+import { WORKSPACE_CONTRACT_AGENT_TOOLS } from '@/lib/agent/workspace-contract-tools'
 import { getDriverMode } from '@/lib/git/driver'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
 import type { WorkdeskBatchExecutionReport, WorkdeskBatchProgressSnapshot } from '@/lib/workdesk/batch-queue-types'
@@ -535,6 +536,7 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
   ...ROLLBACK_AGENT_TOOLS,
   ...WORKDESK_AGENT_TOOLS,
   ...CROSS_SCOPE_AGENT_TOOLS,
+  ...WORKSPACE_CONTRACT_AGENT_TOOLS,
   TOOL_DISCOVER_DEFINITION,
 ]
 

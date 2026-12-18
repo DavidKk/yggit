@@ -69,6 +69,43 @@ export interface TeamSkillMessages {
   teamAdminMrRuleSeverityBlocking?: string
   teamAdminMrRuleSeverityWarning?: string
   teamAdminMrRuleSeverityInfo?: string
+  teamAdminMrRuleGroupScopeAria?: string
+  branchDecisionProtectedBadge?: string
+  branchInboxWorktreeLabel?: string
+  branchInboxWorktreeTag?: string
+  branchInboxSensitiveLabel?: string
+  branchInboxCaseLabel?: string
+  branchInboxMrConflictTag?: string
+  branchInboxMrCiFailTag?: string
+  branchInboxMrOpenTag?: string
+  branchInboxRemoteSyncTag?: string
+  branchInboxWorktreeDirtyTag?: string
+  branchInboxHeaderTooltip?: string
+  branchInboxTipSensitiveTitle?: string
+  branchInboxTipSensitiveHint?: string
+  branchInboxTipCaseTitle?: string
+  branchInboxTipCaseHint?: string
+  branchInboxTipWorktreeTitle?: string
+  branchInboxTipWorktreeMeta?: string
+  branchInboxTipWorktreeHint?: string
+  branchInboxTipSecondaryWtTitle?: string
+  branchInboxTipSecondaryWtHint?: string
+  branchInboxTipMrTitle?: string
+  branchInboxTipMrHint?: string
+  branchInboxTipConflictTitle?: string
+  branchInboxTipConflictRadar?: string
+  branchInboxTipConflictLocal?: string
+  branchInboxTipConflictHint?: string
+  branchInboxTipAgentTitle?: string
+  branchInboxTipAgentMeta?: string
+  branchInboxTipAgentHint?: string
+  branchInboxTipRemoteTitle?: string
+  branchInboxTipRemoteMeta?: string
+  branchInboxTipRemoteHint?: string
+  branchInboxTipAheadTitle?: string
+  branchInboxTipAheadMeta?: string
+  branchInboxTipAheadHint?: string
+  branchInboxTipOwnerLabel?: string
 }
 
 export const teamSkillsEn: Required<TeamSkillMessages> = {
@@ -142,6 +179,44 @@ export const teamSkillsEn: Required<TeamSkillMessages> = {
   teamAdminMrRuleSeverityBlocking: 'Blocking',
   teamAdminMrRuleSeverityWarning: 'Warning',
   teamAdminMrRuleSeverityInfo: 'Info',
+  teamAdminMrRuleGroupScopeAria: 'Target group scope for {name}',
+  branchDecisionProtectedBadge: 'Protected {count}',
+  branchInboxWorktreeLabel: 'Uncommitted changes',
+  branchInboxWorktreeTag: '{count} files',
+  branchInboxSensitiveLabel: 'Sensitive alert',
+  branchInboxCaseLabel: 'Case collision',
+  branchInboxMrConflictTag: 'Conflict',
+  branchInboxMrCiFailTag: 'CI failed',
+  branchInboxMrOpenTag: 'MR',
+  branchInboxRemoteSyncTag: 'Pull',
+  branchInboxWorktreeDirtyTag: 'Dirty',
+  branchInboxHeaderTooltip:
+    'Collects high-signal items needing immediate action: secret/case alerts, teammate collisions, dirty worktrees, blocked/failing MRs, Agent commits awaiting review, remote pulls, and unmerged ahead branches.',
+  branchInboxTipSensitiveTitle: 'Sensitive Secret / Credential Alert',
+  branchInboxTipSensitiveHint: 'Click to inspect flagged files and redact or clean before pushing',
+  branchInboxTipCaseTitle: 'Filename Case Collision',
+  branchInboxTipCaseHint: 'Click to open workspace files and resolve cross-OS path conflict',
+  branchInboxTipWorktreeTitle: 'Uncommitted Workspace Changes',
+  branchInboxTipWorktreeMeta: '{files} files · +{ins} / -{del} lines',
+  branchInboxTipWorktreeHint: 'Click to open the staging and AI commit panel',
+  branchInboxTipSecondaryWtTitle: 'Dirty Secondary Worktree',
+  branchInboxTipSecondaryWtHint: 'Click to switch workbench to this Worktree',
+  branchInboxTipMrTitle: 'Blocked / Failing Merge Request',
+  branchInboxTipMrHint: 'Click to open MR detail panel and inspect CI / conflicts',
+  branchInboxTipConflictTitle: 'Team Collision / Merge Conflict',
+  branchInboxTipConflictRadar: 'Overlaps with @{peers}',
+  branchInboxTipConflictLocal: '{count} conflict file(s) detected locally',
+  branchInboxTipConflictHint: 'Click to inspect net diff or launch Conflict Specialist',
+  branchInboxTipAgentTitle: 'AI Agent Branch Awaiting Review',
+  branchInboxTipAgentMeta: '{agent} · {agentCount} Agent / {humanCount} Human · +{ahead} ahead',
+  branchInboxTipAgentHint: 'Click to open 30s Branch Decision Brief and 1-click Quick MR',
+  branchInboxTipRemoteTitle: 'Upstream Commits Available',
+  branchInboxTipRemoteMeta: 'Remote tracking ref {remote} has new commits',
+  branchInboxTipRemoteHint: 'Click to highlight this remote branch in history',
+  branchInboxTipAheadTitle: 'Unmerged Branch Pending MR',
+  branchInboxTipAheadMeta: '+{ahead} commit(s) ahead of trunk without an open MR',
+  branchInboxTipAheadHint: 'Click to review net diff and launch Quick MR',
+  branchInboxTipOwnerLabel: 'Owner',
 }
 
 export const teamSkillsZh: Required<TeamSkillMessages> = {
@@ -215,6 +290,43 @@ export const teamSkillsZh: Required<TeamSkillMessages> = {
   teamAdminMrRuleSeverityBlocking: '阻断',
   teamAdminMrRuleSeverityWarning: '警告',
   teamAdminMrRuleSeverityInfo: '提示',
+  teamAdminMrRuleGroupScopeAria: '{name} 适用分组范围',
+  branchDecisionProtectedBadge: '受保护路径 {count}',
+  branchInboxWorktreeLabel: '未提交更改',
+  branchInboxWorktreeTag: '{count} 文件',
+  branchInboxSensitiveLabel: '敏感风险告警',
+  branchInboxCaseLabel: '大小写冲突',
+  branchInboxMrConflictTag: 'MR 冲突',
+  branchInboxMrCiFailTag: 'CI 失败',
+  branchInboxMrOpenTag: 'MR',
+  branchInboxRemoteSyncTag: '待拉取',
+  branchInboxWorktreeDirtyTag: '有改动',
+  branchInboxHeaderTooltip: '汇总当前仓库需立即处理的高优事项：敏感/大小写告警、团队撞车冲突、未提交工作区、阻塞/失败 MR、Agent 待验收分支、远端待拉取提交及未合入分支。',
+  branchInboxTipSensitiveTitle: '敏感凭证 / 密钥阻断告警',
+  branchInboxTipSensitiveHint: '点击打开对应工作区或分支，先脱敏/清理后再提交推送',
+  branchInboxTipCaseTitle: '文件名大小写冲突',
+  branchInboxTipCaseHint: '点击定位工作区变更并修正跨系统文件名大小写不一致',
+  branchInboxTipWorktreeTitle: '当前工作区存在未提交更改',
+  branchInboxTipWorktreeMeta: '共 {files} 个改动文件 · 新增 +{ins} / 删除 -{del} 行',
+  branchInboxTipWorktreeHint: '点击进入右侧暂存与 AI 生成提交面板',
+  branchInboxTipSecondaryWtTitle: '次级 Worktree 有未提交改动',
+  branchInboxTipSecondaryWtHint: '点击切换当前工作台至该 Worktree 处理改动',
+  branchInboxTipMrTitle: 'MR 合并阻塞或 CI 失败',
+  branchInboxTipMrHint: '点击打开右侧 MR 详情与流水线诊断面板',
+  branchInboxTipConflictTitle: '跨机撞车或本地合并冲突',
+  branchInboxTipConflictRadar: '与团队成员 {peers} 修改重叠/冲突',
+  branchInboxTipConflictLocal: '检测到 {count} 处待消解合并冲突',
+  branchInboxTipConflictHint: '点击查看分支净变更或启动冲突消解专家',
+  branchInboxTipAgentTitle: 'AI Agent 分支待人类验收',
+  branchInboxTipAgentMeta: '{agent} · Agent {agentCount} 提交 / 人类 {humanCount} 提交 · 领先 {ahead}',
+  branchInboxTipAgentHint: '点击打开 30 秒决策摘要并一键发起 Quick MR',
+  branchInboxTipRemoteTitle: '上游远端分支有新提交',
+  branchInboxTipRemoteMeta: '远端追踪分支 {remote} 领先当前本地分支',
+  branchInboxTipRemoteHint: '点击在提交图谱定位并查看上游最新变更',
+  branchInboxTipAheadTitle: '领先主干的未合入分支',
+  branchInboxTipAheadMeta: '领先主干 {ahead} 个提交且尚未检测到对应 Open MR',
+  branchInboxTipAheadHint: '点击审阅分支整体净变更并快捷提单',
+  branchInboxTipOwnerLabel: '负责人',
 }
 
 export const teamSkillsCht: Required<TeamSkillMessages> = {
@@ -288,4 +400,41 @@ export const teamSkillsCht: Required<TeamSkillMessages> = {
   teamAdminMrRuleSeverityBlocking: '阻斷',
   teamAdminMrRuleSeverityWarning: '警告',
   teamAdminMrRuleSeverityInfo: '提示',
+  teamAdminMrRuleGroupScopeAria: '{name} 適用分組範圍',
+  branchDecisionProtectedBadge: '受保護路徑 {count}',
+  branchInboxWorktreeLabel: '未提交異動',
+  branchInboxWorktreeTag: '{count} 檔案',
+  branchInboxSensitiveLabel: '敏感風險告警',
+  branchInboxCaseLabel: '大小寫衝突',
+  branchInboxMrConflictTag: 'MR 衝突',
+  branchInboxMrCiFailTag: 'CI 失敗',
+  branchInboxMrOpenTag: 'MR',
+  branchInboxRemoteSyncTag: '待拉取',
+  branchInboxWorktreeDirtyTag: '有異動',
+  branchInboxHeaderTooltip: '彙總目前儲存庫需立即處理的高優事項：敏感/大小寫告警、團隊撞車衝突、未提交工作區、阻塞/失敗 MR、Agent 待驗收分支、遠端待拉取提交及未合併分支。',
+  branchInboxTipSensitiveTitle: '敏感憑證 / 金鑰阻斷告警',
+  branchInboxTipSensitiveHint: '點擊開啟對應工作區或分支，先去敏/清理後再提交推送',
+  branchInboxTipCaseTitle: '檔案名稱大小寫衝突',
+  branchInboxTipCaseHint: '點擊定位工作區異動並修正跨系統檔案大小寫不一致',
+  branchInboxTipWorktreeTitle: '目前工作區存在未提交異動',
+  branchInboxTipWorktreeMeta: '共 {files} 個異動檔案 · 新增 +{ins} / 刪除 -{del} 行',
+  branchInboxTipWorktreeHint: '點擊進入右側暫存與 AI 生成提交面板',
+  branchInboxTipSecondaryWtTitle: '次級 Worktree 有未提交異動',
+  branchInboxTipSecondaryWtHint: '點擊切換目前工作台至該 Worktree 處理異動',
+  branchInboxTipMrTitle: 'MR 合併阻塞或 CI 失敗',
+  branchInboxTipMrHint: '點擊開啟右側 MR 詳情與流水線診斷面板',
+  branchInboxTipConflictTitle: '跨機撞車或本機合併衝突',
+  branchInboxTipConflictRadar: '與團隊成員 {peers} 修改重疊/衝突',
+  branchInboxTipConflictLocal: '偵測到 {count} 處待消解合併衝突',
+  branchInboxTipConflictHint: '點擊查看分支淨異動或啟動衝突消解專家',
+  branchInboxTipAgentTitle: 'AI Agent 分支待人類驗收',
+  branchInboxTipAgentMeta: '{agent} · Agent {agentCount} 提交 / 人類 {humanCount} 提交 · 領先 {ahead}',
+  branchInboxTipAgentHint: '點擊開啟 30 秒決策摘要並一鍵發起 Quick MR',
+  branchInboxTipRemoteTitle: '上游遠端分支有新提交',
+  branchInboxTipRemoteMeta: '遠端追蹤分支 {remote} 領先目前本機分支',
+  branchInboxTipRemoteHint: '點擊在提交圖譜定位並查看上游最新異動',
+  branchInboxTipAheadTitle: '領先主幹的未合併分支',
+  branchInboxTipAheadMeta: '領先主幹 {ahead} 個提交且尚未偵測到對應 Open MR',
+  branchInboxTipAheadHint: '點擊審閱分支整體淨異動並快捷發起 MR',
+  branchInboxTipOwnerLabel: '負責人',
 }

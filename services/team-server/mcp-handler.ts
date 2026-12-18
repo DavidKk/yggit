@@ -1,8 +1,11 @@
+import { normalizeRadarRepoIdentity } from '@/lib/team/conflict-radar'
 import type { TeamMemoryKind, TeamUserSummary } from '@/lib/team/types'
 
 import type { TeamAuthAndConfigStore } from './auth-store'
+import type { TeamDbClient } from './db'
 import { computeTeamEmbedding } from './llm-gateway'
 import type { TeamVectorKnowledgeStore } from './vector-store'
+import { filterWorkspaceCatalogsForUser, listTeamWorkspaceCatalogs } from './workspace-routes'
 
 const TEAM_MCP_PROTOCOL_VERSION = '2025-03-26'
 const SUPPORTED_VERSIONS = new Set(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'])
@@ -88,13 +91,36 @@ export const TEAM_SERVER_MCP_TOOLS = [
   },
   {
     name: 'yggit_get_team_governance',
-    description: 'Fetch active team-wide Skills, mandatory hygiene guards, and 4-stage MR custom check policies.',
+    description: 'Fetch active group-scoped team Skills, mandatory hygiene guards, 4-stage MR custom check policies, and optional linked Spec knowledge chunks.',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: {
+        repoIdentity: { type: 'string', description: 'Optional canonical repository identity (e.g. github.com/org/repo).' },
+        teamSpecDocIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional Spec document IDs (from .yggit.json teamSpecDocIds) to hydrate linked knowledge chunks.',
+        },
+      },
       additionalProperties: false,
     },
     annotations: { title: 'Get Team Governance Rules', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'yggit_query_workspace_contracts',
+    description:
+      'Read-only cross-repository contract & MR search across sibling repositories in the user’s Team Multi-Repo Workspace Catalogs to prevent upstream/downstream API or schema drift.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'API endpoint, DTO/schema symbol, or contract keyword to verify across sibling repositories.' },
+        workspaceId: { type: 'string', description: 'Optional workspace catalog ID to narrow the sibling repository search.' },
+        limit: { type: 'number', description: 'Maximum matches per sibling repository (default: 3).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Query Cross-Repo Workspace Contracts', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ] as const
 
@@ -111,8 +137,9 @@ export async function handleTeamMcpJsonRpc(params: {
   user: TeamUserSummary
   authStore: TeamAuthAndConfigStore
   vectorStore: TeamVectorKnowledgeStore
+  db?: TeamDbClient
 }): Promise<{ status: number; body: unknown | null }> {
-  const { payload, user, authStore, vectorStore } = params
+  const { payload, user, authStore, vectorStore, db } = params
 
   const handleOne = async (raw: unknown): Promise<Record<string, unknown> | null> => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return rpcErr(null, -32600, 'Invalid Request')
@@ -146,7 +173,7 @@ export async function handleTeamMcpJsonRpc(params: {
         if (!known) return rpcErr(id, -32602, `Unknown team MCP tool: ${toolName}`)
 
         try {
-          const result = await dispatchTeamMcpTool({ toolName, args, user, authStore, vectorStore })
+          const result = await dispatchTeamMcpTool({ toolName, args, user, authStore, vectorStore, db })
           return rpcOk(id, { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], isError: false })
         } catch (err) {
           return rpcOk(id, { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true })
@@ -171,8 +198,9 @@ async function dispatchTeamMcpTool(params: {
   user: TeamUserSummary
   authStore: TeamAuthAndConfigStore
   vectorStore: TeamVectorKnowledgeStore
+  db?: TeamDbClient
 }): Promise<Record<string, unknown>> {
-  const { toolName, args, user, authStore, vectorStore } = params
+  const { toolName, args, user, authStore, vectorStore, db } = params
   const repoIdentity = typeof args.repoIdentity === 'string' ? args.repoIdentity.trim() : ''
 
   switch (toolName) {
@@ -252,7 +280,61 @@ async function dispatchTeamMcpTool(params: {
 
     case 'yggit_get_team_governance': {
       const governance = await authStore.getEffectiveGovernanceBundle(user)
-      return { governance }
+      const teamSpecDocIds = Array.isArray(args.teamSpecDocIds) ? args.teamSpecDocIds.filter((x): x is string => typeof x === 'string') : []
+      const linkedSpecChunks = teamSpecDocIds.length > 0 ? await vectorStore.listKnowledgeChunksByDocIds(teamSpecDocIds) : []
+      return {
+        ...(repoIdentity ? { repoIdentity } : {}),
+        activeGroupIds: user.groupIds || [],
+        governance,
+        linkedSpecChunks,
+      }
+    }
+
+    case 'yggit_query_workspace_contracts': {
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      const workspaceId = typeof args.workspaceId === 'string' ? args.workspaceId.trim() : ''
+      const perRepoLimit = Math.min(8, Math.max(1, typeof args.limit === 'number' ? args.limit : 3))
+      const allWorkspaces = db ? filterWorkspaceCatalogsForUser(await listTeamWorkspaceCatalogs(db), user) : []
+      const targetWorkspaces = workspaceId ? allWorkspaces.filter((ws) => ws.id === workspaceId) : allWorkspaces
+      const embedding = query ? await computeTeamEmbedding(authStore, query) : null
+
+      const repoMap = new Map<string, { repoIdentity: string; remoteUrl: string; defaultBranch: string; roleTag?: string; workspaceName: string }>()
+      for (const ws of targetWorkspaces) {
+        for (const repo of ws.repos) {
+          const idKey = normalizeRadarRepoIdentity(repo.remoteUrl)
+          if (!idKey || repoMap.has(idKey)) continue
+          repoMap.set(idKey, {
+            repoIdentity: idKey,
+            remoteUrl: repo.remoteUrl,
+            defaultBranch: repo.defaultBranch,
+            roleTag: repo.roleTag,
+            workspaceName: ws.name,
+          })
+        }
+      }
+
+      const contractMatches = await Promise.all(
+        Array.from(repoMap.values())
+          .slice(0, 16)
+          .map(async (entry) => {
+            const [recentMrs, specChunks] = await Promise.all([
+              vectorStore.searchMrKnowledge({ repoIdentity: entry.repoIdentity, queryText: query, queryEmbedding: embedding, limit: perRepoLimit }),
+              vectorStore.searchKnowledgeChunks({ repoIdentity: entry.repoIdentity, queryText: query, queryEmbedding: embedding, limit: perRepoLimit }),
+            ])
+            return {
+              ...entry,
+              recentMrs,
+              specChunks,
+            }
+          })
+      )
+
+      return {
+        query,
+        usedVectorEmbedding: Boolean(embedding),
+        workspaces: targetWorkspaces.map((ws) => ({ id: ws.id, name: ws.name, repoCount: ws.repos.length })),
+        contractMatches: contractMatches.filter((m) => m.recentMrs.length > 0 || m.specChunks.length > 0),
+      }
     }
 
     default:

@@ -35,6 +35,13 @@ export type GitBranch = {
   date?: string
 }
 
+export interface GitCommitAttribution {
+  kind: 'human' | 'agent'
+  agentName?: string
+  taskRef?: string
+  coAuthors?: string[]
+}
+
 export type GitCommit = {
   hash: string
   short: string
@@ -46,6 +53,7 @@ export type GitCommit = {
   committerEmail?: string
   committerAvatarUrl?: string
   mrRef?: string
+  attribution?: GitCommitAttribution
   date: string
   refs: string[]
   subject: string

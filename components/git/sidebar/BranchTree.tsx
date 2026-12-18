@@ -1,16 +1,19 @@
 'use client'
 
 import React from 'react'
-import { LuChevronDown, LuChevronRight, LuFolder } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuFolder, LuRadar, LuTriangleAlert } from 'react-icons/lu'
 
 import { BranchCiBadge, FolderCiDot, resolveBranchCiSummary, summarizeFolderCiIssues } from '@/components/git/mr/BranchCiBadge'
 import { RemoteBranchGovernanceBadges } from '@/components/git/mr/RemoteBranchGovernanceBadges'
 import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Tooltip } from '@/components/sk'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { resolveBranchGovernanceForItem } from '@/lib/git/branch-governance'
 import type { BranchCiStatusSummary, PlatformBranchGovernance } from '@/lib/git/platform-mr-types'
 import type { GitRemoteProbe, GitSelection } from '@/lib/git/types'
+import type { MessageKey } from '@/lib/i18n'
+import type { TeamConflictRadarWarning } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
 import { LocalBranchStatusBadges, SidebarRow, SidebarSoloBadge } from './SidebarRow'
@@ -37,6 +40,7 @@ export interface BranchTreeProps {
   repo?: string
   updateByName?: Map<string, GitRemoteProbe>
   ciByBranch?: Map<string, BranchCiStatusSummary>
+  radarByBranch?: Map<string, TeamConflictRadarWarning[]>
   governance?: PlatformBranchGovernance
   governanceByRemoteName?: Map<string, PlatformBranchGovernance>
   remoteSource?: string
@@ -47,6 +51,22 @@ export interface BranchTreeProps {
   onBranchClick?: (event: React.MouseEvent | undefined, item: BranchItem, kind: 'local' | 'remote') => void
   onBranchHoverStart?: (branchName: string) => void
   onBranchHoverEnd?: () => void
+}
+
+function resolveRadarBranchWarning(
+  item: BranchItem,
+  kind: 'local' | 'remote',
+  remoteSource: string | undefined,
+  radarByBranch?: Map<string, TeamConflictRadarWarning[]>
+): TeamConflictRadarWarning | undefined {
+  if (!radarByBranch || radarByBranch.size === 0) return undefined
+  const cleanRemote = kind === 'remote' && remoteSource && item.name.startsWith(`${remoteSource}/`) ? item.name.slice(remoteSource.length + 1) : item.path || item.name
+  const candidates = [item.name, item.path, cleanRemote].filter(Boolean)
+  for (const key of candidates) {
+    const warnings = radarByBranch.get(key)
+    if (warnings && warnings.length > 0) return warnings[0]
+  }
+  return undefined
 }
 
 export function BranchTree({
@@ -70,6 +90,7 @@ export function BranchTree({
   repo: _repo,
   updateByName,
   ciByBranch,
+  radarByBranch,
   governance,
   governanceByRemoteName,
   remoteSource,
@@ -101,6 +122,14 @@ export function BranchTree({
             governanceByRemoteName,
           })
           const itemKey = `${kind}:${node.item.name}`
+          const radarWarning = resolveRadarBranchWarning(node.item, kind, remoteSource, radarByBranch)
+          const radarCount = radarWarning ? (radarWarning.conflictFiles.length > 0 ? radarWarning.conflictFiles.length : radarWarning.overlappingPaths.length) : 0
+          const radarTooltip = radarWarning
+            ? (t('gitAgent.teamRadarSidebarTooltip' as MessageKey) || 'Team conflict radar: @{username} ({machine}) · {count} file(s)')
+                .replace('{username}', radarWarning.username)
+                .replace('{machine}', radarWarning.machineLabel)
+                .replace('{count}', String(radarCount))
+            : ''
           const spotlightTarget = sidebarSpotlightMap?.get(itemKey)
           const isSelected = Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}`
           return (
@@ -134,15 +163,30 @@ export function BranchTree({
               kind={kind}
               leftSlot={visibleCiSummary ? <BranchCiBadge summary={visibleCiSummary} ahead={kind === 'local' ? node.item.ahead : undefined} /> : undefined}
               statusSlot={
-                govTarget ? (
-                  <RemoteBranchGovernanceBadges
-                    branchPath={govTarget.branchPath}
-                    branchName={govTarget.branchName}
-                    remoteSource={govTarget.remoteSource}
-                    upstream={govTarget.upstream}
-                    governance={govTarget.governance}
-                    active={isSelected}
-                  />
+                govTarget || radarWarning ? (
+                  <span className="inline-flex items-center gap-1">
+                    {radarWarning ? (
+                      <Tooltip content={radarTooltip} placement="top">
+                        <span
+                          data-branch-radar-status={radarWarning.severity}
+                          aria-label={radarTooltip}
+                          className={cn('inline-flex size-4 shrink-0 items-center justify-center rounded', radarWarning.severity === 'error' ? 'text-fail' : 'text-warn')}
+                        >
+                          {radarWarning.severity === 'error' ? <LuTriangleAlert className="size-3" aria-hidden="true" /> : <LuRadar className="size-3" aria-hidden="true" />}
+                        </span>
+                      </Tooltip>
+                    ) : null}
+                    {govTarget ? (
+                      <RemoteBranchGovernanceBadges
+                        branchPath={govTarget.branchPath}
+                        branchName={govTarget.branchName}
+                        remoteSource={govTarget.remoteSource}
+                        upstream={govTarget.upstream}
+                        governance={govTarget.governance}
+                        active={isSelected}
+                      />
+                    ) : null}
+                  </span>
                 ) : undefined
               }
               onSetUpstream={onSetUpstream ? () => onSetUpstream(node.item!.name) : undefined}

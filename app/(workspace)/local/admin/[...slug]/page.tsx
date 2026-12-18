@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 
-const ALLOWED_SECTIONS = new Set(['users', 'groups', 'models', 'oauth', 'skills', 'governance'])
+const ALLOWED_SECTIONS = new Set(['users', 'groups', 'models', 'oauth', 'skills', 'workspaces', 'governance'])
 
 export default async function LocalAdminSlugRedirectPage({ params }: { params: Promise<{ slug?: string[] }> }) {
   const { slug } = await params

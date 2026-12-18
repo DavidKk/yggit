@@ -84,23 +84,23 @@
 
 ### 5.1 待办事项（按优先级推进）
 
-- [ ] **TODO-1（P0 · 人懂 Agent）人机混合提交标识与按分组/成员/Agent 过滤图谱**
+- [x] **TODO-1（P0 · 人懂 Agent）人机混合提交标识与按分组/成员/Agent 过滤图谱**
   - 标准化 Commit Trailers（如 `Generated-By`、`Agent-Task`、`Co-authored-by`），在 AI Commit 与 Specialist 冲突消解/MR 流程自动注入；
   - 在 Commit Graph 与分支总变更（Branch Net Diff）用轻量徽标区分「人类提交」与「不同 Agent 提交」；
   - 联动「多分支只看聚焦」与「团队分组（`team_groups`）」，支持按某个团队分组、成员或 Agent 过滤/高亮提交树。
-- [ ] **TODO-2（P0 · 人懂 Agent）基于 Branch Net Diff 的「30 秒 Agent 决策摘要与待验收收件箱」**
+- [x] **TODO-2（P0 · 人懂 Agent）基于 Branch Net Diff 的「30 秒 Agent 决策摘要与待验收收件箱」**
   - 在分支总变更之上生成面向拍板的结构化影响摘要（一句话改动意图、公共契约/高风险破坏面、`merge-tree` 冲突预判、CI/MR 检查结果）；
   - 提供轻量关注列表（Branch Inbox）：收拢「Agent 已跑完待人类验收的分支」、「触碰我负责目录的分支」、「与我当前分支存在潜在冲突的分支」，看完一键触发 Quick MR。
-- [ ] **TODO-3（P0 · 人机防撞车）跨机团队冲突雷达接入客户端通知与图谱高亮**
+- [x] **TODO-3（P0 · 人机防撞车）跨机团队冲突雷达接入客户端通知与图谱高亮**
   - 将 Team Server 已落地的 `team_branch_activities`（`yggit_report_team_branch_activity` / `yggit_get_team_branch_activity`）与本地 `git merge-tree` 静默预检、Tauri 桌面系统通知打通；
   - 当同事或另一台机器的并行 Agent 正在修改同一核心文件或产生预合并冲突时，桌面通知提前预警，点击直接聚焦双分支与冲突文件。
-- [ ] **TODO-4（P1 · Agent 工具与 SOP）仓库级 `.yggit.json` 规范声明 + 按团队分组定向下发 SOP**
+- [x] **TODO-4（P1 · Agent 工具与 SOP）仓库级 `.yggit.json` 规范声明 + 按团队分组定向下发 SOP**
   - 支持在仓库根目录放置轻量 `.yggit.json`（声明受保护高风险目录、必选 MR 检查阶段、关联的 `pgvector` 架构规范 `docId`、推荐 Skills/Watch 规则）；
   - 结合 `/admin/groups` 团队分组，支持按分组（如前端组、基础架构组）向 `yggit_get_team_governance` 定向下发专属 Skills、Prompts 与 MR 门禁，让任意接入仓库的外部 Agent 自动对齐团队 SOP。
-- [ ] **TODO-5（P1 · Agent 工具与 SOP）轻量团队多仓库工作区清单 + 跨仓库契约感知 MCP 工具**
+- [x] **TODO-5（P1 · Agent 工具与 SOP）轻量团队多仓库工作区清单 + 跨仓库契约感知 MCP 工具**
   - 支持按项目/分组定义关联仓库集合（URL + 默认基线分支），新人客户端一键批量导入 Catalog；
   - 为本地与 Team MCP 提供只读跨仓库契约检索工具，辅助前端/下游 Agent 自动核对关联仓库近期接口或 Schema 变更，防止多仓库契约漂移。
-- [ ] **TODO-6（P2 · 协作锚点）Deep Linking 统一深度链接**
+- [x] **TODO-6（P2 · 协作锚点）Deep Linking 统一深度链接**
   - 支持生成指向特定仓库、分支总变更、Commit 或冲突现场的统一链接，方便 Agent 在简报中输出可点击跳转锚点，或成员在 IM 群一键分享问题现场。
 
 ### 5.2 明确不做的传统重包袱（Non-Goals）

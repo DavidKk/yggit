@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T04:34:41.562Z",
-  "toolsHash": "sha256:f2fe5d1df706e8ad8315451a02ccf0bcb93a1bee828c493c5b25f9ab7151cf8d",
+  "generatedAt": "2026-12-18T08:05:25.186Z",
+  "toolsHash": "sha256:9af1c46e0898e076bffdf7f2e75cdbad3bfdf7a513e4a71d53b6100985d2d49c",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -939,6 +939,13 @@
       "parametersText": "query\noffset\nlimit",
       "aliases": [],
       "contentHash": "sha256:4d6ec407e174b931fd8000a388d8e667d6e77cd33a84c80b70a130ee4a9ee8ac"
+    },
+    {
+      "name": "yggit_search_sibling_repo_contracts",
+      "description": "Read-only cross-repository contract search across sibling local repositories in the user’s Yggit catalog. Finds matching API routes, schemas, DTOs, OpenAPI/Proto/GraphQL definitions, and recent related commits to prevent multi-repo API or contract drift.",
+      "parametersText": "query: Contract keyword, endpoint path, DTO/schema name, or symbol to search across sibling repositories.\ngroupFilter: Optional workspace folder/group filter to narrow sibling repositories.\nlimitPerRepo: Maximum matches returned per sibling repository (default: 4, max: 10).",
+      "aliases": ["跨仓库契约检索", "查兄弟仓库接口", "跨库Schema对齐", "关联仓库API变更", "search sibling repo contracts", "cross repo schema check"],
+      "contentHash": "sha256:f1d0255823077fb523acc901b4e8369f9ae6cfb13268cabc0b225d3b021d4e6d"
     },
     {
       "name": "yggit_select_history_node",

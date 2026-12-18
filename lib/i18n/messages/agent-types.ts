@@ -1,10 +1,12 @@
+import type { TeamCollabMessages } from '@/lib/i18n/messages/parts/agent/team-collab-locales'
 import type { TeamGroupMessages } from '@/lib/i18n/messages/parts/agent/team-groups-locales'
 import type { TeamSkillMessages } from '@/lib/i18n/messages/parts/agent/team-skills-locales'
 
 /**
  * Type definition for Git Agent messages across all supported locales.
  */
-export type GitAgentMessages = TeamGroupMessages &
+export type GitAgentMessages = TeamCollabMessages &
+  TeamGroupMessages &
   TeamSkillMessages & {
     storageTitle: string
     storageDesc: string
@@ -1596,4 +1598,42 @@ export type GitAgentMessages = TeamGroupMessages &
     adminOpenConsoleBtn?: string
     adminSwitchToPersonalBtn?: string
     teamTokenWorkspaceTooltip?: string
+    teamRadarToolbarLabel?: string
+    teamRadarTitle?: string
+    teamRadarDesc?: string
+    teamRadarRefreshBtn?: string
+    teamRadarConflictBadge?: string
+    teamRadarOverlapBadge?: string
+    teamRadarConflictFilesLabel?: string
+    teamRadarOverlapFilesLabel?: string
+    teamRadarFocusBranchBtn?: string
+    teamRadarSelfMachineTag?: string
+    teamRadarNotificationConflictTitle?: string
+    teamRadarNotificationOverlapTitle?: string
+    teamRadarNotificationBody?: string
+    teamRadarSidebarTooltip?: string
+    commitAttrAll?: string
+    commitAttrHuman?: string
+    commitAttrAgent?: string
+    commitAttrAllGroups?: string
+    commitAttrAllMembers?: string
+    commitAttrAllAgents?: string
+    commitAttrClearBtn?: string
+    commitAttrMatchCount?: string
+    commitAttrBadgeTooltip?: string
+    branchDecisionTitle?: string
+    branchDecisionAgentHumanCount?: string
+    branchDecisionConfigBadge?: string
+    branchDecisionApiBadge?: string
+    branchDecisionAiSummarizeBtn?: string
+    branchDecisionAiSummarizing?: string
+    branchDecisionAiFailed?: string
+    branchDecisionQuickMrBtn?: string
+    branchDecisionDeterministicNote?: string
+    branchInboxTitle?: string
+    branchInboxEmpty?: string
+    branchInboxConflictTag?: string
+    branchInboxAgentReadyTag?: string
+    branchInboxReviewTag?: string
+    branchInboxCommitsAhead?: string
   }

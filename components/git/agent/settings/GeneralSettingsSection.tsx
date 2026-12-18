@@ -102,11 +102,15 @@ export function GeneralSettingsSection() {
           </FormField>
 
           {/* Row 2: Runtime Info */}
-          <FormField layout="horizontal" controlWidth="wide" controlAlign="end" label={t('gitAgent.generalRuntimeLabel')} description={t('gitAgent.generalRuntimeDesc')}>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Badge tone={isEdge ? 'accent' : 'ok'}>{isEdge ? t('gitAgent.generalRuntimeEdge') : t('gitAgent.generalRuntimeLocal')}</Badge>
-              <GitModeSwitcher />
-            </div>
+          <FormField
+            layout="horizontal"
+            controlWidth="wide"
+            controlAlign="end"
+            label={t('gitAgent.generalRuntimeLabel')}
+            labelExtra={<Badge tone={isEdge ? 'accent' : 'ok'}>{isEdge ? t('gitAgent.generalRuntimeEdge') : t('gitAgent.generalRuntimeLocal')}</Badge>}
+            description={t('gitAgent.generalRuntimeDesc')}
+          >
+            <GitModeSwitcher />
           </FormField>
         </FormSection>
       </SettingsSectionCard>

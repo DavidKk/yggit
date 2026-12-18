@@ -106,6 +106,10 @@ const TOOL_INTENT_GROUPS: ReadonlyArray<{ pattern: RegExp; tools: readonly strin
     tools: ['yggit_inspect_remote_repo', 'get_repo_summary', 'check_repo_operability'],
   },
   {
+    pattern: /contract|schema|proto|openapi|dto|契约|接口|跨仓库|兄弟仓库|关联仓库|sibling/i,
+    tools: ['yggit_search_sibling_repo_contracts', 'list_projects', 'get_commit_details'],
+  },
+  {
     pattern: /project|仓库|项目|打开|切换|open|switch|分组|整理/i,
     tools: ['open_project', 'list_projects', 'analyze_project_groups', 'apply_project_grouping', 'propose_follow_up_actions'],
   },

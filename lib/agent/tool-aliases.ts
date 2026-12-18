@@ -136,6 +136,7 @@ export const TOOL_SEARCH_ALIASES: Record<string, readonly string[]> = {
   yggit_read_mr_comments: ['查看合并请求评论', '读取MR评论', '读取代码评审意见', 'read mr comments', 'pr review comments'],
   yggit_post_mr_comment: ['发表合并请求评论', '回复MR评论', '添加代码评审评论', 'post mr comment', 'reply pr review'],
   propose_follow_up_actions: ['生成后续建议卡片', '快捷操作建议', 'follow up actions card'],
+  yggit_search_sibling_repo_contracts: ['跨仓库契约检索', '查兄弟仓库接口', '跨库Schema对齐', '关联仓库API变更', 'search sibling repo contracts', 'cross repo schema check'],
   yggit_discover_tools: ['发现可用工具', '搜索工具', '查找MCP工具', '有哪些工具可用', 'discover tools', 'find mcp tools', 'search capabilities'],
   list_recent_episodes: [
     '刚才做了什么',

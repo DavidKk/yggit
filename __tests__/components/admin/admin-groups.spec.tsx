@@ -141,7 +141,7 @@ describe('Team Group Management & /admin Form Consistency', () => {
     expect(groupLink?.getAttribute('aria-current')).toBe('page')
     expect(host.querySelector('aside')?.textContent || '').toBe('')
     const adminHrefs = Array.from(host.querySelectorAll('aside nav a')).map((el) => el.getAttribute('href'))
-    expect(adminHrefs).toEqual(['/admin/users', '/admin/groups', '/admin/models', '/admin/oauth', '/admin/skills', '/admin/governance'])
+    expect(adminHrefs).toEqual(['/admin/users', '/admin/groups', '/admin/models', '/admin/oauth', '/admin/skills', '/admin/workspaces', '/admin/governance'])
 
     await act(async () => {
       root.render(

@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import type { ManagedOAuthProviderDefinition } from '@/lib/git/platform-auth-registry'
 import type { TeamBootstrapPayload, TeamHealthResponse, TeamMemoryKind, TeamTokenScope, TeamUserSummary } from '@/lib/team/types'
 
+import { handleTeamBranchActivityRoute, handleTeamDirectoryRoute } from './activity-routes'
 import type { TeamAuthAndConfigStore } from './auth-store'
 import { type SealedTeamSecret, sealTeamSecret, unsealTeamSecret } from './crypto-vault'
 import { ensureVectorDimension, normalizeEmbeddingDimension, type TeamDbClient } from './db'
@@ -12,6 +13,7 @@ import { TwoFactorRequiredError } from './security-factors'
 import { handleAuthenticatedSecurityRoutes, handlePublicSecurityAuthRoutes } from './security-routes'
 import { deleteUserConfig, getUserConfig, isValidUserConfigKey, listUserConfigs, upsertUserConfig } from './user-configs'
 import { splitMarkdownIntoKnowledgeChunks, type TeamVectorKnowledgeStore } from './vector-store'
+import { handleTeamWorkspaceRoute } from './workspace-routes'
 
 export interface TeamServerContext {
   db: TeamDbClient
@@ -196,6 +198,7 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         user: caller,
         authStore: ctx.authStore,
         vectorStore: ctx.vectorStore,
+        db: ctx.db,
       })
       return mcpOut.body === null ? new Response(null, { status: mcpOut.status }) : jsonRes(mcpOut.status, mcpOut.body)
     }
@@ -489,6 +492,18 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
       return jsonRes(200, { ok: true, data: { usedVectorEmbedding: Boolean(embedding), memories, mrKnowledge, specChunks } })
     }
 
+    if (pathname === '/api/team/branch-activity') {
+      return handleTeamBranchActivityRoute({ method, url, request, caller, vectorStore: ctx.vectorStore })
+    }
+
+    if (pathname === '/api/team/directory') {
+      return handleTeamDirectoryRoute({ method, authStore: ctx.authStore })
+    }
+
+    if (pathname === '/api/team/workspaces') {
+      return handleTeamWorkspaceRoute({ method, pathname, url, request, caller, db: ctx.db })
+    }
+
     if (method === 'POST' && pathname === '/api/team/memory/record') {
       if (caller.role === 'viewer') return jsonRes(403, { ok: false, error: 'Viewer role cannot write team memories' })
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
@@ -706,6 +721,10 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
           const updated = await ctx.authStore.updateGovernanceBundle(body || {}, caller.username)
           return jsonRes(200, { ok: true, data: updated })
         }
+      }
+
+      if (pathname === '/api/admin/workspaces') {
+        return handleTeamWorkspaceRoute({ method, pathname, url, request, caller, db: ctx.db })
       }
 
       if (method === 'POST' && pathname === '/api/admin/knowledge') {

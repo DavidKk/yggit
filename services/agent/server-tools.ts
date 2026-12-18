@@ -18,6 +18,7 @@ import { filterToolsForWorkspaceScope, resolveWorkspaceScope } from '@/lib/agent
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
+import { WORKSPACE_CONTRACT_TOOL_NAME } from '@/lib/agent/workspace-contract-tools'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { CherryPickRebuildExportMode, RollbackStrategyId } from '@/lib/git/rollback-types'
 import { executeLocalServerQuickMrTool } from '@/services/agent/server-quick-mr-tools'
@@ -51,6 +52,7 @@ import { checkLocalRepoOperability } from '@/services/git/repo-operability'
 import { executeRollbackStrategy } from '@/services/git/rollback-exec'
 import { probeRollbackImpact } from '@/services/git/rollback-probe'
 import { inspectLocalDeltaSnapshot } from '@/services/git/workdesk-delta-store'
+import { searchLocalSiblingRepoContracts } from '@/services/team/workspace-contract-search'
 
 import { inspectServerEpisode, listServerEpisodes, listServerPatterns } from './memory-store'
 import type { LocalAgentUiEffect } from './run-store'
@@ -550,6 +552,18 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
           resetMode: args.resetMode === 'soft' ? 'soft' : args.resetMode === 'mixed' ? 'mixed' : undefined,
         })
         return { ok: result.ok || Boolean(result.paused), data: result as unknown as Record<string, unknown>, error: !result.ok && !result.paused ? result.message : undefined }
+      }
+
+      case WORKSPACE_CONTRACT_TOOL_NAME: {
+        const query = typeof args.query === 'string' ? args.query.trim() : ''
+        if (!query) return { ok: false, error: '`query` is required' }
+        const hits = await searchLocalSiblingRepoContracts({
+          query,
+          excludeLocalPath: repo,
+          groupFilter: typeof args.groupFilter === 'string' ? args.groupFilter : undefined,
+          limitPerRepo: typeof args.limitPerRepo === 'number' ? args.limitPerRepo : 4,
+        })
+        return { ok: true, data: { query, totalMatchedRepos: hits.length, hits } }
       }
 
       default:

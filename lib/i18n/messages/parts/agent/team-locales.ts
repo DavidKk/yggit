@@ -1,8 +1,10 @@
 import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
+import { teamCollabCht, teamCollabEn, type TeamCollabMessages, teamCollabZh } from '@/lib/i18n/messages/parts/agent/team-collab-locales'
 import { type TeamGroupMessages, teamGroupsCht, teamGroupsEn, teamGroupsZh } from '@/lib/i18n/messages/parts/agent/team-groups-locales'
 import { type TeamSkillMessages, teamSkillsCht, teamSkillsEn, teamSkillsZh } from '@/lib/i18n/messages/parts/agent/team-skills-locales'
 
-export type TeamLocaleKeys = TeamGroupMessages &
+export type TeamLocaleKeys = TeamCollabMessages &
+  TeamGroupMessages &
   TeamSkillMessages &
   Pick<
     GitAgentMessages,
@@ -308,6 +310,44 @@ export type TeamLocaleKeys = TeamGroupMessages &
     | 'adminOpenConsoleBtn'
     | 'adminSwitchToPersonalBtn'
     | 'teamTokenWorkspaceTooltip'
+    | 'teamRadarToolbarLabel'
+    | 'teamRadarTitle'
+    | 'teamRadarDesc'
+    | 'teamRadarRefreshBtn'
+    | 'teamRadarConflictBadge'
+    | 'teamRadarOverlapBadge'
+    | 'teamRadarConflictFilesLabel'
+    | 'teamRadarOverlapFilesLabel'
+    | 'teamRadarFocusBranchBtn'
+    | 'teamRadarSelfMachineTag'
+    | 'teamRadarNotificationConflictTitle'
+    | 'teamRadarNotificationOverlapTitle'
+    | 'teamRadarNotificationBody'
+    | 'teamRadarSidebarTooltip'
+    | 'commitAttrAll'
+    | 'commitAttrHuman'
+    | 'commitAttrAgent'
+    | 'commitAttrAllGroups'
+    | 'commitAttrAllMembers'
+    | 'commitAttrAllAgents'
+    | 'commitAttrClearBtn'
+    | 'commitAttrMatchCount'
+    | 'commitAttrBadgeTooltip'
+    | 'branchDecisionTitle'
+    | 'branchDecisionAgentHumanCount'
+    | 'branchDecisionConfigBadge'
+    | 'branchDecisionApiBadge'
+    | 'branchDecisionAiSummarizeBtn'
+    | 'branchDecisionAiSummarizing'
+    | 'branchDecisionAiFailed'
+    | 'branchDecisionQuickMrBtn'
+    | 'branchDecisionDeterministicNote'
+    | 'branchInboxTitle'
+    | 'branchInboxEmpty'
+    | 'branchInboxConflictTag'
+    | 'branchInboxAgentReadyTag'
+    | 'branchInboxReviewTag'
+    | 'branchInboxCommitsAhead'
   >
 
 export const teamEn: TeamLocaleKeys = {
@@ -614,6 +654,45 @@ export const teamEn: TeamLocaleKeys = {
   adminOpenConsoleBtn: 'Team Admin Console',
   adminSwitchToPersonalBtn: 'Personal Settings',
   teamTokenWorkspaceTooltip: 'Current Team workspace',
+  teamRadarToolbarLabel: 'Team Radar',
+  teamRadarTitle: 'Team Conflict Radar',
+  teamRadarDesc: 'Detected active teammate or parallel-machine branch overlaps and merge-tree conflict risks.',
+  teamRadarRefreshBtn: 'Rescan',
+  teamRadarConflictBadge: 'Merge conflict',
+  teamRadarOverlapBadge: 'File overlap',
+  teamRadarConflictFilesLabel: 'Predicted merge conflicts',
+  teamRadarOverlapFilesLabel: 'Overlapping files',
+  teamRadarFocusBranchBtn: 'Focus',
+  teamRadarSelfMachineTag: 'Other device',
+  teamRadarNotificationConflictTitle: 'Team merge conflict risk: {branch}',
+  teamRadarNotificationOverlapTitle: 'Team file overlap: {branch}',
+  teamRadarNotificationBody: '@{username} ({machine}) is modifying {count} shared path(s): {files}',
+  teamRadarSidebarTooltip: 'Team conflict radar: @{username} ({machine}) · {count} file(s)',
+  commitAttrAll: 'All',
+  commitAttrHuman: 'Human',
+  commitAttrAgent: 'Agent',
+  commitAttrAllGroups: 'All groups',
+  commitAttrAllMembers: 'All members',
+  commitAttrAllAgents: 'All agents',
+  commitAttrClearBtn: 'Reset',
+  commitAttrMatchCount: '{matched} / {total}',
+  commitAttrBadgeTooltip: 'AI Agent commit · {agent}{task}',
+  branchDecisionTitle: '30s Decision Brief',
+  branchDecisionAgentHumanCount: 'Agent {agent} · Human {human}',
+  branchDecisionConfigBadge: 'Config {count}',
+  branchDecisionApiBadge: 'API/Auth {count}',
+  branchDecisionAiSummarizeBtn: 'AI Summary',
+  branchDecisionAiSummarizing: 'Summarizing…',
+  branchDecisionAiFailed: 'Failed to generate AI decision summary',
+  branchDecisionQuickMrBtn: 'Quick MR',
+  branchDecisionDeterministicNote: '{files} file(s) changed across {commits} commit(s); review sensitive surface and risk pills before merging.',
+  branchInboxTitle: 'Inbox',
+  branchInboxEmpty: 'No pending tasks',
+  branchInboxConflictTag: 'Collision',
+  branchInboxAgentReadyTag: 'Agent ready',
+  branchInboxReviewTag: 'Pending review',
+  branchInboxCommitsAhead: '+{count} ahead',
+  ...teamCollabEn,
   ...teamGroupsEn,
   ...teamSkillsEn,
 }
@@ -922,6 +1001,45 @@ export const teamZh: TeamLocaleKeys = {
   adminOpenConsoleBtn: '团队管理后台',
   adminSwitchToPersonalBtn: '个人设置',
   teamTokenWorkspaceTooltip: '当前所属团队工作区',
+  teamRadarToolbarLabel: '团队雷达',
+  teamRadarTitle: '跨机团队冲突雷达',
+  teamRadarDesc: '检测到同仓库队友或另一台设备上的并行分支存在重叠改动或预合并冲突风险。',
+  teamRadarRefreshBtn: '重新扫描',
+  teamRadarConflictBadge: '合并冲突风险',
+  teamRadarOverlapBadge: '文件改动重叠',
+  teamRadarConflictFilesLabel: '预判冲突文件',
+  teamRadarOverlapFilesLabel: '同时改动文件',
+  teamRadarFocusBranchBtn: '聚焦分支',
+  teamRadarSelfMachineTag: '其他设备',
+  teamRadarNotificationConflictTitle: '团队冲突预警：{branch}',
+  teamRadarNotificationOverlapTitle: '团队文件撞车提醒：{branch}',
+  teamRadarNotificationBody: '@{username}（{machine}）也在修改 {count} 个相关路径：{files}',
+  teamRadarSidebarTooltip: '团队冲突雷达：@{username}（{machine}）· {count} 个相关文件',
+  commitAttrAll: '全部',
+  commitAttrHuman: '人类提交',
+  commitAttrAgent: 'Agent 提交',
+  commitAttrAllGroups: '全部分组',
+  commitAttrAllMembers: '全部成员',
+  commitAttrAllAgents: '全部 Agent',
+  commitAttrClearBtn: '重置',
+  commitAttrMatchCount: '命中 {matched} / {total}',
+  commitAttrBadgeTooltip: 'Agent 提交 · {agent}{task}',
+  branchDecisionTitle: '30 秒决策摘要',
+  branchDecisionAgentHumanCount: 'Agent {agent} · 人类 {human}',
+  branchDecisionConfigBadge: '配置 {count}',
+  branchDecisionApiBadge: '接口/鉴权 {count}',
+  branchDecisionAiSummarizeBtn: 'AI 总结意图',
+  branchDecisionAiSummarizing: '总结中…',
+  branchDecisionAiFailed: '生成 AI 决策摘要失败',
+  branchDecisionQuickMrBtn: 'Quick MR',
+  branchDecisionDeterministicNote: '共 {commits} 个提交、涉及 {files} 个文件变动；建议先确认配置/接口影响面与碰撞提示。',
+  branchInboxTitle: '收件箱',
+  branchInboxEmpty: '暂无待处理任务',
+  branchInboxConflictTag: '撞车/冲突',
+  branchInboxAgentReadyTag: 'Agent 待验收',
+  branchInboxReviewTag: '待审变更',
+  branchInboxCommitsAhead: '领先 {count} 提交',
+  ...teamCollabZh,
   ...teamGroupsZh,
   ...teamSkillsZh,
 }
@@ -1230,6 +1348,45 @@ export const teamCht: TeamLocaleKeys = {
   adminOpenConsoleBtn: '團隊管理後台',
   adminSwitchToPersonalBtn: '個人設定',
   teamTokenWorkspaceTooltip: '目前所屬團隊工作區',
+  teamRadarToolbarLabel: '團隊雷達',
+  teamRadarTitle: '跨機團隊衝突雷達',
+  teamRadarDesc: '偵測到同倉庫隊友或另一台裝置上的平行分支存在重疊異動或預合併衝突風險。',
+  teamRadarRefreshBtn: '重新掃描',
+  teamRadarConflictBadge: '合併衝突風險',
+  teamRadarOverlapBadge: '檔案異動重疊',
+  teamRadarConflictFilesLabel: '預判衝突檔案',
+  teamRadarOverlapFilesLabel: '同時異動檔案',
+  teamRadarFocusBranchBtn: '聚焦分支',
+  teamRadarSelfMachineTag: '其他裝置',
+  teamRadarNotificationConflictTitle: '團隊衝突預警：{branch}',
+  teamRadarNotificationOverlapTitle: '團隊檔案撞車提醒：{branch}',
+  teamRadarNotificationBody: '@{username}（{machine}）也在修改 {count} 個相關路徑：{files}',
+  teamRadarSidebarTooltip: '團隊衝突雷達：@{username}（{machine}）· {count} 個相關檔案',
+  commitAttrAll: '全部',
+  commitAttrHuman: '人類提交',
+  commitAttrAgent: 'Agent 提交',
+  commitAttrAllGroups: '全部分組',
+  commitAttrAllMembers: '全部成員',
+  commitAttrAllAgents: '全部 Agent',
+  commitAttrClearBtn: '重設',
+  commitAttrMatchCount: '命中 {matched} / {total}',
+  commitAttrBadgeTooltip: 'Agent 提交 · {agent}{task}',
+  branchDecisionTitle: '30 秒決策摘要',
+  branchDecisionAgentHumanCount: 'Agent {agent} · 人類 {human}',
+  branchDecisionConfigBadge: '設定 {count}',
+  branchDecisionApiBadge: '介面/驗證 {count}',
+  branchDecisionAiSummarizeBtn: 'AI 總結意圖',
+  branchDecisionAiSummarizing: '總結中…',
+  branchDecisionAiFailed: '產生 AI 決策摘要失敗',
+  branchDecisionQuickMrBtn: 'Quick MR',
+  branchDecisionDeterministicNote: '共 {commits} 個提交、涉及 {files} 個檔案異動；建議先確認設定/介面影響面與碰撞提示。',
+  branchInboxTitle: '收件匣',
+  branchInboxEmpty: '暫無待處理任務',
+  branchInboxConflictTag: '撞車/衝突',
+  branchInboxAgentReadyTag: 'Agent 待驗收',
+  branchInboxReviewTag: '待審異動',
+  branchInboxCommitsAhead: '領先 {count} 提交',
+  ...teamCollabCht,
   ...teamGroupsCht,
   ...teamSkillsCht,
 }

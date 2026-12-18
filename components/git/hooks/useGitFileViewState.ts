@@ -7,6 +7,7 @@ import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { pickHighestRiskConflictFile } from '@/lib/git/conflict-severity-ui'
 import type { GitShareViewMode } from '@/lib/git/resolver'
 import type { GitFileChange } from '@/lib/git/types'
+import { parseYggitDeepLink } from '@/lib/navigation/deep-link'
 
 /**
  * Manages active commit/file selection and keeps URL-distinguished view modes
@@ -21,14 +22,16 @@ export function useGitFileViewState({
   initialFilePath?: string
   initialFileView?: GitShareViewMode
 }) {
+  const initialDeepLink = useMemo(() => (typeof window !== 'undefined' ? parseYggitDeepLink(window.location.search) : null), [])
+  const initialCommit = initialCommitHash || initialDeepLink?.commit || ''
   const initialView = useMemo(() => readInitialUrlFileView(initialFileView), [initialFileView])
-  const initialFile = initialFilePath || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('file') || '' : '')
+  const initialFile = initialFilePath || initialDeepLink?.file || ''
   const initialScopeParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('scope') : null
   const initialWorktreeScope: 'unstaged' | 'staged' | undefined = initialScopeParam === 'staged' || initialScopeParam === 'unstaged' ? initialScopeParam : undefined
-  const initialKey = `${initialCommitHash || ''}:${initialFile}`
+  const initialKey = `${initialCommit}:${initialFile}`
 
-  const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommitHash ? { hash: initialCommitHash } : null)
-  const [selectedHash, setSelectedHash] = useState(initialCommitHash || '')
+  const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommit ? { hash: initialCommit } : null)
+  const [selectedHash, setSelectedHash] = useState(initialCommit)
   const [selectedFile, setSelectedFile] = useState(initialFile)
   const [selectedStatus, setSelectedStatus] = useState('')
   const [selectedWorktreeScope, setSelectedWorktreeScope] = useState<'unstaged' | 'staged' | undefined>(initialWorktreeScope)

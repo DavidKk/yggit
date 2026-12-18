@@ -202,6 +202,17 @@ export async function runTeamMigrations(db: TeamDbClient, requestedDim?: number)
     `)
     await db.query('CREATE INDEX IF NOT EXISTS idx_team_branch_activities_repo ON team_branch_activities (repo_identity, updated_at DESC)')
 
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS team_workspace_catalogs (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        group_ids TEXT[] NOT NULL DEFAULT '{}',
+        repos JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+
     const vecColSql = pgvectorAvailable ? `embedding vector(${dim}),` : 'embedding_json JSONB,'
 
     await db.query(`

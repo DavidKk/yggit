@@ -1,3 +1,4 @@
+import { parseCommitAttribution } from '@/lib/git/commit-attribution'
 import type { GitBranch, GitCommit, GitRemoteBranch, GitStash, GitSubmodule, GitTag, GitWorktreeEntry } from '@/lib/git/types'
 
 const FIELD = '\x1f'
@@ -26,6 +27,7 @@ export function parseGitLog(raw: string): GitCommit[] {
         row.split(FIELD)
       const mrRef = extractMergeRequestRef(subject, body)
       const cleanAuthorEmail = authorEmail.trim()
+      const attribution = parseCommitAttribution(body, cleanAuthorEmail)
       const cleanCommitter = committer.trim()
       const cleanCommitterEmail = committerEmail.trim()
       return {
@@ -37,6 +39,7 @@ export function parseGitLog(raw: string): GitCommit[] {
         ...(cleanCommitter ? { committer: cleanCommitter } : {}),
         ...(cleanCommitterEmail ? { committerEmail: cleanCommitterEmail } : {}),
         ...(mrRef ? { mrRef } : {}),
+        ...(attribution ? { attribution } : {}),
         date,
         refs: decorations
           .split(',')

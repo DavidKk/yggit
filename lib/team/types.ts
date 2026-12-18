@@ -174,6 +174,49 @@ export interface TeamBranchActivityItem {
   updatedAt: string
 }
 
+export interface TeamConflictRadarWarning {
+  userId: string
+  username: string
+  branch: string
+  machineLabel: string
+  severity: 'warn' | 'error'
+  overlappingPaths: string[]
+  conflictFiles: string[]
+  updatedAt: string
+  signature: string
+  isSelfOtherMachine?: boolean
+}
+
+export interface TeamConflictRadarResult {
+  connected: boolean
+  repoIdentity: string
+  currentBranch: string
+  machineLabel: string
+  localTouchedCount: number
+  peerCount: number
+  warnings: TeamConflictRadarWarning[]
+  checkedAt: number
+}
+
+export interface TeamDirectoryMember {
+  id: string
+  username: string
+  displayName: string
+  role: AuthRole
+  groupIds: string[]
+}
+
+export interface TeamDirectoryGroup {
+  id: string
+  name: string
+  memberIds: string[]
+}
+
+export interface TeamDirectoryPayload {
+  members: TeamDirectoryMember[]
+  groups: TeamDirectoryGroup[]
+}
+
 export interface TeamProfileListItem {
   id: string
   label: string
@@ -240,4 +283,20 @@ export interface TeamSecurityOverview {
   totp: TeamTotpStatus
   passkeys: TeamWebAuthnCredentialSummary[]
   devices: TeamDeviceSessionSummary[]
+}
+
+export interface TeamWorkspaceRepoEntry {
+  remoteUrl: string
+  defaultBranch: string
+  roleTag?: string
+  summary?: string
+}
+
+export interface TeamWorkspaceCatalog {
+  id: string
+  name: string
+  description: string
+  groupIds: string[]
+  repos: TeamWorkspaceRepoEntry[]
+  updatedAt: string
 }

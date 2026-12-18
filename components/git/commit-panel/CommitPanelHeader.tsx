@@ -9,6 +9,7 @@ import {
   LuFolderTree,
   LuGitCommitHorizontal,
   LuGitPullRequest,
+  LuLink2,
   LuList,
   LuPanelsTopLeft,
   LuRows2,
@@ -23,10 +24,14 @@ import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
 import { FloatingMenu } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Tooltip } from '@/components/sk'
+import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import { formatConflictBreakdown } from '@/lib/git/conflict-severity-ui'
 import { compareConflictSeverity, type ConflictSeverity, type ConflictSummaryCounts, mergeConflictSummaries } from '@/lib/git/conflict-types'
+import { getGitDriver } from '@/lib/git/driver'
 import type { GitCommitChanges } from '@/lib/git/types'
+import { buildYggitWebDeepLink } from '@/lib/navigation/deep-link'
 
 import type { FileView, WorktreeLayout } from './commitTreeUtils'
 
@@ -57,6 +62,9 @@ export interface CommitPanelHeaderProps {
   mrProvider?: 'github' | 'gitlab'
   onOpenMrView?: () => void
   hideAllFilesView?: boolean
+  repo?: string
+  commitHash?: string
+  diffRequest?: BranchComparisonDiffRequest | null
 }
 
 export function CommitPanelHeader({
@@ -86,8 +94,16 @@ export function CommitPanelHeader({
   mrProvider,
   onOpenMrView,
   hideAllFilesView = false,
+  repo,
+  commitHash,
+  diffRequest,
 }: CommitPanelHeaderProps) {
   const t = useT()
+  const notify = useNotification()
+  const deepLinkHref =
+    !isWorktree && !diffRequest && repo && commitHash
+      ? buildYggitWebDeepLink({ repo, commit: commitHash, file: selectedPath || undefined }, { mode: getGitDriver().mode === 'edge' ? 'edge' : 'local' })
+      : undefined
   const worktreeShortcuts = useWorktreeShortcutLabels()
   const [moreMenuAnchor, setMoreMenuAnchor] = useState<{ x: number; y: number } | null>(null)
   let highestSeverity: ConflictSeverity | undefined
@@ -225,6 +241,28 @@ export function CommitPanelHeader({
               onClick={onToggleExpandAll}
             >
               {allOpen ? <LuChevronsDownUp className="size-3.5" aria-hidden /> : <LuChevronsUpDown className="size-3.5" aria-hidden />}
+            </Button>
+          ) : null}
+
+          {!isWorktree && deepLinkHref ? (
+            <Button
+              variant="plain"
+              size="icon"
+              data-testid="commit-panel-copy-deeplink-btn"
+              aria-label={t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'}
+              tooltip={t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'}
+              onClick={() => {
+                const origin = typeof window !== 'undefined' ? window.location.origin : ''
+                const fullUrl = origin && deepLinkHref.startsWith('/') ? `${origin}${deepLinkHref}` : deepLinkHref
+                navigator.clipboard
+                  ?.writeText(fullUrl)
+                  .then(() => {
+                    notify.success(t('gitAgent.deepLinkCopiedToast') || 'Copied deep link to clipboard')
+                  })
+                  .catch(() => null)
+              }}
+            >
+              <LuLink2 className="size-3.5" aria-hidden="true" />
             </Button>
           ) : null}
 

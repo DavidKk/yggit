@@ -1,13 +1,13 @@
 'use client'
 
 import React from 'react'
-import { LuBot, LuFolderTree, LuKeyRound, LuShield, LuSparkles, LuUsers } from 'react-icons/lu'
+import { LuBot, LuBoxes, LuFolderTree, LuKeyRound, LuShield, LuSparkles, LuUsers } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { SecondarySideNav, type SecondarySideNavGroup } from '@/components/layout/SecondarySideNav'
 import { withDriverModePath } from '@/lib/git/route-mode'
 
-export type AdminSectionKey = 'users' | 'groups' | 'models' | 'oauth' | 'skills' | 'governance'
+export type AdminSectionKey = 'users' | 'groups' | 'models' | 'oauth' | 'skills' | 'workspaces' | 'governance'
 
 interface Props {
   activeSection: AdminSectionKey
@@ -54,6 +54,12 @@ export function AdminSideNav({ activeSection }: Props) {
           label: t('gitAgent.teamAdminNavSkills') || 'Team Skills',
           href: '/admin/skills',
           icon: <LuSparkles className="h-4.5 w-4.5" aria-hidden="true" />,
+        },
+        {
+          id: 'workspaces',
+          label: t('gitAgent.teamAdminNavWorkspaces') || 'Workspace Catalogs',
+          href: '/admin/workspaces',
+          icon: <LuBoxes className="h-4.5 w-4.5" aria-hidden="true" />,
         },
         {
           id: 'governance',

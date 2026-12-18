@@ -16,7 +16,8 @@ export const YGGIT_DIAGNOSTIC_MCP_INSTRUCTIONS = [
   '3. When merge conflicts are detected or you are ready to open/update an MR/PR: call `yggit_resolve_mr_conflicts` to delegate semantic conflict resolution in an isolated `merge/*` worktree to Yggit Conflict Specialist Agent (leaving your current working tree untouched), or call `yggit_submit_mr` (pass `title` + `description` for direct 0-token submit, or omit `title` / set `mode: "specialist"` to delegate full MR authoring + conflict resolution to Yggit Specialist Agent).',
 ].join('\n')
 
-export type YggitReadOnlyDiagnosticToolName = 'yggit_get_peer_activity' | 'yggit_predict_conflicts' | 'yggit_get_repo_diagnostics' | 'yggit_get_recent_merges'
+export type YggitReadOnlyDiagnosticToolName =
+  'yggit_get_peer_activity' | 'yggit_predict_conflicts' | 'yggit_get_repo_diagnostics' | 'yggit_get_recent_merges' | 'yggit_search_sibling_repo_contracts'
 
 export type YggitSpecialistWriteToolName = 'yggit_resolve_mr_conflicts' | 'yggit_submit_mr'
 
@@ -205,6 +206,38 @@ export const YGGIT_DIAGNOSTIC_MCP_TOOLS: McpToolSchemaDefinition[] = [
     },
     annotations: {
       title: 'Get Recent Trunk Merges & Reverts',
+      ...READ_ONLY_ANNOTATIONS,
+    },
+  },
+  {
+    name: 'yggit_search_sibling_repo_contracts',
+    description:
+      'Read-only cross-repository contract search over sibling local repositories in Yggit catalog (APIs, DTOs, schemas, proto/GraphQL definitions, and recent commits) to prevent multi-repo contract drift.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repoPath: {
+          type: 'string',
+          description: 'Optional current repository path to exclude from sibling search.',
+        },
+        query: {
+          type: 'string',
+          description: 'Contract keyword, endpoint path, DTO/schema name, or symbol to search across sibling repositories.',
+        },
+        groupFilter: {
+          type: 'string',
+          description: 'Optional catalog group/folder filter.',
+        },
+        limitPerRepo: {
+          type: 'number',
+          description: 'Maximum matches per sibling repository (default: 4).',
+        },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    annotations: {
+      title: 'Search Sibling Repository Contracts',
       ...READ_ONLY_ANNOTATIONS,
     },
   },

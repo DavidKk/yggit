@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 
+import type { MrCustomCheckRule } from '@/lib/git/mr-check-events'
 import type { TeamSkillEntry, TeamUserSummary } from '@/lib/team/types'
 
 export function normalizeTeamSkillEntry(raw: Record<string, unknown>, existing?: TeamSkillEntry): TeamSkillEntry {
@@ -50,5 +51,18 @@ export function filterTeamSkillsForUser(skills: TeamSkillEntry[], user: TeamUser
     if (!skill.enabled) return false
     if (!skill.groupIds || skill.groupIds.length === 0) return true
     return skill.groupIds.some((gid) => userGroupSet.has(gid))
+  })
+}
+
+/**
+ * Filters team MR check rules by user group membership.
+ * Preserves `rule.enabled` state (including disabled rules within the user's group scope)
+ * so repository-level `.yggit.json` `requiredMrCheckIds` can activate pre-approved rules per repo.
+ */
+export function filterMrCheckRulesForUser(rules: MrCustomCheckRule[], user: TeamUserSummary): MrCustomCheckRule[] {
+  const userGroupSet = new Set(Array.isArray(user.groupIds) ? user.groupIds : [])
+  return rules.filter((rule) => {
+    if (!rule.groupIds || rule.groupIds.length === 0) return true
+    return rule.groupIds.some((gid) => userGroupSet.has(gid))
   })
 }

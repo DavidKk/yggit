@@ -9,30 +9,47 @@ import type { RouteDriverMode } from '@/lib/git/route-mode'
 import { readGitLog, resolveWorktreeOverride } from '@/services/git/read'
 import { resolveRepoSlug } from '@/services/git/resolver'
 
-export async function renderGitWorkspacePage({ mode, searchParams }: { mode: RouteDriverMode; searchParams?: Promise<{ repo?: string; branch?: string; url?: string }> }) {
+export async function renderGitWorkspacePage({
+  mode,
+  searchParams,
+}: {
+  mode: RouteDriverMode
+  searchParams?: Promise<{ repo?: string; branch?: string; solo?: string; compareBase?: string; commit?: string; file?: string; view?: string; url?: string }>
+}) {
   const resolved = (await searchParams) ?? {}
   const explicit = (resolved.url || resolved.repo)?.trim() || ''
+  const targetBranch = resolved.branch || resolved.solo
+  const commitHash = resolved.commit?.trim() || undefined
+  const filePath = resolved.file?.trim() || undefined
+  const fileView = parseGitShareViewMode(resolved.view)
 
   // Edge mode runs strictly client-side via IndexedDB/GitHub; never invoke local git CLI during SSR.
   if (mode !== 'local' || !explicit) {
     return (
       <>
         <GitUiBootScript />
-        <GitLogPage key={explicit || `${mode}-workspace`} initial={{ error: '', repo: '' }} initialSoloBranch={resolved.branch} />
+        <GitLogPage
+          key={explicit || `${mode}-workspace`}
+          initial={{ error: '', repo: '' }}
+          initialSoloBranch={targetBranch}
+          initialCommitHash={commitHash}
+          initialFilePath={filePath}
+          initialFileView={fileView}
+        />
       </>
     )
   }
 
   let initial: Awaited<ReturnType<typeof readGitLog>> | { error: string; repo: string }
   try {
-    initial = await readGitLog({ repo: explicit, ref: '*' })
+    initial = await readGitLog({ repo: explicit, ref: '*', ...(commitHash ? { locate: commitHash } : {}) })
   } catch (error) {
     initial = { error: error instanceof Error ? error.message : '无法读取 Git', repo: explicit }
   }
   return (
     <>
       <GitUiBootScript />
-      <GitLogPage key={explicit} initial={initial} initialSoloBranch={resolved.branch} />
+      <GitLogPage key={explicit} initial={initial} initialSoloBranch={targetBranch} initialCommitHash={commitHash} initialFilePath={filePath} initialFileView={fileView} />
     </>
   )
 }

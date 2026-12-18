@@ -75,6 +75,10 @@ export function AdminConsoleShell({ section, itemId, subView, children }: AdminC
       title: t('gitAgent.teamAdminNavSkills') || 'Team Skills',
       desc: t('gitAgent.teamAdminSkillsDesc') || '',
     },
+    workspaces: {
+      title: t('gitAgent.teamAdminNavWorkspaces') || 'Workspace Catalogs',
+      desc: t('gitAgent.teamAdminWorkspacesDesc') || '',
+    },
     governance: {
       title: t('gitAgent.teamAdminNavGovernance') || 'Governance & MR Rules',
       desc: t('gitAgent.teamAdminGovernanceDesc') || '',

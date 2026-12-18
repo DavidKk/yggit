@@ -30,7 +30,7 @@ import {
 import type { TeamDbClient } from './db'
 import { createTeamGroup, deleteTeamGroup, listTeamGroups, listUserGroupMap, setUserGroups, updateTeamGroup } from './group-store'
 import { checkOrConsumeUserTotpFactor } from './security-factors'
-import { filterTeamSkillsForUser, upsertTeamSkillsList } from './skills-helper'
+import { filterMrCheckRulesForUser, filterTeamSkillsForUser, upsertTeamSkillsList } from './skills-helper'
 
 interface StoredLlmModelRecord extends Omit<TeamLlmGatewayModelEntry, 'hasApiKey'> {
   sealedApiKey?: SealedTeamSecret | null
@@ -672,6 +672,7 @@ export class TeamAuthAndConfigStore {
     return {
       ...bundle,
       teamSkills: filterTeamSkillsForUser(bundle.teamSkills, user),
+      mrCheckRules: filterMrCheckRulesForUser(bundle.mrCheckRules || [], user),
     }
   }
 

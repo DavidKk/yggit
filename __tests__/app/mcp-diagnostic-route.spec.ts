@@ -64,10 +64,11 @@ describe('POST /api/mcp stateless read-only diagnostic MCP endpoint', () => {
     )
     expect(listRes.status).toBe(200)
     const listBody = await listRes.json()
-    expect(listBody.result.tools).toHaveLength(6)
+    expect(listBody.result.tools).toHaveLength(7)
     const readOnlyTools = listBody.result.tools.filter((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)
     const specialistTools = listBody.result.tools.filter((tool: { annotations: { readOnlyHint: boolean } }) => !tool.annotations.readOnlyHint)
-    expect(readOnlyTools).toHaveLength(4)
+    expect(readOnlyTools).toHaveLength(5)
+    expect(readOnlyTools.map((tool: { name: string }) => tool.name)).toContain('yggit_search_sibling_repo_contracts')
     expect(specialistTools.map((tool: { name: string }) => tool.name)).toEqual(['yggit_resolve_mr_conflicts', 'yggit_submit_mr'])
     for (const tool of listBody.result.tools) {
       expect(tool.annotations.destructiveHint).toBe(false)

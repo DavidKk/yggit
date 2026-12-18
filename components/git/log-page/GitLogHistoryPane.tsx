@@ -1,13 +1,16 @@
 'use client'
 
-import type { Dispatch, RefObject, SetStateAction } from 'react'
+import { type Dispatch, type RefObject, type SetStateAction, useMemo, useState } from 'react'
 import { LuEye, LuX } from 'react-icons/lu'
 
 import { GitHistory } from '@/components/git/GitHistory'
 import type { LocateStatusState } from '@/components/git/GitLocateBanner'
 import { GitMergePanel } from '@/components/git/GitMergePanel'
+import { CommitAttributionFilterBar } from '@/components/git/log-page/CommitAttributionFilterBar'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState } from '@/components/sk'
+import { useTeamDirectory } from '@/components/team/useTeamDirectory'
+import { collectAvailableAgentNames, type CommitAttributionFilter, computeFilteredCommitHashSet, INITIAL_COMMIT_ATTRIBUTION_FILTER } from '@/lib/git/commit-filter'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import type { MrLogFindRequest } from '@/lib/git/mr-links'
@@ -139,6 +142,11 @@ export function GitLogHistoryPane({
   onSetConflictViewActive,
 }: GitLogHistoryPaneProps) {
   const t = useT()
+  const { directory } = useTeamDirectory()
+  const [attributionFilter, setAttributionFilter] = useState<CommitAttributionFilter>(INITIAL_COMMIT_ATTRIBUTION_FILTER)
+  const allLoadedCommits = useMemo(() => (segments.length > 0 ? segments.flatMap((s) => s.commits) : commits), [commits, segments])
+  const availableAgents = useMemo(() => collectAvailableAgentNames(allLoadedCommits), [allLoadedCommits])
+  const matchedHashes = useMemo(() => computeFilteredCommitHashSet(allLoadedCommits, attributionFilter, directory), [allLoadedCommits, attributionFilter, directory])
   const filtered = filterBranches.length > 0
   const resolvedSoloBranches = soloBranches ?? filterBranches
   const allFilterNames = filterBranches.map((branch) => branch.name).join(', ')
@@ -166,6 +174,15 @@ export function GitLogHistoryPane({
           </button>
         </div>
       ) : null}
+      {!scopeMiss && allLoadedCommits.length > 0 ? (
+        <CommitAttributionFilterBar
+          filter={attributionFilter}
+          onChange={setAttributionFilter}
+          availableAgents={availableAgents}
+          matchedCount={matchedHashes ? matchedHashes.size : allLoadedCommits.length}
+          totalCount={allLoadedCommits.length}
+        />
+      ) : null}
       {scopeMiss ? (
         <EmptyState title={emptyTitle} message={emptyMessage} hint={emptyHint} density="panel" />
       ) : (
@@ -186,6 +203,7 @@ export function GitLogHistoryPane({
           remoteNames={[...new Set(view.remotes.map((item) => item.remote))]}
           worktreeBranches={view.worktrees.filter((item) => item.branch && !item.current).map((item) => item.branch)}
           selectedHash={selectedHash}
+          matchedHashes={matchedHashes}
           conflicts={conflicts}
           scrollRef={historyScrollRef}
           focusRequest={focusRequest}

@@ -311,6 +311,13 @@ describe('MR/PR API fail-closed policy & UI components', () => {
         mineMenuItem!.click()
       })
       expect(window.localStorage.getItem('yggit.git.ui.v1:git.mr.scope')).toBe('"mine"')
+      const toolsStrip = container.querySelector('[data-git-section-tools="mr"]')
+      expect(toolsStrip?.className).toContain('opacity-0')
+      expect(toolsStrip?.className).toContain('group-hover/sec:opacity-100')
+      const stripButtons = Array.from(toolsStrip?.querySelectorAll('button') || [])
+      const addIdx = stripButtons.findIndex((b) => b.getAttribute('data-testid') === 'quick-mr-trigger')
+      expect(addIdx).toBeGreaterThanOrEqual(0)
+      expect(addIdx).toBe(stripButtons.length - 2)
       act(() => {
         scopeFilterBtn!.click()
       })

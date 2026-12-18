@@ -28,6 +28,7 @@ const AdminSkillEditor = dynamic(() => import('./AdminSkillEditor').then((m) => 
 const AdminSkillsPanel = dynamic(() => import('./AdminSkillsPanel').then((m) => m.AdminSkillsPanel), { loading })
 const AdminTeamUserEditor = dynamic(() => import('./AdminTeamUserEditor').then((m) => m.AdminTeamUserEditor), { loading })
 const AdminTeamUsersPanel = dynamic(() => import('./AdminTeamUsersPanel').then((m) => m.AdminTeamUsersPanel), { loading })
+const AdminWorkspacesPanel = dynamic(() => import('./AdminWorkspacesPanel').then((m) => m.AdminWorkspacesPanel), { loading })
 
 interface Props {
   section: AdminSectionKey
@@ -82,6 +83,9 @@ export function AdminConsolePageContent({ section, itemId, subView }: Props) {
     }
     if (section === 'skills') {
       return itemId ? <AdminSkillEditor skillId={itemId} /> : <AdminSkillsPanel />
+    }
+    if (section === 'workspaces') {
+      return <AdminWorkspacesPanel />
     }
     if (section === 'governance') {
       return <AdminGovernancePanel />

@@ -37,6 +37,8 @@ export interface MrCustomCheckRule {
   enabled: boolean
   stage: MrCheckStage
   severity: MrCheckSeverity
+  /** Optional Team Group IDs (`team_groups.id`); empty/omitted applies to all team members. */
+  groupIds?: string[]
   when?: {
     sourceBranchGlobs?: string[]
     targetBranchGlobs?: string[]

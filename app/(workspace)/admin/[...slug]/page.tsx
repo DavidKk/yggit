@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: '集中管理团队成员、分组、统一 AI 模型、Git 平台 OAuth 与 MR 治理规范。',
 }
 
-const ALLOWED_SECTIONS = new Set<AdminSectionKey>(['users', 'groups', 'models', 'oauth', 'skills', 'governance'])
+const ALLOWED_SECTIONS = new Set<AdminSectionKey>(['users', 'groups', 'models', 'oauth', 'skills', 'workspaces', 'governance'])
 
 export default async function AdminConsoleSubPage({ params }: { params: Promise<{ slug?: string[] }> }) {
   const { slug } = await params

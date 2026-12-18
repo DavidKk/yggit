@@ -649,6 +649,10 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   }}
                   onOpenRepo={(repo) => void load(repo)}
                   onSwitchWorktree={(worktreePath) => void load(worktreePath, { worktreeSwitch: true })}
+                  onSelectWorktreeChanges={() => {
+                    closeRightFileTree()
+                    setSelectedHash(GIT_WORKTREE_HASH)
+                  }}
                   onAddWorktree={handleAddWorktree}
                   onCheckoutBranch={handleCheckoutBranch}
                   onCreateBranch={handleCreateBranch}
