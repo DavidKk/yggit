@@ -86,7 +86,11 @@ jobs:
             GNUPGHOME="$(mktemp -d)"
             chmod 700 "$GNUPGHOME"
             export GNUPGHOME
-            printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            if [ -n "$GPG_PASSPHRASE" ]; then
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
+            else
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            fi
             KEY_FP="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
             if [ -n "$KEY_FP" ]; then
               {
@@ -109,6 +113,8 @@ jobs:
       - name: Build Tauri desktop installers
         env:
           HUSKY: '0'
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ${{ matrix.dist_cmd }}
@@ -235,7 +241,11 @@ jobs:
             GNUPGHOME="$(mktemp -d)"
             chmod 700 "$GNUPGHOME"
             export GNUPGHOME
-            printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            if [ -n "$GPG_PASSPHRASE" ]; then
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
+            else
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            fi
             KEY_FP="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
             if [ -n "$KEY_FP" ]; then
               gpg --armor --export "$KEY_FP" > KEYS.asc

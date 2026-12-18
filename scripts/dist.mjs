@@ -11,7 +11,7 @@
  *   --target <triple>   Optional Rust target triple (e.g. `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`)
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -19,6 +19,7 @@ import { detectHostTargetTriple } from './build/fetch-node-sidecar.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '..')
+const pkgVersion = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version || '0.0.2'
 const releaseDir = path.join(root, 'release')
 const stagedAppRoot = path.join(root, '.desktop-staging', 'app-root')
 
@@ -102,9 +103,9 @@ if (isMacTarget) {
       '  <key>CFBundleExecutable</key>',
       '  <string>yggit-node</string>',
       '  <key>CFBundleVersion</key>',
-      '  <string>0.0.2</string>',
+      `  <string>${pkgVersion}</string>`,
       '  <key>CFBundleShortVersionString</key>',
-      '  <string>0.0.2</string>',
+      `  <string>${pkgVersion}</string>`,
       '  <key>CFBundlePackageType</key>',
       '  <string>APPL</string>',
       '  <key>LSBackgroundOnly</key>',
