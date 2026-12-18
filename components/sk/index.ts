@@ -7,6 +7,7 @@ export { Checkbox, type CheckboxProps, type CheckboxSize } from '@/components/sk
 export { CodeEditor, type CodeEditorProps, type CodeEditorViewMode, type CodeEditorWordWrap } from '@/components/sk/CodeEditor'
 export type { CodeEditorInlineAssistConfig, CodeEditorInlineAssistLabels, CodeEditorInlinePhase, CodeEditorInlinePresetAction } from '@/components/sk/CodeEditorInlineAssist'
 export { Combobox, type ComboboxProps } from '@/components/sk/Combobox'
+export { ConnectionTestButton, type ConnectionTestButtonProps, type ConnectionTestState } from '@/components/sk/ConnectionTestButton'
 export { CopyField, type CopyFieldProps } from '@/components/sk/CopyField'
 export { DataList, type DataListColumn, type DataListProps, type DataListSortState } from '@/components/sk/DataList'
 export { DataTable, type DataTableColumn, type DataTableProps, type DataTableSortState } from '@/components/sk/DataTable'

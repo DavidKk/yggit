@@ -6,6 +6,7 @@ import { mcpInboundEn } from './mcp-inbound-locales'
 import { memoryEn } from './memory-locales'
 import { platformAuthEn } from './platform-auth-locales'
 import { systemPromptEn } from './system-prompt-locales'
+import { teamEn } from './team-locales'
 
 export const gitAgentEn: { gitAgent: GitAgentMessages } = {
   gitAgent: {
@@ -455,7 +456,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     modelsEndpointPlaceholder: 'Default /models, or relative path / full URL',
     modelSelectNeedKeyPlaceholder: 'Enter API Key above first, then fetch or type a model ID',
     modelSelectPlaceholder: 'Click fetch on the right, or type a model ID directly',
-    tabUsers: 'Users & Access',
+    tabUsers: 'Member Management',
     usersSectionDesc: 'Manage login requirements, built-in RBAC users/roles, and external authentication adapters.',
     authLoginTitle: 'Sign in to Yggit',
     authLoginDesc: 'Authentication is enabled on this deployment. Sign in with your workspace account to continue.',
@@ -1044,5 +1045,6 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     ...systemPromptEn,
     ...platformAuthEn,
     ...mcpInboundEn,
+    ...teamEn,
   },
 }

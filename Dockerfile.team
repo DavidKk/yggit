@@ -1,0 +1,18 @@
+FROM node:24-bookworm-slim AS builder
+WORKDIR /build
+RUN corepack enable
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm build:server
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=9009 \
+    HOST=0.0.0.0 \
+    YGGIT_DATA_DIR=/data
+VOLUME ["/data"]
+COPY --from=builder /build/dist/team-server/ /app/
+EXPOSE 9009
+CMD ["node", "/app/yggit-team-server.mjs"]

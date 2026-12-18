@@ -4,24 +4,27 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import React, { Suspense, useEffect, useState } from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
 
-import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
-import { ScrollArea } from '@/components/sk'
+import { Badge, ScrollArea } from '@/components/sk'
+import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
-import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastWorkspaceUrl } from '@/lib/git/last-git-url'
-import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { withDriverModePath } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 import { navigateToPreviousPage } from '@/lib/navigation/detail-return'
 
+import { useInsideSettingsLayoutFrame } from './SettingsLayoutFrame'
 import { type SettingsSectionKey, SettingsSideNav } from './SettingsSideNav'
 
 export interface AgentSettingsShellProps {
   section?: SettingsSectionKey
+  itemId?: string
+  subView?: 'members' | 'tokens'
+  detailId?: string
   menuActionId?: string
   skillId?: string
   workdeskSkillId?: string
@@ -30,7 +33,25 @@ export interface AgentSettingsShellProps {
   children: React.ReactNode
 }
 
-const LEGACY_TAB_KEYS = new Set(['models', 'prompts', 'skills', 'workdesk', 'mcp', 'privacy', 'permissions', 'auth', 'general', 'menus', 'about'])
+const LEGACY_TAB_KEYS = new Set([
+  'team',
+  'users',
+  'groups',
+  'oauth',
+  'governance',
+  'models',
+  'prompts',
+  'skills',
+  'workdesk',
+  'mcp',
+  'privacy',
+  'permissions',
+  'auth',
+  'storage',
+  'general',
+  'menus',
+  'about',
+])
 
 /**
  * Isolates `useSearchParams()` inside its own `<Suspense fallback={null}>` boundary so legacy `?tab=` redirects
@@ -40,34 +61,40 @@ function LegacySettingsTabRedirect() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const tabParam = searchParams.get('tab')
-  const { mode } = useGitDriver()
   const modeHref = useModeHref()
-  const { session } = useAuthSession()
-  const canViewUsersAdmin = canAccessAdminUsersSettings(session)
 
   useEffect(() => {
-    if (tabParam === 'users') {
-      router.replace(mode === 'local' && canViewUsersAdmin ? '/admin' : modeHref('/settings/models'))
-      return
-    }
     if (tabParam && LEGACY_TAB_KEYS.has(tabParam)) {
       router.replace(modeHref(`/settings/${tabParam}`))
     }
-  }, [tabParam, mode, modeHref, router, canViewUsersAdmin])
+  }, [tabParam, modeHref, router])
 
   return null
 }
 
 /**
- * Lightweight shared chrome for Git Agent configuration routes.
+ * Lightweight shared chrome for Git Agent and Team configuration routes.
  * Deliberately excludes all section/editor imports so each settings route only compiles and bundles its own view.
  */
-export function AgentSettingsShell({ section = 'models', menuActionId, skillId, workdeskSkillId, mcpServerId, promptId, children }: AgentSettingsShellProps) {
+export function AgentSettingsShell({
+  section = 'models',
+  itemId,
+  subView,
+  detailId,
+  menuActionId,
+  skillId,
+  workdeskSkillId,
+  mcpServerId,
+  promptId,
+  children,
+}: AgentSettingsShellProps) {
   const t = useT()
   const router = useRouter()
   const { mode } = useGitDriver()
   const modeHref = useModeHref()
   const inWorkspace = useInWorkspaceHeader()
+  const insideFrame = useInsideSettingsLayoutFrame()
+  const { status: teamStatus } = useTeamClientBinding()
   const [workspaceHomeHref, setWorkspaceHomeHref] = useState(() => withDriverModePath('/git', mode))
 
   useEffect(() => {
@@ -84,28 +111,31 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
           ? modeHref('/settings/mcp')
           : menuActionId
             ? modeHref('/settings/menus')
-            : null
+            : section === 'team' && itemId && subView === 'tokens' && detailId
+              ? modeHref(`/settings/team/${encodeURIComponent(itemId)}/tokens`)
+              : itemId && (section === 'users' || section === 'models' || section === 'team' || section === 'tokens')
+                ? modeHref(`/settings/${section}`)
+                : null
 
   const handleBack = () => {
+    if (!detailListFallback) return
     const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
-    if (detailListFallback) {
-      navigateToPreviousPage({
-        router,
-        searchParams,
-        fallbackHref: detailListFallback,
-      })
-      return
-    }
-    const returnTo = searchParams?.get('returnTo') || searchParams?.get('from')
-    if (returnTo && (stripLocalPrefix(returnTo).startsWith('/git') || stripLocalPrefix(returnTo).startsWith('/workdesk'))) {
-      router.push(modeHref(returnTo))
-      return
-    }
-    const target = getLastWorkspaceUrl(mode)
-    router.push(target)
+    navigateToPreviousPage({
+      router,
+      searchParams,
+      fallbackHref: detailListFallback,
+    })
   }
 
   const sectionMeta: Record<SettingsSectionKey, { title: string; desc: string }> = {
+    team: {
+      title: t('gitAgent.tabTeam') || t('gitAgent.teamConnTitle') || 'Team Server',
+      desc: t('gitAgent.teamConnDesc') || '',
+    },
+    users: {
+      title: t('gitAgent.tabUsers'),
+      desc: t('gitAgent.usersSectionDesc'),
+    },
     models: {
       title: t('gitAgent.tabModels'),
       desc: t('gitAgent.modelListDesc'),
@@ -134,12 +164,30 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
       title: t('gitAgent.permissionsSectionTitle'),
       desc: t('gitAgent.permissionsSectionDesc'),
     },
+    security: {
+      title: t('gitAgent.tabSecurity') || 'Account Security',
+      desc: t('gitAgent.securitySectionDesc') || 'Manage your personal Team account identity and sign-in password.',
+    },
+    tokens: {
+      title: t('gitAgent.teamTokensListTitle') || 'Access Tokens',
+      desc: t('gitAgent.teamTokensListDesc') || '',
+    },
     auth: {
       title: t('gitAgent.tabAuth') || 'Authorization',
       desc:
         t('gitAgent.authSectionDesc') ||
         'Manage your personal GitHub and GitLab account authorizations in one place. Once authorized, all repositories under the same host reuse it automatically.',
     },
+    storage:
+      mode === 'edge'
+        ? {
+            title: t('gitAgent.storageTitle'),
+            desc: t('gitAgent.storageDesc'),
+          }
+        : {
+            title: t('gitAgent.localStorageTitle'),
+            desc: t('gitAgent.localStorageDesc'),
+          },
     general: {
       title: t('gitAgent.tabGeneral') || 'General Settings',
       desc: t('gitAgent.generalSectionDesc') || 'Manage appearance theme, language preference, Git view interactions, and execution mode.',
@@ -158,7 +206,23 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
   let displayTitle = currentMeta.title
   let displayDesc = currentMeta.desc
 
-  if (section === 'prompts' && promptId) {
+  if (section === 'team' && itemId) {
+    if (subView === 'tokens') {
+      if (detailId) {
+        displayTitle = detailId === 'new' ? t('gitAgent.teamTokenNewTitle') || 'New Access Token' : t('gitAgent.teamTokenEditTitle') || 'Edit Access Token'
+        displayDesc = detailId === 'new' ? t('gitAgent.teamTokenNewDesc') || '' : t('gitAgent.teamTokenEditDesc') || ''
+      } else {
+        displayTitle = t('gitAgent.teamTokensListTitle') || 'Access Tokens'
+        displayDesc = t('gitAgent.teamTokensListDesc') || ''
+      }
+    } else {
+      displayTitle = itemId === 'new' ? t('gitAgent.teamNewServerTitle') || 'Add Team Server' : t('gitAgent.tabTeam') || 'Team Server'
+      displayDesc = itemId === 'new' ? t('gitAgent.teamNewServerDesc') || '' : t('gitAgent.teamEditServerDesc') || ''
+    }
+  } else if (section === 'users' && itemId) {
+    displayTitle = itemId === 'new' ? t('gitAgent.teamAdminUserNewTitle') || '' : t('gitAgent.tabUsers') || ''
+    displayDesc = itemId === 'new' ? t('gitAgent.teamAdminUserNewDesc') || '' : t('gitAgent.teamAdminUserEditDesc') || ''
+  } else if (section === 'prompts' && promptId) {
     const isPresetPrompt = promptId === 'preset:standard' || promptId === 'preset:compact'
     displayTitle =
       promptId === 'new'
@@ -195,12 +259,53 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
         : t('gitAgent.menuActionEditDesc') || t('gitAgent.menuActionsDesc') || 'Edit the context-menu action name, description, and prompt.'
   }
 
-  return (
-    <div className="flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden bg-paper text-ink select-text">
+  const showScopeBadge = section !== 'about' && (teamStatus.connected || Boolean(teamStatus.paused))
+
+  const contentNode = (
+    <>
       <Suspense fallback={null}>
         <LegacySettingsTabRedirect />
       </Suspense>
+      <div className="shrink-0 border-b border-line bg-paper-2 p-3">
+        <div className="flex items-center justify-between gap-3">
+          {detailListFallback ? (
+            <button
+              type="button"
+              onClick={handleBack}
+              data-testid="settings-shell-back-btn"
+              className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent active:scale-95 transition-all cursor-pointer"
+              title={t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back'}
+            >
+              <LuArrowLeft className="size-4" aria-hidden="true" />
+              <span className="sr-only">{t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back'}</span>
+            </button>
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xs font-bold text-ink">{displayTitle}</h1>
+              {showScopeBadge ? (
+                <Badge tone="neutral" dot={false} size="mini" data-testid="settings-scope-badge">
+                  {t('gitAgent.settingsScopePersonalBadge') || 'Personal · This device only'}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-xs text-ink-soft leading-relaxed">{displayDesc}</p>
+          </div>
+        </div>
+      </div>
 
+      <ScrollArea className="@container/settings flex-1 min-h-0" scrollClassName="p-3 pb-24">
+        <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3">{children}</div>
+      </ScrollArea>
+    </>
+  )
+
+  if (insideFrame) {
+    return contentNode
+  }
+
+  return (
+    <div className="flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden bg-paper text-ink select-text">
       {inWorkspace ? (
         <WorkspaceHeaderSlot>
           <span className="text-xs font-semibold text-ink">{t('gitAgent.settingsTitle')}</span>
@@ -224,37 +329,7 @@ export function AgentSettingsShell({ section = 'models', menuActionId, skillId, 
       <div className="flex min-h-0 flex-1 overflow-hidden bg-paper">
         <SettingsSideNav activeSection={section} />
 
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="shrink-0 border-b border-line bg-paper-2 p-3">
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handleBack}
-                className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-soft hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent active:scale-95 transition-all cursor-pointer"
-                title={
-                  detailListFallback
-                    ? t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back'
-                    : t('gitAgent.backToGraph') || 'Back to Graph'
-                }
-              >
-                <LuArrowLeft className="size-4" aria-hidden="true" />
-                <span className="sr-only">
-                  {detailListFallback
-                    ? t('workdesk.customTasks.backToPreviousBtn' as MessageKey) || t('gitAgent.backToModels') || 'Back'
-                    : t('gitAgent.backToGraph') || 'Back to Graph'}
-                </span>
-              </button>
-              <div className="min-w-0 flex-1">
-                <h1 className="text-xs font-bold text-ink">{displayTitle}</h1>
-                <p className="mt-0.5 text-xs text-ink-soft leading-relaxed">{displayDesc}</p>
-              </div>
-            </div>
-          </div>
-
-          <ScrollArea className="@container/settings flex-1 min-h-0" scrollClassName="p-3 pb-24">
-            <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3">{children}</div>
-          </ScrollArea>
-        </main>
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{contentNode}</main>
       </div>
     </div>
   )

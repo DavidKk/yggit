@@ -6,9 +6,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import { renderMarkdownWithHighlight } from '@/components/git/gitHighlight'
 import { markdownBody } from '@/components/git/markdown'
 import { installTableResizers } from '@/components/git/markdownTableResizer'
+import { MarkdownFrontmatterBlock } from '@/components/sk/MarkdownFrontmatterBlock'
 import { ScrollArea } from '@/components/sk/ScrollArea'
 import { sanitizeMrMarkdownHtml } from '@/lib/git/mr-links'
+import { type MarkdownFrontmatterEntry, splitMarkdownFrontmatter } from '@/lib/markdown-frontmatter'
 import { cn } from '@/lib/utils'
+
+export { type MarkdownFrontmatterEntry, splitMarkdownFrontmatter }
 
 interface CodeEditorMarkdownPreviewProps {
   value: string
@@ -19,37 +23,6 @@ interface CodeEditorMarkdownPreviewProps {
   compact?: boolean
   frontmatterChips?: boolean
   className?: string
-}
-
-export interface MarkdownFrontmatterEntry {
-  key: string
-  value: string
-}
-
-export function splitMarkdownFrontmatter(raw: string): {
-  frontmatter: MarkdownFrontmatterEntry[]
-  body: string
-  prefixLineCount: number
-} {
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/)
-  if (!match) return { frontmatter: [], body: raw, prefixLineCount: 0 }
-
-  const frontmatter: MarkdownFrontmatterEntry[] = []
-  for (const line of match[1].split(/\r?\n/)) {
-    const idx = line.indexOf(':')
-    if (idx > 0) {
-      const key = line.slice(0, idx).trim()
-      const val = line
-        .slice(idx + 1)
-        .trim()
-        .replace(/^["']|["']$/g, '')
-      if (key && val) frontmatter.push({ key, value: val })
-    }
-  }
-  const body = match[2]
-  const prefix = raw.slice(0, raw.length - body.length)
-  const prefixLineCount = (prefix.match(/\n/g) || []).length
-  return { frontmatter, body, prefixLineCount }
 }
 
 const COMPACT_MARKDOWN_OVERRIDES = cn(
@@ -135,22 +108,7 @@ export function CodeEditorMarkdownPreview({
 
   return (
     <ScrollArea className={cn('h-full min-h-0 w-full flex-1', className)} scrollProps={{ 'data-testid': 'code-editor-markdown-preview' } as React.HTMLAttributes<HTMLDivElement>}>
-      {frontmatter.length > 0 && (
-        <dl
-          data-frontmatter-strip="true"
-          className={cn(
-            'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 border-b border-line/60 bg-panel-2/35 text-[11px]',
-            compact ? 'pl-5 pr-4 py-2.5' : 'px-4 py-2.5'
-          )}
-        >
-          {frontmatter.map((item) => (
-            <React.Fragment key={item.key}>
-              <dt className="font-mono text-ink-soft/85 select-none leading-relaxed">{item.key}</dt>
-              <dd className="min-w-0 font-mono text-ink break-words leading-relaxed">{item.value}</dd>
-            </React.Fragment>
-          ))}
-        </dl>
-      )}
+      <MarkdownFrontmatterBlock entries={frontmatter} variant="strip" compact={compact} />
       {body.trim() ? (
         <div className={paddingClass}>
           <article ref={containerRef} className={cn(markdownBody, 'break-words', compact ? COMPACT_MARKDOWN_OVERRIDES : 'text-xs')} dangerouslySetInnerHTML={{ __html: html }} />

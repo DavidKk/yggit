@@ -1,19 +1,14 @@
 import crypto from 'node:crypto'
 
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
-import {
-  classifyCredentialSource,
-  findManagedOAuthProvider,
-  normalizePlatformOriginInput,
-  type PersonalPlatformCredentialSummary,
-  resolveManagedOAuthProviders,
-} from '@/lib/git/platform-auth-registry'
+import { classifyCredentialSource, findManagedOAuthProvider, normalizePlatformOriginInput, type PersonalPlatformCredentialSummary } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 import { canUseDisk } from '@/lib/service-mode'
 import { deleteLocalOAuthAppConfig, findLocalOAuthAppConfig } from '@/services/git/oauth-app-store'
 import { resolveEnvOAuthDefaults } from '@/services/git/platform-oauth'
 import { authorizeGitHostCredentialOnly, listStoredCredentialMetadata, revokeGitHostCredential } from '@/services/git/projects'
+import { resolveEffectiveManagedOAuthProviders } from '@/services/team/client-binding'
 
 interface PendingDeviceSession {
   sessionId: string
@@ -73,7 +68,7 @@ function cleanupExpiredDeviceSessions(now = Date.now()): void {
 /** Return sanitized personal platform credentials for `/settings/auth` (never exposes `token` or `refreshToken`). */
 export function listLocalPlatformCredentials(): PersonalPlatformCredentialSummary[] {
   if (!canUseDisk()) return []
-  const definitions = resolveManagedOAuthProviders()
+  const definitions = resolveEffectiveManagedOAuthProviders()
   return listStoredCredentialMetadata().map((item): PersonalPlatformCredentialSummary => {
     let host = item.baseUrl
     try {
@@ -157,7 +152,8 @@ function resolveEffectiveClientId(params: { provider: PlatformProvider; origin: 
   clientId: string
   oauthFlow: 'device' | 'pkce' | 'auto'
 } {
-  const managed = findManagedOAuthProvider(params.origin)
+  const definitions = canUseDisk() ? resolveEffectiveManagedOAuthProviders() : undefined
+  const managed = findManagedOAuthProvider(params.origin, definitions)
   const envDefaults = resolveEnvOAuthDefaults(params.provider)
   const localSaved = params.mode === 'local' && canUseDisk() ? findLocalOAuthAppConfig(params.provider, params.origin) : null
   const clientId = (params.explicitClientId?.trim() || managed?.clientId || localSaved?.clientId || (managed?.source === 'builtin' ? envDefaults.clientId : undefined) || '').trim()

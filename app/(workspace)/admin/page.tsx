@@ -2,30 +2,30 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { Suspense } from 'react'
 
-import { AdminPageContent } from '@/components/admin/AdminPageContent'
-import { getServerAuthSession } from '@/lib/auth/server-session'
-import { canAccessAdminUsersSettings } from '@/lib/auth/types'
-import { withDriverModePath } from '@/lib/git/route-mode'
+import { AdminConsolePageContent } from '@/components/admin/AdminConsolePageContent'
 
 export const metadata: Metadata = {
-  title: 'Admin Console — Users & Access — Yggit',
-  description: 'Manage authentication gates, RBAC users/roles, and external login adapters.',
+  title: '团队管理 — Yggit',
+  description: '集中管理团队成员、分组、统一 AI 模型、Git 平台 OAuth 与 MR 治理规范。',
 }
 
-export default async function AdminPage() {
-  // Edge-only cloud builds have no server Admin Console.
-  if (withDriverModePath('/admin', 'local') !== '/local/admin') {
-    redirect('/git')
-  }
+const ALLOWED_SECTIONS = new Set(['users', 'groups', 'models', 'oauth', 'skills', 'workspaces', 'governance'])
 
-  const { status } = await getServerAuthSession()
-  if (!canAccessAdminUsersSettings(status)) {
-    redirect('/local/git')
+interface Props {
+  searchParams?: Promise<{ tab?: string; [key: string]: string | undefined }>
+}
+
+export default async function AdminRootPage({ searchParams }: Props) {
+  const search = (await searchParams) || {}
+  const tab = search.tab
+
+  if (tab && ALLOWED_SECTIONS.has(tab)) {
+    redirect(`/admin/${tab}`)
   }
 
   return (
     <Suspense fallback={<div className="h-full w-full bg-paper" />}>
-      <AdminPageContent section="users" />
+      <AdminConsolePageContent section="users" />
     </Suspense>
   )
 }

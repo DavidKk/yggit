@@ -1,20 +1,22 @@
 'use client'
 
+import { startAuthentication } from '@simplewebauthn/browser'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useRef, useState } from 'react'
-import { LuArrowLeft, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
+import { LuArrowLeft, LuFingerprint, LuKeyRound, LuLock, LuShieldCheck, LuUser } from 'react-icons/lu'
 
 import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
-import { Button, PasswordInput, TextInput } from '@/components/sk'
+import { Badge, Button, Checkbox, PasswordInput, TextInput } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
+import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 
-const LOGIN_DELAY_MIN_MS = 1000
-const LOGIN_DELAY_MAX_MS = 3000
+const LOGIN_DELAY_MIN_MS = 800
+const LOGIN_DELAY_MAX_MS = 1800
 
 function nextLoginDelayMs(): number {
   return LOGIN_DELAY_MIN_MS + Math.floor(Math.random() * (LOGIN_DELAY_MAX_MS - LOGIN_DELAY_MIN_MS + 1))
@@ -29,32 +31,47 @@ function waitMs(ms: number): Promise<void> {
 interface AuthCredentialsFormProps {
   mode: 'login' | 'setup'
   nextPath?: string
+  teamServerOrigin?: string
   signetEnabled?: boolean
   authEnabled?: boolean
   passwordLoginAvailable?: boolean
 }
 
-function resolveSafeNextPath(raw?: string): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/git'
-  if (raw === '/login' || raw === '/setup') return '/git'
+function resolveSafeNextPath(raw?: string, fallback = '/git'): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return fallback
+  if (raw === '/login' || raw === '/setup') return fallback
   return raw
 }
 
-/** Shared login / initial-admin setup form with Signet (vercel-2fa) support, rendered outside WorkspaceShell. */
-export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, authEnabled = false, passwordLoginAvailable = true }: AuthCredentialsFormProps) {
+/**
+ * Compact Calm Ops login / initial-admin setup card aligned with Yggit 12px/32px control chrome.
+ * When `teamServerOrigin` is present, authenticates directly against the Client's configured Team Server.
+ */
+export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEnabled = false, authEnabled = false, passwordLoginAvailable = true }: AuthCredentialsFormProps) {
   const t = useT()
   const router = useRouter()
   const passwordInputRef = useRef<HTMLInputElement | null>(null)
+  const [setupToken, setSetupToken] = useState('')
   const [username, setUsername] = useState(mode === 'setup' ? 'admin' : '')
   const [displayName, setDisplayName] = useState(mode === 'setup' ? 'Administrator' : '')
   const [password, setPassword] = useState('')
+  const [totpCode, setTotpCode] = useState('')
+  const [needsTotp, setNeedsTotp] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
   const [enableAuth, setEnableAuth] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [passkeyPending, setPasskeyPending] = useState(false)
   const [signetPending, setSignetPending] = useState(false)
   const [error, setError] = useState('')
 
-  const isBusy = submitting || signetPending
+  const isBusy = submitting || signetPending || passkeyPending
+  const isTeamTarget = Boolean(teamServerOrigin)
+  const fallbackNext = isTeamTarget ? '/local/git' : '/git'
+  const [webAuthnSupported, setWebAuthnSupported] = useState(false)
+
+  useEffect(() => {
+    setWebAuthnSupported(typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined')
+  }, [])
 
   useEffect(() => {
     if (mode !== 'login' || typeof window === 'undefined') return
@@ -83,79 +100,173 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isBusy) return
-    // Always enforce password masking before any submission step
     if (passwordInputRef.current) {
       passwordInputRef.current.type = 'password'
     }
     const trimmedUser = username.trim()
     if (!trimmedUser || !password) {
-      setError('Username and password are required')
+      setError(t('gitAgent.authUsernameLabel') ? `${t('gitAgent.authUsernameLabel')} / ${t('gitAgent.authPasswordLabel')}` : 'Username and password are required')
+      return
+    }
+    if (isTeamTarget && mode === 'setup' && !setupToken.trim()) {
+      setError(t('gitAgent.teamSetupTokenLabel') || 'Setup Token is required')
       return
     }
 
     setSubmitting(true)
     setError('')
     try {
-      if (mode === 'login') {
-        await waitMs(nextLoginDelayMs())
+      if (isTeamTarget && teamServerOrigin) {
+        const res = await fetch('/api/team/client', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(
+            mode === 'setup'
+              ? {
+                  action: 'bootstrap',
+                  serverOrigin: teamServerOrigin,
+                  setupToken: setupToken.trim(),
+                  username: trimmedUser,
+                  displayName: displayName.trim() || trimmedUser,
+                  password,
+                }
+              : {
+                  action: 'login',
+                  serverOrigin: teamServerOrigin,
+                  username: trimmedUser,
+                  password,
+                  ...(needsTotp && totpCode.trim() ? { totpCode: totpCode.trim() } : {}),
+                }
+          ),
+        })
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: { code?: string; message?: string } | string } | null
+        if (!res.ok || !data?.ok) {
+          const code = typeof data?.error === 'object' ? data.error?.code : undefined
+          if (code === 'TOTP_REQUIRED') {
+            setNeedsTotp(true)
+            setError(t('gitAgent.team2faCodeRequiredPrompt') || 'Please enter your 6-digit 2FA authenticator or recovery code.')
+            return
+          }
+          const msg = typeof data?.error === 'string' ? data.error : data?.error?.message || 'Authentication failed'
+          setError(msg)
+          return
+        }
+        dispatchTeamBindingUpdated()
+        const target = resolveSafeNextPath(nextPath, fallbackNext)
+        router.replace(target)
+        router.refresh()
+        return
       }
+
+      const startedAt = Date.now()
+      const minDelay = mode === 'login' ? nextLoginDelayMs() : 0
       const endpoint = mode === 'setup' ? '/api/auth/setup' : '/api/auth/login'
-      const payload =
-        mode === 'setup' ? { username: trimmedUser, displayName: displayName.trim() || trimmedUser, password, enableAuth } : { username: trimmedUser, password, rememberMe }
+      const payload = mode === 'setup' ? { username: trimmedUser, displayName: displayName.trim(), password, enableAuth } : { username: trimmedUser, password, rememberMe }
 
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       })
+
+      const elapsed = Date.now() - startedAt
+      if (minDelay > elapsed) {
+        await waitMs(minDelay - elapsed)
+      }
+
       const data = (await res.json()) as { ok?: boolean; error?: { message?: string } | string }
       if (!res.ok || !data.ok) {
         const msg = typeof data.error === 'string' ? data.error : data.error?.message || 'Authentication failed'
         setError(msg)
         return
       }
-      router.replace(resolveSafeNextPath(nextPath))
+
+      const target = resolveSafeNextPath(nextPath, fallbackNext)
+      router.replace(target)
       router.refresh()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed')
+    } catch {
+      setError('Network error while contacting server')
     } finally {
       setSubmitting(false)
     }
   }
 
-  const safeRedirect = resolveSafeNextPath(nextPath)
-  const signetHref = `/api/auth/signet/start?redirectUrl=${encodeURIComponent(safeRedirect)}&rememberMe=${rememberMe ? '1' : '0'}`
-
-  const handleSignetLogin = async () => {
+  const handleSignetStart = () => {
     if (isBusy) return
-    if (passwordInputRef.current) {
-      passwordInputRef.current.type = 'password'
-    }
     setSignetPending(true)
+    const target = resolveSafeNextPath(nextPath, fallbackNext)
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- API route issues 302 redirect to external Signet OAuth origin
+    window.location.assign(`/api/auth/signet/start?next=${encodeURIComponent(target)}`)
+  }
+
+  const handleTeamPasskeyLogin = async () => {
+    if (isBusy || !teamServerOrigin || !webAuthnSupported) return
+    setPasskeyPending(true)
     setError('')
     try {
-      await waitMs(nextLoginDelayMs())
-      window.location.assign(new URL(signetHref, window.location.origin).href)
-    } catch {
-      setSignetPending(false)
+      const rpId = window.location.hostname
+      const optRes = await fetch('/api/team/client', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'webauthn-options',
+          serverOrigin: teamServerOrigin,
+          rpId,
+          ...(username.trim() ? { username: username.trim() } : {}),
+        }),
+      })
+      const optData = (await optRes.json().catch(() => null)) as {
+        ok?: boolean
+        challengeId?: string
+        options?: Parameters<typeof startAuthentication>[0]['optionsJSON']
+        error?: { message?: string } | string
+      } | null
+      if (!optRes.ok || !optData?.ok || !optData.challengeId || !optData.options) {
+        throw new Error(typeof optData?.error === 'string' ? optData.error : optData?.error?.message || `HTTP ${optRes.status}`)
+      }
+      const assertion = await startAuthentication({ optionsJSON: optData.options })
+      const loginRes = await fetch('/api/team/client', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'webauthn-login',
+          serverOrigin: teamServerOrigin,
+          challengeId: optData.challengeId,
+          response: assertion,
+          expectedOrigin: window.location.origin,
+          expectedRPID: rpId,
+        }),
+      })
+      const loginData = (await loginRes.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } | string } | null
+      if (!loginRes.ok || !loginData?.ok) {
+        throw new Error(typeof loginData?.error === 'string' ? loginData.error : loginData?.error?.message || 'Device passkey login failed')
+      }
+      dispatchTeamBindingUpdated()
+      const target = resolveSafeNextPath(nextPath, fallbackNext)
+      router.replace(target)
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Device passkey login failed')
+    } finally {
+      setPasskeyPending(false)
     }
   }
 
+  const backHref = isTeamTarget ? '/local/git' : !authEnabled ? resolveSafeNextPath(nextPath, fallbackNext) : null
+
   return (
-    <div className="flex min-h-screen w-full flex-col bg-paper text-ink">
-      <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
-        <BrandLogo href="/" className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
-
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-paper text-ink">
+      <header className={WORKSPACE_HEADER_BAR_CLASS}>
+        <BrandLogo href={backHref || '/'} className="shrink-0" markClassName="size-7" wordmarkClassName="text-[0.95rem]" />
         <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
+        <span className="text-xs font-semibold text-ink">{mode === 'setup' ? t('gitAgent.teamSetupTitle') || t('gitAgent.authSetupTitle') : t('gitAgent.authLoginTitle')}</span>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {!authEnabled ? (
-            <Link href={safeRedirect} className={dropdownTriggerClass}>
-              <LuArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{t('gitAgent.backToGraph') || 'Back'}</span>
-            </Link>
-          ) : null}
-        </div>
+        {backHref ? (
+          <Link href={backHref} className={`${dropdownTriggerClass} ml-2`}>
+            <LuArrowLeft className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{t('gitAgent.backToGraph')}</span>
+          </Link>
+        ) : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <ThemeSwitcher compact />
@@ -163,36 +274,58 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
         </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-md">
-          <div className="mb-5 flex items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">
-              {mode === 'setup' ? <LuShieldCheck className="size-5" aria-hidden="true" /> : <LuLock className="size-5" aria-hidden="true" />}
+      <main className="flex flex-1 items-center justify-center p-3">
+        <div className="w-full max-w-[340px] rounded-lg border border-line bg-panel p-4 shadow-sm">
+          <div className="mb-3.5 flex items-start gap-2.5 border-b border-line/60 pb-3">
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-accent/30 bg-accent/12 text-accent">
+              {mode === 'setup' ? <LuShieldCheck className="size-3.5" aria-hidden="true" /> : <LuLock className="size-3.5" aria-hidden="true" />}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-base font-bold text-ink">
-                {mode === 'setup' ? t('gitAgent.authSetupTitle') || 'Initialize Administrator' : t('gitAgent.authLoginTitle') || 'Sign in to Yggit'}
-              </h1>
-              <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                {mode === 'setup'
-                  ? t('gitAgent.authSetupDesc') || 'Create the first administrator account for this private deployment.'
-                  : t('gitAgent.authLoginDesc') || 'Sign in with your workspace account to continue.'}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h1 className="m-0 text-xs font-bold text-ink">{mode === 'setup' ? t('gitAgent.teamSetupTitle') || t('gitAgent.authSetupTitle') : t('gitAgent.authLoginTitle')}</h1>
+                {teamServerOrigin ? (
+                  <Badge tone="accent" size="mini" dot={false}>
+                    {teamServerOrigin.replace(/^https?:\/\//, '')}
+                  </Badge>
+                ) : null}
+              </div>
+              <p className="m-0 mt-0.5 text-[11px] leading-relaxed text-ink-soft">
+                {mode === 'setup' ? (isTeamTarget ? t('gitAgent.teamNeedsSetupHint') : t('gitAgent.authSetupDesc')) : t('gitAgent.authLoginDesc')}
               </p>
             </div>
           </div>
 
           {!passwordLoginAvailable && !signetEnabled ? (
-            <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs text-ink">
-              {t('gitAgent.authStorageUnavailable') || 'Configure YGGIT_ADMIN_USERNAME + YGGIT_ADMIN_PASSWORD or Signet via environment variables in stateless Edge deployments.'}
-            </div>
+            <div className="rounded-md border border-warn/40 bg-warn/10 p-2.5 text-xs text-ink">{t('gitAgent.authStorageUnavailable')}</div>
           ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+            <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-2.5 text-xs">
               {passwordLoginAvailable ? (
                 <>
-                  <div className="flex flex-col gap-1.5">
+                  {isTeamTarget && mode === 'setup' ? (
+                    <div className="flex flex-col gap-1">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-setup-token">
+                        <LuKeyRound className="size-3.5 text-ink-soft" aria-hidden="true" />
+                        <span>{t('gitAgent.teamSetupTokenLabel')}</span>
+                      </label>
+                      <PasswordInput
+                        id="yggit-auth-setup-token"
+                        disabled={isBusy}
+                        autoComplete="off"
+                        value={setupToken}
+                        placeholder="yggit_setup_..."
+                        className="font-mono"
+                        onChange={(e) => {
+                          setSetupToken(e.target.value)
+                          if (error) setError('')
+                        }}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-col gap-1">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-username">
                       <LuUser className="size-3.5 text-ink-soft" aria-hidden="true" />
-                      <span>{t('gitAgent.authUsernameLabel') || 'Username'}</span>
+                      <span>{t('gitAgent.authUsernameLabel')}</span>
                     </label>
                     <TextInput
                       id="yggit-auth-username"
@@ -208,18 +341,18 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                   </div>
 
                   {mode === 'setup' ? (
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1">
                       <label className="text-xs font-medium text-ink" htmlFor="yggit-auth-displayname">
-                        {t('gitAgent.authDisplayNameLabel') || 'Display Name'}
+                        {t('gitAgent.authDisplayNameLabel')}
                       </label>
                       <TextInput id="yggit-auth-displayname" disabled={isBusy} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                     </div>
                   ) : null}
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-password">
                       <LuKeyRound className="size-3.5 text-ink-soft" aria-hidden="true" />
-                      <span>{t('gitAgent.authPasswordLabel') || 'Password'}</span>
+                      <span>{t('gitAgent.authPasswordLabel')}</span>
                     </label>
                     <PasswordInput
                       ref={passwordInputRef}
@@ -233,63 +366,102 @@ export function AuthCredentialsForm({ mode, nextPath, signetEnabled = false, aut
                       }}
                     />
                   </div>
+
+                  {isTeamTarget && mode === 'login' && needsTotp ? (
+                    <div className="flex flex-col gap-1">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="yggit-auth-totp">
+                        <LuShieldCheck className="size-3.5 text-accent" aria-hidden="true" />
+                        <span>{t('gitAgent.team2faCodeFieldLabel') || '2FA Code / Recovery Code'}</span>
+                      </label>
+                      <TextInput
+                        id="yggit-auth-totp"
+                        autoFocus
+                        disabled={isBusy}
+                        autoComplete="one-time-code"
+                        placeholder="000000"
+                        maxLength={12}
+                        className="font-mono"
+                        value={totpCode}
+                        onChange={(e) => {
+                          setTotpCode(e.target.value)
+                          if (error) setError('')
+                        }}
+                      />
+                    </div>
+                  ) : null}
                 </>
               ) : null}
 
-              {mode === 'setup' ? (
-                <label className="flex cursor-pointer items-start gap-2 rounded-md border border-line/60 bg-paper-2 p-2.5 text-xs text-ink select-none">
-                  <input
-                    type="checkbox"
-                    checked={enableAuth}
-                    onChange={(e) => setEnableAuth(e.target.checked)}
-                    className="mt-0.5 rounded border-line text-accent focus:ring-accent"
-                  />
-                  <span>{t('gitAgent.authEnableOnSetupLabel') || 'Require login for all pages and APIs after setup'}</span>
-                </label>
-              ) : (
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-soft select-none">
-                  <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="rounded border-line text-accent focus:ring-accent" />
-                  <span>{t('gitAgent.authRememberMe') || 'Remember me for 7 days'}</span>
-                </label>
-              )}
+              {!isTeamTarget ? (
+                mode === 'setup' ? (
+                  <div className="rounded-md border border-line/60 bg-paper-2 p-2">
+                    <Checkbox size="sm" checked={enableAuth} onCheckedChange={setEnableAuth} label={t('gitAgent.authEnableOnSetupLabel')} />
+                  </div>
+                ) : (
+                  <Checkbox size="sm" checked={rememberMe} onCheckedChange={setRememberMe} label={t('gitAgent.authRememberMe')} />
+                )
+              ) : null}
 
-              {error ? <p className="text-xs font-medium text-fail">{error}</p> : null}
+              {error ? <p className="m-0 text-[11px] font-medium text-fail">{error}</p> : null}
 
-              {isBusy && mode === 'login' ? (
-                <p className="text-xs text-ink-soft" role="status">
-                  {t('gitAgent.authLoginWaiting') || 'Verifying safely (1–3s anti-abuse cooldown)…'}
+              {isBusy && mode === 'login' && !isTeamTarget ? (
+                <p className="m-0 text-[11px] text-ink-soft" role="status">
+                  {t('gitAgent.authLoginWaiting')}
                 </p>
               ) : null}
 
               {passwordLoginAvailable ? (
-                <Button variant="accent" size="lg" type="submit" loading={submitting} disabled={isBusy} className="mt-1 w-full justify-center">
-                  {mode === 'setup' ? t('gitAgent.authSetupSubmit') || 'Create Admin & Enable Login' : t('gitAgent.authLoginSubmit') || 'Sign In'}
+                <Button variant="accent" size="md" type="submit" loading={submitting} disabled={isBusy} className="mt-1 w-full justify-center">
+                  {mode === 'setup'
+                    ? isTeamTarget
+                      ? t('gitAgent.teamBootstrapBtn')
+                      : t('gitAgent.authSetupSubmit')
+                    : isTeamTarget
+                      ? t('gitAgent.teamLoginBtn')
+                      : t('gitAgent.authLoginSubmit')}
                 </Button>
               ) : null}
 
-              {signetEnabled ? (
-                <div className="mt-1 flex flex-col gap-3">
+              {isTeamTarget && mode === 'login' && webAuthnSupported ? (
+                <div className="mt-1 flex flex-col gap-2">
+                  <div className="relative">
+                    <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                      <div className="w-full border-t border-line" />
+                    </div>
+                    <div className="relative flex justify-center text-[10px] font-medium tracking-wide text-ink-soft uppercase">
+                      <span className="bg-panel px-2">{t('gitAgent.authOrContinueWith')}</span>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="md"
+                    loading={passkeyPending}
+                    disabled={isBusy}
+                    onClick={() => void handleTeamPasskeyLogin()}
+                    className="w-full justify-center"
+                  >
+                    <LuFingerprint className="size-3.5 text-accent" aria-hidden="true" />
+                    <span>{t('gitAgent.teamPasskeyLoginBtn') || 'Sign in with Device Passkey'}</span>
+                  </Button>
+                </div>
+              ) : null}
+
+              {signetEnabled && !isTeamTarget ? (
+                <div className="mt-1 flex flex-col gap-2.5">
                   {passwordLoginAvailable ? (
                     <div className="relative">
                       <div className="absolute inset-0 flex items-center" aria-hidden="true">
                         <div className="w-full border-t border-line" />
                       </div>
-                      <div className="relative flex justify-center text-[11px] font-medium uppercase tracking-wide text-ink-soft">
-                        <span className="bg-panel px-2.5">{t('gitAgent.authOrContinueWith') || 'Or continue with'}</span>
+                      <div className="relative flex justify-center text-[10px] font-medium tracking-wide text-ink-soft uppercase">
+                        <span className="bg-panel px-2">{t('gitAgent.authOrContinueWith')}</span>
                       </div>
                     </div>
                   ) : null}
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="lg"
-                    loading={signetPending}
-                    disabled={isBusy}
-                    onClick={() => void handleSignetLogin()}
-                    className="w-full justify-center bg-panel-2 hover:border-accent/50 hover:bg-mist"
-                  >
-                    <LuShieldCheck className="size-4 shrink-0 text-accent" aria-hidden="true" />
-                    <span>{t('gitAgent.authSignetLoginBtn') || 'Sign in with Signet'}</span>
+                  <Button type="button" variant="default" size="md" loading={signetPending} disabled={isBusy} onClick={handleSignetStart} className="w-full justify-center">
+                    <LuShieldCheck className="size-3.5 text-accent" aria-hidden="true" />
+                    <span>{t('gitAgent.authSignetLoginBtn')}</span>
                   </Button>
                 </div>
               ) : null}

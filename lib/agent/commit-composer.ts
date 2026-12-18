@@ -1,3 +1,4 @@
+import { appendCommitAttributionTrailers } from '@/lib/git/commit-attribution'
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/locales'
 import { createTraceId } from '@/lib/logger'
 import type { SkillDescriptor } from '@/lib/skills/types'
@@ -262,7 +263,8 @@ export async function composeCommitMessageWithAi(options: ComposeCommitOptions):
     if (!parsed) {
       return { ...fallback, usedAi: false }
     }
-    const finalDescription = parsed.description.trim() || fallback.description
+    const baseDescription = parsed.description.trim() || fallback.description
+    const finalDescription = appendCommitAttributionTrailers(baseDescription, { agentName: 'yggi' })
     return { summary: parsed.summary, description: finalDescription, usedAi: true }
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err)

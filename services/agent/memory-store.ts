@@ -77,7 +77,9 @@ function sanitizeServerPattern(pat: AgentPatternMemory): AgentPatternMemory {
 }
 
 export function listServerEpisodes(options?: { dataDir?: string; query?: string; repo?: string; limit?: number }): AgentEpisodeRecord[] {
-  let items = readEnvelope<AgentEpisodeRecord>(episodesFilePath(options?.dataDir)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  let items = readEnvelope<AgentEpisodeRecord>(episodesFilePath(options?.dataDir))
+    .map(sanitizeServerEpisode)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   const repoFilter = (options?.repo || '').trim().toLowerCase()
   const query = (options?.query || '').trim().toLowerCase()
   const limit = Math.min(60, Math.max(1, options?.limit ?? 30))
@@ -98,7 +100,8 @@ export function listServerEpisodes(options?: { dataDir?: string; query?: string;
 
 export function inspectServerEpisode(episodeId: string, options?: { dataDir?: string }): AgentEpisodeRecord | null {
   if (!episodeId) return null
-  return readEnvelope<AgentEpisodeRecord>(episodesFilePath(options?.dataDir)).find((ep) => ep.episodeId === episodeId) ?? null
+  const found = readEnvelope<AgentEpisodeRecord>(episodesFilePath(options?.dataDir)).find((ep) => ep.episodeId === episodeId) ?? null
+  return found ? sanitizeServerEpisode(found) : null
 }
 
 export function upsertServerEpisode(episode: AgentEpisodeRecord, options?: { dataDir?: string }): AgentEpisodeRecord {

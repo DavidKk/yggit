@@ -29,6 +29,7 @@ import { handleTreeExpandKey, handleTreeParentKey } from '@/components/git/treeE
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Tooltip } from '@/components/sk'
+import { useTeamConflictRadar } from '@/components/team/useTeamConflictRadar'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { resolveDistinctPlatformRemotes } from '@/lib/git/platform-api'
@@ -189,6 +190,7 @@ export function useSidebarSections({
     [view.remoteSources, view.remoteUrl]
   )
   const { ciByBranch, ciByRemoteName } = useMultiRemoteBranchCiStatuses({ repo: view.repo, sources: distinctPlatformRemotes })
+  const { warningsByBranch: radarByBranch } = useTeamConflictRadar({ repo: view.repo, remoteUrl: view.remoteUrl, currentBranch: view.head || view.branch })
   const remoteAuthBySource = useRemoteHostAuthStates({ remoteUrl: view.remoteUrl, remoteSources: view.remoteSources })
   const animatedStashes = useAnimatedStashList(filteredStashes, view.repo)
 
@@ -254,6 +256,7 @@ export function useSidebarSections({
                   parentId={row.parentId}
                   repo={view.repo}
                   ciByBranch={ciByBranch}
+                  radarByBranch={radarByBranch}
                   governanceByRemoteName={governanceByRemoteName}
                   sidebarSpotlightMap={sidebarSpotlightMap}
                   onClearSidebarSpotlight={onClearSidebarSpotlight}
@@ -426,6 +429,7 @@ export function useSidebarSections({
                           repo={view.repo}
                           updateByName={updateByName}
                           ciByBranch={remoteCiByBranch}
+                          radarByBranch={radarByBranch}
                           governance={remoteGovernance}
                           remoteSource={group.source}
                           sidebarSpotlightMap={sidebarSpotlightMap}

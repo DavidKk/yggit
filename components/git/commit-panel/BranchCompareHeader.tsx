@@ -2,14 +2,17 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LuArrowLeftRight, LuCheck, LuChevronDown, LuCloud, LuGitBranch, LuLayers, LuSearch, LuSparkles, LuX } from 'react-icons/lu'
+import { LuArrowLeftRight, LuCheck, LuChevronDown, LuCloud, LuGitBranch, LuLayers, LuLink2, LuSearch, LuSparkles, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { useNotification } from '@/components/notification/useNotification'
 import { Tooltip, useFloatingPanel } from '@/components/sk'
 import { FORM_CONTROL_H, formControlChrome } from '@/components/sk/control'
 import { type BranchComparisonSession, isSameHistoryBranch, listSelectableComparisonBranches } from '@/lib/git/branch-compare'
+import { getDriverMode } from '@/lib/git/driver'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import type { GitLogView } from '@/lib/git/types'
+import { buildYggitWebDeepLink } from '@/lib/navigation/deep-link'
 import { markEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
 
@@ -24,6 +27,7 @@ export interface BranchCompareHeaderProps {
 
 export function BranchCompareHeader({ view, session, onSelectBase, onSwap, onToggleIncludeWorktree, onQuoteAgent }: BranchCompareHeaderProps) {
   const t = useT()
+  const notify = useNotification()
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -88,6 +92,26 @@ export function BranchCompareHeader({ view, session, onSelectBase, onSwap, onTog
   const worktreeLabel = t('git.operations.branchCompareIncludeWorktree') || 'Include uncommitted changes'
   const quoteLabel = t('git.operations.branchCompareQuoteAgent') || 'Send to Yggi for Review'
   const swapLabel = t('git.operations.branchCompareSwap') || 'Swap Base and Target Branches'
+  const copyDeepLinkLabel = t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'
+
+  const handleCopyDeepLink = async () => {
+    const mode = getDriverMode() === 'edge' ? 'edge' : 'local'
+    const origin = typeof window !== 'undefined' ? window.location.origin : undefined
+    const link = buildYggitWebDeepLink(
+      {
+        repo: view.repo,
+        branch: session.target.name,
+        compareBase: session.base.name,
+      },
+      { origin, mode }
+    )
+    try {
+      await navigator.clipboard?.writeText(link)
+      notify.success(t('gitAgent.deepLinkCopiedToast') || 'Copied deep link to clipboard')
+    } catch {
+      // Clipboard API unavailable in non-secure test contexts
+    }
+  }
 
   return (
     <div data-testid="branch-compare-header" className="shrink-0 border-b border-line px-2 py-1.5">
@@ -157,6 +181,17 @@ export function BranchCompareHeader({ view, session, onSelectBase, onSwap, onTog
         ) : null}
 
         <span className="mx-0.5 h-2.5 w-px shrink-0 bg-[color-mix(in_oklab,var(--ink)_14%,transparent)]" aria-hidden="true" />
+        <Tooltip content={copyDeepLinkLabel} triggerClassName="inline-flex shrink-0 items-center">
+          <button
+            type="button"
+            data-testid="branch-compare-copy-deeplink-btn"
+            aria-label={copyDeepLinkLabel}
+            onClick={() => void handleCopyDeepLink()}
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-ink-soft outline-none transition-colors hover:bg-[var(--overlay-08)] hover:text-ink"
+          >
+            <LuLink2 className="size-3.5" aria-hidden />
+          </button>
+        </Tooltip>
         <Tooltip content={quoteLabel} triggerClassName="mr-1 inline-flex shrink-0 items-center">
           <button
             type="button"

@@ -23,7 +23,7 @@
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Yggit 將**有機世界樹提交圖譜**、**主動式倉庫健康診斷**與**�
 
 ---
 
+### 團隊協同與 SOP 治理（可選自託管 Team Server）
+
+可在保留程式碼與工作區本機優先的前提下，按需接入一個或多個無頭 **Team Server**（`pnpm start:team` / `pnpm build:server`）：
+
+- **跨機衝突雷達與 30s 決策卡片**：即時感知團隊成員其他機器/Worktree 的未提交重疊改動；在側邊欄統一「收件匣」與合併前決策卡片中集中處理待審分支、風險 MR 與衝突修復。
+- **AI Attribution 與群組級治理**：支援 `Generated-By` / `Agent-Task` Commit Trailers、倉庫級 `.yggit.json` 受保護路徑與強制檢查啟用、依成員分組隔離規範與團隊 Skill/MCP 分發、工作空間目錄對映及 `yggit://open` 統一深鏈喚醒。
+- **企業級安全與設定同步**：支援多團隊 Server 快速切換、個人設定加密漫遊、PAT 權杖管理、TOTP 2FA 與 Passkey（WebAuthn）裝置登入。
+
+---
+
 ## 專為 AI 程式設計時代打造
 
 當多個 AI Agent 同時在不同分支與 Worktree 上並行開發時，倉庫狀態極易失控。Yggit 幫你穩住全域：
@@ -85,27 +95,27 @@ Yggit 將**有機世界樹提交圖譜**、**主動式倉庫健康診斷**與**�
 
 ## 三種執行形態
 
-Yggit 提供三種執行形態（`YGGIT_SERVICE`），共享同一套工作台體驗：
+Yggit 提供三種執行形態（`YGGIT_SERVICE`），並可選聯邦接入 **Team Server**：
 
-| 形態               | 方式                                          | 磁碟與 Git 能力                                                                              |
-| ------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Local**          | 本機 Node.js 服務貼著倉庫目錄執行             | 完整原生 Git CLI、本機磁碟讀寫、加密本機儲存及本機 CLI Agent 適配                            |
-| **Desktop App**    | 獨立桌面用戶端打包形態（`YGGIT_SERVICE=app`） | 完整原生 Git CLI、本機磁碟讀寫與桌面宿主整合                                                 |
-| **Edge / Browser** | 瀏覽器免安裝形態（`YGGIT_SERVICE=remote`）    | 伺服端無碟——在 Chromium 瀏覽器中透過 File System Access API 與 `isomorphic-git` 讀取本機倉庫 |
+| 形態               | 方式                                                              | 磁碟與 Git 能力                                                                              |
+| ------------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **Local**          | 本機 Node.js 服務貼著倉庫目錄執行                                 | 完整原生 Git CLI、本機磁碟讀寫、加密本機儲存及本機 CLI Agent 適配                            |
+| **Desktop App**    | Tauri v2 原生桌面殼 + 內建 Node 25 Sidecar（`YGGIT_SERVICE=app`） | 完整原生 Git CLI、系統通知與系統匣、`yggit://` 深鏈喚起及多門禁安全自更新                    |
+| **Edge / Browser** | 瀏覽器免安裝形態（`YGGIT_SERVICE=remote`）                        | 伺服端無碟——在 Chromium 瀏覽器中透過 File System Access API 與 `isomorphic-git` 讀取本機倉庫 |
 
 ---
 
 ## 隱私設計原則
 
 - **無需註冊帳號**：開啟即可使用，零遙測、零帳號綁定。
-- **資料留在本機**：倉庫資料、分析快取與加密後的 Token 均保存在你自己的裝置上。
+- **資料留在本機**：倉庫資料、分析快取與加密後的 Token 均保存在你自己的裝置上（啟用團隊版時依授權邊界同步至你自己的 Team Server）。
 - **明確的外部邊界**：僅向你主動設定的第三方大模型或遠端 MCP 位址發起請求，並可選開啟端側可逆去識別化。詳見應用內 `/settings/privacy` 頁面。
 
 ---
 
 ## 快速上手
 
-需要 **Node.js ≥ 22.19.0** 與 **pnpm**。
+需要 **Node.js ≥ 24.0.0** 與 **pnpm**（建置 Tauri v2 桌面殼時另需 **Rust** 工具鏈）。
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-在瀏覽器中開啟 [http://localhost:3000](http://localhost:3000)（或啟動日誌輸出的區域網路位址）即可開始使用。
+在瀏覽器中開啟 [http://localhost:9009](http://localhost:9009)（或啟動日誌輸出的區域網路位址）即可開始使用。
 
 <details>
-<summary>展開查看完整開發、測試與桌面 App 打包命令</summary>
+<summary>展開查看完整開發、Team Server、測試與 Tauri 桌面打包命令</summary>
 
-| 命令                | 用途                                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`          | 啟動本機開發服務（預設監聽區域網路）                                                                     |
-| `pnpm dev:lan`      | 顯式以區域網路模式啟動開發服務                                                                           |
-| `pnpm dev:loopback` | 僅監聽本機迴環位址（`127.0.0.1`）                                                                        |
-| `pnpm build`        | 建置生產產物（`next build --webpack`）                                                                   |
-| `pnpm build:app`    | 建置桌面 App standalone 產物並組裝 `.electron-builder/app-root`                                          |
-| `pnpm dist:mac`     | 打包 macOS `.app` 與發布 `.zip`（`x64` + `arm64`）                                                       |
-| `pnpm dist:win`     | 打包 Windows NSIS 安裝包（`.exe`）                                                                       |
-| `pnpm dist:dir`     | 打包免安裝桌面應用目錄（用於本機驗證）                                                                   |
-| `pnpm electron`     | 啟動 Electron 桌面殼（連接 Next 開發服務）                                                               |
-| `pnpm start`        | 啟動生產服務                                                                                             |
-| `pnpm ok`           | 一鍵執行 `fix:imports`、Prettier 格式化、ESLint（`--max-warnings=0`）、型別檢查、Jest 全量測試與生產建置 |
-| `pnpm ok:ci`        | CI 校驗流水線（`format:check`、`lint:check`、`typecheck`、Jest 測試、生產建置）                          |
+| 命令                | 用途                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | 啟動本機開發服務（預設連接埠 `9009`，預設監聽區域網路）                                                             |
+| `pnpm dev:app`      | 聯動啟動 Next.js HMR 與 Tauri v2 桌面視窗                                                                           |
+| `pnpm dev:lan`      | 顯式以區域網路模式啟動開發服務                                                                                      |
+| `pnpm dev:loopback` | 僅監聽本機迴環位址（`127.0.0.1`）                                                                                   |
+| `pnpm start:team`   | 啟動無頭 Team Server 服務（PostgreSQL + pgvector）                                                                  |
+| `pnpm build`        | 建置生產產物（`next build --webpack`）                                                                              |
+| `pnpm build:server` | 建置獨立無頭 Team Server 產物（`dist/team-server/yggit-team-server.mjs`）                                           |
+| `pnpm build:app`    | 建置桌面 App standalone 產物、拉取 Node Sidecar 並組裝 `.desktop-staging/app-root`                                  |
+| `pnpm dist:mac`     | 打包 macOS `.app` 與發布 `.zip`（`x64` / `arm64`）                                                                  |
+| `pnpm dist:win`     | 打包 Windows NSIS 安裝包（`.exe`）                                                                                  |
+| `pnpm dist:linux`   | 打包 Linux `.deb`、`.rpm` 與 `.AppImage` 安裝包                                                                     |
+| `pnpm dist:dir`     | 打包免安裝桌面應用目錄（用於本機驗證）                                                                              |
+| `pnpm tauri:open`   | 啟動 Tauri v2 桌面殼（連接外部 Next 開發服務）                                                                      |
+| `pnpm start`        | 啟動生產服務                                                                                                        |
+| `pnpm ok`           | 一鍵執行 `fix:imports`、Prettier 格式化、ESLint（`--max-warnings=0`）、型別檢查、Jest 全量測試、生產建置與 E2E 測試 |
+| `pnpm ok:ci`        | CI 校驗流水線（`format:check`、`lint:check`、`typecheck`、`embedding:check`、Jest 測試、生產建置）                  |
 
 </details>
+
+## 桌面發布包驗簽說明
+
+由 [GitHub Actions 發布流水線](../../.github/workflows/build-app.yml) 產生的建置產物會附帶多層免費校驗憑證：
+
+- **GitHub Artifact Attestations（跨平台免費 SLSA 建置溯源）**：
+  ```bash
+  gh attestation verify <安裝包路徑> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 與 GPG 分離簽章（Linux / Windows）**：可核對發布頁提供的 `SHA256SUMS`（以及發布對應 GPG 金鑰時的 `SHA256SUMS.asc` / `*.asc` / `KEYS.asc`）；應用內自更新強制校驗內建 Ed25519 (Minisign) 簽章（`.sig` 與 `latest.json.sig`）。
+- **作業系統信任提示**：
+  - **Windows**：CI 已預留開源免費的 SignPath Foundation Authenticode 簽章接入；未接入簽章憑證前的預覽版直接雙擊執行 `.exe` 時可能觸發 SmartScreen 確認。
+  - **macOS**：由於暫未配備付費 Apple Developer ID 公證憑證，macOS 發布版為 ad-hoc 簽章，首次開啟若遇 Gatekeeper 提示請在「系統設定 -> 隱私權與安全性」中確認允許開啟。
 
 ## 文件索引
 

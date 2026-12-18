@@ -96,10 +96,10 @@ export function recoverOrphanedThreadRuns(
     nextMessages = finalizeMessagesForRun(nextMessages, orphanId, orphanId)
     map[orphanId] = {
       ...map[orphanId],
-      status: 'failed',
+      status: 'interrupted',
       pendingApproval: null,
       updatedAt: now,
-      error: 'Server restarted while background run was active',
+      error: 'Background run was interrupted when the local server restarted',
     }
   }
   const pruned = pruneThreadActiveRunsMap(map)

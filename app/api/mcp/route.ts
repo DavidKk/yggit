@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { assertAuthorizedRequest, AuthHttpError } from '@/lib/auth/service'
-import { isYggitDiagnosticToolName, YGGIT_DIAGNOSTIC_MCP_PROTOCOL_VERSION, YGGIT_DIAGNOSTIC_MCP_SERVER_INFO, YGGIT_DIAGNOSTIC_MCP_TOOLS } from '@/lib/mcp/diagnostic-schemas'
+import {
+  isYggitDiagnosticToolName,
+  isYggitSpecialistWriteToolName,
+  YGGIT_DIAGNOSTIC_MCP_INSTRUCTIONS,
+  YGGIT_DIAGNOSTIC_MCP_PROMPTS,
+  YGGIT_DIAGNOSTIC_MCP_PROTOCOL_VERSION,
+  YGGIT_DIAGNOSTIC_MCP_SERVER_INFO,
+  YGGIT_DIAGNOSTIC_MCP_TOOLS,
+} from '@/lib/mcp/diagnostic-schemas'
 import { isLoopbackHostname } from '@/lib/security/ssrf'
 import { canUseDisk } from '@/lib/service-mode'
 import { dispatchDiagnosticMcpTool } from '@/services/mcp/diagnostic-tools'
@@ -127,7 +135,7 @@ async function verifyLocalDiagnosticMcpAccess(request: Request): Promise<NextRes
   return null
 }
 
-async function handleSingleJsonRpcMessage(payload: unknown): Promise<Record<string, unknown> | null> {
+async function handleSingleJsonRpcMessage(payload: unknown, request: Request): Promise<Record<string, unknown> | null> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     return jsonRpcError(null, -32600, 'Invalid Request')
   }
@@ -157,13 +165,49 @@ async function handleSingleJsonRpcMessage(payload: unknown): Promise<Record<stri
           tools: {
             listChanged: false,
           },
+          prompts: {
+            listChanged: false,
+          },
         },
         serverInfo: YGGIT_DIAGNOSTIC_MCP_SERVER_INFO,
+        instructions: YGGIT_DIAGNOSTIC_MCP_INSTRUCTIONS,
       })
     }
 
     case 'ping':
       return jsonRpcSuccess(rpcId, {})
+
+    case 'prompts/list':
+      return jsonRpcSuccess(rpcId, {
+        prompts: YGGIT_DIAGNOSTIC_MCP_PROMPTS,
+      })
+
+    case 'prompts/get': {
+      const promptName = typeof params.name === 'string' ? params.name.trim() : ''
+      const promptDef = YGGIT_DIAGNOSTIC_MCP_PROMPTS.find((p) => p.name === promptName)
+      if (!promptDef) {
+        return jsonRpcError(rpcId, -32602, `Unknown prompt: ${promptName}`)
+      }
+      const promptArgs = params.arguments && typeof params.arguments === 'object' ? (params.arguments as Record<string, unknown>) : {}
+      const repoPath = typeof promptArgs.repoPath === 'string' && promptArgs.repoPath.trim() ? promptArgs.repoPath.trim() : '<current-worktree-path>'
+      const targetBranch = typeof promptArgs.targetBranch === 'string' && promptArgs.targetBranch.trim() ? promptArgs.targetBranch.trim() : ''
+      const promptText =
+        promptName === 'yggit-resolve-conflicts'
+          ? `Delegate merge conflict inspection and isolated resolution for repoPath="${repoPath}"${targetBranch ? ` against targetBranch="${targetBranch}"` : ''} by calling yggit_resolve_mr_conflicts (or yggit_submit_mr with mode="specialist"), then report the resolved merge/* branch and MR/PR status.`
+          : `Run Yggit read-only diagnostics for repoPath="${repoPath}": call yggit_get_peer_activity, yggit_predict_conflicts, and yggit_get_repo_diagnostics, then summarize any overlapping files, predicted conflicts, broken exports, or hygiene warnings.`
+      return jsonRpcSuccess(rpcId, {
+        description: promptDef.description,
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: promptText,
+            },
+          },
+        ],
+      })
+    }
 
     case 'tools/list':
       return jsonRpcSuccess(rpcId, {
@@ -174,6 +218,14 @@ async function handleSingleJsonRpcMessage(payload: unknown): Promise<Record<stri
       const toolName = params.name
       if (!isYggitDiagnosticToolName(toolName)) {
         return jsonRpcError(rpcId, -32602, `Unknown diagnostic tool: ${String(toolName ?? '')}`)
+      }
+      if (isYggitSpecialistWriteToolName(toolName)) {
+        try {
+          await assertAuthorizedRequest(request, 'post:/api/git/mr/specialist')
+        } catch (error) {
+          const message = error instanceof AuthHttpError ? error.message : 'Write permission required for specialist MR/conflict tool'
+          return jsonRpcError(rpcId, -32002, message)
+        }
       }
       const rawArgs = params.arguments
       if (rawArgs !== undefined && (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs))) {
@@ -225,14 +277,14 @@ export async function POST(request: Request): Promise<Response> {
     if (parsedBody.length === 0 || parsedBody.length > 20) {
       return NextResponse.json(jsonRpcError(null, -32600, 'Invalid JSON-RPC batch size'), { status: 400 })
     }
-    const responses = (await Promise.all(parsedBody.map((item) => handleSingleJsonRpcMessage(item)))).filter((item): item is Record<string, unknown> => item !== null)
+    const responses = (await Promise.all(parsedBody.map((item) => handleSingleJsonRpcMessage(item, request)))).filter((item): item is Record<string, unknown> => item !== null)
     if (responses.length === 0) {
       return new Response(null, { status: 202 })
     }
     return NextResponse.json(responses, { status: 200 })
   }
 
-  const responsePayload = await handleSingleJsonRpcMessage(parsedBody)
+  const responsePayload = await handleSingleJsonRpcMessage(parsedBody, request)
   if (responsePayload === null) {
     return new Response(null, { status: 202 })
   }

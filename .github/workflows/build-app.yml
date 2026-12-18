@@ -17,6 +17,8 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +34,11 @@ jobs:
           - name: Windows-x64
             os: windows-latest
             rust_target: x86_64-pc-windows-msvc
-            dist_cmd: node scripts/dist.mjs --win --target x86_64-pc-windows-msvc
+            dist_cmd: node scripts/dist.mjs --win --skip-update-sign --target x86_64-pc-windows-msvc
+          - name: Linux-x64
+            os: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            dist_cmd: node scripts/dist.mjs --linux --target x86_64-unknown-linux-gnu
 
     steps:
       - name: Checkout
@@ -57,6 +63,48 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
+      - name: Install Linux Tauri system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            rpm \
+            file
+
+      - name: Configure free Linux GPG signing for AppImage (when configured)
+        if: runner.os == 'Linux'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            GNUPGHOME="$(mktemp -d)"
+            chmod 700 "$GNUPGHOME"
+            export GNUPGHOME
+            if [ -n "$GPG_PASSPHRASE" ]; then
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
+            else
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            fi
+            KEY_FP="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+            if [ -n "$KEY_FP" ]; then
+              {
+                echo "GNUPGHOME=$GNUPGHOME"
+                echo "SIGN=1"
+                echo "SIGN_KEY=$KEY_FP"
+                if [ -n "$GPG_PASSPHRASE" ]; then
+                  echo "APPIMAGETOOL_SIGN_PASSPHRASE=$GPG_PASSPHRASE"
+                fi
+              } >> "$GITHUB_ENV"
+              echo "Enabled embedded AppImage GPG signing with key ${KEY_FP}"
+            fi
+          fi
+
       - name: Install dependencies
         env:
           HUSKY: '0'
@@ -65,9 +113,52 @@ jobs:
       - name: Build Tauri desktop installers
         env:
           HUSKY: '0'
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ${{ matrix.dist_cmd }}
+
+      - name: Upload unsigned Windows installer for SignPath Foundation
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != ''
+        id: upload_unsigned_win
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-win-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release/*.exe
+          retention-days: 1
+
+      - name: Sign Windows installer via SignPath Foundation (Free OSS)
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload_unsigned_win.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release/signed-win
+
+      - name: Promote SignPath-signed Windows installer
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != ''
+        shell: pwsh
+        run: |
+          Get-ChildItem release/signed-win/*.exe | ForEach-Object {
+            Move-Item -Path $_.FullName -Destination (Join-Path 'release' $_.Name) -Force
+          }
+          Remove-Item -Recurse -Force release/signed-win -ErrorAction SilentlyContinue
+
+      - name: Sign Windows updater metadata after Authenticode step
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          Get-ChildItem release/*.exe | ForEach-Object {
+            node scripts/build/sign-update-artifacts.mjs --platform windows-x86_64 --installer $_.FullName
+          }
 
       - name: Zip Windows installer
         if: runner.os == 'Windows'
@@ -80,11 +171,14 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: yggit-${{ matrix.name }}-${{ github.ref_name }}
+          name: yggit-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             release/*.zip
             release/*.exe
             release/*.app.tar.gz
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
             release/*.sig
             release/update-meta-*.json
           if-no-files-found: error
@@ -97,6 +191,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout
@@ -129,6 +225,54 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/build/sign-update-artifacts.mjs --assemble-manifest --dir dist-out --tag ${{ github.ref_name }}
 
+      - name: Generate SHA256SUMS and free GPG detached signatures (when configured)
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          cd dist-out
+          rm -f SHA256SUMS SHA256SUMS.asc KEYS.asc *.asc
+          shopt -s nullglob
+          targets=(*.zip *.exe *.app.tar.gz *.AppImage *.deb *.rpm)
+          if [ ${#targets[@]} -gt 0 ]; then
+            sha256sum "${targets[@]}" > SHA256SUMS
+          fi
+          if [ -n "$GPG_PRIVATE_KEY" ] && [ -f SHA256SUMS ]; then
+            GNUPGHOME="$(mktemp -d)"
+            chmod 700 "$GNUPGHOME"
+            export GNUPGHOME
+            if [ -n "$GPG_PASSPHRASE" ]; then
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
+            else
+              printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            fi
+            KEY_FP="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+            if [ -n "$KEY_FP" ]; then
+              gpg --armor --export "$KEY_FP" > KEYS.asc
+              gpg_args=(--batch --yes --armor --detach-sign -u "$KEY_FP")
+              if [ -n "$GPG_PASSPHRASE" ]; then
+                gpg_args+=(--pinentry-mode loopback --passphrase "$GPG_PASSPHRASE")
+              fi
+              gpg "${gpg_args[@]}" SHA256SUMS
+              for f in *.exe *.zip *.AppImage *.deb *.rpm; do
+                gpg "${gpg_args[@]}" "$f"
+              done
+            fi
+          fi
+
+      - name: Attest build provenance (Free SLSA / Sigstore for public repos)
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist-out/*.zip
+            dist-out/*.exe
+            dist-out/*.app.tar.gz
+            dist-out/*.AppImage
+            dist-out/*.deb
+            dist-out/*.rpm
+            dist-out/SHA256SUMS
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -137,11 +281,18 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+          fail_on_unmatched_files: false
           files: |
             dist-out/*.zip
             dist-out/*.exe
             dist-out/*.app.tar.gz
+            dist-out/*.AppImage
+            dist-out/*.deb
+            dist-out/*.rpm
             dist-out/*.sig
+            dist-out/*.asc
+            dist-out/KEYS.asc
+            dist-out/SHA256SUMS
             dist-out/latest.json
             dist-out/latest.json.sig
         env:

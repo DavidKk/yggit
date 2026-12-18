@@ -51,7 +51,7 @@ export interface FormSectionProps {
  * Grouped horizontal or vertical section wrapper supporting optional `disabled` propagation via `<fieldset>`.
  */
 export function FormSection({ disabled, divided = true, className, children }: FormSectionProps) {
-  const classes = cn('min-w-0', divided ? 'flex flex-col divide-y divide-line/60 [&>*:first-child]:pt-0' : 'flex flex-col gap-5', className)
+  const classes = cn('min-w-0', divided ? 'flex flex-col divide-y divide-line/60 [&>*:first-child]:pt-0 [&:last-child>*:last-child]:pb-0' : 'flex flex-col gap-5', className)
   if (disabled !== undefined) {
     return (
       <fieldset disabled={disabled} className={classes}>
@@ -199,7 +199,7 @@ export interface FormActionsProps {
  */
 export function FormActions({ className, children }: FormActionsProps) {
   return (
-    <div data-slot="form-actions" className={cn('flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-4', className)}>
+    <div data-slot="form-actions" className={cn('flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3', className)}>
       {children}
     </div>
   )

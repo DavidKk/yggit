@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuChevronDown, LuChevronRight, LuGitPullRequest, LuKeyRound, LuListFilter } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuGitPullRequest, LuKeyRound, LuListFilter, LuPlus } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { type FloatingAnchor, FloatingMenu, type FloatingMenuItem } from '@/components/git/FloatingMenu'
@@ -12,12 +12,13 @@ import { localizePlatformError } from '@/components/git/mr/localize-platform-err
 import { MrAuthModalPair } from '@/components/git/mr/MrAuthModalPair'
 import { MrRemoteGroupItem } from '@/components/git/mr/MrRemoteGroupItem'
 import { MrSidebarSection } from '@/components/git/mr/MrSidebarListBody'
+import { QuickMrLaunchModal } from '@/components/git/mr/QuickMrLaunchModal'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button } from '@/components/sk'
 import { resolveDistinctPlatformRemotes, type ResolvedRemotePlatformSource } from '@/lib/git/platform-api'
 import type { MrListScope, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
-import type { GitRemoteSource } from '@/lib/git/types'
+import type { GitBranch, GitRemoteBranch, GitRemoteSource } from '@/lib/git/types'
 import { isBoolean, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +33,9 @@ interface CollapsibleProps {
   remoteUrl?: string
   remoteSources?: GitRemoteSource[]
   currentBranch?: string
+  primaryBranch?: string
+  branches?: GitBranch[]
+  remotes?: GitRemoteBranch[]
   onSelectMr: (item: PlatformMergeRequestSummary) => void
 }
 
@@ -40,16 +44,37 @@ interface CollapsibleProps {
  * Automatically switches between compact single-remote mode and per-remote sub-groups when
  * multiple distinct GitHub/GitLab repositories are configured on the same local repo.
  */
-export function MrSidebarCollapsibleSection({ repo, remoteUrl, remoteSources, currentBranch, onSelectMr }: CollapsibleProps) {
+export function MrSidebarCollapsibleSection({ repo, remoteUrl, remoteSources, currentBranch, primaryBranch, branches, remotes, onSelectMr }: CollapsibleProps) {
   const distinctRemotes = useMemo(() => resolveDistinctPlatformRemotes({ remoteUrl, remoteSources }), [remoteSources, remoteUrl])
   if (distinctRemotes.length === 0) return null
 
   if (distinctRemotes.length === 1) {
     const primary = distinctRemotes[0]
-    return <SingleRemoteMrCollapsibleSection repo={repo} remoteUrl={primary.remoteUrl} remoteName={primary.remoteName} currentBranch={currentBranch} onSelectMr={onSelectMr} />
+    return (
+      <SingleRemoteMrCollapsibleSection
+        repo={repo}
+        remoteUrl={primary.remoteUrl}
+        remoteName={primary.remoteName}
+        currentBranch={currentBranch}
+        primaryBranch={primaryBranch}
+        branches={branches}
+        remotes={remotes}
+        onSelectMr={onSelectMr}
+      />
+    )
   }
 
-  return <MultiRemoteMrCollapsibleSection repo={repo} sources={distinctRemotes} currentBranch={currentBranch} onSelectMr={onSelectMr} />
+  return (
+    <MultiRemoteMrCollapsibleSection
+      repo={repo}
+      sources={distinctRemotes}
+      currentBranch={currentBranch}
+      primaryBranch={primaryBranch}
+      branches={branches}
+      remotes={remotes}
+      onSelectMr={onSelectMr}
+    />
+  )
 }
 
 function SingleRemoteMrCollapsibleSection({
@@ -57,12 +82,18 @@ function SingleRemoteMrCollapsibleSection({
   remoteUrl,
   remoteName,
   currentBranch,
+  primaryBranch,
+  branches,
+  remotes,
   onSelectMr,
 }: {
   repo: string
   remoteUrl: string
   remoteName: string
   currentBranch?: string
+  primaryBranch?: string
+  branches?: GitBranch[]
+  remotes?: GitRemoteBranch[]
   onSelectMr: (item: PlatformMergeRequestSummary) => void
 }) {
   const t = useT()
@@ -73,6 +104,7 @@ function SingleRemoteMrCollapsibleSection({
   const scopeBtnRef = useRef<HTMLButtonElement>(null)
   const [oauthOpen, setOAuthOpen] = useState(false)
   const [manageAuthOpen, setManageAuthOpen] = useState(false)
+  const [quickMrOpen, setQuickMrOpen] = useState(false)
   const { supported, target, status, items, totalCount, loading, error, scope, setScope, query, setQuery, refresh, authorize, revokeAuthorization } = useMergeRequests({
     repo,
     remoteUrl,
@@ -84,7 +116,7 @@ function SingleRemoteMrCollapsibleSection({
 
   if (!supported) return null
 
-  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor) || scope !== 'current'
+  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor)
   const handleAuthorizeToken = () =>
     authorize(
       undefined,
@@ -169,6 +201,20 @@ function SingleRemoteMrCollapsibleSection({
           >
             <LuListFilter className="size-3.5" aria-hidden="true" />
           </Button>
+          <Button
+            variant="plain"
+            size="icon"
+            data-testid="quick-mr-trigger"
+            className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
+            aria-label={target?.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            tooltip={target?.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setQuickMrOpen(true)
+            }}
+          >
+            <LuPlus className="size-3.5" aria-hidden="true" />
+          </Button>
           <GitSearchDropdown
             label={t('git.mr.searchPlaceholder')}
             placeholder={t('git.mr.searchPlaceholder')}
@@ -211,6 +257,26 @@ function SingleRemoteMrCollapsibleSection({
         />
       ) : null}
 
+      <QuickMrLaunchModal
+        open={quickMrOpen}
+        repo={repo}
+        provider={target?.provider ?? 'gitlab'}
+        remoteUrl={remoteUrl}
+        remoteName={remoteName}
+        currentBranch={currentBranch}
+        primaryBranch={primaryBranch}
+        branches={branches}
+        remotes={remotes}
+        status={status}
+        existingItems={items}
+        onClose={() => setQuickMrOpen(false)}
+        onRequestAuth={() => setManageAuthOpen(true)}
+        onDirectSubmitted={() => {
+          setExpanded(true)
+          void refresh()
+        }}
+      />
+
       <MrAuthModalPair
         target={target}
         status={status}
@@ -234,11 +300,17 @@ function MultiRemoteMrCollapsibleSection({
   repo,
   sources,
   currentBranch,
+  primaryBranch,
+  branches,
+  remotes,
   onSelectMr,
 }: {
   repo: string
   sources: ResolvedRemotePlatformSource[]
   currentBranch?: string
+  primaryBranch?: string
+  branches?: GitBranch[]
+  remotes?: GitRemoteBranch[]
   onSelectMr: (item: PlatformMergeRequestSummary) => void
 }) {
   const t = useT()
@@ -249,6 +321,7 @@ function MultiRemoteMrCollapsibleSection({
   const [scopeMenuAnchor, setScopeMenuAnchor] = useState<FloatingAnchor | null>(null)
   const scopeBtnRef = useRef<HTMLButtonElement>(null)
   const [countsBySource, setCountsBySource] = useState<Record<string, number>>({})
+  const [quickMrTargetSource, setQuickMrTargetSource] = useState<ResolvedRemotePlatformSource | null>(null)
 
   const handleCountChange = useCallback((sourceId: string, count: number) => {
     setCountsBySource((prev) => (prev[sourceId] === count ? prev : { ...prev, [sourceId]: count }))
@@ -260,7 +333,7 @@ function MultiRemoteMrCollapsibleSection({
     return sum
   }, [countsBySource, sources])
 
-  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor) || scope !== 'current'
+  const toolsPinned = Boolean(query.trim()) || searchMenuOpen || Boolean(scopeMenuAnchor)
   const scopeLabels: Record<MrListScope, string> = {
     current: t('git.mr.scopeCurrent'),
     mine: t('git.mr.scopeMine'),
@@ -326,6 +399,20 @@ function MultiRemoteMrCollapsibleSection({
           >
             <LuListFilter className="size-3.5" aria-hidden="true" />
           </Button>
+          <Button
+            variant="plain"
+            size="icon"
+            data-testid="quick-mr-trigger"
+            className="size-6 shrink-0 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
+            aria-label={sources[0]?.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            tooltip={sources[0]?.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setQuickMrTargetSource(sources[0] || null)
+            }}
+          >
+            <LuPlus className="size-3.5" aria-hidden="true" />
+          </Button>
           <GitSearchDropdown
             label={t('git.mr.searchPlaceholder')}
             placeholder={t('git.mr.searchPlaceholder')}
@@ -366,10 +453,26 @@ function MultiRemoteMrCollapsibleSection({
               onSwitchToAllOpen={() => setScope('open')}
               onSelectMr={onSelectMr}
               onCountChange={handleCountChange}
+              onOpenQuickMr={(src) => setQuickMrTargetSource(src)}
             />
           ))}
         </div>
       ) : null}
+
+      <QuickMrLaunchModal
+        open={Boolean(quickMrTargetSource)}
+        repo={repo}
+        provider={quickMrTargetSource?.target.provider ?? sources[0]?.target.provider ?? 'gitlab'}
+        remoteUrl={quickMrTargetSource?.remoteUrl ?? sources[0]?.remoteUrl ?? ''}
+        remoteName={quickMrTargetSource?.remoteName ?? sources[0]?.remoteName ?? 'origin'}
+        remoteSources={sources}
+        currentBranch={currentBranch}
+        primaryBranch={primaryBranch}
+        branches={branches}
+        remotes={remotes}
+        onClose={() => setQuickMrTargetSource(null)}
+        onDirectSubmitted={() => setExpanded(true)}
+      />
     </section>
   )
 }

@@ -71,8 +71,11 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 }
 
+const DEV_SW_CACHE_GUARD_SCRIPT = `(function(){if(typeof window==='undefined'||!('caches' in window))return;window.caches.keys().then(function(keys){var stale=keys.filter(function(k){return k.indexOf('yggit-static-')===0;});if(stale.length===0){try{window.sessionStorage.removeItem('yggit.devSwCachePurged');}catch(e){}if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){r.update().catch(function(){});});}).catch(function(){});}return;}var waitSw=('serviceWorker' in navigator)?navigator.serviceWorker.getRegistrations().then(function(regs){if(!regs||regs.length===0)return;return new Promise(function(resolve){var done=false;var finish=function(){if(!done){done=true;resolve();}};navigator.serviceWorker.addEventListener('controllerchange',finish,{once:true});Promise.all(regs.map(function(r){return r.update().catch(function(){});})).then(function(){setTimeout(finish,350);});});}).catch(function(){}):Promise.resolve();waitSw.then(function(){return window.caches.keys().then(function(nextKeys){return Promise.all(nextKeys.filter(function(k){return k.indexOf('yggit-static-')===0;}).map(function(k){return window.caches.delete(k);}));});}).then(function(){try{if(!window.sessionStorage.getItem('yggit.devSwCachePurged')){window.sessionStorage.setItem('yggit.devSwCachePurged','1');window.location.reload();}}catch(e){window.location.reload();}});}).catch(function(){});})();`
+
 export default async function RootLayout({ children }: LayoutProps<'/'>) {
   const [{ locale, preference }, { theme, preference: themePreference }] = await Promise.all([resolveRequestLocale(), resolveRequestTheme()])
+  const bootScript = process.env.NODE_ENV === 'production' ? THEME_BOOT_SCRIPT : `${THEME_BOOT_SCRIPT};${DEV_SW_CACHE_GUARD_SCRIPT}`
 
   return (
     // Extensions may inject root attributes before hydration; keep suppression scoped to html.
@@ -84,7 +87,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
       className={`${display.variable} ${body.variable} ${mono.variable} h-full`}
     >
       <body className="h-full overflow-hidden">
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: bootScript }} />
         <AmbientBackground />
         <ButtonGlow />
         <AppProviders locale={locale} preference={preference} theme={theme} themePreference={themePreference}>

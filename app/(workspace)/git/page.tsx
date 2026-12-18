@@ -8,7 +8,7 @@ export const metadata = {
 export default async function GitWorkspacePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ repo?: string; branch?: string; url?: string }>
+  searchParams?: Promise<{ repo?: string; branch?: string; solo?: string; compareBase?: string; commit?: string; file?: string; view?: string; url?: string }>
 } = {}) {
   return renderGitWorkspacePage({ mode: 'edge', searchParams })
 }

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { LuArrowLeft, LuBookOpen, LuCheck, LuClock, LuFolderOpen, LuGithub, LuLock, LuPlus, LuRadar, LuRefreshCw, LuRotateCcw, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
@@ -34,7 +34,6 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   const modeHref = useModeHref()
   const notify = useNotification()
   const confirm = useConfirm()
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const { agentTasks, updateTask, deleteTask } = useWorkdeskAgentTasks()
 
   const isNew = skillId === 'new'
@@ -88,20 +87,13 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     router.replace(modeHref('/settings/skills'))
   }
 
-  // Handle local file selection
-  const handleLocalFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    try {
-      const text = await file.text()
-      const parsed = parseSkillMarkdown(text)
-      setLocalContent(text)
-      if (parsed.name && !localName) setLocalName(parsed.name)
-      if (parsed.description && !localDesc) setLocalDesc(parsed.description)
-      notify.success(t('gitAgent.skillParsed', { name: file.name }) || `Parsed ${file.name}`)
-    } catch {
-      notify.error(t('gitAgent.skillReadFailed') || 'Failed to read SKILL.md file')
-    }
+  // Handle local file import from composer toolbar
+  const handleImportedFile = (text: string, fileName: string) => {
+    const parsed = parseSkillMarkdown(text)
+    setLocalContent(text)
+    if (parsed.name && !localName) setLocalName(parsed.name)
+    if (parsed.description && !localDesc) setLocalDesc(parsed.description)
+    notify.success(t('gitAgent.skillParsed', { name: fileName }) || `Parsed ${fileName}`)
   }
 
   // Save new local skill
@@ -379,18 +371,6 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           {/* Local Tab Form */}
           {activeTab === 'local' && (
             <Form as="div" layout="vertical" className="pt-1">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-paper-2 border border-line">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-semibold text-ink">Quick Load Local File</span>
-                  <span className="text-[11px] text-ink-soft">Choose an existing SKILL.md file to auto-fill the form</span>
-                </div>
-                <input ref={fileInputRef} type="file" accept=".md,text/markdown" onChange={(e) => void handleLocalFileSelect(e)} className="hidden" />
-                <Button variant="default" onClick={() => fileInputRef.current?.click()}>
-                  <LuFolderOpen className="size-3.5 mr-1" />
-                  <span>Choose File</span>
-                </Button>
-              </div>
-
               <FormField layout="vertical" label="Skill Name" optionalLabel="defaults to frontmatter metadata">
                 <TextInput fullWidth placeholder="e.g. Go Concurrency Review" value={localName} onChange={(e) => setLocalName(e.target.value)} />
               </FormField>
@@ -409,6 +389,9 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                   id="new-skill-markdown-composer"
                   value={localContent}
                   onChange={setLocalContent}
+                  onImportFile={handleImportedFile}
+                  importLabel={t('gitAgent.teamAdminSkillChooseFileBtn') || 'Import SKILL.md'}
+                  importTooltip={t('gitAgent.teamAdminSkillQuickLoadTitle') || 'Quick Load Local File'}
                   height={320}
                   placeholder={`---\nname: my-skill\ndescription: How agent solves specific problems\n---\n\n# Workflow Instructions\n1. Review diff impact.\n2. Verify concurrency safety.`}
                 />

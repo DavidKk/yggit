@@ -33,6 +33,7 @@ type Props = {
   remoteNames?: string[]
   worktreeBranches?: string[]
   selectedHash?: string
+  matchedHashes?: ReadonlySet<string> | null
   conflicts?: Record<string, MergeConflictRecord>
   scrollRef?: React.RefObject<HTMLDivElement | null>
   focusRequest?: { hash: string } | null
@@ -112,6 +113,7 @@ export function GitHistory({
   remoteNames,
   worktreeBranches,
   selectedHash,
+  matchedHashes,
   conflicts,
   scrollRef,
   focusRequest,
@@ -637,6 +639,7 @@ export function GitHistory({
         onBranchHoverStart={onBranchHoverStart}
         onBranchHoverEnd={onBranchHoverEnd}
         findNeedle={needle}
+        matchedHashes={matchedHashes}
         scrollRef={rootRef}
         focusRequest={focusRequest}
         revealHash={showFind ? selectedHash : undefined}

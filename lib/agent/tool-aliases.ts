@@ -27,7 +27,7 @@ export const TOOL_SEARCH_ALIASES: Record<string, readonly string[]> = {
   yggit_pull_branch: ['拉取远程更新', 'git pull', 'pull updates'],
   yggit_merge_branch: ['合并分支', 'git merge', 'merge branch'],
   yggit_cherry_pick_commit: ['拣选提交', '摘提交', '摘一个提交过来', '只拿某个提交', 'cherry pick commit'],
-  yggit_revert_commit: ['回滚提交', '撤销某个提交', 'revert commit'],
+  yggit_revert_commit: ['回滚提交', '撤销某个提交', 'revert commit', 'undo commit'],
   probe_rollback_impact: ['回滚风险预检', '回滚会丢什么代码', '回滚影响分析', 'probe rollback impact'],
   yggit_probe_rollback_impact: ['回滚风险预检', '回滚影响分析', 'probe rollback impact'],
   yggit_check_remerge_loss: ['再合并丢失检查', '合并后代码不见了', 'check remerge loss'],
@@ -136,6 +136,7 @@ export const TOOL_SEARCH_ALIASES: Record<string, readonly string[]> = {
   yggit_read_mr_comments: ['查看合并请求评论', '读取MR评论', '读取代码评审意见', 'read mr comments', 'pr review comments'],
   yggit_post_mr_comment: ['发表合并请求评论', '回复MR评论', '添加代码评审评论', 'post mr comment', 'reply pr review'],
   propose_follow_up_actions: ['生成后续建议卡片', '快捷操作建议', 'follow up actions card'],
+  yggit_search_sibling_repo_contracts: ['跨仓库契约检索', '查兄弟仓库接口', '跨库Schema对齐', '关联仓库API变更', 'search sibling repo contracts', 'cross repo schema check'],
   yggit_discover_tools: ['发现可用工具', '搜索工具', '查找MCP工具', '有哪些工具可用', 'discover tools', 'find mcp tools', 'search capabilities'],
   list_recent_episodes: [
     '刚才做了什么',

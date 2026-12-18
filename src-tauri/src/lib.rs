@@ -177,6 +177,47 @@ async fn yggit_open_privacy_settings(
     }
 }
 
+fn resolve_yggit_deep_link_target(raw_url: &str, origin: &str) -> Option<String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return None;
+    }
+    let parsed = url::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "yggit" {
+        return None;
+    }
+    let host = parsed.host_str().unwrap_or_default();
+    let path = parsed.path().trim_matches('/');
+    if host != "open" && path != "open" {
+        return None;
+    }
+    let clean_origin = origin.trim_end_matches('/');
+    if clean_origin.is_empty() {
+        return None;
+    }
+    match parsed.query() {
+        Some(q) if !q.trim().is_empty() => Some(format!("{clean_origin}/local/git?{q}")),
+        _ => Some(format!("{clean_origin}/local/git")),
+    }
+}
+
+fn open_yggit_deep_link_urls(app: &AppHandle, raw_urls: &[String]) {
+    let Some(state) = app.try_state::<DesktopAppState>() else {
+        return;
+    };
+    for raw in raw_urls {
+        if let Some(target) = resolve_yggit_deep_link_target(raw, &state.active_root_origin) {
+            if let Ok(parsed_nav) = target.parse::<tauri::Url>() {
+                reveal_or_create_main_window(app);
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.navigate(parsed_nav);
+                }
+                break;
+            }
+        }
+    }
+}
+
 fn reveal_or_create_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
@@ -561,8 +602,9 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             reveal_or_create_main_window(app);
+            open_yggit_deep_link_urls(app, &args);
         }))
         .invoke_handler(tauri::generate_handler![
             yggit_pick_directory,
@@ -655,12 +697,20 @@ pub fn run() {
             create_main_window(app.handle())
                 .unwrap_or_else(|err| show_startup_error_and_exit("Yggit Window Error", &err));
 
+            let startup_args: Vec<String> = std::env::args().collect();
+            open_yggit_deep_link_urls(app.handle(), &startup_args);
+
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building Yggit Tauri application");
 
     app.run(|app_handle, event| match event {
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => {
+            let url_strings: Vec<String> = urls.into_iter().map(|u| u.to_string()).collect();
+            open_yggit_deep_link_urls(app_handle, &url_strings);
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {
             has_visible_windows, ..
@@ -685,4 +735,33 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_yggit_deep_link_target;
+
+    #[test]
+    fn converts_yggit_open_protocol_to_local_git_url() {
+        let out = resolve_yggit_deep_link_target(
+            "yggit://open?repo=%2Frepo%2Fdemo&branch=feat%2Fradar&compareBase=main",
+            "http://127.0.0.1:9009",
+        );
+        assert_eq!(
+            out.as_deref(),
+            Some("http://127.0.0.1:9009/local/git?repo=%2Frepo%2Fdemo&branch=feat%2Fradar&compareBase=main")
+        );
+    }
+
+    #[test]
+    fn rejects_non_yggit_or_unknown_deep_link_hosts() {
+        assert_eq!(
+            resolve_yggit_deep_link_target("https://evil.example/open?repo=x", "http://127.0.0.1:9009"),
+            None
+        );
+        assert_eq!(
+            resolve_yggit_deep_link_target("yggit://exec?cmd=rm", "http://127.0.0.1:9009"),
+            None
+        );
+    }
 }

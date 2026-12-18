@@ -19,7 +19,8 @@ import { getDriverMode } from '@/lib/git/driver'
 import { buildMrListCacheKey, readCachedMrList } from '@/lib/git/mr-client-cache'
 import type { PlatformMergeRequestDetail, PlatformMergeRequestSummary } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
-import type { GitCommit, GitCommitChanges, GitLogView } from '@/lib/git/types'
+import type { GitCommit, GitCommitChanges, GitFileChange, GitLogView } from '@/lib/git/types'
+import { parseYggitDeepLink } from '@/lib/navigation/deep-link'
 
 interface ChangesMeta {
   mergeBaseHash?: string
@@ -86,7 +87,9 @@ export function useBranchComparison({
   sessionRef.current = session
   const [changesMeta, setChangesMeta] = useState<ChangesMeta>({})
   const [changedFileCount, setChangedFileCount] = useState(0)
+  const [loadedFiles, setLoadedFiles] = useState<GitFileChange[]>([])
   const prevRepoRef = useRef(view?.repo || '')
+  const hydratedDeepLinkRepoRef = useRef('')
   const selectedFileRef = useRef(selectedFile)
   selectedFileRef.current = selectedFile
   const selectBranchRef = useRef(selectBranch)
@@ -143,6 +146,7 @@ export function useBranchComparison({
       if (!prev) return null
       setChangesMeta({})
       setChangedFileCount(0)
+      setLoadedFiles([])
       return null
     })
   }, [])
@@ -153,6 +157,7 @@ export function useBranchComparison({
       selectBranchRef.current?.(nextSession.target)
       setChangesMeta({})
       setChangedFileCount(0)
+      setLoadedFiles([])
       setSession(nextSession)
       setFilePanel(null)
       setSelectedFile('')
@@ -235,6 +240,7 @@ export function useBranchComparison({
       if (!prev || isSameHistoryBranch(prev.base, nextBase)) return
       setChangesMeta({})
       setChangedFileCount(0)
+      setLoadedFiles([])
       setFilePanel(null)
       setSelectedFile('')
       setSelectedStatus('')
@@ -258,6 +264,7 @@ export function useBranchComparison({
     selectBranchRef.current?.(nextTarget)
     setChangesMeta({})
     setChangedFileCount(0)
+    setLoadedFiles([])
     setFilePanel(null)
     setSelectedFile('')
     setSelectedStatus('')
@@ -289,6 +296,7 @@ export function useBranchComparison({
       })
       const files = changes.files || []
       setChangedFileCount(files.length)
+      setLoadedFiles(files)
       if (selectedFileRef.current && !files.some((f) => f.path === selectedFileRef.current)) {
         setSelectedFile('')
         setSelectedStatus('')
@@ -330,6 +338,25 @@ export function useBranchComparison({
     return () => window.removeEventListener(YGGIT_BRANCH_COMPARE_EVENT, onOpenEvent)
   }, [openForSingleBranch, openForBranchPair])
 
+  // Hydrate initial Branch Net Diff comparison when opened via a Unified Deep Link (?compareBase=...)
+  useEffect(() => {
+    if (!view || !view.repo || hydratedDeepLinkRepoRef.current === view.repo || typeof window === 'undefined') return
+    const deepLink = parseYggitDeepLink(window.location.search)
+    if (!deepLink?.compareBase) return
+    hydratedDeepLinkRepoRef.current = view.repo
+    const targetName = deepLink.branch || view.branch
+    if (!targetName) return
+    const targetIsRemote = !view.branches.some((b) => b.name === targetName) && view.remotes.some((r) => r.name === targetName)
+    const baseIsRemote = !view.branches.some((b) => b.name === deepLink.compareBase) && view.remotes.some((r) => r.name === deepLink.compareBase)
+    const opened = openForSingleBranch(targetName, targetIsRemote, {
+      base: { kind: baseIsRemote ? 'remote' : 'local', name: deepLink.compareBase },
+      includeWorktree: false,
+    })
+    if (opened && deepLink.file) {
+      setSelectedFile(deepLink.file)
+    }
+  }, [openForSingleBranch, setSelectedFile, view])
+
   return {
     session,
     diffRequest,
@@ -337,6 +364,7 @@ export function useBranchComparison({
     uniqueHashes,
     uniqueCommitCount,
     changedFileCount,
+    loadedFiles,
     openForSingleBranch,
     openForBranchPair,
     setBaseBranch,

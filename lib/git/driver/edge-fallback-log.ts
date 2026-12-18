@@ -1,5 +1,6 @@
 import git from 'isomorphic-git'
 
+import { parseCommitAttribution } from '@/lib/git/commit-attribution'
 import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
 import { extractMergeRequestRef } from '@/lib/git/parse'
 import { decodeHistoryTips } from '@/lib/git/scope'
@@ -261,6 +262,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
       const fullMessage = c.message || ''
       const subject = fullMessage.split('\n')[0] || ''
       const mrRef = extractMergeRequestRef(subject, fullMessage)
+      const attribution = parseCommitAttribution(fullMessage, c.author?.email)
       return {
         hash: oid,
         short: oid.slice(0, 7),
@@ -270,6 +272,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
         ...(c.committer?.name ? { committer: c.committer.name } : {}),
         ...(c.committer?.email ? { committerEmail: c.committer.email } : {}),
         ...(mrRef ? { mrRef } : {}),
+        ...(attribution ? { attribution } : {}),
         date: c.author?.timestamp ? new Date(c.author.timestamp * 1000).toISOString() : new Date().toISOString(),
         subject,
         body: fullMessage,

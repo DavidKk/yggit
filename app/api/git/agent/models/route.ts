@@ -2,9 +2,9 @@ import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiOk } from '@/initializer/response'
 import { buildModelCatalogProbePlan, type ModelCatalogJsonFetcher, probeModelCatalogWith } from '@/lib/agent/models-catalog'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
-import { resolveStoredApiKey } from '@/lib/security/credential-vault'
 import { executePinnedOutboundRequest } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { resolveScopedStoredApiKey } from '@/services/team/scoped-profile-store'
 
 export const runtime = 'nodejs'
 
@@ -19,7 +19,11 @@ export const POST = defineApiRoute('post:/api/git/agent/models', async ({ reques
     const payload = await request.json()
     const { baseUrl, apiKey, profileId, provider, modelsEndpoint } = payload
     const resolvedApiKey =
-      typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : typeof profileId === 'string' && profileId.trim() ? resolveStoredApiKey(profileId.trim()) : undefined
+      typeof apiKey === 'string' && apiKey.trim()
+        ? apiKey.trim()
+        : typeof profileId === 'string' && profileId.trim()
+          ? await resolveScopedStoredApiKey(profileId.trim())
+          : undefined
 
     if (!baseUrl || typeof baseUrl !== 'string') {
       return apiBadRequest('Missing baseUrl')

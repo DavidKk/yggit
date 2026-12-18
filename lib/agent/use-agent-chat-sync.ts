@@ -604,9 +604,12 @@ export function useAgentChatSync(
     [clearScopeTimers, syncActiveLocalRunKeys, tabId, recordRevision]
   )
 
-  // Finalize active runs cleanly if user closes or refreshes this tab mid-stream
+  // Guard only foreground tab-bound runs on unload; detached Node/SharedWorker runs keep executing independently.
   useEffect(() => {
-    const handleBeforeUnload = () => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (activeRunsRef.current.size > 0) {
+        event.preventDefault()
+      }
       for (const scopeKey of Array.from(activeRunsRef.current.keys())) {
         finishLocalTurn(scopeKey)
       }

@@ -12,13 +12,14 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '../..')
+const tauriCliBin = path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js')
 const pkgJson = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 const args = process.argv.slice(2)
@@ -61,28 +62,39 @@ function signFileWithTauriSigner(targetFilePath, keySource, appVersion) {
   const sigPath = `${targetFilePath}.sig`
   rmSync(sigPath, { force: true })
 
-  const signArgs = ['exec', 'tauri', 'signer', 'sign']
-  if (keySource.mode === 'file') {
-    signArgs.push('-f', keySource.value)
-  } else {
-    signArgs.push('-k', keySource.value)
-  }
-  signArgs.push('-p', process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '')
-  if (appVersion) {
-    signArgs.push('--app-version', appVersion)
-  }
-  signArgs.push(targetFilePath)
+  let tempKeyDir = ''
+  let keyFilePath = keySource.value
+  try {
+    if (keySource.mode !== 'file') {
+      // Write inline private keys to a strict 0600 temp file so Windows cmd/ps quoting & newlines never corrupt keys.
+      tempKeyDir = mkdtempSync(path.join(os.tmpdir(), 'yggit-signer-'))
+      keyFilePath = path.join(tempKeyDir, 'updater.key')
+      writeFileSync(keyFilePath, keySource.value, 'utf8')
+      if (process.platform !== 'win32') {
+        chmodSync(keyFilePath, 0o600)
+      }
+    }
 
-  const res = spawnSync('pnpm', signArgs, {
-    cwd: root,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-    env: process.env,
-  })
-  if (res.status !== 0 || !existsSync(sigPath)) {
-    throw new Error(`[sign-update] Failed to sign ${path.basename(targetFilePath)} with tauri signer`)
+    const signArgs = [tauriCliBin, 'signer', 'sign', '-f', keyFilePath, '-p', process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '']
+    if (appVersion) {
+      signArgs.push('--app-version', appVersion)
+    }
+    signArgs.push(targetFilePath)
+
+    const res = spawnSync(process.execPath, signArgs, {
+      cwd: root,
+      stdio: 'inherit',
+      env: process.env,
+    })
+    if (res.status !== 0 || !existsSync(sigPath)) {
+      throw new Error(`[sign-update] Failed to sign ${path.basename(targetFilePath)} with tauri signer`)
+    }
+    return readFileSync(sigPath, 'utf8').trim()
+  } finally {
+    if (tempKeyDir) {
+      rmSync(tempKeyDir, { recursive: true, force: true })
+    }
   }
-  return readFileSync(sigPath, 'utf8').trim()
 }
 
 if (args.includes('--assemble-manifest')) {
@@ -138,7 +150,7 @@ const releaseDir = path.join(root, 'release')
 const version = pkgJson.version
 
 if (!platform) {
-  throw new Error('[sign-update] Missing --platform <darwin-aarch64|darwin-x86_64|windows-x86_64>')
+  throw new Error('[sign-update] Missing --platform <darwin-aarch64|darwin-x86_64|windows-x86_64|linux-x86_64|linux-aarch64>')
 }
 
 mkdirSync(releaseDir, { recursive: true })

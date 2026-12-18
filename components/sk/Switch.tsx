@@ -2,7 +2,7 @@
 
 import { type ButtonHTMLAttributes, type ReactNode, useId } from 'react'
 
-import { controlDisabled, controlDisabledShell } from '@/components/sk/control'
+import { controlDisabled } from '@/components/sk/control'
 import { SWITCH_SM_TRAVEL, SWITCH_TRAVEL, switchThumbClass, switchTrackClass, switchTrackSmClass } from '@/components/sk/switch-geometry'
 import { Tooltip, withTooltip } from '@/components/sk/Tooltip/Tooltip'
 import { cn } from '@/lib/utils'
@@ -31,14 +31,17 @@ export function SwitchToggle({ checked, onCheckedChange, className, disabled, id
       disabled={disabled}
       onClick={() => onCheckedChange(checked !== true)}
       className={cn(
-        'relative inline-flex shrink-0 cursor-pointer items-center rounded-[0.25rem] transition-[background-color,border-color] duration-150 ease-out',
+        'group/switch relative inline-flex shrink-0 cursor-pointer items-center rounded-[0.25rem] transition-[background-color,border-color] duration-150 ease-out',
         'box-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_oklab,var(--accent)_55%,transparent)]',
         controlDisabled,
         size === 'sm' ? switchTrackSmClass : switchTrackClass,
-        !ghost && checked === true && 'border-[color-mix(in_oklab,var(--accent)_80%,transparent)] bg-accent',
-        !ghost && checked === 'mixed' && 'border-[color-mix(in_oklab,var(--accent)_60%,transparent)] bg-[color-mix(in_oklab,var(--accent)_35%,var(--inset))]',
+        !ghost &&
+          checked === true &&
+          'border-[color-mix(in_oklab,var(--accent)_80%,transparent)] bg-accent disabled:opacity-100 disabled:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))] disabled:bg-[color-mix(in_oklab,var(--accent)_48%,var(--panel))]',
+        !ghost &&
+          checked === 'mixed' &&
+          'border-[color-mix(in_oklab,var(--accent)_60%,transparent)] bg-[color-mix(in_oklab,var(--accent)_35%,var(--inset))] disabled:opacity-100 disabled:border-[color-mix(in_oklab,var(--accent)_35%,var(--line))] disabled:bg-[color-mix(in_oklab,var(--accent)_28%,var(--panel))]',
         !ghost && checked === false && 'border-line bg-[var(--inset)]',
-        !ghost && checked !== false && 'disabled:border-line disabled:bg-[color-mix(in_oklab,var(--ink-soft)_35%,var(--inset))]',
         ghost && checked === true && 'border-[rgb(230_238_248/0.22)] bg-[rgb(230_238_248/0.1)]',
         ghost && checked === 'mixed' && 'border-[rgb(230_238_248/0.16)] bg-[rgb(230_238_248/0.05)]',
         ghost && checked === false && 'border-line bg-transparent',
@@ -52,7 +55,11 @@ export function SwitchToggle({ checked, onCheckedChange, className, disabled, id
         data-slot="switch-thumb"
         className={cn(
           'pointer-events-none block rounded-[0.15rem] transition-[transform,background-color] duration-150 ease-out will-change-transform',
-          ghost ? (checked === false ? 'bg-ink-soft/60' : 'bg-ink/85') : 'bg-white shadow-[0_1px_2px_rgb(0_0_0/0.35)]',
+          ghost
+            ? checked === false
+              ? 'bg-ink-soft/60'
+              : 'bg-ink/85'
+            : 'bg-white shadow-[0_1px_2px_rgb(0_0_0/0.35)] group-disabled/switch:bg-white/92 group-disabled/switch:shadow-[0_1px_1px_rgb(0_0_0/0.14)]',
           switchThumbClass
         )}
         style={{ transform: `translateX(${checked === true ? travel : checked === 'mixed' ? travel / 2 : 0}px)` }}
@@ -88,7 +95,7 @@ export function Switch({ checked, label, description, toggleTooltip, onCheckedCh
 
   return (
     <div
-      className={cn('flex cursor-pointer items-center justify-between gap-4 text-ink', disabled && controlDisabledShell, className)}
+      className={cn('flex items-center justify-between gap-4 text-ink', disabled ? 'cursor-not-allowed' : 'cursor-pointer', className)}
       onClick={(event) => {
         // The switch handles its own click; anywhere else on the row toggles it too.
         if (event.target instanceof Element && event.target.closest('[role="switch"], [role="checkbox"]')) return
@@ -96,7 +103,7 @@ export function Switch({ checked, label, description, toggleTooltip, onCheckedCh
       }}
     >
       {/* 文案区整块可点：左右拉开时不必摸到右侧滑块；内边距由 formCard 等外层统一 */}
-      <div className="grid min-w-0 flex-1 select-none gap-1 rounded-[0.15rem]">
+      <div className={cn('grid min-w-0 flex-1 select-none gap-1 rounded-[0.15rem]', disabled && 'opacity-45')}>
         <span id={labelId} className="text-[0.875rem] font-medium leading-[1.35] text-ink">
           {label}
         </span>

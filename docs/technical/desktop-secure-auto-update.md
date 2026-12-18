@@ -306,3 +306,18 @@ scripts/build/
   - 验证 Web / Edge 模式下不渲染桌面更新卡片、不发起后台轮询；
   - 验证桌面 App 模式下 `up_to_date`、`available`、`downloading`、`verifying`、`ready`（展示 SHA-256 指纹与官方签名已验证徽标）、`security_rejected`（红色安全拦截提示）各状态渲染及 `zh` / `cht` / `en` 多语言文案；
   - 验证当存在运行中 Agent 任务时，点击「立即重启并更新」会触发防中断二次确认守卫。
+
+---
+
+## 7. 开源免费验签矩阵（Linux / Windows）与 GitHub Actions 配置
+
+在暂不接入付费 Apple Developer ID（macOS Gatekeeper 暂保持 ad-hoc）的前提下，发布流水线 [build-app.yml](../../.github/workflows/build-app.yml) 已接入四层免费验签与构建溯源机制：
+
+| 平台           | 验签机制                                                                   | 适用场景                           | 所需 GitHub Secrets / Variables                                                                            |
+| :------------- | :------------------------------------------------------------------------- | :--------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| 全平台（公开） | **GitHub Artifact Attestations**（`actions/attest-build-provenance@v2`）   | CLI / Agent 安装前防篡改与源码溯源 | 无需任何 Secret（公开仓库免费，通过 `gh attestation verify` 验证）                                         |
+| 全平台         | **`SHA256SUMS`** + **Tauri Ed25519 `.sig`**                                | 下载完整性校验 + 应用内安全自更新  | `TAURI_SIGNING_PRIVATE_KEY`（+ 可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）                                 |
+| Linux          | **GPG 分离签名 (`*.asc` / `SHA256SUMS.asc` / `KEYS.asc`)** + AppImage 内嵌 | `.deb` / `.rpm` / `.AppImage` 验签 | 可选 Secret：`GPG_PRIVATE_KEY`、`GPG_PASSPHRASE`（未配置时自动跳过不报错）                                 |
+| Windows        | **SignPath Foundation（OSS 免费 Authenticode）**                           | 解决手动双击 SmartScreen 警告      | 审批通过后配置 Variable `SIGNPATH_ORGANIZATION_ID`、`SIGNPATH_PROJECT_SLUG` 与 Secret `SIGNPATH_API_TOKEN` |
+
+> **关键顺序约束**：Windows 构建采用 `--skip-update-sign` 先产出未签名 `.exe` -> SignPath 完成 Authenticode 签名并覆盖 `.exe` -> 再执行 `sign-update-artifacts.mjs` 生成 `.exe.sig` 与 `sha256`，确保 Tauri 自动更新器校验不会因 Authenticode 修改 PE 头部而报签名不匹配。

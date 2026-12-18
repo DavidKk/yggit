@@ -3,13 +3,14 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import React, { useCallback, useEffect, useState } from 'react'
-import { LuKeyRound, LuLock, LuPlus, LuSave, LuShieldAlert, LuShieldCheck, LuTrash2, LuUserCheck, LuUsers } from 'react-icons/lu'
+import { LuKeyRound, LuLock, LuPencil, LuPlus, LuSave, LuShieldAlert, LuShieldCheck, LuUserCheck, LuUsers } from 'react-icons/lu'
 
 import { useAuthSession } from '@/components/auth/AuthSessionProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, PasswordInput, SwitchToggle, TextInput } from '@/components/sk'
+import { Button, Select, type SelectOption, SwitchToggle, TextInput } from '@/components/sk'
 import type { AuthMode, AuthRole, AuthRuntimeConfig, AuthUser } from '@/lib/auth/types'
+import { useModeHref } from '@/lib/git/driver'
 import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
 
@@ -34,6 +35,7 @@ export function UsersSettingsSection() {
   const t = useT()
   const notify = useNotification()
   const pathname = usePathname()
+  const modeHref = useModeHref()
   const isLocalRoute = driverModeFromPathname(pathname) === 'local' || stripLocalPrefix(pathname || '').startsWith('/admin')
   const { refreshSession } = useAuthSession()
 
@@ -54,12 +56,6 @@ export function UsersSettingsSection() {
   const [draftRolesHeader, setDraftRolesHeader] = useState('x-auth-roles')
   const [draftSecretHeader, setDraftSecretHeader] = useState('x-yggit-proxy-secret')
   const [draftWebhookUrl, setDraftWebhookUrl] = useState('')
-
-  const [newUsername, setNewUsername] = useState('')
-  const [newDisplayName, setNewDisplayName] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [newRole, setNewRole] = useState<AuthRole>('developer')
-  const [creatingUser, setCreatingUser] = useState(false)
 
   const loadOverview = useCallback(async () => {
     setLoading(true)
@@ -153,37 +149,6 @@ export function UsersSettingsSection() {
     }
   }
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newUsername.trim() || !newPassword || creatingUser) return
-    setCreatingUser(true)
-    try {
-      const res = await fetch('/api/auth/users', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          username: newUsername.trim(),
-          displayName: newDisplayName.trim() || newUsername.trim(),
-          password: newPassword,
-          role: newRole,
-        }),
-      })
-      const data = (await res.json()) as { ok?: boolean; error?: { message?: string } | string }
-      if (!res.ok || !data.ok) {
-        notify.error(readErr(data, 'Failed to create user'))
-        return
-      }
-      setNewUsername('')
-      setNewDisplayName('')
-      setNewPassword('')
-      await loadOverview()
-      await refreshSession()
-      notify.success(t('gitAgent.authAddUserBtn') || 'User created')
-    } finally {
-      setCreatingUser(false)
-    }
-  }
-
   const handleUpdateUser = async (id: string, patch: { role?: AuthRole; disabled?: boolean }) => {
     const res = await fetch('/api/auth/users', {
       method: 'PATCH',
@@ -199,19 +164,15 @@ export function UsersSettingsSection() {
     await refreshSession()
   }
 
-  const handleDeleteUser = async (id: string) => {
-    const res = await fetch(`/api/auth/users?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
-    const data = (await res.json()) as { ok?: boolean; error?: { message?: string } | string }
-    if (!res.ok || !data.ok) {
-      notify.error(readErr(data, 'Failed to delete user'))
-      return
-    }
-    await loadOverview()
-  }
-
   if (loading && !config) {
     return <div className="rounded-lg border border-line bg-panel p-4 text-xs text-ink-soft">Loading access settings…</div>
   }
+
+  const roleOptions: SelectOption[] = [
+    { value: 'viewer', label: t('gitAgent.authRoleViewer') || 'Viewer' },
+    { value: 'developer', label: t('gitAgent.authRoleDeveloper') || 'Developer' },
+    { value: 'admin', label: t('gitAgent.authRoleAdmin') || 'Admin' },
+  ]
 
   return (
     <div className="flex max-w-4xl flex-col gap-3">
@@ -273,7 +234,7 @@ export function UsersSettingsSection() {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent/10 px-3 py-2.5">
                 <span className="text-xs text-ink">{t('gitAgent.authSetupDesc')}</span>
                 <Link
-                  href={`/setup?next=${encodeURIComponent(pathname || '/admin')}`}
+                  href={`/setup?next=${encodeURIComponent(pathname || modeHref('/settings/users'))}`}
                   className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink hover:opacity-95"
                 >
                   <LuKeyRound className="size-3.5" aria-hidden="true" />
@@ -381,15 +342,12 @@ export function UsersSettingsSection() {
                   </div>
                   <div className="flex flex-col gap-1">
                     <label className="text-xs font-medium text-ink">{t('gitAgent.authSignetDefaultRoleLabel')}</label>
-                    <select
+                    <Select
                       value={draftSignetDefaultRole}
-                      onChange={(e) => setDraftSignetDefaultRole(e.target.value as AuthRole)}
-                      className="h-8 rounded-md border border-line bg-inset px-2 text-xs text-ink"
-                    >
-                      <option value="viewer">{t('gitAgent.authRoleViewer') || 'Viewer'}</option>
-                      <option value="developer">{t('gitAgent.authRoleDeveloper') || 'Developer'}</option>
-                      <option value="admin">{t('gitAgent.authRoleAdmin') || 'Admin'}</option>
-                    </select>
+                      options={roleOptions}
+                      onChange={(value) => setDraftSignetDefaultRole(value as AuthRole)}
+                      aria-label={t('gitAgent.authSignetDefaultRoleLabel') || 'Default Signet Role'}
+                    />
                   </div>
                   <div className="flex flex-col justify-center gap-0.5 sm:col-span-2">
                     <span className="text-[11px] text-ink-soft">{t('gitAgent.authSignetCallbackHint')}</span>
@@ -414,44 +372,35 @@ export function UsersSettingsSection() {
           title={
             <span className="inline-flex items-center gap-1.5">
               <LuUsers className="size-3.5 text-accent" aria-hidden="true" />
-              <span>{t('gitAgent.authUsersListTitle') || 'Built-in Users & Permissions'}</span>
+              <span>{t('gitAgent.teamAdminUsersCardTitle') || t('gitAgent.authUsersListTitle')}</span>
             </span>
           }
           description={t('gitAgent.authUsersListDesc')}
-        >
-          <form onSubmit={handleCreateUser} className="grid gap-2 rounded-md border border-line bg-panel-2 p-2.5 sm:grid-cols-[1fr_1fr_1fr_140px_auto]">
-            <TextInput placeholder={t('gitAgent.authUsernameLabel') || 'Username'} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} />
-            <TextInput placeholder={t('gitAgent.authDisplayNameLabel') || 'Display Name'} value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} />
-            <PasswordInput
-              placeholder={t('gitAgent.authPasswordLabel') || 'Password'}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              autoComplete="new-password"
-            />
-            <select
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value as AuthRole)}
-              className="h-8 rounded-md border border-line bg-inset px-2 text-xs text-ink"
-              aria-label="Role"
+          titleAction={
+            <Link
+              href={modeHref('/settings/users/new')}
+              className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-xs font-medium text-accent-ink transition-opacity hover:opacity-95"
             >
-              <option value="viewer">{t('gitAgent.authRoleViewer') || 'Viewer'}</option>
-              <option value="developer">{t('gitAgent.authRoleDeveloper') || 'Developer'}</option>
-              <option value="admin">{t('gitAgent.authRoleAdmin') || 'Admin'}</option>
-            </select>
-            <Button variant="accent" size="sm" type="submit" loading={creatingUser}>
               <LuPlus className="size-3.5" aria-hidden="true" />
-              <span>{t('gitAgent.authAddUserBtn') || 'Create User'}</span>
-            </Button>
-          </form>
-
-          {users.length > 0 ? (
-            <div className="divide-y divide-line rounded-md border border-line bg-panel-2">
+              <span>{t('gitAgent.teamAdminAddMemberBtn') || t('gitAgent.authAddUserBtn')}</span>
+            </Link>
+          }
+        >
+          {users.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-paper-2 p-8 text-center">
+              <LuUsers className="mb-2 size-8 text-ink-soft/40" aria-hidden="true" />
+              <div className="text-xs font-semibold text-ink">{t('gitAgent.teamAdminUsersEmptyTitle')}</div>
+              <p className="mt-1 max-w-sm text-[11px] text-ink-soft">{t('gitAgent.teamAdminUsersEmptyDesc')}</p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel-2/35">
               {users.map((u) => (
-                <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                  <div className="min-w-0">
+                <li key={u.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                  <Link href={modeHref(`/settings/users/${encodeURIComponent(u.id)}`)} className="group min-w-0 flex-1 hover:text-accent">
                     <div className="flex items-center gap-2 font-medium text-ink">
-                      <span>{u.displayName}</span>
+                      <span className="text-sm transition-colors group-hover:text-accent">{u.displayName}</span>
                       <span className="font-mono text-[11px] text-ink-soft">@{u.username}</span>
+                      <LuPencil className="size-3 shrink-0 text-ink-soft/40 transition-colors group-hover:text-accent" aria-hidden="true" />
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {u.permissions.map((perm) => (
@@ -460,32 +409,27 @@ export function UsersSettingsSection() {
                         </span>
                       ))}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <select
+                  </Link>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Select
+                      size="mini"
+                      className="w-32"
                       value={u.role}
-                      onChange={(e) => void handleUpdateUser(u.id, { role: e.target.value as AuthRole })}
-                      className="h-7 rounded border border-line bg-inset px-2 text-xs text-ink"
+                      options={roleOptions}
+                      onChange={(nextRole) => void handleUpdateUser(u.id, { role: nextRole as AuthRole })}
                       aria-label={`Role for ${u.username}`}
-                    >
-                      <option value="viewer">{t('gitAgent.authRoleViewer') || 'Viewer'}</option>
-                      <option value="developer">{t('gitAgent.authRoleDeveloper') || 'Developer'}</option>
-                      <option value="admin">{t('gitAgent.authRoleAdmin') || 'Admin'}</option>
-                    </select>
+                    />
                     <SwitchToggle
                       size="sm"
                       checked={!u.disabled}
                       onCheckedChange={(active) => void handleUpdateUser(u.id, { disabled: !active })}
                       aria-label={`Status for ${u.username}`}
                     />
-                    <Button variant="plain" size="xs" type="button" onClick={() => void handleDeleteUser(u.id)} aria-label={`Delete ${u.username}`}>
-                      <LuTrash2 className="size-3.5 text-fail" aria-hidden="true" />
-                    </Button>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
-          ) : null}
+            </ul>
+          )}
         </SettingsSectionCard>
       ) : null}
     </div>

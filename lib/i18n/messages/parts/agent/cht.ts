@@ -8,6 +8,7 @@ import { memoryCht } from './memory-locales'
 import { permissionsCht } from './permissions-locales-cjk'
 import { platformAuthCht } from './platform-auth-locales'
 import { systemPromptCht } from './system-prompt-locales'
+import { teamCht } from './team-locales'
 import { gitAgentZh } from './zh'
 
 export const gitAgentCht: { gitAgent: GitAgentMessages } = {
@@ -438,7 +439,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     modelsEndpointPlaceholder: '預設 /models，或填相對路徑 / 完整 URL',
     modelSelectNeedKeyPlaceholder: '請先填寫上方 API Key，再拉取或輸入模型 ID',
     modelSelectPlaceholder: '點擊右側按鈕拉取，或直接輸入模型 ID',
-    tabUsers: '使用者與權限',
+    tabUsers: '成員管理',
     usersSectionDesc: '設定登入驗證開關、內建使用者角色權限（RBAC）及自部署外部認證系統對接。',
     authLoginTitle: '登入 Yggit',
     authLoginDesc: '目前實例已開啟存取驗證，請登入後檢視倉庫並執行操作。',
@@ -535,5 +536,6 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     ...systemPromptCht,
     ...platformAuthCht,
     ...mcpInboundCht,
+    ...teamCht,
   },
 }

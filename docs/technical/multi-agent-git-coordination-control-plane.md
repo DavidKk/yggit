@@ -97,10 +97,11 @@ flowchart LR
 
 M1 预计仅新增/触碰以下轻量模块，结构清晰易回退：
 
-- `lib/mcp/diagnostic-schemas.ts`（`~140 LOC`）：4 个只读 MCP 工具的 JSON Schema 定义、客户端配置片段生成器与 `yggit-diagnostics` `SKILL.md` 模板；
-- `services/mcp/diagnostic-tools.ts`（`~280 LOC`）：主仓/兄弟 Worktree 归并及 4 个诊断工具对现有 `services/git/*` 函数的薄聚合封装；
-- `app/api/mcp/route.ts`（`~150 LOC`）：Loopback / Anti-CSRF 安全门禁与无状态 JSON-RPC 2.0 协议分发；
-- `components/git/agent/settings/McpInboundDiagnosticsCard.tsx`（`~160 LOC`）：设置页本地 MCP 地址、配置片段与 Skill 一键复制卡片。
+- `lib/mcp/diagnostic-schemas.ts`：4 个只读 MCP 工具 Schema、`initialize.instructions` 协议级指引、`prompts` 定义与 `yggit-diagnostics` `SKILL.md` 模板；
+- `services/mcp/diagnostic-tools.ts`：主仓/兄弟 Worktree 归并及 4 个诊断工具对现有 `services/git/*` 函数的薄聚合封装；
+- `services/mcp/skill-distributor.ts` & `app/api/mcp/distribute/route.ts`：本机各编码 Agent（`~/.agents`、Claude Code、Cursor、Codex、Antigravity）全局 `SKILL.md` 原子写入与全局 MCP 配置文件无损合并/移除服务；
+- `app/api/mcp/route.ts`：Loopback / Anti-CSRF 安全门禁与无状态 JSON-RPC 2.0 协议分发；
+- `components/git/agent/settings/McpInboundDiagnosticsCard.tsx` & `McpAgentDistributionList.tsx`：设置页本地 MCP 地址、一键探测与全局下发/移除面板。
 
 ### 4.3 测试验证计划
 

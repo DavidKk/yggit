@@ -1,0 +1,36 @@
+# Dependencies & build caches
+node_modules
+.next
+.next-*
+out
+dist
+release
+coverage
+.cache
+.desktop-staging
+.electron-builder
+src-tauri/target
+src-tauri/binaries
+
+# Git & editor metadata
+.git
+.gitignore
+.cursor
+.playwright-mcp
+test-results
+playwright-report
+
+# Local runtime data, credentials & databases (never copy into Docker build context)
+data
+.data
+.yggit-team
+team-data
+pgdata
+postgres-data
+*.db
+*.db-*
+*.sqlite*
+*.dump
+*.key
+*.pem
+.env*

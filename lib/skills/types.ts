@@ -74,6 +74,8 @@ export interface SkillDescriptor {
   isCustomized?: boolean
   /** Marks system meta-Skills as view-only in Skill Management (cannot be edited, disabled, or deleted). */
   readOnly?: boolean
+  /** Marks Skills pushed centrally from a connected Yggit Team Server. */
+  teamManaged?: boolean
   triggers?: SkillTriggerSpec
   compactHint?: string
   awareness?: SkillAwarenessConfig

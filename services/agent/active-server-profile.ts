@@ -1,6 +1,8 @@
 import type { AgentModelProfile } from '@/lib/agent/model-profiles'
 import { AGENT_PRESETS, type EphemeralAgentConfig } from '@/lib/agent/types'
 import { listStoredProfiles } from '@/lib/security/credential-vault'
+import { getClientTeamBindingStatus, isPersonalModelMutationLocked, resolveUnsealedTeamBindingAuth } from '@/services/team/client-binding'
+import { readCachedTeamProfiles } from '@/services/team/scoped-profile-store'
 
 export interface ActiveServerLlmTarget {
   profileId: string
@@ -21,9 +23,50 @@ function isProfileRunnableOnServer(profile: AgentModelProfile | undefined): prof
 }
 
 /**
- * Resolves the active server-side Agent LLM profile (falling back to the first runnable stored profile).
+ * Resolves the active server-side Agent LLM profile (preferring bound Team Server LLM Gateway when connected).
  */
 export function resolveActiveServerLlmTarget(): ActiveServerLlmTarget | null {
+  const teamAuth = resolveUnsealedTeamBindingAuth()
+  if (teamAuth?.snapshot.llmGateway?.models?.length) {
+    const models = teamAuth.snapshot.llmGateway.models.filter((m) => m.enabled && m.purpose !== 'embedding')
+    const chosenModel =
+      models.find((m) => m.purpose === 'specialist' && m.isDefault) || models.find((m) => m.purpose === 'specialist') || models.find((m) => m.isDefault) || models[0]
+    if (chosenModel) {
+      return {
+        profileId: `team:${chosenModel.id}`,
+        profileName: `[Team] ${chosenModel.name}`,
+        config: {
+          provider: 'openai',
+          baseUrl: `${teamAuth.serverOrigin}/api/team/llm`,
+          apiKey: teamAuth.token,
+          hasApiKey: true,
+          model: chosenModel.id,
+          stream: false,
+          temperature: 0.1,
+        },
+      }
+    }
+  }
+
+  const teamStatus = getClientTeamBindingStatus()
+  if (teamStatus.connected && !teamStatus.paused && teamStatus.serverOrigin && teamStatus.user?.id) {
+    if (isPersonalModelMutationLocked()) return null
+    const cachedTeam = readCachedTeamProfiles(teamStatus.serverOrigin, teamStatus.user.id)
+    if (!cachedTeam || cachedTeam.profiles.length === 0) return null
+    const active = cachedTeam.profiles.find((p) => p.id === cachedTeam.activeId)
+    const chosen = isProfileRunnableOnServer(active) ? active : cachedTeam.profiles.find((p) => isProfileRunnableOnServer(p))
+    if (!chosen) return null
+    return {
+      profileId: chosen.id,
+      profileName: chosen.name || chosen.config.model || chosen.config.provider,
+      config: {
+        ...chosen.config,
+        stream: false,
+        temperature: 0.1,
+      },
+    }
+  }
+
   const stored = listStoredProfiles()
   if (!stored || stored.profiles.length === 0) return null
 

@@ -1,20 +1,17 @@
 import type { Metadata } from 'next'
-import { redirect } from 'next/navigation'
+import { Suspense } from 'react'
 
-import { getServerAuthSession } from '@/lib/auth/server-session'
-import { canAccessAdminUsersSettings } from '@/lib/auth/types'
-import { driverModeFromPathname, withDriverModePath } from '@/lib/git/route-mode'
+import { AgentSettingsPageContent } from '@/components/git/agent/settings/AgentSettingsPageContent'
 
 export const metadata: Metadata = {
-  title: 'Admin Redirect — Yggit',
-  description: 'Redirects legacy /settings/users traffic to the standalone Admin Console.',
+  title: '成员管理 — 设置 — Yggit',
+  description: '集中管理团队成员账号、角色权限、所属分组与账号状态。',
 }
 
-export default async function SettingsUsersPage() {
-  const { status, pathname } = await getServerAuthSession()
-  const mode = driverModeFromPathname(pathname)
-  if (mode !== 'local' || !canAccessAdminUsersSettings(status)) {
-    redirect(withDriverModePath('/settings/models', mode))
-  }
-  redirect('/admin')
+export default function SettingsUsersPage() {
+  return (
+    <Suspense fallback={<div className="h-full w-full bg-paper" />}>
+      <AgentSettingsPageContent section="users" />
+    </Suspense>
+  )
 }

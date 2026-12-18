@@ -14,9 +14,10 @@ import type { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { CanIUseBadge } from '@/components/layout/CanIUseBadge'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
-import { WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
+import { WorkspaceHeaderActionsSlot, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
+import { TeamRadarToolbarButton } from '@/components/team/TeamRadarToolbarButton'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
@@ -25,6 +26,7 @@ import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { buildWorktreeLabelMap } from '@/lib/git/parse'
 import { isWebDualModeBuild } from '@/lib/git/route-mode'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
+import { buildTeamRadarNotificationHref } from '@/lib/team/conflict-radar'
 import { cn } from '@/lib/utils'
 
 export function GitLogHeader({
@@ -170,12 +172,24 @@ export function GitLogHeader({
     </div>
   )
 
+  const radarControl = view?.repo ? (
+    <TeamRadarToolbarButton
+      repo={view.repo}
+      remoteUrl={view.remoteUrl}
+      currentBranch={view.head || view.branch}
+      onFocusBranch={(branch) => routerPush(buildTeamRadarNotificationHref(view.repo, branch))}
+    />
+  ) : null
+
   if (inWorkspace) {
     return (
-      <WorkspaceHeaderSlot>
-        {projectSwitcher}
-        {toolbar}
-      </WorkspaceHeaderSlot>
+      <>
+        <WorkspaceHeaderSlot>
+          {projectSwitcher}
+          {toolbar}
+        </WorkspaceHeaderSlot>
+        {radarControl ? <WorkspaceHeaderActionsSlot>{radarControl}</WorkspaceHeaderActionsSlot> : null}
+      </>
     )
   }
 
@@ -215,6 +229,7 @@ export function GitLogHeader({
             }}
           />
         )}
+        {radarControl}
         {isEdge ? <CanIUseBadge compact /> : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />

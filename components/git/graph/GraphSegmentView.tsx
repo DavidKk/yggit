@@ -30,6 +30,7 @@ export interface GraphSegmentViewProps {
   graphViewport?: GraphViewportLayout
   columns: string
   selectedHash?: string
+  matchedHashes?: ReadonlySet<string> | null
   findNeedle: string
   highlight: string
   lineageHashes?: Set<string> | null
@@ -88,6 +89,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   graphViewport: explicitGraphViewport,
   columns,
   selectedHash,
+  matchedHashes,
   findNeedle,
   highlight,
   lineageHashes,
@@ -289,6 +291,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               columns={columns}
               selected={selected}
               isHovered={isHovered}
+              isFilterDimmed={Boolean(matchedHashes && !matchedHashes.has(commit.hash))}
               findNeedle={findNeedle}
               highlight={highlight}
               isLineageActive={isLineageActive}

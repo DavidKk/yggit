@@ -23,7 +23,7 @@ Git 히스토리를 시각화하고, Worktree를 관리하며, 저장소 문제�
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Yggit은 **유기적인 세계수 커밋 그래프**, **능동적 저장소 진�
 
 ---
 
+### 팀 협업 & SOP 거버넌스 (선택적 자체 호스팅 Team Server)
+
+저장소를 로컬 우선으로 유지하면서 하나 이상의 헤드리스 **Team Server**(`pnpm start:team` / `pnpm build:server`)를 연결할 수 있습니다:
+
+- **크로스 머신 충돌 레이더 & 30초 의사결정 카드** — 팀원의 다른 기기/Worktree에서 커밋되지 않은 파일 겹침을 감지하고 사이드바 **수신함** 및 병합 전 의사결정 카드에서 작업을 처리합니다.
+- **커밋 기여도 & 그룹별 거버넌스** — `Generated-By` / `Agent-Task` 트레일러, `.yggit.json` 보호 경로/검사 규칙, 그룹 단위 Skill·MCP 배포, 워크스페이스 카탈로그, `yggit://open` 딥링크를 지원합니다.
+- **보안 인증 & 설정 동기화** — 다중 Team Server 빠른 전환, 암호화된 개인 설정 동기화, PAT 토큰 관리, TOTP 2FA 및 Passkey(WebAuthn)를 지원합니다.
+
+---
+
 ## AI 코딩 시대를 위한 설계
 
 여러 AI 에이전트가 동시에 서로 다른 브랜치와 Worktree에서 작업할 때 Git 상태는 빠르게 복잡해집니다. Yggit은 다음 기능으로 흐름을 명확하게 유지합니다:
@@ -85,27 +95,27 @@ Yggit은 **유기적인 세계수 커밋 그래프**, **능동적 저장소 진�
 
 ## 실행 모드
 
-Yggit은 동일한 워크스페이스 경험을 3가지 실행 모드(`YGGIT_SERVICE`)로 제공합니다:
+Yggit은 동일한 워크스페이스 경험을 3가지 실행 모드(`YGGIT_SERVICE`)로 제공합니다(선택적 **Team Server** 연동 포함):
 
-| 모드               | 방식                                                   | 디스크 및 Git 접근                                                                         |
-| ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| **Local**          | 저장소 옆에서 실행되는 Node.js 서버                    | 전체 네이티브 Git CLI, 로컬 파일 접근, 암호화 로컬 저장소, 로컬 CLI 에이전트 연동          |
-| **Desktop App**    | 독립 실행형 Electron 데스크톱 앱 (`YGGIT_SERVICE=app`) | 전체 네이티브 Git CLI, 로컬 파일 접근 및 데스크톱 셸 통합                                  |
-| **Edge / Browser** | 브라우저 무설치 모드 (`YGGIT_SERVICE=remote`)          | 서버 디스크 없음 — Chromium의 File System Access API와 `isomorphic-git`으로 로컬 폴더 열기 |
+| 모드               | 방식                                                              | 디스크 및 Git 접근                                                                         |
+| ------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| **Local**          | 저장소 옆에서 실행되는 Node.js 서버                               | 전체 네이티브 Git CLI, 로컬 파일 접근, 암호화 로컬 저장소, 로컬 CLI 에이전트 연동          |
+| **Desktop App**    | Tauri v2 네이티브 셸 + 내장 Node 25 Sidecar (`YGGIT_SERVICE=app`) | 전체 네이티브 Git CLI, 시스템 알림/트레이, `yggit://` 딥링크 및 검증된 자동 업데이트       |
+| **Edge / Browser** | 브라우저 무설치 모드 (`YGGIT_SERVICE=remote`)                     | 서버 디스크 없음 — Chromium의 File System Access API와 `isomorphic-git`으로 로컬 폴더 열기 |
 
 ---
 
 ## 프라이버시 설계 원칙
 
 - **계정 불필요**: 회원가입이나 텔레메트리 없이 즉시 사용할 수 있습니다.
-- **로컬 우선 저장**: 저장소 데이터, 캐시, 암호화된 토큰은 사용자 기기에만 보관됩니다.
+- **로컬 우선 저장**: 저장소 데이터, 캐시, 암호화된 토큰은 사용자 기기에만 보관됩니다(동기화 활성화 시 자체 Team Server에 저장).
 - **명확한 외부 경계**: 사용자가 직접 설정한 외부 LLM / MCP 엔드포인트로만 요청이 전송되며, 클라이언트 측 마스킹을 선택적으로 적용할 수 있습니다. 자세한 내용은 앱 내 `/settings/privacy`를 참고하세요.
 
 ---
 
 ## 시작하기
 
-**Node.js ≥ 22.19.0** 및 **pnpm**이 필요합니다.
+**Node.js ≥ 24.0.0** 및 **pnpm**이 필요합니다(Tauri v2 데스크톱 셸 빌드 시 **Rust** 툴체인 필요).
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-브라우저에서 [http://localhost:3000](http://localhost:3000)(또는 시작 로그의 LAN URL)을 열어 바로 사용할 수 있습니다.
+브라우저에서 [http://localhost:9009](http://localhost:9009)(또는 시작 로그의 LAN URL)을 열어 바로 사용할 수 있습니다.
 
 <details>
-<summary>개발, 테스트 및 데스크톱 앱 빌드 명령어 보기</summary>
+<summary>개발, Team Server, 테스트 및 Tauri 데스크톱 앱 빌드 명령어 보기</summary>
 
-| 명령어              | 용도                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `pnpm dev`          | 개발 서버 시작 (기본 LAN 수신)                                                                       |
-| `pnpm dev:lan`      | 명시적 LAN 개발 서버 실행                                                                            |
-| `pnpm dev:loopback` | 루프백(`127.0.0.1`) 전용 개발 서버 실행                                                              |
-| `pnpm build`        | 프로덕션 Next.js 번들 빌드                                                                           |
-| `pnpm build:app`    | 독립 실행형 App 번들 빌드 및 `.electron-builder/app-root` 구성                                       |
-| `pnpm dist:mac`     | macOS `.app` 및 배포 `.zip` (`x64` + `arm64`) 패키징                                                 |
-| `pnpm dist:win`     | Windows NSIS 설치 파일 (`.exe`) 패키징                                                               |
-| `pnpm dist:dir`     | 로컬 테스트용 비압축 데스크톱 앱 디렉터리 패키징                                                     |
-| `pnpm electron`     | Next 개발 서버에 연결하여 Electron 셸 실행                                                           |
-| `pnpm start`        | 프로덕션 서버 시작                                                                                   |
-| `pnpm ok`           | `fix:imports`, Prettier, ESLint(`--max-warnings=0`), 타입 체크, Jest 테스트, 프로덕션 빌드 일괄 실행 |
-| `pnpm ok:ci`        | CI 검증 파이프라인 실행                                                                              |
+| 명령어              | 용도                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | `9009` 포트에서 개발 서버 시작 (기본 LAN 수신)                                                     |
+| `pnpm dev:app`      | Next.js HMR과 Tauri v2 네이티브 데스크톱 창을 함께 실행                                            |
+| `pnpm dev:lan`      | 명시적 LAN 개발 서버 실행                                                                          |
+| `pnpm dev:loopback` | 루프백(`127.0.0.1`) 전용 개발 서버 실행                                                            |
+| `pnpm start:team`   | 헤드리스 Team Server 실행 (PostgreSQL + pgvector)                                                  |
+| `pnpm build`        | 프로덕션 Next.js 번들 빌드 (`next build --webpack`)                                                |
+| `pnpm build:server` | 독립 실행형 Team Server 번들 빌드 (`dist/team-server/yggit-team-server.mjs`)                       |
+| `pnpm build:app`    | 독립 실행형 App 번들, Node Sidecar 및 `.desktop-staging/app-root` 구성                             |
+| `pnpm dist:mac`     | Tauri macOS `.app` 및 `.zip` (`x64` / `arm64`) 패키징                                              |
+| `pnpm dist:win`     | Windows NSIS 설치 파일 (`.exe`) 패키징                                                             |
+| `pnpm dist:linux`   | Linux `.deb`, `.rpm`, `.AppImage` 패키지 생성                                                      |
+| `pnpm dist:dir`     | 로컬 테스트용 비압축 Tauri 앱 디렉터리 패키징                                                      |
+| `pnpm tauri:open`   | 외부 Next 개발 서버에 연결하여 Tauri v2 셸 실행                                                    |
+| `pnpm start`        | 프로덕션 서버 시작                                                                                 |
+| `pnpm ok`           | `fix:imports`, Prettier, ESLint(`--max-warnings=0`), 타입 체크, Jest, 프로덕션 빌드, E2E 일괄 실행 |
+| `pnpm ok:ci`        | CI 검증 파이프라인 (`format:check`, `lint:check`, `typecheck`, `embedding:check`, Jest, 빌드)      |
 
 </details>
+
+## 데스크톱 릴리스 무결성 검증
+
+[GitHub Actions](../../.github/workflows/build-app.yml)를 통해 배포되는 빌드에는 무료 무결성 및 출처 증명 파일이 함께 제공됩니다:
+
+- **GitHub Artifact Attestations (무료 크로스 플랫폼 SLSA 출처 증명)**:
+  ```bash
+  gh attestation verify <설치파일-경로> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 및 GPG 서명(Linux / Windows)**: 릴리스의 `SHA256SUMS`(및 게시 시 `SHA256SUMS.asc` / `*.asc` / `KEYS.asc`)를 검증할 수 있으며, 앱 내 자동 업데이트는 내장 Ed25519(Minisign) 서명(`.sig`, `latest.json.sig`)을 검증합니다.
+- **OS 신뢰 안내**:
+  - **Windows**: 오픈소스 무료 SignPath Foundation Authenticode 서명 연동이 CI에 사전 구성되어 있으며, 미서명 프리뷰 빌드는 더블 클릭 시 SmartScreen 경고가 뜰 수 있습니다.
+  - **macOS**: 현재 유료 Apple Developer ID 인증서 없이 ad-hoc 서명으로 배포되므로 첫 실행 시 Gatekeeper 확인이 필요할 수 있습니다(**시스템 설정 -> 개인정보 보호 및 보안 -> 확인 없이 열기**).
 
 ## 문서
 

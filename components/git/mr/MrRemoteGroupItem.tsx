@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { LuChevronDown, LuChevronRight, LuKeyRound } from 'react-icons/lu'
+import { LuChevronDown, LuChevronRight, LuKeyRound, LuPlus } from 'react-icons/lu'
 
 import { AnimatedCounter } from '@/components/git/AnimatedCounter'
 import { useBranchCiStatuses } from '@/components/git/hooks/useBranchCiStatuses'
@@ -27,6 +27,7 @@ interface MrRemoteGroupItemProps {
   onSwitchToAllOpen: () => void
   onSelectMr: (item: PlatformMergeRequestSummary) => void
   onCountChange: (sourceId: string, count: number) => void
+  onOpenQuickMr?: (source: ResolvedRemotePlatformSource) => void
 }
 
 /** Keep the distinctive trailing segments visible for deeply nested GitLab subgroups. */
@@ -40,7 +41,7 @@ export function formatCompactRepoSlug(repoSlug: string): string {
  * Single remote repository sub-group inside the Merge Requests sidebar section.
  * Holds isolated MR list loading, authorization state/modals, and CI badges per `(provider, origin, repoSlug)`.
  */
-export function MrRemoteGroupItem({ repo, source, currentBranch, scope, query, onSwitchToAllOpen, onSelectMr, onCountChange }: MrRemoteGroupItemProps) {
+export function MrRemoteGroupItem({ repo, source, currentBranch, scope, query, onSwitchToAllOpen, onSelectMr, onCountChange, onOpenQuickMr }: MrRemoteGroupItemProps) {
   const t = useT()
   const notify = useNotification()
   const [groupExpanded, setGroupExpanded] = useGitUiPref(repoPrefKey(repo, `mrGroupOpen:${source.id}`), true, isBoolean)
@@ -115,23 +116,44 @@ export function MrRemoteGroupItem({ repo, source, currentBranch, scope, query, o
             <AnimatedCounter value={totalCount} max={999} />
           </Badge>
         </div>
-        <Tooltip content={authTooltip} placement="top">
-          <button
-            type="button"
-            data-mr-group-auth={source.remoteName}
-            aria-label={authTooltip}
-            onClick={(e) => {
-              e.stopPropagation()
-              setManageAuthOpen(true)
-            }}
-            className={cn(
-              'inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-[var(--overlay-08)]',
-              status.state === 'ready' ? 'text-ok' : 'text-ink-soft hover:text-ink'
-            )}
-          >
-            <LuKeyRound className="size-3" aria-hidden="true" />
-          </button>
-        </Tooltip>
+        <div
+          data-mr-group-tools={source.remoteName}
+          className="pointer-events-none flex shrink-0 items-center opacity-0 transition-opacity group-hover/mrgroup:pointer-events-auto group-hover/mrgroup:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+        >
+          {onOpenQuickMr ? (
+            <Tooltip content={source.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')} placement="top">
+              <button
+                type="button"
+                data-mr-group-quick-create={source.remoteName}
+                aria-label={source.target.provider === 'github' ? t('git.mr.quickPrAction') : t('git.mr.quickMrAction')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenQuickMr(source)
+                }}
+                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-08)] hover:text-ink"
+              >
+                <LuPlus className="size-3.5" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          ) : null}
+          <Tooltip content={authTooltip} placement="top">
+            <button
+              type="button"
+              data-mr-group-auth={source.remoteName}
+              aria-label={authTooltip}
+              onClick={(e) => {
+                e.stopPropagation()
+                setManageAuthOpen(true)
+              }}
+              className={cn(
+                'inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-[var(--overlay-08)]',
+                status.state === 'ready' ? 'text-ok' : 'text-ink-soft hover:text-ink'
+              )}
+            >
+              <LuKeyRound className="size-3" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
       </div>
 
       {effectiveExpanded ? (

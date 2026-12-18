@@ -9,6 +9,7 @@ import { Badge, Button } from '@/components/sk'
 import { useGitDriver } from '@/lib/git/driver'
 import { buildMcpClientConfigSnippet, buildYggitDiagnosticsSkillMarkdown } from '@/lib/mcp/diagnostic-schemas'
 
+import { McpAgentDistributionList } from './McpAgentDistributionList'
 import { SettingsSectionCard } from './SettingsSectionCard'
 
 type CopiedTarget = 'endpoint' | 'config' | 'skill' | null
@@ -111,37 +112,40 @@ export function McpInboundDiagnosticsCard() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-line bg-paper-2">
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="text-[11px] font-medium text-ink-soft shrink-0">{t('gitAgent.mcpInboundEndpointLabel') || 'Local MCP URL'}:</span>
-              <code className="text-xs font-mono text-ink truncate" data-testid="mcp-inbound-endpoint">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-line bg-paper-2 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-[11px] font-medium text-ink-soft">{t('gitAgent.mcpInboundEndpointLabel') || 'Local MCP URL'}:</span>
+              <code className="truncate font-mono text-xs text-ink" data-testid="mcp-inbound-endpoint">
                 {endpointUrl}
               </code>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               <Button
                 variant="default"
                 size="sm"
+                data-testid="mcp-copy-endpoint-btn"
                 onClick={() => void copyWithFeedback('endpoint', endpointUrl, t('gitAgent.mcpInboundCopiedEndpoint') || 'Copied local MCP endpoint URL')}
               >
-                {copiedTarget === 'endpoint' ? <LuCheck className="size-3.5 mr-1 text-ok" /> : <LuCopy className="size-3.5 mr-1" />}
+                {copiedTarget === 'endpoint' ? <LuCheck className="mr-1 size-3.5 text-ok" /> : <LuCopy className="mr-1 size-3.5" />}
                 <span>{t('gitAgent.mcpInboundCopyEndpointBtn') || 'Copy URL'}</span>
               </Button>
               <Button
                 variant="accent"
                 size="sm"
+                data-testid="mcp-copy-config-btn"
                 onClick={() => void copyWithFeedback('config', configSnippet, t('gitAgent.mcpInboundCopiedConfig') || 'Copied MCP client config JSON')}
               >
-                {copiedTarget === 'config' ? <LuCheck className="size-3.5 mr-1" /> : <LuCode className="size-3.5 mr-1" />}
-                <span>{t('gitAgent.mcpInboundCopyConfigBtn') || 'Copy MCP Config JSON'}</span>
+                {copiedTarget === 'config' ? <LuCheck className="mr-1 size-3.5" /> : <LuCode className="mr-1 size-3.5" />}
+                <span>{t('gitAgent.mcpInboundCopyConfigBtn') || 'Copy Config'}</span>
               </Button>
               <Button
                 variant="default"
                 size="sm"
+                data-testid="mcp-copy-skill-btn"
                 onClick={() => void copyWithFeedback('skill', skillMarkdown, t('gitAgent.mcpInboundCopiedSkill') || 'Copied yggit-diagnostics SKILL.md')}
               >
-                {copiedTarget === 'skill' ? <LuCheck className="size-3.5 mr-1 text-ok" /> : <LuFileText className="size-3.5 mr-1" />}
-                <span>{t('gitAgent.mcpInboundCopySkillBtn') || 'Copy SKILL.md'}</span>
+                {copiedTarget === 'skill' ? <LuCheck className="mr-1 size-3.5 text-ok" /> : <LuFileText className="mr-1 size-3.5" />}
+                <span>{t('gitAgent.mcpInboundCopySkillBtn') || 'Copy Skill'}</span>
               </Button>
             </div>
           </div>
@@ -174,6 +178,8 @@ export function McpInboundDiagnosticsCard() {
               {previewMode === 'config' ? configSnippet : skillMarkdown}
             </pre>
           )}
+
+          <McpAgentDistributionList endpointUrl={endpointUrl} />
         </div>
       )}
     </SettingsSectionCard>

@@ -39,6 +39,7 @@ export interface AgentOpenEventDetail {
   mode?: 'append' | 'replace'
   prompt?: string
   target?: AgentQuoteTarget
+  autoSend?: boolean
 }
 
 export interface QuoteOptions {

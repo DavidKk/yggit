@@ -19,7 +19,7 @@ describe('POST /api/mcp stateless read-only diagnostic MCP endpoint', () => {
     jest.restoreAllMocks()
   })
 
-  it('completes initialize, notifications/initialized, ping, and tools/list with read-only annotations', async () => {
+  it('completes initialize, notifications/initialized, ping, and tools/list with diagnostic and specialist annotations', async () => {
     const initRes = await POST(
       makeMcpRequest({
         jsonrpc: '2.0',
@@ -30,15 +30,22 @@ describe('POST /api/mcp stateless read-only diagnostic MCP endpoint', () => {
     )
     expect(initRes.status).toBe(200)
     const initBody = await initRes.json()
-    expect(initBody).toEqual({
+    expect(initBody).toMatchObject({
       jsonrpc: '2.0',
       id: 1,
       result: {
         protocolVersion: '2025-03-26',
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'yggit-diagnostics', version: '0.1.0' },
+        capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+        serverInfo: { name: 'yggit-diagnostics', version: '0.2.0' },
       },
     })
+    expect(initBody.result.instructions).toContain('yggit_get_peer_activity')
+    expect(initBody.result.instructions).toContain('yggit_resolve_mr_conflicts')
+
+    const promptsRes = await POST(makeMcpRequest({ jsonrpc: '2.0', id: 'p-1', method: 'prompts/list' }))
+    const promptsBody = await promptsRes.json()
+    expect(promptsBody.result.prompts).toHaveLength(2)
+    expect(promptsBody.result.prompts.map((p: { name: string }) => p.name)).toEqual(['yggit-precommit-check', 'yggit-resolve-conflicts'])
 
     const notifyRes = await POST(
       makeMcpRequest({
@@ -57,9 +64,13 @@ describe('POST /api/mcp stateless read-only diagnostic MCP endpoint', () => {
     )
     expect(listRes.status).toBe(200)
     const listBody = await listRes.json()
-    expect(listBody.result.tools).toHaveLength(4)
+    expect(listBody.result.tools).toHaveLength(7)
+    const readOnlyTools = listBody.result.tools.filter((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)
+    const specialistTools = listBody.result.tools.filter((tool: { annotations: { readOnlyHint: boolean } }) => !tool.annotations.readOnlyHint)
+    expect(readOnlyTools).toHaveLength(5)
+    expect(readOnlyTools.map((tool: { name: string }) => tool.name)).toContain('yggit_search_sibling_repo_contracts')
+    expect(specialistTools.map((tool: { name: string }) => tool.name)).toEqual(['yggit_resolve_mr_conflicts', 'yggit_submit_mr'])
     for (const tool of listBody.result.tools) {
-      expect(tool.annotations.readOnlyHint).toBe(true)
       expect(tool.annotations.destructiveHint).toBe(false)
     }
   })

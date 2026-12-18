@@ -6,12 +6,17 @@ import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import { canUseDisk } from '@/lib/service-mode'
 import { listLocalPlatformCredentials, revokeLocalPlatformAuthorization } from '@/services/git/platform-device-oauth'
 import { authorizeGitHostCredentialOnly } from '@/services/git/projects'
+import { resolveEffectiveManagedOAuthProviders } from '@/services/team/client-binding'
+import { hydrateScopedTeamCredentials, syncTeamCredentialDelete } from '@/services/team/scoped-credentials'
 
 export const runtime = 'nodejs'
 
 export const GET = defineApiRoute('get:/api/git/auth/credentials', async () => {
+  if (canUseDisk()) {
+    await hydrateScopedTeamCredentials()
+  }
   return apiOk({
-    definitions: resolveManagedOAuthProviders(),
+    definitions: canUseDisk() ? resolveEffectiveManagedOAuthProviders() : resolveManagedOAuthProviders(),
     credentials: canUseDisk() ? listLocalPlatformCredentials() : [],
   })
 })
@@ -67,6 +72,7 @@ export const DELETE = defineApiRoute('delete:/api/git/auth/credentials', async (
 
   try {
     const res = revokeLocalPlatformAuthorization({ provider, origin: rawOrigin })
+    await syncTeamCredentialDelete(rawOrigin)
     return apiOk({
       removed: res.removed,
       credentials: listLocalPlatformCredentials(),

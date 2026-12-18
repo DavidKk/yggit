@@ -176,7 +176,7 @@ describe('LOCAL server agent RunManager', () => {
     )
 
     const recovered = getServerAgentThread(orphanedKey, { dataDir: tempDir })
-    expect(recovered.activeRun?.status).toBe('failed')
+    expect(recovered.activeRun?.status).toBe('interrupted')
     expect(Boolean(recovered.messages[1]?.isStreaming)).toBe(false)
   })
 

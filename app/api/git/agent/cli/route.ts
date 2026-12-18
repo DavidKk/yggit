@@ -4,7 +4,7 @@ import { detectInstalledClis, discoverCliModels, runCliCompletion, testCliConnec
 import { isAgentPermissionPreset, normalizeRuntimePermissionConfig } from '@/lib/agent/permissions'
 import type { AgentChatMessage, AgentProviderType } from '@/lib/agent/types'
 import { assertAgentRequestAllowed } from '@/lib/security/agent-request-guard'
-import { resolveStoredApiKey } from '@/lib/security/credential-vault'
+import { resolveScopedStoredApiKey } from '@/services/team/scoped-profile-store'
 
 export const runtime = 'nodejs'
 
@@ -57,7 +57,7 @@ export const POST = defineApiRoute('post:/api/git/agent/cli', async ({ request }
         typeof body.apiKey === 'string' && body.apiKey.trim()
           ? body.apiKey.trim()
           : typeof body.profileId === 'string' && body.profileId.trim()
-            ? resolveStoredApiKey(body.profileId.trim())
+            ? await resolveScopedStoredApiKey(body.profileId.trim())
             : undefined
 
       const parsedPermissionConfig =

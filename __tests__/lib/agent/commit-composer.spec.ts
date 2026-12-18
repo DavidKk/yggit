@@ -81,7 +81,7 @@ describe('commit-composer AI summary & description generation', () => {
     expect(sysMsg).toContain('non-empty multi-line description')
     expect(result).toEqual({
       summary: 'feat(commit): enrich AI commit description generation',
-      description: '- Require non-empty bullet descriptions in system prompt\n- Normalize array/body JSON fields and fall back if empty',
+      description: '- Require non-empty bullet descriptions in system prompt\n- Normalize array/body JSON fields and fall back if empty\n\nGenerated-By: yggi',
       usedAi: true,
     })
   })

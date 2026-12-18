@@ -4,9 +4,10 @@ import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/l
 import { RedactionEngine } from '@/lib/agent/redact/engine'
 import { StreamingUnmasker, unmaskText, unmaskToolArguments } from '@/lib/agent/redact/unmask'
 import { AGENT_PRESETS, type AgentChatMessage, type AgentCompletionResponse, type AgentToolCall, type AgentToolDefinition, type EphemeralAgentConfig } from '@/lib/agent/types'
-import { resolveStoredApiKey } from '@/lib/security/credential-vault'
 import { executePinnedOutboundResponse, sanitizeOutboundHeaders } from '@/lib/security/outbound-http'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { forwardAuthenticatedTeamRequest, getClientTeamBindingStatus } from '@/services/team/client-binding'
+import { resolveScopedStoredApiKey } from '@/services/team/scoped-profile-store'
 
 export interface ServerLlmStepOptions {
   config: EphemeralAgentConfig
@@ -34,7 +35,7 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
     typeof config.apiKey === 'string' && config.apiKey.trim()
       ? config.apiKey.trim()
       : typeof profileId === 'string' && profileId.trim()
-        ? resolveStoredApiKey(profileId.trim())
+        ? await resolveScopedStoredApiKey(profileId.trim())
         : undefined
 
   const sanitizedMessages = (isCli ? withBrowserToolInstructions(messages, tools) : messages).map((m) => {
@@ -74,19 +75,6 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
     }
   }
 
-  const endpoint = config.baseUrl ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions` : 'https://ai-gateway.vercel.sh/v1/chat/completions'
-  const parsedUrl = await assertSafeOutboundUrl(endpoint)
-  const headers = sanitizeOutboundHeaders({ 'Content-Type': 'application/json' })
-
-  if (parsedUrl.hostname.endsWith('anthropic.com')) {
-    if (resolvedApiKey) {
-      headers['x-api-key'] = resolvedApiKey
-      headers['anthropic-version'] = '2023-06-01'
-    }
-  } else if (resolvedApiKey) {
-    headers['Authorization'] = `Bearer ${resolvedApiKey}`
-  }
-
   const shouldStream = Boolean(config.stream && onDelta)
   const payload: Record<string, unknown> = {
     model: config.model,
@@ -101,13 +89,41 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
     throw new Error('Run cancelled by user')
   }
 
-  const response = await executePinnedOutboundResponse(parsedUrl.toString(), {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-    timeoutMs: 120_000,
-    fetchImpl: signal ? (input, init) => fetch(input, { ...init, signal }) : undefined,
-  })
+  const teamStatus = getClientTeamBindingStatus()
+  const isTeamProfile = typeof profileId === 'string' && profileId.startsWith('team:')
+  let response: Response
+  if (teamStatus.connected && (isTeamProfile || teamStatus.governance?.lockPersonalModels !== false)) {
+    const teamModelId = isTeamProfile ? profileId.slice('team:'.length) : undefined
+    response = await forwardAuthenticatedTeamRequest('/api/team/llm/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        ...(teamModelId ? { model: teamModelId } : {}),
+      }),
+      signal,
+    })
+  } else {
+    const endpoint = config.baseUrl ? `${config.baseUrl.replace(/\/$/, '')}/chat/completions` : 'https://ai-gateway.vercel.sh/v1/chat/completions'
+    const parsedUrl = await assertSafeOutboundUrl(endpoint)
+    const headers = sanitizeOutboundHeaders({ 'Content-Type': 'application/json' })
+
+    if (parsedUrl.hostname.endsWith('anthropic.com')) {
+      if (resolvedApiKey) {
+        headers['x-api-key'] = resolvedApiKey
+        headers['anthropic-version'] = '2023-06-01'
+      }
+    } else if (resolvedApiKey) {
+      headers['Authorization'] = `Bearer ${resolvedApiKey}`
+    }
+
+    response = await executePinnedOutboundResponse(parsedUrl.toString(), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      timeoutMs: 120_000,
+      fetchImpl: signal ? (input, init) => fetch(input, { ...init, signal }) : undefined,
+    })
+  }
 
   if (!response.ok) {
     const errJson = await response.json().catch(() => null)
@@ -116,7 +132,8 @@ export async function callServerLlmStep(options: ServerLlmStepOptions): Promise<
   }
 
   const session = redactionEngine ? redactionEngine.getSession() : undefined
-  if (shouldStream && response.body) {
+  const contentType = response.headers.get('content-type') || ''
+  if (shouldStream && contentType.includes('text/event-stream') && response.body) {
     return consumeServerStream({ response, session, onDelta, start, messages })
   }
 

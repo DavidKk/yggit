@@ -11,6 +11,7 @@ import { isPrivateRemote } from '@/lib/git/project-access'
 import { listRemoteGroup, remoteGroupLocation } from '@/lib/git/remote-groups'
 import type { GitProjectCatalog, GitProjectGroup, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
 import { assertSafeGitRemoteUrl, assertSafeOutboundUrl } from '@/lib/security/ssrf'
+import { resolveScopedCredentialsFilePath, syncTeamCredentialDelete, syncTeamCredentialUpsert } from '@/services/team/scoped-credentials'
 
 import { cleanupRemovedProjectsData } from './cleanup'
 import { canonicalRepoPathKey, consolidateWorktreeProjects, discoverGitRepos, resolveMainWorktreePath } from './discover'
@@ -21,7 +22,6 @@ import { throwIfLocalPermissionError } from './local-permission'
 const execFileAsync = promisify(execFile)
 const DIR = path.join(DATA_DIR, 'git-projects')
 const CATALOG = path.join(DIR, 'catalog.json')
-const CREDENTIALS = path.join(DIR, 'credentials.json')
 const LAST = path.join(DIR, 'last.json')
 const DEFAULT_FOLDERS = ['工作项目', '个人项目'] as const
 /** Used when the last folder is deleted but projects still need a home. Never equals a just-deleted name. */
@@ -136,12 +136,12 @@ function writeCatalog(projects: StoredProject[], folders = readFolders()) {
 }
 
 function readCredentials(): StoredCredential[] {
-  const parsed = readJson<{ credentials?: StoredCredential[] }>(CREDENTIALS, {})
+  const parsed = readJson<{ credentials?: StoredCredential[] }>(resolveScopedCredentialsFilePath(DIR), {})
   return Array.isArray(parsed.credentials) ? parsed.credentials : []
 }
 
 function writeCredentials(credentials: StoredCredential[]) {
-  writeJson(CREDENTIALS, { credentials })
+  writeJson(resolveScopedCredentialsFilePath(DIR), { credentials })
 }
 
 function toView(project: StoredProject): GitProjectView {
@@ -645,6 +645,13 @@ async function saveCredential(input: {
   credential.updatedAt = Date.now()
   if (!existing) credentials.push(credential)
   writeCredentials(credentials)
+  await syncTeamCredentialUpsert({
+    host: credential.host,
+    origin: credential.baseUrl,
+    token: credential.token,
+    username: credential.label || credential.username,
+    authMethod: credential.authMethod,
+  })
   return credential
 }
 
@@ -694,7 +701,10 @@ export function revokeGitHostCredential(input: { host?: Exclude<GitProjectHost, 
   const credentials = readCredentials()
   const next = credentials.filter((item) => !((!input.host || item.host === input.host) && item.baseUrl.toLowerCase().replace(/\/$/, '') === root))
   const removed = next.length !== credentials.length
-  if (removed) writeCredentials(next)
+  if (removed) {
+    writeCredentials(next)
+    void syncTeamCredentialDelete(input.baseUrl)
+  }
   return { ok: true, removed }
 }
 

@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { DATA_DIR } from '@/constants/paths'
 import { normalizeWatchCapabilities, type SkillWatchContextCapability } from '@/lib/skills/types'
+import { computeTeamScopeHash } from '@/lib/team/scoped-user-config'
 import {
   type AgentTaskCategory,
   type AgentTaskOrigin,
@@ -20,6 +21,7 @@ import { isWorkdeskBatchCapableTask } from '@/lib/workdesk/task-registry'
 import type { WorkCard, WorkdeskStoreData, WorkItem } from '@/lib/workdesk/types'
 import { findGlobalActiveRunById } from '@/services/agent/active-runs-registry'
 import { listLatestStagedDeltaBundles, readStagedDeltaBundle } from '@/services/git/workdesk-delta-store'
+import { getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 interface AgentTaskStoreFile {
   version: 1
@@ -29,7 +31,13 @@ interface AgentTaskStoreFile {
 }
 
 function getRootDir(baseDir?: string): string {
-  return baseDir || path.join(DATA_DIR, 'git-workdesk')
+  if (baseDir) return baseDir
+  const status = getClientTeamBindingStatus()
+  if (status.connected && !status.paused && status.serverOrigin && status.user?.id) {
+    const hash = computeTeamScopeHash(status.serverOrigin, status.user.id)
+    return path.join(DATA_DIR, 'git-workdesk', `team-${hash}`)
+  }
+  return path.join(DATA_DIR, 'git-workdesk')
 }
 
 function getAgentTasksFilePath(baseDir?: string): string {
@@ -439,4 +447,54 @@ export function runServerAgentWorkdeskTask(
   tasks[idx] = updated
   writeAgentStoreFile({ version: 1, initialized: true, dismissedPresetIds: raw?.dismissedPresetIds || [], tasks }, baseDir)
   return { ok: true, task: updated, matches }
+}
+
+function stripAbsoluteFsPaths(list?: string[]): string[] | undefined {
+  if (!Array.isArray(list)) return list
+  return list.filter((entry) => {
+    const trimmed = entry.trim()
+    return Boolean(trimmed) && !trimmed.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(trimmed)
+  })
+}
+
+export interface PortableWorkdeskRulesPayload {
+  dismissedPresetIds: string[]
+  tasks: WorkdeskAgentTask[]
+}
+
+export function exportPortableWorkdeskRulesSnapshot(baseDir?: string): PortableWorkdeskRulesPayload {
+  const raw = readRawAgentStoreFile(baseDir)
+  const tasks = (raw ? raw.tasks : listServerAgentTasks(baseDir)).map((task) => ({
+    ...task,
+    repoFilter: stripAbsoluteFsPaths(task.repoFilter),
+    pathFilter: stripAbsoluteFsPaths(task.pathFilter),
+    lastResults: undefined,
+  }))
+  return {
+    dismissedPresetIds: raw?.dismissedPresetIds || [],
+    tasks,
+  }
+}
+
+export function hydratePortableWorkdeskRulesSnapshot(snapshot: Partial<PortableWorkdeskRulesPayload>, baseDir?: string): void {
+  if (!Array.isArray(snapshot?.tasks)) return
+  const existing = readRawAgentStoreFile(baseDir)
+  const mergedById = new Map((existing?.tasks || []).map((t) => [t.id, t]))
+  const nextTasks = snapshot.tasks.map((remoteTask) => {
+    const prev = mergedById.get(remoteTask.id)
+    return {
+      ...remoteTask,
+      ...(prev?.lastRunAt ? { lastRunAt: prev.lastRunAt } : {}),
+      ...(prev?.lastResults ? { lastResults: prev.lastResults } : {}),
+    }
+  })
+  writeAgentStoreFile(
+    {
+      version: 1,
+      initialized: true,
+      dismissedPresetIds: Array.isArray(snapshot.dismissedPresetIds) ? snapshot.dismissedPresetIds : existing?.dismissedPresetIds || [],
+      tasks: nextTasks,
+    },
+    baseDir
+  )
 }

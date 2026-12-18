@@ -10,6 +10,8 @@ import {
   parsePostMrCommentArgs,
   parseReadMrCommentsArgs,
 } from '@/lib/agent/mr-comment-tools'
+import { classifyProjects } from '@/lib/agent/project-categorizer'
+import { QUICK_MR_AGENT_TOOL_NAMES } from '@/lib/agent/quick-mr-tools'
 import { buildRemoteRepoDiagnosisSummary, parseInspectRemoteRepoArgs, REMOTE_REPO_INSPECT_TOOL_NAME } from '@/lib/agent/remote-repo-tools'
 import { ROLLBACK_EXEC_TOOL_NAME, ROLLBACK_PROBE_TOOL_NAME } from '@/lib/agent/rollback-tools'
 import { executeDiscoverTools, TOOL_DISCOVER_NAME } from '@/lib/agent/tool-discovery'
@@ -17,8 +19,10 @@ import { filterToolsForWorkspaceScope, resolveWorkspaceScope } from '@/lib/agent
 import { AGENT_GIT_TOOLS } from '@/lib/agent/tools'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOL_NAMES } from '@/lib/agent/workdesk-agent-tools'
+import { WORKSPACE_CONTRACT_TOOL_NAME } from '@/lib/agent/workspace-contract-tools'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { CherryPickRebuildExportMode, RollbackStrategyId } from '@/lib/git/rollback-types'
+import { executeLocalServerQuickMrTool } from '@/services/agent/server-quick-mr-tools'
 import { executeLocalServerWorkdeskBatchTool, executeLocalServerWorkdeskTool } from '@/services/agent/server-workdesk-tools'
 import { executeAgentFallbackGitCommand } from '@/services/git/agent-git-runner'
 import {
@@ -49,6 +53,7 @@ import { checkLocalRepoOperability } from '@/services/git/repo-operability'
 import { executeRollbackStrategy } from '@/services/git/rollback-exec'
 import { probeRollbackImpact } from '@/services/git/rollback-probe'
 import { inspectLocalDeltaSnapshot } from '@/services/git/workdesk-delta-store'
+import { searchLocalSiblingRepoContracts } from '@/services/team/workspace-contract-search'
 
 import { inspectServerEpisode, listServerEpisodes, listServerPatterns } from './memory-store'
 import type { LocalAgentUiEffect } from './run-store'
@@ -90,6 +95,10 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
 
     if (WORKDESK_AGENT_TOOL_NAMES.has(tool)) {
       return executeLocalServerWorkdeskTool(tool, args)
+    }
+
+    if (QUICK_MR_AGENT_TOOL_NAMES.has(tool)) {
+      return await executeLocalServerQuickMrTool(tool, args, repo)
     }
 
     if (tool === TOOL_DISCOVER_NAME) {
@@ -546,6 +555,18 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
         return { ok: result.ok || Boolean(result.paused), data: result as unknown as Record<string, unknown>, error: !result.ok && !result.paused ? result.message : undefined }
       }
 
+      case WORKSPACE_CONTRACT_TOOL_NAME: {
+        const query = typeof args.query === 'string' ? args.query.trim() : ''
+        if (!query) return { ok: false, error: '`query` is required' }
+        const hits = await searchLocalSiblingRepoContracts({
+          query,
+          excludeLocalPath: repo,
+          groupFilter: typeof args.groupFilter === 'string' ? args.groupFilter : undefined,
+          limitPerRepo: typeof args.limitPerRepo === 'number' ? args.limitPerRepo : 4,
+        })
+        return { ok: true, data: { query, totalMatchedRepos: hits.length, hits } }
+      }
+
       default:
         return { ok: false, error: `Unsupported agent tool: ${tool}` }
     }
@@ -597,6 +618,44 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
     return {
       ok: true,
       data: { total: projects.length, projects },
+    }
+  }
+
+  if (tool === 'analyze_project_groups') {
+    const catalog = await listGitCatalog()
+    const projects = catalog.projects || []
+    const existingGroups = Array.from(new Set(projects.map((p) => (p.group || '').trim()).filter(Boolean)))
+    const sourceGroup = typeof args.sourceGroup === 'string' && args.sourceGroup.trim() ? args.sourceGroup.trim() : undefined
+    const plan = classifyProjects(projects, sourceGroup)
+    const groupedSummary: Record<string, string[]> = {}
+    const groupReasons: Record<string, string> = {}
+    for (const action of plan.actions) {
+      if (!groupedSummary[action.targetGroup]) groupedSummary[action.targetGroup] = []
+      groupedSummary[action.targetGroup].push(action.projectName)
+      if (!groupReasons[action.targetGroup] && action.reason) {
+        groupReasons[action.targetGroup] = action.reason
+      }
+    }
+    const groupStats = Object.entries(groupedSummary).map(([targetGroup, names]) => ({
+      targetGroup,
+      count: names.length,
+      reason: groupReasons[targetGroup] || '',
+      sampleProjects: names.slice(0, 6),
+    }))
+    return {
+      ok: true,
+      data: {
+        message:
+          plan.actions.length > 0
+            ? `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`
+            : `已为您检查 ${plan.totalProjects} 个项目：当前均已归类到对应分组，无需再次迁移；若工作台仍提示某分组堆叠，可在详情页点击「标记此分组已整理」将其完成。`,
+        totalProjects: plan.totalProjects,
+        newGroupsToCreate: plan.newGroupsToCreate,
+        existingGroups,
+        groupStats,
+        groupedSummary,
+        plan,
+      },
     }
   }
 

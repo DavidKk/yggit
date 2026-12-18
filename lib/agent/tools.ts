@@ -4,12 +4,14 @@ import { DELTA_SNAPSHOT_TOOL_DEFINITION } from '@/lib/agent/delta-snapshot-tool'
 import { MR_APPROVAL_AGENT_TOOLS } from '@/lib/agent/mr-approval-tools'
 import { MR_COMMENT_AGENT_TOOLS } from '@/lib/agent/mr-comment-tools'
 import { type AgentPermissionMode, type AgentRuntimePermissionConfig } from '@/lib/agent/permissions'
+import { QUICK_MR_AGENT_TOOLS, QUICK_MR_UPSERT_TOOL } from '@/lib/agent/quick-mr-tools'
 import { REMOTE_REPO_AGENT_TOOLS } from '@/lib/agent/remote-repo-tools'
 import { ROLLBACK_AGENT_TOOLS } from '@/lib/agent/rollback-tools'
 import type { AgentSidebarAnnotation } from '@/lib/agent/spotlight-context'
 import { executeClientDiscoverTools, TOOL_DISCOVER_DEFINITION, TOOL_DISCOVER_NAME } from '@/lib/agent/tool-discovery'
 import type { AgentToolDefinition } from '@/lib/agent/types'
 import { WORKDESK_AGENT_TOOLS } from '@/lib/agent/workdesk-agent-tools'
+import { WORKSPACE_CONTRACT_AGENT_TOOLS } from '@/lib/agent/workspace-contract-tools'
 import { getDriverMode } from '@/lib/git/driver'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
 import type { WorkdeskBatchExecutionReport, WorkdeskBatchProgressSnapshot } from '@/lib/workdesk/batch-queue-types'
@@ -529,10 +531,12 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
   DELTA_SNAPSHOT_TOOL_DEFINITION,
   ...MR_APPROVAL_AGENT_TOOLS,
   ...MR_COMMENT_AGENT_TOOLS,
+  ...QUICK_MR_AGENT_TOOLS,
   ...REMOTE_REPO_AGENT_TOOLS,
   ...ROLLBACK_AGENT_TOOLS,
   ...WORKDESK_AGENT_TOOLS,
   ...CROSS_SCOPE_AGENT_TOOLS,
+  ...WORKSPACE_CONTRACT_AGENT_TOOLS,
   TOOL_DISCOVER_DEFINITION,
 ]
 
@@ -669,7 +673,7 @@ export async function executeAgentTool(
     }
 
     const data = await res.json()
-    if (typeof window !== 'undefined' && (toolName === 'yggit_approve_merge_request' || toolName === 'yggit_post_mr_comment')) {
+    if (typeof window !== 'undefined' && (toolName === 'yggit_approve_merge_request' || toolName === 'yggit_post_mr_comment' || toolName === QUICK_MR_UPSERT_TOOL)) {
       clearMrClientCache(repo)
       window.dispatchEvent(new CustomEvent('yggit:mr_refresh', { detail: { force: true } }))
     }

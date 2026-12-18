@@ -119,4 +119,26 @@ describe('parseFallbackToolCalls', () => {
 
     expect(stripToolCodeBlocks('已分析完成。\n<｜DSML｜ calls> <｜DSML｜ invoke name="unknown_tool">')).toBe('已分析完成。')
   })
+
+  it('extracts namespaced XML tool_calls/tool_call/arg_key/arg_value blocks and strips incomplete streaming fragments', () => {
+    const branchAllowed = new Set(['check_branch_containment', 'yggit_inspect_branch_changes_overview'])
+    const rawXml =
+      '<tool_calls:6124c78e><tool_call:6124c78e>check_branch_containment<arg_key:6124c78e>sourceBranch</arg_key:6124c78e><arg_value:6124c78e>temp/JZY-3438/app-extension-validation</arg_value:6124c78e><arg_key:6124c78e>targetBranch</arg_key:6124c78e><arg_value:6124c78e>master</arg_value:6124c78e></tool_call:6124c78e><tool_call:6124c78e>yggit_inspect_branch_changes_overview<arg_key:6124c78e>sourceBranch</arg_key:6124c78e><arg_value:6124c78e>temp/JZY-3438/app-extension-validation</arg_value:6124c78e><arg_key:6124c78e>targetBranch</arg_key:6124c78e><arg_value:6124c78e>master</arg_value:6124c78e></tool_call:6124c78e></tool_calls:6124c78e>已完成分支检查。'
+
+    const { toolCalls, cleanedContent } = parseFallbackToolCalls(rawXml, branchAllowed)
+    expect(toolCalls).toHaveLength(2)
+    expect(toolCalls[0].function.name).toBe('check_branch_containment')
+    expect(JSON.parse(toolCalls[0].function.arguments)).toEqual({
+      sourceBranch: 'temp/JZY-3438/app-extension-validation',
+      targetBranch: 'master',
+    })
+    expect(toolCalls[1].function.name).toBe('yggit_inspect_branch_changes_overview')
+    expect(cleanedContent).toBe('已完成分支检查。')
+
+    expect(
+      stripToolCodeBlocks('正在检查：\n<tool_calls:6124c78e><tool_call:6124c78e>check_branch_containment<arg_key:6124c78e>sourceBranch</arg_key:6124c78e><arg_value:6124c7')
+    ).toBe('正在检查：')
+    expect(stripToolCodeBlocks('分析中\n<tool_calls:6124')).toBe('分析中')
+    expect(stripToolCodeBlocks('保留正常 HTML 示例 `<div>hello</div>`')).toBe('保留正常 HTML 示例 `<div>hello</div>`')
+  })
 })

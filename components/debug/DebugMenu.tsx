@@ -63,7 +63,11 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
         <Popover.Trigger
           aria-label={t('debug.title')}
           title={t('debug.hint')}
-          className={cn(dropdownTriggerClass, 'touch-none rounded-full bg-panel opacity-65 shadow-lg hover:opacity-100 focus-visible:opacity-100')}
+          className={cn(
+            dropdownTriggerClass,
+            'touch-none rounded-full bg-panel opacity-65 shadow-lg hover:opacity-100 focus-visible:opacity-100',
+            hasActive && 'border-accent/50 bg-accent/15 text-accent opacity-100'
+          )}
           onPointerDown={(event) => {
             if (event.button !== 0) return
             suppressClick.current = false

@@ -30,6 +30,7 @@ export type GitGraphProps = {
   onBranchHoverStart?: (branchName: string) => void
   onBranchHoverEnd?: () => void
   findNeedle?: string
+  matchedHashes?: ReadonlySet<string> | null
   scrollRef?: Ref<HTMLDivElement>
   focusRequest?: { hash: string } | null
   revealHash?: string

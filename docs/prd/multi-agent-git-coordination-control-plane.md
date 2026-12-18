@@ -38,10 +38,9 @@
 不改动现有 Workdesk 看板和 Git 世界树主界面，仅在设置页（MCP 设置区）提供极简接入引导：
 
 1. **服务地址与状态展示**：显示当前本地 Yggit MCP 诊断端点（如 `http://127.0.0.1:9009/api/mcp`，桌面端自动适配当前本地服务端口）。
-2. **一键复制 MCP 配置**：内置主流编码 Agent（Claude Code、Cursor、Codex、Antigravity）即粘即用的标准 HTTP MCP 配置片段复制按钮。
-3. **一键复制/导出 `yggit-diagnostics` Skill 提示词**：提供一段极简的 `SKILL.md` 规范文本，仅引导外部编码 Agent 养成两个轻量习惯：
-   - **动公共模块前**：顺手调 `yggit_get_peer_activity` 看一眼有没有同伴正在改同一块文件；
-   - **准备提交 / 提 MR 前**：顺手调 `yggit_predict_conflicts` 与 `yggit_get_repo_diagnostics` 自检冲突、隐性断链与敏感/大小写隐患，有问题先在本地修干净。
+2. **双层零污染自动下发（协议直出 + 本机全局目录一键下发）**：
+   - **协议层直出**：在 `/api/mcp` 的 `initialize` 握手中直接返回 `instructions` 调用指引与 `prompts/list`（`yggit-precommit-check`），支持协议级指引的客户端连上 MCP 即自动获知调用规范；
+   - **本机全局目录一键下发/卸载**：自动探测本机编码 Agent 全局目录（`~/.agents/skills/`、Claude Code `~/.claude/`、Cursor `~/.cursor/`、Codex `~/.codex/`、Antigravity `~/.gemini/config/`），支持一键下发/更新/移除 `yggit-diagnostics/SKILL.md` 并可选无损同步注册各 Agent 的全局 MCP 配置（零业务 Git 仓库污染），同时保留手动复制 JSON / `SKILL.md` 入口。
 
 ### 2.3 M1 严格边界（Explicit Non-Goals）
 

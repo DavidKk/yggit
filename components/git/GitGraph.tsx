@@ -65,6 +65,7 @@ function GitGraphComponent({
   onBranchHoverStart,
   onBranchHoverEnd,
   findNeedle = '',
+  matchedHashes,
   scrollRef,
   focusRequest,
   revealHash,
@@ -584,6 +585,7 @@ function GitGraphComponent({
                   graphViewport={graphViewport}
                   columns={columns}
                   selectedHash={selectedHash}
+                  matchedHashes={matchedHashes}
                   findNeedle={findNeedle}
                   highlight={highlight}
                   lineageHashes={lineageHashes}

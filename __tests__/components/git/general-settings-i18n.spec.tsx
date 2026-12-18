@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
 import { GeneralSettingsSection } from '@/components/git/agent/settings/GeneralSettingsSection'
+import { StorageSettingsSection } from '@/components/git/agent/settings/StorageSettingsSection'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { NotificationProvider } from '@/components/notification/NotificationProvider'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
@@ -53,7 +54,10 @@ describe('GeneralSettingsSection i18n', () => {
           <ThemeProvider initialTheme="light" initialPreference="light">
             <NotificationProvider>
               <ConfirmProvider>
-                <GeneralSettingsSection />
+                <>
+                  <GeneralSettingsSection />
+                  <StorageSettingsSection />
+                </>
               </ConfirmProvider>
             </NotificationProvider>
           </ThemeProvider>
@@ -74,7 +78,10 @@ describe('GeneralSettingsSection i18n', () => {
           <ThemeProvider initialTheme="light" initialPreference="light">
             <NotificationProvider>
               <ConfirmProvider>
-                <GeneralSettingsSection />
+                <>
+                  <GeneralSettingsSection />
+                  <StorageSettingsSection />
+                </>
               </ConfirmProvider>
             </NotificationProvider>
           </ThemeProvider>
@@ -93,7 +100,10 @@ describe('GeneralSettingsSection i18n', () => {
           <ThemeProvider initialTheme="light" initialPreference="light">
             <NotificationProvider>
               <ConfirmProvider>
-                <GeneralSettingsSection />
+                <>
+                  <GeneralSettingsSection />
+                  <StorageSettingsSection />
+                </>
               </ConfirmProvider>
             </NotificationProvider>
           </ThemeProvider>

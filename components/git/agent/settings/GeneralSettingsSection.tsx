@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { LuArrowUpRight, LuMonitor, LuMoon, LuSun } from 'react-icons/lu'
 
 import { GitModeSwitcher } from '@/components/git/GitModeSwitcher'
@@ -10,19 +10,32 @@ import { Badge, FormField, FormSection, Select, SwitchToggle } from '@/component
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { useGitDriver } from '@/lib/git/driver'
 import type { LocalePreference } from '@/lib/i18n'
+import { readScopedBranchSpotlight, writeScopedBranchSpotlight } from '@/lib/team/general-prefs'
+import { subscribeScopedUserConfig } from '@/lib/team/scoped-user-config'
 import type { ThemePreference } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 import { AppUpdateSettingsCard } from './AppUpdateSettingsCard'
 import { NotificationSettingsCard } from './NotificationSettingsCard'
 import { SettingsSectionCard } from './SettingsSectionCard'
-import { StorageSettingsSection } from './StorageSettingsSection'
 
 export function GeneralSettingsSection() {
   const t = useT()
   const { preference: themePref, setTheme } = useTheme()
   const { preference: localePref, setLocale } = useLocale()
   const [branchSpotlightEnabled, setBranchSpotlightEnabled] = useState(true)
+
+  useEffect(() => {
+    setBranchSpotlightEnabled(readScopedBranchSpotlight())
+    return subscribeScopedUserConfig(() => {
+      setBranchSpotlightEnabled(readScopedBranchSpotlight())
+    }, ['general_prefs'])
+  }, [])
+
+  const handleToggleBranchSpotlight = (checked: boolean) => {
+    setBranchSpotlightEnabled(checked)
+    writeScopedBranchSpotlight(checked)
+  }
 
   const { isEdge } = useGitDriver()
 
@@ -85,22 +98,25 @@ export function GeneralSettingsSection() {
         <FormSection divided>
           {/* Row 1: Branch Hover Spotlight */}
           <FormField layout="horizontal" controlWidth="wide" controlAlign="end" label={t('gitAgent.generalSpotlightLabel')} description={t('gitAgent.generalSpotlightDesc')}>
-            <SwitchToggle checked={branchSpotlightEnabled} onCheckedChange={setBranchSpotlightEnabled} size="sm" aria-label={t('gitAgent.generalSpotlightLabel')} />
+            <SwitchToggle checked={branchSpotlightEnabled} onCheckedChange={handleToggleBranchSpotlight} size="sm" aria-label={t('gitAgent.generalSpotlightLabel')} />
           </FormField>
 
           {/* Row 2: Runtime Info */}
-          <FormField layout="horizontal" controlWidth="wide" controlAlign="end" label={t('gitAgent.generalRuntimeLabel')} description={t('gitAgent.generalRuntimeDesc')}>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Badge tone={isEdge ? 'accent' : 'ok'}>{isEdge ? t('gitAgent.generalRuntimeEdge') : t('gitAgent.generalRuntimeLocal')}</Badge>
-              <GitModeSwitcher />
-            </div>
+          <FormField
+            layout="horizontal"
+            controlWidth="wide"
+            controlAlign="end"
+            label={t('gitAgent.generalRuntimeLabel')}
+            labelExtra={<Badge tone={isEdge ? 'accent' : 'ok'}>{isEdge ? t('gitAgent.generalRuntimeEdge') : t('gitAgent.generalRuntimeLocal')}</Badge>}
+            description={t('gitAgent.generalRuntimeDesc')}
+          >
+            <GitModeSwitcher />
           </FormField>
         </FormSection>
       </SettingsSectionCard>
 
       <AppUpdateSettingsCard />
       <NotificationSettingsCard />
-      <StorageSettingsSection />
 
       <div className="flex items-center justify-between rounded-xl border border-line/70 bg-panel/60 px-4 py-2.5 text-xs text-ink-soft">
         <span>{t('gitAgent.generalDiagnosticsHint')}</span>

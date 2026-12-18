@@ -12,11 +12,13 @@ import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { shouldAttemptRemoteDispatch } from '@/lib/agent/concurrent-chat-merge'
 import { getQuotedMessage, mergeAgentReferences } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { AGENT_MAX_CONCURRENT_RUNS } from '@/lib/agent/types'
 import { copyToClipboard } from '@/lib/clipboard'
+import { getDriverMode } from '@/lib/git/driver'
 import { hasOpenUiOverlay, isEditableEscapeTarget, markEscapeHandled, wasEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
 
@@ -207,10 +209,25 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const effectiveRepo = repoPath || activeRepo || ''
   const isModelBlocked = !isModelAllowed(config.model, modelFilter)
   const isAtConcurrentCap = activeRuns.length >= maxConcurrentRuns
+  const hasTabBoundActiveRun = useMemo(() => {
+    const hasLiveRun = renderedActiveRuns.some((r) => r.status === 'running' || r.status === 'awaiting_approval')
+    if (!hasLiveRun) return false
+    return !shouldAttemptRemoteDispatch(config, modelFilter, getDriverMode(), { repo: effectiveRepo || undefined })
+  }, [renderedActiveRuns, config, modelFilter, effectiveRepo])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, pendingApproval])
+
+  const handleSendPrompt = useCallback(
+    async (promptText: string) => {
+      const trimmed = promptText.trim()
+      if (!trimmed || isModelBlocked) return
+      setInput('')
+      await sendMessage(trimmed, effectiveRepo)
+    },
+    [isModelBlocked, sendMessage, effectiveRepo]
+  )
 
   useEffect(() => {
     const handleOpen = (e: Event) => {
@@ -227,23 +244,17 @@ export function AgentWorkspace({ repoPath, className }: Props) {
         setReferences((prev) => mergeAgentReferences(prev, incoming, detail?.mode ?? 'append'))
         setTimeout(() => inputRef.current?.focus(), 150)
       } else if (detail?.prompt) {
-        setInput(detail.prompt)
-        setTimeout(() => inputRef.current?.focus(), 150)
+        if (detail.autoSend && !isModelBlocked) {
+          void handleSendPrompt(detail.prompt)
+        } else {
+          setInput(detail.prompt)
+          setTimeout(() => inputRef.current?.focus(), 150)
+        }
       }
     }
     window.addEventListener('yggit:agent_open', handleOpen)
     return () => window.removeEventListener('yggit:agent_open', handleOpen)
-  }, [dockMode, setDockMode])
-
-  const handleSendPrompt = useCallback(
-    async (promptText: string) => {
-      const trimmed = promptText.trim()
-      if (!trimmed || isModelBlocked) return
-      setInput('')
-      await sendMessage(trimmed, effectiveRepo)
-    },
-    [isModelBlocked, sendMessage, effectiveRepo]
-  )
+  }, [dockMode, handleSendPrompt, isModelBlocked, setDockMode])
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -619,6 +630,12 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               <div className="mx-2.5 mt-2 flex items-center gap-1.5 rounded border border-fail/30 bg-fail/10 px-2 py-1 text-[11px] text-fail font-medium">
                 <LuShieldAlert className="size-3.5 shrink-0" />
                 <span>{t('gitAgent.modelBlockedNotice')}</span>
+              </div>
+            )}
+            {hasTabBoundActiveRun && (
+              <div className="mx-2.5 mt-2 flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600 dark:text-amber-300">
+                <LuClock className="size-3.5 shrink-0" />
+                <span>{t('gitAgent.foregroundRunNotice') || 'Running in this browser tab; closing or refreshing the page will interrupt this task.'}</span>
               </div>
             )}
 

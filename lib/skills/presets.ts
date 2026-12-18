@@ -1,3 +1,4 @@
+import { QUICK_MR_WORKFLOW_PRESET_SKILL } from './quick-mr-preset'
 import type { SkillDescriptor } from './types'
 import { SEMANTIC_AND_AUTHORING_PRESET_SKILLS } from './watch-presets'
 
@@ -349,6 +350,7 @@ Follow this deterministic SOP whenever operating on Workdesk multi-repository ta
     createdAt: 1700000000000,
     updatedAt: 1700000000000,
   },
+  QUICK_MR_WORKFLOW_PRESET_SKILL,
   ...SEMANTIC_AND_AUTHORING_PRESET_SKILLS,
 ]
 

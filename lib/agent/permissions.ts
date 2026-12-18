@@ -414,6 +414,9 @@ const READONLY_TOOL_NAMES = new Set([
   'list_recent_episodes',
   'inspect_episode',
   'yggit_discover_tools',
+  'yggit_inspect_branch_changes_overview',
+  'yggit_read_branch_file_diff',
+  'yggit_read_conflict_worktree_file',
 ])
 
 const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blocked'>; category: AgentPermissionCategory }> = {
@@ -452,6 +455,11 @@ const TOOL_CATEGORY_MAP: Record<string, { risk: Exclude<AgentOperationRisk, 'blo
   yggit_pull_branch: { risk: 'write', category: 'remote_fetch_pull' },
   yggit_approve_merge_request: { risk: 'write', category: 'remote_push' },
   yggit_post_mr_comment: { risk: 'write', category: 'remote_push' },
+  yggit_preflight_mr_pipeline: { risk: 'write', category: 'remote_fetch_pull' },
+  yggit_prepare_conflict_merge_worktree: { risk: 'write', category: 'worktree_create' },
+  yggit_write_conflict_worktree_file: { risk: 'write', category: 'branch_merge_rebase' },
+  yggit_finalize_conflict_merge_worktree: { risk: 'write', category: 'remote_push' },
+  yggit_create_or_update_merge_request: { risk: 'write', category: 'remote_push' },
   sync_branch: { risk: 'write', category: 'remote_fetch_pull' },
   execute_workdesk_batch: { risk: 'write', category: 'remote_fetch_pull' },
   apply_project_grouping: { risk: 'write', category: 'branch_create_rename' },

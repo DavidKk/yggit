@@ -3,6 +3,7 @@ import { apiBadRequest, apiOk } from '@/initializer/response'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import type { GitProjectHost } from '@/lib/git/types'
 import { authorizeGitHost, authorizeGitHostCredentialOnly, findLocalCredentialSummary, revokeGitHostCredential } from '@/services/git/projects'
+import { hydrateScopedTeamCredentials, syncTeamCredentialDelete } from '@/services/team/scoped-credentials'
 
 export const runtime = 'nodejs'
 
@@ -16,7 +17,12 @@ export const GET = defineApiRoute('get:/api/git/credentials', async ({ request }
   const host = rawHost === 'github' || rawHost === 'gitlab' ? rawHost : undefined
   const baseUrl = String(url.searchParams.get('baseUrl') || url.searchParams.get('origin') || '').trim()
   if (!baseUrl) return apiBadRequest('Missing baseUrl')
-  return apiOk(findLocalCredentialSummary(baseUrl, host))
+  let summary = findLocalCredentialSummary(baseUrl, host)
+  if (!summary.hasSavedToken) {
+    await hydrateScopedTeamCredentials()
+    summary = findLocalCredentialSummary(baseUrl, host)
+  }
+  return apiOk(summary)
 })
 
 export const POST = defineApiRoute('post:/api/git/credentials', async ({ request }) => {
@@ -60,6 +66,7 @@ export const DELETE = defineApiRoute('delete:/api/git/credentials', async ({ req
   const baseUrl = String(url.searchParams.get('baseUrl') || url.searchParams.get('origin') || body?.baseUrl || '').trim()
   if (!baseUrl) return apiBadRequest('Missing baseUrl')
   const result = revokeGitHostCredential({ host, baseUrl })
+  await syncTeamCredentialDelete(baseUrl)
   clearPlatformApiCache(originPrefix(baseUrl))
   return result
 })

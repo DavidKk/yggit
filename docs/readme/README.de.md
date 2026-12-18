@@ -23,7 +23,7 @@ Visualisiere Git-Verläufe, verwalte Worktrees, erkenne Repository-Probleme frü
 <p>
   <a href="https://github.com/DavidKk/yggit/actions/workflows/ci.yml"><img src="https://github.com/DavidKk/yggit/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.19-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 22.19" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D24.0-brightgreen?style=flat-square&logo=node.js" alt="Node.js >= 24.0" /></a>
 </p>
 
 </div>
@@ -72,6 +72,16 @@ Binde deine bevorzugten Modelle ohne Vendor-Lock-in an:
 
 ---
 
+### Team-Kollaboration & SOP-Governance (optional selbst gehosteter Team Server)
+
+Verbinde optional einen oder mehrere Headless-**Team Server** (`pnpm start:team` / `pnpm build:server`), während Repositories lokal bleiben:
+
+- **Cross-Machine Conflict Radar & 30s Decision Card** — Erkenne uncommittete Dateiüberschneidungen über Worktrees von Teammitgliedern hinweg und prüfe alle Aufgaben zentral in der Seitenleiste (**Inbox**) sowie auf der 30-Sekunden-Entscheidungskarte vor dem Merge.
+- **Commit-Attribution & Gruppen-Governance** — Einheitliche `Generated-By` / `Agent-Task` Trailer, Repository-regeln über `.yggit.json`, gruppenbasierte Check- & Skill/MCP-Verteilung, Workspace-Kataloge sowie `yggit://open` Deep Links.
+- **Enterprise-Auth & Konfigurations-Sync** — Schneller Team-Server-Wechsel, verschlüsselter Profil-Sync, PAT-Tokens, TOTP 2FA und Passkey (WebAuthn).
+
+---
+
 ## Entwickelt für AI Coding
 
 Wenn mehrere KI-Agents gleichzeitig in verschiedenen Branches und Worktrees arbeiten, wird der Git-Status schnell unübersichtlich. Yggit hält alles unter Kontrolle:
@@ -85,27 +95,27 @@ Wenn mehrere KI-Agents gleichzeitig in verschiedenen Branches und Worktrees arbe
 
 ## Ausführungsmodi
 
-Yggit unterstützt drei Modi (`YGGIT_SERVICE`) mit identischer Oberfläche:
+Yggit unterstützt drei Modi (`YGGIT_SERVICE`) mit identischer Oberfläche (plus optionalem **Team Server**):
 
-| Modus              | Funktionsweise                                           | Festplatten- & Git-Zugriff                                                                                 |
-| ------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Local**          | Node.js-Server neben deinen Repositories                 | Volle native Git-CLI, lokaler Dateizugriff, verschlüsselter Speicher und lokale CLI-Agent-Adapter          |
-| **Desktop App**    | Eigenständige Electron-Desktop-App (`YGGIT_SERVICE=app`) | Volle native Git-CLI, lokaler Dateizugriff und Desktop-Integration                                         |
-| **Edge / Browser** | Browser-Modus ohne Installation (`YGGIT_SERVICE=remote`) | Kein Server-Speicher – öffnet lokale Ordner in Chromium über die File System Access API (`isomorphic-git`) |
+| Modus              | Funktionsweise                                                              | Festplatten- & Git-Zugriff                                                                                 |
+| ------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Local**          | Node.js-Server neben deinen Repositories                                    | Volle native Git-CLI, lokaler Dateizugriff, verschlüsselter Speicher und lokale CLI-Agent-Adapter          |
+| **Desktop App**    | Tauri-v2-Desktop-Shell + integrierter Node-25-Sidecar (`YGGIT_SERVICE=app`) | Volle native Git-CLI, native Benachrichtigungen/Tray, `yggit://` Deep Links und signierter Auto-Updater    |
+| **Edge / Browser** | Browser-Modus ohne Installation (`YGGIT_SERVICE=remote`)                    | Kein Server-Speicher – öffnet lokale Ordner in Chromium über die File System Access API (`isomorphic-git`) |
 
 ---
 
 ## Privacy by Design
 
 - **Kein Konto erforderlich**: Sofort nutzbar ohne Anmeldung oder Telemetrie.
-- **Lokale Datenhaltung**: Indizes, Caches und verschlüsselte Tokens verbleiben auf deinem Gerät.
+- **Lokale Datenhaltung**: Indizes, Caches und verschlüsselte Tokens verbleiben auf deinem Gerät (oder bei aktiver Synchronisation auf deinem eigenen Team Server).
 - **Klare externe Grenzen**: Anfragen gehen nur an explizit konfigurierte LLM- oder MCP-Endpunkte, optional mit clientseitiger Redaktion. Siehe `/settings/privacy` in der App.
 
 ---
 
 ## Erste Schritte
 
-Erfordert **Node.js ≥ 22.19.0** und **pnpm**.
+Erfordert **Node.js ≥ 24.0.0** und **pnpm** (sowie **Rust**, falls die Tauri-v2-Desktop-App gebaut wird).
 
 ```bash
 git clone https://github.com/DavidKk/yggit.git
@@ -114,27 +124,44 @@ pnpm install
 pnpm dev
 ```
 
-Öffne [http://localhost:3000](http://localhost:3000) (oder die beim Start ausgegebene LAN-URL).
+Öffne [http://localhost:9009](http://localhost:9009) (oder die beim Start ausgegebene LAN-URL).
 
 <details>
-<summary>Entwicklungs-, Test- und Desktop-App-Build-Befehle</summary>
+<summary>Entwicklungs-, Team-Server-, Test- und Tauri-Desktop-Build-Befehle</summary>
 
-| Befehl              | Zweck                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Entwicklungsserver starten (lauscht standardmäßig im LAN)                                 |
-| `pnpm dev:lan`      | Expliziter LAN-Entwicklungsserver                                                         |
-| `pnpm dev:loopback` | Nur Loopback (`127.0.0.1`)                                                                |
-| `pnpm build`        | Produktions-Next.js-Bundle bauen                                                          |
-| `pnpm build:app`    | Eigenständiges App-Bundle und `.electron-builder/app-root` erstellen                      |
-| `pnpm dist:mac`     | macOS `.app` und `.zip` (`x64` + `arm64`) paketieren                                      |
-| `pnpm dist:win`     | Windows NSIS-Installer (`.exe`) paketieren                                                |
-| `pnpm dist:dir`     | Entpacktes App-Verzeichnis für lokale Tests erstellen                                     |
-| `pnpm electron`     | Electron-Shell gegen Next-Dev-Server starten                                              |
-| `pnpm start`        | Produktionsserver starten                                                                 |
-| `pnpm ok`           | `fix:imports`, Prettier, ESLint (`--max-warnings=0`), Typecheck, Jest und Build ausführen |
-| `pnpm ok:ci`        | Vollständige CI-Prüfung                                                                   |
+| Befehl              | Zweck                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm dev`          | Entwicklungsserver auf Port `9009` starten (lauscht standardmäßig im LAN)                            |
+| `pnpm dev:app`      | Next.js HMR zusammen mit der nativen Tauri-v2-Desktop-Shell starten                                  |
+| `pnpm dev:lan`      | Expliziter LAN-Entwicklungsserver                                                                    |
+| `pnpm dev:loopback` | Nur Loopback (`127.0.0.1`)                                                                           |
+| `pnpm start:team`   | Headless Team Server starten (PostgreSQL + pgvector)                                                 |
+| `pnpm build`        | Produktions-Next.js-Bundle bauen (`next build --webpack`)                                            |
+| `pnpm build:server` | Eigenständigen Team Server bauen (`dist/team-server/yggit-team-server.mjs`)                          |
+| `pnpm build:app`    | Eigenständiges App-Bundle, Node-Sidecar und `.desktop-staging/app-root` erstellen                    |
+| `pnpm dist:mac`     | Tauri macOS `.app` und `.zip` (`x64` / `arm64`) paketieren                                           |
+| `pnpm dist:win`     | Windows NSIS-Installer (`.exe`) paketieren                                                           |
+| `pnpm dist:linux`   | Linux `.deb`-, `.rpm`- und `.AppImage`-Pakete erstellen                                              |
+| `pnpm dist:dir`     | Entpacktes Tauri-App-Verzeichnis für lokale Tests erstellen                                          |
+| `pnpm tauri:open`   | Tauri-v2-Desktop-Shell gegen externen Next-Dev-Server starten                                        |
+| `pnpm start`        | Produktionsserver starten                                                                            |
+| `pnpm ok`           | `fix:imports`, Prettier, ESLint (`--max-warnings=0`), Typecheck, Jest, Build und E2E-Tests ausführen |
+| `pnpm ok:ci`        | Vollständige CI-Prüfung (`format:check`, `lint:check`, `typecheck`, `embedding:check`, Jest, Build)  |
 
 </details>
+
+## Desktop-Releases verifizieren
+
+Über [GitHub Actions](../../.github/workflows/build-app.yml) veröffentlichte Releases enthalten kostenlose Integritäts- und Herkunftsnachweise:
+
+- **GitHub Artifact Attestations (SLSA Build Provenance)**:
+  ```bash
+  gh attestation verify <installer-pfad> --repo DavidKk/yggit --signer-workflow .github/workflows/build-app.yml
+  ```
+- **SHA-256 & GPG-Signaturen (Linux / Windows)**: Prüfe `SHA256SUMS` (sowie `SHA256SUMS.asc` / `*.asc` / `KEYS.asc`, sofern im Release enthalten); App-interne Updates werden gegen fest eingebrannte Ed25519-(Minisign)-Signaturen (`.sig` und `latest.json.sig`) geprüft.
+- **OS-Vertrauenshinweise**:
+  - **Windows**: Kostenloses Open-Source-Authenticode-Signing über SignPath Foundation ist in CI vorbereitet; unsignierte Vorschau-Builds können beim Doppelklick SmartScreen auslösen.
+  - **macOS**: Releases sind derzeit ohne kostenpflichtiges Apple-Developer-ID-Zertifikat ad-hoc signiert, sodass Gatekeeper beim ersten Start eine Bestätigung verlangen kann (**Systemeinstellungen -> Datenschutz & Sicherheit -> Dennoch öffnen**).
 
 ## Dokumentation
 

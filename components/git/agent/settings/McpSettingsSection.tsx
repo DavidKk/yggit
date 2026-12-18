@@ -45,7 +45,6 @@ export function McpSettingsSection() {
 
   return (
     <div className="flex flex-col gap-3">
-      <McpInboundDiagnosticsCard />
       <SettingsSectionCard
         title={
           <div className="flex items-center gap-2">
@@ -64,10 +63,10 @@ export function McpSettingsSection() {
       >
         <div className="flex flex-col gap-2.5">
           {servers.length === 0 && !loading && (
-            <div className="flex flex-col items-center justify-center p-8 text-center border border-dashed border-line rounded-lg bg-paper-2">
-              <LuServer className="size-8 text-ink-soft/40 mb-2" />
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-paper-2 p-6 text-center">
+              <LuServer className="mb-2 size-7 text-ink-soft/40" />
               <div className="text-xs font-semibold text-ink">{t('gitAgent.mcpEmptyTitle') || 'No MCP Server connected'}</div>
-              <p className="text-[11px] text-ink-soft max-w-sm mt-1">
+              <p className="mt-1 max-w-sm text-[11px] text-ink-soft">
                 {t('gitAgent.mcpEmptyDesc') || 'Click "Add" at the top right to connect an external MCP tool server. All tool calls execute securely locally.'}
               </p>
             </div>
@@ -82,17 +81,17 @@ export function McpSettingsSection() {
               <div
                 key={s.id}
                 className={cn(
-                  'flex items-center justify-between gap-3 p-3 rounded-lg border transition-colors',
+                  'flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors',
                   s.enabled ? 'border-line bg-panel hover:border-line-solid' : 'border-line/40 bg-paper-2/60 opacity-60'
                 )}
               >
                 <Link
                   href={modeHref(`/settings/mcp/${encodeURIComponent(s.id)}`)}
-                  className="min-w-0 flex-1 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                  className="group min-w-0 flex-1 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   aria-label={s.name}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-ink group-hover:text-accent transition-colors">{s.name}</span>
+                    <span className="text-xs font-bold text-ink transition-colors group-hover:text-accent">{s.name}</span>
                     <Badge tone={isConnected ? 'ok' : isError ? 'fail' : 'neutral'} size="mini">
                       {isConnected
                         ? t('gitAgent.mcpStatusConnected') || 'Connected'
@@ -103,18 +102,18 @@ export function McpSettingsSection() {
                     <Badge tone="neutral" size="mini">
                       Streamable HTTP
                     </Badge>
-                    <span className="text-[11px] text-ink-soft font-mono">{(t('gitAgent.mcpToolsCount') || '{count} tools').replace('{count}', String(toolCount))}</span>
+                    <span className="font-mono text-[11px] text-ink-soft">{(t('gitAgent.mcpToolsCount') || '{count} tools').replace('{count}', String(toolCount))}</span>
                   </div>
-                  <div className="flex items-center gap-3 mt-1 text-[11px] text-ink-soft font-mono truncate">
+                  <div className="mt-1 flex items-center gap-3 truncate font-mono text-[11px] text-ink-soft">
                     <span>URL: {s.url}</span>
                     <span>
                       {t('gitAgent.mcpAuthLabel') || 'Auth'}: {s.auth.type === 'bearer' ? 'Bearer Token' : t('gitAgent.mcpAuthNone') || 'None'}
                     </span>
                   </div>
-                  {s.lastError && <p className="mt-1 text-[11px] text-fail font-mono line-clamp-1">{s.lastError}</p>}
+                  {s.lastError && <p className="mt-1 line-clamp-1 font-mono text-[11px] text-fail">{s.lastError}</p>}
                 </Link>
 
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex shrink-0 items-center gap-3">
                   <SwitchToggle
                     checked={s.enabled}
                     onCheckedChange={() => void handleToggleServer(s.id, s.enabled)}
@@ -124,7 +123,7 @@ export function McpSettingsSection() {
                   />
                   <Link
                     href={modeHref(`/settings/mcp/${encodeURIComponent(s.id)}`)}
-                    className="text-ink-soft/40 hover:text-ink transition-colors p-1"
+                    className="p-1 text-ink-soft/40 transition-colors hover:text-ink"
                     title={t('gitAgent.mcpManageTooltip') || 'Manage tools & settings'}
                   >
                     <LuChevronRight className="size-4" />
@@ -135,6 +134,7 @@ export function McpSettingsSection() {
           })}
         </div>
       </SettingsSectionCard>
+      <McpInboundDiagnosticsCard />
     </div>
   )
 }

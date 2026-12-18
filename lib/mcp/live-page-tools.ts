@@ -13,6 +13,16 @@ export function publishLivePageTools(scope: string, tools: WebMcpToolDefinition[
   }
 }
 
+export function hasPurePageOnlyLiveTools(): boolean {
+  for (const [scope, tools] of liveScopes.entries()) {
+    if (tools.length === 0) continue
+    if (scope.startsWith('prompt-editor:') || scope === 'skills:list') {
+      return true
+    }
+  }
+  return false
+}
+
 export function getLivePageTools(): WebMcpToolDefinition[] {
   const result: WebMcpToolDefinition[] = []
   const seen = new Set<string>()

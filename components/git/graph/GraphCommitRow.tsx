@@ -1,17 +1,20 @@
 'use client'
 
 import { type CSSProperties, memo, useMemo } from 'react'
+import { LuBot } from 'react-icons/lu'
 
 import { CommitChecksBadge } from '@/components/git/graph/CommitChecksBadge'
 import { BADGE_H, commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
 import { type RefChip, RefChipsCell } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Tooltip } from '@/components/sk'
 import { resolveCommitChecks } from '@/lib/git/commit-checks'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DOT, type graphScene, laneColor, xAt } from '@/lib/git/graph-scene'
 import type { BranchCiStatusSummary, PlatformProvider } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import type { GitCommit } from '@/lib/git/types'
+import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
@@ -26,6 +29,7 @@ export interface GraphCommitRowProps {
   columns: string
   selected: boolean
   isHovered: boolean
+  isFilterDimmed?: boolean
   findNeedle: string
   highlight: string
   isLineageActive: boolean
@@ -72,6 +76,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   columns,
   selected,
   isHovered,
+  isFilterDimmed = false,
   findNeedle,
   highlight,
   isLineageActive,
@@ -180,9 +185,11 @@ export const GraphCommitRow = memo(function GraphCommitRow({
         tabIndex={0}
         aria-selected={selected}
         data-git-commit-hash={commit.hash}
+        data-commit-filter-dimmed={isFilterDimmed ? 'true' : undefined}
         className={cn(
           'group/commit grid h-[26px] max-h-[26px] w-full min-w-0 cursor-pointer select-text items-center justify-start gap-0 rounded-none border-0 bg-transparent px-0 text-left leading-none font-normal outline-none focus:outline-none focus-visible:outline-none transition-opacity duration-150',
           findNeedle && !findHit && 'opacity-35',
+          isFilterDimmed && !selected && !isHovered && 'opacity-25 hover:opacity-100',
           isLineageActive && !isLineageHit && !selected && !isHovered && 'opacity-35 hover:opacity-100',
           isSpotlightDimmed && !selected && !isHovered && 'opacity-35 hover:opacity-100',
           isHoverBranchActive && isBranchActive && !isHoverBranchMember && !selected && !isHovered && 'opacity-25 hover:opacity-100'
@@ -302,6 +309,22 @@ export const GraphCommitRow = memo(function GraphCommitRow({
           >
             {commit.subject}
           </span>
+          {commit.attribution?.kind === 'agent' ? (
+            <Tooltip
+              content={(t('gitAgent.commitAttrBadgeTooltip' as MessageKey) || 'AI Agent commit · {agent}{task}')
+                .replace('{agent}', commit.attribution.agentName || 'agent')
+                .replace('{task}', commit.attribution.taskRef ? ` (${commit.attribution.taskRef})` : '')}
+              placement="top"
+            >
+              <span
+                data-testid="commit-agent-badge"
+                className="ml-1.5 inline-flex h-[18px] shrink-0 items-center gap-1 rounded border border-accent/35 bg-accent/10 px-1.5 text-[10px] leading-none font-medium text-accent select-none"
+              >
+                <LuBot className="size-2.5 shrink-0" aria-hidden="true" />
+                <span>{commit.attribution.agentName || 'agent'}</span>
+              </span>
+            </Tooltip>
+          ) : null}
           {checks.length > 0 ? <CommitChecksBadge checks={checks} isActiveTip={isActiveTip} className="ml-2" /> : null}
         </span>
       </div>

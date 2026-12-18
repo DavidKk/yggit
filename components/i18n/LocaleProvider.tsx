@@ -17,6 +17,8 @@ import {
   translate,
   writeStoredLocale,
 } from '@/lib/i18n'
+import { readScopedGeneralLocale, writeScopedGeneralLocale } from '@/lib/team/general-prefs'
+import { isTeamWorkspaceScopeActive, subscribeScopedUserConfig } from '@/lib/team/scoped-user-config'
 
 type LocaleContextValue = {
   locale: Locale
@@ -49,15 +51,27 @@ export function LocaleProvider({ children, initialLocale, initialPreference = 'a
     // Web / App 已由服务端根据 cookie 和 Accept-Language 解析首屏语言。
     // hydration 时再次读取 localStorage / navigator 会让正确的 SSR 文案闪成另一种语言。
     // 只有没有 SSR 初值的游戏内插件才需要从浏览器恢复偏好。
-    if (initialLocale === undefined) {
+    if (isTeamWorkspaceScopeActive()) {
+      setPreference(readScopedGeneralLocale() ?? 'auto')
+    } else if (initialLocale === undefined) {
       const stored = readStoredLocale()
       if (stored) setPreference(stored)
       setSystemLocale(detectBrowserLocale())
     }
+    const unsubscribeScoped = subscribeScopedUserConfig(() => {
+      if (isTeamWorkspaceScopeActive()) {
+        setPreference(readScopedGeneralLocale() ?? 'auto')
+      } else {
+        setPreference(readStoredLocale() ?? initialPreference)
+      }
+    }, ['general_prefs'])
     const onLanguageChange = () => setSystemLocale(detectBrowserLocale())
     window.addEventListener('languagechange', onLanguageChange)
-    return () => window.removeEventListener('languagechange', onLanguageChange)
-  }, [initialLocale])
+    return () => {
+      unsubscribeScoped()
+      window.removeEventListener('languagechange', onLanguageChange)
+    }
+  }, [initialLocale, initialPreference])
 
   useEffect(() => {
     if (syncDocumentLang) document.documentElement.lang = LOCALE_HTML_LANG[locale]
@@ -65,7 +79,11 @@ export function LocaleProvider({ children, initialLocale, initialPreference = 'a
 
   const setLocale = useCallback((next: LocalePreference) => {
     setPreference(next)
-    writeStoredLocale(next)
+    if (isTeamWorkspaceScopeActive()) {
+      writeScopedGeneralLocale(next)
+    } else {
+      writeStoredLocale(next)
+    }
   }, [])
 
   const t = useCallback((key: MessageKey, params?: MessageParams) => translate(MESSAGES[locale], key, params), [locale])
