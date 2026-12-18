@@ -171,7 +171,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: yggit-${{ matrix.name }}-${{ github.ref_name }}
+          name: yggit-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             release/*.zip
             release/*.exe
