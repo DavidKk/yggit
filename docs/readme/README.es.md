@@ -62,25 +62,25 @@ Yggit está diseñado como un **plano de control Git abierto y local-first** par
 
 Un entorno Git confiable antes de activar cualquier IA: reemplaza cuadrículas rígidas por un **DAG orgánico en Árbol del Mundo** (curvas Bézier cúbicas, divisores de fecha sin huecos, cápsulas Stash, anillo HEAD y nodos de fusión), gestiona **Worktrees** multirrepositorio, revisa **Diffs** por palabra o divididos, compara ramas vía **Net Diff** `merge-base` y confirma acciones destructivas en dos pasos.
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Base Git Workbench — DAG en Árbol del Mundo, filtro Agent y Path Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Base Git Workbench — DAG en Árbol del Mundo, filtro Agent y Path Diff" width="840" /></p>
 
 ### 2. Colaboración con Agentes y Spotlight en el grafo
 
 Comprende _cómo_ y _por qué_ llegó cada cambio sin excavar logs infinitos: **Yggi** rastrea rutas de fusión (`feat/A → release/B → main`), permite aislar solo esas ramas (**Multi-Branch Solo**) y activa **Agent Spotlight** para iluminar commits clave y ramas laterales con evidencia `Fact / Derived / Hypothesis`. Sigue la atribución **`Generated-By` / `Agent-Task`** y las **trazas Agent Context Trace** completas.
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Colaboración con Agentes — Linaje de fusión Spotlight y aislamiento Solo" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Colaboración con Agentes — Linaje de fusión Spotlight y aislamiento Solo" width="840" /></p>
 
 ### 3. Tareas proactivas y barreras guiadas
 
 Da a los agentes manuales claros y límites estrictos: **Yggi** y **`Skill Watch`** detectan y proponen proactivamente tareas (ramas obsoletas, worktrees sucios, desfases, riesgos de conflicto) mediante **tarjetas de confirmación** (`propose_follow_up_actions`) antes de escribir. Define flujos `SKILL.md`, aísla herramientas por scope y aplica `.yggit.json` y SOPs de grupo tanto para Yggi como para agentes externos por **HTTP MCP**.
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tareas proactivas — Tarjetas de confirmación y reglas Skill" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tareas proactivas — Tarjetas de confirmación y reglas Skill" width="840" /></p>
 
 ### 4. Vista global Workdesk
 
 Controla todos tus repositorios y worktrees paralelos desde una sola cabina: el tablero **Workdesk** agrupa alertas en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** y **Code Review**, mostrando causa raíz, riesgos y plan de solución junto a la **Bandeja de entrada (Inbox)** unificada y la federación opcional con **Team Server** (**Radar de conflictos entre máquinas**, **Resúmenes 30s**, PAT/2FA/Passkey, `yggit://open`).
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Vista global Workdesk — Cabina multirrepositorio y planes de solución" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Vista global Workdesk — Cabina multirrepositorio y planes de solución" width="840" /></p>
 
 ### Your code stays yours — Local-first y privacidad
 

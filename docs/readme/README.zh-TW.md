@@ -62,25 +62,25 @@ Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git �
 
 在任何 AI 介入之前先做好本職工作：用**有機世界樹 DAG**（三次貝茲曲線、零縫隙日期分割線、Stash 膠囊、HEAD 光環與合併結）取代生硬地鐵線網格；支援多倉 **Worktree** 並行管理、詞級與分屏 **Code Diff**、基於 `merge-base` 的分支淨變化對比，以及高頻置頂/二次確認防誤觸右鍵選單。
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git 工作台基本功 — 世界樹 DAG、Agent 提交篩選與路徑 Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Git 工作台基本功 — 世界樹 DAG、Agent 提交篩選與路徑 Diff" width="840" /></p>
 
 ### 2. Agent 協同任務與圖譜高亮（看清為什麼與怎麼做的）
 
 不靠翻海量日誌理解歷史：**Yggi** 支援追蹤程式碼的跨分支合入路徑（例如 `feat/A → release/B → main`），一鍵只讀篩選相關分支（**Multi-Branch Solo**），並透過 **Agent Spotlight** 把關鍵提交與側欄分支直接亮在世界樹圖譜上（附帶 Fact / Derived / Hypothesis 證據分級）。配合 `Generated-By` / `Agent-Task` 提交歸因與 **Agent Context Trace 事件追溯**，完整還原每次任務的 Skill 匹配、工具入參/出參與耗時。
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協同與圖譜高亮 — 合併溯源 Spotlight 與 Solo 分支隔離" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協同與圖譜高亮 — 合併溯源 Spotlight 與 Solo 分支隔離" width="840" /></p>
 
 ### 3. 智慧體主動推送任務與規範約束（讓 Agent 知道怎麼做）
 
 不止於被動問答：**Yggi** 與 **`Skill Watch`** 會主動掃描發現冗餘分支、Dirty worktree、同步漂移與衝突隱患並推送待辦，寫操作前必須透過安全確認建議卡（`propose_follow_up_actions`）交由人拍板。透過本機/GitHub 匯入 `SKILL.md` SOP、Scope 工具隔離、`.yggit.json` 受保護路徑與群組級規範，同時約束並指導內建 Yggi 與透過 **HTTP MCP** 接入的外部 Agent。
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智慧體主動推送與規範約束 — 安全確認建議卡與 Skill 規則面板" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智慧體主動推送與規範約束 — 安全確認建議卡與 Skill 規則面板" width="840" /></p>
 
 ### 4. Workdesk 縱觀全域
 
 用一個駕駛艙俯瞰所有活躍倉庫與並行工作樹：**Workdesk** 將跨倉風險歸類到 **分支維護（Branch Maintenance）**、**合併與整合（Merge & Integration）**、**工程規範（Engineering Standards）** 與 **程式碼審查（Code Review）** 四欄看板，展示根因、潛在風險與修復步驟，配合側欄統一 **收件匣（Inbox）** 及可選無頭 **Team Server**（**跨機衝突雷達**、**30s 決策簡報**、工作空間目錄、PAT/2FA/Passkey 與 `yggit://open` 深鏈）。
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk 縱觀全域 — 多倉庫看板與任務修復詳情" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 縱觀全域 — 多倉庫看板與任務修復詳情" width="840" /></p>
 
 ### Your code stays yours — 本機優先與隱私保護
 

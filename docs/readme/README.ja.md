@@ -62,25 +62,25 @@ Yggit はこれらをブラウザ・ローカルサーバー・ネイティブ�
 
 AI を使う前から頼れる Git 作業台：無機質なグリッドを**有機的な世界樹 DAG**（3 次ベジェ曲線、ゼロギャップ日付区切り、Stash カプセル、HEAD リング、マージ節）へ置き換え、マルチリポジトリ **Worktree**、単語単位／分割 **Code Diff**、`merge-base` **純差分**、2 段階確認付きカスタムメニューを備えます。
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git ワークベンチ基盤 — 世界樹 DAG・Agent フィルター・Path Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Git ワークベンチ基盤 — 世界樹 DAG・Agent フィルター・Path Diff" width="840" /></p>
 
 ### 2. Agent 協業タスクとグラフ Spotlight
 
 大量のログを掘らなくても「どう・なぜ」が分かります：**Yggi** がマージ経路（例：`feat/A → release/B → main`）を追跡し、関連ブランチだけを絞り込む **Multi-Branch Solo** と、Fact / Derived / Hypothesis 根拠付きで重要コミットとサイドバーを光らせる **Agent Spotlight** を連携。`Generated-By` / `Agent-Task` 帰属と **Agent Context Trace（実行イベント追跡）** で全ツール呼び出しを確認できます。
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協業とグラフ Spotlight — マージ経路ハイライト・Solo 分離" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協業とグラフ Spotlight — マージ経路ハイライト・Solo 分離" width="840" /></p>
 
 ### 3. プロアクティブな Agent タスク配信 & ガイダンス
 
 待ちのチャットを超えた自律支援：**Yggi** と **`Skill Watch`** が不要ブランチや Dirty Worktree、同期ズレや衝突リスクを先回りで検知・提案し、変更実行前には安全な確認カード（`propose_follow_up_actions`）で人の承認を求めます。`SKILL.md` SOP、スコープ分離、`.yggit.json` 保護パス、**HTTP MCP** 連携により外部 Agent にも共通のガイドと制約を適用します。
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="プロアクティブな Agent タスク — 確認カード・Skill ルール制約" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="プロアクティブな Agent タスク — 確認カード・Skill ルール制約" width="840" /></p>
 
 ### 4. Workdesk で全体を俯瞰
 
 全リポジトリと並列 Worktree を 1 画面で統括：**Workdesk** ボードが問題を **Branch Maintenance / Merge & Integration / Engineering Standards / Code Review** に整理し、根本原因・リスク・手順を提示。統一 **Inbox** と任意のヘッドレス **Team Server**（**マシン横断コンフリクトレーダー**、**30 秒判断ブリーフ**、PAT/2FA/Passkey、`yggit://open`）と連携します。
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk 全体ビュー — 複数リポジトリの統合ボード" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 全体ビュー — 複数リポジトリの統合ボード" width="840" /></p>
 
 ### Your code stays yours — ローカルファースト & プライバシー保護
 

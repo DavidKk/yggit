@@ -62,25 +62,25 @@ Yggit создаётся как **открытая local-first панель уп
 
 Полноценное рабочее место ещё до включения ИИ: замените жёсткие схемы **органическим DAG Древо Мира** (кривые Безье, бесшовные разделители дат, капсулы Stash, кольцо HEAD, узлы слияния), управляйте **Worktree** между репозиториями, просматривайте **Diff** по словам и в split-режиме, сравнивайте ветки по `merge-base` **Net Diff** и подтверждайте опасные действия в два шага.
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Фундамент Git-воркбенча — DAG Древо Мира, фильтр Agent и Path Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Фундамент Git-воркбенча — DAG Древо Мира, фильтр Agent и Path Diff" width="840" /></p>
 
 ### 2. Совместная работа с Agent и Spotlight на графе
 
 Понимайте, _как_ и _почему_ появились изменения, не перебирая гигантские логи: **Yggi** прослеживает путь слияний (`feat/A → release/B → main`), оставляет на схеме только нужные ветки (**Multi-Branch Solo**) и включает **Agent Spotlight**, подсвечивая ключевые коммиты и ветки с уровнями доказательности `Fact / Derived / Hypothesis`. Также доступны атрибуция **`Generated-By` / `Agent-Task`** и полные **Agent Context Trace**.
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Совместная работа с Agent — Spotlight цепочки слияний и режим Solo" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Совместная работа с Agent — Spotlight цепочки слияний и режим Solo" width="840" /></p>
 
 ### 3. Проактивные задачи Agent и управляемые ограничения
 
 Чёткие инструкции и защитные барьеры: **Yggi** и **`Skill Watch`** проактивно находят устаревшие ветки, незакоммиченные worktree, расхождения и риски конфликтов, предлагая безопасные **карточки подтверждения** (`propose_follow_up_actions`) перед изменением репозитория. Импортируйте `SKILL.md`, изолируйте инструменты по scope и применяйте `.yggit.json` и групповые SOP как к Yggi, так и к внешним агентам через **HTTP MCP**.
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Проактивные задачи Agent — карточки подтверждения и правила Skill" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Проактивные задачи Agent — карточки подтверждения и правила Skill" width="840" /></p>
 
 ### 4. Глобальный обзор Workdesk
 
 Единый пульт по всем активным репозиториям и параллельным worktree: доска **Workdesk** распределяет задачи по колонкам **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** и **Code Review**, показывая первопричину, риски и план исправления рядом с единым **Inbox** и опциональным **Team Server** (**Радар кросс-машинных конфликтов**, **30s-карточки**, PAT/2FA/Passkey, `yggit://open`).
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Глобальный обзор Workdesk — мультирепозиторная доска и планы исправлений" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Глобальный обзор Workdesk — мультирепозиторная доска и планы исправлений" width="840" /></p>
 
 ### Your code stays yours — Local-first и приватность
 

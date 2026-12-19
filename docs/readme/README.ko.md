@@ -62,25 +62,25 @@ Yggit은 이를 브라우저·로컬 서버·네이티브 데스크톱 전반에
 
 AI를 켜기 전부터 믿고 쓰는 작업대: 딱딱한 격자 그래프 대신 **유기적 세계수 DAG**(3차 베지어 곡선, 빈틈없는 날짜 구분선, Stash 캡슐, HEAD 링, 병합 노드)를 제공하고, 멀티 저장소 **Worktree**, 단어·분할 **Code Diff**, `merge-base` **순수 Diff**, 2단계 확인이 포함된 맞춤형 메뉴를 지원합니다.
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git 워크벤치 기본기 — 세계수 DAG, Agent 커밋 필터 및 경로 Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Git 워크벤치 기본기 — 세계수 DAG, Agent 커밋 필터 및 경로 Diff" width="840" /></p>
 
 ### 2. Agent 협업 작업 & 그래프 Spotlight
 
 끝없는 로그를 뒤지지 않고도 이유와 맥락을 파악합니다: **Yggi**가 코드 병합 경로(`feat/A → release/B → main`)를 추적해 관련 브랜치만 남겨주는 **Multi-Branch Solo**와, Fact / Derived / Hypothesis 근거 등급과 함께 핵심 커밋 및 사이드바를 그래프에 바로 비춰주는 **Agent Spotlight**를 연결합니다. `Generated-By` / `Agent-Task` 기여도와 **Agent Context Trace 이벤트 추적**도 함께 제공합니다.
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent 협업 및 그래프 Spotlight — 병합 계보 추적과 Solo 브랜치 격리" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 협업 및 그래프 Spotlight — 병합 계보 추적과 Solo 브랜치 격리" width="840" /></p>
 
 ### 3. 능동적 Agent 작업 푸시 & 가드레일
 
 단순 수동 질의응답을 넘어섭니다: **Yggi**와 **`Skill Watch`**가 방치된 브랜치, Dirty worktree, 동기화 드리프트, 충돌 위험을 먼저 감지해 작업을 푸시하며, 쓰기 실행 전에는 반드시 **확인 제안 카드(`propose_follow_up_actions`)**로 사람의 승인을 받습니다. `SKILL.md` SOP, 스코프 도구 격리, `.yggit.json` 보호 경로, **HTTP MCP**로 외부 Agent까지 동일한 규칙으로 안내합니다.
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="능동적 Agent 작업 푸시 — 확인 카드 및 Skill 규칙 가드레일" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="능동적 Agent 작업 푸시 — 확인 카드 및 Skill 규칙 가드레일" width="840" /></p>
 
 ### 4. Workdesk 전역 관제
 
 활성 저장소와 병렬 Worktree 전체를 한 화면에서 내려다봅니다: **Workdesk** 보드가 이슈를 **Branch Maintenance / Merge & Integration / Engineering Standards / Code Review** 4열로 정리해 근본 원인·위험·해결 계획을 보여주며, 통합 **Inbox** 및 선택형 헤드리스 **Team Server**(**크로스 머신 충돌 레이더**, **30초 의사결정 브리핑**, PAT/2FA/Passkey, `yggit://open`)와 연동됩니다.
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk 전역 관제 — 멀티 저장소 보드 및 상세 해결 계획" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 전역 관제 — 멀티 저장소 보드 및 상세 해결 계획" width="840" /></p>
 
 ### Your code stays yours — 로컬 우선 & 프라이버시 보호
 

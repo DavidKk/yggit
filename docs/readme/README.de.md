@@ -62,25 +62,25 @@ Yggit ist eine **offene, local-first Git Control Plane** für Browser, lokalen S
 
 Eine verlässliche local-first Git-Oberfläche noch vor jeder KI: ersetze starre Raster durch einen **organischen Weltenbaum-DAG** (kubische Bézier-Kurven, lückenlose Datumstrenner, Stash-Kapseln, HEAD-Ring, Merge-Knoten), verwalte Multi-Repo-**Worktrees**, prüfe Wort- und Split-**Code-Diffs**, vergleiche per `merge-base` **Netto-Diff** und nutze Zwei-Schritt-Bestätigungen im Kontextmenü.
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git-Workbench-Fundament — Weltenbaum-DAG, Agent-Filter und Path Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Git-Workbench-Fundament — Weltenbaum-DAG, Agent-Filter und Path Diff" width="840" /></p>
 
 ### 2. Agent-Kollaboration & Graph Spotlight
 
 Verstehe _wie_ und _warum_ Änderungen ankamen, ohne endlose Logs zu wälzen: **Yggi** verfolgt Merge-Pfade (`feat/A → release/B → main`), blendet per **Multi-Branch Solo** gezielt nur relevante Branches ein und hebt mit **Agent Spotlight** wichtige Commits samt `Fact / Derived / Hypothesis`-Belegen hervor – ergänzt durch **`Generated-By` / `Agent-Task`**-Attribution und **Agent Context Traces**.
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent-Kollaboration — Merge-Lineage Spotlight und Solo-Branch-Isolation" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent-Kollaboration — Merge-Lineage Spotlight und Solo-Branch-Isolation" width="840" /></p>
 
 ### 3. Proaktive Agent-Tasks & Geführte Guardrails
 
 Strukturierte Playbooks statt freier Spekulation: **Yggi** und **`Skill Watch`** erkennen veraltete Branches, dreckige Worktrees, Sync-Drifts und Konfliktrisiken proaktiv und legen vor Schreiboperationen sichere **Bestätigungskarten** (`propose_follow_up_actions`) vor. `SKILL.md`-SOPs, Scope-Isolation, `.yggit.json` und Gruppen-Regeln gelten für Yggi wie auch für externe Agents über **HTTP MCP**.
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proaktive Agent-Tasks — Bestätigungskarten und Skill-Regeln" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proaktive Agent-Tasks — Bestätigungskarten und Skill-Regeln" width="840" /></p>
 
 ### 4. Workdesk-Gesamtüberblick
 
 Ein Cockpit über alle aktiven Repositories und parallelen Worktrees: das **Workdesk**-Board ordnet Themen in **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** und **Code Review** – samt Root Cause, Risiko, Lösungsplan, einheitlicher **Inbox** und optionalem **Team Server** (**Cross-Machine Conflict Radar**, **30s Decision Briefs**, PAT/2FA/Passkey, `yggit://open`).
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk-Gesamtüberblick — Multi-Repo-Board und Lösungspläne" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk-Gesamtüberblick — Multi-Repo-Board und Lösungspläne" width="840" /></p>
 
 ### Your code stays yours — Local-first & Datenschutz
 

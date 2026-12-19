@@ -62,25 +62,25 @@ Yggit is built as an **open, local-first Git control plane** uniting these capab
 
 A fast, reliable local-first Git workspace before any AI turns on: replace rigid commit grids with an **organic World Tree DAG** (cubic Bézier curves, zero-gap date seam dividers, Stash capsules, HEAD rings, merge junctions), switch across multi-repo **Worktrees**, inspect word-level and split **Code Diffs**, compare branches via `merge-base` **Net Diff**, and customize context menus with two-step safety confirmations.
 
-<p><img src="./public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git Workbench Foundation — World Tree DAG, Agent Commit Filter & Path Diff" width="840" /></p>
+<p><img src="./docs/readme/demos/01-git-workbench-foundation.webp" alt="Git Workbench Foundation — World Tree DAG, Agent Commit Filter & Path Diff" width="840" /></p>
 
 ### 2. Agent Collaboration & Graph Spotlight
 
 Understand _how_ and _why_ changes landed without digging through endless logs: **Yggi** traces commit lineage (e.g. `feat/A → release/B → main`), lets you isolate only the relevant branches (**Multi-Branch Solo**), and triggers **Agent Spotlight** to highlight key commits and sidebar branches directly on the graph with `Fact / Derived / Hypothesis` evidence grades. Track AI vs. human work via **`Generated-By` / `Agent-Task`** trailers and inspect full **Agent Context Traces** (skills matched, tools invoked, inputs, outputs, latency).
 
-<p><img src="./public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent Collaboration — Merge Lineage Spotlight & Solo Branch Isolation" width="840" /></p>
+<p><img src="./docs/readme/demos/02-agent-lineage-and-spotlight.webp" alt="Agent Collaboration — Merge Lineage Spotlight & Solo Branch Isolation" width="840" /></p>
 
 ### 3. Proactive Agent Tasks & Guided Guardrails
 
 Give Agents structured playbooks and strict boundaries: **Yggi** and **`Skill Watch`** proactively detect and surface tasks (stale branches, dirty worktrees, sync drift, conflict risks) and present safe **confirmation cards** (`propose_follow_up_actions`) before executing writes. Author or import `SKILL.md` workflows, isolate tools by scope, and enforce `.yggit.json` protected paths and group-level SOPs for both Yggi and external Agents over **HTTP MCP**.
 
-<p><img src="./public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proactive Agent Tasks — Confirmation Cards & Skill Rules Guardrails" width="840" /></p>
+<p><img src="./docs/readme/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proactive Agent Tasks — Confirmation Cards & Skill Rules Guardrails" width="840" /></p>
 
 ### 4. Workdesk Global Overview
 
 Keep one cockpit over every active repository and parallel worktree: the **Workdesk** board organizes issues across **Branch Maintenance**, **Merge & Integration**, **Engineering Standards**, and **Code Review**, surfacing root causes, risks, and resolution plans alongside unified **Inbox** triage and optional headless **Team Server** federation (**Cross-Machine Conflict Radar**, **30s Decision Briefs**, workspace catalogs, PAT/2FA/Passkey auth, and `yggit://open` deep links).
 
-<p><img src="./public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk Global Overview — Multi-Repo Cockpit & Remediation Plans" width="840" /></p>
+<p><img src="./docs/readme/demos/04-workdesk-global-overview.webp" alt="Workdesk Global Overview — Multi-Repo Cockpit & Remediation Plans" width="840" /></p>
 
 ### Your code stays yours
 

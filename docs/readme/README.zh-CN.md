@@ -62,25 +62,25 @@ Yggit 的目标是打造一个**开放、本地优先（Local-first）的 Git �
 
 在任何 AI 介入之前先做好本职工作：用**有机世界树 DAG**（三次贝塞尔曲线、零缝隙日期分割线、Stash 胶囊、HEAD 光环与合并结）替代生硬地铁线网格；支持多仓 **Worktree** 并行管理、词级与分屏 **Code Diff**、基于 `merge-base` 的分支净变化对比，以及高频置顶/二次确认防误触右键菜单。
 
-<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git 工作台基本功 — 世界树 DAG、Agent 提交筛选与路径 Diff" width="840" /></p>
+<p><img src="./demos/01-git-workbench-foundation.webp" alt="Git 工作台基本功 — 世界树 DAG、Agent 提交筛选与路径 Diff" width="840" /></p>
 
 ### 2. Agent 协同任务与图谱高亮（看清为什么与怎么做的）
 
 不靠翻海量日志理解历史：**Yggi** 支持追踪代码的跨分支合入路径（例如 `feat/A → release/B → main`），一键只读筛选相关分支（**Multi-Branch Solo**），并通过 **Agent Spotlight** 把关键提交与侧栏分支直接亮在世界树图谱上（附带 Fact / Derived / Hypothesis 证据分级）。配合 `Generated-By` / `Agent-Task` 提交归因与 **Agent Context Trace 事件追溯**，完整还原每次任务的 Skill 匹配、工具入参/出参与耗时。
 
-<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent 协同与图谱高亮 — A 到 B 到 C 合并溯源 Spotlight 与 Solo 分支隔离" width="840" /></p>
+<p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 协同与图谱高亮 — A 到 B 到 C 合并溯源 Spotlight 与 Solo 分支隔离" width="840" /></p>
 
 ### 3. 智能体主动推送任务与规范约束（让 Agent 知道怎么做）
 
 不止于被动问答：**Yggi** 与 **`Skill Watch`** 会主动扫描发现冗余分支、Dirty worktree、同步漂移和冲突隐患并推送待办，写操作前必须通过安全确认建议卡（`propose_follow_up_actions`）交由人拍板。通过本地/GitHub 导入 `SKILL.md` SOP、Scope 工具隔离、`.yggit.json` 受保护路径与组级规范，同时约束并指导内置 Yggi 与通过 **HTTP MCP** 接入的外部 Agent。
 
-<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智能体主动推送与规范约束 — 安全确认建议卡与 Skill 规则面板" width="840" /></p>
+<p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智能体主动推送与规范约束 — 安全确认建议卡与 Skill 规则面板" width="840" /></p>
 
 ### 4. Workdesk 纵观全局
 
 用一个驾驶舱俯瞰所有活跃仓库与并行工作树：**Workdesk** 将跨仓风险归类到 **分支维护（Branch Maintenance）**、**合并与集成（Merge & Integration）**、**工程规范（Engineering Standards）** 与 **代码审查（Code Review）** 四栏看板，展示根因、潜在风险与修复步骤，配合侧栏统一 **收件箱（Inbox）** 及可选无头 **Team Server**（**跨机冲突雷达**、**30s 决策简报**、工作空间目录、PAT/2FA/Passkey 与 `yggit://open` 深链）。
 
-<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk 纵观全局 — 多仓库看板与任务修复详情" width="840" /></p>
+<p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 纵观全局 — 多仓库看板与任务修复详情" width="840" /></p>
 
 ### Your code stays yours — 本地优先与隐私保护
 
