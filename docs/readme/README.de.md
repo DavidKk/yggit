@@ -32,44 +32,55 @@ Visualisiere Git-Verläufe, verwalte Worktrees, erkenne Repository-Probleme frü
 
 ## Warum Yggit?
 
-Im Zeitalter des AI Coding liegt der Engpass nicht mehr im manuellen Tippen einzelner Commits, sondern in der **Koordination paralleler Branches, isolierter Worktrees, mehrerer Repositories und gleichzeitig arbeitender Coding-Agents**. Klassische Git-Clients bleiben bei starren Git-Grids und Einzel-Diffs stehen, sodass Drift und Merge-Risiken zu spät sichtbar werden.
+Im Zeitalter des AI Coding besteht die zentrale Herausforderung nicht mehr darin, einzelne Commits zu tippen, sondern **Menschen und Coding-Agents sauber aufeinander abzustimmen**:
 
-Yggit ist als **offene, local-first Git Control Plane** konzipiert – und verbindet **organische Weltenbaum-Klarheit**, **proaktive Workdesk-Diagnosen**, **einen offenen KI-Repository-Assistenten** und **optionale Self-Hosted-Team-Governance** einheitlich im Browser, als lokaler Server und als native Desktop-App.
+- **Menschen verstehen Agents mühelos** — Sieh sofort, _was_ Agents über Branches und Worktrees hinweg ändern (`Generated-By` Attribution), _wie_ und _warum_ Code dort gelandet ist (`A → B → C` Merge-Linie, **Agent Spotlight**, vollständige **Event Traces**) und _wie gut das Ergebnis ist_ (`merge-base` Netto-Diffs, **30s Decision Briefs**).
+- **Agents wissen sicher, was zu tun ist** — Steuere und begrenze **Yggi** sowie externe Agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) mit editierbaren `SKILL.md`-Playbooks, Scope-begrenzten Tools, geschützten Pfaden (`.yggit.json`), Bestätigungskarten und **proaktiven Task-Vorschlägen** aus Workdesk und Yggi.
+
+Yggit ist eine **offene, local-first Git Control Plane** für Browser, lokalen Server und native Desktop-App.
 
 ### Worauf wir uns fokussieren
 
-- **Überblick & Netto-Änderung statt Kommando-Ballast** — Der organische Weltenbaum-DAG zusammen mit `merge-base`-Netto-Diffs macht den tatsächlichen Umfang ganzer Branches in Sekunden greifbar.
-- **Frühwarnung statt spätem Merge-Schmerz** — Kontinuierliche Workdesk-Prüfungen, ein einheitlicher Posteingang (Inbox) und optionales maschinenübergreifendes Conflict Radar erkennen Drift, vergessene Worktrees und überschneidende Änderungen vor dem Merge.
-- **Offene Control Plane für deinen bestehenden Workflow** — Nutze weiter dein gewohntes Terminal, deine IDE und Coding-Agents (Claude, Codex, Cursor, Gemini, Antigravity) und bündele ihre Sichtbarkeit über Worktrees, MCP-Tools und Commit Attribution.
-- **Lokale Datensouveränität & schrittweise Team-Nutzung** — Sofort ohne Account mit clientseitiger Geheimnis-Redaktion nutzbar; ein optionaler Headless Team Server kommt erst hinzu, wenn ein Team geteilte Konfliktwarnungen, SOP-Regeln oder Workspace-Kataloge benötigt.
+- **Transparenz & Event-Rückverfolgbarkeit** — Folge AI/Human-Commit-Attribution, Merge-Historien, Tool-Call-Traces (`matchedSkills`, Args, Outputs, Latenz) und evidenzgestütztem **Agent Spotlight** direkt im Graphen.
+- **Geführte Agent-Ausführung & proaktive Aufgaben** — Statt Agents raten zu lassen, begrenzen Read-First-Scopes und `SKILL.md`-SOPs Schreibaktionen, während Workdesk und Yggi proaktiv Aufgaben und Konfliktwarnungen pushen.
+- **Überblick & Netto-Änderung statt Kommando-Ballast** — Der organische Weltenbaum-DAG mit `merge-base`-Netto-Diffs macht den tatsächlichen Umfang vor dem Merge in Sekunden klar.
+- **Lokale Datensouveränität & schrittweise Team-Nutzung** — Sofort ohne Account mit clientseitiger Maskierung nutzbar; ein optionaler Headless Team Server ergänzt geteiltes Conflict Radar, Gruppen-SOPs und Workspace-Kataloge.
 
 ### Ist Yggit das Richtige für dich?
 
-| Ideal, wenn du…                                                                                                                               | Was wir bewusst nicht ersetzen…                                                                                              |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Mehrere Repositories, Branches, Worktrees oder KI-Coding-Agents parallel steuerst und ein Cockpit für Status, Netto-Diffs & Hygiene suchst    | **GitHub / GitLab Hosting** — Yggit verbindet sich als Control Plane mit deinen Remotes, ist aber kein Git-Hosting-Server    |
-| Eine local-first Git-Workbench (Browser Edge, Local Node oder Desktop) mit eigenen KI-Modellen und umkehrbarer Maskierung möchtest            | **Dein Terminal oder deine IDE** — Code schreiben und committen kannst du überall weiter; Yggit ergänzt ohne Lock-in         |
-| Im Team Pre-Merge-Entscheidungskarten, Conflict Radar, AI Commit Attribution und SOP-Schutz willst, ohne Repositories vom Git-Host umzuziehen | **Minimale Single-Branch-CLI-Nutzung** — Für ein kleines lineares Repo mit `commit/push` reichen Git CLI oder IDE völlig aus |
+| Ideal, wenn du…                                                                                                                                 | Was wir bewusst nicht ersetzen…                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Mehrere Repositories, Branches, Worktrees oder KI-Coding-Agents steuerst und klar sehen willst, was sich warum geändert hat & wie Agents liefen | **GitHub / GitLab Hosting** — Yggit verbindet sich als Control Plane mit deinen Remotes, ist aber kein Git-Hosting-Server    |
+| `SKILL.md`-Leitfäden, Scope-Grenzen, proaktive Tasks und umkehrbare Maskierung rund um eigene KI-Modelle & lokale CLI-Agents brauchst           | **Dein Terminal oder deine IDE** — Code schreiben und committen kannst du überall weiter; Yggit ergänzt ohne Lock-in         |
+| Im Team Pre-Merge-Entscheidungskarten, Conflict Radar, AI Commit Attribution und SOP-Schutz willst, ohne Repositories vom Git-Host umzuziehen   | **Minimale Single-Branch-CLI-Nutzung** — Für ein kleines lineares Repo mit `commit/push` reichen Git CLI oder IDE völlig aus |
 
 ---
 
 ## Kernfunktionen
 
-### Git, brought to life — Weltenbaum-Git-Visualisierung
+### 1. Solides Git-Workbench-Fundament
 
-Ersetze starre U-Bahn-Netz-Raster durch einen **organischen Weltenbaum-DAG**: weiche kubische Bézier-Kurven, klare visuelle Hierarchie zwischen Stamm und Seiten-Branches, lückenlose Datumstrenner und semantische Knotenmarker (Stash-Kapseln, HEAD-Pulsring, Merge-Knoten).
+Eine verlässliche local-first Git-Oberfläche noch vor jeder KI: ersetze starre Raster durch einen **organischen Weltenbaum-DAG** (kubische Bézier-Kurven, lückenlose Datumstrenner, Stash-Kapseln, HEAD-Ring, Merge-Knoten), verwalte Multi-Repo-**Worktrees**, prüfe Wort- und Split-**Code-Diffs**, vergleiche per `merge-base` **Netto-Diff** und nutze Zwei-Schritt-Bestätigungen im Kontextmenü.
 
-### Meet Yggi — Integrierter KI-Repository-Assistent
+<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git-Workbench-Fundament — Weltenbaum-DAG, Agent-Filter und Path Diff" width="840" /></p>
 
-Verfügbar als verschiebbare Floating-Pill, Quick-Reply-Karte oder größenveränderbare Seitenleiste. Stelle Fragen zu Branches, Commits oder Merges, generiere Commit-Nachrichten, zitiere Antworten für Rückfragen und nutze **Agent Spotlight** mit Fact / Derived / Hypothesis Evidenzstufen.
+### 2. Agent-Kollaboration & Graph Spotlight
 
-### Stay ahead of Git problems — Workdesk-Diagnose
+Verstehe _wie_ und _warum_ Änderungen ankamen, ohne endlose Logs zu wälzen: **Yggi** verfolgt Merge-Pfade (`feat/A → release/B → main`), blendet per **Multi-Branch Solo** gezielt nur relevante Branches ein und hebt mit **Agent Spotlight** wichtige Commits samt `Fact / Derived / Hypothesis`-Belegen hervor – ergänzt durch **`Generated-By` / `Agent-Task`**-Attribution und **Agent Context Traces**.
 
-**Workdesk** scannt aktive Repositories kontinuierlich auf Branch-Sync-Abweichungen, ausstehende unpushte Commits, divergierte Branches, paralleles Worktree-Chaos sowie Benennungs- und Strukturprobleme – bevor Merge-Konflikte entstehen.
+<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent-Kollaboration — Merge-Lineage Spotlight und Solo-Branch-Isolation" width="840" /></p>
 
-### One workspace, many repositories — Multi-Repo & Worktrees
+### 3. Proaktive Agent-Tasks & Geführte Guardrails
 
-Wechsle nahtlos zwischen lokalen und entfernten Repositories und passe dein Branch-Kontextmenü flexibel an: angepinnte Schnellaktionen, Untermenüs, Zwei-Schritt-Bestätigung für destruktive Aktionen und adaptive Filterung.
+Strukturierte Playbooks statt freier Spekulation: **Yggi** und **`Skill Watch`** erkennen veraltete Branches, dreckige Worktrees, Sync-Drifts und Konfliktrisiken proaktiv und legen vor Schreiboperationen sichere **Bestätigungskarten** (`propose_follow_up_actions`) vor. `SKILL.md`-SOPs, Scope-Isolation, `.yggit.json` und Gruppen-Regeln gelten für Yggi wie auch für externe Agents über **HTTP MCP**.
+
+<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proaktive Agent-Tasks — Bestätigungskarten und Skill-Regeln" width="840" /></p>
+
+### 4. Workdesk-Gesamtüberblick
+
+Ein Cockpit über alle aktiven Repositories und parallelen Worktrees: das **Workdesk**-Board ordnet Themen in **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** und **Code Review** – samt Root Cause, Risiko, Lösungsplan, einheitlicher **Inbox** und optionalem **Team Server** (**Cross-Machine Conflict Radar**, **30s Decision Briefs**, PAT/2FA/Passkey, `yggit://open`).
+
+<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk-Gesamtüberblick — Multi-Repo-Board und Lösungspläne" width="840" /></p>
 
 ### Your code stays yours — Local-first & Datenschutz
 
@@ -87,23 +98,13 @@ Binde deine bevorzugten Modelle ohne Vendor-Lock-in an:
 
 ---
 
-### Team-Kollaboration & SOP-Governance (optional selbst gehosteter Team Server)
-
-Verbinde optional einen oder mehrere Headless-**Team Server** (`pnpm start:team` / `pnpm build:server`), während Repositories lokal bleiben:
-
-- **Cross-Machine Conflict Radar & 30s Decision Card** — Erkenne uncommittete Dateiüberschneidungen über Worktrees von Teammitgliedern hinweg und prüfe alle Aufgaben zentral in der Seitenleiste (**Inbox**) sowie auf der 30-Sekunden-Entscheidungskarte vor dem Merge.
-- **Commit-Attribution & Gruppen-Governance** — Einheitliche `Generated-By` / `Agent-Task` Trailer, Repository-regeln über `.yggit.json`, gruppenbasierte Check- & Skill/MCP-Verteilung, Workspace-Kataloge sowie `yggit://open` Deep Links.
-- **Enterprise-Auth & Konfigurations-Sync** — Schneller Team-Server-Wechsel, verschlüsselter Profil-Sync, PAT-Tokens, TOTP 2FA und Passkey (WebAuthn).
-
----
-
 ## Entwickelt für AI Coding
 
-Wenn mehrere KI-Agents gleichzeitig in verschiedenen Branches und Worktrees arbeiten, wird der Git-Status schnell unübersichtlich. Yggit hält alles unter Kontrolle:
+Wenn mehrere KI-Agents gleichzeitig in verschiedenen Branches und Worktrees arbeiten, hält Yggit Menschen und Agents synchron:
 
-- **Parallele Worktree- & Agent-Transparenz** — Behalte aktive Worktrees, ungemergte Commits und Abweichungen zentral im Blick.
-- **Proaktive Sync- & Konfliktprüfungen** — Erkenne Ahead/Behind-Drifts und 3-Wege-Merge-Konfliktrisiken frühzeitig.
-- **KI-gestütztes Diff- & Verlaufsverständnis** — Lass Yggi Änderungen zusammenfassen und Merge-Pfade direkt im Graphen markieren.
+- **Jeden Agent-Lauf nachvollziehen** — Attribution, aktive Worktrees, Merge-Linien und Execution Traces an einem Ort.
+- **Proaktive Tasks & Konfliktprüfungen** — Drifts, unpushte Änderungen und 3-Wege-Konflikte vor dem Review erkennen.
+- **SOP-Leitplanken & sichere Freigaben** — Tools durch `SKILL.md`, `.yggit.json` und explizite Bestätigungen steuern.
 - **10 Sprachen** — Vollständig lokalisiert in Englisch, Chinesisch (vereinfacht/traditionell), Japanisch, Koreanisch, Französisch, Deutsch, Spanisch, Brasilianischem Portugiesisch und Russisch.
 
 ---

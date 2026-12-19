@@ -32,44 +32,55 @@ Visualisez votre historique Git, gérez vos worktrees, détectez les problèmes 
 
 ## Pourquoi Yggit ?
 
-À l'ère du codage assisté par IA, le goulot d'étranglement ne vient plus de la saisie manuelle des commits, mais de la **coordination de plusieurs dépôts, branches parallèles, worktrees isolés et agents IA travaillant simultanément**. Les clients Git classiques se limitent à des grilles rigides et des diffs isolés, laissant les dérives et risques de conflit dispersés.
+À l'ère du développement assisté par IA, le vrai défi n'est plus de saisir des commits isolés — mais d'**aligner les humains et les agents de code** :
 
-Yggit est conçu comme un **plan de contrôle Git ouvert et local-first**, réunissant **la lisibilité organique d'un graphe Arbre-Monde**, **les diagnostics proactifs Workdesk**, **un assistant IA ouvert** et **une gouvernance d'équipe auto-hébergée en option** dans votre navigateur, en serveur local ou en application de bureau native.
+- **Permettre aux humains de comprendre les Agents** — Voyez clairement _ce que_ les agents modifient sur vos branches et worktrees (attribution `Generated-By`), _comment_ et _pourquoi_ le code est arrivé là (traçage `A → B → C`, **Agent Spotlight**, **traces d'exécution**), et _quel est le résultat_ (diffs nets `merge-base`, **fiches de décision 30s**).
+- **Aider les Agents à savoir quoi faire — en toute sécurité** — Guidez et encadrez **Yggi** et vos agents externes (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) grâce aux playbooks `SKILL.md`, aux outils isolés par scope, aux chemins protégés (`.yggit.json`), aux cartes de confirmation et aux **tâches proactives** poussées par Workdesk et Yggi.
+
+Yggit réunit ces capacités en un **plan de contrôle Git ouvert et local-first**, dans votre navigateur, en serveur local ou en application de bureau native.
 
 ### Nos priorités de conception
 
-- **Clarté et impact net avant la plomberie brute** — Le DAG organique Arbre-Monde combiné aux diffs nets de branche (`merge-base`) vous permet de saisir en quelques secondes la portée réelle d'une branche.
-- **Prévention précoce plutôt que correction tardive** — Les analyses continues Workdesk, la boîte de réception unifiée (Inbox) et le radar de conflits inter-machines détectent les dérives et éditions concurrentes avant la fusion.
-- **Un plan de contrôle ouvert pour vos outils existants** — Conservez votre terminal, votre IDE et vos agents de code (Claude, Codex, Cursor, Gemini, Antigravity) tout en unifiant la visibilité via les worktrees, MCP et l'attribution des commits.
-- **Souveraineté locale et adoption progressive en équipe** — Fonctionne sans compte avec masquage des secrets côté client ; ajoutez un Team Server headless uniquement lorsque votre équipe a besoin du radar partagé, des règles SOP ou des catalogues d'espaces.
+- **Observabilité humaine & Traçabilité des événements** — Attribution IA/humain, traçage des lignées de fusion multi-branches, traces d'appels d'outils (`matchedSkills`, arguments, sorties, latence) et surbrillance **Agent Spotlight** sur le graphe.
+- **Exécution guidée des Agents & Tâches proactives** — Encadrez les écritures avec des outils en lecture seule et des SOP `SKILL.md`, pendant que Workdesk et Yggi poussent proactivement les synchronisations, nettoyages et alertes de conflit.
+- **Clarté et impact net avant la plomberie brute** — Le DAG organique Arbre-Monde combiné aux diffs nets `merge-base` révèle la portée réelle en quelques secondes.
+- **Souveraineté locale et adoption progressive en équipe** — Fonctionne sans compte avec masquage des secrets côté client ; ajoutez un Team Server headless lorsque votre équipe a besoin du radar partagé, des règles SOP ou des catalogues d'espaces.
 
 ### Yggit est-il fait pour vous ?
 
-| Idéal si vous…                                                                                                                                      | Ce que Yggit ne cherche pas à remplacer…                                                                                   |
-| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Gérez plusieurs dépôts, branches, worktrees ou agents IA en parallèle et voulez un poste de pilotage unique pour l'état et les diffs nets           | **L'hébergement GitHub / GitLab** — Yggit est un plan de contrôle local/équipe, pas un serveur distant d'hébergement Git   |
-| Cherchez un atelier Git visuel local-first (Browser Edge, Local Node ou Desktop) avec vos propres modèles IA et masquage réversible des secrets     | **Votre terminal ou IDE** — Continuez à coder et commiter où vous préférez ; Yggit complète votre flux sans vous enfermer  |
-| Souhaitez des cartes de décision pré-fusion, un radar de conflits, l'attribution IA et des garde-fous SOP sans migrer vos dépôts hors de votre hôte | **Un usage CLI minimal sur branche unique** — Pour un petit dépôt linéaire en `commit/push`, la CLI Git ou l'IDE suffisent |
+| Idéal si vous…                                                                                                                                        | Ce que Yggit ne cherche pas à remplacer…                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Gérez plusieurs dépôts, branches, worktrees ou agents IA en parallèle et voulez comprendre clairement ce qui a changé, pourquoi et comment            | **L'hébergement GitHub / GitLab** — Yggit est un plan de contrôle local/équipe, pas un serveur distant d'hébergement Git   |
+| Cherchez des guides `SKILL.md`, des garde-fous de scope, des tâches proactives et le masquage des secrets autour de vos propres modèles et CLI Agents | **Votre terminal ou IDE** — Continuez à coder et commiter où vous préférez ; Yggit complète votre flux sans vous enfermer  |
+| Souhaitez des cartes de décision pré-fusion, un radar de conflits, l'attribution IA et des garde-fous SOP sans migrer vos dépôts hors de votre hôte   | **Un usage CLI minimal sur branche unique** — Pour un petit dépôt linéaire en `commit/push`, la CLI Git ou l'IDE suffisent |
 
 ---
 
 ## Fonctionnalités clés
 
-### Git, brought to life — Graphe Git Arbre-Monde
+### 1. Socle complet d'atelier Git
 
-Remplacez les grilles industrielles rigides par un **DAG organique en Arbre-Monde** : courbes de Bézier cubiques fluides, hiérarchie visuelle entre tronc et branches secondaires, séparateurs temporels sans espace perdu et marqueurs sémantiques (capsules Stash, anneau HEAD, nœuds de fusion).
+Un espace Git fiable avant même d'activer l'IA : remplacez les grilles rigides par un **DAG organique Arbre-Monde** (courbes de Bézier cubiques, séparateurs de dates sans espace, capsules Stash, anneau HEAD, nœuds de fusion), gérez vos **Worktrees** multi-dépôts, inspectez les **Code Diffs** mot à mot ou scindés, comparez via **Net Diff** `merge-base` et sécurisez vos actions par double confirmation.
 
-### Meet Yggi — Assistant IA de dépôt
+<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Socle Git Workbench — DAG Arbre-Monde, filtre Agent et Path Diff" width="840" /></p>
 
-Disponible sous forme de pilule flottante déplaçable, carte de réponse rapide ou panneau latéral redimensionnable. Posez des questions sur vos branches, commits ou fusions, générez des messages de commit, citez des messages pour approfondir et explorez **Agent Spotlight** avec niveaux de preuve Fact / Derived / Hypothesis.
+### 2. Collaboration Agent & Spotlight sur graphe
 
-### Stay ahead of Git problems — Diagnostics Workdesk
+Comprenez _comment_ et _pourquoi_ un changement est arrivé sans fouiller des journaux sans fin : **Yggi** retrace les lignées de fusion (`feat/A → release/B → main`), isole uniquement les branches utiles (**Multi-Branch Solo**) et active **Agent Spotlight** pour illuminer commits clés et branches avec niveaux de preuve `Fact / Derived / Hypothesis`. Suivez l'attribution **`Generated-By` / `Agent-Task`** et les **Agent Context Traces** complets.
 
-**Workdesk** analyse en continu vos dépôts actifs pour détecter les dérives de synchronisation, les commits non poussés à relire, les branches divergentes, l'encombrement des worktrees parallèles et les anomalies de nommage avant qu'elles ne causent des conflits.
+<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Collaboration Agent — Spotlight sur lignée de fusion et isolation Solo" width="840" /></p>
 
-### One workspace, many repositories — Multi-dépôts & Worktrees
+### 3. Tâches proactives & Garde-fous guidés
 
-Basculez facilement entre dépôts locaux et distants et personnalisez votre menu contextuel de branche : actions rapides épinglées, sous-menus en cascade, double confirmation pour les actions destructives et filtrage adaptatif.
+Donnez aux agents des playbooks structurés et des limites claires : **Yggi** et **`Skill Watch`** détectent et poussent proactivement tâches (branches obsolètes, worktrees sales, dérives, conflits) avec **cartes de confirmation** (`propose_follow_up_actions`) avant toute écriture. Importez des `SKILL.md`, isolez les outils par scope et appliquez `.yggit.json` ainsi que les SOP d'équipe via **HTTP MCP**.
+
+<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tâches proactives — Cartes de confirmation et règles Skill" width="840" /></p>
+
+### 4. Vue globale Workdesk
+
+Gardez un poste de pilotage unique sur tous vos dépôts et worktrees parallèles : le tableau **Workdesk** organise les alertes en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** et **Code Review**, avec causes profondes, risques, plans d'action, **Boîte de réception** unifiée et **Team Server** optionnel (**Radar de conflits multi-machines**, **Fiches 30s**, PAT/2FA/Passkey, liens `yggit://open`).
+
+<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Vue globale Workdesk — Tableau multi-dépôts et plans d'action" width="840" /></p>
 
 ### Your code stays yours — Local-first & Confidentialité
 
@@ -87,23 +98,13 @@ Connectez vos propres modèles sans verrouillage fournisseur :
 
 ---
 
-### Collaboration d'équipe & Gouvernance SOP (Team Server optionnel)
-
-Connectez un ou plusieurs **Team Servers** headless (`pnpm start:team` / `pnpm build:server`) tout en gardant vos dépôts en local :
-
-- **Radar de conflits multi-machines & Fiche de décision 30s** — Détectez les chevauchements non commités entre worktrees d'équipe, évaluez l'état de fusion en 30 secondes et traitez les tâches dans la **Boîte de réception**.
-- **Attribution des commits & Gouvernance par groupe** — Trailers `Generated-By` / `Agent-Task`, règles `.yggit.json`, distribution de Skills/MCP et contrôles par groupe, catalogues d'espaces et liens profonds `yggit://open`.
-- **Authentification & Synchronisation** — Basculement rapide entre plusieurs Team Servers, synchronisation chiffrée des paramètres personnels, jetons PAT, 2FA TOTP et Passkey (WebAuthn).
-
----
-
 ## Conçu pour le développement avec IA
 
-Lorsque plusieurs agents IA modifient des branches et worktrees en parallèle, l'état Git devient vite complexe. Yggit vous aide à garder le contrôle :
+Lorsque plusieurs agents IA modifient des branches et worktrees en parallèle, Yggit maintient humains et agents parfaitement alignés :
 
-- **Visibilité parallèle des Worktrees et Agents** — Suivez les worktrees actifs, les commits non fusionnés et les divergences au même endroit.
-- **Détection proactive des synchronisations et conflits** — Repérez tôt les retards/avances et les risques de conflit de fusion à 3 voies.
-- **Compréhension des Diffs par IA** — Résumez les changements et tracez l'origine des fusions directement sur le graphe.
+- **Traçabilité de chaque exécution Agent** — Suivez attribution, worktrees actifs, lignées de fusion et traces d'outils au même endroit.
+- **Tâches proactives & Prévention des conflits** — Détectez tôt dérives, commits non poussés et risques de conflit à 3 voies.
+- **SOP guidées & Confirmation sûre** — Encadrez les outils via `SKILL.md`, règles `.yggit.json` et validations explicites.
 - **Interface en 10 langues** — Anglais, chinois simplifié/traditionnel, japonais, coréen, français, allemand, espagnol, portugais brésilien et russe.
 
 ---

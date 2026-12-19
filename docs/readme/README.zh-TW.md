@@ -32,48 +32,59 @@
 
 ## 為什麼選擇 Yggit？
 
-在 AI 程式設計時代，研發效率的瓶頸已經從「手寫單次 Commit」，轉移到**如何駕馭多倉庫、多並行分支、獨立 Worktree 以及多個同時修改程式碼的 AI Coding Agent**。傳統 Git 用戶端大多停留在生硬的地鐵線網格與零碎 Diff 檢視，分支漂移、合併風險與跨分支上下文依然割裂。
+在 AI 程式設計時代，真正的難點不再是「敲出下一次 Commit」，而是**讓人與編碼 Agent 雙向對齊**：
 
-Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git 工程控制面**——將**有機世界樹提交圖譜**、**Workdesk 主動診斷**、**開放 AI 倉庫助手**與**可選自託管團隊治理**融合在一起，並在瀏覽器、本機服務與原生桌面端提供一致體驗。
+- **讓人更容易理解 Agent**：清楚看懂 Agent **在處理什麼內容**（多 Worktree 檢視、`Generated-By` 提交歸因）、**是怎麼做與為什麼會這樣**（`A → B → C` 合併溯源、**Agent Spotlight** 圖譜高亮、完整執行**事件追溯 Trace**），以及**做得如何、做成了什麼樣**（`merge-base` 分支淨差異、**30s 決策簡報**）。
+- **讓 Agent 更容易知道應該怎麼做（並受規則約束）**：透過可編輯 `SKILL.md` 指導規範、Scope 工具權限限制、受保護路徑（`.yggit.json`）、寫前確認卡片，以及 Workdesk 與 Yggi 的**主動任務推送**，為內建 Yggi 與外部編碼 Agent（Claude、Codex、Cursor、Gemini、Antigravity）提供清晰的方法論與安全護欄。
+
+Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git 控制面**，在瀏覽器、本機服務與原生桌面端提供一致體驗。
 
 ### 我們的核心關注點
 
-- **看清全貌與淨變化，而非堆砌指令參數**：透過有機世界樹 DAG 與基於 `merge-base` 的分支淨差異（Net Diff），幾秒內看清真正改了什麼、合入脈絡如何。
-- **問題前置預警，而非合併時才救火**：藉助 Workdesk 持續體檢、統一收件匣（Inbox）與可選跨機衝突雷達，在演變成衝突或重工前提前發現同步偏差、冗餘 Worktree 與重疊改動。
-- **融入你現有的 Agent 與工具流**：無需替換你習慣的終端機、IDE 或編碼 Agent（Claude、Codex、Cursor、Gemini、Antigravity），而是透過 Worktree 感知、MCP 與 Commit Attribution 將它們納入同一個可見工作台。
-- **預設本機主權，按需漸進團隊化**：個人使用免註冊且內建端側去敏；只有在需要團隊跨機衝突預警、群組 SOP 規範與工作空間目錄時，才按需接入無頭 Team Server。
+- **人看得清、過程可追溯**：從 AI/人工 Commit 歸因、多分支合入路徑追溯，到每次執行的工具呼叫 Trace（匹配 Skill、參數、輸出、耗時）與 **Agent Spotlight** 圖譜高亮，讓結果與原因一目了然。
+- **Agent 有指導、會主動推任務**：用 `SKILL.md` SOP 與受限工具邊界告訴 Agent「先查什麼、能做什麼」；同時由 Workdesk 與 Yggi 主動掃描並將待處理任務與安全確認建議推到人面前。
+- **看清全貌與淨變化，而非堆砌指令**：有機世界樹 DAG 搭配基於 `merge-base` 的分支淨 Diff，幾秒內看清真正改動與合併脈絡。
+- **預設本機主權，按需漸進團隊化**：個人使用免註冊且內建端側去敏；只有在需要團隊跨機衝突雷達、群組 SOP 規範與工作空間目錄時，才按需接入無頭 Team Server。
 
 ### Yggit 適合誰？（選型參考）
 
-| 非常適合你，如果你…                                                                                               | 我們刻意不去取代…                                                                                         |
-| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 同時推進多倉庫、多分支、多 Worktree 或多 AI Coding Agent，需要一個駕駛艙統一盯住狀態、淨 Diff 與分支健康度        | **GitHub / GitLab 程式碼託管平台** — Yggit 是本機與團隊協作控制面，不承擔遠端 Git 倉庫託管                |
-| 想要本機優先（瀏覽器 Edge / 本機服務 / 桌面用戶端）的視覺化 Git 工作台，並自由接入自有模型與端側敏感資訊去敏      | **你的終端機或 IDE 編輯器** — 你依然可以在熟悉的工具裡寫程式與提交，Yggit 只做能力增強而不綁定工作流      |
-| 團隊需要合併前 30 秒決策卡片、跨機衝突雷達、AI 提交歸因溯源與倉庫 SOP 防護，但不想把程式碼庫遷出原有 Git 託管平台 | **極簡單分支 CLI 習慣** — 如果日常只維護單一小型線性倉庫、僅用 `git commit/push`，原生命令列或 IDE 已足夠 |
+| 非常適合你，如果你…                                                                                              | 我們刻意不去取代…                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 同時推進多倉庫、多分支、多 Worktree 或多個編碼 Agent，想一眼看清 Agent 改了什麼、怎麼做到的、為什麼這樣          | **GitHub / GitLab 程式碼託管平台** — Yggit 是本機與團隊協作控制面，不承擔遠端 Git 倉庫託管                |
+| 需要用 `SKILL.md` 規範、Scope 工具邊界、主動任務推送與端側敏感資訊去敏來駕馭自有模型或本機 CLI Agent             | **你的終端機或 IDE 編輯器** — 你依然可以在熟悉的工具裡寫程式與提交，Yggit 只做能力增強而不綁定工作流      |
+| 團隊需要合併前 30s 決策卡片、跨機衝突雷達、AI 提交歸因溯源與倉庫 SOP 防護，但不想把程式碼庫遷出原有 Git 託管平台 | **極簡單分支 CLI 習慣** — 如果日常只維護單一小型線性倉庫、僅用 `git commit/push`，原生命令列或 IDE 已足夠 |
 
 ---
 
 ## 核心能力
 
-### Git, brought to life — 世界樹 Git 歷史視覺化
+### 1. 紮實的 Git 工作台基本功
 
-告別冰冷的工業網格，用**有機生命樹 DAG** 呈現程式碼演進脈絡。三次貝茲曲線分支匯合、主幹與側枝粗細分級、零高度縫隙日期分割線，以及語意化節點標識（虛線 Stash 膠囊、HEAD 呼吸光環與合併年輪結），讓複雜分支歷史一目了然。
+在任何 AI 介入之前先做好本職工作：用**有機世界樹 DAG**（三次貝茲曲線、零縫隙日期分割線、Stash 膠囊、HEAD 光環與合併結）取代生硬地鐵線網格；支援多倉 **Worktree** 並行管理、詞級與分屏 **Code Diff**、基於 `merge-base` 的分支淨變化對比，以及高頻置頂/二次確認防誤觸右鍵選單。
 
-### Meet Yggi — 內建 AI 倉庫助手
+<p><img src="../../public/world-tree-assets/demos/01-git-workbench-foundation.webp" alt="Git 工作台基本功 — 世界樹 DAG、Agent 提交篩選與路徑 Diff" width="840" /></p>
 
-支援可拖曳懸浮藥丸、快速回覆卡片與可調整寬度的側邊欄工作區。隨時詢問分支統計、提交歷史或合併狀態，一鍵生成 Commit 訊息、引用訊息追問，並在圖譜上透過 **Agent Spotlight** 檢視帶有 Fact / Derived / Hypothesis 證據分級的提交標註。
+### 2. Agent 協同任務與圖譜高亮（看清為什麼與怎麼做的）
 
-### Stay ahead of Git problems — Workdesk 主動診斷
+不靠翻海量日誌理解歷史：**Yggi** 支援追蹤程式碼的跨分支合入路徑（例如 `feat/A → release/B → main`），一鍵只讀篩選相關分支（**Multi-Branch Solo**），並透過 **Agent Spotlight** 把關鍵提交與側欄分支直接亮在世界樹圖譜上（附帶 Fact / Derived / Hypothesis 證據分級）。配合 `Generated-By` / `Agent-Task` 提交歸因與 **Agent Context Trace 事件追溯**，完整還原每次任務的 Skill 匹配、工具入參/出參與耗時。
 
-**工作台（Workdesk）** 持續掃描目前倉庫的分支同步偏差、待推送程式碼審查、分叉偏離、並行 Worktree 冗餘以及分支命名與目錄規範問題，在演變成合併衝突前提前發現並給出可執行建議。
+<p><img src="../../public/world-tree-assets/demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協同與圖譜高亮 — 合併溯源 Spotlight 與 Solo 分支隔離" width="840" /></p>
 
-### One workspace, many repositories — 多專案與 Worktree 管理
+### 3. 智慧體主動推送任務與規範約束（讓 Agent 知道怎麼做）
 
-在多個本機/遠端倉庫間快速切換，並支援高度可客製化的分支右鍵選單：高頻動作置頂、二級子選單分組、危險操作二次確認防誤觸保護，以及基於倉庫執行能力的自適應過濾。
+不止於被動問答：**Yggi** 與 **`Skill Watch`** 會主動掃描發現冗餘分支、Dirty worktree、同步漂移與衝突隱患並推送待辦，寫操作前必須透過安全確認建議卡（`propose_follow_up_actions`）交由人拍板。透過本機/GitHub 匯入 `SKILL.md` SOP、Scope 工具隔離、`.yggit.json` 受保護路徑與群組級規範，同時約束並指導內建 Yggi 與透過 **HTTP MCP** 接入的外部 Agent。
+
+<p><img src="../../public/world-tree-assets/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智慧體主動推送與規範約束 — 安全確認建議卡與 Skill 規則面板" width="840" /></p>
+
+### 4. Workdesk 縱觀全域
+
+用一個駕駛艙俯瞰所有活躍倉庫與並行工作樹：**Workdesk** 將跨倉風險歸類到 **分支維護（Branch Maintenance）**、**合併與整合（Merge & Integration）**、**工程規範（Engineering Standards）** 與 **程式碼審查（Code Review）** 四欄看板，展示根因、潛在風險與修復步驟，配合側欄統一 **收件匣（Inbox）** 及可選無頭 **Team Server**（**跨機衝突雷達**、**30s 決策簡報**、工作空間目錄、PAT/2FA/Passkey 與 `yggit://open` 深鏈）。
+
+<p><img src="../../public/world-tree-assets/demos/04-workdesk-global-overview.webp" alt="Workdesk 縱觀全域 — 多倉庫看板與任務修復詳情" width="840" /></p>
 
 ### Your code stays yours — 本機優先與隱私保護
 
-**預設 Local-first**：倉庫索引、快取與加密後的 API 憑證均保存在你的本機裝置中；並內建端側敏感資訊雙向去識別化機制，在向第三方模型發起請求前自動遮蔽金鑰、信箱與自訂敏感詞。
+**預設 Local-first**：倉庫索引、快取與加密後的 API 憑證均保存在你的本機裝置中；並內建端側敏感資訊雙向去敏機制，在向第三方模型發起請求前自動遮蔽金鑰、信箱與自訂敏感詞。
 
 ### Bring your own AI — 開放的 AI 模型與工具生態
 
@@ -87,23 +98,13 @@ Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git �
 
 ---
 
-### 團隊協同與 SOP 治理（可選自託管 Team Server）
-
-可在保留程式碼與工作區本機優先的前提下，按需接入一個或多個無頭 **Team Server**（`pnpm start:team` / `pnpm build:server`）：
-
-- **跨機衝突雷達與 30s 決策卡片**：即時感知團隊成員其他機器/Worktree 的未提交重疊改動；在側邊欄統一「收件匣」與合併前決策卡片中集中處理待審分支、風險 MR 與衝突修復。
-- **AI Attribution 與群組級治理**：支援 `Generated-By` / `Agent-Task` Commit Trailers、倉庫級 `.yggit.json` 受保護路徑與強制檢查啟用、依成員分組隔離規範與團隊 Skill/MCP 分發、工作空間目錄對映及 `yggit://open` 統一深鏈喚醒。
-- **企業級安全與設定同步**：支援多團隊 Server 快速切換、個人設定加密漫遊、PAT 權杖管理、TOTP 2FA 與 Passkey（WebAuthn）裝置登入。
-
----
-
 ## 專為 AI 程式設計時代打造
 
-當多個 AI Agent 同時在不同分支與 Worktree 上並行開發時，倉庫狀態極易失控。Yggit 幫你穩住全域：
+當多個 AI Agent 同時在不同分支與 Worktree 上並行開發時，Yggit 讓「人與 Agent 協同」保持清晰可控：
 
-- **多 Agent 與多 Worktree 視覺化** — 統一追蹤並行工作樹、未合入提交與分支偏離狀態。
-- **主動同步與衝突預警** — 提前識別落後/領先提交、待審查變更與三方合併衝突風險。
-- **AI 輔助理解 Diff 與脈絡** — 讓 Yggi 梳理改動影響、追蹤合併來源，並在圖譜上直接高亮關鍵提交。
+- **每一次 Agent 行動都可追溯** — 統一追蹤 AI/人工提交歸因、並行工作樹、合入路徑與工具執行 Trace。
+- **主動推任務與衝突預警** — 提前識別落後/領先漂移、待審查變更與三方合併衝突風險。
+- **SOP 指導與安全門禁** — 用 `SKILL.md` 規範、`.yggit.json` 規則與顯式確認卡指導並約束 Agent 動作。
 - **10 種語言全球化介面** — 完整支援繁體中文、簡體中文、英語、日語、韓語、法語、德語、西班牙語、巴西葡萄牙語與俄語。
 
 ---
