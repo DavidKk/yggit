@@ -34,7 +34,7 @@
 
 在 AI 程式設計時代，真正的難點不再是「敲出下一次 Commit」，而是**讓人與編碼 Agent 雙向對齊**：
 
-- **讓人更容易理解 Agent**：清楚看懂 Agent **在處理什麼內容**（多 Worktree 檢視、`Generated-By` 提交歸因）、**是怎麼做與為什麼會這樣**（`A → B → C` 合併溯源、**Agent Spotlight** 圖譜高亮、完整執行**事件追溯 Trace**），以及**做得如何、做成了什麼樣**（`merge-base` 分支淨差異、**30s 決策簡報**）。
+- **讓人更容易理解 Agent**：清楚看懂 Agent **在處理什麼內容**（多 Worktree 檢視、`Generated-By` 提交歸因）、**是怎麼做與為什麼會這樣**（跨分支合併溯源、**Agent Spotlight** 圖譜高亮、完整執行**事件追溯 Trace**），以及**做得如何、做成了什麼樣**（`merge-base` 分支淨差異、**30s 決策簡報**）。
 - **讓 Agent 更容易知道應該怎麼做（並受規則約束）**：透過可編輯 `SKILL.md` 指導規範、Scope 工具權限限制、受保護路徑（`.yggit.json`）、寫前確認卡片，以及 Workdesk 與 Yggi 的**主動任務推送**，為內建 Yggi 與外部編碼 Agent（Claude、Codex、Cursor、Gemini、Antigravity）提供清晰的方法論與安全護欄。
 
 Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git 控制面**，在瀏覽器、本機服務與原生桌面端提供一致體驗。
@@ -66,7 +66,7 @@ Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git �
 
 ### 2. Agent 協同任務與圖譜高亮（看清為什麼與怎麼做的）
 
-不靠翻海量日誌理解歷史：**Yggi** 支援追蹤程式碼的跨分支合入路徑（例如 `feat/A → release/B → main`），一鍵只讀篩選相關分支（**Multi-Branch Solo**），並透過 **Agent Spotlight** 把關鍵提交與側欄分支直接亮在世界樹圖譜上（附帶 Fact / Derived / Hypothesis 證據分級）。配合 `Generated-By` / `Agent-Task` 提交歸因與 **Agent Context Trace 事件追溯**，完整還原每次任務的 Skill 匹配、工具入參/出參與耗時。
+不靠翻海量日誌理解歷史：**Yggi** 支援追蹤程式碼沿多級整合分支合入的完整路徑，一鍵只讀篩選相關分支（**Multi-Branch Solo**），並透過 **Agent Spotlight** 把關鍵提交與側欄分支直接亮在世界樹圖譜上（附帶 Fact / Derived / Hypothesis 證據分級）。配合 `Generated-By` / `Agent-Task` 提交歸因與 **Agent Context Trace 事件追溯**，完整還原每次任務的 Skill 匹配、工具入參/出參與耗時。
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協同與圖譜高亮 — 合併溯源 Spotlight 與 Solo 分支隔離" width="840" /></p>
 

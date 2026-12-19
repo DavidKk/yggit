@@ -34,7 +34,7 @@ Visualize o histórico do Git, gerencie worktrees, descubra problemas no reposit
 
 Na era do AI coding, o verdadeiro desafio não é mais digitar commits isolados, mas sim **manter humanos e agentes de código alinhados**:
 
-- **Ajudar humanos a entender os Agentes** — Veja claramente _o que_ os agentes estão mudando em branches e worktrees (atribuição `Generated-By`), _como_ e _por que_ o código chegou ali (linhagem `A → B → C`, **Agent Spotlight**, **traces de execução**) e _como ficou o resultado_ (diffs líquidos `merge-base`, **Briefings de decisão 30s**).
+- **Ajudar humanos a entender os Agentes** — Veja claramente _o que_ os agentes estão mudando em branches e worktrees (atribuição `Generated-By`), _como_ e _por que_ o código chegou ali (proveniência de merges entre branches, **Agent Spotlight**, **traces de execução**) e _como ficou o resultado_ (diffs líquidos `merge-base`, **Briefings de decisão 30s**).
 - **Ajudar Agentes a saber o que fazer — com segurança** — Oriente e limite tanto o **Yggi** quanto agentes externos (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) usando playbooks `SKILL.md` editáveis, ferramentas isoladas por escopo, caminhos protegidos (`.yggit.json`), cartões de confirmação e **envio proativo de tarefas** do Workdesk e do Yggi.
 
 O Yggit é um **plano de controle Git aberto e local-first** no navegador, servidor local e desktop nativo.
@@ -66,7 +66,7 @@ Um workspace Git confiável antes mesmo de ligar qualquer IA: substitua grades r
 
 ### 2. Colaboração com Agentes e Spotlight no grafo
 
-Entenda _como_ e _por que_ uma mudança chegou sem garimpar logs intermináveis: o **Yggi** rastreia linhagens de merge (`feat/A → release/B → main`), permite isolar apenas esses branches (**Multi-Branch Solo**) e ativa o **Agent Spotlight** para iluminar commits e branches com evidências `Fact / Derived / Hypothesis`. Acompanhe atribuição **`Generated-By` / `Agent-Task`** e **traces Agent Context Trace** completos.
+Entenda _como_ e _por que_ uma mudança chegou sem garimpar logs intermináveis: o **Yggi** rastreia toda a linhagem de merges em cadeias de integração, permite isolar apenas esses branches (**Multi-Branch Solo**) e ativa o **Agent Spotlight** para iluminar commits e branches com evidências `Fact / Derived / Hypothesis`. Acompanhe atribuição **`Generated-By` / `Agent-Task`** e **traces Agent Context Trace** completos.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Colaboração com Agentes — Spotlight de linhagem de merge e isolamento Solo" width="840" /></p>
 

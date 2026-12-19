@@ -34,7 +34,7 @@ Git 히스토리를 시각화하고, Worktree를 관리하며, 저장소 문제�
 
 AI 코딩 시대의 본질적인 과제는 커밋을 직접 입력하는 일이 아니라, **사람과 코딩 에이전트가 서로를 정확히 이해하고 조율하는 것**입니다:
 
-- **사람이 Agent를 쉽게 이해하도록** — Agent가 여러 브랜치와 Worktree에서 **무엇을 처리 중인지**(`Generated-By` 기여도), **어떻게·왜 그 변경이 들어왔는지**(`A → B → C` 병합 경로 추적, **Agent Spotlight**, 실행 **이벤트 추적 Trace**), 그리고 **결과가 어떠한지**(`merge-base` 순수 Diff, **30초 의사결정 브리핑**)를 한눈에 확인합니다.
+- **사람이 Agent를 쉽게 이해하도록** — Agent가 여러 브랜치와 Worktree에서 **무엇을 처리 중인지**(`Generated-By` 기여도), **어떻게·왜 그 변경이 들어왔는지**(브랜치 간 병합 계보 추적, **Agent Spotlight**, 실행 **이벤트 추적 Trace**), 그리고 **결과가 어떠한지**(`merge-base` 순수 Diff, **30초 의사결정 브리핑**)를 한눈에 확인합니다.
 - **Agent가 무엇을 해야 하는지 안전하게 알도록** — 편집 가능한 `SKILL.md` 가이드, 스코프 제한 도구, 보호 경로 가드(`.yggit.json`), 확인 카드, 그리고 Workdesk·Yggi의 **능동적 작업 푸시**를 통해 내장 Yggi와 외부 Agent(Claude, Codex, Cursor, Gemini, Antigravity)를 올바른 절차 안에서 안내하고 제어합니다.
 
 Yggit은 이를 브라우저·로컬 서버·네이티브 데스크톱 전반에 담아낸 **개방형 로컬 우선(Local-first) Git 컨트롤 플레인**입니다.
@@ -66,7 +66,7 @@ AI를 켜기 전부터 믿고 쓰는 작업대: 딱딱한 격자 그래프 대�
 
 ### 2. Agent 협업 작업 & 그래프 Spotlight
 
-끝없는 로그를 뒤지지 않고도 이유와 맥락을 파악합니다: **Yggi**가 코드 병합 경로(`feat/A → release/B → main`)를 추적해 관련 브랜치만 남겨주는 **Multi-Branch Solo**와, Fact / Derived / Hypothesis 근거 등급과 함께 핵심 커밋 및 사이드바를 그래프에 바로 비춰주는 **Agent Spotlight**를 연결합니다. `Generated-By` / `Agent-Task` 기여도와 **Agent Context Trace 이벤트 추적**도 함께 제공합니다.
+끝없는 로그를 뒤지지 않고도 이유와 맥락을 파악합니다: **Yggi**가 다단계 통합 체인을 따라 코드 병합 계보를 추적해 관련 브랜치만 남겨주는 **Multi-Branch Solo**와, Fact / Derived / Hypothesis 근거 등급과 함께 핵심 커밋 및 사이드바를 그래프에 바로 비춰주는 **Agent Spotlight**를 연결합니다. `Generated-By` / `Agent-Task` 기여도와 **Agent Context Trace 이벤트 추적**도 함께 제공합니다.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 협업 및 그래프 Spotlight — 병합 계보 추적과 Solo 브랜치 격리" width="840" /></p>
 

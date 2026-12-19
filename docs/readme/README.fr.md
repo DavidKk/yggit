@@ -34,7 +34,7 @@ Visualisez votre historique Git, gérez vos worktrees, détectez les problèmes 
 
 À l'ère du développement assisté par IA, le vrai défi n'est plus de saisir des commits isolés — mais d'**aligner les humains et les agents de code** :
 
-- **Permettre aux humains de comprendre les Agents** — Voyez clairement _ce que_ les agents modifient sur vos branches et worktrees (attribution `Generated-By`), _comment_ et _pourquoi_ le code est arrivé là (traçage `A → B → C`, **Agent Spotlight**, **traces d'exécution**), et _quel est le résultat_ (diffs nets `merge-base`, **fiches de décision 30s**).
+- **Permettre aux humains de comprendre les Agents** — Voyez clairement _ce que_ les agents modifient sur vos branches et worktrees (attribution `Generated-By`), _comment_ et _pourquoi_ le code est arrivé là (provenance de fusion inter-branches, **Agent Spotlight**, **traces d'exécution**), et _quel est le résultat_ (diffs nets `merge-base`, **fiches de décision 30s**).
 - **Aider les Agents à savoir quoi faire — en toute sécurité** — Guidez et encadrez **Yggi** et vos agents externes (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) grâce aux playbooks `SKILL.md`, aux outils isolés par scope, aux chemins protégés (`.yggit.json`), aux cartes de confirmation et aux **tâches proactives** poussées par Workdesk et Yggi.
 
 Yggit réunit ces capacités en un **plan de contrôle Git ouvert et local-first**, dans votre navigateur, en serveur local ou en application de bureau native.
@@ -66,7 +66,7 @@ Un espace Git fiable avant même d'activer l'IA : remplacez les grilles rigides 
 
 ### 2. Collaboration Agent & Spotlight sur graphe
 
-Comprenez _comment_ et _pourquoi_ un changement est arrivé sans fouiller des journaux sans fin : **Yggi** retrace les lignées de fusion (`feat/A → release/B → main`), isole uniquement les branches utiles (**Multi-Branch Solo**) et active **Agent Spotlight** pour illuminer commits clés et branches avec niveaux de preuve `Fact / Derived / Hypothesis`. Suivez l'attribution **`Generated-By` / `Agent-Task`** et les **Agent Context Traces** complets.
+Comprenez _comment_ et _pourquoi_ un changement est arrivé sans fouiller des journaux sans fin : **Yggi** retrace la lignée de fusion complète à travers les chaînes d'intégration, isole uniquement les branches utiles (**Multi-Branch Solo**) et active **Agent Spotlight** pour illuminer commits clés et branches avec niveaux de preuve `Fact / Derived / Hypothesis`. Suivez l'attribution **`Generated-By` / `Agent-Task`** et les **Agent Context Traces** complets.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Collaboration Agent — Spotlight sur lignée de fusion et isolation Solo" width="840" /></p>
 

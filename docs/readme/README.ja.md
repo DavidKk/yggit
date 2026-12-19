@@ -34,7 +34,7 @@ Git の履歴を可視化し、Worktree を管理し、リポジトリの課題�
 
 AI コーディング時代の本質的な課題は、コミットを打ち込むことではなく、**人間とコーディングエージェントの双方向のアライメント**です：
 
-- **人間が Agent を直感的に理解できる** — Agent が複数ブランチや Worktree で**何を変更しているか**（`Generated-By` 帰属）、**どうやって・なぜその変更が来たか**（`A → B → C` マージ系譜、**Agent Spotlight**、実行**イベントトレース**）、そして**出来栄えはどうか**（`merge-base` 純差分、**30 秒判断ブリーフ**）を一目で把握できます。
+- **人間が Agent を直感的に理解できる** — Agent が複数ブランチや Worktree で**何を変更しているか**（`Generated-By` 帰属）、**どうやって・なぜその変更が来たか**（ブランチ横断マージ系譜、**Agent Spotlight**、実行**イベントトレース**）、そして**出来栄えはどうか**（`merge-base` 純差分、**30 秒判断ブリーフ**）を一目で把握できます。
 - **Agent が「何をすべきか」を安全かつ規律正しく把握できる** — 編集可能な `SKILL.md` プレイブック、スコープ限定ツール、保護パス制御（`.yggit.json`）、確認カード、さらに Workdesk と Yggi からの**プロアクティブなタスク通知**によって、内蔵 Yggi と外部 Agent（Claude / Codex / Cursor / Gemini / Antigravity）をガイドしつつ境界を守らせます。
 
 Yggit はこれらをブラウザ・ローカルサーバー・ネイティブデスクトップへ統合した、**オープンでローカルファーストな Git コントロールプレーン**です。
@@ -66,7 +66,7 @@ AI を使う前から頼れる Git 作業台：無機質なグリッドを**有�
 
 ### 2. Agent 協業タスクとグラフ Spotlight
 
-大量のログを掘らなくても「どう・なぜ」が分かります：**Yggi** がマージ経路（例：`feat/A → release/B → main`）を追跡し、関連ブランチだけを絞り込む **Multi-Branch Solo** と、Fact / Derived / Hypothesis 根拠付きで重要コミットとサイドバーを光らせる **Agent Spotlight** を連携。`Generated-By` / `Agent-Task` 帰属と **Agent Context Trace（実行イベント追跡）** で全ツール呼び出しを確認できます。
+大量のログを掘らなくても「どう・なぜ」が分かります：**Yggi** が多段階統合を経たマージ系譜を追跡し、関連ブランチだけを絞り込む **Multi-Branch Solo** と、Fact / Derived / Hypothesis 根拠付きで重要コミットとサイドバーを光らせる **Agent Spotlight** を連携。`Generated-By` / `Agent-Task` 帰属と **Agent Context Trace（実行イベント追跡）** で全ツール呼び出しを確認できます。
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協業とグラフ Spotlight — マージ経路ハイライト・Solo 分離" width="840" /></p>
 

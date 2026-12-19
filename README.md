@@ -34,7 +34,7 @@ Visualize Git history, manage worktrees, discover repository issues, and underst
 
 In the AI coding era, the core challenge is no longer typing individual commits — it is keeping **humans and coding agents aligned**:
 
-- **Help humans understand Agents** — Clearly see _what_ Agents are changing across branches and worktrees (`Generated-By` attribution), _how_ and _why_ code arrived (`A → B → C` merge lineage, **Agent Spotlight**, execution **Event Traces**), and _how well it turned out_ (`merge-base` net diffs, **30s Decision Briefs**).
+- **Help humans understand Agents** — Clearly see _what_ Agents are changing across branches and worktrees (`Generated-By` attribution), _how_ and _why_ code arrived (cross-branch merge provenance, **Agent Spotlight**, execution **Event Traces**), and _how well it turned out_ (`merge-base` net diffs, **30s Decision Briefs**).
 - **Help Agents know what to do — safely** — Guide and constrain both **Yggi** and external coding agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) using editable `SKILL.md` playbooks, scoped read-first tools, protected-path guards (`.yggit.json`), confirmation cards, and **proactive task pushes** from Workdesk and Yggi.
 
 Yggit is built as an **open, local-first Git control plane** uniting these capabilities across browser, local server, and native desktop.
@@ -66,7 +66,7 @@ A fast, reliable local-first Git workspace before any AI turns on: replace rigid
 
 ### 2. Agent Collaboration & Graph Spotlight
 
-Understand _how_ and _why_ changes landed without digging through endless logs: **Yggi** traces commit lineage (e.g. `feat/A → release/B → main`), lets you isolate only the relevant branches (**Multi-Branch Solo**), and triggers **Agent Spotlight** to highlight key commits and sidebar branches directly on the graph with `Fact / Derived / Hypothesis` evidence grades. Track AI vs. human work via **`Generated-By` / `Agent-Task`** trailers and inspect full **Agent Context Traces** (skills matched, tools invoked, inputs, outputs, latency).
+Understand _how_ and _why_ changes landed without digging through endless logs: **Yggi** traces cross-branch merge lineage across integration chains, lets you isolate only the relevant branches (**Multi-Branch Solo**), and triggers **Agent Spotlight** to highlight key commits and sidebar branches directly on the graph with `Fact / Derived / Hypothesis` evidence grades. Track AI vs. human work via **`Generated-By` / `Agent-Task`** trailers and inspect full **Agent Context Traces** (skills matched, tools invoked, inputs, outputs, latency).
 
 <p><img src="./docs/readme/demos/02-agent-lineage-and-spotlight.webp" alt="Agent Collaboration — Merge Lineage Spotlight & Solo Branch Isolation" width="840" /></p>
 

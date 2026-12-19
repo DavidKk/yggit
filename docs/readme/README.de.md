@@ -34,7 +34,7 @@ Visualisiere Git-Verläufe, verwalte Worktrees, erkenne Repository-Probleme frü
 
 Im Zeitalter des AI Coding besteht die zentrale Herausforderung nicht mehr darin, einzelne Commits zu tippen, sondern **Menschen und Coding-Agents sauber aufeinander abzustimmen**:
 
-- **Menschen verstehen Agents mühelos** — Sieh sofort, _was_ Agents über Branches und Worktrees hinweg ändern (`Generated-By` Attribution), _wie_ und _warum_ Code dort gelandet ist (`A → B → C` Merge-Linie, **Agent Spotlight**, vollständige **Event Traces**) und _wie gut das Ergebnis ist_ (`merge-base` Netto-Diffs, **30s Decision Briefs**).
+- **Menschen verstehen Agents mühelos** — Sieh sofort, _was_ Agents über Branches und Worktrees hinweg ändern (`Generated-By` Attribution), _wie_ und _warum_ Code dort gelandet ist (branchübergreifende Merge-Herkunft, **Agent Spotlight**, vollständige **Event Traces**) und _wie gut das Ergebnis ist_ (`merge-base` Netto-Diffs, **30s Decision Briefs**).
 - **Agents wissen sicher, was zu tun ist** — Steuere und begrenze **Yggi** sowie externe Agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) mit editierbaren `SKILL.md`-Playbooks, Scope-begrenzten Tools, geschützten Pfaden (`.yggit.json`), Bestätigungskarten und **proaktiven Task-Vorschlägen** aus Workdesk und Yggi.
 
 Yggit ist eine **offene, local-first Git Control Plane** für Browser, lokalen Server und native Desktop-App.
@@ -66,7 +66,7 @@ Eine verlässliche local-first Git-Oberfläche noch vor jeder KI: ersetze starre
 
 ### 2. Agent-Kollaboration & Graph Spotlight
 
-Verstehe _wie_ und _warum_ Änderungen ankamen, ohne endlose Logs zu wälzen: **Yggi** verfolgt Merge-Pfade (`feat/A → release/B → main`), blendet per **Multi-Branch Solo** gezielt nur relevante Branches ein und hebt mit **Agent Spotlight** wichtige Commits samt `Fact / Derived / Hypothesis`-Belegen hervor – ergänzt durch **`Generated-By` / `Agent-Task`**-Attribution und **Agent Context Traces**.
+Verstehe _wie_ und _warum_ Änderungen ankamen, ohne endlose Logs zu wälzen: **Yggi** verfolgt Merge-Abstammung über mehrstufige Integrationsketten hinweg, blendet per **Multi-Branch Solo** gezielt nur relevante Branches ein und hebt mit **Agent Spotlight** wichtige Commits samt `Fact / Derived / Hypothesis`-Belegen hervor – ergänzt durch **`Generated-By` / `Agent-Task`**-Attribution und **Agent Context Traces**.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent-Kollaboration — Merge-Lineage Spotlight und Solo-Branch-Isolation" width="840" /></p>
 

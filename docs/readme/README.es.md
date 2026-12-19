@@ -34,7 +34,7 @@ Visualiza el historial de Git, gestiona worktrees, detecta problemas en tus repo
 
 En la era de la programación con IA, el reto ya no es teclear commits individuales, sino **mantener alineados a humanos y agentes de código**:
 
-- **Ayuda a los humanos a entender a los Agentes** — Ve con claridad _qué_ cambian entre ramas y worktrees (atribución `Generated-By`), _cómo_ y _por qué_ llegó el código (`A → B → C`, **Agent Spotlight**, **trazas de ejecución**) y _qué tan bien quedó_ (diffs netos `merge-base`, **Resúmenes de decisión 30s**).
+- **Ayuda a los humanos a entender a los Agentes** — Ve con claridad _qué_ cambian entre ramas y worktrees (atribución `Generated-By`), _cómo_ y _por qué_ llegó el código (linaje de fusión entre ramas, **Agent Spotlight**, **trazas de ejecución**) y _qué tan bien quedó_ (diffs netos `merge-base`, **Resúmenes de decisión 30s**).
 - **Ayuda a los Agentes a saber qué hacer — con límites claros** — Guía y restringe tanto a **Yggi** como a tus agentes externos (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` vía MCP) con guías `SKILL.md` editables, herramientas por alcance, rutas protegidas (`.yggit.json`), tarjetas de confirmación y **envío proactivo de tareas** desde Workdesk y Yggi.
 
 Yggit está diseñado como un **plano de control Git abierto y local-first** para navegador, servidor local y escritorio nativo.
@@ -66,7 +66,7 @@ Un entorno Git confiable antes de activar cualquier IA: reemplaza cuadrículas r
 
 ### 2. Colaboración con Agentes y Spotlight en el grafo
 
-Comprende _cómo_ y _por qué_ llegó cada cambio sin excavar logs infinitos: **Yggi** rastrea rutas de fusión (`feat/A → release/B → main`), permite aislar solo esas ramas (**Multi-Branch Solo**) y activa **Agent Spotlight** para iluminar commits clave y ramas laterales con evidencia `Fact / Derived / Hypothesis`. Sigue la atribución **`Generated-By` / `Agent-Task`** y las **trazas Agent Context Trace** completas.
+Comprende _cómo_ y _por qué_ llegó cada cambio sin excavar logs infinitos: **Yggi** rastrea el linaje completo de fusiones a través de cadenas de integración, permite aislar solo esas ramas (**Multi-Branch Solo**) y activa **Agent Spotlight** para iluminar commits clave y ramas laterales con evidencia `Fact / Derived / Hypothesis`. Sigue la atribución **`Generated-By` / `Agent-Task`** y las **trazas Agent Context Trace** completas.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Colaboración con Agentes — Linaje de fusión Spotlight y aislamiento Solo" width="840" /></p>
 
