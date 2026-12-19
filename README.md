@@ -46,14 +46,6 @@ Yggit is built as an **open, local-first Git control plane** uniting these capab
 - **Clarity & Net Impact over Raw Plumbing** — Organic World Tree DAG visualization paired with `merge-base` branch net diffs lets you judge real change scope in seconds before merging.
 - **Local Sovereignty with Progressive Team Adoption** — Works immediately with zero sign-up and client-side secret redaction; add an optional headless Team Server when your team wants shared conflict radar, group SOPs, and workspace catalogs.
 
-### Is Yggit for You?
-
-| Great fit if you…                                                                                                                        | Not trying to replace…                                                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Juggle multiple repositories, branches, worktrees, or AI coding agents and want to clearly see what changed, why, and how Agents did     | **GitHub / GitLab hosting** — Yggit connects to your existing remotes as a control plane, not a remote code host                 |
-| Want `SKILL.md` guidance, scoped tool boundaries, proactive task pushes, and reversible secret redaction around BYO AI & local Agents    | **Your terminal or IDE** — Keep writing and committing code wherever you like; Yggit complements your workflow without lock-in   |
-| Need team-level pre-merge decision cards, conflict radar, AI commit attribution, and repo SOP guards without migrating off your Git host | **Minimal single-branch CLI habits** — If you only maintain one small linear repo via `commit/push`, plain Git CLI may be enough |
-
 ---
 
 ## Core Features

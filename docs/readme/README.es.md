@@ -46,14 +46,6 @@ Yggit está diseñado como un **plano de control Git abierto y local-first** par
 - **Claridad e impacto neto antes que fontanería Git** — El DAG orgánico en Árbol del Mundo junto con diffs netos `merge-base` muestran el alcance real en segundos antes del merge.
 - **Soberanía local con adopción progresiva en equipo** — Funciona sin registro y con anonimización en el cliente; añade un Team Server headless cuando el equipo necesite radar compartido, SOPs y catálogos.
 
-### ¿Es Yggit para ti?
-
-| Encaja muy bien si…                                                                                                                                   | No pretende reemplazar…                                                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Manejas varios repositorios, ramas, worktrees o agentes IA y quieres ver con claridad qué cambió, por qué y cómo trabajaron los Agentes               | **Alojamiento en GitHub / GitLab** — Yggit es un plano de control local/equipo, no un servidor remoto de repositorios |
-| Quieres guías `SKILL.md`, límites de alcance, tareas proactivas y redacción reversible de secretos junto a tus propios modelos y Agentes CLI          | **Tu terminal o IDE** — Sigue editando y haciendo commits donde prefieras; Yggit complementa tu flujo sin ataduras    |
-| Necesitas tarjetas de decisión pre-merge, radar de conflictos, atribución IA y reglas SOP sin migrar tus repositorios fuera de tu servidor Git actual | **Uso CLI mínimo en una sola rama** — Para un repo lineal pequeño con `commit/push`, Git CLI o tu editor ya bastan    |
-
 ---
 
 ## Características principales

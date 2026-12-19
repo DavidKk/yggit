@@ -46,14 +46,6 @@ Yggit ist eine **offene, local-first Git Control Plane** für Browser, lokalen S
 - **Überblick & Netto-Änderung statt Kommando-Ballast** — Der organische Weltenbaum-DAG mit `merge-base`-Netto-Diffs macht den tatsächlichen Umfang vor dem Merge in Sekunden klar.
 - **Lokale Datensouveränität & schrittweise Team-Nutzung** — Sofort ohne Account mit clientseitiger Maskierung nutzbar; ein optionaler Headless Team Server ergänzt geteiltes Conflict Radar, Gruppen-SOPs und Workspace-Kataloge.
 
-### Ist Yggit das Richtige für dich?
-
-| Ideal, wenn du…                                                                                                                                 | Was wir bewusst nicht ersetzen…                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Mehrere Repositories, Branches, Worktrees oder KI-Coding-Agents steuerst und klar sehen willst, was sich warum geändert hat & wie Agents liefen | **GitHub / GitLab Hosting** — Yggit verbindet sich als Control Plane mit deinen Remotes, ist aber kein Git-Hosting-Server    |
-| `SKILL.md`-Leitfäden, Scope-Grenzen, proaktive Tasks und umkehrbare Maskierung rund um eigene KI-Modelle & lokale CLI-Agents brauchst           | **Dein Terminal oder deine IDE** — Code schreiben und committen kannst du überall weiter; Yggit ergänzt ohne Lock-in         |
-| Im Team Pre-Merge-Entscheidungskarten, Conflict Radar, AI Commit Attribution und SOP-Schutz willst, ohne Repositories vom Git-Host umzuziehen   | **Minimale Single-Branch-CLI-Nutzung** — Für ein kleines lineares Repo mit `commit/push` reichen Git CLI oder IDE völlig aus |
-
 ---
 
 ## Kernfunktionen

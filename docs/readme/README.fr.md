@@ -46,14 +46,6 @@ Yggit réunit ces capacités en un **plan de contrôle Git ouvert et local-first
 - **Clarté et impact net avant la plomberie brute** — Le DAG organique Arbre-Monde combiné aux diffs nets `merge-base` révèle la portée réelle en quelques secondes.
 - **Souveraineté locale et adoption progressive en équipe** — Fonctionne sans compte avec masquage des secrets côté client ; ajoutez un Team Server headless lorsque votre équipe a besoin du radar partagé, des règles SOP ou des catalogues d'espaces.
 
-### Yggit est-il fait pour vous ?
-
-| Idéal si vous…                                                                                                                                        | Ce que Yggit ne cherche pas à remplacer…                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Gérez plusieurs dépôts, branches, worktrees ou agents IA en parallèle et voulez comprendre clairement ce qui a changé, pourquoi et comment            | **L'hébergement GitHub / GitLab** — Yggit est un plan de contrôle local/équipe, pas un serveur distant d'hébergement Git   |
-| Cherchez des guides `SKILL.md`, des garde-fous de scope, des tâches proactives et le masquage des secrets autour de vos propres modèles et CLI Agents | **Votre terminal ou IDE** — Continuez à coder et commiter où vous préférez ; Yggit complète votre flux sans vous enfermer  |
-| Souhaitez des cartes de décision pré-fusion, un radar de conflits, l'attribution IA et des garde-fous SOP sans migrer vos dépôts hors de votre hôte   | **Un usage CLI minimal sur branche unique** — Pour un petit dépôt linéaire en `commit/push`, la CLI Git ou l'IDE suffisent |
-
 ---
 
 ## Fonctionnalités clés
