@@ -35,7 +35,7 @@ Visualisiere Git-Verläufe, verwalte Worktrees, erkenne Repository-Probleme frü
 Im Zeitalter des AI Coding besteht die zentrale Herausforderung nicht mehr darin, einzelne Commits zu tippen, sondern **Menschen und Coding-Agents sauber aufeinander abzustimmen**:
 
 - **Menschen verstehen Agents mühelos** — Sieh sofort, _was_ Agents über Branches und Worktrees hinweg ändern (`Generated-By` Attribution), _wie_ und _warum_ Code dort gelandet ist (branchübergreifende Merge-Herkunft, **Agent Spotlight**, vollständige **Event Traces**) und _wie gut das Ergebnis ist_ (`merge-base` Netto-Diffs, **30s Decision Briefs**).
-- **Agents wissen sicher, was zu tun ist** — Steuere und begrenze **Yggi** sowie externe Agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) mit editierbaren `SKILL.md`-Playbooks, Scope-begrenzten Tools, geschützten Pfaden (`.yggit.json`), Bestätigungskarten und **proaktiven Task-Vorschlägen** aus Workdesk und Yggi.
+- **Agents wissen sicher, was zu tun ist** — Steuere und begrenze **Yggi** sowie externe Agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) mit editierbaren `SKILL.md`-Playbooks, Scope-begrenzten Tools, Schutzregeln für Branches und Pfade, Bestätigungskarten und **proaktiven Task-Vorschlägen** aus Workdesk und Yggi.
 
 Yggit ist eine **offene, local-first Git Control Plane** für Browser, lokalen Server und native Desktop-App.
 
@@ -72,7 +72,7 @@ Verstehe _wie_ und _warum_ Änderungen ankamen, ohne endlose Logs zu wälzen: **
 
 ### 3. Proaktive Agent-Tasks & Geführte Guardrails
 
-Strukturierte Playbooks statt freier Spekulation: **Yggi** und **`Skill Watch`** erkennen veraltete Branches, dreckige Worktrees, Sync-Drifts und Konfliktrisiken proaktiv und legen vor Schreiboperationen sichere **Bestätigungskarten** (`propose_follow_up_actions`) vor. `SKILL.md`-SOPs, Scope-Isolation, `.yggit.json` und Gruppen-Regeln gelten für Yggi wie auch für externe Agents über **HTTP MCP**.
+Strukturierte Playbooks statt freier Spekulation: **Yggi** und **`Skill Watch`** erkennen veraltete Branches, dreckige Worktrees, Sync-Drifts und Konfliktrisiken proaktiv und legen vor Schreiboperationen sichere **Bestätigungskarten** (`propose_follow_up_actions`) vor. `SKILL.md`-SOPs, Scope-Isolation, Branch-/Pfadschutz und Gruppen-Regeln gelten für Yggi wie auch für externe Agents über **HTTP MCP**.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proaktive Agent-Tasks — Bestätigungskarten und Skill-Regeln" width="840" /></p>
 
@@ -104,7 +104,7 @@ Wenn mehrere KI-Agents gleichzeitig in verschiedenen Branches und Worktrees arbe
 
 - **Jeden Agent-Lauf nachvollziehen** — Attribution, aktive Worktrees, Merge-Linien und Execution Traces an einem Ort.
 - **Proaktive Tasks & Konfliktprüfungen** — Drifts, unpushte Änderungen und 3-Wege-Konflikte vor dem Review erkennen.
-- **SOP-Leitplanken & sichere Freigaben** — Tools durch `SKILL.md`, `.yggit.json` und explizite Bestätigungen steuern.
+- **SOP-Leitplanken & sichere Freigaben** — Tools durch `SKILL.md`, Repository-Schutzregeln und explizite Bestätigungen steuern.
 - **10 Sprachen** — Vollständig lokalisiert in Englisch, Chinesisch (vereinfacht/traditionell), Japanisch, Koreanisch, Französisch, Deutsch, Spanisch, Brasilianischem Portugiesisch und Russisch.
 
 ---

@@ -35,7 +35,7 @@
 在 AI 编程时代，真正的难点不再是“敲出下一次 Commit”，而是**让人与编码 Agent 双向对齐**：
 
 - **让人更容易理解 Agent**：清晰看懂 Agent **在处理什么内容**（多 Worktree 视图、`Generated-By` 提交归因）、**是怎么做与为什么会这样**（跨分支合并溯源、**Agent Spotlight** 图谱高亮、完整执行**事件追溯 Trace**），以及**做得如何、做成了什么样**（`merge-base` 分支净差异、**30s 决策简报**）。
-- **让 Agent 更容易知道应该怎么做（并受规则约束）**：通过可编辑 `SKILL.md` 指导规范、Scope 工具权限限制、受保护路径（`.yggit.json`）、写前确认卡片，以及 Workdesk 与 Yggi 的**主动任务推送**，为内置 Yggi 与外部编码 Agent（Claude、Codex、Cursor、Gemini、Antigravity）提供清晰的方法论与安全护栏。
+- **让 Agent 更容易知道应该怎么做（并受规则约束）**：通过可编辑 `SKILL.md` 指导规范、Scope 工具权限限制、受保护分支与路径防线、写前确认卡片，以及 Workdesk 与 Yggi 的**主动任务推送**，为内置 Yggi 与外部编码 Agent（Claude、Codex、Cursor、Gemini、Antigravity）提供清晰的方法论与安全护栏。
 
 Yggit 的目标是打造一个**开放、本地优先（Local-first）的 Git 控制面**，在浏览器、本机服务与原生桌面端提供一致体验。
 
@@ -72,7 +72,7 @@ Yggit 的目标是打造一个**开放、本地优先（Local-first）的 Git �
 
 ### 3. 智能体主动推送任务与规范约束（让 Agent 知道怎么做）
 
-不止于被动问答：**Yggi** 与 **`Skill Watch`** 会主动扫描发现冗余分支、Dirty worktree、同步漂移和冲突隐患并推送待办，写操作前必须通过安全确认建议卡（`propose_follow_up_actions`）交由人拍板。通过本地/GitHub 导入 `SKILL.md` SOP、Scope 工具隔离、`.yggit.json` 受保护路径与组级规范，同时约束并指导内置 Yggi 与通过 **HTTP MCP** 接入的外部 Agent。
+不止于被动问答：**Yggi** 与 **`Skill Watch`** 会主动扫描发现冗余分支、Dirty worktree、同步漂移和冲突隐患并推送待办，写操作前必须通过安全确认建议卡（`propose_follow_up_actions`）交由人拍板。通过本地/GitHub 导入 `SKILL.md` SOP、Scope 工具隔离、受保护分支/路径规则与组级规范，同时约束并指导内置 Yggi 与通过 **HTTP MCP** 接入的外部 Agent。
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智能体主动推送与规范约束 — 安全确认建议卡与 Skill 规则面板" width="840" /></p>
 
@@ -104,7 +104,7 @@ Yggit 的目标是打造一个**开放、本地优先（Local-first）的 Git �
 
 - **每一次 Agent 行动都可追溯** — 统一追踪 AI/人工提交归因、并行工作树、合入路径与工具执行 Trace。
 - **主动推任务与冲突预警** — 提前识别落后/领先漂移、待审查变更与三方合并冲突风险。
-- **SOP 指导与安全门禁** — 用 `SKILL.md` 规范、`.yggit.json` 规则与显式确认卡指导并约束 Agent 动作。
+- **SOP 指导与安全门禁** — 用 `SKILL.md` 规范、仓库防护规则与显式确认卡指导并约束 Agent 动作。
 - **10 种语言全球化界面** — 完整支持简体中文、英语、繁体中文、日语、韩语、法语、德语、西班牙语、巴西葡萄牙语与俄语。
 
 ---

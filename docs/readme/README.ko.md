@@ -35,7 +35,7 @@ Git 히스토리를 시각화하고, Worktree를 관리하며, 저장소 문제�
 AI 코딩 시대의 본질적인 과제는 커밋을 직접 입력하는 일이 아니라, **사람과 코딩 에이전트가 서로를 정확히 이해하고 조율하는 것**입니다:
 
 - **사람이 Agent를 쉽게 이해하도록** — Agent가 여러 브랜치와 Worktree에서 **무엇을 처리 중인지**(`Generated-By` 기여도), **어떻게·왜 그 변경이 들어왔는지**(브랜치 간 병합 계보 추적, **Agent Spotlight**, 실행 **이벤트 추적 Trace**), 그리고 **결과가 어떠한지**(`merge-base` 순수 Diff, **30초 의사결정 브리핑**)를 한눈에 확인합니다.
-- **Agent가 무엇을 해야 하는지 안전하게 알도록** — 편집 가능한 `SKILL.md` 가이드, 스코프 제한 도구, 보호 경로 가드(`.yggit.json`), 확인 카드, 그리고 Workdesk·Yggi의 **능동적 작업 푸시**를 통해 내장 Yggi와 외부 Agent(Claude, Codex, Cursor, Gemini, Antigravity)를 올바른 절차 안에서 안내하고 제어합니다.
+- **Agent가 무엇을 해야 하는지 안전하게 알도록** — 편집 가능한 `SKILL.md` 가이드, 스코프 제한 도구, 보호 브랜치·경로 가드, 확인 카드, 그리고 Workdesk·Yggi의 **능동적 작업 푸시**를 통해 내장 Yggi와 외부 Agent(Claude, Codex, Cursor, Gemini, Antigravity)를 올바른 절차 안에서 안내하고 제어합니다.
 
 Yggit은 이를 브라우저·로컬 서버·네이티브 데스크톱 전반에 담아낸 **개방형 로컬 우선(Local-first) Git 컨트롤 플레인**입니다.
 
@@ -72,7 +72,7 @@ AI를 켜기 전부터 믿고 쓰는 작업대: 딱딱한 격자 그래프 대�
 
 ### 3. 능동적 Agent 작업 푸시 & 가드레일
 
-단순 수동 질의응답을 넘어섭니다: **Yggi**와 **`Skill Watch`**가 방치된 브랜치, Dirty worktree, 동기화 드리프트, 충돌 위험을 먼저 감지해 작업을 푸시하며, 쓰기 실행 전에는 반드시 **확인 제안 카드(`propose_follow_up_actions`)**로 사람의 승인을 받습니다. `SKILL.md` SOP, 스코프 도구 격리, `.yggit.json` 보호 경로, **HTTP MCP**로 외부 Agent까지 동일한 규칙으로 안내합니다.
+단순 수동 질의응답을 넘어섭니다: **Yggi**와 **`Skill Watch`**가 방치된 브랜치, Dirty worktree, 동기화 드리프트, 충돌 위험을 먼저 감지해 작업을 푸시하며, 쓰기 실행 전에는 반드시 **확인 제안 카드(`propose_follow_up_actions`)**로 사람의 승인을 받습니다. `SKILL.md` SOP, 스코프 도구 격리, 보호 브랜치·경로 규칙, **HTTP MCP**로 외부 Agent까지 동일한 규칙으로 안내합니다.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="능동적 Agent 작업 푸시 — 확인 카드 및 Skill 규칙 가드레일" width="840" /></p>
 
@@ -104,7 +104,7 @@ AI를 켜기 전부터 믿고 쓰는 작업대: 딱딱한 격자 그래프 대�
 
 - **모든 Agent 실행 추적 가능** — 기여도 트레일러, 병렬 Worktree, 병합 계보, 도구 실행 Trace를 한곳에 모았습니다.
 - **능동 작업 푸시 & 충돌 조기 감지** — 원격 드리프트, 미푸시 변경, 3-way 병합 충돌 위험을 리뷰 전에 발견합니다.
-- **SOP 가이드 & 안전 게이트** — `SKILL.md` 플레이북, `.yggit.json` 규칙, 명시적 확인 카드로 Agent를 안전하게 유도합니다.
+- **SOP 가이드 & 안전 게이트** — `SKILL.md` 플레이북, 저장소 보호 규칙, 명시적 확인 카드로 Agent를 안전하게 유도합니다.
 - **10개 언어 완벽 지원** — 영어, 중국어(간체/번체), 일본어, 한국어, 프랑스어, 독일어, 스페인어, 포르투갈어(브라질), 러시아어를 지원합니다.
 
 ---

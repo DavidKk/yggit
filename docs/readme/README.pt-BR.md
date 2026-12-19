@@ -35,7 +35,7 @@ Visualize o histórico do Git, gerencie worktrees, descubra problemas no reposit
 Na era do AI coding, o verdadeiro desafio não é mais digitar commits isolados, mas sim **manter humanos e agentes de código alinhados**:
 
 - **Ajudar humanos a entender os Agentes** — Veja claramente _o que_ os agentes estão mudando em branches e worktrees (atribuição `Generated-By`), _como_ e _por que_ o código chegou ali (proveniência de merges entre branches, **Agent Spotlight**, **traces de execução**) e _como ficou o resultado_ (diffs líquidos `merge-base`, **Briefings de decisão 30s**).
-- **Ajudar Agentes a saber o que fazer — com segurança** — Oriente e limite tanto o **Yggi** quanto agentes externos (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) usando playbooks `SKILL.md` editáveis, ferramentas isoladas por escopo, caminhos protegidos (`.yggit.json`), cartões de confirmação e **envio proativo de tarefas** do Workdesk e do Yggi.
+- **Ajudar Agentes a saber o que fazer — com segurança** — Oriente e limite tanto o **Yggi** quanto agentes externos (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) usando playbooks `SKILL.md` editáveis, ferramentas isoladas por escopo, guardas de branches e caminhos protegidos, cartões de confirmação e **envio proativo de tarefas** do Workdesk e do Yggi.
 
 O Yggit é um **plano de controle Git aberto e local-first** no navegador, servidor local e desktop nativo.
 
@@ -72,7 +72,7 @@ Entenda _como_ e _por que_ uma mudança chegou sem garimpar logs intermináveis:
 
 ### 3. Tarefas proativas e guardrails guiados
 
-Dê aos agentes playbooks estruturados e limites claros: **Yggi** e **`Skill Watch`** detectam e sugerem tarefas proativamente (branches antigos, worktrees sujos, desvios, riscos de conflito) com **cartões de confirmação** (`propose_follow_up_actions`) antes de escrever. Importe `SKILL.md`, isole ferramentas por escopo e aplique `.yggit.json` e SOPs em grupo ao Yggi e a agentes externos via **HTTP MCP**.
+Dê aos agentes playbooks estruturados e limites claros: **Yggi** e **`Skill Watch`** detectam e sugerem tarefas proativamente (branches antigos, worktrees sujos, desvios, riscos de conflito) com **cartões de confirmação** (`propose_follow_up_actions`) antes de escrever. Importe `SKILL.md`, isole ferramentas por escopo e aplique regras de proteção de branches/caminhos e SOPs em grupo ao Yggi e a agentes externos via **HTTP MCP**.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tarefas proativas — Cartões de confirmação e regras Skill" width="840" /></p>
 
@@ -104,7 +104,7 @@ Quando vários agentes de IA trabalham em paralelo em branches e worktrees difer
 
 - **Rastreabilidade de cada execução Agent** — Acompanhe atribuição, worktrees ativos, linhagens de merge e traces de ferramentas em um só lugar.
 - **Tarefas proativas e detecção de conflitos** — Identifique desvios, commits sem push e riscos de conflito 3-way antes da revisão.
-- **SOPs guiadas e confirmação segura** — Limite ferramentas com `SKILL.md`, regras `.yggit.json` e confirmações explícitas.
+- **SOPs guiadas e confirmação segura** — Limite ferramentas com `SKILL.md`, regras de proteção do repositório e confirmações explícitas.
 - **Interface em 10 idiomas** — Inglês, chinês simplificado/tradicional, japonês, coreano, francês, alemão, espanhol, português brasileiro e russo.
 
 ---

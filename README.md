@@ -35,7 +35,7 @@ Visualize Git history, manage worktrees, discover repository issues, and underst
 In the AI coding era, the core challenge is no longer typing individual commits — it is keeping **humans and coding agents aligned**:
 
 - **Help humans understand Agents** — Clearly see _what_ Agents are changing across branches and worktrees (`Generated-By` attribution), _how_ and _why_ code arrived (cross-branch merge provenance, **Agent Spotlight**, execution **Event Traces**), and _how well it turned out_ (`merge-base` net diffs, **30s Decision Briefs**).
-- **Help Agents know what to do — safely** — Guide and constrain both **Yggi** and external coding agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) using editable `SKILL.md` playbooks, scoped read-first tools, protected-path guards (`.yggit.json`), confirmation cards, and **proactive task pushes** from Workdesk and Yggi.
+- **Help Agents know what to do — safely** — Guide and constrain both **Yggi** and external coding agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) using editable `SKILL.md` playbooks, scoped read-first tools, protected branch & path guards, confirmation cards, and **proactive task pushes** from Workdesk and Yggi.
 
 Yggit is built as an **open, local-first Git control plane** uniting these capabilities across browser, local server, and native desktop.
 
@@ -72,7 +72,7 @@ Understand _how_ and _why_ changes landed without digging through endless logs: 
 
 ### 3. Proactive Agent Tasks & Guided Guardrails
 
-Give Agents structured playbooks and strict boundaries: **Yggi** and **`Skill Watch`** proactively detect and surface tasks (stale branches, dirty worktrees, sync drift, conflict risks) and present safe **confirmation cards** (`propose_follow_up_actions`) before executing writes. Author or import `SKILL.md` workflows, isolate tools by scope, and enforce `.yggit.json` protected paths and group-level SOPs for both Yggi and external Agents over **HTTP MCP**.
+Give Agents structured playbooks and strict boundaries: **Yggi** and **`Skill Watch`** proactively detect and surface tasks (stale branches, dirty worktrees, sync drift, conflict risks) and present safe **confirmation cards** (`propose_follow_up_actions`) before executing writes. Author or import `SKILL.md` workflows, isolate tools by scope, and enforce protected branch/path rules and group-level SOPs for both Yggi and external Agents over **HTTP MCP**.
 
 <p><img src="./docs/readme/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proactive Agent Tasks — Confirmation Cards & Skill Rules Guardrails" width="840" /></p>
 
@@ -104,7 +104,7 @@ When multiple AI coding agents work across branches and worktrees simultaneously
 
 - **Understand Every Agent Run** — Follow attribution trailers, active worktrees, merge lineage, and execution traces in one place.
 - **Proactive Push & Conflict Checks** — Surface drift, unpushed changes, and 3-way merge conflict risks before they reach review.
-- **Guided SOPs & Safe Confirmation** — Constrain tools via `SKILL.md` playbooks, `.yggit.json` rules, and explicit user confirmations.
+- **Guided SOPs & Safe Confirmation** — Constrain tools via `SKILL.md` playbooks, repository protection rules, and explicit user confirmations.
 - **10-Language Interface** — Full UI localization in English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, Spanish, Brazilian Portuguese, and Russian.
 
 ---

@@ -35,7 +35,7 @@ Visualisez votre historique Git, gérez vos worktrees, détectez les problèmes 
 À l'ère du développement assisté par IA, le vrai défi n'est plus de saisir des commits isolés — mais d'**aligner les humains et les agents de code** :
 
 - **Permettre aux humains de comprendre les Agents** — Voyez clairement _ce que_ les agents modifient sur vos branches et worktrees (attribution `Generated-By`), _comment_ et _pourquoi_ le code est arrivé là (provenance de fusion inter-branches, **Agent Spotlight**, **traces d'exécution**), et _quel est le résultat_ (diffs nets `merge-base`, **fiches de décision 30s**).
-- **Aider les Agents à savoir quoi faire — en toute sécurité** — Guidez et encadrez **Yggi** et vos agents externes (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) grâce aux playbooks `SKILL.md`, aux outils isolés par scope, aux chemins protégés (`.yggit.json`), aux cartes de confirmation et aux **tâches proactives** poussées par Workdesk et Yggi.
+- **Aider les Agents à savoir quoi faire — en toute sécurité** — Guidez et encadrez **Yggi** et vos agents externes (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) grâce aux playbooks `SKILL.md`, aux outils isolés par scope, aux garde-fous sur branches et chemins protégés, aux cartes de confirmation et aux **tâches proactives** poussées par Workdesk et Yggi.
 
 Yggit réunit ces capacités en un **plan de contrôle Git ouvert et local-first**, dans votre navigateur, en serveur local ou en application de bureau native.
 
@@ -72,7 +72,7 @@ Comprenez _comment_ et _pourquoi_ un changement est arrivé sans fouiller des jo
 
 ### 3. Tâches proactives & Garde-fous guidés
 
-Donnez aux agents des playbooks structurés et des limites claires : **Yggi** et **`Skill Watch`** détectent et poussent proactivement tâches (branches obsolètes, worktrees sales, dérives, conflits) avec **cartes de confirmation** (`propose_follow_up_actions`) avant toute écriture. Importez des `SKILL.md`, isolez les outils par scope et appliquez `.yggit.json` ainsi que les SOP d'équipe via **HTTP MCP**.
+Donnez aux agents des playbooks structurés et des limites claires : **Yggi** et **`Skill Watch`** détectent et poussent proactivement tâches (branches obsolètes, worktrees sales, dérives, conflits) avec **cartes de confirmation** (`propose_follow_up_actions`) avant toute écriture. Importez des `SKILL.md`, isolez les outils par scope et appliquez les règles de protection de branches/chemins ainsi que les SOP d'équipe via **HTTP MCP**.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tâches proactives — Cartes de confirmation et règles Skill" width="840" /></p>
 
@@ -104,7 +104,7 @@ Lorsque plusieurs agents IA modifient des branches et worktrees en parallèle, Y
 
 - **Traçabilité de chaque exécution Agent** — Suivez attribution, worktrees actifs, lignées de fusion et traces d'outils au même endroit.
 - **Tâches proactives & Prévention des conflits** — Détectez tôt dérives, commits non poussés et risques de conflit à 3 voies.
-- **SOP guidées & Confirmation sûre** — Encadrez les outils via `SKILL.md`, règles `.yggit.json` et validations explicites.
+- **SOP guidées & Confirmation sûre** — Encadrez les outils via `SKILL.md`, règles de protection du dépôt et validations explicites.
 - **Interface en 10 langues** — Anglais, chinois simplifié/traditionnel, japonais, coréen, français, allemand, espagnol, portugais brésilien et russe.
 
 ---
