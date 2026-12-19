@@ -4,11 +4,13 @@ import { gitAgentEn } from './en'
 import { generalMenusEs } from './general-menus-locales-west'
 import { memoryEs } from './memory-locales'
 import { permissionsEs } from './permissions-locales-west'
+import { quoteEs } from './quote-locales'
 import { systemPromptEs } from './system-prompt-locales-west'
 
 export const gitAgentEs: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentEn.gitAgent,
+    quotes: quoteEs,
     barDragHint: 'Arrastra para mover',
     barPlaceholder: 'Preguntar a Yggi (ej: merges de hoy / revisión de ramas)...',
     clearAllReferences: 'Limpiar todo',

@@ -1,4 +1,6 @@
-import { getCrAnalysis, getItemCardSummary, getItemProblemTitle } from '@/components/workdesk/workdesk-detail-helpers'
+import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from '@/components/workdesk/workdesk-detail-helpers'
+import { type MessageKey, translateByLocale } from '@/lib/i18n'
+import { resolveLocalizedPresetWatchCopy } from '@/lib/workdesk/agent-tasks'
 import type { WorkItem } from '@/lib/workdesk/types'
 
 describe('workdesk-detail-helpers', () => {
@@ -65,11 +67,49 @@ describe('workdesk-detail-helpers', () => {
       expect(crEn.cause).toContain('Local commits or staged changes exist')
     })
 
+    it('supports remote-health-audit card in Chinese and English', () => {
+      const archivedItem: WorkItem = { ...dummyItem, cardId: 'remote-health-audit', meta: { invalidKind: 'archived' } }
+      const crEn = getCrAnalysis('remote-health-audit', archivedItem, 'en')
+      expect(crEn.cause).toContain('archived')
+      expect(crEn.solution).toContain('git remote')
+      const crZh = getCrAnalysis('remote-health-audit', archivedItem, 'zh')
+      expect(crZh.cause).toContain('归档')
+    })
+
     it('falls back to generic analysis for unknown card IDs', () => {
       const crZh = getCrAnalysis('unknown-card', dummyItem, 'zh')
       expect(crZh.cause).toContain('偏差')
       const crEn = getCrAnalysis('unknown-card', dummyItem, 'en')
       expect(crEn.cause).toContain('Deviations from standard collaborative workflows')
+    })
+  })
+
+  describe('localizeWorkdeskSummary & resolveLocalizedPresetWatchCopy', () => {
+    const enLocalizer = (key: MessageKey, params?: Record<string, string | number>) => translateByLocale('en', key, params)
+
+    it('translates remote-health, case-sensitivity, and sensitive-secret legacy Chinese findings into English', () => {
+      expect(localizeWorkdeskSummary('未配置任何远程仓库或上游跟踪分支，无法参与远端同步', enLocalizer)).toContain('No remote repository or upstream tracking branch')
+      expect(localizeWorkdeskSummary('检测到仅大小写变更 (Foo.ts -> foo.ts)，需通过规范暂存更新索引路径', enLocalizer)).toContain('Foo.ts -> foo.ts')
+      expect(localizeWorkdeskSummary('feat/auth: 工作区改动疑似包含敏感信息 (疑似 Secret Key) — src/auth.ts', enLocalizer)).toContain(
+        'feat/auth: suspected secret in workspace changes (suspected Secret Key) — src/auth.ts'
+      )
+    })
+
+    it('localizes uncustomized legacy Chinese Watch preset titles, descriptions, and rules into English', () => {
+      const copy = resolveLocalizedPresetWatchCopy(
+        {
+          presetId: 'builtin_duplicate_and_stash_watch',
+          skillId: 'builtin_duplicate_and_stash_watch',
+          isCustomized: false,
+          title: '历史重复代码与 Stash 唤醒',
+          description: '中文描述',
+          instruction: '中文规则',
+        },
+        (k) => translateByLocale('en', k as MessageKey)
+      )
+      expect(copy.title).toBe('Duplicate Work & Stash Recall')
+      expect(copy.description).not.toBe('中文描述')
+      expect(copy.instruction).not.toBe('中文规则')
     })
   })
 

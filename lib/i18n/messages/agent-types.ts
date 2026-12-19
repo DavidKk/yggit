@@ -232,6 +232,11 @@ export type GitAgentMessages = TeamCollabMessages &
     proactiveActionView?: string
     proactiveActionQuote?: string
     proactiveDismiss?: string
+    proactiveDeltaPrompt?: string
+    proactiveGenericPrompt?: string
+    proactiveAnomalyVanished?: string
+    proactiveAnomalyRewritten?: string
+    proactiveWorkdeskHeadlines?: string
     endpointDesc?: string
     endpointQuickFill?: string
     requestFailed?: string
@@ -1041,6 +1046,28 @@ export type GitAgentMessages = TeamCollabMessages &
       localBranchesHeader?: string
       remoteBranchesHeader?: string
       remoteSampleNote?: string
+    }
+    quotes?: {
+      branchTitle: string
+      branchPrompt: string
+      remoteSuffix: string
+      commitTitle: string
+      commitPrompt: string
+      fileTitle: string
+      filePrompt: string
+      folderTitle: string
+      folderPrompt: string
+      tagTitle: string
+      tagPrompt: string
+      remoteTitle: string
+      remotePrompt: string
+      worktreeTitle: string
+      worktreePrompt: string
+      worktreeBranchSuffix: string
+      stashTitle: string
+      stashPrompt: string
+      codePrompt: string
+      taskDefaultPrompt: string
     }
     sessionMenuTooltip: string
     newSession: string

@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 
 import { buildWorkdeskWatchNavigationCard, buildWorkdeskWatchTargetHref } from '@/lib/agent/navigation-cards'
 import type { AgentChatMessage, AgentPersistedSuggestionCard } from '@/lib/agent/types'
-import type { WorkdeskAgentTask, WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
+import { DEFAULT_LOCALE, type MessageKey, translateByLocale } from '@/lib/i18n'
+import { resolveLocalizedPresetWatchCopy, type WorkdeskAgentTask, type WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
 import { redactSensitiveContentForAi } from '@/lib/workdesk/sensitive-commit-guard'
 import {
   emitGlobalRunFinished,
@@ -57,23 +58,24 @@ export type TriggerWorkdeskTaskRunResult =
       error: string
     }
 
-function formatWatchMatchDigest(matches: WorkdeskAgentTaskMatch[], status: 'ok' | 'no_model' | 'error', message?: string): string {
+function formatWatchMatchDigest(matches: WorkdeskAgentTaskMatch[], status: 'ok' | 'no_model' | 'error', locale: string, message?: string): string {
   if (status === 'no_model') {
-    return message || '纯 Agent 盯防任务需要先在模型设置中配置可用的服务端模型，暂未执行语义检测。'
+    return message || translateByLocale(locale, 'workdesk.customTasks.noModelBanner' as MessageKey)
   }
   if (status === 'error') {
-    return message || '后台检查失败。'
+    return message || translateByLocale(locale, 'workdesk.customTasks.watchFailed' as MessageKey)
   }
   if (matches.length === 0) {
-    return '检查完成：未发现符合规则的问题项。'
+    return translateByLocale(locale, 'workdesk.customTasks.watchDoneClean' as MessageKey)
   }
   const lines = matches.slice(0, 8).map((m) => `- [${m.severity}] ${m.repoAlias || m.repoKey}${m.branch ? ` (${m.branch})` : ''}: ${m.summary}`)
-  const extra = matches.length > 8 ? `\n- ... 另有 ${matches.length - 8} 条结果` : ''
-  return `检查完成：共命中 ${matches.length} 条风险：\n${lines.join('\n')}${extra}`
+  const extra = matches.length > 8 ? `\n${translateByLocale(locale, 'workdesk.customTasks.watchDoneMore' as MessageKey, { count: matches.length - 8 })}` : ''
+  return `${translateByLocale(locale, 'workdesk.customTasks.watchDoneMatched' as MessageKey, { count: matches.length })}\n${lines.join('\n')}${extra}`
 }
 
-function buildSeedThreadMessages(task: WorkdeskAgentTask, runId: string, sessionId: string, initialPhase: string, now: number): AgentChatMessage[] {
-  const userContent = redactSensitiveContentForAi(`[Workdesk Watch] ${task.title}${task.instruction ? `\nRule: ${task.instruction.slice(0, 400)}` : ''}`)
+function buildSeedThreadMessages(task: WorkdeskAgentTask, runId: string, sessionId: string, initialPhase: string, now: number, locale: string): AgentChatMessage[] {
+  const localizedCopy = resolveLocalizedPresetWatchCopy(task, (key) => translateByLocale(locale, key as MessageKey))
+  const userContent = redactSensitiveContentForAi(`[Workdesk Watch] ${localizedCopy.title}${localizedCopy.instruction ? `\nRule: ${localizedCopy.instruction.slice(0, 400)}` : ''}`)
   return [
     {
       id: `${runId}_user`,
@@ -153,6 +155,8 @@ async function executeWatchRunAsync(params: {
 }): Promise<void> {
   const { task, runId, sessionId, controller, startedAt, notifyTarget, deps } = params
   const dataDir = deps?.baseDir
+  const locale = deps?.locale || DEFAULT_LOCALE
+  const localizedTaskCopy = resolveLocalizedPresetWatchCopy(task, (key) => translateByLocale(locale, key as MessageKey))
   let currentModelLabel = params.modelLabel
 
   const writeAndEmitThread = (
@@ -162,7 +166,7 @@ async function executeWatchRunAsync(params: {
   ): void => {
     const existing = readServerAgentThread(WORKDESK_THREAD_PROJECT_KEY, { dataDir, sessionId })
     const now = Date.now()
-    const baseMessages = existing.messages.length > 0 ? existing.messages : buildSeedThreadMessages(task, runId, sessionId, phaseOrSummary, startedAt)
+    const baseMessages = existing.messages.length > 0 ? existing.messages : buildSeedThreadMessages(task, runId, sessionId, phaseOrSummary, startedAt, locale)
     const isTerminal = status !== 'running'
     const nextMessages = baseMessages.map((msg) => {
       if (msg.id !== runId) return msg
@@ -188,7 +192,7 @@ async function executeWatchRunAsync(params: {
         projectKey: WORKDESK_THREAD_PROJECT_KEY,
         sessionId,
         kind: 'workdesk_watch',
-        title: task.title,
+        title: localizedTaskCopy.title,
         phaseLabel: phaseOrSummary.slice(0, 140),
         taskId: task.id,
         ...(currentModelLabel ? { modelLabel: currentModelLabel } : {}),
@@ -222,17 +226,18 @@ async function executeWatchRunAsync(params: {
   }
 
   try {
-    updatePhase('正在并发探测本地仓库变更上下文…')
+    updatePhase(translateByLocale(locale, 'workdesk.customTasks.watchScanningPhase' as MessageKey))
     const contexts = await resolveTargetRepoContexts([task], deps?.projects)
     if (controller.signal.aborted) {
       throw new Error('Check cancelled by user')
     }
 
-    updatePhase(`已扫描 ${contexts.length} 个本地仓库，正在筛选活跃目标并准备评估…`)
+    updatePhase(translateByLocale(locale, 'workdesk.customTasks.watchScannedReposPhase' as MessageKey, { count: contexts.length }))
     const evalRes = await evaluateAgentTaskWithPureAgent(
       task,
       contexts,
       {
+        locale,
         llmRunner: deps?.llmRunner,
         activeTarget: deps?.activeTarget,
         baseDir: dataDir,
@@ -250,13 +255,14 @@ async function executeWatchRunAsync(params: {
     }
 
     const finishedAt = Date.now()
-    const summaryText = formatWatchMatchDigest(evalRes.matches, evalRes.status, evalRes.message)
+    const summaryText = formatWatchMatchDigest(evalRes.matches, evalRes.status, locale, evalRes.message)
     const navCard = buildWorkdeskWatchNavigationCard({
       task,
       matches: evalRes.matches,
       status: evalRes.status,
       runId,
       summary: summaryText,
+      locale,
     })
     const targetHref = buildWorkdeskWatchTargetHref(task.id, evalRes.matches)
 
@@ -301,7 +307,7 @@ async function executeWatchRunAsync(params: {
       projectKey: WORKDESK_THREAD_PROJECT_KEY,
       sessionId,
       kind: 'workdesk_watch',
-      title: task.title,
+      title: localizedTaskCopy.title,
       taskId: task.id,
       ...(currentModelLabel ? { modelLabel: currentModelLabel } : {}),
       status: evalRes.status === 'error' ? 'failed' : 'completed',
@@ -311,7 +317,11 @@ async function executeWatchRunAsync(params: {
     })
   } catch (err) {
     const cancelled = controller.signal.aborted
-    const errMsg = cancelled ? '检查已取消。' : err instanceof Error ? err.message : 'Agent 规则执行失败'
+    const errMsg = cancelled
+      ? translateByLocale(locale, 'workdesk.customTasks.watchCancelled' as MessageKey)
+      : err instanceof Error
+        ? err.message
+        : translateByLocale(locale, 'workdesk.customTasks.watchFailed' as MessageKey)
     const finishedAt = Date.now()
     const errorNavCard = cancelled
       ? undefined
@@ -321,6 +331,7 @@ async function executeWatchRunAsync(params: {
           status: 'error',
           runId,
           summary: errMsg,
+          locale,
         })
     updateServerAgentTask(
       task.id,
@@ -361,7 +372,7 @@ async function executeWatchRunAsync(params: {
       projectKey: WORKDESK_THREAD_PROJECT_KEY,
       sessionId,
       kind: 'workdesk_watch',
-      title: task.title,
+      title: localizedTaskCopy.title,
       taskId: task.id,
       ...(currentModelLabel ? { modelLabel: currentModelLabel } : {}),
       status: cancelled ? 'cancelled' : 'failed',
@@ -413,9 +424,11 @@ export function triggerServerWorkdeskTaskRun(
   const controller = new AbortController()
   activeWatchRuns.set(task.id, { runId, sessionId, controller })
 
+  const locale = options?.locale || DEFAULT_LOCALE
+  const localizedTaskCopy = resolveLocalizedPresetWatchCopy(task, (key) => translateByLocale(locale, key as MessageKey))
   const activeTarget = options?.activeTarget !== undefined ? options.activeTarget : resolveActiveServerLlmTarget()
   const modelLabel = activeTarget ? activeTarget.profileName || activeTarget.config.model || activeTarget.config.provider : undefined
-  const initialPhase = '正在准备检查并探测本地仓库…'
+  const initialPhase = translateByLocale(locale, 'workdesk.customTasks.watchScanningPhase' as MessageKey)
 
   const updatedRes = updateServerAgentTask(
     task.id,
@@ -435,7 +448,7 @@ export function triggerServerWorkdeskTaskRun(
       projectKey: WORKDESK_THREAD_PROJECT_KEY,
       sessionId,
       kind: 'workdesk_watch',
-      title: boundTask.title,
+      title: localizedTaskCopy.title,
       phaseLabel: initialPhase,
       taskId: boundTask.id,
       ...(modelLabel ? { modelLabel } : {}),
@@ -455,14 +468,14 @@ export function triggerServerWorkdeskTaskRun(
     sessionId,
     updatedAt: startedAt,
     seq: startedAt,
-    messages: buildSeedThreadMessages(boundTask, runId, sessionId, initialPhase, startedAt),
+    messages: buildSeedThreadMessages(boundTask, runId, sessionId, initialPhase, startedAt, locale),
     activeResultSummary: null,
     activeRun: {
       runId,
       projectKey: WORKDESK_THREAD_PROJECT_KEY,
       sessionId,
       kind: 'workdesk_watch',
-      title: boundTask.title,
+      title: localizedTaskCopy.title,
       phaseLabel: initialPhase,
       taskId: boundTask.id,
       ...(modelLabel ? { modelLabel } : {}),

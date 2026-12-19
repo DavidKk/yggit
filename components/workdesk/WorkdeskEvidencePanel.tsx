@@ -14,6 +14,7 @@ import { getDriverMode, getGitDriver, useModeHref } from '@/lib/git/driver'
 import type { MessageKey, MessageParams } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
+import { resolveLocalizedPresetWatchCopy } from '@/lib/workdesk/agent-tasks'
 import { workdeskEngine } from '@/lib/workdesk/engine'
 import { buildWorkdeskGitHref, useWorkdeskProjectLookup } from '@/lib/workdesk/git-links'
 import { recordWorkdeskHandoffEpisode } from '@/lib/workdesk/handoff'
@@ -111,6 +112,46 @@ export function WorkdeskEvidencePanel({
   }
 
   const organizationGroupName = card.id === 'standard-project-organization' && activeItem ? (activeItem.repoAlias || activeItem.name.replace(/^分组:\s*/, '')).trim() : ''
+
+  const localizedWatchCopy = watchTask ? resolveLocalizedPresetWatchCopy(watchTask, (key) => t(key as MessageKey)) : null
+
+  const resolveWatchPhaseText = (rawPhase?: string): string => {
+    if (!rawPhase) {
+      return t('workdesk.customTasks.runningDefaultPhase' as MessageKey) || 'Probing repository contexts…'
+    }
+    if (rawPhase === '正在准备检查并探测本地仓库…' || rawPhase === '正在并发探测本地仓库变更上下文…' || /^已收集\s+\d+\s+个仓库/.test(rawPhase)) {
+      return t('workdesk.customTasks.watchScanningPhase' as MessageKey)
+    }
+    const scannedMatch = rawPhase.match(/^已扫描\s+(\d+)\s+个本地仓库/)
+    if (scannedMatch) {
+      return t('workdesk.customTasks.watchScannedReposPhase' as MessageKey, { count: Number(scannedMatch[1]) })
+    }
+    const evalMatch = rawPhase.match(/^正在调用模型（([^）]+)）语义评估\s+(\d+)\/(\d+)/)
+    if (evalMatch) {
+      return t('workdesk.customTasks.watchEvalModelPhase' as MessageKey, {
+        model: evalMatch[1],
+        shown: Number(evalMatch[2]),
+        total: Number(evalMatch[3]),
+      })
+    }
+    if (rawPhase === '正在评估模型规则并生成证据…') {
+      return t('workdesk.customTasks.runningDefaultPhase' as MessageKey) || 'Evaluating watch rule…'
+    }
+    return rawPhase
+  }
+
+  const resolveWatchStatusBanner = (task: WorkdeskAgentTask): string => {
+    if (task.lastRunStatus === 'no_model') {
+      return t('workdesk.customTasks.noModelBanner' as MessageKey) || task.lastRunMessage || ''
+    }
+    if (task.lastRunMessage === '检查已取消。') {
+      return t('workdesk.customTasks.watchCancelled' as MessageKey) || task.lastRunMessage
+    }
+    if (task.lastRunMessage === '后台检查失败。' || task.lastRunMessage === 'Agent 规则执行失败') {
+      return t('workdesk.customTasks.watchFailed' as MessageKey) || task.lastRunMessage
+    }
+    return task.lastRunMessage || ''
+  }
 
   const handleMarkOrganizationSettled = async () => {
     if (!organizationGroupName || markingOrganizedGroup) return
@@ -484,7 +525,9 @@ export function WorkdeskEvidencePanel({
                 <span className="size-1.5 rounded-full bg-accent" />
                 {t('workdesk.detail.problemDesc')}
               </span>
-              <p className="pl-3 text-xs leading-relaxed text-ink">{watchTask.description?.trim() || watchTask.instruction}</p>
+              <p className="pl-3 text-xs leading-relaxed text-ink">
+                {localizedWatchCopy?.description?.trim() || localizedWatchCopy?.instruction || watchTask.description?.trim() || watchTask.instruction}
+              </p>
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="flex items-center gap-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
@@ -492,8 +535,10 @@ export function WorkdeskEvidencePanel({
                 {t('workdesk.detail.riskTitle')}
               </span>
               <p className="pl-3 text-xs leading-relaxed text-ink-muted">
-                {watchTask.description?.trim() && watchTask.instruction?.trim() && watchTask.description.trim() !== watchTask.instruction.trim()
-                  ? watchTask.instruction
+                {localizedWatchCopy?.description?.trim() &&
+                localizedWatchCopy?.instruction?.trim() &&
+                localizedWatchCopy.description.trim() !== localizedWatchCopy.instruction.trim()
+                  ? localizedWatchCopy.instruction
                   : t('workdesk.customTasks.emptyWatchRiskHint' as MessageKey)}
               </p>
             </div>
@@ -525,9 +570,7 @@ export function WorkdeskEvidencePanel({
                       </Link>
                     )}
                   </div>
-                  <p className="mt-0.5 truncate text-[11px] text-ink-muted">
-                    {activePhase || t('workdesk.customTasks.runningDefaultPhase' as MessageKey) || 'Probing repository contexts…'}
-                  </p>
+                  <p className="mt-0.5 truncate text-[11px] text-ink-muted">{resolveWatchPhaseText(activePhase)}</p>
                 </div>
               </div>
               {onStopWatchRun && (
@@ -537,9 +580,9 @@ export function WorkdeskEvidencePanel({
                 </Button>
               )}
             </div>
-          ) : (watchTask.lastRunStatus === 'no_model' || watchTask.lastRunStatus === 'error') && watchTask.lastRunMessage ? (
+          ) : (watchTask.lastRunStatus === 'no_model' || watchTask.lastRunStatus === 'error') && (watchTask.lastRunStatus === 'no_model' || watchTask.lastRunMessage) ? (
             <div data-testid="watch-task-run-status-banner" className="mt-3 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-ink">
-              {watchTask.lastRunMessage}
+              {resolveWatchStatusBanner(watchTask)}
             </div>
           ) : null}
           <div className="mt-4 flex flex-wrap items-center gap-2">

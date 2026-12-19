@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { LuArrowLeft, LuCheck, LuLayoutDashboard, LuLayoutGrid, LuPin, LuPlay, LuRadar, LuRefreshCw, LuSparkles } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -15,7 +15,7 @@ import { navigateToPreviousPage, withReturnTo } from '@/lib/navigation/detail-re
 import { listSkills, subscribeSkills } from '@/lib/skills/storage'
 import type { AwarenessEventKind, SkillDescriptor } from '@/lib/skills/types'
 import { cn } from '@/lib/utils'
-import { type AgentTaskCategory, cleanScopeList, findWorkdeskTaskForSkill, inferWorkdeskDefaultsForSkill, WORKDESK_PRESET_I18N_KEYS } from '@/lib/workdesk/agent-tasks'
+import { type AgentTaskCategory, cleanScopeList, findWorkdeskTaskForSkill, inferWorkdeskDefaultsForSkill, resolveLocalizedPresetWatchCopy } from '@/lib/workdesk/agent-tasks'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
 import { WorkdeskTaskProjectMarksCard } from './WorkdeskTaskProjectMarksCard'
@@ -71,6 +71,8 @@ interface WorkdeskRuleDetailEditorProps {
 
 export function WorkdeskRuleDetailEditor({ targetId }: WorkdeskRuleDetailEditorProps) {
   const t = useT()
+  const tRef = useRef(t)
+  tRef.current = t
   const router = useRouter()
   const searchParams = useSearchParams()
   const modeHref = useModeHref()
@@ -123,7 +125,8 @@ export function WorkdeskRuleDetailEditor({ targetId }: WorkdeskRuleDetailEditorP
       setRepoFilter(task.repoFilter?.length ? [...task.repoFilter] : [])
       setBranchFilter(task.branchFilter?.length ? [...task.branchFilter] : [])
       setPathFilter(task.pathFilter?.length ? [...task.pathFilter] : [])
-      setInstruction(task.instruction || skill?.compactHint || skill?.description || '')
+      const localizedTask = resolveLocalizedPresetWatchCopy(task, (key) => tRef.current(key as MessageKey))
+      setInstruction(localizedTask.instruction || skill?.compactHint || skill?.description || '')
       return
     }
     if (skill) {
@@ -157,10 +160,19 @@ export function WorkdeskRuleDetailEditor({ targetId }: WorkdeskRuleDetailEditorP
     )
   }
 
-  const presetKeys = skill?.presetId && !skill.isCustomized ? WORKDESK_PRESET_I18N_KEYS[skill.presetId] : undefined
-  const localizedTitle = presetKeys ? t(presetKeys.titleKey as MessageKey) : undefined
-  const displayTitle = localizedTitle && !localizedTitle.startsWith('workdesk.customTasks.') ? localizedTitle : skill?.name || task?.title || targetId
-  const displayDesc = skill?.description || task?.description || ''
+  const resolvedCopy = resolveLocalizedPresetWatchCopy(
+    {
+      presetId: skill?.presetId || task?.presetId,
+      skillId: skill?.id || task?.skillId,
+      isCustomized: Boolean(skill?.isCustomized ?? task?.isCustomized),
+      title: skill?.name || task?.title || targetId,
+      description: skill?.description || task?.description || '',
+      instruction: task?.instruction || skill?.compactHint || skill?.description || '',
+    },
+    (key) => t(key as MessageKey)
+  )
+  const displayTitle = resolvedCopy.title || targetId
+  const displayDesc = resolvedCopy.description || ''
 
   const toggleTriggerEvent = (ev: AwarenessEventKind) => {
     setEvents((prev) => (prev.includes(ev) ? prev.filter((item) => item !== ev) : [...prev, ev]))

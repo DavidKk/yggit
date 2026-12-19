@@ -8,7 +8,7 @@ import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { WorkItem } from '@/lib/workdesk/types'
 
-import { getItemCardSummary, localizeWorkdeskSummary } from './workdesk-detail-helpers'
+import { getItemCardSummary, localizeWorkdeskItemName, localizeWorkdeskSummary } from './workdesk-detail-helpers'
 
 interface WorkdeskTaskItemCardProps {
   item: WorkItem
@@ -165,12 +165,12 @@ export function WorkdeskTaskItemCard({
             onCardClick(e, item)
           }
         }}
-        aria-label={`${item.repoAlias ? `${item.repoAlias} · ${item.name}` : item.name} - ${localizeWorkdeskSummary(item.summary, t)}`}
+        aria-label={`${item.repoAlias ? `${item.repoAlias} · ${localizeWorkdeskItemName(item.name, t)}` : localizeWorkdeskItemName(item.name, t)} - ${localizeWorkdeskSummary(item.summary, t)}`}
       >
         {/* Top row: Title + Quick Quote to Agent + Status Dot */}
         <div className="flex w-full items-start justify-between gap-2">
           <span className="line-clamp-1 text-xs font-semibold leading-tight text-ink transition-colors group-hover:text-ink-vivid">
-            {item.repoAlias ? `${item.repoAlias} · ${item.name}` : item.name}
+            {item.repoAlias ? `${item.repoAlias} · ${localizeWorkdeskItemName(item.name, t)}` : localizeWorkdeskItemName(item.name, t)}
           </span>
 
           {/* Right Status Dot & Agent Quick Action */}

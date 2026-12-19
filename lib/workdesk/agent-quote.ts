@@ -1,7 +1,9 @@
+import { localizeWorkdeskSummary } from '@/components/workdesk/workdesk-detail-helpers'
 import { type AgentReference, quoteToAgent, quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import { resolveApprovalCopyLocale } from '@/lib/agent/approval-summary-copy'
+import { type MessageKey, translateByLocale } from '@/lib/i18n'
 import type { Locale } from '@/lib/i18n/locales'
-import type { WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
+import { resolveLocalizedPresetWatchCopy, type WorkdeskAgentTask } from '@/lib/workdesk/agent-tasks'
 import { isWorkdeskBatchCapableTask } from '@/lib/workdesk/task-registry'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
@@ -50,6 +52,19 @@ const CARD_QUOTE_INSPECT_TEMPLATES: Record<Locale, (title: string, id: string, s
   'pt-BR': (title, id, scope) => `Analise e ajude com a tarefa Workdesk [${title}] (taskId: ${id}, escopo: ${scope}).`,
 }
 
+const CARD_WATCH_QUOTE_TEMPLATES: Record<Locale, (title: string, rule: string, scope: string) => string> = {
+  en: (title, rule, scope) => `Please inspect and evaluate Workdesk watch task [${title}]:\n- Watch rule: ${rule}\n- Scope: ${scope}`,
+  zh: (title, rule, scope) => `请协助检查并评估工作台关注任务【${title}】：\n- 关注规则：${rule}\n- 适用范围：${scope}`,
+  cht: (title, rule, scope) => `請協助檢查並評估工作台關注任務【${title}】：\n- 關注規則：${rule}\n- 適用範圍：${scope}`,
+  ja: (title, rule, scope) => `Workdesk ウォッチタスク「${title}」を確認・評価してください:\n- 監視ルール: ${rule}\n- 対象範囲: ${scope}`,
+  ko: (title, rule, scope) => `Workdesk 감시 작업 [${title}]을 검토하고 평가해 주세요:\n- 감시 규칙: ${rule}\n- 적용 범위: ${scope}`,
+  fr: (title, rule, scope) => `Veuillez inspecter et évaluer la tâche de surveillance Workdesk [${title}] :\n- Règle : ${rule}\n- Portée : ${scope}`,
+  de: (title, rule, scope) => `Bitte prüfen und bewerten Sie die Workdesk-Überwachungsaufgabe [${title}]:\n- Regel: ${rule}\n- Bereich: ${scope}`,
+  es: (title, rule, scope) => `Revisa y evalúa la tarea de vigilancia de Workdesk [${title}]:\n- Regla: ${rule}\n- Alcance: ${scope}`,
+  ru: (title, rule, scope) => `Проверьте и оцените задачу отслеживания Workdesk [${title}]:\n- Правило: ${rule}\n- Область: ${scope}`,
+  'pt-BR': (title, rule, scope) => `Inspecione e avalie a tarefa de monitoramento do Workdesk [${title}]:\n- Regra: ${rule}\n- Escopo: ${scope}`,
+}
+
 /**
  * Dispatch a board card or task set header quote to Yggi Agent with structured queue instructions when supported across all 10 locales.
  */
@@ -82,7 +97,10 @@ export function buildWorkdeskItemReference(params: {
 }): AgentReference {
   const { card, cardTitle, locale, target, getCrAnalysis, includeBranchInTitle = false } = params
   const cr = getCrAnalysis(card.id, target, locale)
-  const isEn = locale.startsWith('en')
+  const isZh = locale === 'zh' || locale === 'cht' || locale.startsWith('zh-') || locale.startsWith('zh_')
+  const isEn = !isZh
+  const localizer = (key: MessageKey, params?: Record<string, string | number>) => translateByLocale(locale, key, params)
+  const localizedSummary = localizeWorkdeskSummary(target.summary, localizer)
   const targetBranchMeta = typeof target.meta?.targetBranch === 'string' ? target.meta.targetBranch : ''
   const snippetMeta = typeof target.meta?.codeSnippet === 'string' ? target.meta.codeSnippet : ''
   const extraLines = [
@@ -98,7 +116,7 @@ export function buildWorkdeskItemReference(params: {
     ? `Please assist in resolving workdesk task [${cardTitle}]:
 - Target project: ${target.repoAlias || target.repoId}
 - Target branch: ${target.name}
-${extraLines ? `${extraLines}\n` : ''}- Problem description: ${target.summary}
+${extraLines ? `${extraLines}\n` : ''}- Problem description: ${localizedSummary}
 - Root cause: ${cr.cause}
 - Potential risk: ${cr.risk}
 - Recommended solution:
@@ -108,7 +126,7 @@ Please refer to the recommended solution above to assist with execution or autom
     : `请协助处理工作台任务【${cardTitle}】：
 - 目标项目: ${target.repoAlias || target.repoId}
 - 目标分支: ${target.name}
-${extraLines ? `${extraLines}\n` : ''}- 问题描述: ${target.summary}
+${extraLines ? `${extraLines}\n` : ''}- 问题描述: ${localizedSummary}
 - 产生原因: ${cr.cause}
 - 潜在风险: ${cr.risk}
 - 推荐解决方案:
@@ -129,7 +147,7 @@ ${cr.solution}
     repoId: target.repoId,
     repoAlias: target.repoAlias,
     branch: target.name,
-    summary: target.summary,
+    summary: localizedSummary,
     solution: cr.solution,
   }
 }
@@ -139,11 +157,15 @@ ${cr.solution}
  */
 export function dispatchWorkdeskTaskToAgent({ card, cardTitle, locale, matchedAgentTask, target, getCrAnalysis }: SendWorkdeskTaskToAgentParams) {
   if (!target && matchedAgentTask) {
+    const resolvedLocale = resolveApprovalCopyLocale(locale)
+    const localizedTask = resolveLocalizedPresetWatchCopy(matchedAgentTask, (key) => translateByLocale(resolvedLocale, key as MessageKey))
+    const displayTitle = localizedTask.title || cardTitle
+    const ruleText = localizedTask.instruction || localizedTask.description || displayTitle
     quoteWorkdeskTaskToAgent({
-      title: cardTitle,
+      title: displayTitle,
       taskId: card.id,
       scope: card.scope,
-      prompt: `请协助检查并评估工作台关注任务【${cardTitle}】：\n- 关注规则：${matchedAgentTask.instruction}\n- 适用范围：${card.scope}`,
+      prompt: CARD_WATCH_QUOTE_TEMPLATES[resolvedLocale](displayTitle, ruleText, card.scope),
     })
     return
   }

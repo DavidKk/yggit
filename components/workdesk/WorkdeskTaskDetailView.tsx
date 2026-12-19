@@ -25,7 +25,7 @@ import { projectAgentTaskItems, projectAgentTaskToCard, useWorkdeskAgentTasks } 
 import { useWorkdeskMultiSelect } from './useWorkdeskMultiSelect'
 import { useWorkdeskWatchRunController } from './useWorkdeskWatchRunController'
 import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
-import { getCrAnalysis, getItemCardSummary, getItemProblemTitle } from './workdesk-detail-helpers'
+import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
 import { CARD_I18N_MAP } from './WorkdeskCard'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
 import { WORKDESK_DEAL_KEYFRAMES, WorkdeskTaskItemCard } from './WorkdeskTaskItemCard'
@@ -216,13 +216,24 @@ export function WorkdeskTaskDetailView({
     }
   }, [agentLoading, effectiveCard, initialCard?.categorySource, isLoading, matchedAgentTask, modeHref, onCollapse, router, taskId, taskItems.length])
 
+  const cardTitle = useMemo(() => {
+    if (!effectiveCard) return ''
+    const i18nKey = CARD_I18N_MAP[effectiveCard.id]
+    const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
+    if (rawTitle && !rawTitle.startsWith('workdesk.cards.')) return rawTitle
+    const presetKeyEntry = effectiveCard.groupKey.startsWith('agent:') ? WORKDESK_PRESET_I18N_KEYS[effectiveCard.groupKey.slice('agent:'.length)] : undefined
+    const presetRawTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
+    if (presetRawTitle && !presetRawTitle.startsWith('workdesk.customTasks.')) return presetRawTitle
+    return effectiveCard.title
+  }, [effectiveCard, t])
+
   // Inject context into Git Agent
   useEffect(() => {
     if (effectiveCard && activeItem) {
       setWorkdeskContext({
         source: 'workdesk',
         taskId: effectiveCard.id,
-        taskTitle: effectiveCard.title,
+        taskTitle: cardTitle || effectiveCard.title,
         activeItemId: activeItem.id,
         repoIdentity: activeItem.repoId,
         repoAlias: activeItem.repoAlias,
@@ -230,13 +241,13 @@ export function WorkdeskTaskDetailView({
         evidenceCommits: activeItem.commit ? [activeItem.commit] : [],
         evidencePaths: activeItem.paths || [],
         state: activeItem.state,
-        summary: activeItem.summary,
+        summary: localizeWorkdeskSummary(activeItem.summary, t),
       })
     }
     return () => {
       setWorkdeskContext(null)
     }
-  }, [effectiveCard, activeItem])
+  }, [effectiveCard, activeItem, cardTitle, t])
 
   // Cascade card dealing animation on initial open
   const isInitialMultiple = Boolean((initialCard && initialCard.itemIds && initialCard.itemIds.length > 1) || (initialItems && initialItems.length > 1))
@@ -354,17 +365,6 @@ export function WorkdeskTaskDetailView({
       return { ...prev, itemIds: ids }
     })
   }, [])
-
-  const cardTitle = useMemo(() => {
-    if (!effectiveCard) return ''
-    const i18nKey = CARD_I18N_MAP[effectiveCard.id]
-    const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
-    if (rawTitle && !rawTitle.startsWith('workdesk.cards.')) return rawTitle
-    const presetKeyEntry = effectiveCard.groupKey.startsWith('agent:') ? WORKDESK_PRESET_I18N_KEYS[effectiveCard.groupKey.slice('agent:'.length)] : undefined
-    const presetRawTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
-    if (presetRawTitle && !presetRawTitle.startsWith('workdesk.customTasks.')) return presetRawTitle
-    return effectiveCard.title
-  }, [effectiveCard, t])
 
   const {
     activeRunId: activeWatchRunId,

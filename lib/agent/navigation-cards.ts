@@ -1,5 +1,6 @@
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentSuggestionNavigationLink } from '@/lib/agent/types'
-import type { WorkdeskAgentTask, WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
+import { type MessageKey, translateByLocale } from '@/lib/i18n'
+import { resolveLocalizedPresetWatchCopy, type WorkdeskAgentTask, type WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
 
 function nextNavCardId(): string {
   return `nav-card-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -44,8 +45,11 @@ export function buildWorkdeskWatchNavigationCard(params: {
   status: 'ok' | 'no_model' | 'error'
   runId: string
   summary: string
+  locale?: string
 }): AgentPersistedSuggestionCard {
-  const { task, matches, status, runId, summary } = params
+  const { task, matches, status, runId, summary, locale } = params
+  const localizedTitle = locale ? resolveLocalizedPresetWatchCopy(task, (key) => translateByLocale(locale, key as MessageKey)).title : task.title
+  const failedSuffix = locale ? translateByLocale(locale, 'workdesk.customTasks.statusError' as MessageKey) || 'Failed' : 'Failed'
   const links: AgentSuggestionNavigationLink[] = [
     {
       id: `nav-watch-${task.id}`,
@@ -79,7 +83,7 @@ export function buildWorkdeskWatchNavigationCard(params: {
 
   return {
     id: nextNavCardId(),
-    title: status === 'error' ? `${task.title} · Failed` : task.title,
+    title: status === 'error' ? `${localizedTitle} · ${failedSuffix}` : localizedTitle,
     reason: summary.split('\n')[0]?.slice(0, 180),
     navigationLinks: dedupeNavigationLinks(links),
     externalTraceRunId: runId,

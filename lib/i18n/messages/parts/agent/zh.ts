@@ -5,12 +5,14 @@ import { toolEmbeddingZh } from './embedding-locales'
 import { mcpInboundZh } from './mcp-inbound-locales'
 import { memoryZh } from './memory-locales'
 import { platformAuthZh } from './platform-auth-locales'
+import { quoteZh } from './quote-locales'
 import { systemPromptZh } from './system-prompt-locales'
 import { teamZh } from './team-locales'
 
 export const gitAgentZh: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     branchAudit: branchAuditZh,
+    quotes: quoteZh,
     barDragHint: '按住拖动位置',
     storageTitle: '缓存与本地数据',
     storageDesc: '管理本应用使用的 IndexedDB。',
@@ -235,6 +237,11 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     proactiveActionView: '查看任务',
     proactiveActionQuote: '引用追问',
     proactiveDismiss: '稍后再说',
+    proactiveDeltaPrompt: '结合最新仓库增量快照 ({snapshotId})，帮我展开分析刚才简报里的重点项并给出下一步可执行方案。',
+    proactiveGenericPrompt: '请协助处理任务【{repo} / {branch}】: {summary}',
+    proactiveAnomalyVanished: '{branch} 检测到引用消失（{prev}{curr}）：{summary}',
+    proactiveAnomalyRewritten: '{branch} 检测到历史变动（{prev}{curr}）：{summary}',
+    proactiveWorkdeskHeadlines: '工作台当前重点待办：{items}。',
     endpointDesc: 'OpenAPI 规范的服务基地址。',
     endpointQuickFill: '本地服务建议:',
     requestFailed: '请求失败',

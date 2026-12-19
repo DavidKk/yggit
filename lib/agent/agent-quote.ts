@@ -119,28 +119,30 @@ export function quotePromptToAgent(prompt: string, target?: AgentQuoteTarget) {
 }
 
 export function quoteBranchToAgent(branch: string, isRemote?: boolean, repoId?: string) {
-  const title = `分支: ${branch}`
-  const prompt = `请协助分析分支 ${branch}${isRemote ? ' (远端)' : ''} 的代码改动、合并状态与协同处理建议。`
+  const remoteTag = isRemote ? tNow('gitAgent.quotes.remoteSuffix') : ''
+  const title = tNow('gitAgent.quotes.branchTitle', { branch })
+  const prompt = tNow('gitAgent.quotes.branchPrompt', { branch, remoteTag })
   quoteToAgent({ title, kind: 'branch', branch, repoId, prompt })
 }
 
 export function quoteCommitToAgent(commit: { hash: string; summary: string; author?: string }, repoId?: string) {
   const shortHash = commit.hash.slice(0, 7)
-  const title = `提交 ${shortHash}: ${commit.summary}`
-  const prompt = `请协助复核提交 ${shortHash}（"${commit.summary}"）的代码变更内容、影响范围与潜在风险。`
+  const title = tNow('gitAgent.quotes.commitTitle', { hash: shortHash, summary: commit.summary })
+  const prompt = tNow('gitAgent.quotes.commitPrompt', { hash: shortHash, summary: commit.summary })
   quoteToAgent({ title, kind: 'commit', commit: commit.hash, summary: commit.summary, author: commit.author, repoId, prompt })
 }
 
 export function quoteFileToAgent(filePath: string, status?: string, repoId?: string) {
   const fileName = filePath.split('/').pop() || filePath
-  const title = `文件: ${fileName}`
-  const prompt = `请协助诊断文件 ${filePath}${status ? ` (${status})` : ''} 的改动逻辑与优化建议。`
+  const title = tNow('gitAgent.quotes.fileTitle', { name: fileName })
+  const statusSuffix = status ? ` (${status})` : ''
+  const prompt = tNow('gitAgent.quotes.filePrompt', { path: filePath, statusSuffix })
   quoteToAgent({ title, kind: 'file', path: filePath, summary: status, repoId, prompt })
 }
 
 export function quoteFolderToAgent(folderPath: string, repoId?: string) {
-  const title = `目录: ${folderPath}`
-  const prompt = `请协助排查目录 ${folderPath} 下的变更范围与模块影响。`
+  const title = tNow('gitAgent.quotes.folderTitle', { path: folderPath })
+  const prompt = tNow('gitAgent.quotes.folderPrompt', { path: folderPath })
   quoteToAgent({ title, kind: 'folder', folder: folderPath, repoId, prompt })
 }
 
@@ -157,27 +159,31 @@ export function quoteBranchFolderToAgent(folderPath: string, branches: string[],
 }
 
 export function quoteTagToAgent(tagName: string, commitHash?: string, repoId?: string) {
-  const title = `标签: ${tagName}`
-  const prompt = `请协助检查发布标签 ${tagName}${commitHash ? ` (${commitHash.slice(0, 7)})` : ''} 的关联版本与变更集。`
+  const title = tNow('gitAgent.quotes.tagTitle', { tag: tagName })
+  const commitSuffix = commitHash ? ` (${commitHash.slice(0, 7)})` : ''
+  const prompt = tNow('gitAgent.quotes.tagPrompt', { tag: tagName, commitSuffix })
   quoteToAgent({ title, kind: 'tag', tag: tagName, commit: commitHash, repoId, prompt })
 }
 
 export function quoteRemoteToAgent(remoteName: string, url?: string, repoId?: string) {
-  const title = `远端: ${remoteName}`
-  const prompt = `请协助检查远端仓库 ${remoteName}${url ? ` (${url})` : ''} 的连接与同步状态。`
+  const title = tNow('gitAgent.quotes.remoteTitle', { remote: remoteName })
+  const urlSuffix = url ? ` (${url})` : ''
+  const prompt = tNow('gitAgent.quotes.remotePrompt', { remote: remoteName, urlSuffix })
   quoteToAgent({ title, kind: 'remote', remote: remoteName, summary: url, repoId, prompt })
 }
 
 export function quoteWorktreeToAgent(worktreePath: string, branch?: string, repoId?: string) {
   const dirName = worktreePath.split('/').pop() || worktreePath
-  const title = `工作树: ${dirName}`
-  const prompt = `请协助检查工作树 ${worktreePath}${branch ? ` (分支: ${branch})` : ''} 的工作状态与清理建议。`
+  const title = tNow('gitAgent.quotes.worktreeTitle', { name: dirName })
+  const branchSuffix = branch ? tNow('gitAgent.quotes.worktreeBranchSuffix', { branch }) : ''
+  const prompt = tNow('gitAgent.quotes.worktreePrompt', { path: worktreePath, branchSuffix })
   quoteToAgent({ title, kind: 'worktree', worktree: worktreePath, branch, repoId, prompt })
 }
 
 export function quoteStashToAgent(stashName: string, message?: string, repoId?: string) {
-  const title = `暂存: ${stashName}`
-  const prompt = `请协助查看暂存记录 ${stashName}${message ? ` (${message})` : ''} 的改动内容与恢复建议。`
+  const title = tNow('gitAgent.quotes.stashTitle', { stash: stashName })
+  const msgSuffix = message ? ` (${message})` : ''
+  const prompt = tNow('gitAgent.quotes.stashPrompt', { stash: stashName, msgSuffix })
   quoteToAgent({ title, kind: 'stash', stash: stashName, summary: message, repoId, prompt })
 }
 
@@ -205,7 +211,7 @@ export function quoteCodeLinesToAgent(params: {
     params.mrNumber ? `MR/PR #${params.mrNumber}` : undefined,
   ].filter(Boolean)
   const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : ''
-  const prompt = `请分析并评审 ${title}${metaSuffix} 这段代码：\n\`\`\`\n${trimmedCode}\n\`\`\``
+  const prompt = tNow('gitAgent.quotes.codePrompt', { target: title, meta: metaSuffix, code: trimmedCode })
   quoteToAgent(
     {
       title,
@@ -238,7 +244,7 @@ export function quoteWorkdeskTaskToAgent(params: {
   mode?: 'append' | 'replace'
 }) {
   const { title, prompt, target, mode, ...rest } = params
-  const defaultPrompt = prompt || `请协助分析并处理任务【${title}】。`
+  const defaultPrompt = prompt || tNow('gitAgent.quotes.taskDefaultPrompt', { title })
   quoteToAgent(
     {
       title,

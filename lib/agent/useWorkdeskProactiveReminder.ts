@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { localizeWorkdeskSummary } from '@/components/workdesk/workdesk-detail-helpers'
 import { useAgent } from '@/lib/agent/agent-context'
 import { quoteWorkdeskTaskToAgent } from '@/lib/agent/agent-quote'
 import type { GitProjectView } from '@/lib/git/types'
@@ -172,6 +173,8 @@ function useOptionalRouter(): ReturnType<typeof useRouter> | null {
 
 export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
   const t = useT()
+  const tRef = useRef(t)
+  tRef.current = t
   const router = useOptionalRouter()
   const { activeRepo, activeBranch = '', sendMessage, isProcessing, setDockMode, config, activeProfileId } = useAgent()
 
@@ -279,7 +282,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
         cardId: item.cardId,
         severity: item.state === 'bad' ? 'blocking' : 'warning',
         kind: item.cardId,
-        headline: `${item.name}: ${item.summary}`,
+        headline: `${item.name}: ${localizeWorkdeskSummary(item.summary, tRef.current)}`,
       }))
 
     void runProactiveDeltaBriefing({
@@ -369,7 +372,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
           setSessionSnoozed(true)
           setDeltaBriefing(null)
         }
-        const followUpPrompt = `结合最新仓库增量快照 (${deltaBriefing.snapshotId})，帮我展开分析刚才简报里的重点项并给出下一步可执行方案。`
+        const followUpPrompt = t('gitAgent.proactiveDeltaPrompt', { snapshotId: deltaBriefing.snapshotId })
         return {
           id: briefingId,
           cardId: targetCardId,
@@ -377,9 +380,9 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
           repoAlias: deltaBriefing.skeleton.repoAlias,
           branchName: deltaBriefing.skeleton.anomalies[0]?.branch || activeBranch || 'main',
           summary: `${deltaBriefing.skeleton.totalCommits} commits`,
-          title: t('gitAgent.proactiveBadge') || '工作台增量简报',
+          title: t('gitAgent.proactiveBadge') || 'Workdesk Delta Briefing',
           message: deltaBriefing.message,
-          actionLabel: t('gitAgent.proactiveActionAssist') || '让 Agent 协助',
+          actionLabel: t('gitAgent.proactiveActionAssist') || 'Ask Agent',
           agentPrompt: followUpPrompt,
           detailsUrl,
           dismiss: handleBriefDismiss,
@@ -427,49 +430,53 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
     const compositeId = `${targetItem.repoId}:${targetItem.cardId}:${targetItem.name}`
     const branchName = targetItem.name || 'main'
 
-    let title = t('gitAgent.proactiveTitle') || 'Git Agent 待办建议'
+    let title = t('gitAgent.proactiveTitle') || 'Git Agent Suggestion'
     let message = ''
-    let actionLabel = t('gitAgent.proactiveActionAssist') || '让 Agent 协助'
+    let actionLabel = t('gitAgent.proactiveActionAssist') || 'Ask Agent'
     let agentPrompt = ''
 
+    const localizedSummary = localizeWorkdeskSummary(targetItem.summary, t)
+    const lowerSummary = localizedSummary.toLowerCase()
+
     if (targetItem.cardId === 'sync-default-branches') {
-      if (targetItem.summary?.includes('本地领先') || targetItem.summary?.includes('未推送')) {
-        title = t('gitAgent.proactiveActionReview') || '待推送代码审查'
-        message = (t('gitAgent.proactiveReviewQuestion', { branch: branchName }) || '分支 {branch} 有待推送的代码变更，是否需要 Agent 协助代码审查？').replace(
-          '{branch}',
-          branchName
-        )
-        actionLabel = t('gitAgent.proactiveActionReview') || '代码审查'
-        agentPrompt = (t('gitAgent.proactiveReviewPrompt', { branch: branchName }) || '请协助对分支 {branch} 尚未推送的本地提交进行代码审查。').replace('{branch}', branchName)
+      if (targetItem.summary?.includes('本地领先') || targetItem.summary?.includes('未推送') || lowerSummary.includes('local is ahead') || lowerSummary.includes('unpushed')) {
+        title = t('gitAgent.proactiveActionReview') || 'Pending Commits Review'
+        message = t('gitAgent.proactiveReviewQuestion', { branch: branchName })
+        actionLabel = t('gitAgent.proactiveActionReview') || 'Review Code'
+        agentPrompt = t('gitAgent.proactiveReviewPrompt', { branch: branchName })
       } else {
-        title = t('gitAgent.proactiveActionSync') || '默认分支同步'
-        message = (t('gitAgent.proactiveSyncQuestion', { branch: branchName }) || '默认分支 {branch} 检测到远端有更新，是否需要 Agent 帮忙同步？').replace('{branch}', branchName)
-        actionLabel = t('gitAgent.proactiveActionSync') || '帮忙同步'
-        agentPrompt = (t('gitAgent.proactiveSyncPrompt', { branch: branchName }) || '请帮我将默认分支 {branch} 同步更新至最新的远端提交。').replace('{branch}', branchName)
+        title = t('gitAgent.proactiveActionSync') || 'Sync Default Branch'
+        message = t('gitAgent.proactiveSyncQuestion', { branch: branchName })
+        actionLabel = t('gitAgent.proactiveActionSync') || 'Sync Branch'
+        agentPrompt = t('gitAgent.proactiveSyncPrompt', { branch: branchName })
       }
     } else if (targetItem.cardId === 'merge-diverged-branches') {
-      title = t('gitAgent.proactiveActionMerge') || '分支合流变基'
-      message = (t('gitAgent.proactiveMergeQuestion', { branch: branchName }) || '分支 {branch} 与主分支产生分叉偏离，是否需要协助合流变基？').replace('{branch}', branchName)
-      actionLabel = t('gitAgent.proactiveActionMerge') || '协助合流'
-      agentPrompt = (t('gitAgent.proactiveMergePrompt', { branch: branchName }) || '请帮我分析分支 {branch} 的分叉偏离情况并协助合流/变基。').replace('{branch}', branchName)
+      title = t('gitAgent.proactiveActionMerge') || 'Merge / Rebase Branch'
+      message = t('gitAgent.proactiveMergeQuestion', { branch: branchName })
+      actionLabel = t('gitAgent.proactiveActionMerge') || 'Merge / Rebase'
+      agentPrompt = t('gitAgent.proactiveMergePrompt', { branch: branchName })
     } else if (targetItem.cardId === 'code-review-pending-push') {
-      title = t('gitAgent.proactiveActionReview') || '待推送代码审查'
-      message = (t('gitAgent.proactiveReviewQuestion', { branch: branchName }) || '分支 {branch} 有待推送的代码变更，是否需要 Agent 协助代码审查？').replace('{branch}', branchName)
-      actionLabel = t('gitAgent.proactiveActionReview') || '代码审查'
-      agentPrompt = (t('gitAgent.proactiveReviewPrompt', { branch: branchName }) || '请协助对分支 {branch} 尚未推送的本地提交进行代码审查。').replace('{branch}', branchName)
+      title = t('gitAgent.proactiveActionReview') || 'Pending Commits Review'
+      message = t('gitAgent.proactiveReviewQuestion', { branch: branchName })
+      actionLabel = t('gitAgent.proactiveActionReview') || 'Review Code'
+      agentPrompt = t('gitAgent.proactiveReviewPrompt', { branch: branchName })
     } else if (targetItem.cardId === 'worktree-parallel-dev') {
-      title = t('gitAgent.proactiveActionWorktree') || '工作区梳理建议'
-      message = t('gitAgent.proactiveWorktreeQuestion') || '检测到当前项目存在并行独立工作区，是否需要 Agent 协助梳理？'
-      actionLabel = t('gitAgent.proactiveActionWorktree') || '协助梳理'
-      agentPrompt = t('gitAgent.proactiveWorktreePrompt') || '请协助梳理当前项目的多个并行工作区状态。'
+      title = t('gitAgent.proactiveActionWorktree') || 'Parallel Worktree Review'
+      message = t('gitAgent.proactiveWorktreeQuestion')
+      actionLabel = t('gitAgent.proactiveActionWorktree') || 'Inspect Worktrees'
+      agentPrompt = t('gitAgent.proactiveWorktreePrompt')
     } else if (targetItem.cardId === 'standard-repo-hygiene') {
-      title = t('gitAgent.proactiveActionHygiene') || '分支命名规范建议'
-      message = (t('gitAgent.proactiveHygieneQuestion', { branch: branchName }) || '分支 {branch} 命名可能不符合规范，是否需要协助重命名？').replace('{branch}', branchName)
-      actionLabel = t('gitAgent.proactiveActionHygiene') || '协助规范'
-      agentPrompt = (t('gitAgent.proactiveHygienePrompt', { branch: branchName }) || '请协助检查分支 {branch} 的命名规范并给出规范重命名建议。').replace('{branch}', branchName)
+      title = t('gitAgent.proactiveActionHygiene') || 'Branch Naming Suggestion'
+      message = t('gitAgent.proactiveHygieneQuestion', { branch: branchName })
+      actionLabel = t('gitAgent.proactiveActionHygiene') || 'Rename Hint'
+      agentPrompt = t('gitAgent.proactiveHygienePrompt', { branch: branchName })
     } else {
-      message = targetItem.summary || targetItem.name
-      agentPrompt = `请协助处理任务【${targetItem.repoAlias} / ${targetItem.name}】: ${targetItem.summary}`
+      message = localizedSummary || targetItem.name
+      agentPrompt = t('gitAgent.proactiveGenericPrompt', {
+        repo: targetItem.repoAlias || targetItem.repoId,
+        branch: targetItem.name,
+        summary: localizedSummary || targetItem.name,
+      })
     }
 
     const detailsUrl = `/workdesk/tasks/${encodeURIComponent(targetItem.cardId)}/items/${encodeURIComponent(targetItem.id)}`
@@ -503,7 +510,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
         repoAlias: targetItem.repoAlias,
         repoId: targetItem.repoId,
         branch: targetItem.name,
-        summary: targetItem.summary,
+        summary: localizedSummary || targetItem.summary,
         taskId: targetItem.cardId,
         itemId: targetItem.id,
         target: 'sidebar',
@@ -519,7 +526,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
         repoAlias: targetItem.repoAlias,
         repoId: targetItem.repoId,
         branch: targetItem.name,
-        summary: targetItem.summary,
+        summary: localizedSummary || targetItem.summary,
         taskId: targetItem.cardId,
         itemId: targetItem.id,
         target: 'auto',
@@ -539,7 +546,7 @@ export function useWorkdeskProactiveReminder(projects?: GitProjectView[]) {
       repoId: targetItem.repoId,
       repoAlias: targetItem.repoAlias,
       branchName,
-      summary: targetItem.summary,
+      summary: localizedSummary || targetItem.summary,
       title,
       message,
       actionLabel,

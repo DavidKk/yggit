@@ -172,6 +172,9 @@ export interface WorkdeskMessages {
     standard: string
     organization: string
     review: string
+    remoteHealth?: string
+    caseSensitivity?: string
+    sensitiveSecrets?: string
     default: string
   }
   import: {
@@ -221,6 +224,14 @@ export interface WorkdeskMessages {
     mergeDivergedFallback: string
     standardFallback: string
     reviewFallback: string
+    remoteHealthMissing?: string
+    remoteHealthNoUrl?: string
+    remoteHealthArchived?: string
+    remoteHealthDisabled?: string
+    remoteHealthNotFound?: string
+    caseCollision?: string
+    caseRename?: string
+    sensitiveSecret?: string
   }
   ui?: {
     pendingTasksCount: string
@@ -403,6 +414,15 @@ export interface WorkdeskMessages {
     allReposCountTooltip: string
     conflictTrunkBanner: string
     conflictAskAgentBtn: string
+    noModelBanner?: string
+    watchScanningPhase?: string
+    watchScannedReposPhase?: string
+    watchEvalModelPhase?: string
+    watchDoneClean?: string
+    watchDoneMatched?: string
+    watchDoneMore?: string
+    watchCancelled?: string
+    watchFailed?: string
     presets: {
       sensitiveCommitTitle: string
       sensitiveCommitDesc: string
@@ -414,12 +434,12 @@ export interface WorkdeskMessages {
       hotfixDesc: string
       configEnvTitle: string
       configEnvDesc: string
-      trunkSyncConflict: { title: string; desc: string }
-      debugBypass: { title: string; desc: string }
-      scopeCreep: { title: string; desc: string }
-      crossRepoContract: { title: string; desc: string }
-      duplicateStash: { title: string; desc: string }
-      intentBehavior: { title: string; desc: string }
+      trunkSyncConflict: { title: string; desc: string; hint?: string }
+      debugBypass: { title: string; desc: string; hint?: string }
+      scopeCreep: { title: string; desc: string; hint?: string }
+      crossRepoContract: { title: string; desc: string; hint?: string }
+      duplicateStash: { title: string; desc: string; hint?: string }
+      intentBehavior: { title: string; desc: string; hint?: string }
     }
   }
   awareness?: {

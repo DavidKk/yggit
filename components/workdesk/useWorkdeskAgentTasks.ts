@@ -70,6 +70,9 @@ export function projectAgentTaskItems(task: WorkdeskAgentTask): WorkItem[] {
     meta: {
       isAgentWatchItem: true,
       watchInstruction: task.instruction,
+      ...(task.presetId ? { watchPresetId: task.presetId } : {}),
+      ...(task.skillId ? { watchSkillId: task.skillId } : {}),
+      ...(task.isCustomized ? { watchCustomized: true } : {}),
       ...(match.targetBranch ? { targetBranch: match.targetBranch } : {}),
       ...(match.codeSnippet ? { codeSnippet: match.codeSnippet } : {}),
       ...(match.detailsUrl ? { detailsUrl: match.detailsUrl } : {}),

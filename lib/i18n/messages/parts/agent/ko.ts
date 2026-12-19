@@ -5,11 +5,13 @@ import { gitAgentEn } from './en'
 import { generalMenusKo } from './general-menus-locales-cjk'
 import { memoryKo } from './memory-locales'
 import { permissionsKo } from './permissions-locales-cjk'
+import { quoteKo } from './quote-locales'
 import { systemPromptKo } from './system-prompt-locales-cjk'
 
 export const gitAgentKo: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentEn.gitAgent,
+    quotes: quoteKo,
     barDragHint: '드래그하여 위치 이동',
     barPlaceholder: 'Yggi에게 질문하기 (예: 오늘 머지 확인 / 브랜치 오염 조사)...',
     barAria: 'Yggi 도우미',
@@ -353,6 +355,11 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     proactiveActionWorktree: '정리하기',
     proactiveBadge: 'Workdesk 도우미',
     proactiveDismiss: '나중에',
+    proactiveDeltaPrompt: '델타 스냅샷 {snapshotId}의 핵심 내용을 자세히 분석하고 구체적인 다음 단계를 제안해 주세요.',
+    proactiveGenericPrompt: 'Workdesk 작업 [{repo} / {branch}] 검토를 도와주세요: {summary}',
+    proactiveAnomalyVanished: '{branch}에서 누락된 참조({prev}{curr}) 감지: {summary}',
+    proactiveAnomalyRewritten: '{branch}에서 히스토리 재작성({prev}{curr}) 감지: {summary}',
+    proactiveWorkdeskHeadlines: '현재 Workdesk 우선 작업: {items}.',
     proactiveHygienePrompt: '"{branch}" 브랜치 이름 규칙을 점검하고 표준 이름을 제안해 주세요.',
     proactiveHygieneQuestion: '"{branch}" 브랜치가 명명 규칙에 어긋날 수 있습니다. 이름 정리를 도와드릴까요?',
     proactiveMergePrompt: '"{branch}" 브랜치의 분기 상태를 분석하고 리베이스 또는 머지를 도와주세요.',

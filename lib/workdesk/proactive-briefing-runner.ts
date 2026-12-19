@@ -1,9 +1,11 @@
 'use client'
 
+import { localizeWorkdeskSummary } from '@/components/workdesk/workdesk-detail-helpers'
 import { DELTA_SNAPSHOT_TOOL_DEFINITION, DELTA_SNAPSHOT_TOOL_NAME, parseInspectDeltaArgs } from '@/lib/agent/delta-snapshot-tool'
 import { sendAgentCompletion } from '@/lib/agent/openapi-client'
 import { executeAgentTool } from '@/lib/agent/tools'
 import { AGENT_PRESETS, type AgentChatMessage, type EphemeralAgentConfig } from '@/lib/agent/types'
+import { DEFAULT_LOCALE, type MessageKey, readStoredLocale, translateByLocale } from '@/lib/i18n'
 import { mergeSkillsWithWorkdeskTasks, recordSkillAwarenessOutcome, selectAwarenessRulesForDelta } from '@/lib/skills/awareness'
 import { listSkills } from '@/lib/skills/storage'
 import { fetchWorkdeskAgentTasks } from '@/lib/workdesk/agent-tasks-client'
@@ -22,6 +24,7 @@ export interface RunProactiveDeltaBriefingInput {
   profileId?: string
   signal?: AbortSignal
   force?: boolean
+  locale?: string
 }
 
 export interface ProactiveDeltaBriefingOutput {
@@ -43,19 +46,29 @@ export function isCapableBriefingModel(config?: EphemeralAgentConfig, profileId?
   return false
 }
 
-function buildDeterministicBriefingFallback(skeleton: DeltaSkeletonL0): string | null {
+function buildDeterministicBriefingFallback(skeleton: DeltaSkeletonL0, locale = 'en'): string | null {
+  const localizer = (key: MessageKey, params?: Record<string, string | number>) => translateByLocale(locale, key, params)
   const parts: string[] = []
   const topAnomaly = skeleton.anomalies[0]
   if (topAnomaly) {
+    const anomalyKey: MessageKey = topAnomaly.kind === 'ref_vanished' ? 'gitAgent.proactiveAnomalyVanished' : 'gitAgent.proactiveAnomalyRewritten'
     parts.push(
-      `${topAnomaly.branch} 检测到 ${topAnomaly.kind === 'ref_vanished' ? '引用消失' : '历史变动'}（${topAnomaly.prevShortOid || '-'}${topAnomaly.currShortOid ? ` -> ${topAnomaly.currShortOid}` : ''}）：${topAnomaly.summary}`
+      translateByLocale(locale, anomalyKey, {
+        branch: topAnomaly.branch,
+        prev: topAnomaly.prevShortOid || '-',
+        curr: topAnomaly.currShortOid ? ` -> ${topAnomaly.currShortOid}` : '',
+        summary: localizeWorkdeskSummary(topAnomaly.summary, localizer),
+      })
     )
   }
 
   const blocking = skeleton.workdeskHeadlines.filter((h) => h.severity === 'blocking' || h.severity === 'warning').slice(0, 2)
   if (blocking.length > 0) {
-    const itemsText = blocking.map((h) => `[${h.headline}](/workdesk/tasks/${encodeURIComponent(h.cardId)}/items/${encodeURIComponent(h.itemId)})`).join('、')
-    parts.push(`工作台当前重点待办：${itemsText}。`)
+    const separator = locale.startsWith('zh') || locale === 'cht' ? '、' : ', '
+    const itemsText = blocking
+      .map((h) => `[${localizeWorkdeskSummary(h.headline, localizer)}](/workdesk/tasks/${encodeURIComponent(h.cardId)}/items/${encodeURIComponent(h.itemId)})`)
+      .join(separator)
+    parts.push(translateByLocale(locale, 'gitAgent.proactiveWorkdeskHeadlines', { items: itemsText }))
   }
 
   if (parts.length === 0) return null
@@ -68,12 +81,14 @@ async function synthesizeWithModel(
   config: EphemeralAgentConfig,
   profileId: string | undefined,
   repo: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  locale?: string
 ): Promise<string | null> {
   const systemPrompt = buildDeltaBriefingPrompt(skeleton, awarenessRules)
+  const localeHint = locale ? ` Respond in UI locale "${locale}".` : ''
   const messages: AgentChatMessage[] = [
     { id: 'sys_brief', role: 'system', content: systemPrompt, createdAt: 0 },
-    { id: 'usr_brief', role: 'user', content: 'Summarize the key repository changes in 1 to 2 concise paragraphs.', createdAt: Date.now() },
+    { id: 'usr_brief', role: 'user', content: `Summarize the key repository changes in 1 to 2 concise paragraphs.${localeHint}`, createdAt: Date.now() },
   ]
 
   for (let round = 0; round <= MAX_DRILLDOWN_ROUNDS; round += 1) {
@@ -157,12 +172,13 @@ export async function runProactiveDeltaBriefing(input: RunProactiveDeltaBriefing
   const effectiveSkills = mergeSkillsWithWorkdeskTasks(skills, agentTasks)
   const recall = await selectAwarenessRulesForDelta(effectiveSkills, { skeleton })
 
+  const resolvedLocale = input.locale || readStoredLocale() || DEFAULT_LOCALE
   let usedLlm = false
   let message: string | null = null
 
   if (isCapableBriefingModel(input.config, input.profileId)) {
     try {
-      message = await synthesizeWithModel(skeleton, recall.promptLines, input.config!, input.profileId, input.repo, input.signal)
+      message = await synthesizeWithModel(skeleton, recall.promptLines, input.config!, input.profileId, input.repo, input.signal, resolvedLocale)
       if (message) {
         usedLlm = true
       }
@@ -172,7 +188,7 @@ export async function runProactiveDeltaBriefing(input: RunProactiveDeltaBriefing
   }
 
   if (!message) {
-    message = buildDeterministicBriefingFallback(skeleton)
+    message = buildDeterministicBriefingFallback(skeleton, resolvedLocale)
   }
 
   if (!message) {

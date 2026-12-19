@@ -6,6 +6,7 @@ import { LuEyeOff, LuFolderGit2, LuRotateCcw, LuTriangleAlert } from 'react-icon
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle, TextInput } from '@/components/sk'
+import { localizeWorkdeskSummary } from '@/components/workdesk/workdesk-detail-helpers'
 import { getGitDriver } from '@/lib/git/driver'
 import { scoreSearchFields } from '@/lib/git/search-rank'
 import type { GitProjectView } from '@/lib/git/types'
@@ -237,7 +238,7 @@ export function WorkdeskTaskProjectMarksCard({ taskId }: WorkdeskTaskProjectMark
                         </>
                       )}
                     </div>
-                    {row.mark?.reason && <div className="mt-0.5 truncate text-[11px] text-ink-soft">{row.mark.reason}</div>}
+                    {row.mark?.reason && <div className="mt-0.5 truncate text-[11px] text-ink-soft">{localizeWorkdeskSummary(row.mark.reason, t)}</div>}
                   </div>
                   <SwitchToggle
                     size="sm"

@@ -112,34 +112,41 @@ export const WORKDESK_TASK_PRESETS: readonly WorkdeskTaskPreset[] = [
   },
 ]
 
-export const WORKDESK_PRESET_I18N_KEYS: Record<string, { titleKey: string; descKey: string }> = {
+export const WORKDESK_PRESET_I18N_KEYS: Record<string, { titleKey: string; descKey: string; hintKey: string }> = {
   preset_trunk_sync_conflict_watch: {
     titleKey: 'workdesk.customTasks.presets.trunkSyncConflict.title',
     descKey: 'workdesk.customTasks.presets.trunkSyncConflict.desc',
+    hintKey: 'workdesk.customTasks.presets.trunkSyncConflict.hint',
   },
   builtin_trunk_sync_conflict_watch: {
     titleKey: 'workdesk.customTasks.presets.trunkSyncConflict.title',
     descKey: 'workdesk.customTasks.presets.trunkSyncConflict.desc',
+    hintKey: 'workdesk.customTasks.presets.trunkSyncConflict.hint',
   },
   builtin_debug_bypass_and_halfbaked_watch: {
     titleKey: 'workdesk.customTasks.presets.debugBypass.title',
     descKey: 'workdesk.customTasks.presets.debugBypass.desc',
+    hintKey: 'workdesk.customTasks.presets.debugBypass.hint',
   },
   builtin_scope_creep_watch: {
     titleKey: 'workdesk.customTasks.presets.scopeCreep.title',
     descKey: 'workdesk.customTasks.presets.scopeCreep.desc',
+    hintKey: 'workdesk.customTasks.presets.scopeCreep.hint',
   },
   builtin_cross_repo_contract_watch: {
     titleKey: 'workdesk.customTasks.presets.crossRepoContract.title',
     descKey: 'workdesk.customTasks.presets.crossRepoContract.desc',
+    hintKey: 'workdesk.customTasks.presets.crossRepoContract.hint',
   },
   builtin_duplicate_and_stash_watch: {
     titleKey: 'workdesk.customTasks.presets.duplicateStash.title',
     descKey: 'workdesk.customTasks.presets.duplicateStash.desc',
+    hintKey: 'workdesk.customTasks.presets.duplicateStash.hint',
   },
   builtin_intent_vs_behavior_watch: {
     titleKey: 'workdesk.customTasks.presets.intentBehavior.title',
     descKey: 'workdesk.customTasks.presets.intentBehavior.desc',
+    hintKey: 'workdesk.customTasks.presets.intentBehavior.hint',
   },
 }
 
@@ -153,6 +160,27 @@ export function resolveSkillIdForTask(task: Pick<WorkdeskAgentTask, 'skillId' | 
     return LEGACY_PRESET_TO_SKILL_ID[task.presetId]
   }
   return task.presetId?.startsWith('builtin_') ? task.presetId : undefined
+}
+
+/**
+ * Resolve localized title, description, and rule instruction for built-in uncustomized Workdesk preset watch tasks.
+ */
+export function resolveLocalizedPresetWatchCopy(
+  task: Pick<WorkdeskAgentTask, 'presetId' | 'skillId' | 'isCustomized' | 'title' | 'description' | 'instruction'>,
+  translate: (key: string) => string
+): { title: string; description: string; instruction: string } {
+  const presetKey = !task.isCustomized ? resolveSkillIdForTask(task) || task.presetId : undefined
+  const entry = presetKey ? WORKDESK_PRESET_I18N_KEYS[presetKey] : undefined
+  const pickTranslated = (key: string | undefined, fallback: string) => {
+    if (!key) return fallback
+    const val = translate(key)
+    return val && !val.startsWith('workdesk.customTasks.') ? val : fallback
+  }
+  return {
+    title: pickTranslated(entry?.titleKey, task.title),
+    description: pickTranslated(entry?.descKey, task.description),
+    instruction: pickTranslated(entry?.hintKey, task.instruction),
+  }
 }
 
 export function findWorkdeskTaskForSkill(skill: Pick<SkillDescriptor, 'id' | 'presetId'>, tasks: WorkdeskAgentTask[]): WorkdeskAgentTask | undefined {

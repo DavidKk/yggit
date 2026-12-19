@@ -118,6 +118,7 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
     const body = (await request.json()) as {
       taskId?: unknown
       action?: unknown
+      locale?: unknown
       snapshotId?: unknown
       notifyProjectKey?: unknown
       notifySessionId?: unknown
@@ -140,8 +141,10 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
       return apiBadRequest('taskId is required')
     }
 
+    const locale = typeof body?.locale === 'string' ? body.locale.trim() : undefined
+
     if (body?.action === 'run-all') {
-      const result = await runAllEnabledServerWorkdeskTasksLive()
+      const result = await runAllEnabledServerWorkdeskTasksLive({ locale })
       return apiOk({ agentTasks: result.tasks })
     }
 
@@ -151,6 +154,7 @@ export const PATCH = defineApiRoute('patch:/api/git/workdesk/agent-tasks', async
       const notifySessionId = typeof body?.notifySessionId === 'string' ? body.notifySessionId.trim() : undefined
       const runRes = triggerServerWorkdeskTaskRun(taskId, {
         snapshotId,
+        locale,
         ...(notifyProjectKey ? { notifyTarget: { projectKey: notifyProjectKey, ...(notifySessionId ? { sessionId: notifySessionId } : {}) } } : {}),
       })
       if (!runRes.ok) {

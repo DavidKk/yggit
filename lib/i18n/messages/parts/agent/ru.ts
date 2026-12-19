@@ -4,11 +4,13 @@ import { gitAgentEn } from './en'
 import { generalMenusRu } from './general-menus-locales-west'
 import { memoryRu } from './memory-locales'
 import { permissionsRu } from './permissions-locales-west'
+import { quoteRu } from './quote-locales'
 import { systemPromptRu } from './system-prompt-locales-west'
 
 export const gitAgentRu: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentEn.gitAgent,
+    quotes: quoteRu,
     barDragHint: 'Перетащите для перемещения',
     barPlaceholder: 'Спросить Yggi (например, сегодняшние слияния / проверка веток)...',
     clearAllReferences: 'Очистить все',

@@ -1,4 +1,5 @@
-import type { MessageKey } from '@/lib/i18n'
+import { type MessageKey, type MessageParams, translateByLocale } from '@/lib/i18n'
+import { resolveLocalizedPresetWatchCopy } from '@/lib/workdesk/agent-tasks'
 import type { WorkItem } from '@/lib/workdesk/types'
 
 export type CrAnalysisResult = {
@@ -9,23 +10,98 @@ export type CrAnalysisResult = {
 }
 
 export function getCrAnalysis(cardId: string, item: WorkItem, locale = 'zh'): CrAnalysisResult {
-  const isEn = locale.startsWith('en')
+  const isZh = locale === 'zh' || locale === 'cht' || locale.startsWith('zh-') || locale.startsWith('zh_')
+  const isEn = !isZh
 
   if (item.meta?.isAgentWatchItem) {
-    const rule = typeof item.meta.watchInstruction === 'string' && item.meta.watchInstruction.trim() ? item.meta.watchInstruction.trim() : item.summary
+    const localizer = (key: MessageKey, params?: MessageParams) => translateByLocale(locale, key, params)
+    const localizedSummary = localizeWorkdeskSummary(item.summary, localizer)
+    const rawRule = typeof item.meta.watchInstruction === 'string' && item.meta.watchInstruction.trim() ? item.meta.watchInstruction.trim() : localizedSummary
+    const resolvedRule =
+      typeof item.meta.watchPresetId === 'string' || typeof item.meta.watchSkillId === 'string'
+        ? resolveLocalizedPresetWatchCopy(
+            {
+              presetId: typeof item.meta.watchPresetId === 'string' ? item.meta.watchPresetId : undefined,
+              skillId: typeof item.meta.watchSkillId === 'string' ? item.meta.watchSkillId : undefined,
+              isCustomized: Boolean(item.meta.watchCustomized),
+              title: '',
+              description: '',
+              instruction: rawRule,
+            },
+            (k) => translateByLocale(locale, k as MessageKey)
+          ).instruction
+        : rawRule
     return isEn
       ? {
-          cause: item.summary,
+          cause: localizedSummary,
           risk: 'Matched an active Workdesk watch rule configured for this branch or directory scope.',
-          suggestion: rule,
+          suggestion: resolvedRule,
           solution: `1. Inspect ${item.repoAlias || item.repoId} (${item.name})\n2. Review recent diffs or ask Yggi to summarize affected changes.`,
         }
       : {
-          cause: item.summary,
+          cause: localizedSummary,
           risk: '命中当前工作台关注规则所监控的分支或关键目录变更信号。',
-          suggestion: rule,
+          suggestion: resolvedRule,
           solution: `1. 查看仓库 ${item.repoAlias || item.repoId}（${item.name}）的最近提交与差异\n2. 如有疑问可直接交给 Yggi 进一步梳理上下文与影响范围。`,
         }
+  }
+
+  if (cardId === 'remote-health-audit') {
+    const kind = typeof item.meta?.invalidKind === 'string' ? item.meta.invalidKind : 'missing_remote'
+    if (isEn) {
+      if (kind === 'archived') {
+        return {
+          cause: `Remote repository "${item.repoAlias || item.repoId}" (${item.name}) is archived on the hosting platform and locked to read-only.`,
+          risk: 'Fetch, pull, and push operations against an archived remote will keep failing or waste batch sync queue attempts.',
+          suggestion: 'Keep the repo archived locally for reference, ignore it from Workdesk queues, or switch `origin` to an active fork.',
+          solution: '1. Inspect local unpushed commits to verify nothing important remains unmerged\n2. Click "Ignore" or run `git remote set-url origin <new-url>` if migrated.',
+        }
+      }
+      if (kind === 'disabled' || kind === 'not_found') {
+        return {
+          cause:
+            kind === 'disabled'
+              ? `Remote repository access for "${item.repoAlias || item.repoId}" (${item.name}) is disabled on the remote host.`
+              : `Remote repository "${item.repoAlias || item.repoId}" (${item.name}) returned 404 (not found or migrated).`,
+          risk: 'Remote sync and push/PR workflows cannot succeed and may repeatedly block Workdesk queues.',
+          suggestion: 'Update the remote URL to the migrated address or mark this repository ignored in Workdesk.',
+          solution:
+            '1. Check updated repository URL: git remote -v\n2. Update remote if moved: git remote set-url origin <new-url>\n3. Or ignore this finding in Workdesk Settings.',
+        }
+      }
+      return {
+        cause: `Local repository "${item.repoAlias || item.repoId}" has no remote URL or upstream tracking branch configured.`,
+        risk: 'Without a configured remote or upstream branch, team synchronization, ahead/behind checks, and automated pushes cannot participate in remote workflows.',
+        suggestion: 'Bind a remote URL (`git remote add origin <url>`) if collaborating, or ignore if this is intentionally local-only.',
+        solution:
+          '1. Bind remote origin: git remote add origin <repo-url>\n2. Push and track primary branch: git push -u origin <branch>\n3. Or select and Ignore local-only scratch repositories in Workdesk.',
+      }
+    }
+    if (kind === 'archived') {
+      return {
+        cause: `仓库「${item.repoAlias || item.repoId}」的远端源（${item.name}）已在代码托管平台上归档为只读状态。`,
+        risk: '归档仓库无法继续推送提交或参与日常合流，留在同步队列中会持续阻塞批处理任务。',
+        suggestion: '确认本地无遗漏提交后，可在工作台忽略此仓库巡检，或将其切换至活跃仓库地址。',
+        solution: '1. 核对本地是否有未合并的重要改动\n2. 在工作台将该仓库加入忽略，或执行 git remote set-url origin <new-url> 切换远端地址。',
+      }
+    }
+    if (kind === 'disabled' || kind === 'not_found') {
+      return {
+        cause:
+          kind === 'disabled'
+            ? `仓库「${item.repoAlias || item.repoId}」的远端访问权限已被禁用（${item.name}）。`
+            : `仓库「${item.repoAlias || item.repoId}」的远端地址返回 404 不存在，可能已删除或迁移。`,
+        risk: '远端拉取、推送与 MR 状态检查将持续失败，并在批处理队列中触发无效重试。',
+        suggestion: '核实仓库是否已迁移并更新 remote URL，或直接在工作台忽略该失效仓库。',
+        solution: '1. 查看当前远端配置：git remote -v\n2. 如已迁移请执行 git remote set-url origin <new-url>\n3. 或在工作台规则设置中忽略该仓库。',
+      }
+    }
+    return {
+      cause: `本地仓库「${item.repoAlias || item.repoId}」尚未配置远程仓库地址（remote）或上游跟踪分支（upstream）。`,
+      risk: '缺少远端关联时无法对比远端领先/落后进度，也无法自动参与同步队列与协作合流检查。',
+      suggestion: '如需远程协作请添加远端地址并推送关联上游；若为纯本地试验仓库，可忽略此提示。',
+      solution: '1. 绑定远程仓库地址：git remote add origin <repo-url>\n2. 推送并关联上游分支：git push -u origin <branch>\n3. 若仅为纯本地仓库，可在工作台点击「忽略」排除巡检。',
+    }
   }
 
   if (cardId === 'standard-case-sensitivity') {
@@ -381,7 +457,74 @@ export function localizeWorkdeskSummary(summary: string, t: (key: MessageKey, pa
     return t('workdesk.findings.cleanWorktreeAbandoned' as MessageKey, { target: wtAbandonedMatch[1] })
   }
 
+  if (s.startsWith('未配置任何远程仓库或上游跟踪分支')) {
+    return t('workdesk.findings.remoteHealthMissing' as MessageKey)
+  }
+  if (s.startsWith('未配置任何有效远程仓库地址')) {
+    return t('workdesk.findings.remoteHealthNoUrl' as MessageKey)
+  }
+  if (s.startsWith('项目已在远端归档')) {
+    return t('workdesk.findings.remoteHealthArchived' as MessageKey)
+  }
+  if (s.startsWith('远端代码仓库访问已禁用')) {
+    return t('workdesk.findings.remoteHealthDisabled' as MessageKey)
+  }
+  if (s.startsWith('远端仓库不存在')) {
+    return t('workdesk.findings.remoteHealthNotFound' as MessageKey)
+  }
+  if (s.startsWith('远端源已归档或不存在')) {
+    return t('workdesk.findings.remoteHealthArchived' as MessageKey)
+  }
+
+  const caseCollisionMatch = s.match(/^Git 索引中存在大小写重名冲突 \((.+)\)/)
+  if (caseCollisionMatch) {
+    return t('workdesk.findings.caseCollision' as MessageKey, { paths: caseCollisionMatch[1] })
+  }
+  const caseRenameMatch = s.match(/^检测到仅大小写变更 \((.+?) -> (.+?)\)/)
+  if (caseRenameMatch) {
+    return t('workdesk.findings.caseRename' as MessageKey, { oldPath: caseRenameMatch[1], newPath: caseRenameMatch[2] })
+  }
+  if (s.startsWith('检测到 Git 路径大小写冲突或仅大小写变更')) {
+    return t('workdesk.problemTitles.caseSensitivity' as MessageKey)
+  }
+
+  const secretMatch = s.match(/^(.+?):\s*(.+?)疑似包含敏感信息 \((.+?)\)(.*)$/)
+  if (secretMatch) {
+    const rawScope = secretMatch[2].trim()
+    const rawReason = secretMatch[3].trim()
+    const suffix = secretMatch[4] || ''
+    const sample = t('workdesk.findings.sensitiveSecret' as MessageKey, { target: '', scope: '', reason: '' })
+    const isNonCjkTarget = !/[\u4e00-\u9fff]/.test(sample)
+    const scopeMap: Record<string, string> = {
+      工作区改动: 'workspace changes',
+      未推送提交说明: 'unpushed commit message',
+      未推送提交改动: 'unpushed commit changes',
+    }
+    const localizedScope = isNonCjkTarget ? scopeMap[rawScope] || rawScope : rawScope
+    const localizedReason = isNonCjkTarget ? rawReason.replace(/^疑似\s*/, 'suspected ').replace('硬编码密钥 / 密码字面量', 'hardcoded secret / password') : rawReason
+    return `${t('workdesk.findings.sensitiveSecret' as MessageKey, {
+      target: secretMatch[1],
+      scope: localizedScope,
+      reason: localizedReason,
+    })}${suffix}`
+  }
+  if (s.startsWith('检测到疑似敏感信息或凭据泄露风险')) {
+    return t('workdesk.findings.reviewFallback' as MessageKey)
+  }
+
   return summary
+}
+
+/**
+ * Localizes legacy prefixed item names such as `分组: <group>` generated by the clustering pass.
+ */
+export function localizeWorkdeskItemName(name: string, t: (key: MessageKey) => string): string {
+  if (!name) return name
+  if (name.startsWith('分组:')) {
+    const label = t('workdesk.detail.targetProject') || 'Group'
+    return `${label}: ${name.slice('分组:'.length).trim()}`
+  }
+  return name
 }
 
 export function getItemCardSummary(summary: string, t?: (key: MessageKey, params?: Record<string, string | number>) => string): string {
@@ -412,6 +555,15 @@ export function getItemProblemTitle(cardId: string, item: WorkItem, t: (key: Mes
   if (cardId === 'clean-worktrees') {
     return t('workdesk.problemTitles.cleanWorktree' as MessageKey)
   }
+  if (cardId === 'remote-health-audit') {
+    return t('workdesk.problemTitles.remoteHealth' as MessageKey)
+  }
+  if (cardId === 'standard-case-sensitivity') {
+    return t('workdesk.problemTitles.caseSensitivity' as MessageKey)
+  }
+  if (cardId === 'review-sensitive-secrets') {
+    return t('workdesk.problemTitles.sensitiveSecrets' as MessageKey)
+  }
   if (cardId === 'review-stale-diverged-branches') {
     return t('workdesk.problemTitles.staleDiverged' as MessageKey)
   }
@@ -433,6 +585,7 @@ export function getItemProblemTitle(cardId: string, item: WorkItem, t: (key: Mes
   if (cardId === 'code-review-pending-push' || cardId.includes('review') || cardId.includes('push')) {
     return t('workdesk.problemTitles.review' as MessageKey)
   }
-  const firstClause = item.summary.split(/[，,。；;]/)[0]?.trim()
+  const localizedSummary = localizeWorkdeskSummary(item.summary, t as (key: MessageKey, params?: Record<string, string | number>) => string)
+  const firstClause = localizedSummary.split(/[，,。；;]/)[0]?.trim()
   return firstClause || t('workdesk.problemTitles.default' as MessageKey)
 }

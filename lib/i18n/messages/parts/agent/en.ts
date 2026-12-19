@@ -5,12 +5,14 @@ import { toolEmbeddingEn } from './embedding-locales'
 import { mcpInboundEn } from './mcp-inbound-locales'
 import { memoryEn } from './memory-locales'
 import { platformAuthEn } from './platform-auth-locales'
+import { quoteEn } from './quote-locales'
 import { systemPromptEn } from './system-prompt-locales'
 import { teamEn } from './team-locales'
 
 export const gitAgentEn: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     branchAudit: branchAuditEn,
+    quotes: quoteEn,
     barDragHint: 'Drag to reposition',
     storageTitle: 'Cache and local data',
     storageDesc: 'Manage IndexedDB databases used by this app.',
@@ -236,6 +238,11 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     proactiveActionView: 'View Task',
     proactiveActionQuote: 'Quote & Ask',
     proactiveDismiss: 'Not Now',
+    proactiveDeltaPrompt: 'Please expand on the key highlights from delta snapshot {snapshotId} and suggest concrete next steps.',
+    proactiveGenericPrompt: 'Please help inspect Workdesk task [{repo} / {branch}]: {summary}',
+    proactiveAnomalyVanished: '{branch} detected missing reference ({prev}{curr}): {summary}',
+    proactiveAnomalyRewritten: '{branch} detected history rewrite ({prev}{curr}): {summary}',
+    proactiveWorkdeskHeadlines: 'Current Workdesk priorities: {items}.',
     endpointDesc: 'OpenAPI-compatible service base URL.',
     endpointQuickFill: 'Local service presets:',
     requestFailed: 'Request failed',

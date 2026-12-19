@@ -6,12 +6,14 @@ import { gitAgentEn } from './en'
 import { generalMenusJa } from './general-menus-locales-cjk'
 import { memoryJa } from './memory-locales'
 import { permissionsJa } from './permissions-locales-cjk'
+import { quoteJa } from './quote-locales'
 import { systemPromptJa } from './system-prompt-locales-cjk'
 
 export const gitAgentJa: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentEn.gitAgent,
     branchAudit: branchAuditJa,
+    quotes: quoteJa,
     quoteFollowUpPlaceholder: '追加の質問を入力するか、Enter キーで引用を送信…',
     clearAllReferences: 'すべて解除',
     moreReferencesHint: '{count} 件の参照項目',

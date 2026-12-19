@@ -7,6 +7,7 @@ import { mcpInboundCht } from './mcp-inbound-locales'
 import { memoryCht } from './memory-locales'
 import { permissionsCht } from './permissions-locales-cjk'
 import { platformAuthCht } from './platform-auth-locales'
+import { quoteCht } from './quote-locales'
 import { systemPromptCht } from './system-prompt-locales'
 import { teamCht } from './team-locales'
 import { gitAgentZh } from './zh'
@@ -15,6 +16,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
   gitAgent: {
     ...gitAgentZh.gitAgent,
     branchAudit: branchAuditCht,
+    quotes: quoteCht,
     quoteFollowUpPlaceholder: '輸入追問，或按 Enter 傳送引用…',
     clearAllReferences: '清空引用',
     moreReferencesHint: '共引用 {count} 項',
@@ -224,6 +226,11 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     proactiveActionView: '查看任務',
     proactiveActionQuote: '引用追問',
     proactiveDismiss: '稍後再說',
+    proactiveDeltaPrompt: '結合最新倉庫增量快照 ({snapshotId})，幫我展開分析剛才簡報裡的重點項並給出下一步可執行方案。',
+    proactiveGenericPrompt: '請協助處理任務【{repo} / {branch}】: {summary}',
+    proactiveAnomalyVanished: '{branch} 偵測到引用消失（{prev}{curr}）：{summary}',
+    proactiveAnomalyRewritten: '{branch} 偵測到歷史變動（{prev}{curr}）：{summary}',
+    proactiveWorkdeskHeadlines: '工作台目前重點待辦：{items}。',
     toolStatusSync: '正在同步本地分支與遠端代碼...',
     toolStatusSyncBranch: '正在同步分支 {branch} 與遠端代碼...',
     toolStatusWorkdeskBatch: '正在依同源佇列分批執行工作台任務...',

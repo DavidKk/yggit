@@ -4,6 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import type { GitProjectView } from '@/lib/git/types'
+import { DEFAULT_LOCALE, type MessageKey, normalizeLocaleCode, translateByLocale } from '@/lib/i18n'
 import type { SkillWatchContextCapability } from '@/lib/skills/types'
 import {
   cleanScopeList,
@@ -78,6 +79,7 @@ export type PureAgentWatchStatus = 'ok' | 'no_model' | 'error'
 
 export interface PureAgentTaskRunnerDeps {
   baseDir?: string
+  locale?: string
   projects?: GitProjectView[]
   llmRunner?: (opts: ServerLlmStepOptions) => Promise<{ content: string }>
   activeTarget?: ActiveServerLlmTarget | null
@@ -198,7 +200,7 @@ export async function probeLocalRepoWatchContext(project: GitProjectView, capabi
     : ''
 
   const caseIssueSummaries = caseAudit.issues.map((ci) =>
-    ci.kind === 'collision' ? `大小写索引冲突: ${ci.oldPath} vs ${ci.newPath}` : `仅大小写重命名: ${ci.oldPath} -> ${ci.newPath}`
+    ci.kind === 'collision' ? `Case collision in index: ${ci.oldPath} vs ${ci.newPath}` : `Case-only rename: ${ci.oldPath} -> ${ci.newPath}`
   )
 
   const contextDigest = [
@@ -372,7 +374,7 @@ interface AgentWatchLlmHit {
 export async function evaluateAgentTaskWithPureAgent(
   task: WorkdeskAgentTask,
   contexts: LocalRepoWatchContext[],
-  deps?: Pick<PureAgentTaskRunnerDeps, 'llmRunner' | 'activeTarget' | 'baseDir' | 'bypassCache' | 'signal' | 'onPhase'>,
+  deps?: Pick<PureAgentTaskRunnerDeps, 'locale' | 'llmRunner' | 'activeTarget' | 'baseDir' | 'bypassCache' | 'signal' | 'onPhase'>,
   now: number = Date.now()
 ): Promise<{ status: PureAgentWatchStatus; message?: string; matches: WorkdeskAgentTaskMatch[] }> {
   if (!task.enabled) {
@@ -414,11 +416,12 @@ export async function evaluateAgentTaskWithPureAgent(
     }
   }
 
+  const locale = deps?.locale || DEFAULT_LOCALE
   const target = deps?.activeTarget !== undefined ? deps.activeTarget : resolveActiveServerLlmTarget()
   if (!target) {
     return {
       status: 'no_model',
-      message: '纯 Agent 盯防任务需要先在模型设置中配置可用的服务端模型，暂未执行语义检测。',
+      message: translateByLocale(locale, 'workdesk.customTasks.noModelBanner' as MessageKey),
       matches: [],
     }
   }
@@ -429,11 +432,12 @@ export async function evaluateAgentTaskWithPureAgent(
     .join('\n\n')
     .slice(0, 18000)
 
+  const summaryLang = normalizeLocaleCode(locale) === 'en' ? 'English' : `locale "${locale}"`
   const systemPrompt = [
     'You are Yggi, running a user-configured Workdesk Skill Watch rule via pure AI semantic evaluation.',
     'Carefully read the Skill Watch rule instructions and inspect the sanitized repository contexts provided below.',
     'Report ONLY repositories/branches that genuinely satisfy the user custom rule. Do NOT invent findings when a repo does not match the rule.',
-    'Respond strictly with valid JSON: {"matches":[{"repoKey":"...","repoAlias":"...","branch":"...","targetBranch":"optional compared branch e.g. origin/main","commit":"optional short oid","paths":["..."],"codeSnippet":"optional 1-6 exact offending/deleted/changed lines","severity":"blocking"|"warning"|"info","summary":"Concise Chinese or English explanation of what matched the rule"}]}',
+    `Respond strictly with valid JSON: {"matches":[{"repoKey":"...","repoAlias":"...","branch":"...","targetBranch":"optional compared branch e.g. origin/main","commit":"optional short oid","paths":["..."],"codeSnippet":"optional 1-6 exact offending/deleted/changed lines","severity":"blocking"|"warning"|"info","summary":"Concise ${summaryLang} explanation of what matched the rule"}]}`,
     'If nothing matches the rule, respond with {"matches":[]}.',
   ].join('\n')
 
@@ -450,10 +454,17 @@ export async function evaluateAgentTaskWithPureAgent(
 
   try {
     const modelLabel = target.profileName || target.config.model || target.config.provider
-    deps?.onPhase?.(`正在调用模型（${modelLabel}）语义评估 ${Math.min(scopedRepos.length, 12)}/${scopedRepos.length} 个活跃仓库…`, {
-      modelLabel,
-      activeRepoCount: scopedRepos.length,
-    })
+    deps?.onPhase?.(
+      translateByLocale(locale, 'workdesk.customTasks.watchEvalModelPhase' as MessageKey, {
+        model: modelLabel,
+        shown: Math.min(scopedRepos.length, 12),
+        total: scopedRepos.length,
+      }),
+      {
+        modelLabel,
+        activeRepoCount: scopedRepos.length,
+      }
+    )
     const runLlm = deps?.llmRunner ?? callServerLlmStep
     const llmRes = await runLlm({
       profileId: target.profileId,
@@ -465,7 +476,7 @@ export async function evaluateAgentTaskWithPureAgent(
       ],
     })
     if (deps?.signal?.aborted) {
-      return { status: 'error', message: 'Check cancelled', matches: [] }
+      return { status: 'error', message: translateByLocale(locale, 'workdesk.customTasks.watchCancelled' as MessageKey), matches: [] }
     }
 
     const parsed = parseJsonObjectFromLlm<{ matches?: AgentWatchLlmHit[] }>(llmRes.content || '')
@@ -532,7 +543,7 @@ export async function evaluateAgentTaskWithPureAgent(
   } catch (err) {
     return {
       status: 'error',
-      message: err instanceof Error ? err.message : 'Agent 规则执行失败',
+      message: err instanceof Error ? err.message : translateByLocale(locale, 'workdesk.customTasks.watchFailed' as MessageKey),
       matches: [],
     }
   }
@@ -577,6 +588,7 @@ export async function runServerAgentWorkdeskTaskWithLiveScan(
 
   const contexts = await resolveTargetRepoContexts([task], options?.projects)
   const evalRes = await evaluateAgentTaskWithPureAgent(task, contexts, {
+    locale: options?.locale,
     llmRunner: options?.llmRunner,
     activeTarget: options?.activeTarget,
     baseDir: options?.baseDir,
@@ -616,6 +628,7 @@ export async function runAllEnabledServerWorkdeskTasksLive(options?: PureAgentTa
         task,
         contexts,
         {
+          locale: options?.locale,
           llmRunner: options?.llmRunner,
           activeTarget: options?.activeTarget,
           baseDir: options?.baseDir,
@@ -666,6 +679,7 @@ export async function runSyncTriggeredWatchTasks(repoPath?: string, options?: Pu
         task,
         contexts,
         {
+          locale: options?.locale,
           llmRunner: options?.llmRunner,
           activeTarget: options?.activeTarget,
           baseDir: options?.baseDir,

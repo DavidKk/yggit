@@ -2,6 +2,7 @@
 
 import { notifyAgentRunsChanged } from '@/lib/agent/local-server-sync'
 import { getDriverMode } from '@/lib/git/driver'
+import { readStoredLocale } from '@/lib/i18n'
 import { saveSkill } from '@/lib/skills/storage'
 import type { SkillDescriptor } from '@/lib/skills/types'
 import { isTeamWorkspaceScopeActive, readScopedUserConfig, writeScopedUserConfig } from '@/lib/team/scoped-user-config'
@@ -438,6 +439,7 @@ export async function runWorkdeskAgentTaskUi(taskId: string, options?: { notifyT
       body: JSON.stringify({
         taskId,
         action: 'run',
+        locale: readStoredLocale(),
         ...(options?.notifyTarget?.projectKey ? { notifyProjectKey: options.notifyTarget.projectKey } : {}),
         ...(options?.notifyTarget?.sessionId ? { notifySessionId: options.notifyTarget.sessionId } : {}),
       }),
@@ -499,7 +501,7 @@ export async function runAllWorkdeskAgentTasksUi(options?: { force?: boolean }):
       const res = await fetch('/api/git/workdesk/agent-tasks', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ taskId: '__all__', action: 'run-all' }),
+        body: JSON.stringify({ taskId: '__all__', action: 'run-all', locale: readStoredLocale() }),
       })
       const json = await res.json().catch(() => null)
       if (!res.ok) throw new Error(json?.error?.message || 'Failed to evaluate Workdesk tasks')
