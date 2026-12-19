@@ -70,7 +70,7 @@ Donnez aux agents des playbooks structurés et des limites claires : **Yggi** et
 
 ### 4. Vue globale Workdesk
 
-Gardez un poste de pilotage unique sur tous vos dépôts et worktrees parallèles : le tableau **Workdesk** organise les alertes en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** et **Code Review**, avec causes profondes, risques, plans d'action et **Boîte de réception** unifiée. En connectant un **Team Server** headless auto-hébergé, votre équipe dispose aussi d'un **radar de conflits multi-machines**, de **fiches de décision pré-fusion**, de catalogues d'espaces, d'authentification PAT/2FA/Passkey et de liens `yggit://open`.
+Gardez un poste de pilotage unique sur tous vos dépôts et worktrees parallèles : le tableau **Workdesk** organise les alertes en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** et **Code Review**, avec causes profondes, risques, plans d'action et **Boîte de réception** unifiée.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Vue globale Workdesk — Tableau multi-dépôts et plans d'action" width="840" /></p>
 
@@ -83,6 +83,17 @@ Connectez vos propres modèles sans verrouillage fournisseur :
 - **Agents CLI locaux** — Adaptateurs pour Claude, Codex, Gemini, Cursor et Antigravity CLI.
 - **APIs compatibles OpenAI & Cloud** — DeepSeek, OpenAI, Claude, Ollama et passerelles personnalisées avec listes blanches/noires par jokers.
 - **Skills & HTTP MCP** — Importez des workflows `SKILL.md` (locaux ou GitHub) et connectez des serveurs Streamable HTTP MCP avec en-têtes personnalisés ou OAuth 2.0 (PKCE).
+
+---
+
+## Collaboration d'équipe (Team Server auto-hébergé optionnel)
+
+Connectez un ou plusieurs **Team Servers** headless (`pnpm start:team` / `pnpm build:server`) lorsque votre équipe souhaite coordonner ses agents et ses règles sans renoncer au modèle local-first :
+
+- **Architecture headless légère** — Service Node pur adossé à `PostgreSQL + pgvector` ; le code source et les worktrees restent sur la machine de chaque développeur.
+- **Radar de conflits multi-machines & triage collaboratif** — Détectez en temps réel les modifications non commitées qui se chevauchent sur les worktrees de vos collègues, affichez le propriétaire des branches dans la Boîte de réception et consultez les fiches de décision pré-fusion.
+- **Gouvernance & distribution Agent par groupe** — Distribuez par groupe d'équipe les playbooks `SKILL.md`, outils MCP, passerelles de modèles partagées, règles de protection du dépôt et catalogues d'espaces (`yggit://open`).
+- **Bascule multi-serveurs isolée & authentification entreprise** — Passez en un clic de votre espace personnel à plusieurs Team Servers avec itinérance chiffrée des configurations (strictement isolées des réglages personnels), jetons PAT, TOTP 2FA, Passkey (WebAuthn) et console d'administration par rôle.
 
 ---
 

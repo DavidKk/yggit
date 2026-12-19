@@ -70,7 +70,7 @@ Give Agents structured playbooks and strict boundaries: **Yggi** and **`Skill Wa
 
 ### 4. Workdesk Global Overview
 
-Keep one cockpit over every active repository and parallel worktree: the **Workdesk** board organizes findings across **Branch Maintenance**, **Merge & Integration**, **Engineering Standards**, and **Code Review**, surfacing root causes, risks, and resolution plans alongside unified **Inbox** triage. When teams opt into a self-hosted headless **Team Server**, it adds **Cross-Machine Conflict Radar**, **pre-merge decision briefs**, workspace catalogs, PAT/2FA/Passkey authentication, and `yggit://open` deep links.
+Keep one cockpit over every active repository and parallel worktree: the **Workdesk** board organizes findings across **Branch Maintenance**, **Merge & Integration**, **Engineering Standards**, and **Code Review**, surfacing root causes, risks, and resolution plans alongside unified **Inbox** triage.
 
 <p><img src="./docs/readme/demos/04-workdesk-global-overview.webp" alt="Workdesk Global Overview — Multi-Repo Cockpit & Remediation Plans" width="840" /></p>
 
@@ -83,6 +83,17 @@ Connect your preferred intelligence layer without vendor lock-in:
 - **Local CLI Agents** — Claude, Codex, Gemini, Cursor, and Antigravity CLI adapters.
 - **OpenAI-compatible & Cloud APIs** — DeepSeek, OpenAI, Claude, Ollama, and custom gateways with wildcard whitelist/blacklist model filters.
 - **Skills & HTTP MCP** — Import `SKILL.md` workflows (local or GitHub) and connect Streamable HTTP MCP Servers with custom headers or MCP OAuth 2.0 (PKCE).
+
+---
+
+## Team Collaboration (Optional Self-Hosted Server)
+
+Connect one or more optional headless **Team Servers** (`pnpm start:team` / `pnpm build:server`) when your team needs shared coordination and governance without giving up local-first repositories:
+
+- **Lightweight Headless Architecture** — Pure Node headless service backed by `PostgreSQL + pgvector`; source code and working trees stay on each developer's own machine.
+- **Cross-Machine Conflict Radar & Collaborative Triage** — Detect overlapping uncommitted edits across teammates' branches and worktrees in real time, surface branch ownership in the Inbox, and review pre-merge decision briefs before conflicts escalate.
+- **Group-Scoped Agent Governance & Distribution** — Centrally distribute `SKILL.md` playbooks, MCP tools, shared model gateways, repository protection rules, and multi-repo workspace catalogs (`yggit://open` deep links) by team group.
+- **Isolated Multi-Server Switching & Enterprise Auth** — Switch seamlessly between your personal workspace and multiple Team Servers with encrypted config roaming (strictly isolated from personal configs), PAT tokens, TOTP 2FA, Passkey (WebAuthn), and role-based admin controls.
 
 ---
 

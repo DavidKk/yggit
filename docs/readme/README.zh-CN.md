@@ -70,7 +70,7 @@ Yggit 的目标是打造一个**开放、本地优先（Local-first）的 Git �
 
 ### 4. Workdesk 纵观全局
 
-用一个驾驶舱俯瞰所有活跃仓库与并行工作树：**Workdesk** 将跨仓风险归类到 **分支维护（Branch Maintenance）**、**合并与集成（Merge & Integration）**、**工程规范（Engineering Standards）** 与 **代码审查（Code Review）** 四栏看板，展示根因、潜在风险与修复步骤，并配合侧栏统一 **收件箱（Inbox）** 分诊处理。按需接入自托管无头 **Team Server** 后，还可获得 **跨机冲突雷达**、**合并前决策简报**、工作空间目录、PAT/2FA/Passkey 认证与 `yggit://open` 深链能力。
+用一个驾驶舱俯瞰所有活跃仓库与并行工作树：**Workdesk** 将跨仓风险归类到 **分支维护（Branch Maintenance）**、**合并与集成（Merge & Integration）**、**工程规范（Engineering Standards）** 与 **代码审查（Code Review）** 四栏看板，展示根因、潜在风险与修复步骤，并配合侧栏统一 **收件箱（Inbox）** 分诊处理。
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 纵观全局 — 多仓库看板与任务修复详情" width="840" /></p>
 
@@ -83,6 +83,17 @@ Yggit 的目标是打造一个**开放、本地优先（Local-first）的 Git �
 - **本机 CLI Agent** — 适配 Claude、Codex、Gemini、Cursor、Antigravity CLI。
 - **OpenAI 兼容与主流 API** — 支持 DeepSeek、OpenAI、Claude、Ollama 及自定义网关，支持通配符黑白名单过滤。
 - **Skills 与 HTTP MCP** — 支持导入本地或 GitHub 上的 `SKILL.md` 规范，接入外部 Streamable HTTP MCP Server（支持自定义请求头与 MCP OAuth 2.0 PKCE 授权）。
+
+---
+
+## 团队协同与治理（可选自托管 Team Server）
+
+在保留代码与工作区本地优先的前提下，团队可按需接入一个或多个自托管无头 **Team Server**（`pnpm start:team` / `pnpm build:server`）：
+
+- **轻量无头架构（代码仍留本机）** — 纯 Node 轻量无头服务（基于 `PostgreSQL + pgvector`），不托管远程代码库，源码与工作区始终留在成员各自本地。
+- **跨机冲突雷达与协同分诊** — 实时感知团队成员在不同机器与 Worktree 上的重叠未提交改动，在统一收件箱标明分支归属，并结合合并前决策简报提前拦截冲突。
+- **按组下发 Agent 规范与资源** — 按团队分组统一分发 `SKILL.md` 规范、MCP 工具、共享模型网关、仓库防护规则与多仓工作空间目录（支持 `yggit://open` 深链一键唤起）。
+- **多 Server 隔离切换与企业级认证** — 支持个人空间与多个 Team Server 一键切换及配置加密漫游（严格隔离个人与团队配置），内置 PAT 令牌、TOTP 双因素认证、Passkey（WebAuthn）与按角色解锁的管理后台。
 
 ---
 

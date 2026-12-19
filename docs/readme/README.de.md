@@ -70,7 +70,7 @@ Strukturierte Playbooks statt freier Spekulation: **Yggi** und **`Skill Watch`**
 
 ### 4. Workdesk-Gesamtüberblick
 
-Ein Cockpit über alle aktiven Repositories und parallelen Worktrees: das **Workdesk**-Board ordnet Themen in **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** und **Code Review** – samt Root Cause, Risiko, Lösungsplan und einheitlicher **Inbox**. Mit einem optionalen selbstgehosteten Headless **Team Server** kommen **Cross-Machine Conflict Radar**, **Pre-Merge-Entscheidungsbriefings**, Workspace-Kataloge, PAT/2FA/Passkey-Authentifizierung und `yggit://open`-Deeplinks hinzu.
+Ein Cockpit über alle aktiven Repositories und parallelen Worktrees: das **Workdesk**-Board ordnet Themen in **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** und **Code Review** – samt Root Cause, Risiko, Lösungsplan und einheitlicher **Inbox**.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk-Gesamtüberblick — Multi-Repo-Board und Lösungspläne" width="840" /></p>
 
@@ -83,6 +83,17 @@ Binde deine bevorzugten Modelle ohne Vendor-Lock-in an:
 - **Lokale CLI-Agents** — Adapter für Claude, Codex, Gemini, Cursor und Antigravity CLI.
 - **OpenAI-kompatible & Cloud-APIs** — DeepSeek, OpenAI, Claude, Ollama und eigene Gateways mit Wildcard-Whitelist/Blacklist.
 - **Skills & HTTP MCP** — `SKILL.md` Workflows (lokal / GitHub) und Streamable HTTP MCP-Server mit Custom Headers oder MCP OAuth 2.0 (PKCE).
+
+---
+
+## Team-Kollaboration (Optionaler selbstgehosteter Team Server)
+
+Verbinde bei Bedarf einen oder mehrere Headless **Team Server** (`pnpm start:team` / `pnpm build:server`), ohne die local-first Datenhaltung deiner Repositories aufzugeben:
+
+- **Schlanke Headless-Architektur** — Reiner Node-Service auf Basis von `PostgreSQL + pgvector`; Quellcode und Worktrees bleiben vollständig auf den Rechnern der Entwickler.
+- **Cross-Machine Conflict Radar & Team-Triage** — Erkennt überlappende uncommittete Änderungen über Worktrees im Team hinweg in Echtzeit, zeigt Branch-Verantwortliche in der Inbox und liefert Pre-Merge-Entscheidungsbriefings vor dem Konflikt.
+- **Gruppenbasierte Agent-Governance & Verteilung** — Verteile `SKILL.md`-Playbooks, MCP-Tools, geteilte Modell-Gateways, Repository-Schutzregeln und Multi-Repo-Workspace-Kataloge (`yggit://open`-Deeplinks) gezielt nach Teamgruppen.
+- **Isolierter Multi-Server-Wechsel & Enterprise-Auth** — Wechsle nahtlos zwischen persönlichem Workspace und mehreren Team Servern mit verschlüsseltem Config-Roaming (strikt getrennt von persönlichen Einstellungen), PAT-Tokens, TOTP 2FA, Passkey (WebAuthn) und rollenbasierter Verwaltung.
 
 ---
 

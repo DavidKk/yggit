@@ -70,7 +70,7 @@ AI를 켜기 전부터 믿고 쓰는 작업대: 딱딱한 격자 그래프 대�
 
 ### 4. Workdesk 전역 관제
 
-활성 저장소와 병렬 Worktree 전체를 한 화면에서 내려다봅니다: **Workdesk** 보드가 이슈를 **Branch Maintenance / Merge & Integration / Engineering Standards / Code Review** 4열로 정리해 근본 원인·위험·해결 계획을 통합 **Inbox**와 함께 보여줍니다. 선택형 자체 호스팅 헤드리스 **Team Server**를 연결하면 **크로스 머신 충돌 레이더**, **병합 전 의사결정 브리핑**, 워크스페이스 카탈로그, PAT/2FA/Passkey 인증 및 `yggit://open` 딥링크를 추가로 활용할 수 있습니다.
+활성 저장소와 병렬 Worktree 전체를 한 화면에서 내려다봅니다: **Workdesk** 보드가 이슈를 **Branch Maintenance / Merge & Integration / Engineering Standards / Code Review** 4열로 정리해 근본 원인·위험·해결 계획을 통합 **Inbox**와 함께 보여줍니다.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 전역 관제 — 멀티 저장소 보드 및 상세 해결 계획" width="840" /></p>
 
@@ -83,6 +83,17 @@ AI를 켜기 전부터 믿고 쓰는 작업대: 딱딱한 격자 그래프 대�
 - **로컬 CLI Agent** — Claude, Codex, Gemini, Cursor, Antigravity CLI 어댑터.
 - **OpenAI 호환 & 클라우드 API** — DeepSeek, OpenAI, Claude, Ollama 및 커스텀 게이트웨이(와일드카드 허용/차단 필터 지원).
 - **Skills & HTTP MCP** — `SKILL.md`(로컬/GitHub) 및 Streamable HTTP MCP 서버(커스텀 헤더 / MCP OAuth 2.0 PKCE 지원).
+
+---
+
+## 팀 협업 & 거버넌스 (선택형 자체 호스팅 Team Server)
+
+로컬 우선 원칙을 유지한 채 필요에 따라 하나 이상의 헤드리스 **Team Server**(`pnpm start:team` / `pnpm build:server`)를 연결할 수 있습니다:
+
+- **경량 헤드리스 아키텍처(코드는 로컬 유지)** — `PostgreSQL + pgvector` 기반의 순수 Node 헤드리스 서비스로, 소스 코드와 Worktree는 각 개발자의 기기에 그대로 유지됩니다.
+- **크로스 머신 충돌 레이더 & 협업 분류** — 팀원의 다른 머신·Worktree에서 겹치는 미커밋 변경을 실시간으로 감지하고, Inbox의 브랜치 소유자 표시와 병합 전 의사결정 브리핑으로 충돌을 사전에 차단합니다.
+- **그룹 단위 Agent 거버넌스 & 배포** — 팀 그룹별로 `SKILL.md` 플레이북, MCP 도구, 공유 모델 게이트웨이, 저장소 보호 규칙, 멀티 저장소 워크스페이스 카탈로그(`yggit://open` 딥링크)를 중앙 배포합니다.
+- **멀티 서버 격리 전환 & 엔터프라이즈 인증** — 개인 설정과 완전히 격리된 암호화 설정 로밍으로 개인 공간과 여러 Team Server를 즉시 전환하며, PAT 토큰, TOTP 2FA, Passkey(WebAuthn) 및 역할 기반 관리 콘솔을 지원합니다.
 
 ---
 

@@ -70,7 +70,7 @@ Da a los agentes manuales claros y límites estrictos: **Yggi** y **`Skill Watch
 
 ### 4. Vista global Workdesk
 
-Controla todos tus repositorios y worktrees paralelos desde una sola cabina: el tablero **Workdesk** agrupa alertas en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** y **Code Review**, mostrando causa raíz, riesgos y plan de solución junto a la **Bandeja de entrada (Inbox)** unificada. Con un **Team Server** headless autohospedado opcional, añade **radar de conflictos entre máquinas**, **resúmenes de decisión pre-merge**, catálogos de espacios, autenticación PAT/2FA/Passkey y enlaces `yggit://open`.
+Controla todos tus repositorios y worktrees paralelos desde una sola cabina: el tablero **Workdesk** agrupa alertas en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** y **Code Review**, mostrando causa raíz, riesgos y plan de solución junto a la **Bandeja de entrada (Inbox)** unificada.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Vista global Workdesk — Cabina multirrepositorio y planes de solución" width="840" /></p>
 
@@ -83,6 +83,17 @@ Conecta tus modelos favoritos sin ataduras:
 - **Agentes CLI locales** — Adaptadores para Claude, Codex, Gemini, Cursor y Antigravity CLI.
 - **APIs compatibles con OpenAI y Cloud** — DeepSeek, OpenAI, Claude, Ollama y gateways propios con filtros wildcard de lista blanca/negra.
 - **Skills y HTTP MCP** — Importa flujos `SKILL.md` (locales o GitHub) y conecta servidores Streamable HTTP MCP con cabeceras personalizadas o MCP OAuth 2.0 (PKCE).
+
+---
+
+## Colaboración en equipo (Team Server autohospedado opcional)
+
+Conecta uno o varios **Team Servers** headless (`pnpm start:team` / `pnpm build:server`) cuando tu equipo necesite coordinación compartida y gobernanza sin renunciar a repositorios local-first:
+
+- **Arquitectura headless ligera** — Servicio Node puro respaldado por `PostgreSQL + pgvector`; el código fuente y los worktrees permanecen en el equipo de cada desarrollador.
+- **Radar de conflictos entre máquinas y triaje colaborativo** — Detecta en tiempo real ediciones sin confirmar superpuestas entre ramas y worktrees del equipo, muestra el responsable de cada rama en Inbox y ofrece resúmenes de decisión pre-merge.
+- **Gobernanza y distribución Agent por grupo** — Distribuye centralmente guías `SKILL.md`, herramientas MCP, gateways de modelos compartidos, reglas de protección del repositorio y catálogos multirrepositorio (`yggit://open`) según el grupo.
+- **Cambio aislado entre múltiples servidores y autenticación empresarial** — Alterna al instante entre tu espacio personal y varios Team Servers con sincronización cifrada y aislada de configuraciones, tokens PAT, TOTP 2FA, Passkey (WebAuthn) y administración por roles.
 
 ---
 

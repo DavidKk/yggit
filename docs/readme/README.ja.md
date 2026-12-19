@@ -70,7 +70,7 @@ AI を使う前から頼れる Git 作業台：無機質なグリッドを**有�
 
 ### 4. Workdesk で全体を俯瞰
 
-全リポジトリと並列 Worktree を 1 画面で統括：**Workdesk** ボードが問題を **Branch Maintenance / Merge & Integration / Engineering Standards / Code Review** に整理し、根本原因・リスク・対処手順を統一 **Inbox** とともに提示します。任意のセルフホスト型ヘッドレス **Team Server** を接続すれば、**マシン横断コンフリクトレーダー**、**マージ前判断ブリーフ**、ワークスペースカタログ、PAT/2FA/Passkey 認証、`yggit://open` ディープリンクも利用できます。
+全リポジトリと並列 Worktree を 1 画面で統括：**Workdesk** ボードが問題を **Branch Maintenance / Merge & Integration / Engineering Standards / Code Review** に整理し、根本原因・リスク・対処手順を統一 **Inbox** とともに提示します。
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 全体ビュー — 複数リポジトリの統合ボード" width="840" /></p>
 
@@ -83,6 +83,17 @@ AI を使う前から頼れる Git 作業台：無機質なグリッドを**有�
 - **ローカル CLI Agent** — Claude、Codex、Gemini、Cursor、Antigravity CLI アダプタ。
 - **OpenAI 互換 & クラウド API** — DeepSeek、OpenAI、Claude、Ollama、カスタムゲートウェイ（ワイルドカード許可/拒否リスト対応）。
 - **Skills & HTTP MCP** — `SKILL.md`（ローカル / GitHub）や Streamable HTTP MCP サーバー（カスタムヘッダー / MCP OAuth 2.0 PKCE 対応）。
+
+---
+
+## チーム協業 & ガバナンス（任意のセルフホスト Team Server）
+
+ローカルファーストの原則を保ったまま、必要に応じて 1 つ以上のヘッドレス **Team Server**（`pnpm start:team` / `pnpm build:server`）を接続できます：
+
+- **軽量ヘッドレス構成（コードはローカルに保持）** — `PostgreSQL + pgvector` ベースの軽量 Node サービス。ソースコードや Worktree は各メンバーの端末に留まります。
+- **マシン横断コンフリクトレーダー & 協業トリアージ** — チームメンバーの別マシン／Worktree 上で重複する未コミット変更をリアルタイム検知し、Inbox 上のブランチ担当者表示とマージ前判断ブリーフで衝突を未然に防ぎます。
+- **グループ単位の Agent ガバナンス & 配布** — `SKILL.md` プレイブック、MCP ツール、共有モデルゲートウェイ、リポジトリ保護ルール、複数リポジトリのワークスペースカタログ（`yggit://open` ディープリンク対応）をグループ単位で配信します。
+- **マルチサーバー切り替え & エンタープライズ認証** — 個人環境と複数の Team Server を設定分離・暗号化ローミング付きでワンクリック切り替え。PAT トークン、TOTP 2FA、Passkey（WebAuthn）、ロール別の管理コンソールを備えます。
 
 ---
 
