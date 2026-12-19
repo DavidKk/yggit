@@ -8,7 +8,7 @@
 
 Visualize o histórico do Git, gerencie worktrees, descubra problemas no repositório e entenda seu código com IA. Um workspace Git open source e local-first feito para a era do AI coding.
 
-**Sem instalação · Sem cadastro · Open Source · Local-first**
+**Navegador e Desktop · Sem cadastro · Open Source · Local-first**
 
 <p>
   <a href="https://yggit.vercel.app"><strong>Testar online</strong></a>
@@ -34,17 +34,17 @@ Visualize o histórico do Git, gerencie worktrees, descubra problemas no reposit
 
 Na era do AI coding, o verdadeiro desafio não é mais digitar commits isolados, mas sim **manter humanos e agentes de código alinhados**:
 
-- **Ajudar humanos a entender os Agentes** — Veja claramente _o que_ os agentes estão mudando em branches e worktrees (atribuição `Generated-By`), _como_ e _por que_ o código chegou ali (proveniência de merges entre branches, **Agent Spotlight**, **traces de execução**) e _como ficou o resultado_ (diffs líquidos `merge-base`, **Briefings de decisão 30s**).
+- **Ajudar humanos a entender os Agentes** — Veja claramente _o que_ os agentes estão mudando em branches e worktrees (atribuição `Generated-By`), _como_ e _por que_ o código chegou ali (proveniência de merges entre branches, **Agent Spotlight**, **traces de execução**) e _como ficou o resultado_ (diffs líquidos `merge-base`, **briefings de decisão pré-merge**).
 - **Ajudar Agentes a saber o que fazer — com segurança** — Oriente e limite tanto o **Yggi** quanto agentes externos (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) usando playbooks `SKILL.md` editáveis, ferramentas isoladas por escopo, guardas de branches e caminhos protegidos, cartões de confirmação e **envio proativo de tarefas** do Workdesk e do Yggi.
 
 O Yggit é um **plano de controle Git aberto e local-first** no navegador, servidor local e desktop nativo.
 
 ### No que focamos
 
-- **Observabilidade humana e rastreabilidade de eventos** — Acompanhe alterações IA/humanas, rastreie merges entre múltiplos branches, inspecione traces de ferramentas (`matchedSkills`, argumentos, saídas, latência) e valide destaques **Agent Spotlight** no grafo.
-- **Execução guiada e tarefas proativas** — Em vez de deixar agentes no chute, restrinja escritas atrás de ferramentas somente leitura e SOPs `SKILL.md`, enquanto Workdesk e Yggi enviam proativamente tarefas de sincronização, limpeza e conflitos.
+- **Observabilidade humana e rastreabilidade de eventos** — Acompanhe alterações IA/humanas, rastreie merges entre múltiplos branches, inspecione traces de ferramentas (skills correspondentes, entradas, saídas, latência) e valide destaques **Agent Spotlight** no grafo.
 - **Clareza e impacto líquido acima de comandos crus** — O DAG orgânico em Árvore do Mundo com diffs líquidos `merge-base` mostra o impacto real em segundos antes do merge.
 - **Soberania local com adoção progressiva em equipe** — Roda sem cadastro e com mascaramento no cliente; adicione um Team Server headless quando a equipe precisar de radar compartilhado, SOPs e catálogos.
+- **Interface em 10 idiomas** — Inglês, chinês simplificado/tradicional, japonês, coreano, francês, alemão, espanhol, português brasileiro e russo.
 
 ---
 
@@ -58,25 +58,21 @@ Um workspace Git confiável antes mesmo de ligar qualquer IA: substitua grades r
 
 ### 2. Colaboração com Agentes e Spotlight no grafo
 
-Entenda _como_ e _por que_ uma mudança chegou sem garimpar logs intermináveis: o **Yggi** rastreia toda a linhagem de merges em cadeias de integração, permite isolar apenas esses branches (**Multi-Branch Solo**) e ativa o **Agent Spotlight** para iluminar commits e branches com evidências `Fact / Derived / Hypothesis`. Acompanhe atribuição **`Generated-By` / `Agent-Task`** e **traces Agent Context Trace** completos.
+Entenda _como_ e _por que_ uma mudança chegou sem garimpar logs intermináveis: o **Yggi** rastreia toda a linhagem de merges em cadeias de integração, permite isolar apenas esses branches (**Multi-Branch Solo**) e ativa o **Agent Spotlight** para iluminar commits e branches com anotações graduadas de evidência. Acompanhe atribuição **`Generated-By` / `Agent-Task`** e **traces Agent Context Trace** completos.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Colaboração com Agentes — Spotlight de linhagem de merge e isolamento Solo" width="840" /></p>
 
 ### 3. Tarefas proativas e guardrails guiados
 
-Dê aos agentes playbooks estruturados e limites claros: **Yggi** e **`Skill Watch`** detectam e sugerem tarefas proativamente (branches antigos, worktrees sujos, desvios, riscos de conflito) com **cartões de confirmação** (`propose_follow_up_actions`) antes de escrever. Importe `SKILL.md`, isole ferramentas por escopo e aplique regras de proteção de branches/caminhos e SOPs em grupo ao Yggi e a agentes externos via **HTTP MCP**.
+Dê aos agentes playbooks estruturados e limites claros: **Yggi** e **`Skill Watch`** detectam e sugerem tarefas proativamente (branches antigos, worktrees sujos, desvios, riscos de conflito) com **cartões de confirmação interativos** antes de escrever. Importe `SKILL.md`, isole ferramentas por escopo e aplique regras de proteção de branches/caminhos e SOPs em grupo ao Yggi e a agentes externos via **HTTP MCP**.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tarefas proativas — Cartões de confirmação e regras Skill" width="840" /></p>
 
 ### 4. Visão global Workdesk
 
-Tenha um único cockpit sobre todos os repositórios ativos e worktrees paralelos: o painel **Workdesk** organiza alertas em **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** e **Code Review**, exibindo causa raiz, riscos e plano de ação junto à **Caixa de entrada (Inbox)** unificada e à federação opcional com **Team Server** (**Radar de conflitos entre máquinas**, **Briefings 30s**, PAT/2FA/Passkey, `yggit://open`).
+Tenha um único cockpit sobre todos os repositórios ativos e worktrees paralelos: o painel **Workdesk** organiza alertas em **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** e **Code Review**, exibindo causa raiz, riscos e plano de ação junto à **Caixa de entrada (Inbox)** unificada. Ao conectar um **Team Server** headless auto-hospedado opcional, sua equipe ganha também **radar de conflitos entre máquinas**, **briefings de decisão pré-merge**, catálogos de workspaces, autenticação PAT/2FA/Passkey e links `yggit://open`.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Visão global Workdesk — Painel multirrepositório e planos de ação" width="840" /></p>
-
-### Your code stays yours — Local-first e privacidade
-
-**Local-first por padrão**: índices, caches e credenciais criptografadas ficam no seu dispositivo, com mascaramento reversível no cliente para tokens, e-mails e segredos personalizados antes do envio a provedores externos.
 
 ### Bring your own AI — Ecossistema aberto de IA e MCP
 
@@ -87,17 +83,6 @@ Conecte seus modelos preferidos sem aprisionamento:
 - **Agentes CLI locais** — Adaptadores para Claude, Codex, Gemini, Cursor e Antigravity CLI.
 - **APIs compatíveis com OpenAI e Cloud** — DeepSeek, OpenAI, Claude, Ollama e gateways próprios com filtros wildcard de allowlist/blocklist.
 - **Skills e HTTP MCP** — Importe fluxos `SKILL.md` (locais ou GitHub) e conecte servidores Streamable HTTP MCP com cabeçalhos customizados ou MCP OAuth 2.0 (PKCE).
-
----
-
-## Feito para AI Coding
-
-Quando vários agentes de IA trabalham em paralelo em branches e worktrees diferentes, o estado do Git fica confuso rapidamente. O Yggit mantém tudo sob controle:
-
-- **Rastreabilidade de cada execução Agent** — Acompanhe atribuição, worktrees ativos, linhagens de merge e traces de ferramentas em um só lugar.
-- **Tarefas proativas e detecção de conflitos** — Identifique desvios, commits sem push e riscos de conflito 3-way antes da revisão.
-- **SOPs guiadas e confirmação segura** — Limite ferramentas com `SKILL.md`, regras de proteção do repositório e confirmações explícitas.
-- **Interface em 10 idiomas** — Inglês, chinês simplificado/tradicional, japonês, coreano, francês, alemão, espanhol, português brasileiro e russo.
 
 ---
 

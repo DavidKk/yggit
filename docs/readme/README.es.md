@@ -8,7 +8,7 @@
 
 Visualiza el historial de Git, gestiona worktrees, detecta problemas en tus repositorios y comprende tu código con IA. Un espacio de trabajo Git open source y local-first pensado para la era del desarrollo con IA.
 
-**Sin instalación · Sin registro · Open Source · Local-first**
+**Navegador y Escritorio · Sin registro · Open Source · Local-first**
 
 <p>
   <a href="https://yggit.vercel.app"><strong>Probar online</strong></a>
@@ -34,17 +34,17 @@ Visualiza el historial de Git, gestiona worktrees, detecta problemas en tus repo
 
 En la era de la programación con IA, el reto ya no es teclear commits individuales, sino **mantener alineados a humanos y agentes de código**:
 
-- **Ayuda a los humanos a entender a los Agentes** — Ve con claridad _qué_ cambian entre ramas y worktrees (atribución `Generated-By`), _cómo_ y _por qué_ llegó el código (linaje de fusión entre ramas, **Agent Spotlight**, **trazas de ejecución**) y _qué tan bien quedó_ (diffs netos `merge-base`, **Resúmenes de decisión 30s**).
+- **Ayuda a los humanos a entender a los Agentes** — Ve con claridad _qué_ cambian entre ramas y worktrees (atribución `Generated-By`), _cómo_ y _por qué_ llegó el código (linaje de fusión entre ramas, **Agent Spotlight**, **trazas de ejecución**) y _qué tan bien quedó_ (diffs netos `merge-base`, **resúmenes de decisión pre-merge**).
 - **Ayuda a los Agentes a saber qué hacer — con límites claros** — Guía y restringe tanto a **Yggi** como a tus agentes externos (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` vía MCP) con guías `SKILL.md` editables, herramientas por alcance, resguardos de ramas y rutas protegidas, tarjetas de confirmación y **envío proactivo de tareas** desde Workdesk y Yggi.
 
 Yggit está diseñado como un **plano de control Git abierto y local-first** para navegador, servidor local y escritorio nativo.
 
 ### En qué nos enfocamos
 
-- **Observabilidad humana y trazabilidad de eventos** — Sigue cambios IA/humanos, rastrea linajes de fusión multi-rama, inspecciona trazas de herramientas (`matchedSkills`, argumentos, salidas, latencia) y verifica **Agent Spotlight** en el grafo.
-- **Ejecución guiada y tareas proactivas** — En lugar de dejar que los agentes adivinen, restringe escrituras tras herramientas de solo lectura y SOP `SKILL.md`, mientras Workdesk y Yggi empujan proactivamente tareas de sincronización, limpieza y conflictos.
+- **Observabilidad humana y trazabilidad de eventos** — Sigue cambios IA/humanos, rastrea linajes de fusión multi-rama, inspecciona trazas de herramientas (skills coincidentes, entradas, salidas, latencia) y verifica **Agent Spotlight** en el grafo.
 - **Claridad e impacto neto antes que fontanería Git** — El DAG orgánico en Árbol del Mundo junto con diffs netos `merge-base` muestran el alcance real en segundos antes del merge.
 - **Soberanía local con adopción progresiva en equipo** — Funciona sin registro y con anonimización en el cliente; añade un Team Server headless cuando el equipo necesite radar compartido, SOPs y catálogos.
+- **Interfaz en 10 idiomas** — Inglés, chino simplificado y tradicional, japonés, coreano, francés, alemán, español, portugués brasileño y ruso.
 
 ---
 
@@ -58,25 +58,21 @@ Un entorno Git confiable antes de activar cualquier IA: reemplaza cuadrículas r
 
 ### 2. Colaboración con Agentes y Spotlight en el grafo
 
-Comprende _cómo_ y _por qué_ llegó cada cambio sin excavar logs infinitos: **Yggi** rastrea el linaje completo de fusiones a través de cadenas de integración, permite aislar solo esas ramas (**Multi-Branch Solo**) y activa **Agent Spotlight** para iluminar commits clave y ramas laterales con evidencia `Fact / Derived / Hypothesis`. Sigue la atribución **`Generated-By` / `Agent-Task`** y las **trazas Agent Context Trace** completas.
+Comprende _cómo_ y _por qué_ llegó cada cambio sin excavar logs infinitos: **Yggi** rastrea el linaje completo de fusiones a través de cadenas de integración, permite aislar solo esas ramas (**Multi-Branch Solo**) y activa **Agent Spotlight** para iluminar commits clave y ramas laterales con anotaciones de evidencia graduada. Sigue la atribución **`Generated-By` / `Agent-Task`** y las **trazas Agent Context Trace** completas.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Colaboración con Agentes — Linaje de fusión Spotlight y aislamiento Solo" width="840" /></p>
 
 ### 3. Tareas proactivas y barreras guiadas
 
-Da a los agentes manuales claros y límites estrictos: **Yggi** y **`Skill Watch`** detectan y proponen proactivamente tareas (ramas obsoletas, worktrees sucios, desfases, riesgos de conflicto) mediante **tarjetas de confirmación** (`propose_follow_up_actions`) antes de escribir. Define flujos `SKILL.md`, aísla herramientas por scope y aplica reglas de ramas/rutas protegidas y SOPs de grupo tanto para Yggi como para agentes externos por **HTTP MCP**.
+Da a los agentes manuales claros y límites estrictos: **Yggi** y **`Skill Watch`** detectan y proponen proactivamente tareas (ramas obsoletas, worktrees sucios, desfases, riesgos de conflicto) mediante **tarjetas de confirmación interactivas** antes de escribir. Define flujos `SKILL.md`, aísla herramientas por scope y aplica reglas de ramas/rutas protegidas y SOPs de grupo tanto para Yggi como para agentes externos por **HTTP MCP**.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tareas proactivas — Tarjetas de confirmación y reglas Skill" width="840" /></p>
 
 ### 4. Vista global Workdesk
 
-Controla todos tus repositorios y worktrees paralelos desde una sola cabina: el tablero **Workdesk** agrupa alertas en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** y **Code Review**, mostrando causa raíz, riesgos y plan de solución junto a la **Bandeja de entrada (Inbox)** unificada y la federación opcional con **Team Server** (**Radar de conflictos entre máquinas**, **Resúmenes 30s**, PAT/2FA/Passkey, `yggit://open`).
+Controla todos tus repositorios y worktrees paralelos desde una sola cabina: el tablero **Workdesk** agrupa alertas en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** y **Code Review**, mostrando causa raíz, riesgos y plan de solución junto a la **Bandeja de entrada (Inbox)** unificada. Con un **Team Server** headless autohospedado opcional, añade **radar de conflictos entre máquinas**, **resúmenes de decisión pre-merge**, catálogos de espacios, autenticación PAT/2FA/Passkey y enlaces `yggit://open`.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Vista global Workdesk — Cabina multirrepositorio y planes de solución" width="840" /></p>
-
-### Your code stays yours — Local-first y privacidad
-
-**Local-first por diseño**: índices, cachés y credenciales cifradas permanecen en tu dispositivo, con redacción reversible en el cliente para tokens, correos y secretos personalizados antes de enviar prompts a proveedores externos.
 
 ### Bring your own AI — Ecosistema abierto de IA y MCP
 
@@ -87,17 +83,6 @@ Conecta tus modelos favoritos sin ataduras:
 - **Agentes CLI locales** — Adaptadores para Claude, Codex, Gemini, Cursor y Antigravity CLI.
 - **APIs compatibles con OpenAI y Cloud** — DeepSeek, OpenAI, Claude, Ollama y gateways propios con filtros wildcard de lista blanca/negra.
 - **Skills y HTTP MCP** — Importa flujos `SKILL.md` (locales o GitHub) y conecta servidores Streamable HTTP MCP con cabeceras personalizadas o MCP OAuth 2.0 (PKCE).
-
----
-
-## Diseñado para AI Coding
-
-Cuando varios agentes de IA trabajan en paralelo sobre ramas y worktrees, Yggit mantiene alineados a humanos y agentes:
-
-- **Trazabilidad de cada ejecución Agent** — Sigue atribución, worktrees activos, linajes de fusión y trazas de herramientas en un solo lugar.
-- **Empuje proactivo y detección de conflictos** — Detecta desfases, cambios sin push y conflictos de fusión a 3 vías antes de la revisión.
-- **SOPs guiadas y confirmación segura** — Restringe herramientas con `SKILL.md`, reglas de protección del repositorio y confirmaciones explícitas.
-- **Interfaz en 10 idiomas** — Inglés, chino simplificado y tradicional, japonés, coreano, francés, alemán, español, portugués brasileño y ruso.
 
 ---
 

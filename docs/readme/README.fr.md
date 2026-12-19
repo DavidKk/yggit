@@ -8,7 +8,7 @@
 
 Visualisez votre historique Git, gérez vos worktrees, détectez les problèmes de dépôt et comprenez votre code avec l'IA. Un espace de travail Git open source, local-first, conçu pour l'ère du développement assisté par IA.
 
-**Sans installation · Sans inscription · Open Source · Local-first**
+**Navigateur & Desktop · Sans inscription · Open Source · Local-first**
 
 <p>
   <a href="https://yggit.vercel.app"><strong>Essayer en ligne</strong></a>
@@ -34,17 +34,17 @@ Visualisez votre historique Git, gérez vos worktrees, détectez les problèmes 
 
 À l'ère du développement assisté par IA, le vrai défi n'est plus de saisir des commits isolés — mais d'**aligner les humains et les agents de code** :
 
-- **Permettre aux humains de comprendre les Agents** — Voyez clairement _ce que_ les agents modifient sur vos branches et worktrees (attribution `Generated-By`), _comment_ et _pourquoi_ le code est arrivé là (provenance de fusion inter-branches, **Agent Spotlight**, **traces d'exécution**), et _quel est le résultat_ (diffs nets `merge-base`, **fiches de décision 30s**).
+- **Permettre aux humains de comprendre les Agents** — Voyez clairement _ce que_ les agents modifient sur vos branches et worktrees (attribution `Generated-By`), _comment_ et _pourquoi_ le code est arrivé là (provenance de fusion inter-branches, **Agent Spotlight**, **traces d'exécution**), et _quel est le résultat_ (diffs nets `merge-base`, **fiches de décision pré-fusion**).
 - **Aider les Agents à savoir quoi faire — en toute sécurité** — Guidez et encadrez **Yggi** et vos agents externes (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) grâce aux playbooks `SKILL.md`, aux outils isolés par scope, aux garde-fous sur branches et chemins protégés, aux cartes de confirmation et aux **tâches proactives** poussées par Workdesk et Yggi.
 
 Yggit réunit ces capacités en un **plan de contrôle Git ouvert et local-first**, dans votre navigateur, en serveur local ou en application de bureau native.
 
 ### Nos priorités de conception
 
-- **Observabilité humaine & Traçabilité des événements** — Attribution IA/humain, traçage des lignées de fusion multi-branches, traces d'appels d'outils (`matchedSkills`, arguments, sorties, latence) et surbrillance **Agent Spotlight** sur le graphe.
-- **Exécution guidée des Agents & Tâches proactives** — Encadrez les écritures avec des outils en lecture seule et des SOP `SKILL.md`, pendant que Workdesk et Yggi poussent proactivement les synchronisations, nettoyages et alertes de conflit.
+- **Observabilité humaine & Traçabilité des événements** — Attribution IA/humain, traçage des lignées de fusion multi-branches, traces d'appels d'outils (skills associés, entrées, sorties, latence) et surbrillance **Agent Spotlight** sur le graphe.
 - **Clarté et impact net avant la plomberie brute** — Le DAG organique Arbre-Monde combiné aux diffs nets `merge-base` révèle la portée réelle en quelques secondes.
 - **Souveraineté locale et adoption progressive en équipe** — Fonctionne sans compte avec masquage des secrets côté client ; ajoutez un Team Server headless lorsque votre équipe a besoin du radar partagé, des règles SOP ou des catalogues d'espaces.
+- **Interface en 10 langues** — Anglais, chinois simplifié/traditionnel, japonais, coréen, français, allemand, espagnol, portugais brésilien et russe.
 
 ---
 
@@ -58,25 +58,21 @@ Un espace Git fiable avant même d'activer l'IA : remplacez les grilles rigides 
 
 ### 2. Collaboration Agent & Spotlight sur graphe
 
-Comprenez _comment_ et _pourquoi_ un changement est arrivé sans fouiller des journaux sans fin : **Yggi** retrace la lignée de fusion complète à travers les chaînes d'intégration, isole uniquement les branches utiles (**Multi-Branch Solo**) et active **Agent Spotlight** pour illuminer commits clés et branches avec niveaux de preuve `Fact / Derived / Hypothesis`. Suivez l'attribution **`Generated-By` / `Agent-Task`** et les **Agent Context Traces** complets.
+Comprenez _comment_ et _pourquoi_ un changement est arrivé sans fouiller des journaux sans fin : **Yggi** retrace la lignée de fusion complète à travers les chaînes d'intégration, isole uniquement les branches utiles (**Multi-Branch Solo**) et active **Agent Spotlight** pour illuminer commits clés et branches avec des annotations de preuves graduées. Suivez l'attribution **`Generated-By` / `Agent-Task`** et les **Agent Context Traces** complets.
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Collaboration Agent — Spotlight sur lignée de fusion et isolation Solo" width="840" /></p>
 
 ### 3. Tâches proactives & Garde-fous guidés
 
-Donnez aux agents des playbooks structurés et des limites claires : **Yggi** et **`Skill Watch`** détectent et poussent proactivement tâches (branches obsolètes, worktrees sales, dérives, conflits) avec **cartes de confirmation** (`propose_follow_up_actions`) avant toute écriture. Importez des `SKILL.md`, isolez les outils par scope et appliquez les règles de protection de branches/chemins ainsi que les SOP d'équipe via **HTTP MCP**.
+Donnez aux agents des playbooks structurés et des limites claires : **Yggi** et **`Skill Watch`** détectent et poussent proactivement tâches (branches obsolètes, worktrees sales, dérives, conflits) avec **cartes de confirmation interactives** avant toute écriture. Importez des `SKILL.md`, isolez les outils par scope et appliquez les règles de protection de branches/chemins ainsi que les SOP d'équipe via **HTTP MCP**.
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Tâches proactives — Cartes de confirmation et règles Skill" width="840" /></p>
 
 ### 4. Vue globale Workdesk
 
-Gardez un poste de pilotage unique sur tous vos dépôts et worktrees parallèles : le tableau **Workdesk** organise les alertes en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** et **Code Review**, avec causes profondes, risques, plans d'action, **Boîte de réception** unifiée et **Team Server** optionnel (**Radar de conflits multi-machines**, **Fiches 30s**, PAT/2FA/Passkey, liens `yggit://open`).
+Gardez un poste de pilotage unique sur tous vos dépôts et worktrees parallèles : le tableau **Workdesk** organise les alertes en **Branch Maintenance**, **Merge & Integration**, **Engineering Standards** et **Code Review**, avec causes profondes, risques, plans d'action et **Boîte de réception** unifiée. En connectant un **Team Server** headless auto-hébergé, votre équipe dispose aussi d'un **radar de conflits multi-machines**, de **fiches de décision pré-fusion**, de catalogues d'espaces, d'authentification PAT/2FA/Passkey et de liens `yggit://open`.
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Vue globale Workdesk — Tableau multi-dépôts et plans d'action" width="840" /></p>
-
-### Your code stays yours — Local-first & Confidentialité
-
-**Local-first par conception** : vos dépôts, caches et jetons chiffrés restent sur votre appareil, avec masquage réversible côté client des secrets, e-mails et motifs sensibles avant tout envoi vers un fournisseur de modèles externe.
 
 ### Bring your own AI — Écosystème IA & MCP ouvert
 
@@ -87,17 +83,6 @@ Connectez vos propres modèles sans verrouillage fournisseur :
 - **Agents CLI locaux** — Adaptateurs pour Claude, Codex, Gemini, Cursor et Antigravity CLI.
 - **APIs compatibles OpenAI & Cloud** — DeepSeek, OpenAI, Claude, Ollama et passerelles personnalisées avec listes blanches/noires par jokers.
 - **Skills & HTTP MCP** — Importez des workflows `SKILL.md` (locaux ou GitHub) et connectez des serveurs Streamable HTTP MCP avec en-têtes personnalisés ou OAuth 2.0 (PKCE).
-
----
-
-## Conçu pour le développement avec IA
-
-Lorsque plusieurs agents IA modifient des branches et worktrees en parallèle, Yggit maintient humains et agents parfaitement alignés :
-
-- **Traçabilité de chaque exécution Agent** — Suivez attribution, worktrees actifs, lignées de fusion et traces d'outils au même endroit.
-- **Tâches proactives & Prévention des conflits** — Détectez tôt dérives, commits non poussés et risques de conflit à 3 voies.
-- **SOP guidées & Confirmation sûre** — Encadrez les outils via `SKILL.md`, règles de protection du dépôt et validations explicites.
-- **Interface en 10 langues** — Anglais, chinois simplifié/traditionnel, japonais, coréen, français, allemand, espagnol, portugais brésilien et russe.
 
 ---
 

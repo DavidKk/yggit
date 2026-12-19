@@ -8,7 +8,7 @@
 
 Visualize Git history, manage worktrees, discover repository issues, and understand your code with AI. An open-source, local-first Git workspace built for the AI coding era.
 
-**No installation · No sign-up · Open Source · Local-first**
+**Browser & Desktop · No sign-up · Open Source · Local-first**
 
 <p>
   <a href="https://yggit.vercel.app"><strong>Try Online</strong></a>
@@ -34,17 +34,17 @@ Visualize Git history, manage worktrees, discover repository issues, and underst
 
 In the AI coding era, the core challenge is no longer typing individual commits — it is keeping **humans and coding agents aligned**:
 
-- **Help humans understand Agents** — Clearly see _what_ Agents are changing across branches and worktrees (`Generated-By` attribution), _how_ and _why_ code arrived (cross-branch merge provenance, **Agent Spotlight**, execution **Event Traces**), and _how well it turned out_ (`merge-base` net diffs, **30s Decision Briefs**).
+- **Help humans understand Agents** — Clearly see _what_ Agents are changing across branches and worktrees (`Generated-By` attribution), _how_ and _why_ code arrived (cross-branch merge provenance, **Agent Spotlight**, execution **Event Traces**), and _how well it turned out_ (`merge-base` net diffs, **pre-merge decision briefs**).
 - **Help Agents know what to do — safely** — Guide and constrain both **Yggi** and external coding agents (`Claude`, `Codex`, `Cursor`, `Gemini`, `Antigravity` via MCP) using editable `SKILL.md` playbooks, scoped read-first tools, protected branch & path guards, confirmation cards, and **proactive task pushes** from Workdesk and Yggi.
 
 Yggit is built as an **open, local-first Git control plane** uniting these capabilities across browser, local server, and native desktop.
 
 ### What We Focus On
 
-- **Human Observability & Event Traceability** — Follow what Agents touched, trace exact multi-branch merge lineage, inspect tool-call traces (`matchedSkills`, args, outputs, latency), and verify evidence-graded **Agent Spotlight** highlights on the graph.
-- **Guided Agent Execution & Proactive Tasks** — Instead of leaving Agents guessing, constrain mutations behind read-only/scoped tools and `SKILL.md` SOPs, while Workdesk & Yggi proactively push actionable sync, cleanup, and conflict tasks to you.
+- **Human Observability & Event Traceability** — Trace multi-branch merge provenance, inspect tool-call traces (matched skills, inputs, outputs, latency), and verify graded **Agent Spotlight** highlights directly on the graph.
 - **Clarity & Net Impact over Raw Plumbing** — Organic World Tree DAG visualization paired with `merge-base` branch net diffs lets you judge real change scope in seconds before merging.
 - **Local Sovereignty with Progressive Team Adoption** — Works immediately with zero sign-up and client-side secret redaction; add an optional headless Team Server when your team wants shared conflict radar, group SOPs, and workspace catalogs.
+- **10-Language Interface** — Full UI localization in English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, Spanish, Brazilian Portuguese, and Russian.
 
 ---
 
@@ -58,25 +58,21 @@ A fast, reliable local-first Git workspace before any AI turns on: replace rigid
 
 ### 2. Agent Collaboration & Graph Spotlight
 
-Understand _how_ and _why_ changes landed without digging through endless logs: **Yggi** traces cross-branch merge lineage across integration chains, lets you isolate only the relevant branches (**Multi-Branch Solo**), and triggers **Agent Spotlight** to highlight key commits and sidebar branches directly on the graph with `Fact / Derived / Hypothesis` evidence grades. Track AI vs. human work via **`Generated-By` / `Agent-Task`** trailers and inspect full **Agent Context Traces** (skills matched, tools invoked, inputs, outputs, latency).
+Understand _how_ and _why_ changes landed without digging through endless logs: **Yggi** traces cross-branch merge lineage across integration chains, lets you isolate only the relevant branches (**Multi-Branch Solo**), and triggers **Agent Spotlight** to highlight key commits and sidebar branches directly on the graph with graded evidence annotations. Track AI vs. human work via **`Generated-By` / `Agent-Task`** trailers and inspect full **Agent Context Traces** (skills matched, tools invoked, inputs, outputs, latency).
 
 <p><img src="./docs/readme/demos/02-agent-lineage-and-spotlight.webp" alt="Agent Collaboration — Merge Lineage Spotlight & Solo Branch Isolation" width="840" /></p>
 
 ### 3. Proactive Agent Tasks & Guided Guardrails
 
-Give Agents structured playbooks and strict boundaries: **Yggi** and **`Skill Watch`** proactively detect and surface tasks (stale branches, dirty worktrees, sync drift, conflict risks) and present safe **confirmation cards** (`propose_follow_up_actions`) before executing writes. Author or import `SKILL.md` workflows, isolate tools by scope, and enforce protected branch/path rules and group-level SOPs for both Yggi and external Agents over **HTTP MCP**.
+Give Agents structured playbooks and strict boundaries: **Yggi** and **`Skill Watch`** proactively detect and surface tasks (stale branches, dirty worktrees, sync drift, conflict risks) and present interactive **confirmation cards** before executing writes. Author or import `SKILL.md` workflows, isolate tools by scope, and enforce protected branch/path rules and group-level SOPs for both Yggi and external Agents over **HTTP MCP**.
 
 <p><img src="./docs/readme/demos/03-agent-proactive-tasks-and-guardrails.webp" alt="Proactive Agent Tasks — Confirmation Cards & Skill Rules Guardrails" width="840" /></p>
 
 ### 4. Workdesk Global Overview
 
-Keep one cockpit over every active repository and parallel worktree: the **Workdesk** board organizes issues across **Branch Maintenance**, **Merge & Integration**, **Engineering Standards**, and **Code Review**, surfacing root causes, risks, and resolution plans alongside unified **Inbox** triage and optional headless **Team Server** federation (**Cross-Machine Conflict Radar**, **30s Decision Briefs**, workspace catalogs, PAT/2FA/Passkey auth, and `yggit://open` deep links).
+Keep one cockpit over every active repository and parallel worktree: the **Workdesk** board organizes findings across **Branch Maintenance**, **Merge & Integration**, **Engineering Standards**, and **Code Review**, surfacing root causes, risks, and resolution plans alongside unified **Inbox** triage. When teams opt into a self-hosted headless **Team Server**, it adds **Cross-Machine Conflict Radar**, **pre-merge decision briefs**, workspace catalogs, PAT/2FA/Passkey authentication, and `yggit://open` deep links.
 
 <p><img src="./docs/readme/demos/04-workdesk-global-overview.webp" alt="Workdesk Global Overview — Multi-Repo Cockpit & Remediation Plans" width="840" /></p>
-
-### Your code stays yours
-
-Yggit is **local-first by design**. Repositories, caches, and encrypted credentials stay on your device, with built-in client-side context redaction for sensitive tokens, emails, and custom secrets before prompts are sent to third-party model providers.
 
 ### Bring your own AI
 
@@ -87,17 +83,6 @@ Connect your preferred intelligence layer without vendor lock-in:
 - **Local CLI Agents** — Claude, Codex, Gemini, Cursor, and Antigravity CLI adapters.
 - **OpenAI-compatible & Cloud APIs** — DeepSeek, OpenAI, Claude, Ollama, and custom gateways with wildcard whitelist/blacklist model filters.
 - **Skills & HTTP MCP** — Import `SKILL.md` workflows (local or GitHub) and connect Streamable HTTP MCP Servers with custom headers or MCP OAuth 2.0 (PKCE).
-
----
-
-## Built for AI Coding
-
-When multiple AI coding agents work across branches and worktrees simultaneously, Yggit keeps both humans and agents aligned:
-
-- **Understand Every Agent Run** — Follow attribution trailers, active worktrees, merge lineage, and execution traces in one place.
-- **Proactive Push & Conflict Checks** — Surface drift, unpushed changes, and 3-way merge conflict risks before they reach review.
-- **Guided SOPs & Safe Confirmation** — Constrain tools via `SKILL.md` playbooks, repository protection rules, and explicit user confirmations.
-- **10-Language Interface** — Full UI localization in English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, Spanish, Brazilian Portuguese, and Russian.
 
 ---
 

@@ -8,7 +8,7 @@
 
 視覺化 Git 提交歷史、管理多 Worktree、主動發現倉庫問題，並藉助 AI 理解你的程式碼。專為 AI 程式設計時代打造的開源、本機優先（Local-first）Git 工作空間。
 
-**免安裝 · 免註冊 · 開源免費 · 本機優先**
+**網頁即開與原生桌面 · 免註冊 · 開源免費 · 本機優先**
 
 <p>
   <a href="https://yggit.vercel.app"><strong>線上體驗</strong></a>
@@ -34,17 +34,17 @@
 
 在 AI 程式設計時代，真正的難點不再是「敲出下一次 Commit」，而是**讓人與編碼 Agent 雙向對齊**：
 
-- **讓人更容易理解 Agent**：清楚看懂 Agent **在處理什麼內容**（多 Worktree 檢視、`Generated-By` 提交歸因）、**是怎麼做與為什麼會這樣**（跨分支合併溯源、**Agent Spotlight** 圖譜高亮、完整執行**事件追溯 Trace**），以及**做得如何、做成了什麼樣**（`merge-base` 分支淨差異、**30s 決策簡報**）。
+- **讓人更容易理解 Agent**：清楚看懂 Agent **在處理什麼內容**（多 Worktree 檢視、`Generated-By` 提交歸因）、**是怎麼做與為什麼會這樣**（跨分支合併溯源、**Agent Spotlight** 圖譜高亮、完整執行**事件追溯 Trace**），以及**做得如何、做成了什麼樣**（`merge-base` 分支淨差異、**合併前決策簡報**）。
 - **讓 Agent 更容易知道應該怎麼做（並受規則約束）**：透過可編輯 `SKILL.md` 指導規範、Scope 工具權限限制、受保護分支與路徑防線、寫前確認卡片，以及 Workdesk 與 Yggi 的**主動任務推送**，為內建 Yggi 與外部編碼 Agent（Claude、Codex、Cursor、Gemini、Antigravity）提供清晰的方法論與安全護欄。
 
 Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git 控制面**，在瀏覽器、本機服務與原生桌面端提供一致體驗。
 
 ### 我們的核心關注點
 
-- **人看得清、過程可追溯**：從 AI/人工 Commit 歸因、多分支合入路徑追溯，到每次執行的工具呼叫 Trace（匹配 Skill、參數、輸出、耗時）與 **Agent Spotlight** 圖譜高亮，讓結果與原因一目了然。
-- **Agent 有指導、會主動推任務**：用 `SKILL.md` SOP 與受限工具邊界告訴 Agent「先查什麼、能做什麼」；同時由 Workdesk 與 Yggi 主動掃描並將待處理任務與安全確認建議推到人面前。
+- **人看得清、過程可追溯**：從 AI/人工 Commit 歸因、多分支合併溯源，到每次執行的工具呼叫 Trace（匹配的 Skills、入參、輸出、耗時）與證據分級的 **Agent Spotlight** 圖譜高亮，讓結果與原因一目了然。
 - **看清全貌與淨變化，而非堆砌指令**：有機世界樹 DAG 搭配基於 `merge-base` 的分支淨 Diff，幾秒內看清真正改動與合併脈絡。
 - **預設本機主權，按需漸進團隊化**：個人使用免註冊且內建端側去敏；只有在需要團隊跨機衝突雷達、群組 SOP 規範與工作空間目錄時，才按需接入無頭 Team Server。
+- **10 種語言全球化介面**：完整支援繁體中文、簡體中文、英語、日語、韓語、法語、德語、西班牙語、巴西葡萄牙語與俄語。
 
 ---
 
@@ -58,25 +58,21 @@ Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git �
 
 ### 2. Agent 協同任務與圖譜高亮（看清為什麼與怎麼做的）
 
-不靠翻海量日誌理解歷史：**Yggi** 支援追蹤程式碼沿多級整合分支合入的完整路徑，一鍵只讀篩選相關分支（**Multi-Branch Solo**），並透過 **Agent Spotlight** 把關鍵提交與側欄分支直接亮在世界樹圖譜上（附帶 Fact / Derived / Hypothesis 證據分級）。配合 `Generated-By` / `Agent-Task` 提交歸因與 **Agent Context Trace 事件追溯**，完整還原每次任務的 Skill 匹配、工具入參/出參與耗時。
+不靠翻海量日誌理解歷史：**Yggi** 支援追蹤程式碼沿多級整合分支合入的完整路徑，一鍵只讀篩選相關分支（**Multi-Branch Solo**），並透過 **Agent Spotlight** 把關鍵提交與側欄分支直接亮在世界樹圖譜上（附帶證據分級標註）。配合 `Generated-By` / `Agent-Task` 提交歸因與 **Agent Context Trace 事件追溯**，完整還原每次任務的 Skill 匹配、工具入參/出參與耗時。
 
 <p><img src="./demos/02-agent-lineage-and-spotlight.webp" alt="Agent 協同與圖譜高亮 — 合併溯源 Spotlight 與 Solo 分支隔離" width="840" /></p>
 
 ### 3. 智慧體主動推送任務與規範約束（讓 Agent 知道怎麼做）
 
-不止於被動問答：**Yggi** 與 **`Skill Watch`** 會主動掃描發現冗餘分支、Dirty worktree、同步漂移與衝突隱患並推送待辦，寫操作前必須透過安全確認建議卡（`propose_follow_up_actions`）交由人拍板。透過本機/GitHub 匯入 `SKILL.md` SOP、Scope 工具隔離、受保護分支/路徑規則與群組級規範，同時約束並指導內建 Yggi 與透過 **HTTP MCP** 接入的外部 Agent。
+不止於被動問答：**Yggi** 與 **`Skill Watch`** 會主動掃描發現冗餘分支、Dirty worktree、同步漂移與衝突隱患並推送待辦，寫操作前必須透過**互動式安全確認建議卡**交由人拍板。透過本機/GitHub 匯入 `SKILL.md` SOP、Scope 工具隔離、受保護分支/路徑規則與群組級規範，同時約束並指導內建 Yggi 與透過 **HTTP MCP** 接入的外部 Agent。
 
 <p><img src="./demos/03-agent-proactive-tasks-and-guardrails.webp" alt="智慧體主動推送與規範約束 — 安全確認建議卡與 Skill 規則面板" width="840" /></p>
 
 ### 4. Workdesk 縱觀全域
 
-用一個駕駛艙俯瞰所有活躍倉庫與並行工作樹：**Workdesk** 將跨倉風險歸類到 **分支維護（Branch Maintenance）**、**合併與整合（Merge & Integration）**、**工程規範（Engineering Standards）** 與 **程式碼審查（Code Review）** 四欄看板，展示根因、潛在風險與修復步驟，配合側欄統一 **收件匣（Inbox）** 及可選無頭 **Team Server**（**跨機衝突雷達**、**30s 決策簡報**、工作空間目錄、PAT/2FA/Passkey 與 `yggit://open` 深鏈）。
+用一個駕駛艙俯瞰所有活躍倉庫與並行工作樹：**Workdesk** 將跨倉風險歸類到 **分支維護（Branch Maintenance）**、**合併與整合（Merge & Integration）**、**工程規範（Engineering Standards）** 與 **程式碼審查（Code Review）** 四欄看板，展示根因、潛在風險與修復步驟，並配合側欄統一 **收件匣（Inbox）** 分診處理。按需接入自託管無頭 **Team Server** 後，還可獲得 **跨機衝突雷達**、**合併前決策簡報**、工作空間目錄、PAT/2FA/Passkey 認證與 `yggit://open` 深鏈能力。
 
 <p><img src="./demos/04-workdesk-global-overview.webp" alt="Workdesk 縱觀全域 — 多倉庫看板與任務修復詳情" width="840" /></p>
-
-### Your code stays yours — 本機優先與隱私保護
-
-**預設 Local-first**：倉庫索引、快取與加密後的 API 憑證均保存在你的本機裝置中；並內建端側敏感資訊雙向去敏機制，在向第三方模型發起請求前自動遮蔽金鑰、信箱與自訂敏感詞。
 
 ### Bring your own AI — 開放的 AI 模型與工具生態
 
@@ -87,17 +83,6 @@ Yggit 的目標是打造一個**開放、本機優先（Local-first）的 Git �
 - **本機 CLI Agent** — 適配 Claude、Codex、Gemini、Cursor、Antigravity CLI。
 - **OpenAI 相容與主流 API** — 支援 DeepSeek、OpenAI、Claude、Ollama 及自訂閘道，支援萬用字元黑白名單過濾。
 - **Skills 與 HTTP MCP** — 支援匯入本機或 GitHub 上的 `SKILL.md` 規範，接入外部 Streamable HTTP MCP Server（支援自訂請求標頭與 MCP OAuth 2.0 PKCE 授權）。
-
----
-
-## 專為 AI 程式設計時代打造
-
-當多個 AI Agent 同時在不同分支與 Worktree 上並行開發時，Yggit 讓「人與 Agent 協同」保持清晰可控：
-
-- **每一次 Agent 行動都可追溯** — 統一追蹤 AI/人工提交歸因、並行工作樹、合入路徑與工具執行 Trace。
-- **主動推任務與衝突預警** — 提前識別落後/領先漂移、待審查變更與三方合併衝突風險。
-- **SOP 指導與安全門禁** — 用 `SKILL.md` 規範、倉庫防護規則與顯式確認卡指導並約束 Agent 動作。
-- **10 種語言全球化介面** — 完整支援繁體中文、簡體中文、英語、日語、韓語、法語、德語、西班牙語、巴西葡萄牙語與俄語。
 
 ---
 
