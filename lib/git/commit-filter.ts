@@ -5,6 +5,7 @@ export type CommitAttributionSource = 'all' | 'human' | 'agent'
 
 export interface CommitAttributionFilter {
   source: CommitAttributionSource
+  authorName: string
   agentName: string
   groupId: string
   memberId: string
@@ -12,13 +13,14 @@ export interface CommitAttributionFilter {
 
 export const INITIAL_COMMIT_ATTRIBUTION_FILTER: CommitAttributionFilter = {
   source: 'all',
+  authorName: '',
   agentName: '',
   groupId: '',
   memberId: '',
 }
 
 export function isCommitAttributionFilterActive(filter: CommitAttributionFilter): boolean {
-  return filter.source !== 'all' || Boolean(filter.agentName) || Boolean(filter.groupId) || Boolean(filter.memberId)
+  return filter.source !== 'all' || Boolean(filter.authorName) || Boolean(filter.agentName) || Boolean(filter.groupId) || Boolean(filter.memberId)
 }
 
 export function collectAvailableAgentNames(commits: readonly GitCommit[]): string[] {
@@ -29,6 +31,17 @@ export function collectAvailableAgentNames(commits: readonly GitCommit[]): strin
     }
   }
   return Array.from(names).sort()
+}
+
+/** Collect unique author display names from non-agent commits for the User filter dropdown. */
+export function collectAvailableAuthorNames(commits: readonly GitCommit[]): string[] {
+  const names = new Set<string>()
+  for (const c of commits) {
+    if (c.attribution?.kind === 'agent') continue
+    const author = (c.author || '').trim()
+    if (author) names.add(author)
+  }
+  return Array.from(names).sort((a, b) => a.localeCompare(b))
 }
 
 function buildMemberTokens(member: TeamDirectoryMember): Set<string> {
@@ -99,8 +112,15 @@ export function resolveTeamMemberForAuthor(params: {
  * Evaluate whether a commit matches the active Human/Agent attribution and Team Group/Member filters.
  */
 export function commitMatchesAttributionFilter(commit: GitCommit, filter: CommitAttributionFilter, directory?: TeamDirectoryPayload): boolean {
-  if (filter.source === 'human' && commit.attribution?.kind === 'agent') {
-    return false
+  if (filter.source === 'human') {
+    if (commit.attribution?.kind === 'agent') return false
+    if (filter.authorName && (commit.author || '').trim() !== filter.authorName) {
+      return false
+    }
+  } else if (filter.authorName) {
+    if (commit.attribution?.kind === 'agent' || (commit.author || '').trim() !== filter.authorName) {
+      return false
+    }
   }
   if (filter.source === 'agent') {
     if (commit.attribution?.kind !== 'agent') return false

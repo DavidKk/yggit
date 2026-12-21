@@ -179,6 +179,29 @@ export async function readLogPage(repo: string, ref: string, skip: number, take:
   }
 }
 
+const TOPOLOGY_MAX_LIMIT = 10000
+
+/** Read lightweight commit DAG edges (`hash` + `parents` only) for detached segment lane/color seeding. */
+export async function readLogTopology(input: { repo?: string; ref?: string; skip?: number; take?: number }): Promise<{ nodes: Array<{ hash: string; parents: string[] }> }> {
+  const repo = await resolveGitRepo(input.repo)
+  const targetRef = (input.ref || '*').trim() || '*'
+  const skip = Number.isFinite(input.skip) && (input.skip ?? 0) > 0 ? Math.floor(input.skip!) : 0
+  const rawTake = Number.isFinite(input.take) && (input.take ?? 0) > 0 ? Math.floor(input.take!) : 0
+  const take = Math.min(TOPOLOGY_MAX_LIMIT, rawTake)
+  if (take <= 0) return { nodes: [] }
+  const text = await git(repo, ['log', ...historyRevisions(targetRef), '--date-order', '-n', String(take), '--skip', String(skip), '--format=%H%x1f%P'])
+  const nodes: Array<{ hash: string; parents: string[] }> = []
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    const sep = trimmed.indexOf('\x1f')
+    const hash = sep >= 0 ? trimmed.slice(0, sep) : trimmed
+    const parentsRaw = sep >= 0 ? trimmed.slice(sep + 1) : ''
+    nodes.push({ hash, parents: parentsRaw ? parentsRaw.split(' ').filter(Boolean) : [] })
+  }
+  return { nodes }
+}
+
 export async function readFileHistory(options: { repo?: string; path: string; ref?: string; limit?: number }): Promise<{ commits: GitCommit[] }> {
   const repo = await resolveGitRepo(options.repo)
   const targetRef = options.ref && options.ref !== 'WORKTREE' ? options.ref : 'HEAD'
@@ -343,12 +366,13 @@ export async function searchGitCommits(input: { repo?: string; ref?: string; que
   }
 }
 
-export async function readGitHistory(input: { repo?: string; ref?: string; skip?: number; take?: number; locate?: string }): Promise<{
+export async function readGitHistory(input: { repo?: string; ref?: string; skip?: number; take?: number; locate?: string; includeTopology?: boolean }): Promise<{
   commits: GitCommit[]
   hasMore: boolean
   hasPrev?: boolean
   startIndex?: number
   locatedIndex?: number
+  topology?: Array<{ hash: string; parents: string[] }>
 }> {
   const repo = await resolveGitRepo(input.repo)
   const targetRef = (input.ref || '*').trim() || '*'
@@ -359,6 +383,19 @@ export async function readGitHistory(input: { repo?: string; ref?: string; skip?
       const take = input.take ?? GIT_LOG_PAGE_SIZE
       const half = Math.floor(take / 2)
       const startIndex = Math.max(0, offset - half)
+      if (input.includeTopology && startIndex > 0) {
+        // Fetch the target page and lightweight topology prefix in parallel so the detached segment
+        // renders with final lane placement and colors on its very first frame (no re-layout flash).
+        const [page, topo] = await Promise.all([readLogPage(repo, targetRef, startIndex, take), readLogTopology({ repo, ref: targetRef, skip: 0, take: startIndex })])
+        return {
+          commits: page.commits,
+          hasMore: page.hasMore,
+          hasPrev: startIndex > 0,
+          startIndex,
+          locatedIndex: offset,
+          topology: topo.nodes,
+        }
+      }
       const page = await readLogPage(repo, targetRef, startIndex, take)
       return {
         commits: page.commits,

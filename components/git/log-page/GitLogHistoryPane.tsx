@@ -10,7 +10,13 @@ import { CommitAttributionFilterBar } from '@/components/git/log-page/CommitAttr
 import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState } from '@/components/sk'
 import { useTeamDirectory } from '@/components/team/useTeamDirectory'
-import { collectAvailableAgentNames, type CommitAttributionFilter, computeFilteredCommitHashSet, INITIAL_COMMIT_ATTRIBUTION_FILTER } from '@/lib/git/commit-filter'
+import {
+  collectAvailableAgentNames,
+  collectAvailableAuthorNames,
+  type CommitAttributionFilter,
+  computeFilteredCommitHashSet,
+  INITIAL_COMMIT_ATTRIBUTION_FILTER,
+} from '@/lib/git/commit-filter'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import type { MrLogFindRequest } from '@/lib/git/mr-links'
@@ -59,6 +65,8 @@ interface GitLogHistoryPaneProps {
   onOpenConflictView: (hash?: string, file?: string) => void
   onSoloBranch: (branch: string | null, isRemote?: boolean) => void
   onCheckoutBranch: (branch: string, isRemote?: boolean) => Promise<void> | void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onCreateBranch: (branch: string, startPoint?: string) => Promise<void> | void
   onDeleteBranch: (branch: string) => Promise<void> | void
   onRenameBranch: (oldName: string) => Promise<void> | void
@@ -123,6 +131,8 @@ export function GitLogHistoryPane({
   onOpenConflictView,
   onSoloBranch,
   onCheckoutBranch,
+  onMergeBranch,
+  onRebaseBranch,
   onCreateBranch,
   onDeleteBranch,
   onRenameBranch,
@@ -146,7 +156,19 @@ export function GitLogHistoryPane({
   const [attributionFilter, setAttributionFilter] = useState<CommitAttributionFilter>(INITIAL_COMMIT_ATTRIBUTION_FILTER)
   const allLoadedCommits = useMemo(() => (segments.length > 0 ? segments.flatMap((s) => s.commits) : commits), [commits, segments])
   const availableAgents = useMemo(() => collectAvailableAgentNames(allLoadedCommits), [allLoadedCommits])
+  const availableAuthors = useMemo(() => collectAvailableAuthorNames(allLoadedCommits), [allLoadedCommits])
   const matchedHashes = useMemo(() => computeFilteredCommitHashSet(allLoadedCommits, attributionFilter, directory), [allLoadedCommits, attributionFilter, directory])
+  const attributionFilterControl =
+    !scopeMiss && allLoadedCommits.length > 0 ? (
+      <CommitAttributionFilterBar
+        filter={attributionFilter}
+        onChange={setAttributionFilter}
+        availableAgents={availableAgents}
+        availableAuthors={availableAuthors}
+        matchedCount={matchedHashes ? matchedHashes.size : allLoadedCommits.length}
+        totalCount={allLoadedCommits.length}
+      />
+    ) : null
   const filtered = filterBranches.length > 0
   const resolvedSoloBranches = soloBranches ?? filterBranches
   const allFilterNames = filterBranches.map((branch) => branch.name).join(', ')
@@ -174,15 +196,6 @@ export function GitLogHistoryPane({
           </button>
         </div>
       ) : null}
-      {!scopeMiss && allLoadedCommits.length > 0 ? (
-        <CommitAttributionFilterBar
-          filter={attributionFilter}
-          onChange={setAttributionFilter}
-          availableAgents={availableAgents}
-          matchedCount={matchedHashes ? matchedHashes.size : allLoadedCommits.length}
-          totalCount={allLoadedCommits.length}
-        />
-      ) : null}
       {scopeMiss ? (
         <EmptyState title={emptyTitle} message={emptyMessage} hint={emptyHint} density="panel" />
       ) : (
@@ -204,6 +217,7 @@ export function GitLogHistoryPane({
           worktreeBranches={view.worktrees.filter((item) => item.branch && !item.current).map((item) => item.branch)}
           selectedHash={selectedHash}
           matchedHashes={matchedHashes}
+          messageHeaderRight={attributionFilterControl}
           conflicts={conflicts}
           scrollRef={historyScrollRef}
           focusRequest={focusRequest}
@@ -214,6 +228,7 @@ export function GitLogHistoryPane({
           onCancelLocate={onCancelLocate}
           onDismissLocate={onDismissLocate}
           onJumpTop={onJumpTop}
+          onLocateCommit={onLocateCommit}
           onHistoryInteraction={onHistoryInteraction}
           activeHoverBranch={activeHoverBranch}
           onBranchHoverStart={onBranchHoverStart}
@@ -240,6 +255,8 @@ export function GitLogHistoryPane({
           soloRemote={soloRemote}
           hiddenRemotes={hiddenRemotes}
           onCheckoutBranch={onCheckoutBranch}
+          onMergeBranch={onMergeBranch}
+          onRebaseBranch={onRebaseBranch}
           onCreateBranch={onCreateBranch}
           onDeleteBranch={onDeleteBranch}
           onRenameBranch={onRenameBranch}

@@ -1,6 +1,6 @@
 'use client'
 
-import { type CSSProperties, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, Fragment, type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { measureCellsFit } from '@/components/git/fitColumn'
@@ -26,6 +26,7 @@ import { clearBranchHoverPreview, getBranchHoverPreviewSnapshot, scheduleBranchH
 import { requestDangerConfirm } from '@/lib/git/confirm-danger'
 import { useContextMenuConfig } from '@/lib/git/context-menu-config'
 import { getGitDriver } from '@/lib/git/driver'
+import { resolveFirstParentTarget } from '@/lib/git/graph-navigation'
 import { COL, graphScene, PAD } from '@/lib/git/graph-scene'
 import { buildGraphViewportLayout } from '@/lib/git/graph-viewport'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
@@ -33,6 +34,8 @@ import { isStashHidden, setStashHidden } from '@/lib/git/stash-visibility'
 import { getBranchCommitHashes, stripKnownRemotePrefix } from '@/lib/git/topology'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 import { isPositiveNumber, repoPrefKey, useGitUiPref, useGitUiReady } from '@/lib/git/ui-prefs'
+
+const KEYBOARD_NAV_UNLOCK_PX = 4
 
 function assignStashesToSegment(segment: GitHistorySegment, segmentIndex: number, totalSegments: number, stashes: GitStash[]): GitStash[] {
   if (totalSegments <= 1) return stashes
@@ -50,10 +53,12 @@ function GitGraphComponent({
   remoteSources,
   commits,
   segments,
+  segmentLayoutSeeds,
   loadingPrevSegmentId,
   registerGapSentinel,
   onLoadPrevSegment,
   onJumpTop,
+  onLocateCommit,
   worktree,
   stashes = [],
   highlight,
@@ -70,12 +75,15 @@ function GitGraphComponent({
   focusRequest,
   revealHash,
   header,
+  messageHeaderRight,
   footer,
   conflicts,
   onSelect,
   onSelectWorktree,
   onOpenConflictView,
   onCheckoutBranch,
+  onMergeBranch,
+  onRebaseBranch,
   onPushBranch,
   onPullBranch,
   onCreateBranch,
@@ -101,6 +109,9 @@ function GitGraphComponent({
   const [hoveredHash, setHoveredHash] = useState<string | null>(null)
   const [hoveredNode, setHoveredNode] = useState<GraphOverlayHoverNode | null>(null)
   const isScrollingRef = useRef(false)
+  const isKeyboardNavRef = useRef(false)
+  const pointerAnchorRef = useRef<{ x: number; y: number } | null>(null)
+  const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null)
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const storeHoverBranch = useBranchHoverPreview()
@@ -109,7 +120,7 @@ function GitGraphComponent({
 
   const handleBranchPointerEnter = useCallback(
     (branchName: string) => {
-      if (!branchName) return
+      if (!branchName || isKeyboardNavRef.current || isScrollingRef.current) return
       if (onBranchHoverStart) {
         onBranchHoverStart(branchName)
         return
@@ -279,6 +290,8 @@ function GitGraphComponent({
       t,
       notify,
       onCheckoutBranch,
+      onMergeBranch,
+      onRebaseBranch,
       onPushBranch,
       onPullBranch,
       onCreateBranch,
@@ -304,16 +317,20 @@ function GitGraphComponent({
           segment,
           worktree: segWorktree,
           stashes: segStashes,
-          scene: graphScene(segment.commits, segWorktree, segStashes, { continuesAbove, continuesBelow }),
+          scene: graphScene(segment.commits, segWorktree, segStashes, {
+            continuesAbove,
+            continuesBelow,
+            initialState: segmentLayoutSeeds?.[segment.id],
+          }),
         }
       }),
-    [resolvedSegments, worktree, visibleStashes]
+    [resolvedSegments, segmentLayoutSeeds, worktree, visibleStashes]
   )
 
   const maxLaneCount = useMemo(() => Math.max(1, ...segmentScenes.map((entry) => entry.scene.laneCount)), [segmentScenes])
   const contentWidth = useMemo(() => Math.max(PAD + maxLaneCount * COL, GRAPH_MIN), [maxLaneCount])
 
-  const { setScrollViewportRef, registerSegmentEl, measureViewport, segmentRanges } = useGraphVirtualViewport({
+  const { setScrollViewportRef, registerSegmentEl, measureViewport, revealTargetHash, segmentRanges } = useGraphVirtualViewport({
     segmentScenes,
     forwardedScrollRef: scrollRef,
     focusRequest,
@@ -339,6 +356,7 @@ function GitGraphComponent({
   const prefsReady = useGitUiReady()
   const frameRef = useRef<HTMLDivElement>(null)
   const graphScrollRef = useRef<HTMLDivElement>(null)
+  const navHistoryRef = useRef<string[]>([])
   const branchRef = useRef(branchWidth)
   const graphRef = useRef(graphView)
   const cachedRoomRef = useRef<number | null>(null)
@@ -458,6 +476,91 @@ function GitGraphComponent({
     scheduleImmediateEdgeSync()
   }, [applyGraph, contentWidth, scheduleImmediateEdgeSync, setGraphView])
 
+  const enterKeyboardNavLock = useCallback(() => {
+    isKeyboardNavRef.current = true
+    pointerAnchorRef.current = lastPointerPosRef.current
+    if (frameRef.current) {
+      frameRef.current.dataset.keyboardNav = 'true'
+    }
+    setHoveredHash((prev) => (prev ? null : prev))
+    setHoveredNode((prev) => (prev ? null : prev))
+    clearBranchHoverPreview()
+    onBranchHoverEnd?.()
+  }, [onBranchHoverEnd])
+
+  const handleFramePointerMove = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    const pos = { x: event.clientX, y: event.clientY }
+    lastPointerPosRef.current = pos
+    if (!isKeyboardNavRef.current) return
+    const anchor = pointerAnchorRef.current
+    if (!anchor) {
+      pointerAnchorRef.current = pos
+      return
+    }
+    if (Math.hypot(pos.x - anchor.x, pos.y - anchor.y) > KEYBOARD_NAV_UNLOCK_PX) {
+      isKeyboardNavRef.current = false
+      pointerAnchorRef.current = null
+      if (frameRef.current) {
+        delete frameRef.current.dataset.keyboardNav
+      }
+    }
+  }, [])
+
+  const handleGraphKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return
+      }
+      if (!selectedHash || selectedHash === GIT_WORKTREE_HASH || !onSelect) return
+
+      const direction = event.key === 'ArrowDown' ? 'down' : 'up'
+      const preferredUpHash = direction === 'up' ? (navHistoryRef.current[navHistoryRef.current.length - 1] ?? null) : null
+      const targetStep = resolveFirstParentTarget(allLoadedCommits, selectedHash, direction, { matchedHashes, preferredUpHash })
+      event.preventDefault()
+      enterKeyboardNavLock()
+      if (!targetStep) return
+
+      if (targetStep.kind === 'locate') {
+        if (!onLocateCommit) return
+        if (direction === 'down') {
+          navHistoryRef.current.push(selectedHash)
+          if (navHistoryRef.current.length > 128) navHistoryRef.current.shift()
+        } else if (preferredUpHash && targetStep.hash === preferredUpHash) {
+          navHistoryRef.current.pop()
+        }
+        onLocateCommit(targetStep.hash)
+        frameRef.current?.focus({ preventScroll: true })
+        return
+      }
+
+      const next = targetStep.commit
+      if (direction === 'down') {
+        navHistoryRef.current.push(selectedHash)
+        if (navHistoryRef.current.length > 128) navHistoryRef.current.shift()
+      } else if (preferredUpHash && next.hash === preferredUpHash) {
+        navHistoryRef.current.pop()
+      }
+
+      const wasMounted = Boolean(frameRef.current?.querySelector(`[data-git-commit-hash="${CSS.escape(next.hash)}"]`))
+      onSelect(next)
+      // Virtualized off-screen commits (e.g. jump across hundreds of merged rows) have no DOM node yet,
+      // so drive the scroll viewport directly via revealTargetHash before focusing the mounted row.
+      revealTargetHash(next.hash, wasMounted ? 'nearest' : 'center')
+      requestAnimationFrame(() => {
+        const frame = frameRef.current
+        if (!frame) return
+        const rowEl = frame.querySelector<HTMLElement>(`[data-git-commit-hash="${CSS.escape(next.hash)}"]`)
+        if (rowEl) {
+          rowEl.focus({ preventScroll: true })
+        }
+      })
+    },
+    [allLoadedCommits, enterKeyboardNavLock, matchedHashes, onLocateCommit, onSelect, revealTargetHash, selectedHash]
+  )
+
   if (commits.length === 0 && !worktree && stashes.length === 0) {
     return <EmptyState title={t('git.graph.noCommits')} message={t('git.graph.noCommitsMessage')} density="panel" />
   }
@@ -469,11 +572,14 @@ function GitGraphComponent({
       ref={frameRef}
       data-git-graph-frame=""
       data-graph-spring={isSpringSettling ? 'true' : undefined}
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      tabIndex={-1}
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none"
       style={frameStyle}
+      onKeyDown={handleGraphKeyDown}
+      onPointerMove={handleFramePointerMove}
     >
-      <header className="relative z-20 shrink-0 select-none bg-panel">
-        <div className="grid h-8 items-center text-xs text-ink-soft" style={{ gridTemplateColumns: columns }}>
+      <header className="relative z-20 h-10 shrink-0 select-none bg-panel">
+        <div className="grid h-full items-center text-xs text-ink-soft" style={{ gridTemplateColumns: columns }}>
           <span
             className="cursor-pointer px-2 text-left transition-colors hover:text-ink"
             title={t('git.graph.resizeBranch')}
@@ -494,7 +600,10 @@ function GitGraphComponent({
           >
             {t('git.graph.colGraph')}
           </span>
-          <span className="min-w-0 truncate pl-2">{t('git.graph.colMessage')}</span>
+          <div className="flex min-w-0 items-center justify-between gap-2 px-2">
+            <span className="min-w-0 truncate">{t('git.graph.colMessage')}</span>
+            {messageHeaderRight ? <div className="flex shrink-0 items-center">{messageHeaderRight}</div> : null}
+          </div>
         </div>
         <div className="absolute inset-y-0 left-[var(--git-branch-w)] z-30 w-0">
           <PanelSplitter
@@ -609,6 +718,7 @@ function GitGraphComponent({
                   hoveredHash={hoveredHash}
                   hoveredNode={hoveredNode}
                   isScrollingRef={isScrollingRef}
+                  isKeyboardNavRef={isKeyboardNavRef}
                   graphScrollRef={graphScrollRef}
                   syncGraphEdge={handleHorizontalPanScroll}
                   graphRightEdgeFade={!isHorizontalPanning && graphEdge.right && graphViewport.rightGutterWidth === 0 && !graphViewport.compact}
@@ -619,6 +729,8 @@ function GitGraphComponent({
                   onSelectWorktree={onSelectWorktree}
                   onOpenConflictView={onOpenConflictView}
                   onCheckoutBranch={onCheckoutBranch}
+                  onMergeBranch={onMergeBranch}
+                  onRebaseBranch={onRebaseBranch}
                   onPushBranch={onPushBranch}
                   onPullBranch={onPullBranch}
                   onCreateBranch={onCreateBranch}

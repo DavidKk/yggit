@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { LuCheck, LuClock, LuCopy, LuCrosshair, LuGitCommitVertical, LuUser } from 'react-icons/lu'
+import { LuCheck, LuClock, LuCrosshair, LuGitCommitVertical, LuUser } from 'react-icons/lu'
 
+import { alignFile, parseHunks } from '@/components/git/diff/DiffViewHelpers'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
 import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
@@ -12,50 +13,11 @@ import { formatCommitAgo } from '@/lib/git/format-commit-ago'
 import type { GitCommit, GitCommitChanges } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
-type DiffLine = { kind: 'add' | 'del' | 'context' | 'meta'; text: string; oldNo?: number; newNo?: number }
-type Hunk = { header: string; lines: DiffLine[] }
-
-function parseHunks(patch: string): Hunk[] {
-  const hunks: Hunk[] = []
-  let current: Hunk | null = null
-  let oldNo = 0
-  let newNo = 0
-  for (const raw of patch.split('\n')) {
-    if (raw.startsWith('@@')) {
-      const match = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
-      oldNo = match ? Number(match[1]) : 0
-      newNo = match ? Number(match[2]) : 0
-      current = { header: raw, lines: [] }
-      hunks.push(current)
-      continue
-    }
-    if (!current || raw.startsWith('diff ') || raw.startsWith('index ') || raw.startsWith('---') || raw.startsWith('+++')) continue
-    if (raw.startsWith('\\')) {
-      current.lines.push({ kind: 'meta', text: raw })
-      continue
-    }
-    if (raw.startsWith('+')) {
-      current.lines.push({ kind: 'add', text: raw.slice(1), newNo })
-      newNo += 1
-      continue
-    }
-    if (raw.startsWith('-')) {
-      current.lines.push({ kind: 'del', text: raw.slice(1), oldNo })
-      oldNo += 1
-      continue
-    }
-    const text = raw.startsWith(' ') ? raw.slice(1) : raw
-    current.lines.push({ kind: 'context', text, oldNo, newNo })
-    oldNo += 1
-    newNo += 1
-  }
-  return hunks
-}
-
 export function GitFileHistoryView({
   repo,
   path,
   currentHash,
+  viewport = 'group',
   wordWrap = false,
   searchQuery = '',
   onLocateCommit,
@@ -64,6 +26,7 @@ export function GitFileHistoryView({
   repo: string
   path: string
   currentHash?: string
+  viewport?: 'group' | 'full'
   wordWrap?: boolean
   searchQuery?: string
   onLocateCommit?: (hash: string) => void
@@ -164,7 +127,8 @@ export function GitFileHistoryView({
   const selectedCommit = useMemo(() => commits.find((c) => c.hash === selectedHash), [commits, selectedHash])
 
   const hunks = useMemo(() => parseHunks(diff?.patch || ''), [diff?.patch])
-  const diffLines = useMemo(() => hunks.flatMap((h) => h.lines.map((l) => l.text)), [hunks])
+  const fullRows = useMemo(() => (viewport === 'full' && diff ? alignFile(diff.content, diff.contentMissing === true, hunks) : []), [viewport, diff, hunks])
+  const diffLines = useMemo(() => (viewport === 'full' ? fullRows.map((r) => r.text) : hunks.flatMap((h) => h.lines.map((l) => l.text))), [viewport, fullRows, hunks])
   const tokens = useGitLineTokens(diffLines, path)
 
   const handleCopyHash = useCallback((hash: string) => {
@@ -249,13 +213,16 @@ export function GitFileHistoryView({
         {selectedCommit ? (
           <header className="flex h-9 shrink-0 items-center justify-between border-b border-line bg-panel px-3 text-xs">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="flex items-center gap-1 font-mono font-semibold text-accent">
-                <LuGitCommitVertical className="size-3.5" />
-                {selectedCommit.short || selectedCommit.hash.slice(0, 7)}
-              </span>
-              <button type="button" onClick={() => handleCopyHash(selectedCommit.hash)} className="text-ink-soft hover:text-ink cursor-pointer" title="Copy hash">
-                {copiedHash === selectedCommit.hash ? <LuCheck className="size-3 text-ok" /> : <LuCopy className="size-3" />}
-              </button>
+              <Tooltip content={copiedHash === selectedCommit.hash ? t('common.copied') || 'Copied' : t('git.operations.copyHash') || 'Copy hash'}>
+                <button
+                  type="button"
+                  onClick={() => handleCopyHash(selectedCommit.hash)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 font-mono font-semibold text-accent transition-colors hover:bg-accent/10 cursor-pointer"
+                >
+                  {copiedHash === selectedCommit.hash ? <LuCheck className="size-3.5 text-ok" /> : <LuGitCommitVertical className="size-3.5" />}
+                  {selectedCommit.short || selectedCommit.hash.slice(0, 7)}
+                </button>
+              </Tooltip>
               <span className="text-line-soft">|</span>
               <h3 className="m-0 truncate font-medium text-ink" title={selectedCommit.subject}>
                 {selectedCommit.subject}
@@ -295,8 +262,29 @@ export function GitFileHistoryView({
             </div>
           ) : diffError ? (
             <div className="p-4 text-fail">{diffError}</div>
+          ) : viewport === 'full' ? (
+            fullRows.length === 0 ? (
+              <div className="p-8 text-center text-ink-soft">{t('git.diff.noChanges') || 'No changes'}</div>
+            ) : (
+              <div className="min-w-fit py-1">
+                {fullRows.map((row, idx) => (
+                  <div
+                    key={idx}
+                    className={cn(
+                      'flex leading-5 transition-colors items-start hover:brightness-95',
+                      row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#064e3b]/22 dark:text-ink border-l-2 border-emerald-500/70',
+                      row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#881337]/22 dark:text-ink border-l-2 border-rose-500/70'
+                    )}
+                  >
+                    <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.oldNo ?? ''}</span>
+                    <span className="w-10 shrink-0 border-r border-line pr-2 text-right text-ink-soft select-none font-mono">{row.newNo ?? ''}</span>
+                    <GitDiffCodeText kind={row.kind} text={row.text} tokens={tokens?.[idx]} searchNeedle={searchQuery} wrap={wordWrap} />
+                  </div>
+                ))}
+              </div>
+            )
           ) : !diff?.patch ? (
-            <div className="p-8 text-center text-ink-soft">{t('git.diff.noChanges') || '没有内容变更'}</div>
+            <div className="p-8 text-center text-ink-soft">{t('git.diff.noChanges') || 'No changes'}</div>
           ) : (
             <div className="min-w-fit divide-y divide-line/30 py-1">
               {hunks.map((hunk, hIdx) => {

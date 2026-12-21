@@ -146,6 +146,8 @@ export function buildCommitContextItems(params: {
   t: TFn
   notify: { success: (msg: string) => void; error: (msg: string) => void }
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onPushBranch?: (branch: string) => Promise<void> | void
   onPullBranch?: (branch: string) => Promise<void> | void
   onCreateBranch?: (from: string) => Promise<void> | void
@@ -173,6 +175,8 @@ export function buildCommitContextItems(params: {
     t,
     notify,
     onCheckoutBranch,
+    onMergeBranch,
+    onRebaseBranch,
     onPushBranch,
     onPullBranch,
     onCreateBranch,
@@ -229,6 +233,8 @@ export function buildCommitContextItems(params: {
         quotePromptToAgent(`${t('git.operations.checkoutBranch') || 'Switch to'} ${branch}`)
       }
     },
+    onMergeBranch: onMergeBranch ? (branch) => void onMergeBranch(branch) : undefined,
+    onRebaseBranch: onRebaseBranch ? (branch) => void onRebaseBranch(branch) : undefined,
     onPushBranch,
     onPullBranch,
     onCreateBranch,

@@ -141,6 +141,70 @@ export function useGitBranchActions({
     [view, runBranchWrite, t]
   )
 
+  const handleMergeBranch = useCallback(
+    async (branchName: string) => {
+      if (!view?.repo || !branchName) return
+      const repoId = view.repo
+      const currentBranchName = (view.head || view.branch || '').replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+      if (currentBranchName && branchName.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '') === currentBranchName) {
+        return
+      }
+      const fallbackMsg = t('git.errors.operationFailed') || 'Operation failed'
+      setBusy(true)
+      setProgressStage(`${t('git.operations.mergeBranch') || 'Merge into current branch'}: ${branchName}...`)
+      try {
+        const res = await getGitDriver().mergeBranch(repoId, branchName)
+        if (res.ok) {
+          notification.success(res.message || `Merged ${branchName}`)
+          await refreshRepoAfterWrite(repoId)
+        } else if (res.conflict) {
+          notification.error(res.message || `Merge conflict while merging ${branchName}`)
+          await refreshRepoAfterWrite(repoId)
+        } else {
+          reportBranchError(repoId, new Error(res.message || fallbackMsg), fallbackMsg)
+        }
+      } catch (err) {
+        reportBranchError(repoId, err, fallbackMsg)
+      } finally {
+        setBusy(false)
+        setProgressStage('')
+      }
+    },
+    [view, notification, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage, t]
+  )
+
+  const handleRebaseBranch = useCallback(
+    async (branchName: string) => {
+      if (!view?.repo || !branchName) return
+      const repoId = view.repo
+      const currentBranchName = (view.head || view.branch || '').replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+      if (currentBranchName && branchName.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '') === currentBranchName) {
+        return
+      }
+      const fallbackMsg = t('git.errors.operationFailed') || 'Operation failed'
+      setBusy(true)
+      setProgressStage(`${t('git.operations.rebaseBranch') || 'Rebase onto selected branch'}: ${branchName}...`)
+      try {
+        const res = await getGitDriver().rebaseBranch(repoId, branchName)
+        if (res.ok) {
+          notification.success(res.message || `Rebased onto ${branchName}`)
+          await refreshRepoAfterWrite(repoId)
+        } else if (res.conflict) {
+          notification.error(res.message || `Rebase conflict while rebasing onto ${branchName}`)
+          await refreshRepoAfterWrite(repoId)
+        } else {
+          reportBranchError(repoId, new Error(res.message || fallbackMsg), fallbackMsg)
+        }
+      } catch (err) {
+        reportBranchError(repoId, err, fallbackMsg)
+      } finally {
+        setBusy(false)
+        setProgressStage('')
+      }
+    },
+    [view, notification, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage, t]
+  )
+
   const handlePushBranch = useCallback(
     async (branchName: string) => {
       if (!view?.repo) return
@@ -367,6 +431,8 @@ export function useGitBranchActions({
   return {
     handleAddWorktree,
     handleCheckoutBranch,
+    handleMergeBranch,
+    handleRebaseBranch,
     handlePushBranch,
     handlePullBranch,
     handleDeleteBranch,

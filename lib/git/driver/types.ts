@@ -12,6 +12,8 @@ export interface ReadLogOptions {
   skip?: number
   take?: number
   locate?: string
+  /** Include lightweight `hash + parents` topology prefix when locating a detached commit window. */
+  includeTopology?: boolean
   /** Return commit graph & refs immediately while deferring heavy worktree/branch-hygiene scans to background hydration. */
   fast?: boolean
   signal?: AbortSignal
@@ -197,6 +199,7 @@ export interface IGitDriver {
    * Merge branch into current branch
    */
   mergeBranch(repo: string, branch: string): Promise<{ ok: boolean; message: string; conflict?: boolean }>
+  abortConflict?(repo: string): Promise<{ ok: boolean; message: string; operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' }>
 
   /**
    * Rebase current branch onto target branch

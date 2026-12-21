@@ -1,8 +1,33 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiBadRequest, apiErrorFromThrown } from '@/initializer/response'
-import { gitCheckout, gitCherryPick, gitCreateBranch, gitDeleteBranch, gitMergeBranch, gitRebaseBranch, gitRenameBranch } from '@/services/git/operations'
+import {
+  gitAbortConflict,
+  gitCheckout,
+  gitCherryPick,
+  gitCreateBranch,
+  gitDeleteBranch,
+  gitInProgressConflict,
+  gitMergeBranch,
+  gitRebaseBranch,
+  gitRenameBranch,
+} from '@/services/git/operations'
 
 export const runtime = 'nodejs'
+
+export const GET = defineApiRoute('get:/api/git/branch', async ({ request }) => {
+  const { searchParams } = new URL(request.url)
+  const repo = String(searchParams.get('repo') || '').trim()
+  const action = String(searchParams.get('action') || '').trim()
+  if (!repo) return apiBadRequest('Missing repository path')
+  if (action === 'in-progress') {
+    try {
+      return await gitInProgressConflict(repo)
+    } catch (error) {
+      return apiErrorFromThrown(error, 'Failed to read repository state')
+    }
+  }
+  return apiBadRequest(`Unknown action: ${action}`)
+})
 
 export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) => {
   const body = (await request.json().catch(() => null)) as {
@@ -24,7 +49,7 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
   } | null
 
   const repo = String(body?.repo || '').trim()
-  if (!repo) return apiBadRequest('缺少仓库路径')
+  if (!repo) return apiBadRequest('Missing repository path')
 
   const action = String(body?.action || '').trim()
 
@@ -74,6 +99,10 @@ export const POST = defineApiRoute('post:/api/git/branch', async ({ request }) =
         abort: Boolean(body?.abort),
         continue: Boolean(body?.continue),
       })
+    }
+
+    if (action === 'abort-conflict') {
+      return await gitAbortConflict(repo)
     }
 
     if (action === 'cherry-pick') {

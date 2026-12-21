@@ -4,7 +4,7 @@ import { type CSSProperties, memo, useMemo } from 'react'
 import { LuBot } from 'react-icons/lu'
 
 import { CommitChecksBadge } from '@/components/git/graph/CommitChecksBadge'
-import { BADGE_H, commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
+import { commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
 import { type RefChip, RefChipsCell } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
@@ -51,6 +51,8 @@ export interface GraphCommitRowProps {
   onSelect?: (commit: GitCommit) => void
   onOpenConflictView?: (hash: string, file?: string) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onPushBranch?: (branch: string) => Promise<void> | void
   onPullBranch?: (branch: string) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
@@ -98,6 +100,8 @@ export const GraphCommitRow = memo(function GraphCommitRow({
   onSelect,
   onOpenConflictView,
   onCheckoutBranch,
+  onMergeBranch,
+  onRebaseBranch,
   onPushBranch,
   onPullBranch,
   onCreateBranch,
@@ -233,6 +237,8 @@ export const GraphCommitRow = memo(function GraphCommitRow({
                 onBranchHoverEnd={onBranchPointerLeave}
                 onSelectCommit={onSelect}
                 onCheckoutBranch={onCheckoutBranch}
+                onMergeBranch={onMergeBranch}
+                onRebaseBranch={onRebaseBranch}
                 onPushBranch={onPushBranch}
                 onPullBranch={onPullBranch}
                 onCreateBranch={onCreateBranch}
@@ -249,36 +255,6 @@ export const GraphCommitRow = memo(function GraphCommitRow({
                   background: isCommitCurrent ? color : undefined,
                   backgroundImage: isCommitCurrent ? undefined : `repeating-linear-gradient(to right, ${color} 0, ${color} 3px, transparent 3px, transparent 6px)`,
                   opacity: isCommitCurrent ? 1 : 0.7,
-                }}
-              />
-            </>
-          ) : branch ? (
-            <>
-              <span
-                className={cn(
-                  'max-w-full min-w-0 cursor-pointer items-center justify-start truncate rounded-sm px-2 text-[12px] leading-none font-medium select-text',
-                  isHovered ? 'inline-flex opacity-[0.85]' : 'hidden opacity-[0.45] group-hover/commit:inline-flex'
-                )}
-                style={{
-                  height: BADGE_H,
-                  color,
-                  background: `color-mix(in oklab, ${color} 16%, var(--panel))`,
-                  border: `1px solid color-mix(in oklab, ${color} 30%, transparent)`,
-                }}
-                title={branch}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onSelect?.(commit)
-                }}
-                onPointerEnter={() => onBranchPointerEnter(branch)}
-                onPointerLeave={onBranchPointerLeave}
-              >
-                {branch}
-              </span>
-              <span
-                className={cn('h-px min-w-2 flex-1', isHovered ? 'inline-flex opacity-70' : 'hidden opacity-30 group-hover/commit:inline-flex')}
-                style={{
-                  backgroundImage: `repeating-linear-gradient(to right, ${color} 0, ${color} 3px, transparent 3px, transparent 6px)`,
                 }}
               />
             </>
@@ -309,22 +285,24 @@ export const GraphCommitRow = memo(function GraphCommitRow({
           >
             {commit.subject}
           </span>
-          {commit.attribution?.kind === 'agent' ? (
-            <Tooltip
-              content={(t('gitAgent.commitAttrBadgeTooltip' as MessageKey) || 'AI Agent commit · {agent}{task}')
-                .replace('{agent}', commit.attribution.agentName || 'agent')
-                .replace('{task}', commit.attribution.taskRef ? ` (${commit.attribution.taskRef})` : '')}
-              placement="top"
-            >
-              <span
-                data-testid="commit-agent-badge"
-                className="ml-1.5 inline-flex h-[18px] shrink-0 items-center gap-1 rounded border border-accent/35 bg-accent/10 px-1.5 text-[10px] leading-none font-medium text-accent select-none"
-              >
-                <LuBot className="size-2.5 shrink-0" aria-hidden="true" />
-                <span>{commit.attribution.agentName || 'agent'}</span>
-              </span>
-            </Tooltip>
-          ) : null}
+          {commit.attribution?.kind === 'agent'
+            ? (() => {
+                const agentTooltip = (t('gitAgent.commitAttrBadgeTooltip' as MessageKey) || 'AI Agent commit · {agent}{task}')
+                  .replace('{agent}', commit.attribution.agentName || 'agent')
+                  .replace('{task}', commit.attribution.taskRef ? ` (${commit.attribution.taskRef})` : '')
+                return (
+                  <Tooltip content={agentTooltip} placement="top">
+                    <span
+                      data-testid="commit-agent-badge"
+                      aria-label={agentTooltip}
+                      className="ml-1.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded border border-accent/35 bg-accent/10 text-accent select-none"
+                    >
+                      <LuBot className="size-3 shrink-0" aria-hidden="true" />
+                    </span>
+                  </Tooltip>
+                )
+              })()
+            : null}
           {checks.length > 0 ? <CommitChecksBadge checks={checks} isActiveTip={isActiveTip} className="ml-2" /> : null}
         </span>
       </div>

@@ -1,7 +1,7 @@
 'use client'
 
 import Image from 'next/image'
-import { type Dispatch, memo, type MutableRefObject, type Ref, type SetStateAction, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type Dispatch, memo, type MutableRefObject, type Ref, type SetStateAction, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuInbox } from 'react-icons/lu'
 
 import { GraphHoverCard, type GraphHoverNode } from '@/components/git/graph/GraphHoverCard'
@@ -10,6 +10,7 @@ import type { GraphRowRange } from '@/components/git/graph/useGraphVirtualViewpo
 import { type RefChip, refChips } from '@/components/git/RefChipsCell'
 
 const EMPTY_CHIPS: RefChip[] = []
+const NODE_HOVER_DELAY_MS = 200
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
@@ -78,9 +79,10 @@ interface GraphCommitNodesLayerProps {
   remoteNames: string[]
   branchAt: Map<string, string>
   isScrollingRef: MutableRefObject<boolean>
+  isKeyboardNavRef?: MutableRefObject<boolean>
+  onScheduleHoverNode: (hash: string, node: GraphOverlayHoverNode) => void
+  onCancelHoverNode: (hash: string) => void
   onSelect?: (commit: GitCommit) => void
-  setHoveredHash: Dispatch<SetStateAction<string | null>>
-  setHoveredNode: Dispatch<SetStateAction<GraphOverlayHoverNode | null>>
   setContextMenu: Dispatch<SetStateAction<GraphContextMenu | null>>
 }
 
@@ -105,9 +107,10 @@ const GraphCommitNodesLayer = memo(function GraphCommitNodesLayer({
   remoteNames,
   branchAt,
   isScrollingRef,
+  isKeyboardNavRef,
+  onScheduleHoverNode,
+  onCancelHoverNode,
   onSelect,
-  setHoveredHash,
-  setHoveredNode,
   setContextMenu,
 }: GraphCommitNodesLayerProps) {
   return (
@@ -203,10 +206,9 @@ const GraphCommitNodesLayer = memo(function GraphCommitNodesLayer({
               onSelect?.(commit)
             }}
             onPointerEnter={(event) => {
-              if (isScrollingRef.current) return
+              if (isScrollingRef.current || isKeyboardNavRef?.current) return
               const rect = event.currentTarget.getBoundingClientRect()
-              setHoveredHash(commit.hash)
-              setHoveredNode({
+              onScheduleHoverNode(commit.hash, {
                 commit,
                 x: nodeX,
                 y,
@@ -217,9 +219,7 @@ const GraphCommitNodesLayer = memo(function GraphCommitNodesLayer({
               })
             }}
             onPointerLeave={() => {
-              if (isScrollingRef.current) return
-              setHoveredNode((prev) => (prev?.commit.hash === commit.hash ? null : prev))
-              setHoveredHash((prev) => (prev === commit.hash ? null : prev))
+              onCancelHoverNode(commit.hash)
             }}
             onContextMenu={(event) => {
               event.preventDefault()
@@ -288,6 +288,7 @@ interface GraphNodesOverlayProps {
   visibleStashes: GitStash[]
   conflicts?: Record<string, MergeConflictRecord>
   isScrollingRef: MutableRefObject<boolean>
+  isKeyboardNavRef?: MutableRefObject<boolean>
   visibleRange?: GraphRowRange
   hoveredNode: GraphOverlayHoverNode | null
   renderHoverCard?: boolean
@@ -327,6 +328,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
   visibleStashes,
   conflicts,
   isScrollingRef,
+  isKeyboardNavRef,
   visibleRange,
   hoveredNode,
   renderHoverCard = true,
@@ -339,6 +341,40 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
 }: GraphNodesOverlayProps) {
   const { points } = scene
   const clipPrefix = useId().replace(/:/g, '')
+  const hoverDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearHoverDelayTimer = useCallback(() => {
+    if (hoverDelayTimerRef.current !== null) {
+      clearTimeout(hoverDelayTimerRef.current)
+      hoverDelayTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => clearHoverDelayTimer, [clearHoverDelayTimer])
+
+  const scheduleHoverNode = useCallback(
+    (hash: string, node: GraphOverlayHoverNode) => {
+      clearHoverDelayTimer()
+      if (isScrollingRef.current || isKeyboardNavRef?.current) return
+      hoverDelayTimerRef.current = setTimeout(() => {
+        hoverDelayTimerRef.current = null
+        if (isScrollingRef.current || isKeyboardNavRef?.current) return
+        setHoveredHash(hash)
+        setHoveredNode(node)
+      }, NODE_HOVER_DELAY_MS)
+    },
+    [clearHoverDelayTimer, isKeyboardNavRef, isScrollingRef, setHoveredHash, setHoveredNode]
+  )
+
+  const cancelHoverNode = useCallback(
+    (hash: string) => {
+      clearHoverDelayTimer()
+      if (isScrollingRef.current || isKeyboardNavRef?.current) return
+      setHoveredNode((prev) => (prev?.commit.hash === hash ? null : prev))
+      setHoveredHash((prev) => (prev === hash ? null : prev))
+    },
+    [clearHoverDelayTimer, isKeyboardNavRef, isScrollingRef, setHoveredHash, setHoveredNode]
+  )
   const graphViewport = useMemo(
     () =>
       explicitGraphViewport ??
@@ -458,12 +494,11 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
                 : commit.refs.length > 0
                   ? refChips(commit.refs, remoteNames, { hiddenRemotes, soloRemote })
                   : EMPTY_CHIPS
-              const branch = branchAt.get(commit.hash) || ''
               const isContextActive = contextMenu?.type === 'commit' && contextMenu.commit.hash === commit.hash
               const isHovered = isContextActive || hoveredHash === commit.hash
               const isHoverBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(commit.hash)
 
-              const showBadgeLine = chips.length > 0 || Boolean(branch && isHovered)
+              const showBadgeLine = chips.length > 0
               const isCommitCurrent = showBadgeLine ? isCommitCurrentBranch(commit, chips, checkedOut, headIndex, index, currentBranch) : false
               const badgeX1 = graphViewport.freePan ? 0 : graphViewport.scrollLeft
               const badgeX2 = nodeLayout.displayX - nodeRadius
@@ -572,10 +607,9 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
                   onSelect?.(gitStashAsCommit(stash))
                 }}
                 onPointerEnter={(event) => {
-                  if (isScrollingRef.current) return
+                  if (isScrollingRef.current || isKeyboardNavRef?.current) return
                   const rect = event.currentTarget.getBoundingClientRect()
-                  setHoveredHash(stash.hash)
-                  setHoveredNode({
+                  scheduleHoverNode(stash.hash, {
                     commit: gitStashAsCommit(stash),
                     x: markX,
                     y: mark.y,
@@ -586,9 +620,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
                   })
                 }}
                 onPointerLeave={() => {
-                  if (isScrollingRef.current) return
-                  setHoveredNode((prev) => (prev?.commit.hash === stash.hash ? null : prev))
-                  setHoveredHash((prev) => (prev === stash.hash ? null : prev))
+                  cancelHoverNode(stash.hash)
                 }}
               >
                 <LuInbox className="size-2.5" aria-hidden />
@@ -616,9 +648,10 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
             remoteNames={remoteNames}
             branchAt={branchAt}
             isScrollingRef={isScrollingRef}
+            isKeyboardNavRef={isKeyboardNavRef}
+            onScheduleHoverNode={scheduleHoverNode}
+            onCancelHoverNode={cancelHoverNode}
             onSelect={onSelect}
-            setHoveredHash={setHoveredHash}
-            setHoveredNode={setHoveredNode}
             setContextMenu={setContextMenu}
           />
         </div>

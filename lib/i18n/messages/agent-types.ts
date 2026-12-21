@@ -1644,6 +1644,7 @@ export type GitAgentMessages = TeamCollabMessages &
     commitAttrAgent?: string
     commitAttrAllGroups?: string
     commitAttrAllMembers?: string
+    commitAttrAllUsers?: string
     commitAttrAllAgents?: string
     commitAttrClearBtn?: string
     commitAttrMatchCount?: string

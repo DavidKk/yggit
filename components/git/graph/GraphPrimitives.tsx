@@ -4,6 +4,7 @@ import { Fragment, memo, type ReactNode, type Ref, useMemo } from 'react'
 
 import { type FloatingAnchor, type refChips } from '@/components/git/RefChipsCell'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
+import type { GraphLayoutState } from '@/lib/git/graph'
 import { DOT, type graphScene, isHighlightedStroke, laneColor, type Stroke } from '@/lib/git/graph-scene'
 import { GRAPH_MIN_WIDTH } from '@/lib/git/graph-viewport'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
@@ -15,10 +16,12 @@ export type GitGraphProps = {
   remoteSources?: GitRemoteSource[]
   commits: GitCommit[]
   segments?: GitHistorySegment[]
+  segmentLayoutSeeds?: Record<string, GraphLayoutState>
   loadingPrevSegmentId?: string | null
   registerGapSentinel?: (segmentId: string, el: HTMLDivElement | null) => void
   onLoadPrevSegment?: (segmentId: string) => void
   onJumpTop?: () => void
+  onLocateCommit?: (hash: string) => void
   worktree: GitWorktree | null
   stashes?: GitStash[]
   highlight: string
@@ -35,12 +38,15 @@ export type GitGraphProps = {
   focusRequest?: { hash: string } | null
   revealHash?: string
   header?: ReactNode
+  messageHeaderRight?: ReactNode
   footer?: ReactNode
   conflicts?: Record<string, MergeConflictRecord>
   onSelect?: (commit: GitCommit) => void
   onSelectWorktree?: () => void
   onOpenConflictView?: (hash: string, file?: string) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onPushBranch?: (branch: string) => Promise<void> | void
   onPullBranch?: (branch: string) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
@@ -248,6 +254,13 @@ function appendOrBridgeVerticalRun(runs: CoalescedStroke[], candidate: Coalesced
   runs.push(candidate)
 }
 
+function strokeMatchesEdge(stroke: Stroke, predicate: (edge: { childHash: string; parentHash: string }) => boolean): boolean {
+  if (stroke.edges && stroke.edges.length > 0) {
+    return stroke.edges.some(predicate)
+  }
+  return Boolean(stroke.childHash && stroke.parentHash && predicate({ childHash: stroke.childHash, parentHash: stroke.parentHash }))
+}
+
 function coalesceStrokes(strokes: Stroke[], lineageHashes?: Set<string> | null, spotlightHashes?: Set<string> | null, branchHashes?: Set<string> | null): CoalescedStroke[] {
   const hasLineage = Boolean(lineageHashes && lineageHashes.size > 0)
   const hasSpotlight = Boolean(spotlightHashes && spotlightHashes.size > 0)
@@ -266,9 +279,9 @@ function coalesceStrokes(strokes: Stroke[], lineageHashes?: Set<string> | null, 
 
     const isLineage = isHighlightedStroke(stroke, lineageHashes)
     const isSpotlight = Boolean(
-      hasSpotlight && stroke.childHash && stroke.parentHash && spotlightHashes?.has(stroke.childHash.toLowerCase()) && spotlightHashes?.has(stroke.parentHash.toLowerCase())
+      hasSpotlight && strokeMatchesEdge(stroke, (edge) => Boolean(spotlightHashes?.has(edge.childHash.toLowerCase()) && spotlightHashes?.has(edge.parentHash.toLowerCase())))
     )
-    const isBranch = Boolean(hasBranch && stroke.childHash && stroke.parentHash && branchHashes?.has(stroke.childHash) && branchHashes?.has(stroke.parentHash))
+    const isBranch = Boolean(hasBranch && strokeMatchesEdge(stroke, (edge) => Boolean(branchHashes?.has(edge.childHash) && branchHashes?.has(edge.parentHash))))
     const isHighlighted = hasBranch ? isBranch : isLineage || isSpotlight
     const strokeWidth = isHighlighted ? (stroke.dashed ? 2.6 : isTrunk ? 3.2 : 2.6) : stroke.dashed ? 1.4 : isTrunk ? 2.5 : 1.8
     const opacity = hasBranch ? (isBranch ? 1 : 0.25) : anyHighlightActive ? (isHighlighted ? 1 : 0.18) : 1

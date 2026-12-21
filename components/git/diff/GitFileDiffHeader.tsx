@@ -142,10 +142,12 @@ export function GitFileDiffHeader({
     [t]
   )
 
+  const showConflictHeader = conflictActive && currentView !== 'history' && currentView !== 'blame'
+
   return (
     <header className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-2">
       <div className="flex min-w-0 items-center gap-1.5">
-        {conflictActive ? (
+        {showConflictHeader ? (
           <Tooltip content={t('git.diff.conflictComparison') || 'Conflict'} placement="bottom">
             <span className="inline-flex shrink-0 items-center" aria-label={t('git.diff.conflictComparison') || 'Conflict'}>
               <LuGitMerge className="size-4 text-warn" aria-hidden />
@@ -157,7 +159,7 @@ export function GitFileDiffHeader({
         <Tooltip content={path} placement="bottom">
           <h2 className="m-0 min-w-0 truncate text-xs font-semibold text-ink">{fileName}</h2>
         </Tooltip>
-        {!conflictActive ? <CountMarks counts={counts} /> : null}
+        {!showConflictHeader ? <CountMarks counts={counts} /> : null}
         {commit && commit.hash !== GIT_WORKTREE_HASH && commit.author ? (
           <span
             className="hidden lg:inline-flex items-center gap-1 shrink-0 text-ink-soft text-[11px] font-normal border-l border-line pl-2"
@@ -186,7 +188,7 @@ export function GitFileDiffHeader({
             }}
           />
         ) : null}
-        {conflictActive ? (
+        {showConflictHeader ? (
           <>
             <SegmentedNav
               aria-label={t('git.diff.conflictMode')}
@@ -214,8 +216,14 @@ export function GitFileDiffHeader({
               />
             ) : null}
 
-            {currentView === 'diff' && showDiffViewports ? (
-              <SegmentedNav aria-label={t('git.diff.viewport')} size="mini" value={viewport} onChange={onViewportChange} items={viewportItems} />
+            {(currentView === 'diff' || currentView === 'history') && showDiffViewports ? (
+              <SegmentedNav
+                aria-label={t('git.diff.viewport')}
+                size="mini"
+                value={currentView === 'history' && viewport === 'split' ? 'group' : viewport}
+                onChange={onViewportChange}
+                items={currentView === 'history' ? viewportItems.filter((item) => item.id === 'group' || item.id === 'full') : viewportItems}
+              />
             ) : null}
             {headerPerspectiveBar}
             {currentView === 'diff' ? (
@@ -241,7 +249,7 @@ export function GitFileDiffHeader({
       </div>
 
       <div className="flex items-center justify-end gap-1">
-        {conflictActive && currentView !== 'mr' ? (
+        {showConflictHeader && currentView !== 'mr' ? (
           <ConflictDiagnosticBanner
             regions={regions}
             extraEditLines={extraEditLines}
@@ -251,7 +259,7 @@ export function GitFileDiffHeader({
           />
         ) : null}
         <span className="min-w-[36px] text-center text-xs text-ink-soft tabular-nums font-mono select-none">
-          {conflictActive
+          {showConflictHeader
             ? filteredCount > 0
               ? conflictNavigationIndex >= 0
                 ? `${conflictNavigationIndex + 1}/${filteredCount}`
@@ -266,26 +274,26 @@ export function GitFileDiffHeader({
           <Button
             variant="plain"
             size="mini"
-            disabled={conflictActive ? conflictLoading || !filteredCount : loading || activeChangeBlocksCount === 0}
-            aria-label={conflictActive ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
-            title={conflictActive ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
-            onClick={() => (conflictActive ? onStepConflict(-1) : onStepChange(-1))}
+            disabled={showConflictHeader ? conflictLoading || !filteredCount : loading || activeChangeBlocksCount === 0}
+            aria-label={showConflictHeader ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
+            title={showConflictHeader ? t('git.diff.previousConflict') : t('git.diff.prevChange')}
+            onClick={() => (showConflictHeader ? onStepConflict(-1) : onStepChange(-1))}
           >
             <LuChevronUp className="size-3.5" aria-hidden="true" />
           </Button>
           <Button
             variant="plain"
             size="mini"
-            disabled={conflictActive ? conflictLoading || !filteredCount : loading || activeChangeBlocksCount === 0}
-            aria-label={conflictActive ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
-            title={conflictActive ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
-            onClick={() => (conflictActive ? onStepConflict(1) : onStepChange(1))}
+            disabled={showConflictHeader ? conflictLoading || !filteredCount : loading || activeChangeBlocksCount === 0}
+            aria-label={showConflictHeader ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
+            title={showConflictHeader ? t('git.diff.nextConflict') : t('git.diff.nextChange')}
+            onClick={() => (showConflictHeader ? onStepConflict(1) : onStepChange(1))}
           >
             <LuChevronDown className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
 
-        {!conflictActive ? (
+        {!showConflictHeader ? (
           <Button
             variant={showFind ? 'default' : 'plain'}
             size="mini"

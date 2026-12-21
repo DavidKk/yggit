@@ -1,4 +1,4 @@
-import { type GraphLink, layoutCommitGraph } from '@/lib/git/graph'
+import { type GraphLayoutState, type GraphLink, layoutCommitGraph } from '@/lib/git/graph'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
 
 export const ROW = 26
@@ -107,6 +107,8 @@ function laneCountOf(links: GraphLink[], lane: number): number {
   return Math.max(lane, ...links.map((link) => Math.max(link.from, link.to)), 0) + 1
 }
 
+export type RailEdge = { childHash: string; parentHash: string }
+
 export type Stroke = {
   key: string
   d: string
@@ -122,21 +124,47 @@ export type Stroke = {
   hash: string
   childHash?: string
   parentHash?: string
+  edges?: RailEdge[]
   fromLane: number
   toLane: number
 }
-/** Rails retain their actual edge across unrelated rows. */
+
+function appendRailEdges(target: RailEdge[], incoming: readonly RailEdge[]) {
+  for (const edge of incoming) {
+    if (!target.some((item) => item.childHash === edge.childHash && item.parentHash === edge.parentHash)) {
+      target.push(edge)
+    }
+  }
+}
+
+function strokeEdgeFields(edges: readonly RailEdge[]): Pick<Stroke, 'childHash' | 'parentHash' | 'edges'> {
+  if (edges.length === 0) return {}
+  if (edges.length === 1) return { childHash: edges[0].childHash, parentHash: edges[0].parentHash }
+  return { childHash: edges[0].childHash, parentHash: edges[0].parentHash, edges: [...edges] }
+}
+
+/** Rails retain their actual edge(s) across unrelated rows even when merge curves converge onto the same lane. */
 export function isHighlightedStroke(stroke: Stroke, hashes?: Set<string> | null): boolean {
-  return Boolean(stroke.childHash && stroke.parentHash && hashes?.has(stroke.childHash) && hashes.has(stroke.parentHash))
+  if (!hashes) return false
+  if (stroke.edges && stroke.edges.length > 0) {
+    return stroke.edges.some((edge) => hashes.has(edge.childHash) && hashes.has(edge.parentHash))
+  }
+  return Boolean(stroke.childHash && stroke.parentHash && hashes.has(stroke.childHash) && hashes.has(stroke.parentHash))
 }
 
 type Dot = { key: string; x: number; y: number; color: string; filled: boolean; radius: number }
 type StashMark = { key: string; hash: string; x: number; y: number; color: string }
 export type GapRail = { lane: number; color: number; dashed?: boolean }
 
-export function graphScene(commits: GitCommit[], worktree: GitWorktree | null, stashes: GitStash[], options?: { continuesAbove?: boolean; continuesBelow?: boolean }) {
+export function graphScene(
+  commits: GitCommit[],
+  worktree: GitWorktree | null,
+  stashes: GitStash[],
+  options?: { continuesAbove?: boolean; continuesBelow?: boolean; initialState?: GraphLayoutState }
+) {
   const continuesAbove = Boolean(options?.continuesAbove)
   const continuesBelow = Boolean(options?.continuesBelow)
+  const initialState = options?.initialState
   const rows = buildGraphRows(commits, stashes, worktree)
   const headIndex = commits.findIndex((commit) => commit.refs.some((ref) => ref === 'HEAD' || ref.startsWith('HEAD -> ')))
   const nodes = rows.map((row) => {
@@ -145,7 +173,7 @@ export function graphScene(commits: GitCommit[], worktree: GitWorktree | null, s
     const base = row.baseIndex >= 0 ? commits[row.baseIndex].hash : row.stash.base
     return { hash: row.stash.hash, parents: [], attachment: base || `missing:${row.stash.hash}` }
   })
-  const rowPoints = layoutCommitGraph(nodes)
+  const rowPoints = layoutCommitGraph(nodes, initialState)
   const commitRow: number[] = []
   const stashPoints = new Map<string, (typeof rowPoints)[number]>()
   const dashedColors = new Set<number>()
@@ -185,7 +213,7 @@ export function graphScene(commits: GitCommit[], worktree: GitWorktree | null, s
   const stashMarks: StashMark[] = []
   const bottomRailsMap = new Map<number, GapRail>()
   const topRails: GapRail[] = rowPoints[0] ? [{ lane: rowPoints[0].lane, color: rowPoints[0].color }] : []
-  let rails = new Map<number, { childHash: string; parentHash: string }>()
+  let rails = new Map<number, RailEdge[]>()
   rows.forEach((row, index) => {
     const previousRails = rails
     rails = new Map()
@@ -230,10 +258,17 @@ export function graphScene(commits: GitCommit[], worktree: GitWorktree | null, s
       const isCurve = link.from !== link.to
       const startColor = link.from === point.lane ? point.color : link.color
       const targetColor = link.color
-      const edge = link.from === point.lane ? { childHash: hash, parentHash: nodes[index].parents[parentIndex++] ?? hash } : previousRails.get(link.from)
-      if (edge) rails.set(link.to, edge)
+      const edgeList: RailEdge[] = link.from === point.lane ? [{ childHash: hash, parentHash: nodes[index].parents[parentIndex++] ?? hash }] : (previousRails.get(link.from) ?? [])
+      if (edgeList.length > 0) {
+        const existing = rails.get(link.to)
+        if (existing) {
+          appendRailEdges(existing, edgeList)
+        } else {
+          rails.set(link.to, [...edgeList])
+        }
+      }
       strokes.push({
-        ...edge,
+        ...strokeEdgeFields(edgeList),
         key: `${hash}:${linkIndex}`,
         d: !isCurve ? `M ${x1} ${startY} L ${x2} ${yBot}` : `M ${x1} ${yMid} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${yBot}`,
         color: link.color,
@@ -255,7 +290,7 @@ export function graphScene(commits: GitCommit[], worktree: GitWorktree | null, s
       const x2 = xAt(link.to)
       const mid = (yTop + yMid) / 2
       strokes.push({
-        ...previousRails.get(link.from),
+        ...strokeEdgeFields(previousRails.get(link.from) ?? []),
         key: `${hash}:attachment:${linkIndex}`,
         d: `M ${x1} ${yTop} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${yMid}`,
         color: link.color,
@@ -276,7 +311,7 @@ export function graphScene(commits: GitCommit[], worktree: GitWorktree | null, s
       const incoming = rowPoints[index - 1]?.links.find((link) => link.to === point.lane)
       const color = incoming?.color ?? point.color
       strokes.push({
-        ...previousRails.get(point.lane),
+        ...strokeEdgeFields(previousRails.get(point.lane) ?? []),
         key: `${hash}:stem`,
         d: `M ${xAt(point.lane)} ${yTop} L ${xAt(point.lane)} ${yMid}`,
         color,

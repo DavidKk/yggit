@@ -99,7 +99,15 @@ export function GitMergeConflictBody({
               path={path}
               rows={isVirtualPreview ? conflictRows[1] : conflictRows[0]}
               loading={conflictLoading}
-              targetLine={isVirtualPreview ? activeRegion?.parents[1] : activeRegion?.parents[0]}
+              targetLine={
+                isVirtualPreview
+                  ? activeRegion && activeRegion.theirsLines.length > 0
+                    ? activeRegion.parents[1]
+                    : undefined
+                  : activeRegion && activeRegion.oursLines.length > 0
+                    ? activeRegion.parents[0]
+                    : undefined
+              }
               targetSequence={conflictNavigationSequence}
               wordWrap={wordWrap}
               blameMap={isVirtualPreview ? p2BlameMap : p1BlameMap}
@@ -124,7 +132,15 @@ export function GitMergeConflictBody({
               path={path}
               rows={isVirtualPreview ? conflictRows[0] : conflictRows[1]}
               loading={conflictLoading}
-              targetLine={isVirtualPreview ? activeRegion?.parents[0] : activeRegion?.parents[1]}
+              targetLine={
+                isVirtualPreview
+                  ? activeRegion && activeRegion.oursLines.length > 0
+                    ? activeRegion.parents[0]
+                    : undefined
+                  : activeRegion && activeRegion.theirsLines.length > 0
+                    ? activeRegion.parents[1]
+                    : undefined
+              }
               targetSequence={conflictNavigationSequence}
               wordWrap={wordWrap}
               blameMap={isVirtualPreview ? p1BlameMap : p2BlameMap}

@@ -121,6 +121,39 @@ export async function gitRenameBranch(repoInput: string, oldName: string, newNam
   })
 }
 
+export type InProgressConflictOp = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+
+async function detectInProgressConflict(repo: string): Promise<InProgressConflictOp | null> {
+  const { stdout } = await runGit(repo, ['rev-parse', '--git-dir']).catch(() => ({ stdout: '' }))
+  const rawGitDir = stdout.trim()
+  if (!rawGitDir) return null
+  const gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(repo, rawGitDir)
+  const exists = (name: string) => fs.existsSync(path.join(gitDir, name))
+  if (exists('MERGE_HEAD')) return 'merge'
+  if (exists('rebase-merge') || exists('rebase-apply') || exists('REBASE_HEAD')) return 'rebase'
+  if (exists('CHERRY_PICK_HEAD')) return 'cherry-pick'
+  if (exists('REVERT_HEAD')) return 'revert'
+  return null
+}
+
+/** Detect any active merge, rebase, cherry-pick, or revert conflict state for a local repository. */
+export async function gitInProgressConflict(repoInput: string): Promise<{ operation: InProgressConflictOp | null }> {
+  const repo = await resolveGitRepo(repoInput)
+  return { operation: await detectInProgressConflict(repo) }
+}
+
+/** Abort the active merge, rebase, cherry-pick, or revert conflict resolution in a local repository. */
+export async function gitAbortConflict(repoInput: string): Promise<{ ok: boolean; message: string; operation?: InProgressConflictOp }> {
+  return withResolvedRepoLock(repoInput, async (repo) => {
+    const operation = await detectInProgressConflict(repo)
+    if (!operation) {
+      return { ok: false, message: 'No in-progress merge, rebase, cherry-pick, or revert to abort' }
+    }
+    await runGit(repo, [operation, '--abort'])
+    return { ok: true, message: `Aborted ${operation}`, operation }
+  })
+}
+
 export async function gitMergeBranch(repoInput: string, branch: string): Promise<{ ok: boolean; message: string; conflict?: boolean }> {
   return withResolvedRepoLock(repoInput, async (repo) => {
     const args = ['merge', branch]

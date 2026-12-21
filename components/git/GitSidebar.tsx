@@ -608,8 +608,9 @@ export function GitSidebar({
       onKeyDown={handleSidebarKeyDown}
       onPointerLeave={() => onBranchHoverEnd?.()}
     >
-      <nav aria-label={t('git.sidebar.navAria')} className="flex min-h-0 flex-1 flex-col pt-1 pb-2" aria-busy={!ready || undefined}>
-        {sections.map((section) => {
+      <nav aria-label={t('git.sidebar.navAria')} className="flex min-h-0 flex-1 flex-col pb-2" aria-busy={!ready || undefined}>
+        {sections.map((section, sectionIndex) => {
+          const isFirstSection = sectionIndex === 0
           const expanded = expandedOf(section.id)
           const Icon = section.icon
           const sectionId = `section:${section.id}`
@@ -627,13 +628,16 @@ export function GitSidebar({
             <section
               key={section.id}
               data-git-find={`sidebar-${section.id}`}
-              className={cn('group/sec flex flex-col', expanded ? 'min-h-8 flex-1 border-b border-transparent hover:border-line' : 'shrink-0')}
+              className={cn('group/sec flex flex-col', expanded ? cn(isFirstSection ? 'min-h-10' : 'min-h-8', 'flex-1 border-b border-transparent hover:border-line') : 'shrink-0')}
             >
-              <div className="flex h-8 w-full shrink-0 items-center">
+              <div className={cn('flex w-full shrink-0 items-center', isFirstSection ? 'h-10' : 'h-8')}>
                 <Button
                   variant="plain"
                   data-git-tree-id={sectionId}
-                  className="h-8 min-w-0 flex-1 justify-start whitespace-nowrap border-0 px-3 font-normal text-ink-soft hover:enabled:bg-transparent"
+                  className={cn(
+                    'min-w-0 flex-1 justify-start whitespace-nowrap border-0 px-3 font-normal text-ink-soft hover:enabled:bg-transparent',
+                    isFirstSection ? 'h-full' : 'h-8'
+                  )}
                   aria-expanded={expanded}
                   onClick={() => setOpen((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
                   onKeyDown={(event) => handleTreeExpandKey(event, expanded, (next) => setOpen((prev) => ({ ...prev, [section.id]: next })))}

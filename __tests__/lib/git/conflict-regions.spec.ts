@@ -263,4 +263,33 @@ describe('conflict-regions resolution & severity engine', () => {
     expect(summaryOnly.regions[0].resolution).toBe('both_merged')
     expect(summaryOnly.regions[0].resultEndLine).toBe(6)
   })
+
+  it('flags non-conflict dropped incoming lines as Evil Merge (e.g. accidental checkout --ours)', () => {
+    const p1 = ['import (', '\t"internal/common/config"', '\t"internal/friday"', '\t"internal/layoutscript"', '\t"internal/navigation"', '\t"internal/refresh"', ')'].join('\n')
+    const p2 = ['import (', '\t"internal/aisectionreport"', '\t"internal/common/config"', '\t"internal/navigation"', '\t"internal/refresh"', '\t"internal/risk"', ')'].join('\n')
+    const patch = makePatch('main.go', [
+      '@@ -1,9 +1,7 @@',
+      ' import (',
+      '-\t"internal/aisectionreport"',
+      ' \t"internal/common/config"',
+      '-<<<<<<< 8cc3825',
+      '-\t"internal/friday"',
+      '-\t"internal/layoutscript"',
+      '-=======',
+      '->>>>>>> 146413d',
+      '+\t"internal/friday"',
+      '+\t"internal/layoutscript"',
+      ' \t"internal/navigation"',
+      ' \t"internal/refresh"',
+      '-\t"internal/risk"',
+      '+\t"internal/common/config"',
+      ' )',
+    ])
+
+    const analysis = analyzeRemergePatch(patch, [p1, p2], { filePath: 'main.go' })
+    expect(analysis.regions).toHaveLength(1)
+    expect(analysis.extraEditLines.length).toBeGreaterThan(0)
+    expect(analysis.summary.extraEdits).toBeGreaterThan(0)
+    expect(analysis.summary.highestSeverity).toBe('high')
+  })
 })

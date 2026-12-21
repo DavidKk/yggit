@@ -3,8 +3,10 @@
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 
 import type { LocateStatusState } from '@/components/git/GitLocateBanner'
+import { seedTopologyCache } from '@/components/git/hooks/useSegmentTopologySeeds'
 import { clearBranchHoverPreview, scheduleBranchHoverPreview } from '@/lib/git/branch-hover-store'
 import { getGitDriver } from '@/lib/git/driver'
+import type { GraphTopologyNode } from '@/lib/git/graph'
 import { findCommitInSegments, type GitHistorySegment } from '@/lib/git/history-segments'
 import { gitSelectionHash } from '@/lib/git/scope'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitSelection } from '@/lib/git/types'
@@ -252,6 +254,7 @@ export function useGitLogNavigation({
           ref: scope,
           locate: locateTargetHash,
           take: 50,
+          includeTopology: true,
           signal: controller.signal,
         })
         if (controller.signal.aborted || locateSeqRef.current !== seq || !isCurrentHistory()) return
@@ -260,6 +263,10 @@ export function useGitLogNavigation({
         const matched = res.commits.find((c) => c.hash.toLowerCase() === clean || (clean.length >= 7 && c.hash.toLowerCase().startsWith(clean)))
 
         if (matched && res.commits.length > 0) {
+          const topology = (res as { topology?: GraphTopologyNode[] }).topology
+          if (topology?.length) {
+            seedTopologyCache(view.repo, scope, topology)
+          }
           onMergeSegment(res.commits, Boolean(res.hasMore), res.startIndex ?? 0)
           const focusHash = stashEntry ? stashEntry.hash : matched.hash
           if (userInteractedRef.current) {

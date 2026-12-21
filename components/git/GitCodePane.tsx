@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuBot, LuCircleAlert, LuInfo, LuOctagonAlert, LuSearch, LuTriangleAlert, LuX } from 'react-icons/lu'
 
+import { isEditableTarget, isSelectAllShortcut, selectAllInsideCodeElement } from '@/components/dev/logs/code-scope-selection'
 import { useGitFindPanel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
@@ -209,6 +210,7 @@ export function GitCodePane({
   const panelRef = useRef<HTMLElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const selectAllRef = useRef(false)
   const [top, setTop] = useState(0)
   const [height, setHeight] = useState(400)
   const [showFind, setShowFind] = useState(false)
@@ -445,7 +447,20 @@ export function GitCodePane({
       ref={panelRef}
       data-git-find="code"
       onPointerDown={(event) => {
+        selectAllRef.current = false
         if (!(event.target as Element).closest('button,input,textarea,a')) panelRef.current?.focus({ preventScroll: true })
+      }}
+      onKeyDown={(event) => {
+        if (!isSelectAllShortcut(event.nativeEvent) || isEditableTarget(event.target)) return
+        if (!scroller.current) return
+        event.preventDefault()
+        event.stopPropagation()
+        selectAllRef.current = selectAllInsideCodeElement(scroller.current)
+      }}
+      onCopy={(event) => {
+        if (!selectAllRef.current) return
+        event.preventDefault()
+        event.clipboardData.setData('text/plain', lines.join('\n'))
       }}
     >
       <header className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line px-2 text-xs text-ink-soft">

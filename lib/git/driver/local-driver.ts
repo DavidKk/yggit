@@ -59,6 +59,7 @@ export class LocalGitDriver implements IGitDriver {
     if (options.skip !== undefined) params.set('skip', String(options.skip))
     if (options.take !== undefined) params.set('take', String(options.take))
     if (options.locate) params.set('locate', options.locate)
+    if (options.includeTopology) params.set('includeTopology', '1')
     if (options.fast) params.set('fast', '1')
 
     const url = `/api/git/log?${params.toString()}`
@@ -298,6 +299,19 @@ export class LocalGitDriver implements IGitDriver {
       throw new Error(readApiErrorMessage(data, 'Failed to merge branch'))
     }
     return { ok: true, message: data.message || `Merged branch ${branch}`, conflict: false }
+  }
+
+  async abortConflict(repo: string): Promise<{ ok: boolean; message: string; operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' }> {
+    const res = await fetch('/api/git/branch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'abort-conflict', repo }),
+    })
+    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' }
+    if (!res.ok || data.ok === false) {
+      throw new Error(readApiErrorMessage(data, 'Failed to abort conflict resolution'))
+    }
+    return { ok: true, message: data.message || 'Aborted conflict resolution', operation: data.operation }
   }
 
   async rebaseBranch(repo: string, branch: string, options?: { abort?: boolean; continue?: boolean }): Promise<{ ok: boolean; message: string; conflict?: boolean }> {

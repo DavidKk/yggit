@@ -114,6 +114,9 @@ export function ConflictSeverityFilterPopover({
   const toggleSeverity = (key: ConflictSeverity) => {
     const next = selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key]
     onChange(next)
+    if (next.length > 0 && onConflictsOnlyChange && !conflictsOnly) {
+      onConflictsOnlyChange(true)
+    }
   }
 
   const handleReset = () => {
@@ -133,7 +136,13 @@ export function ConflictSeverityFilterPopover({
       aria-pressed={hasFilter || undefined}
       onClick={(event) => {
         event.stopPropagation()
-        setOpen((prev) => !prev)
+        setOpen((prev) => {
+          const nextOpen = !prev
+          if (nextOpen && onConflictsOnlyChange && !conflictsOnly && selected.length === 0) {
+            onConflictsOnlyChange(true)
+          }
+          return nextOpen
+        })
       }}
       className={cn(
         'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1.5 text-xs transition-colors outline-none',

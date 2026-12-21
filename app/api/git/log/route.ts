@@ -1,6 +1,6 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiErrorFromThrown } from '@/initializer/response'
-import { readGitHistory, readGitLog, searchGitCommits } from '@/services/git/read'
+import { readGitHistory, readGitLog, readLogTopology, searchGitCommits } from '@/services/git/read'
 import { parseGitHubRepo, readRemoteGitLog } from '@/services/git/remote-provider'
 
 export const runtime = 'nodejs'
@@ -21,12 +21,17 @@ export const GET = defineApiRoute('get:/api/git/log', async ({ request }) => {
       return await readRemoteGitLog(repo, branch || ref, skip, take)
     }
 
+    if (url.searchParams.get('topology') === '1') {
+      return await readLogTopology({ repo, ref: ref || branch, skip, take })
+    }
+
     if (search) {
       return await searchGitCommits({ repo, ref: ref || branch, query: search, limit: take })
     }
 
+    const includeTopology = url.searchParams.get('includeTopology') === '1'
     if (!fast && (locate || skip > 0 || take !== undefined)) {
-      return await readGitHistory({ repo, ref: ref || branch, skip, take, locate })
+      return await readGitHistory({ repo, ref: ref || branch, skip, take, locate, includeTopology })
     }
     return await readGitLog({
       repo,

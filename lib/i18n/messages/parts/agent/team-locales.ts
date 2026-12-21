@@ -329,6 +329,7 @@ export type TeamLocaleKeys = TeamCollabMessages &
     | 'commitAttrAgent'
     | 'commitAttrAllGroups'
     | 'commitAttrAllMembers'
+    | 'commitAttrAllUsers'
     | 'commitAttrAllAgents'
     | 'commitAttrClearBtn'
     | 'commitAttrMatchCount'
@@ -669,10 +670,11 @@ export const teamEn: TeamLocaleKeys = {
   teamRadarNotificationBody: '@{username} ({machine}) is modifying {count} shared path(s): {files}',
   teamRadarSidebarTooltip: 'Team conflict radar: @{username} ({machine}) · {count} file(s)',
   commitAttrAll: 'All',
-  commitAttrHuman: 'Human',
+  commitAttrHuman: 'User',
   commitAttrAgent: 'Agent',
   commitAttrAllGroups: 'All groups',
   commitAttrAllMembers: 'All members',
+  commitAttrAllUsers: 'All users',
   commitAttrAllAgents: 'All agents',
   commitAttrClearBtn: 'Reset',
   commitAttrMatchCount: '{matched} / {total}',
@@ -1016,10 +1018,11 @@ export const teamZh: TeamLocaleKeys = {
   teamRadarNotificationBody: '@{username}（{machine}）也在修改 {count} 个相关路径：{files}',
   teamRadarSidebarTooltip: '团队冲突雷达：@{username}（{machine}）· {count} 个相关文件',
   commitAttrAll: '全部',
-  commitAttrHuman: '人类提交',
+  commitAttrHuman: '用户提交',
   commitAttrAgent: 'Agent 提交',
   commitAttrAllGroups: '全部分组',
   commitAttrAllMembers: '全部成员',
+  commitAttrAllUsers: '全部用户',
   commitAttrAllAgents: '全部 Agent',
   commitAttrClearBtn: '重置',
   commitAttrMatchCount: '命中 {matched} / {total}',
@@ -1363,10 +1366,11 @@ export const teamCht: TeamLocaleKeys = {
   teamRadarNotificationBody: '@{username}（{machine}）也在修改 {count} 個相關路徑：{files}',
   teamRadarSidebarTooltip: '團隊衝突雷達：@{username}（{machine}）· {count} 個相關檔案',
   commitAttrAll: '全部',
-  commitAttrHuman: '人類提交',
+  commitAttrHuman: '用戶提交',
   commitAttrAgent: 'Agent 提交',
   commitAttrAllGroups: '全部分組',
   commitAttrAllMembers: '全部成員',
+  commitAttrAllUsers: '全部用戶',
   commitAttrAllAgents: '全部 Agent',
   commitAttrClearBtn: '重設',
   commitAttrMatchCount: '命中 {matched} / {total}',

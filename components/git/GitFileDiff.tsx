@@ -573,7 +573,15 @@ export function GitFileDiff({
           }}
         />
       ) : activeTab === 'history' ? (
-        <GitFileHistoryView repo={repo} path={path} currentHash={hash} wordWrap={wordWrap} searchQuery={findQuery} onLocateCommit={onLocateCommit} />
+        <GitFileHistoryView
+          repo={repo}
+          path={path}
+          currentHash={hash}
+          viewport={viewport === 'full' ? 'full' : 'group'}
+          wordWrap={wordWrap}
+          searchQuery={findQuery}
+          onLocateCommit={onLocateCommit}
+        />
       ) : activeTab === 'blame' ? (
         <GitFileBlameView repo={repo} path={path} hash={hash} wordWrap={wordWrap} searchNeedle={needle} onLocateCommit={onLocateCommit} />
       ) : conflictActive ? (

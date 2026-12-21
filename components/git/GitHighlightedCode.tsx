@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { ThemedToken } from 'shiki'
 
+import { isEditableTarget, isSelectAllShortcut, selectAllInsideCodeElement } from '@/components/dev/logs/code-scope-selection'
 import type { FileChangeKind, FileChangeMarkers } from '@/components/git/diff/DiffViewHelpers'
 import { getCachedGitCodeTokens, highlightGitCode, highlightGitLines } from '@/components/git/gitHighlight'
 import { CodeLineGutterReviewTrigger, GitRowReviewSlot, type MrCodeReviewBridge, SharedCodeContextMenu } from '@/components/git/mr/GitPaneReviewSlot'
@@ -365,6 +366,7 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
   const [tokens, setTokens] = useState<ThemedToken[][] | null>(() => getCachedGitCodeTokens?.(content, path) ?? null)
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const selectAllRef = useRef(false)
   const sideLabel = t('git.mr.sideSourceLabel')
   const { contextMenu, closeContextMenu, composer, openComposer, closeComposer, submitComposer, openContextMenu } = useDiffLineReview({
     path,
@@ -399,7 +401,31 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
   const rowCount = tokens ? tokens.length : lines.length
 
   return (
-    <div ref={containerRef} className="font-mono text-xs leading-5 pb-[calc(100vh-140px)]" onMouseLeave={() => setHoveredIndex(null)}>
+    <div
+      ref={containerRef}
+      tabIndex={0}
+      data-code-scope="true"
+      className="font-mono text-xs leading-5 pb-[calc(100vh-140px)] outline-none"
+      onMouseLeave={() => setHoveredIndex(null)}
+      onPointerDown={(event) => {
+        selectAllRef.current = false
+        if (!(event.target as Element).closest('button,input,textarea,a')) {
+          containerRef.current?.focus({ preventScroll: true })
+        }
+      }}
+      onKeyDown={(event) => {
+        if (!isSelectAllShortcut(event.nativeEvent) || isEditableTarget(event.target)) return
+        if (!containerRef.current) return
+        event.preventDefault()
+        event.stopPropagation()
+        selectAllRef.current = selectAllInsideCodeElement(containerRef.current)
+      }}
+      onCopy={(event) => {
+        if (!selectAllRef.current) return
+        event.preventDefault()
+        event.clipboardData.setData('text/plain', content.replace(/\n$/, ''))
+      }}
+    >
       {Array.from({ length: rowCount }, (_, index) => {
         const lineNum = index + 1
         const rawText = lines[index] ?? (tokens?.[index] ? tokens[index].map((tk) => tk.content).join('') : '')

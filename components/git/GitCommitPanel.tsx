@@ -469,6 +469,9 @@ function GitCommitPanelInner({
     handleIgnore,
     handleCreateFileSubmit,
     flushPendingStageOps,
+    inProgressConflict,
+    isAbortingConflict,
+    handleAbortConflict,
   } = useCommitPanelActions({
     repo,
     files: changes?.files || [],
@@ -768,6 +771,9 @@ function GitCommitPanelInner({
           stashDescRef={stashDescRef}
           handleStashSubmit={handleStashSubmit}
           isStashing={isStashing}
+          inProgressConflict={inProgressConflict}
+          isAbortingConflict={isAbortingConflict}
+          handleAbortConflict={handleAbortConflict}
           expandToFill={expandBottomCommit}
         />
       )}

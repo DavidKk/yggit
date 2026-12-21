@@ -264,6 +264,11 @@
   opacity: 0;
 }
 
+/* Suppress sticky hover highlights and node cards while navigating the commit graph with arrow keys. */
+[data-git-graph-frame][data-keyboard-nav='true'] [data-git-segment-id] {
+  pointer-events: none;
+}
+
 /* Hover on commit row: seamless highlight across graph column and message column */
 :is(.git-commit-row:hover, .git-commit-row[data-hovered='true']) .git-graph-col-pill {
   opacity: 1;

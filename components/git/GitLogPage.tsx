@@ -443,6 +443,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const {
     handleAddWorktree,
     handleCheckoutBranch,
+    handleMergeBranch,
+    handleRebaseBranch,
     handlePushBranch,
     handlePullBranch,
     handleDeleteBranch,
@@ -655,6 +657,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   }}
                   onAddWorktree={handleAddWorktree}
                   onCheckoutBranch={handleCheckoutBranch}
+                  onMergeBranch={handleMergeBranch}
+                  onRebaseBranch={handleRebaseBranch}
                   onCreateBranch={handleCreateBranch}
                   onDeleteBranch={handleDeleteBranch}
                   onRenameBranch={handleRenameBranch}
@@ -721,6 +725,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onOpenConflictView={handleOpenConflictView}
                   onSoloBranch={setSoloBranch}
                   onCheckoutBranch={handleCheckoutBranch}
+                  onMergeBranch={handleMergeBranch}
+                  onRebaseBranch={handleRebaseBranch}
                   onCreateBranch={handleCreateBranch}
                   onDeleteBranch={handleDeleteBranch}
                   onRenameBranch={handleRenameBranch}

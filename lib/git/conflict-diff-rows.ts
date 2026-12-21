@@ -1,3 +1,5 @@
+import { diffArrays } from 'diff'
+
 import type { CodePaneReviewAnnotation, CodePaneRow } from '@/components/git/GitCodePane'
 import type { ConflictRegion } from '@/lib/git/conflict-regions'
 import { describeConflictRegion, labelForConflictRegion } from '@/lib/git/conflict-severity-ui'
@@ -151,15 +153,15 @@ export function buildThreeWayConflictRows(
     const p2Start = Math.max(0, region.parents[1])
     const p2End = Math.min(p2Rows.length - 1, Math.max(p2Start, region.parentEndLines[1]))
 
-    for (let i = p1Start; i <= p1End && i < p1Rows.length; i++) {
-      p1Rows[i].rowAccent = region.severity
-      if (region.oursLines.length > 0) {
+    if (region.oursLines.length > 0) {
+      for (let i = p1Start; i <= p1End && i < p1Rows.length; i++) {
+        p1Rows[i].rowAccent = region.severity
         p1Rows[i].kind = region.droppedSide === 'ours' ? 'del' : 'add'
       }
     }
-    for (let i = p2Start; i <= p2End && i < p2Rows.length; i++) {
-      p2Rows[i].rowAccent = region.severity
-      if (region.theirsLines.length > 0) {
+    if (region.theirsLines.length > 0) {
+      for (let i = p2Start; i <= p2End && i < p2Rows.length; i++) {
+        p2Rows[i].rowAccent = region.severity
         p2Rows[i].kind = region.droppedSide === 'theirs' ? 'del' : 'add'
       }
     }
@@ -216,6 +218,89 @@ export function buildThreeWayConflictRows(
         lineRange: formatLineRange(groupStart, groupEnd),
         badge: 'Evil Merge',
       })
+    }
+  }
+
+  // Show non-conflict line diffs across P1, P2, and Result as plain visual cues (no rowAccent / no review card).
+  const maxOverlayLines = 5000
+  if (
+    conflictContents[0] !== null &&
+    conflictContents[1] !== null &&
+    conflictContents[2] !== null &&
+    p1Rows.length <= maxOverlayLines &&
+    p2Rows.length <= maxOverlayLines &&
+    resultRows.length <= maxOverlayLines
+  ) {
+    const p1Texts = p1Rows.map((r) => r.text)
+    const p2Texts = p2Rows.map((r) => r.text)
+    const resTexts = resultRows.map((r) => r.text)
+
+    // Lines in P2 that were not brought into Result -> subtle 'del' on P2 pane
+    // Lines in Result that did not come from P2 -> subtle info handled via P1/Result diff below
+    let p2Idx = 0
+    for (const part of diffArrays(p2Texts, resTexts)) {
+      const count = part.count ?? part.value.length
+      if (part.removed) {
+        for (let k = 0; k < count; k++) {
+          const row = p2Rows[p2Idx + k]
+          if (row && !row.rowAccent && (!row.kind || row.kind === 'context')) {
+            row.kind = 'del'
+          }
+        }
+        p2Idx += count
+      } else if (!part.added) {
+        p2Idx += count
+      }
+    }
+
+    // Lines in P1 omitted from Result -> subtle 'del' on P1 pane
+    // Lines in Result added compared to P1 (e.g. cleanly merged from P2) -> subtle 'add' on Result pane
+    const p2TextSet = new Set(p2Texts)
+    const addedFromP2Texts = new Set<string>()
+    let p1Idx = 0
+    let resIdx = 0
+    for (const part of diffArrays(p1Texts, resTexts)) {
+      const count = part.count ?? part.value.length
+      if (part.removed) {
+        for (let k = 0; k < count; k++) {
+          const row = p1Rows[p1Idx + k]
+          if (row && !row.rowAccent && (!row.kind || row.kind === 'context')) {
+            row.kind = 'del'
+          }
+        }
+        p1Idx += count
+      } else if (part.added) {
+        for (let k = 0; k < count; k++) {
+          const row = resultRows[resIdx + k]
+          if (row && !row.rowAccent && (!row.kind || row.kind === 'context')) {
+            row.kind = 'add'
+            if (p2TextSet.has(row.text)) addedFromP2Texts.add(row.text)
+          }
+        }
+        resIdx += count
+      } else {
+        p1Idx += count
+        resIdx += count
+      }
+    }
+
+    // Mark lines cleanly merged from P2 as 'add' in P2 pane as well
+    if (addedFromP2Texts.size > 0) {
+      let p2Scan = 0
+      for (const part of diffArrays(p1Texts, p2Texts)) {
+        const count = part.count ?? part.value.length
+        if (part.added) {
+          for (let k = 0; k < count; k++) {
+            const row = p2Rows[p2Scan + k]
+            if (row && !row.rowAccent && (!row.kind || row.kind === 'context') && addedFromP2Texts.has(row.text)) {
+              row.kind = 'add'
+            }
+          }
+          p2Scan += count
+        } else if (!part.removed) {
+          p2Scan += count
+        }
+      }
     }
   }
 

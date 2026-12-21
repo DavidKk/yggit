@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { useGitUiDebugHoldExploreLoading } from '@/components/git/git-ui-debug'
 import { GitExploreStrip } from '@/components/git/GitExploreStrip'
@@ -8,6 +8,7 @@ import { GIT_FIND_EVENT } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
 import { GitGraph } from '@/components/git/GitGraph'
 import { GitLocateBanner, type LocateStatusState } from '@/components/git/GitLocateBanner'
+import { useSegmentTopologySeeds } from '@/components/git/hooks/useSegmentTopologySeeds'
 import { useT } from '@/components/i18n/LocaleProvider'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getGitDriver } from '@/lib/git/driver'
@@ -34,6 +35,7 @@ type Props = {
   worktreeBranches?: string[]
   selectedHash?: string
   matchedHashes?: ReadonlySet<string> | null
+  messageHeaderRight?: ReactNode
   conflicts?: Record<string, MergeConflictRecord>
   scrollRef?: React.RefObject<HTMLDivElement | null>
   focusRequest?: { hash: string } | null
@@ -44,6 +46,7 @@ type Props = {
   onCancelLocate?: () => void
   onDismissLocate?: () => void
   onJumpTop?: () => void
+  onLocateCommit?: (hash: string) => void
   onHistoryInteraction?: () => void
   activeHoverBranch?: string | null
   onBranchHoverStart?: (branchName: string) => void
@@ -51,6 +54,8 @@ type Props = {
   onSelect?: (commit: GitCommit) => void
   onSelectWorktree?: () => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onPushBranch?: (branch: string) => Promise<void> | void
   onPullBranch?: (branch: string) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
@@ -114,6 +119,7 @@ export function GitHistory({
   worktreeBranches,
   selectedHash,
   matchedHashes,
+  messageHeaderRight,
   conflicts,
   scrollRef,
   focusRequest,
@@ -124,6 +130,7 @@ export function GitHistory({
   onCancelLocate,
   onDismissLocate,
   onJumpTop,
+  onLocateCommit,
   onHistoryInteraction,
   activeHoverBranch,
   onBranchHoverStart,
@@ -131,6 +138,8 @@ export function GitHistory({
   onSelect,
   onSelectWorktree,
   onCheckoutBranch,
+  onMergeBranch,
+  onRebaseBranch,
   onPushBranch,
   onPullBranch,
   onCreateBranch,
@@ -171,6 +180,7 @@ export function GitHistory({
     () => (segments && segments.length > 0 ? segments : [{ id: 'default', startIndex: startIndex ?? 0, commits, hasMore }]),
     [segments, startIndex, commits, hasMore]
   )
+  const segmentLayoutSeeds = useSegmentTopologySeeds({ repo, scope, segments: resolvedSegments })
 
   const stateRef = useRef({ repo, scope, commits, segments: resolvedSegments, hasMore, hasPrev, startIndex })
   const [loadingMore, setLoadingMore] = useState(false)
@@ -623,10 +633,12 @@ export function GitHistory({
         remoteSources={remoteSources}
         commits={commits}
         segments={resolvedSegments}
+        segmentLayoutSeeds={segmentLayoutSeeds}
         loadingPrevSegmentId={loadingPrevSegmentId}
         registerGapSentinel={registerGapSentinel}
         onLoadPrevSegment={loadPrevSegment}
         onJumpTop={onJumpTop}
+        onLocateCommit={onLocateCommit}
         conflicts={conflicts}
         worktree={startIndex === 0 || !startIndex ? worktree : null}
         stashes={stashes}
@@ -640,6 +652,7 @@ export function GitHistory({
         onBranchHoverEnd={onBranchHoverEnd}
         findNeedle={needle}
         matchedHashes={matchedHashes}
+        messageHeaderRight={messageHeaderRight}
         scrollRef={rootRef}
         focusRequest={focusRequest}
         revealHash={showFind ? selectedHash : undefined}
@@ -678,6 +691,8 @@ export function GitHistory({
           onSelectWorktree?.()
         }}
         onCheckoutBranch={onCheckoutBranch}
+        onMergeBranch={onMergeBranch}
+        onRebaseBranch={onRebaseBranch}
         onPushBranch={onPushBranch}
         onPullBranch={onPullBranch}
         onCreateBranch={onCreateBranch}

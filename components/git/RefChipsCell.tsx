@@ -105,6 +105,8 @@ export function RefChipsCell({
   onBranchHoverEnd,
   onSelectCommit,
   onCheckoutBranch,
+  onMergeBranch,
+  onRebaseBranch,
   onPushBranch,
   onPullBranch,
   onCreateBranch,
@@ -126,6 +128,8 @@ export function RefChipsCell({
   onBranchHoverEnd?: () => void
   onSelectCommit?: (commit: GitCommit) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onPushBranch?: (branch: string) => Promise<void> | void
   onPullBranch?: (branch: string) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
@@ -258,6 +262,8 @@ export function RefChipsCell({
           quotePromptToAgent(`${t('git.operations.checkoutBranch') || 'Switch to'} ${branch}`)
         }
       },
+      onMergeBranch: onMergeBranch ? (branch) => void onMergeBranch(branch) : undefined,
+      onRebaseBranch: onRebaseBranch ? (branch) => void onRebaseBranch(branch) : undefined,
       onPushBranch,
       onPullBranch,
       onCreateBranch,

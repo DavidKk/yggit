@@ -235,6 +235,7 @@ export function useGraphVirtualViewport({
     setScrollViewportRef,
     registerSegmentEl,
     measureViewport,
+    revealTargetHash,
     segmentRanges,
   }
 }

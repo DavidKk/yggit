@@ -170,6 +170,8 @@ export type GitMessages = {
     diagNewEdit: string
     diagDroppedTheirs: string
     diagDroppedOurs: string
+    diagDroppedTheirsNone?: string
+    diagDroppedOursNone?: string
     diagBothMerged: string
     diagLockfile: string
     diagExtraEdit: string
@@ -525,6 +527,11 @@ export type GitMessages = {
     amendCommitBtn: string
     commitOptions: string
     stageChangesToCommit: string
+    abortConflictBtn?: string
+    abortConflictConfirmTitle?: string
+    abortConflictConfirmDesc?: string
+    abortConflictSuccess?: string
+    abortConflictFailed?: string
     undoSuccess: string
     undoError: string
     redoSuccess: string

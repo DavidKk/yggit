@@ -1,3 +1,4 @@
+import { computeGraphLayoutSeed } from '@/lib/git/graph'
 import { buildGraphRows, graphScene, isHighlightedStroke, LANE_COLOR, laneColor, ROW, xAt } from '@/lib/git/graph-scene'
 import type { GitCommit, GitStash } from '@/lib/git/types'
 
@@ -189,5 +190,45 @@ describe('stash graph scene', () => {
     const lower = graphScene([commit('mid', 50, ['root'])], null, [], { continuesAbove: true })
     expect(lower.topRails).toEqual([{ lane: 0, color: lower.points[0].color }])
     expect(lower.strokes.some((s) => s.key === 'mid:above-entry' && s.dashed)).toBe(true)
+  })
+
+  it('preserves pass-through rail edges when unrelated merges converge onto the same lane', () => {
+    const scene = graphScene(
+      [
+        commit('feat1', 100, ['feat2'], ['origin/feat']),
+        commit('mergeB', 90, ['mergeA', 'feat2'], ['HEAD -> main']),
+        commit('mergeA', 80, ['base'], []),
+        commit('feat2', 70, ['base'], []),
+        commit('base', 50, []),
+      ],
+      null,
+      []
+    )
+    // Highlight only the feature branch commits (excluding main merge rows)
+    const featHashes = new Set(['feat1', 'feat2', 'base'])
+    const featLane = scene.points[0].lane
+    const straightSegments = scene.strokes.filter((s) => !s.bridge && s.fromLane === featLane && s.toLane === featLane && s.y1 !== undefined && s.y2 !== undefined)
+    // Every pass-through segment and stem between feat1 and feat2 must remain highlighted without gaps
+    const betweenFeat1AndFeat2 = straightSegments.filter((s) => s.hash === 'mergeB' || s.hash === 'mergeA' || s.key === 'feat2:stem')
+    expect(betweenFeat1AndFeat2.length).toBeGreaterThanOrEqual(2)
+    expect(betweenFeat1AndFeat2.every((s) => isHighlightedStroke(s, featHashes))).toBe(true)
+  })
+
+  it('produces identical lanes and colors for a detached segment seeded by computeGraphLayoutSeed', () => {
+    const history = [
+      commit('h0', 100, ['h1', 's1'], ['HEAD -> main']),
+      commit('s1', 95, ['s2']),
+      commit('h1', 90, ['h2']),
+      commit('s2', 85, ['h2']),
+      commit('h2', 80, ['h3']),
+      commit('s3', 75, ['h3']),
+      commit('h3', 70, []),
+    ]
+    const fullScene = graphScene(history, null, [])
+    const splitAt = 4
+    const seed = computeGraphLayoutSeed(history.slice(0, splitAt).map((c) => ({ hash: c.hash, parents: c.parents })))
+    const detachedScene = graphScene(history.slice(splitAt), null, [], { initialState: seed })
+
+    expect(detachedScene.points.map((p) => ({ lane: p.lane, color: p.color }))).toEqual(fullScene.points.slice(splitAt).map((p) => ({ lane: p.lane, color: p.color })))
   })
 })

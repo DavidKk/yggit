@@ -48,7 +48,9 @@ export function useGitFileViewState({
   }))
   const [preferredFileMode, setPreferredFileMode] = useState<'file' | 'diff'>(() => (initialView === 'file' ? 'file' : 'diff'))
   const [pendingStickyConflictKey, setPendingStickyConflictKey] = useState<string | null>(null)
-  const [filePanel, setFilePanel] = useState<{ type: 'history' | 'blame'; path: string; hash?: string } | null>(null)
+  const [filePanel, setFilePanel] = useState<{ type: 'history' | 'blame'; path: string; hash?: string } | null>(() =>
+    (initialView === 'history' || initialView === 'blame') && initialFile ? { type: initialView, path: initialFile, hash: initialCommit || undefined } : null
+  )
   const [mrViewActive, setMrViewActive] = useState(false)
 
   const fileStateKey = `${selectedHash}:${selectedFile}`

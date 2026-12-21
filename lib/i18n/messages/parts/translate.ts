@@ -513,7 +513,7 @@ export const translateZh = {
     sourceOffline: '离线',
     sourceCache: '缓存',
     sourceManualTooltip: '手动编辑或保存（权重最高，全页翻译将受保护跳过）',
-    sourceAgentTooltip: '智能体翻译（AI Agent）',
+    sourceAgentTooltip: 'Agent 翻译',
     sourcePlatformTooltip: '在线平台引擎翻译（Google / Bing）',
     sourceOfflineTooltip: '本地离线引擎翻译（Apple / Bergamot / Ollama）',
     sourceCacheTooltip: '来自历史缓存或预置种子',

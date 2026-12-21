@@ -852,7 +852,7 @@ export const cht: MessageTree = {
     sourceOffline: '離線',
     sourceCache: '快取',
     sourceManualTooltip: '手動編輯或儲存（權重最高，全頁翻譯將受保護跳過）',
-    sourceAgentTooltip: '智能體翻譯（AI Agent）',
+    sourceAgentTooltip: 'Agent 翻譯',
     sourcePlatformTooltip: '線上平台引擎翻譯（Google / Bing）',
     sourceOfflineTooltip: '本地離線引擎翻譯（Apple / Bergamot / Ollama）',
     sourceCacheTooltip: '來自歷史快取或預置種子',

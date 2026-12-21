@@ -54,6 +54,7 @@ export interface GraphSegmentViewProps {
   hoveredHash: string | null
   hoveredNode: GraphOverlayHoverNode | null
   isScrollingRef: MutableRefObject<boolean>
+  isKeyboardNavRef?: MutableRefObject<boolean>
   graphScrollRef: RefObject<HTMLDivElement | null>
   syncGraphEdge: () => void
   graphRightEdgeFade: boolean
@@ -64,6 +65,8 @@ export interface GraphSegmentViewProps {
   onSelectWorktree?: () => void
   onOpenConflictView?: (hash: string, file?: string) => void
   onCheckoutBranch?: (branch: string, isRemote?: boolean) => Promise<void> | void
+  onMergeBranch?: (branch: string) => Promise<void> | void
+  onRebaseBranch?: (branch: string) => Promise<void> | void
   onPushBranch?: (branch: string) => Promise<void> | void
   onPullBranch?: (branch: string) => Promise<void> | void
   onCreateBranch?: (branch: string, startPoint?: string) => Promise<void> | void
@@ -113,6 +116,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   hoveredHash,
   hoveredNode,
   isScrollingRef,
+  isKeyboardNavRef,
   graphScrollRef,
   syncGraphEdge,
   graphRightEdgeFade,
@@ -123,6 +127,8 @@ export const GraphSegmentView = memo(function GraphSegmentView({
   onSelectWorktree,
   onOpenConflictView,
   onCheckoutBranch,
+  onMergeBranch,
+  onRebaseBranch,
   onPushBranch,
   onPullBranch,
   onCreateBranch,
@@ -179,19 +185,19 @@ export const GraphSegmentView = memo(function GraphSegmentView({
 
   const handleRowPointerEnter = useCallback(
     (hash: string) => {
-      if (isScrollingRef.current) return
+      if (isScrollingRef.current || isKeyboardNavRef?.current) return
       setHoveredHash(hash)
       onClearBranchHover()
     },
-    [isScrollingRef, onClearBranchHover, setHoveredHash]
+    [isKeyboardNavRef, isScrollingRef, onClearBranchHover, setHoveredHash]
   )
 
   const handleRowPointerLeave = useCallback(
     (hash: string) => {
-      if (isScrollingRef.current) return
+      if (isScrollingRef.current || isKeyboardNavRef?.current) return
       setHoveredHash((prev) => (prev === hash ? null : prev))
     },
-    [isScrollingRef, setHoveredHash]
+    [isKeyboardNavRef, isScrollingRef, setHoveredHash]
   )
 
   const handleRowContextMenu = useCallback(
@@ -313,6 +319,8 @@ export const GraphSegmentView = memo(function GraphSegmentView({
               onSelect={onSelect}
               onOpenConflictView={onOpenConflictView}
               onCheckoutBranch={onCheckoutBranch}
+              onMergeBranch={onMergeBranch}
+              onRebaseBranch={onRebaseBranch}
               onPushBranch={onPushBranch}
               onPullBranch={onPullBranch}
               onCreateBranch={onCreateBranch}
@@ -356,6 +364,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
         visibleStashes={visibleStashes}
         conflicts={conflicts}
         isScrollingRef={isScrollingRef}
+        isKeyboardNavRef={isKeyboardNavRef}
         visibleRange={visibleRange}
         hoveredNode={hoveredNode}
         renderHoverCard={false}

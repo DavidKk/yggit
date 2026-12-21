@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { LuArchive, LuChevronDown, LuChevronRight, LuGitCommitHorizontal, LuHistory, LuSettings, LuSparkles } from 'react-icons/lu'
+import { LuArchive, LuChevronDown, LuChevronRight, LuGitCommitHorizontal, LuHistory, LuSettings, LuSparkles, LuX } from 'react-icons/lu'
 
 import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
@@ -43,6 +43,9 @@ export interface GitCommitBoxProps {
   stashDescRef: React.RefObject<HTMLTextAreaElement | null>
   handleStashSubmit: () => void | Promise<void>
   isStashing: boolean
+  inProgressConflict?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null
+  isAbortingConflict?: boolean
+  handleAbortConflict?: () => void | Promise<void>
   expandToFill?: boolean
 }
 
@@ -76,6 +79,9 @@ export function GitCommitBox({
   stashDescRef,
   handleStashSubmit,
   isStashing,
+  inProgressConflict = null,
+  isAbortingConflict = false,
+  handleAbortConflict,
   expandToFill = false,
 }: GitCommitBoxProps) {
   const t = useT()
@@ -245,6 +251,21 @@ export function GitCommitBox({
                   </div>
                 )
               })()}
+              {inProgressConflict && handleAbortConflict ? (
+                <button
+                  type="button"
+                  data-testid="abort-conflict-btn"
+                  disabled={isAbortingConflict || isCommitting}
+                  onClick={() => void handleAbortConflict()}
+                  className={cn(
+                    'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-fail/50 bg-fail/10 px-3 text-xs font-medium text-fail transition-colors select-none',
+                    isAbortingConflict || isCommitting ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-fail/18 active:brightness-95'
+                  )}
+                >
+                  {isAbortingConflict ? <Spinner className="size-3 text-fail" /> : <LuX className="size-3.5 shrink-0" />}
+                  <span className="truncate">{t('git.operations.abortConflictBtn') || 'Abort Conflict Resolution'}</span>
+                </button>
+              ) : null}
             </div>
           ) : (
             /* Stash Form */

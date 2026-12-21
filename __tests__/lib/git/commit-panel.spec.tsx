@@ -237,21 +237,26 @@ describe('conflict file controls', () => {
     expect(iconBtn).not.toBeNull()
     expect(iconBtn.querySelectorAll('svg')).toHaveLength(1)
     await act(async () => iconBtn.click())
+    // Opening the popover immediately defaults conflicts-only on.
+    expect(container.textContent).not.toContain('clean.txt')
+    expect(container.textContent).toContain('a.txt')
+    expect(container.textContent).toContain('b.txt')
     const severityOptions = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-severity-option]'))
     expect(severityOptions.map((el) => el.dataset.severityOption)).toEqual(['critical', 'high', 'medium', 'low'])
     expect(document.body.querySelector<HTMLButtonElement>('[data-severity-option="high"]')?.disabled).toBe(true)
     expect(document.body.querySelector<HTMLButtonElement>('[data-severity-option="low"]')?.disabled).toBe(true)
+
+    // Toggling conflicts-only off restores non-conflicted files.
     const toggleItem = document.body.querySelector<HTMLButtonElement>('[data-filter-item="conflicts-only"]')!
     await act(async () => toggleItem.click())
-    expect(container.textContent).not.toContain('clean.txt')
-    expect(container.textContent).toContain('a.txt')
-    expect(container.textContent).toContain('b.txt')
+    expect(container.textContent).toContain('clean.txt')
 
-    // Multi-select critical severity only
+    // Multi-select critical severity only (automatically narrows to conflicting files).
     const criticalItem = document.body.querySelector<HTMLButtonElement>('[data-severity-option="critical"]')!
     await act(async () => criticalItem.click())
     expect(container.textContent).toContain('a.txt')
     expect(container.textContent).not.toContain('b.txt')
+    expect(container.textContent).not.toContain('clean.txt')
     expect(container.querySelector('[data-testid="severity-selected-count"]')?.textContent).toBe('1')
   })
 

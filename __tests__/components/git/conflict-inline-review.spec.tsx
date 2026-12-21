@@ -4,7 +4,9 @@ import { createRoot } from 'react-dom/client'
 
 import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
 import { GitCodePane } from '@/components/git/GitCodePane'
+import { buildThreeWayConflictRows } from '@/lib/git/conflict-diff-rows'
 import type { ConflictRegion } from '@/lib/git/conflict-regions'
+import { describeConflictRegion } from '@/lib/git/conflict-severity-ui'
 import type { ConflictSeverity } from '@/lib/git/conflict-types'
 
 function makeRegion(overrides: Partial<ConflictRegion> = {}): ConflictRegion {
@@ -138,5 +140,48 @@ describe('conflict inline CR annotations and multi-select severity popover', () 
       await act(async () => root.unmount())
       host.remove()
     }
+  })
+
+  it('shows non-conflict parent/result diffs without rowAccent or review cards and skips empty conflict sides', () => {
+    const p1 = ['import (', '  "config"', '  "friday"', '  "navigation"', ')'].join('\n')
+    const p2 = ['import (', '  "aisection"', '  "config"', '  "navigation"', '  "cleanFromP2"', ')'].join('\n')
+    const result = ['import (', '  "config"', '  "friday"', '  "navigation"', '  "cleanFromP2"', ')'].join('\n')
+    const region = makeRegion({
+      parents: [2, 3],
+      parentEndLines: [2, 3],
+      resultStartLine: 2,
+      resultEndLine: 2,
+      resolution: 'keep_ours',
+      severity: 'medium',
+      droppedSide: 'theirs',
+      diagnosticKind: 'dropped_theirs',
+      sideLineCounts: [1, 0, 1],
+      oursLines: ['  "friday"'],
+      theirsLines: [],
+      resolvedLines: ['  "friday"'],
+    })
+
+    const buildRows = (content: string | null) => (content ?? '').split('\n').map((text, idx) => ({ text, number: idx + 1, kind: 'context' as const }))
+    const [p1Rows, p2Rows, resultRows] = buildThreeWayConflictRows([p1, p2, result], [region], [], buildRows, {
+      t: ((key: string) => key) as Parameters<typeof describeConflictRegion>[1],
+    })
+
+    // Empty P2 conflict side must not highlight the unrelated neighbor line ("navigation").
+    expect(p2Rows[3].rowAccent).toBeUndefined()
+    // Omitted non-conflict P2 line ("aisection") is shown as plain 'del' without severity accent or card.
+    expect(p2Rows[1].kind).toBe('del')
+    expect(p2Rows[1].rowAccent).toBeUndefined()
+    expect(p2Rows[1].reviewAnnotation).toBeUndefined()
+    // Cleanly merged P2 line ("cleanFromP2") is shown as plain 'add' in both P2 and Result without severity accent or card.
+    expect(p2Rows[4].kind).toBe('add')
+    expect(p2Rows[4].rowAccent).toBeUndefined()
+    expect(resultRows[4].kind).toBe('add')
+    expect(resultRows[4].rowAccent).toBeUndefined()
+    expect(resultRows[4].reviewAnnotation).toBeUndefined()
+    // Actual conflict block on P1 & Result keeps its severity accent and card.
+    expect(p1Rows[2].rowAccent).toBe('medium')
+    expect(resultRows[2].rowAccent).toBe('medium')
+    expect(resultRows[2].reviewAnnotation?.severity).toBe('medium')
+    expect(describeConflictRegion(region, ((key: string) => key) as Parameters<typeof describeConflictRegion>[1])).toBe('git.diff.diagDroppedTheirsNone')
   })
 })

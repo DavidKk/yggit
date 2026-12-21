@@ -1,6 +1,6 @@
 'use client'
 
-import { type MutableRefObject, useEffect, useRef } from 'react'
+import { type MutableRefObject, useEffect, useRef, useState } from 'react'
 
 import type { ConfirmRequest } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -477,6 +477,75 @@ export function useCommitPanelActions({
     }
   }
 
+  const [inProgressConflict, setInProgressConflict] = useState<'merge' | 'rebase' | 'cherry-pick' | 'revert' | null>(null)
+  const [isAbortingConflict, setIsAbortingConflict] = useState(false)
+
+  const hasUnmergedFiles = files.some((f) => f.status === 'U' || Boolean(f.conflict))
+  const isLocalMode = (() => {
+    try {
+      return getGitDriver()?.mode === 'local'
+    } catch {
+      return false
+    }
+  })()
+
+  useEffect(() => {
+    if (!repo || !isLocalMode || typeof fetch !== 'function') {
+      setInProgressConflict(null)
+      return
+    }
+    let cancelled = false
+    void fetch(`/api/git/branch?action=in-progress&repo=${encodeURIComponent(repo)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null } | null) => {
+        if (!cancelled) {
+          setInProgressConflict(body?.operation ?? (hasUnmergedFiles ? 'merge' : null))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInProgressConflict(hasUnmergedFiles ? 'merge' : null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [repo, isLocalMode, files.length, hasUnmergedFiles])
+
+  const handleAbortConflict = async () => {
+    if (isAbortingConflict) return
+    const confirmed = await confirm({
+      title: t('git.operations.abortConflictConfirmTitle') || 'Abort Conflict Resolution?',
+      description: t('git.operations.abortConflictConfirmDesc') || 'Abort the current merge/rebase/cherry-pick/revert and discard uncommitted conflict resolution edits.',
+      confirmLabel: t('git.operations.abortConflictBtn') || 'Abort Conflict Resolution',
+      confirmVariant: 'fail',
+    })
+    if (!confirmed) return
+    setIsAbortingConflict(true)
+    try {
+      const driver = getGitDriver()
+      if (!driver.abortConflict) {
+        throw new Error(t('git.operations.abortConflictFailed') || 'Failed to abort conflict resolution')
+      }
+      const res = await driver.abortConflict(repo)
+      if (!res.ok) {
+        throw new Error(res.message || t('git.operations.abortConflictFailed') || 'Failed to abort conflict resolution')
+      }
+      setInProgressConflict(null)
+      notify.success(t('git.operations.abortConflictSuccess') || 'Aborted conflict resolution')
+      await reloadDiff()
+      await onRefresh?.()
+    } catch (err) {
+      notifyGitWriteError({
+        err,
+        fallbackMessage: t('git.operations.abortConflictFailed') || 'Failed to abort conflict resolution',
+        repoId: repo,
+        notify,
+        t,
+      })
+    } finally {
+      setIsAbortingConflict(false)
+    }
+  }
+
   return {
     handleStage,
     handleUnstage,
@@ -491,5 +560,8 @@ export function useCommitPanelActions({
     handleIgnore,
     handleCreateFileSubmit,
     flushPendingStageOps,
+    inProgressConflict: inProgressConflict ?? (hasUnmergedFiles && isLocalMode ? 'merge' : null),
+    isAbortingConflict,
+    handleAbortConflict,
   }
 }

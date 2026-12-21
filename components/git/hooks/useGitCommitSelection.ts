@@ -2,7 +2,9 @@
 
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react'
 
+import { seedTopologyCache } from '@/components/git/hooks/useSegmentTopologySeeds'
 import { getGitDriver } from '@/lib/git/driver'
+import type { GraphTopologyNode } from '@/lib/git/graph'
 import type { GitCommit, GitFileChange, GitLogView, GitSelection } from '@/lib/git/types'
 
 export function useGitCommitSelection({
@@ -61,39 +63,51 @@ export function useGitCommitSelection({
       setConflictViewActive(false)
       setLineageHashes(null)
       setSelectedHash(commitHash)
-      setFocusRequest({ hash: commitHash })
 
-      if (!view?.repo) return
+      if (!view?.repo) {
+        setFocusRequest({ hash: commitHash })
+        return
+      }
       const clean = commitHash.trim().toLowerCase()
       const inWindow = commits.some((c) => c.hash.toLowerCase() === clean || c.short.toLowerCase() === clean || c.hash.toLowerCase().startsWith(clean))
 
-      if (!inWindow) {
-        try {
-          const driver = getGitDriver()
-          const res = await driver
-            .readLog({
-              repo: view.repo,
-              ref: scope,
-              locate: commitHash,
-              take: 50,
-            })
-            .catch(() => null)
-
-          if (!isCurrentHistory() || viewRef.current?.repo !== view.repo) return
-          if (res?.commits.some((commit) => commit.hash.toLowerCase().startsWith(clean))) {
-            if (onMergeSegment) {
-              onMergeSegment(res.commits, Boolean(res.hasMore), res.startIndex ?? 0)
-            } else {
-              setCommits(res.commits)
-              setHasMore(Boolean(res.hasMore))
-              setHasPrev(Boolean(res.hasPrev))
-              setStartIndex(res.startIndex ?? 0)
-            }
-            setSelectedHash(commitHash)
-            setFocusRequest({ hash: commitHash })
-          }
-        } catch {}
+      if (inWindow) {
+        setFocusRequest({ hash: commitHash })
+        return
       }
+
+      // Fetch only the target commit window without firing setFocusRequest first,
+      // which would trigger a redundant loadMore() in GitHistory and stall jumping.
+      try {
+        const driver = getGitDriver()
+        const res = await driver
+          .readLog({
+            repo: view.repo,
+            ref: scope,
+            locate: commitHash,
+            take: 50,
+            includeTopology: true,
+          })
+          .catch(() => null)
+
+        if (!isCurrentHistory() || viewRef.current?.repo !== view.repo) return
+        if (res?.commits.some((commit) => commit.hash.toLowerCase().startsWith(clean))) {
+          const topology = (res as { topology?: GraphTopologyNode[] }).topology
+          if (topology?.length) {
+            seedTopologyCache(view.repo, scope, topology)
+          }
+          if (onMergeSegment) {
+            onMergeSegment(res.commits, Boolean(res.hasMore), res.startIndex ?? 0)
+          } else {
+            setCommits(res.commits)
+            setHasMore(Boolean(res.hasMore))
+            setHasPrev(Boolean(res.hasPrev))
+            setStartIndex(res.startIndex ?? 0)
+          }
+          setSelectedHash(commitHash)
+          setFocusRequest({ hash: commitHash })
+        }
+      } catch {}
     },
     [
       commits,

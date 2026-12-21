@@ -126,9 +126,13 @@ export function describeConflictRegion(region: ConflictRegion, t: TranslateFn): 
     case 'new_edit':
       return t('git.diff.diagNewEdit', { count: region.extraLineCount || 1 })
     case 'dropped_theirs':
-      return t('git.diff.diagDroppedTheirs', { count: region.sideLineCounts[1] })
+      return region.sideLineCounts[1] === 0
+        ? t('git.diff.diagDroppedTheirsNone') || 'Kept P1 only (no lines from P2)'
+        : t('git.diff.diagDroppedTheirs', { count: region.sideLineCounts[1] })
     case 'dropped_ours':
-      return t('git.diff.diagDroppedOurs', { count: region.sideLineCounts[0] })
+      return region.sideLineCounts[0] === 0
+        ? t('git.diff.diagDroppedOursNone') || 'Kept P2 only (no lines from P1)'
+        : t('git.diff.diagDroppedOurs', { count: region.sideLineCounts[0] })
     case 'lockfile_resolved':
       return t('git.diff.diagLockfile')
     case 'both_merged':

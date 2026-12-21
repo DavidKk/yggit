@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { type Dispatch, type SetStateAction } from 'react'
-import { LuFileClock, LuFingerprint, LuFolderGit2, LuX } from 'react-icons/lu'
+import { type Dispatch, type SetStateAction, useMemo, useState } from 'react'
+import { LuFileClock, LuFingerprint, LuFolderGit2, LuListTree, LuRows3, LuX } from 'react-icons/lu'
 
 import { BranchCompareHeader } from '@/components/git/commit-panel/BranchCompareHeader'
 import { BranchDecisionCard } from '@/components/git/commit-panel/BranchDecisionCard'
@@ -21,7 +21,7 @@ import { MrAuthBridgeModals } from '@/components/git/mr/MrSidebarSection'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { RollbackBridgeModal } from '@/components/git/rollback/RollbackStrategyModal'
 import type { useT } from '@/components/i18n/LocaleProvider'
-import { Button, EmptyState, Spinner, Tooltip } from '@/components/sk'
+import { Button, EmptyState, SegmentedNav, Spinner, Tooltip } from '@/components/sk'
 import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { useModeHref } from '@/lib/git/driver'
@@ -46,13 +46,21 @@ export function GitLogFilePanel({
   onLocateCommit: (hash: string) => void
   t: ReturnType<typeof useT>
 }) {
+  const [historyViewport, setHistoryViewport] = useState<'group' | 'full'>('group')
+  const historyViewportItems = useMemo(
+    () => [
+      { id: 'group' as const, label: t('git.diff.grouped'), icon: <LuListTree /> },
+      { id: 'full' as const, label: t('git.diff.full'), icon: <LuRows3 /> },
+    ],
+    [t]
+  )
   const lastSlash = filePanel.path.lastIndexOf('/')
   const dirPrefix = lastSlash >= 0 ? filePanel.path.slice(0, lastSlash + 1) : ''
   const fileName = lastSlash >= 0 ? filePanel.path.slice(lastSlash + 1) : filePanel.path
 
   return (
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper">
-      <header className="flex h-10 shrink-0 items-center justify-between border-b border-line bg-panel px-3">
+      <header className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line bg-panel px-3">
         <div className="flex min-w-0 items-center gap-2">
           {filePanel.type === 'history' ? (
             <LuFileClock className="size-4 shrink-0 text-accent" aria-hidden />
@@ -64,7 +72,18 @@ export function GitLogFilePanel({
             <span className="shrink-0 font-semibold text-ink">{fileName}</span>
           </h2>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center justify-center justify-self-center">
+          {filePanel.type === 'history' ? (
+            <SegmentedNav
+              aria-label={t('git.diff.viewport')}
+              size="mini"
+              value={historyViewport}
+              onChange={(next) => setHistoryViewport(next === 'full' ? 'full' : 'group')}
+              items={historyViewportItems}
+            />
+          ) : null}
+        </div>
+        <div className="flex items-center justify-end gap-1">
           <Tooltip content={filePanel.type === 'history' ? t('git.operations.fileBlame') || '文件追溯' : t('git.operations.fileHistory') || '文件历史'}>
             <Button
               variant="plain"
@@ -83,7 +102,7 @@ export function GitLogFilePanel({
       </header>
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {filePanel.type === 'history' ? (
-          <GitFileHistoryView repo={repo} path={filePanel.path} currentHash={filePanel.hash || selectedHash} onLocateCommit={onLocateCommit} />
+          <GitFileHistoryView repo={repo} path={filePanel.path} currentHash={filePanel.hash || selectedHash} viewport={historyViewport} onLocateCommit={onLocateCommit} />
         ) : (
           <GitFileBlameView repo={repo} path={filePanel.path} hash={filePanel.hash || selectedHash} onLocateCommit={onLocateCommit} />
         )}
