@@ -5,10 +5,23 @@ import { isPrivateRemote } from '@/lib/git/project-access'
 import type { GitBranch, GitRemoteBranch, GitRemoteSource, GitTag } from '@/lib/git/types'
 
 import { readGitConfigData } from './edge-git-config'
-import { computeBranchAheadBehind } from './edge-log-walker'
 import type { EdgeRepositoryReader } from './edge-repository-reader'
 import { checkoutEdgeWorktreeTarget } from './edge-worktree-checkout'
 import type { GitCheckoutOptions } from './types'
+
+export interface EdgeRefsPerf {
+  refsIndexMs?: number
+  aheadBehindMs?: number
+  aheadBehindCalls?: number
+  aheadBehindDeferred?: boolean
+  branchesCount?: number
+  tagsCount?: number
+  remotesCount?: number
+}
+
+export interface ReadEdgeRefsOptions {
+  skipAheadBehind?: boolean
+}
 
 export interface EdgeRefsSnapshot {
   currentBranch: string
@@ -20,39 +33,189 @@ export interface EdgeRefsSnapshot {
   remoteUrl: string
 }
 
+const OID_LINE_RE = /^[0-9a-f]{40}$/i
+const MAX_SYMREF_DEPTH = 8
+
+interface FastRefsIndex {
+  refs: Map<string, string>
+  looseFilesRead: Set<string>
+}
+
+function parsePackedRefsText(text: string): Map<string, string> {
+  const refs = new Map<string, string>()
+  if (!text) return refs
+  let lastRef: string | null = null
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    if (line.startsWith('^')) {
+      if (lastRef) {
+        refs.set(`${lastRef}^{}`, line.slice(1).trim())
+      }
+      continue
+    }
+    const spaceIdx = line.indexOf(' ')
+    if (spaceIdx <= 0) continue
+    const oid = line.slice(0, spaceIdx).trim()
+    const refName = line.slice(spaceIdx + 1).trim()
+    if (oid && refName) {
+      refs.set(refName, oid)
+      lastRef = refName
+    }
+  }
+  return refs
+}
+
+async function collectLooseRefsUnder(fs: EdgeRepositoryReader['fs'], prefix: string, index: FastRefsIndex): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await fs.promises.readdir(`/.git/${prefix}`)
+  } catch {
+    return
+  }
+  await Promise.all(
+    entries.map(async (entry) => {
+      if (!entry || entry.endsWith('.lock')) return
+      const refPath = `${prefix}/${entry}`
+      const fullPath = `/.git/${refPath}`
+      try {
+        const st = await fs.promises.stat(fullPath)
+        if (st.isDirectory()) {
+          await collectLooseRefsUnder(fs, refPath, index)
+          return
+        }
+        if (!st.isFile()) return
+        const content = ((await fs.promises.readFile(fullPath, 'utf8')) as string).trim()
+        index.looseFilesRead.add(refPath)
+        if (content) {
+          index.refs.set(refPath, content)
+        }
+      } catch {
+        // Ignore unreadable or concurrently removed loose ref files
+      }
+    })
+  )
+}
+
+function resolveRefFromIndex(index: FastRefsIndex, startRef: string): string {
+  let current = startRef
+  const visited = new Set<string>()
+  for (let depth = 0; depth < MAX_SYMREF_DEPTH; depth++) {
+    if (OID_LINE_RE.test(current)) return current.toLowerCase()
+    if (visited.has(current)) return ''
+    visited.add(current)
+    const raw = index.refs.get(current)
+    if (!raw) return ''
+    if (raw.startsWith('ref:')) {
+      current = raw.slice(4).trim()
+      continue
+    }
+    return OID_LINE_RE.test(raw) ? raw.toLowerCase() : ''
+  }
+  return ''
+}
+
+function listRefNamesByPrefix(index: FastRefsIndex, prefix: string): string[] {
+  const fullPrefix = `${prefix}/`
+  const names: string[] = []
+  const seen = new Set<string>()
+  for (const key of index.refs.keys()) {
+    if (!key.startsWith(fullPrefix) || key.endsWith('^{}')) continue
+    const shortName = key.slice(fullPrefix.length)
+    if (!shortName || seen.has(shortName)) continue
+    seen.add(shortName)
+    names.push(shortName)
+  }
+  names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  return names
+}
+
+/**
+ * Load `.git/packed-refs` and loose refs under `.git/refs/{heads,tags,remotes}` in a single pass.
+ * Avoids `isomorphic-git`'s uncached, lock-serialized `packed-refs` re-read on every `resolveRef()`.
+ */
+async function readFastRefsIndex(fs: EdgeRepositoryReader['fs']): Promise<FastRefsIndex> {
+  const packedText = await fs.promises.readFile('/.git/packed-refs', 'utf8').catch(() => '')
+  const index: FastRefsIndex = {
+    refs: parsePackedRefsText(typeof packedText === 'string' ? packedText : ''),
+    looseFilesRead: new Set<string>(),
+  }
+  await Promise.all([collectLooseRefsUnder(fs, 'refs/heads', index), collectLooseRefsUnder(fs, 'refs/tags', index), collectLooseRefsUnder(fs, 'refs/remotes', index)])
+  return index
+}
+
+/**
+ * Fill in missing `ahead`/`behind` counts for a previously deferred `EdgeRefsSnapshot`
+ * using the reader's bounded `${localTip}:${remoteTip}` cache.
+ */
+export async function hydrateEdgeRefsAheadBehind(reader: EdgeRepositoryReader, snapshot: EdgeRefsSnapshot, perf?: EdgeRefsPerf): Promise<EdgeRefsSnapshot> {
+  const remoteTipMap = new Map<string, string>()
+  for (const r of snapshot.remotes) {
+    if (r.name && r.tip) remoteTipMap.set(r.name, r.tip)
+  }
+  const tStart = performance.now()
+  let calls = 0
+  const branches = await Promise.all(
+    snapshot.branches.map(async (branch): Promise<GitBranch> => {
+      if (!branch.upstream || !branch.tip || (branch.ahead !== undefined && branch.behind !== undefined)) {
+        return branch
+      }
+      const remoteTip = remoteTipMap.get(branch.upstream)
+      if (!remoteTip) return branch
+      if (branch.tip === remoteTip) {
+        return { ...branch, ahead: 0, behind: 0 }
+      }
+      calls++
+      const counts = await reader.getAheadBehind(branch.tip, remoteTip)
+      if (!counts) return branch
+      return { ...branch, ahead: counts.ahead, behind: counts.behind }
+    })
+  )
+  if (perf) {
+    perf.aheadBehindMs = Math.round(performance.now() - tStart)
+    perf.aheadBehindCalls = calls
+    perf.aheadBehindDeferred = false
+  }
+  return { ...snapshot, branches }
+}
+
 /**
  * Load branches, tags, remotes, upstreams, and HEAD OID for `readClientLogFallback`
- * using a single parsed `.git/config` pass instead of per-branch `git.getConfig` I/O.
+ * using single-pass `.git/config`, `.git/packed-refs`, and loose ref reads.
  */
-export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promise<EdgeRefsSnapshot> {
-  const { fs, cache } = reader
+export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader, perf?: EdgeRefsPerf, options?: ReadEdgeRefsOptions): Promise<EdgeRefsSnapshot> {
+  const { fs } = reader
+  const skipAheadBehind = Boolean(options?.skipAheadBehind)
+  const tIndexStart = performance.now()
 
+  const [configData, refsIndex, headRaw] = await Promise.all([readGitConfigData(fs), readFastRefsIndex(fs), fs.promises.readFile('/.git/HEAD', 'utf8').catch(() => '')])
+  if (perf) perf.refsIndexMs = Math.round(performance.now() - tIndexStart)
+
+  const trimmedHead = typeof headRaw === 'string' ? headRaw.trim() : ''
   let currentBranch = ''
-  try {
-    currentBranch = (await git.currentBranch({ fs, dir: '/' })) || ''
-  } catch {
-    // Empty/unborn repos fallback to main
+  let headOid = ''
+  if (trimmedHead.startsWith('ref:')) {
+    const targetRef = trimmedHead.slice(4).trim()
+    if (targetRef.startsWith('refs/heads/')) {
+      currentBranch = targetRef.slice('refs/heads/'.length)
+    }
+    headOid = resolveRefFromIndex(refsIndex, targetRef)
+  } else if (OID_LINE_RE.test(trimmedHead)) {
+    headOid = trimmedHead.toLowerCase()
   }
 
-  let branchNames: string[] = []
-  try {
-    branchNames = await git.listBranches({ fs, dir: '/' })
-  } catch {
-    branchNames = []
-  }
+  const branchNames = listRefNamesByPrefix(refsIndex, 'refs/heads')
   if (currentBranch && !branchNames.includes(currentBranch)) {
     branchNames.unshift(currentBranch)
   }
+  const tagNames = listRefNamesByPrefix(refsIndex, 'refs/tags')
 
-  const [configData, tagNames, headOid] = await Promise.all([
-    readGitConfigData(fs),
-    git.listTags({ fs, dir: '/' }).catch(() => [] as string[]),
-    git.resolveRef({ fs, dir: '/', ref: 'HEAD' }).catch(() => ''),
-  ])
-
+  const tAheadStart = performance.now()
+  let aheadBehindCalls = 0
+  let aheadBehindDeferred = false
   const branches = await Promise.all(
     branchNames.map(async (name): Promise<GitBranch> => {
-      const tip = await git.resolveRef({ fs, dir: '/', ref: name }).catch(() => '')
+      const tip = resolveRefFromIndex(refsIndex, `refs/heads/${name}`)
       let upstream = ''
       let ahead: number | undefined
       let behind: number | undefined
@@ -61,13 +224,16 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promis
       if (tracking?.remote && tracking?.merge) {
         const mergeBranch = tracking.merge.replace(/^refs\/heads\//, '')
         upstream = `${tracking.remote}/${mergeBranch}`
-        const remoteTip = await git.resolveRef({ fs, dir: '/', ref: `refs/remotes/${upstream}` }).catch(() => '')
+        const remoteTip = resolveRefFromIndex(refsIndex, `refs/remotes/${upstream}`)
         if (tip && remoteTip) {
           if (tip === remoteTip) {
             ahead = 0
             behind = 0
+          } else if (skipAheadBehind) {
+            aheadBehindDeferred = true
           } else {
-            const counts = await computeBranchAheadBehind(fs, cache, '/', tip, remoteTip)
+            aheadBehindCalls++
+            const counts = await reader.getAheadBehind(tip, remoteTip)
             if (counts) {
               ahead = counts.ahead
               behind = counts.behind
@@ -86,13 +252,16 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promis
       }
     })
   )
+  if (perf) {
+    perf.aheadBehindMs = Math.round(performance.now() - tAheadStart)
+    perf.aheadBehindCalls = aheadBehindCalls
+    perf.aheadBehindDeferred = aheadBehindDeferred
+  }
 
-  const tags = await Promise.all(
-    tagNames.map(async (name): Promise<GitTag> => ({
-      name,
-      tip: await git.resolveRef({ fs, dir: '/', ref: name }).catch(() => ''),
-    }))
-  )
+  const tags: GitTag[] = tagNames.map((name) => ({
+    name,
+    tip: resolveRefFromIndex(refsIndex, `refs/tags/${name}`),
+  }))
 
   const remotes: GitRemoteBranch[] = []
   const remoteSources: GitRemoteSource[] = []
@@ -100,7 +269,7 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promis
 
   for (const r of configData.remotes) {
     if (!r.remote) continue
-    const bNames = await git.listBranches({ fs, dir: '/', remote: r.remote }).catch(() => [] as string[])
+    const bNames = listRefNamesByPrefix(refsIndex, `refs/remotes/${r.remote}`)
     if (!bNames.length && !r.url) continue
 
     if (r.url && !remoteSources.some((item) => item.name === r.remote)) {
@@ -114,21 +283,20 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader): Promis
       }
     }
 
-    const resolvedTips = await Promise.all(
-      bNames.map(async (b) => {
-        if (!b || b === 'HEAD') return null
-        const tip = await git.resolveRef({ fs, dir: '/', ref: `refs/remotes/${r.remote}/${b}` }).catch(() => '')
-        return { name: `${r.remote}/${b}`, remote: r.remote, branch: b, tip }
-      })
-    )
-
-    for (const item of resolvedTips) {
-      if (item && !remotes.some((existing) => existing.name === item.name)) {
-        remotes.push(item)
-      }
+    for (const b of bNames) {
+      if (!b || b === 'HEAD') continue
+      const fullName = `${r.remote}/${b}`
+      if (remotes.some((existing) => existing.name === fullName)) continue
+      const tip = resolveRefFromIndex(refsIndex, `refs/remotes/${fullName}`)
+      remotes.push({ name: fullName, remote: r.remote, branch: b, tip })
     }
   }
 
+  if (perf) {
+    perf.branchesCount = branches.length
+    perf.tagsCount = tags.length
+    perf.remotesCount = remotes.length
+  }
   return { currentBranch, headOid, branches, tags, remotes, remoteSources, remoteUrl }
 }
 
@@ -243,10 +411,22 @@ export async function createEdgeBranch(reader: EdgeRepositoryReader, branch: str
 /** Delete a local branch without resetting pack/object or worktree caches. */
 export async function deleteEdgeBranch(reader: EdgeRepositoryReader, branch: string): Promise<{ ok: boolean; message: string }> {
   await ensureEdgeWritePermission(reader.handle)
+  const cleanBranch = branch.trim().replace(/^refs\/heads\//, '')
   try {
-    await git.deleteBranch({ fs: reader.fs, dir: '/', ref: branch })
-    return { ok: true, message: `Deleted branch ${branch}` }
+    await git.deleteBranch({ fs: reader.fs, dir: '/', ref: cleanBranch })
+    return { ok: true, message: `Deleted branch ${cleanBranch}` }
   } catch (error) {
+    if (isBrowserGitPolicyBlockedError(error)) {
+      // `isomorphic-git` deletes the ref first and then rewrites `.git/config` to drop `[branch "<name>"]`.
+      // Chromium blocks `.git/config` writes; treat the delete as succeeded once the ref is actually gone.
+      const stillExists = await git
+        .resolveRef({ fs: reader.fs, dir: '/', ref: `refs/heads/${cleanBranch}` })
+        .then(() => true)
+        .catch(() => false)
+      if (!stillExists) {
+        return { ok: true, message: `Deleted branch ${cleanBranch} (branch config cleanup skipped by browser policy)` }
+      }
+    }
     throw new Error(`Failed to delete branch: ${error instanceof Error ? error.message : String(error)}`)
   }
 }

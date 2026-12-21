@@ -132,6 +132,7 @@ export function BranchTree({
             : ''
           const spotlightTarget = sidebarSpotlightMap?.get(itemKey)
           const isSelected = Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}`
+          const isCurrentLeaf = kind === 'local' && Boolean(node.item.current)
           return (
             <SidebarRow
               key={folderId}
@@ -194,7 +195,7 @@ export function BranchTree({
                 if (onBranchClick) onBranchClick(event, node.item!, kind)
                 else onSelect({ kind, name: node.item!.name })
               }}
-              onDoubleClick={() => onCheckoutBranch?.(node.item!.name, kind === 'remote')}
+              onDoubleClick={isCurrentLeaf ? undefined : () => onCheckoutBranch?.(node.item!.name, kind === 'remote')}
               onContextMenu={(e) => onContextMenu?.(e, node.item!, kind)}
               onPointerEnter={() => onBranchHoverStart?.(node.item!.name)}
               onPointerLeave={() => onBranchHoverEnd?.()}
@@ -203,7 +204,7 @@ export function BranchTree({
         }
 
         const expanded = folderOpen(folderId)
-        const isCurrentBranch = node.item ? Boolean(node.item.current) : false
+        const isCurrentBranch = kind === 'local' && node.item ? Boolean(node.item.current) : false
         const branchActive = node.item ? Boolean(selectedBranches?.has(node.item.name)) || active === `${kind}:${node.item.name}` : false
         const folderItemKey = node.item ? `${kind}:${node.item.name}` : undefined
         const folderSpotlight = folderItemKey ? sidebarSpotlightMap?.get(folderItemKey) : undefined
@@ -268,9 +269,13 @@ export function BranchTree({
                   onToggleFolder(folderId)
                 }
               }}
-              onDoubleClick={() => {
-                if (node.item) onCheckoutBranch?.(node.item.name, kind === 'remote')
-              }}
+              onDoubleClick={
+                node.item && !isCurrentBranch
+                  ? () => {
+                      onCheckoutBranch?.(node.item!.name, kind === 'remote')
+                    }
+                  : undefined
+              }
               onPointerEnter={() => {
                 if (node.item) onBranchHoverStart?.(node.item.name)
               }}
@@ -288,7 +293,7 @@ export function BranchTree({
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && node.item) {
                   event.preventDefault()
                   event.stopPropagation()
-                  onCheckoutBranch?.(node.item.name, kind === 'remote')
+                  if (!isCurrentBranch) onCheckoutBranch?.(node.item.name, kind === 'remote')
                   return
                 }
                 if ((event.key === 'Enter' || event.key === ' ') && !event.metaKey && !event.ctrlKey && !event.altKey) {

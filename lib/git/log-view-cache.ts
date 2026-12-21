@@ -95,6 +95,29 @@ export function prefetchTopCommitDiff(view: GitLogView): void {
   }
 }
 
+function raceAbortSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) {
+    return Promise.reject(typeof DOMException !== 'undefined' ? new DOMException('Aborted', 'AbortError') : new Error('Aborted'))
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(typeof DOMException !== 'undefined' ? new DOMException('Aborted', 'AbortError') : new Error('Aborted'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      }
+    )
+  })
+}
+
 /** Load a repo's log with per-repo in-flight deduplication and cache updates. */
 export async function fetchRepoLogDeduplicated(
   repo: string,
@@ -102,15 +125,16 @@ export async function fetchRepoLogDeduplicated(
 ): Promise<GitLogView> {
   const mode = options.mode ?? getDriverMode()
   const identity = repoLogCacheKey(repo)
-  const key = options.fast ? `${mode}:${identity}:fast` : `${mode}:${identity}`
-  const canShareInFlight = !options.locate && !options.signal && Boolean(identity)
+  const locateSuffix = options.locate ? `:locate=${options.locate.trim().toLowerCase()}` : ''
+  const key = `${mode}:${identity}${options.fast ? ':fast' : ''}${locateSuffix}`
+  const canShareInFlight = Boolean(identity)
   if (canShareInFlight && inFlightLoads.has(key)) {
-    return inFlightLoads.get(key)!
+    return raceAbortSignal(inFlightLoads.get(key)!, options.signal)
   }
   const driver = getGitDriver(mode)
-  const promise = runWithForegroundPriority(() => driver.readLog({ repo, locate: options.locate, fast: options.fast, signal: options.signal, onProgress: options.onProgress }))
+  const promise = runWithForegroundPriority(() => driver.readLog({ repo, locate: options.locate, fast: options.fast, onProgress: options.onProgress }))
     .then((view) => {
-      if (!options.locate && !options.signal?.aborted) {
+      if (!options.locate) {
         const existing = getCachedRepoLog(repo, mode)
         // Do not overwrite an already-hydrated cache entry with a fast dehydrated snapshot
         if (!view.dehydrated || !existing || existing.view.dehydrated) {
@@ -127,7 +151,7 @@ export async function fetchRepoLogDeduplicated(
   if (canShareInFlight) {
     inFlightLoads.set(key, promise)
   }
-  return promise
+  return raceAbortSignal(promise, options.signal)
 }
 
 /** Silently prefetch a remote repo's log and top commit diff if not recently cached. */

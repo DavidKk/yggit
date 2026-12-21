@@ -363,21 +363,36 @@ export function WorktreeModals({
           open={Boolean(missingEntry)}
           busy={missingBusy}
           title={t('git.operations.missingWorktreeTitle') || 'Missing Worktree Directory'}
-          description={t('git.operations.missingWorktreeDesc') || 'The local folder for this worktree no longer exists at its registered path.'}
+          description={t('git.operations.missingWorktreeDesc') || 'This worktree folder no longer exists at its registered path.'}
           onClose={() => {
             if (!missingBusy) onCloseMissing()
           }}
           footer={
             <div className="flex w-full items-center justify-between gap-2">
-              <Button variant="plain" size="md" disabled={missingBusy} onClick={onCloseMissing}>
+              <Button variant="plain" size="md" className="shrink-0 whitespace-nowrap" disabled={missingBusy} onClick={onCloseMissing}>
                 {t('common.cancel') || 'Cancel'}
               </Button>
               <div className="flex items-center gap-2">
-                <Button variant="fail" size="md" outline disabled={missingBusy} loading={busyMode === 'remove'} onClick={() => void handleRemoveMissing()}>
+                <Button
+                  variant="fail"
+                  size="md"
+                  outline
+                  className="shrink-0 whitespace-nowrap"
+                  disabled={missingBusy}
+                  loading={busyMode === 'remove'}
+                  onClick={() => void handleRemoveMissing()}
+                >
                   <LuTrash2 className="size-3.5 shrink-0" aria-hidden />
-                  {t('git.operations.missingWorktreeRemove') || 'Remove Record'}
+                  {t('git.operations.missingWorktreeRemove') || 'Remove'}
                 </Button>
-                <Button variant="accent" size="md" disabled={missingBusy} loading={busyMode === 'repair'} onClick={() => void handleRelink()}>
+                <Button
+                  variant="accent"
+                  size="md"
+                  className="shrink-0 whitespace-nowrap"
+                  disabled={missingBusy}
+                  loading={busyMode === 'repair'}
+                  onClick={() => void handleRelink()}
+                >
                   <LuFolderSearch className="size-3.5 shrink-0" aria-hidden />
                   {t('git.operations.missingWorktreeRelink') || 'Re-link Folder'}
                 </Button>

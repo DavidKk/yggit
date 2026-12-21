@@ -339,7 +339,7 @@ export const gitFr: GitMessages = {
     cloneAuthorizedDesc: 'Choisissez un dossier ; le dépôt y sera cloné et deviendra la source locale de ce projet.',
     clonePublicDesc: "Vous pouvez essayer de cloner des dépôts publics ; pour les dépôts privés, ajoutez d'abord un jeton d'accès sous Ajouter un dépôt distant.",
     authorize: 'Autoriser',
-    pickFolderClone: 'Choisir un dossier et cloner',
+    pickFolderClone: 'Choisir et cloner',
     syncAndAdd: 'Synchroniser et ajouter',
     add: 'Ajouter',
     create: 'Créer',

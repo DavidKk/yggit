@@ -338,7 +338,7 @@ export const gitEs: GitMessages = {
     cloneAuthorizedDesc: 'Elige una carpeta; el repositorio se clonará allí y se convertirá en la fuente local de este proyecto.',
     clonePublicDesc: 'Puedes intentar clonar repositorios públicos; para repositorios privados, primero agrega un Token de Acceso en Agregar remoto.',
     authorize: 'Autorizar',
-    pickFolderClone: 'Elegir carpeta y clonar',
+    pickFolderClone: 'Elegir y clonar',
     syncAndAdd: 'Sincronizar y añadir',
     add: 'Añadir',
     create: 'Crear',

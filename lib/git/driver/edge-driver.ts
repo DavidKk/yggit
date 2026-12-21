@@ -207,7 +207,7 @@ export class EdgeGitDriver implements IGitDriver {
         throw error
       })
     this.repositories.set(repo, pending)
-    if (this.repositories.size > 2) {
+    if (this.repositories.size > 8) {
       const oldestKey = this.repositories.keys().next().value!
       const oldest = this.repositories.get(oldestKey)
       this.repositories.delete(oldestKey)

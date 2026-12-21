@@ -21,6 +21,17 @@ function isPermissionDomError(error: unknown): boolean {
   return name === 'NotAllowedError' || name === 'SecurityError'
 }
 
+function isNotFoundError(error: unknown): boolean {
+  if (getDomErrorName(error) === 'NotFoundError') return true
+  const code = (error as { code?: unknown } | null)?.code
+  return code === 'ENOENT'
+}
+
+function isGitRootDirPath(filepath: string): boolean {
+  const parts = filepath.replace(/\\/g, '/').toLowerCase().split('/').filter(Boolean)
+  return parts.length > 0 && parts[parts.length - 1] === '.git'
+}
+
 function normalizeFsAccessError(error: unknown, operation: string, filepath: string): Error {
   const name = getDomErrorName(error)
   const msg = error instanceof Error ? error.message : String(error)
@@ -28,7 +39,7 @@ function normalizeFsAccessError(error: unknown, operation: string, filepath: str
     return createError('EACCES', `PERMISSION_REQUIRED: Write permission needed to ${operation} '${filepath}': ${msg}`)
   }
   if (name === 'SecurityError') {
-    if (isBrowserProtectedGitPath(filepath)) {
+    if (isBrowserProtectedGitPath(filepath) || (operation === 'create directory' && isGitRootDirPath(filepath))) {
       return createError('EPERM', `GIT_POLICY_BLOCKED: Browser security policy blocks ${operation} on protected Git path '${filepath}': ${msg}`)
     }
     return createError('EACCES', `PERMISSION_REQUIRED: Browser security policy blocked ${operation} on '${filepath}': ${msg}`)
@@ -102,36 +113,48 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
 
   async function resolveDirBySegments(parts: string[], create = false): Promise<FileSystemDirectoryHandle> {
     const key = parts.join('/')
-    if (!create) {
-      const cached = dirCache.get(key)
-      if (cached) return cached
-    }
-    // Walk down from the deepest cached ancestor directory
+    const cached = dirCache.get(key)
+    if (cached) return cached
+    // Always walk down from the deepest cached ancestor so we never re-open `.git` with `{ create: true }`.
     let startIdx = 0
     let current = rootHandle
-    if (!create) {
-      for (let i = parts.length - 1; i >= 1; i--) {
-        const prefix = parts.slice(0, i).join('/')
-        const ancestor = dirCache.get(prefix)
-        if (ancestor) {
-          current = ancestor
-          startIdx = i
-          break
-        }
+    for (let i = parts.length - 1; i >= 1; i--) {
+      const prefix = parts.slice(0, i).join('/')
+      const ancestor = dirCache.get(prefix)
+      if (ancestor) {
+        current = ancestor
+        startIdx = i
+        break
       }
     }
     for (let i = startIdx; i < parts.length; i++) {
+      const prefix = parts.slice(0, i + 1).join('/')
+      let nextDir: FileSystemDirectoryHandle | undefined
       try {
-        current = await current.getDirectoryHandle(parts[i], { create })
-        const prefix = parts.slice(0, i + 1).join('/')
-        dirCache.set(prefix, current)
-        kindCache.set(prefix, 'directory')
+        // Probe existing directories with `{ create: false }` first because Chromium blocks
+        // `getDirectoryHandle('.git', { create: true })` with SecurityError even when `.git` exists.
+        nextDir = await current.getDirectoryHandle(parts[i], { create: false })
       } catch (err) {
         if (isPermissionDomError(err)) {
-          throw normalizeFsAccessError(err, create ? 'create directory' : 'open directory', parts.slice(0, i + 1).join('/'))
+          throw normalizeFsAccessError(err, 'open directory', prefix)
         }
-        throw createError('ENOENT', `no such file or directory, opendir '${key}'`)
+        if (!create || !isNotFoundError(err)) {
+          throw createError('ENOENT', `no such file or directory, opendir '${key}'`)
+        }
       }
+      if (!nextDir) {
+        try {
+          nextDir = await current.getDirectoryHandle(parts[i], { create: true })
+        } catch (err) {
+          if (isPermissionDomError(err)) {
+            throw normalizeFsAccessError(err, 'create directory', prefix)
+          }
+          throw createError('ENOENT', `no such file or directory, opendir '${key}'`)
+        }
+      }
+      current = nextDir
+      dirCache.set(prefix, current)
+      kindCache.set(prefix, 'directory')
     }
     return current
   }
@@ -144,7 +167,8 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
     try {
       parent = await resolveDirBySegments(parentParts, createDirs)
     } catch (err) {
-      if ((err as { code?: string })?.code === 'EACCES') {
+      const code = (err as { code?: string })?.code
+      if (code === 'EACCES' || code === 'EPERM') {
         throw err
       }
       throw createError('ENOENT', `no such file or directory, open '${filepath}'`)
@@ -292,10 +316,31 @@ export function createDirectoryHandleFs(rootHandle: FileSystemDirectoryHandle) {
         invalidateGitObjectsDirCache(target.cleanPath)
         let writable: FileSystemWritableFileStream | undefined
         try {
-          const fileHandle = await target.parent.getFileHandle(target.name, { create: true })
-          fileHandleCache.set(target.cleanPath, fileHandle)
-          kindCache.set(target.cleanPath, 'file')
-          writable = await fileHandle.createWritable()
+          let fileHandle = fileHandleCache.get(target.cleanPath)
+          if (!fileHandle) {
+            try {
+              fileHandle = await target.parent.getFileHandle(target.name, { create: false })
+            } catch (openErr) {
+              if (isPermissionDomError(openErr)) {
+                throw openErr
+              }
+              fileHandle = await target.parent.getFileHandle(target.name, { create: true })
+            }
+            fileHandleCache.set(target.cleanPath, fileHandle)
+            kindCache.set(target.cleanPath, 'file')
+          }
+          try {
+            writable = await fileHandle.createWritable()
+          } catch (writableErr) {
+            if (!isNotFoundError(writableErr)) {
+              throw writableErr
+            }
+            fileHandleCache.delete(target.cleanPath)
+            fileHandle = await target.parent.getFileHandle(target.name, { create: true })
+            fileHandleCache.set(target.cleanPath, fileHandle)
+            kindCache.set(target.cleanPath, 'file')
+            writable = await fileHandle.createWritable()
+          }
           await writable.write(data as unknown as FileSystemWriteChunkType)
           await writable.close()
         } catch (err) {

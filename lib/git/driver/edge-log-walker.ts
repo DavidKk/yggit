@@ -41,6 +41,12 @@ function matchesHashNeedle(oid: string, cleanNeedle: string): boolean {
  * Resumable, cancellable multi-branch commit walker that yields periodically to keep the UI responsive
  * and reuses in-memory traversal state across pagination and locate jumps.
  */
+export interface EdgeLogWalkerPerf {
+  tipsInitMs?: number
+  tipsCount?: number
+  sessionReused?: boolean
+}
+
 export class MultiBranchLogSession {
   readonly commits: RawCommitItem[] = []
   private readonly commitMap = new Map<string, RawCommitItem>()
@@ -49,6 +55,7 @@ export class MultiBranchLogSession {
   private readonly queue: RawCommitItem[] = []
   private initialized = false
   private exhausted = false
+  readonly lastPerf: EdgeLogWalkerPerf = {}
   private readonly tips: string[]
   private readonly fs: any
   private readonly cache?: any
@@ -76,25 +83,42 @@ export class MultiBranchLogSession {
   }
 
   private async ensureInitialized(signal?: AbortSignal): Promise<void> {
-    if (this.initialized) return
+    if (this.initialized) {
+      this.lastPerf.sessionReused = true
+      this.lastPerf.tipsInitMs = 0
+      return
+    }
+    this.lastPerf.sessionReused = false
+    const tInitStart = performance.now()
     throwIfAborted(signal)
-    let lastYield = Date.now()
-    for (let i = 0; i < this.tips.length; i++) {
-      throwIfAborted(signal)
-      const rawOid = this.tips[i]
+    const uniqueOids: string[] = []
+    for (const rawOid of this.tips) {
       if (!rawOid) continue
       const oid = rawOid.trim().toLowerCase()
-      if (this.queued.has(oid)) continue
+      if (!oid || this.queued.has(oid)) continue
       this.queued.add(oid)
-      const c = await this.getCommit(oid)
-      if (c) this.queue.push(c)
-      if ((i + 1) % YIELD_INTERVAL_STEPS === 0 || Date.now() - lastYield >= YIELD_INTERVAL_MS) {
+      uniqueOids.push(oid)
+    }
+    this.lastPerf.tipsCount = uniqueOids.length
+
+    // Load tip commits in bounded concurrent batches instead of awaiting each one serially.
+    const batchSize = 12
+    let lastYield = Date.now()
+    for (let i = 0; i < uniqueOids.length; i += batchSize) {
+      throwIfAborted(signal)
+      const batch = uniqueOids.slice(i, i + batchSize)
+      const loaded = await Promise.all(batch.map((oid) => this.getCommit(oid)))
+      for (const c of loaded) {
+        if (c) this.queue.push(c)
+      }
+      if (Date.now() - lastYield >= YIELD_INTERVAL_MS) {
         await yieldToEventLoop()
         lastYield = Date.now()
       }
     }
     this.queue.sort((a, b) => commitTimestamp(b) - commitTimestamp(a))
     this.initialized = true
+    this.lastPerf.tipsInitMs = Math.round(performance.now() - tInitStart)
     if (this.queue.length === 0) {
       this.exhausted = true
     }

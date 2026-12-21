@@ -223,9 +223,17 @@ export function RefChipsCell({
     }
   }, [dropdownOpen, contextMenu, closeAll])
 
+  const normalizedCurrent = currentBranch?.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+  const isChipCurrent = (chip: RefChip): boolean => {
+    if (chip.kind !== 'head') return false
+    const normalizedLabel = chip.label.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+    const normalizedName = chip.name.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+    return Boolean(normalizedCurrent ? normalizedLabel === normalizedCurrent || normalizedName === normalizedCurrent : checkedOut.has(chip.label) || checkedOut.has(chip.name))
+  }
+
   function contextItems(chip: RefChip): FloatingMenuItem[] {
     const isRemote = chip.kind === 'remote'
-    const isCurrentBranch = !isRemote && Boolean(currentBranch ? chip.label === currentBranch : checkedOut.has(chip.label))
+    const isCurrentBranch = isChipCurrent(chip)
     return buildBranchContextMenu({
       branchName: chip.label,
       rawBranchName: chip.name,
@@ -297,8 +305,8 @@ export function RefChipsCell({
         }}
         onDoubleClick={(event) => {
           event.stopPropagation()
-          if (first && (first.kind === 'head' || first.kind === 'remote')) {
-            void onCheckoutBranch?.(first.name)
+          if (first && (first.kind === 'head' || first.kind === 'remote') && !isChipCurrent(first)) {
+            void onCheckoutBranch?.(first.name, first.kind === 'remote')
           }
         }}
         onKeyDown={(event) => {
@@ -368,7 +376,9 @@ export function RefChipsCell({
                   }}
                   onDoubleClick={(e) => {
                     e.stopPropagation()
-                    void onCheckoutBranch?.(chip.name)
+                    if ((chip.kind === 'head' || chip.kind === 'remote') && !isChipCurrent(chip)) {
+                      void onCheckoutBranch?.(chip.name, chip.kind === 'remote')
+                    }
                   }}
                   onMouseEnter={() => {
                     if (chip?.name) onBranchHoverStart?.(chip.name)

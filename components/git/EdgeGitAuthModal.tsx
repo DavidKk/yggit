@@ -249,42 +249,48 @@ export function EdgeGitAuthModal() {
 
   const description = req
     ? isLocalSshLanding
-      ? (
-          t('git.operations.localAuthSshDesc') || 'Remote {remote} failed SSH authentication. Check your ~/.ssh keys and ssh-agent, or switch this operation to HTTPS + Token.'
-        ).replace('{remote}', req.remoteUrl)
+      ? (t('git.operations.localAuthSshDesc') || 'SSH auth failed for {remote}. Check ~/.ssh keys or switch to HTTPS + Token.').replace('{remote}', req.remoteUrl)
       : req.suggestedHttpsUrl
-        ? (
-            t('git.operations.edgeAuthSshHint') ||
-            'Browser Edge mode cannot execute SSH transport directly ({remote}). Confirm the HTTPS URL and Personal Access Token to continue.'
-          ).replace('{remote}', req.remoteUrl)
-        : t('git.operations.edgeAuthHttpsDesc') || 'Authenticate using an HTTPS Personal Access Token (PAT).'
+        ? (t('git.operations.edgeAuthSshHint') || 'Browser Edge cannot use SSH ({remote}). Enter an HTTPS URL and token to continue.').replace('{remote}', req.remoteUrl)
+        : t('git.operations.edgeAuthHttpsDesc') || 'Sign in with an HTTPS token (PAT) or password.'
     : undefined
 
   return (
-    <Modal open={Boolean(req)} title={title} description={description} busy={confirmingRevoke || clearing} onClose={handleCancel} userConfirmOnly>
-      {isLocalSshLanding ? (
-        <div className="flex flex-col gap-3.5 py-1">
-          {req?.reason ? <div className="rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-[11px] text-ink-soft break-words">{req.reason}</div> : null}
-          <div className="mt-1 flex flex-wrap justify-end gap-2">
-            <Button variant="plain" type="button" onClick={handleCancel}>
+    <Modal
+      open={Boolean(req)}
+      title={title}
+      description={description}
+      busy={confirmingRevoke || clearing}
+      onClose={handleCancel}
+      userConfirmOnly
+      footer={
+        isLocalSshLanding ? (
+          <div className="flex w-full items-center justify-end gap-2">
+            <Button variant="plain" type="button" className="shrink-0 whitespace-nowrap" onClick={handleCancel}>
               {t('git.operations.edgeAuthCancel') || 'Cancel'}
             </Button>
-            <Button variant="default" type="button" onClick={handleRetrySsh}>
-              {t('git.operations.localAuthSshRetry') || 'I updated SSH keys, retry'}
+            <Button variant="default" type="button" className="shrink-0 whitespace-nowrap" onClick={handleRetrySsh}>
+              {t('git.operations.localAuthSshRetry') || 'Retry SSH'}
             </Button>
             {req?.suggestedHttpsUrl ? (
-              <Button variant="accent" type="button" onClick={() => setSshUseHttpsForm(true)}>
-                {t('git.operations.localAuthSshSwitchHttps') || 'Switch to HTTPS + Token'}
+              <Button variant="accent" type="button" className="shrink-0 whitespace-nowrap" onClick={() => setSshUseHttpsForm(true)}>
+                {t('git.operations.localAuthSshSwitchHttps') || 'Use HTTPS + Token'}
               </Button>
             ) : null}
           </div>
+        ) : undefined
+      }
+    >
+      {isLocalSshLanding ? (
+        <div className="flex flex-col gap-3.5 py-1">
+          {req?.reason ? <div className="rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-[11px] text-ink-soft break-words">{req.reason}</div> : null}
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 py-1">
           {req?.isRetry ? (
             <div className="flex items-start gap-2 rounded-md border border-fail/30 bg-fail/10 px-3 py-2 text-xs text-fail">
               <IoWarningOutline className="mt-0.5 shrink-0 text-sm" />
-              <span>{t('git.operations.edgeAuthRetryHint') || 'Authentication was rejected by the remote. Please check your Personal Access Token permissions.'}</span>
+              <span>{t('git.operations.edgeAuthRetryHint') || 'Credentials rejected. Check your token/password or repo permissions.'}</span>
             </div>
           ) : req?.reason ? (
             <div className="rounded-md border border-line bg-panel-2 px-3 py-2 text-xs text-ink-soft break-words">{req.reason}</div>
@@ -336,17 +342,17 @@ export function EdgeGitAuthModal() {
             {error ? <span className="text-xs text-fail">{error}</span> : null}
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-1 flex items-center justify-between gap-2">
             {req?.canSwitchToOAuth ? (
               <Button
                 variant="plain"
                 size="sm"
                 type="button"
                 disabled={isAuthorized || clearing}
-                className="bg-panel-2 hover:enabled:bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] hover:enabled:text-accent"
+                className="shrink-0 whitespace-nowrap bg-panel-2 hover:enabled:bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] hover:enabled:text-accent"
                 onClick={handleSwitchToOAuth}
               >
-                <LuShieldCheck className="size-3.5" aria-hidden="true" />
+                <LuShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('git.mr.tokenSwitchOAuthBtn') || 'OAuth Auth'}</span>
               </Button>
             ) : (
@@ -354,11 +360,11 @@ export function EdgeGitAuthModal() {
             )}
             <div className="flex items-center gap-2">
               {isAuthorized ? (
-                <Button variant="default" size="sm" type="button" disabled={clearing} onClick={() => void handleRevoke()}>
-                  <span>{t('git.mr.revokeAction') || 'Revoke Authorization'}</span>
+                <Button variant="default" size="sm" type="button" className="shrink-0 whitespace-nowrap" disabled={clearing} onClick={() => void handleRevoke()}>
+                  <span>{t('git.mr.revokeAction') || 'Revoke'}</span>
                 </Button>
               ) : null}
-              <Button variant="accent" size="sm" type="submit" disabled={isAuthorized}>
+              <Button variant="accent" size="sm" type="submit" className="shrink-0 whitespace-nowrap" disabled={isAuthorized}>
                 <span>{t('git.operations.edgeAuthSubmit') || 'Continue'}</span>
               </Button>
             </div>

@@ -6,7 +6,7 @@ import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange, type GitL
 
 import { blobsEqual, diffEdgeChangedPaths, loadEdgePreviewChanges, normalizeEdgeCaseRenames } from './edge-branch-compare'
 import type { EdgeRefsSnapshot } from './edge-git-refs'
-import type { MultiBranchLogSession } from './edge-log-walker'
+import { computeBranchAheadBehind, type MultiBranchLogSession } from './edge-log-walker'
 import { type EdgeMergeBaseContext, findEdgeMergeBases } from './edge-merge-base'
 import { PRUNED_WORKTREE_DIRS } from './edge-worktree-checkout'
 import { createDirectoryHandleFs } from './handle-fs'
@@ -17,12 +17,15 @@ export interface EdgeLogSnapshotCache {
   stashes: GitLogView['stashes']
   worktrees: GitWorktreeEntry[]
   tipsSignature: string
+  aheadBehindDeferred?: boolean
+  cachedAt?: number
 }
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const CONTENT_LIMIT = 2 * 1024 * 1024
 const OID_PATTERN = /^[0-9a-f]{40}$/i
 const MAX_MERGE_BASE_CACHE = 64
+const MAX_AHEAD_BEHIND_CACHE = 128
 const MAX_COMMIT_ENTRY_CACHE = 256
 const MAX_COMMIT_BLOB_CACHE = 32
 
@@ -92,6 +95,7 @@ export class EdgeRepositoryReader {
   private logSnapshotCache?: EdgeLogSnapshotCache
   private readonly logSessions = new Map<string, MultiBranchLogSession>()
   private readonly mergeBaseCache = new Map<string, Promise<string[]>>()
+  private readonly aheadBehindCache = new Map<string, Promise<{ ahead: number; behind: number } | null>>()
   private readonly mergeBaseContext: EdgeMergeBaseContext
   private readonly commitEntryCache = new Map<string, Promise<EdgeCommitEntryResult | null>>()
   private readonly commitBlobCache = new Map<string, Promise<{ oid: string; blob: Uint8Array } | null>>()
@@ -130,9 +134,24 @@ export class EdgeRepositoryReader {
     }
   }
 
+  getAheadBehind(localTip: string, remoteTip: string): Promise<{ ahead: number; behind: number } | null> {
+    if (!localTip || !remoteTip) return Promise.resolve(null)
+    if (localTip === remoteTip) return Promise.resolve({ ahead: 0, behind: 0 })
+    const key = `${localTip}:${remoteTip}`
+    const hit = this.aheadBehindCache.get(key)
+    if (hit) {
+      this.aheadBehindCache.delete(key)
+      this.aheadBehindCache.set(key, hit)
+      return hit
+    }
+    const pending = computeBranchAheadBehind(this.fs, this.cache, '/', localTip, remoteTip)
+    return setBoundedPromiseCache(this.aheadBehindCache, key, pending, MAX_AHEAD_BEHIND_CACHE)
+  }
+
   invalidateLogCaches(): void {
     this.logSnapshotCache = undefined
     this.logSessions.clear()
+    this.aheadBehindCache.clear()
   }
 
   dispose(): void {

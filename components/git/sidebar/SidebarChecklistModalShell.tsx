@@ -89,10 +89,10 @@ export function SidebarChecklistModalShell<T extends ChecklistModalItem>({
       }}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
-          <Button variant="plain" size="md" disabled={busy} onClick={onClose}>
+          <Button variant="plain" size="md" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={onClose}>
             {t('common.cancel') || 'Cancel'}
           </Button>
-          <Button variant="fail" size="md" disabled={selectedKeys.length === 0 || busy} loading={busy} onClick={() => void handleConfirm()}>
+          <Button variant="fail" size="md" className="shrink-0 whitespace-nowrap" disabled={selectedKeys.length === 0 || busy} loading={busy} onClick={() => void handleConfirm()}>
             <LuEraser className="size-3.5 shrink-0" aria-hidden />
             {confirmLabel}
           </Button>

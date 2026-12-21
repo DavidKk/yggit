@@ -187,8 +187,10 @@ export function buildCommitContextItems(params: {
   const rawList = Array.isArray(branchNames) ? branchNames : branchNames ? [branchNames] : []
   const branches = Array.from(new Set(rawList.filter(Boolean)))
   const primaryBranch = branches[0]
+  const normalizedPrimary = primaryBranch?.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+  const normalizedCurrent = currentBranch?.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
   const isRemote = Boolean(primaryBranch && remoteNames.some((r) => primaryBranch.startsWith(`${r}/`)))
-  const isCurrentBranch = Boolean(primaryBranch && !isRemote && (currentBranch ? primaryBranch === currentBranch : worktreeBranches.includes(primaryBranch)))
+  const isCurrentBranch = Boolean(normalizedPrimary && !isRemote && (normalizedCurrent ? normalizedPrimary === normalizedCurrent : worktreeBranches.includes(normalizedPrimary)))
   const { onCherryPick, onResetBranch, onRevertCommit } = createCommitContextHandlers({
     repo: repo || '',
     currentBranch,

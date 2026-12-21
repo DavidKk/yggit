@@ -339,7 +339,7 @@ export const gitDe: GitMessages = {
     cloneAuthorizedDesc: 'Wählen Sie einen Ordner; das Repository wird dort geklont und wird zur lokalen Quelle dieses Projekts.',
     clonePublicDesc: "Sie können versuchen, öffentliche Repositories zu klonen; für private Repositories fügen Sie zuerst unter 'Remote hinzufügen' ein Zugriffstoken hinzu.",
     authorize: 'Autorisieren',
-    pickFolderClone: 'Ordner auswählen und klonen',
+    pickFolderClone: 'Ordner wählen & klonen',
     syncAndAdd: 'Synchronisieren und hinzufügen',
     add: 'Hinzufügen',
     create: 'Erstellen',

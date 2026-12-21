@@ -341,4 +341,32 @@ describe('Edge Git toolkit', () => {
     deniedReader.dispose()
     driver.clearCache()
   })
+
+  it('reads packed-refs once, lets loose refs override packed entries, and ignores peeled tag suffixes', async () => {
+    const firstHash = gitCmd('rev-parse', 'HEAD')
+    gitCmd('tag', '-a', 'v1.0.0', '-m', 'release 1')
+    gitCmd('branch', 'packed-feat', firstHash)
+    gitCmd('pack-refs', '--all')
+
+    await fs.writeFile(path.join(repoDir, 'loose.txt'), 'loose\n')
+    gitCmd('add', '.')
+    gitCmd('commit', '-qm', 'loose commit on main')
+    const secondHash = gitCmd('rev-parse', 'HEAD')
+
+    const handle = createWritableRwHandle(repoDir)
+    const reader = new EdgeRepositoryReader(handle)
+    const readFileSpy = jest.spyOn(reader.fs.promises, 'readFile')
+
+    const snapshot = await readEdgeRefsSnapshot(reader)
+    const packedReadCount = readFileSpy.mock.calls.filter(([filePath]) => String(filePath).includes('packed-refs')).length
+    expect(packedReadCount).toBe(1)
+    expect(snapshot.currentBranch).toBe('main')
+    expect(snapshot.headOid).toBe(secondHash)
+    expect(snapshot.branches.find((b) => b.name === 'main')?.tip).toBe(secondHash)
+    expect(snapshot.branches.find((b) => b.name === 'packed-feat')?.tip).toBe(firstHash)
+    expect(snapshot.tags.map((t) => t.name)).toEqual(['v1.0.0'])
+
+    readFileSpy.mockRestore()
+    reader.dispose()
+  })
 })

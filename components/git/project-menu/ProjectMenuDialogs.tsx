@@ -375,6 +375,7 @@ export function ProjectMenuModals({
             {!cloneTarget?.authorized ? (
               <Button
                 variant="ghost"
+                className="shrink-0 whitespace-nowrap"
                 onClick={() => {
                   setCloneTarget(null)
                   setFormError('')
@@ -388,6 +389,7 @@ export function ProjectMenuModals({
             ) : null}
             <Button
               variant="accent"
+              className="shrink-0 whitespace-nowrap"
               loading={busy}
               onClick={() => {
                 if (!cloneTarget) return

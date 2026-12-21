@@ -5,9 +5,10 @@ import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
 import { extractMergeRequestRef } from '@/lib/git/parse'
 import { decodeHistoryTips } from '@/lib/git/scope'
 import type { GitCommit, GitLogView, GitWorktree, GitWorktreeEntry } from '@/lib/git/types'
+import { logInfo } from '@/lib/logger'
 import { parseGitHubRepo, readRemoteGitLog } from '@/services/git/remote-provider'
 
-import { type EdgeRefsSnapshot, readEdgeRefsSnapshot } from './edge-git-refs'
+import { type EdgeRefsPerf, type EdgeRefsSnapshot, hydrateEdgeRefsAheadBehind, readEdgeRefsSnapshot } from './edge-git-refs'
 import { MultiBranchLogSession, type RawCommitItem } from './edge-log-walker'
 import type { EdgeRepositoryReader } from './edge-repository-reader'
 import type { ReadLogOptions } from './types'
@@ -71,20 +72,50 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   }
 
   const { handle, fs, cache } = reader
+  const tTotalStart = performance.now()
+  const perf: Record<string, unknown> = {
+    repo: handle.name || repo,
+    fast: Boolean(options.fast),
+    incremental: Boolean(options.locate) || (options.skip ?? 0) > 0,
+  }
+  const refsPerf: EdgeRefsPerf = {}
   const isIncrementalRequest = Boolean(options.locate) || (options.skip ?? 0) > 0
-  const cachedCtx = isIncrementalRequest ? reader.getCachedLogContext() : undefined
+  const existingCtx = reader.getCachedLogContext()
+  const isImmediateHydration = Boolean(
+    !isIncrementalRequest && !options.fast && existingCtx?.aheadBehindDeferred && existingCtx.cachedAt && Date.now() - existingCtx.cachedAt < 10_000
+  )
+  const cachedCtx = isIncrementalRequest || isImmediateHydration ? existingCtx : undefined
 
   let refsSnapshot: EdgeRefsSnapshot
   let stashes: GitLogView['stashes'] = []
   let worktrees: GitWorktreeEntry[] = []
   let tipsSignature: string
+  let deferredAheadBehind = false
 
   if (cachedCtx) {
+    perf.refsCacheHit = true
     refsSnapshot = cachedCtx.refs
     stashes = cachedCtx.stashes
     worktrees = cachedCtx.worktrees
     tipsSignature = cachedCtx.tipsSignature
+    if (cachedCtx.aheadBehindDeferred && !options.fast) {
+      refsSnapshot = await hydrateEdgeRefsAheadBehind(reader, cachedCtx.refs, refsPerf)
+      perf.aheadBehindMs = refsPerf.aheadBehindMs
+      perf.aheadBehindCalls = refsPerf.aheadBehindCalls
+      reader.setCachedLogContext({
+        refs: refsSnapshot,
+        stashes,
+        worktrees,
+        tipsSignature,
+        aheadBehindDeferred: false,
+        cachedAt: Date.now(),
+      })
+    } else if (cachedCtx.aheadBehindDeferred) {
+      deferredAheadBehind = true
+    }
   } else {
+    perf.refsCacheHit = false
+    const tPermStart = performance.now()
     // Check and request permission if needed
     let perm = typeof handle.queryPermission === 'function' ? await handle.queryPermission({ mode: 'read' }) : 'granted'
     if (perm !== 'granted' && typeof handle.requestPermission === 'function') {
@@ -104,13 +135,25 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     } catch {
       throw new Error(`NOT_A_GIT_REPO: Directory "${handle.name}" does not contain a .git folder.`)
     }
+    perf.permMs = Math.round(performance.now() - tPermStart)
 
     throwIfAborted(signal)
     options.onProgress?.('Parsing branches and refs...')
-    refsSnapshot = await readEdgeRefsSnapshot(reader)
+    const tRefsStart = performance.now()
+    refsSnapshot = await readEdgeRefsSnapshot(reader, refsPerf, { skipAheadBehind: Boolean(options.fast) })
+    deferredAheadBehind = Boolean(refsPerf.aheadBehindDeferred)
+    perf.refsTotalMs = Math.round(performance.now() - tRefsStart)
+    perf.refsIndexMs = refsPerf.refsIndexMs
+    perf.aheadBehindMs = refsPerf.aheadBehindMs
+    perf.aheadBehindCalls = refsPerf.aheadBehindCalls
+    perf.aheadBehindDeferred = deferredAheadBehind
+    perf.branches = refsPerf.branchesCount
+    perf.tags = refsPerf.tagsCount
+    perf.remotes = refsPerf.remotesCount
     throwIfAborted(signal)
 
     // Stashes
+    const tStashStart = performance.now()
     try {
       const stashLog = (await fs.promises.readFile('/.git/logs/refs/stash', 'utf8').catch(() => '')) as string
       if (stashLog) {
@@ -148,9 +191,12 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     } catch {
       stashes = []
     }
+    perf.stashMs = Math.round(performance.now() - tStashStart)
 
     // Worktrees
+    const tWtMetaStart = performance.now()
     worktrees = await readClientWorktrees(fs)
+    perf.worktreeMetaMs = Math.round(performance.now() - tWtMetaStart)
 
     const allTips = collectAllRefTips(refsSnapshot.headOid, refsSnapshot)
     tipsSignature = [...allTips].sort().join(',')
@@ -159,6 +205,8 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
       stashes,
       worktrees,
       tipsSignature,
+      aheadBehindDeferred: deferredAheadBehind,
+      cachedAt: Date.now(),
     })
   }
 
@@ -175,6 +223,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   let startIndex = Math.max(0, Math.floor(options.skip || 0))
   let locatedIdx = -1
   const take = Math.max(1, Math.floor(options.take || GIT_LOG_PAGE_SIZE))
+  const tCommitsStart = performance.now()
   try {
     let rawCommits: RawCommitItem[] = []
     if (isAllRefs || scopedTips) {
@@ -203,6 +252,9 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
       } else {
         rawCommits = await session.ensureCount(startIndex + take + 1, signal)
       }
+      perf.sessionReused = session.lastPerf.sessionReused
+      perf.tipsCount = session.lastPerf.tipsCount
+      perf.tipsInitMs = session.lastPerf.tipsInitMs
     } else {
       throwIfAborted(signal)
       rawCommits = (await git.log({
@@ -284,9 +336,11 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     const resolvedRef = targetRef === '*' ? currentBranch : targetRef
     if (resolvedRef !== currentBranch || branches.some((item) => item.tip)) throw error
   }
+  perf.commitsMs = Math.round(performance.now() - tCommitsStart)
 
   let worktreeStatus: GitWorktree | null = null
   let deferredWorktreeScan = false
+  const tWorktreeStatusStart = performance.now()
   if (options.fast) {
     const cachedWorktree = reader.getLastWorktreeStatus()
     worktreeStatus = cachedWorktree ?? null
@@ -310,6 +364,12 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     } finally {
       if (worktreeTimer) clearTimeout(worktreeTimer)
     }
+  }
+  perf.worktreeStatusMs = Math.round(performance.now() - tWorktreeStatusStart)
+  perf.worktreeDeferred = deferredWorktreeScan
+  perf.totalMs = Math.round(performance.now() - tTotalStart)
+  if (typeof window !== 'undefined') {
+    logInfo('git', '[edge-perf] readClientLogFallback', perf)
   }
 
   options.onProgress?.('Preparing graph view...')
@@ -335,6 +395,6 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     locatedIndex: locatedIdx >= 0 ? locatedIdx : undefined,
     marks: {},
     worktree: worktreeStatus,
-    ...(deferredWorktreeScan ? { dehydrated: true } : {}),
+    ...(deferredWorktreeScan || deferredAheadBehind ? { dehydrated: true } : {}),
   }
 }

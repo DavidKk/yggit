@@ -83,12 +83,13 @@ jest.mock('@/components/sk', () => ({
       {label}
     </label>
   ),
-  Modal: ({ open, title, description, children }: { open: boolean; title?: string; description?: string; children: React.ReactNode }) =>
+  Modal: ({ open, title, description, children, footer }: { open: boolean; title?: string; description?: string; children: React.ReactNode; footer?: React.ReactNode }) =>
     open ? (
       <div role="dialog" aria-label={title}>
         <h2>{title}</h2>
         <p>{description}</p>
         {children}
+        {footer}
       </div>
     ) : null,
   PasswordInput: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input type="password" {...props} />,

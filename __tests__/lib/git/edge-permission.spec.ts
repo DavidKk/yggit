@@ -1,5 +1,7 @@
 /** @jest-environment jsdom */
 
+import git from 'isomorphic-git'
+
 import { getDriverMode } from '@/lib/git/driver'
 import { EdgeGitDriver } from '@/lib/git/driver/edge-driver'
 import { createDirectoryHandleFs } from '@/lib/git/driver/handle-fs'
@@ -53,7 +55,7 @@ function createBlockedHandle(errToThrow: Error): FileSystemDirectoryHandle {
       if (opts?.create) {
         throw errToThrow
       }
-      return handle
+      throw makeDomException('NotFoundError', `Directory '${name}' does not exist.`)
     }),
     getFileHandle: jest.fn(async () => {
       throw errToThrow
@@ -98,6 +100,92 @@ describe('Edge write permission & SecurityError handling', () => {
 
     const notAllowedFs = createDirectoryHandleFs(createBlockedHandle(makeDomException('NotAllowedError', 'The request is not allowed by the user agent.')))
     await expect(notAllowedFs.promises.writeFile('/HEAD', 'ref: refs/heads/main\n')).rejects.toThrow(/PERMISSION_REQUIRED.*HEAD/)
+  })
+
+  it('opens existing .git directory with create: false when writing .git/HEAD instead of triggering SecurityError on create: true', async () => {
+    const writable = { write: jest.fn(async () => {}), close: jest.fn(async () => {}), abort: jest.fn(async () => {}) }
+    const headFileHandle = { kind: 'file' as const, name: 'HEAD', createWritable: jest.fn(async () => writable) }
+    const gitDirHandle = {
+      kind: 'directory' as const,
+      name: '.git',
+      getDirectoryHandle: jest.fn(async () => {
+        throw makeDomException('NotFoundError', 'Missing subdir')
+      }),
+      getFileHandle: jest.fn(async (name: string) => {
+        if (name === 'HEAD') return headFileHandle
+        throw makeDomException('NotFoundError', 'Missing file')
+      }),
+    }
+    const rootHandle = {
+      kind: 'directory' as const,
+      name: 'admin',
+      getDirectoryHandle: jest.fn(async (name: string, opts?: { create?: boolean }) => {
+        if (name === '.git' && opts?.create) {
+          throw makeDomException(
+            'SecurityError',
+            "Failed to execute 'getDirectoryHandle' on 'FileSystemDirectoryHandle': An attempt was made to break through the security policy of the user agent."
+          )
+        }
+        if (name === '.git') return gitDirHandle
+        throw makeDomException('NotFoundError', 'Missing dir')
+      }),
+    } as unknown as FileSystemDirectoryHandle
+
+    const fs = createDirectoryHandleFs(rootHandle)
+    await expect(fs.promises.writeFile('/.git/HEAD', 'ref: refs/heads/main\n')).resolves.toBeUndefined()
+    expect(rootHandle.getDirectoryHandle).toHaveBeenCalledWith('.git', { create: false })
+    expect(rootHandle.getDirectoryHandle).not.toHaveBeenCalledWith('.git', { create: true })
+    expect(writable.write).toHaveBeenCalledWith('ref: refs/heads/main\n')
+    expect(writable.close).toHaveBeenCalled()
+  })
+
+  it('classifies SecurityError on creating .git root as GIT_POLICY_BLOCKED instead of recoverable PERMISSION_REQUIRED', async () => {
+    const rootHandle = {
+      kind: 'directory' as const,
+      name: 'new-folder',
+      getDirectoryHandle: jest.fn(async (name: string, opts?: { create?: boolean }) => {
+        if (name === '.git' && !opts?.create) {
+          throw makeDomException('NotFoundError', 'No .git directory')
+        }
+        throw makeDomException(
+          'SecurityError',
+          "Failed to execute 'getDirectoryHandle' on 'FileSystemDirectoryHandle': An attempt was made to break through the security policy of the user agent."
+        )
+      }),
+    } as unknown as FileSystemDirectoryHandle
+
+    const fs = createDirectoryHandleFs(rootHandle)
+    await expect(fs.promises.mkdir('/.git')).rejects.toMatchObject({ code: 'EPERM' })
+    await expect(fs.promises.writeFile('/.git/HEAD', 'ref: refs/heads/main\n')).rejects.toThrow(/GIT_POLICY_BLOCKED.*\.git/)
+    expect(isEdgePermissionError(new Error("EPERM: GIT_POLICY_BLOCKED: Browser security policy blocks create directory on protected Git path '.git'"))).toBe(false)
+  })
+
+  it('treats deleteEdgeBranch as succeeded when isomorphic-git only failed rewriting .git/config after removing the ref', async () => {
+    const { deleteEdgeBranch } = await import('@/lib/git/driver/edge-git-refs')
+    const handle = {
+      kind: 'directory' as const,
+      name: 'demo-repo',
+      queryPermission: jest.fn(async () => 'granted' as PermissionState),
+      requestPermission: jest.fn(async () => 'granted' as PermissionState),
+    } as unknown as FileSystemDirectoryHandle
+    const reader = { handle, fs: {} } as unknown as Parameters<typeof deleteEdgeBranch>[0]
+
+    const policyErr = new Error(
+      "EPERM: GIT_POLICY_BLOCKED: Browser security policy blocks write file on protected Git path '.git/config': An attempt was made to break through the security policy of the user agent."
+    )
+    const deleteSpy = jest.spyOn(git, 'deleteBranch').mockRejectedValueOnce(policyErr)
+    const resolveSpy = jest.spyOn(git, 'resolveRef').mockRejectedValueOnce(new Error('NotFoundError'))
+
+    await expect(deleteEdgeBranch(reader, 'test')).resolves.toMatchObject({ ok: true })
+    expect(deleteSpy).toHaveBeenCalledWith({ fs: reader.fs, dir: '/', ref: 'test' })
+    expect(resolveSpy).toHaveBeenCalledWith({ fs: reader.fs, dir: '/', ref: 'refs/heads/test' })
+
+    deleteSpy.mockRejectedValueOnce(policyErr)
+    resolveSpy.mockResolvedValueOnce('abc123')
+    await expect(deleteEdgeBranch(reader, 'test')).rejects.toThrow(/Failed to delete branch:.*GIT_POLICY_BLOCKED/)
+
+    deleteSpy.mockRestore()
+    resolveSpy.mockRestore()
   })
 
   it('recognizes recoverable permission errors vs immutable browser .git policy blocks', () => {

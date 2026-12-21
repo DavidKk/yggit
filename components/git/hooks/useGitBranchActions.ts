@@ -121,6 +121,11 @@ export function useGitBranchActions({
   const handleCheckoutBranch = useCallback(
     async (branchName: string, isRemote = false) => {
       if (!view?.repo) return
+      const currentBranchName = (view.head || view.branch || '').replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+      const targetBranchName = branchName.replace(/^refs\/heads\//, '').replace(/^HEAD -> /, '')
+      if (!isRemote && currentBranchName && targetBranchName === currentBranchName) {
+        return
+      }
       const repoId = view.repo
       await runBranchWrite(
         repoId,

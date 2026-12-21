@@ -317,28 +317,28 @@ export function MrOAuthModal({ open, target, authorized = false, onClose, onSucc
 
         {error ? <p className="m-0 text-xs text-fail">{localizePlatformError(error, t, 'git.mr.errStartOAuthFailed')}</p> : null}
 
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-1 flex items-center justify-between gap-2">
           <Button
             variant="plain"
             size="sm"
             type="button"
             disabled={authorized || clearing}
-            className="bg-panel-2 hover:enabled:bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] hover:enabled:text-accent"
+            className="shrink-0 whitespace-nowrap bg-panel-2 hover:enabled:bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] hover:enabled:text-accent"
             onClick={() => {
               onClose()
               onSwitchToToken()
             }}
           >
-            <LuKeyRound className="size-3.5" aria-hidden="true" />
+            <LuKeyRound className="size-3.5 shrink-0" aria-hidden="true" />
             <span>{t('git.mr.oauthSwitchTokenBtn')}</span>
           </Button>
           <div className="flex items-center gap-2">
             {authorized ? (
-              <Button variant="default" size="sm" type="button" disabled={clearing} onClick={() => void handleRevoke()}>
+              <Button variant="default" size="sm" type="button" className="shrink-0 whitespace-nowrap" disabled={clearing} onClick={() => void handleRevoke()}>
                 <span>{t('git.mr.revokeAction')}</span>
               </Button>
             ) : null}
-            <Button variant="accent" size="sm" type="submit" disabled={authorized || waitingPopup}>
+            <Button variant="accent" size="sm" type="submit" className="shrink-0 whitespace-nowrap" disabled={authorized || waitingPopup}>
               <span>{t('git.mr.oauthSubmitBtn')}</span>
             </Button>
           </div>

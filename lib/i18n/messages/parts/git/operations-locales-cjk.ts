@@ -60,7 +60,7 @@ export const gitOpsCht: GitOpsSubset = {
   quoteBranchSimple: '引用分支詢問',
   quoteCommitSimple: '引用提交詢問',
   cleanupUncheckedIgnoreHint: '未勾選條目將設為例外，下次不再提示',
-  cleanupRestoreIgnored: '恢復 {count} 條已忽略例外',
+  cleanupRestoreIgnored: '恢復 {count} 條忽略',
 }
 
 export const gitOpsKo: GitOpsSubset = {
@@ -128,7 +128,7 @@ export const gitOpsKo: GitOpsSubset = {
   quoteBranchSimple: '브랜치 인용 질문',
   quoteCommitSimple: '커밋 인용 질문',
   cleanupUncheckedIgnoreHint: '선택 해제 항목은 다음부터 숨김 처리',
-  cleanupRestoreIgnored: '제외된 항목 {count}개 복원',
+  cleanupRestoreIgnored: '제외 {count}개 복원',
 }
 
 export const gitOpsJa: GitOpsSubset = {
@@ -196,5 +196,5 @@ export const gitOpsJa: GitOpsSubset = {
   quoteBranchSimple: 'ブランチを引用して質問',
   quoteCommitSimple: 'コミットを引用して質問',
   cleanupUncheckedIgnoreHint: '未選択の項目は次回から非表示になります',
-  cleanupRestoreIgnored: '除外中の {count} 件を復元',
+  cleanupRestoreIgnored: '除外 {count} 件を復元',
 }

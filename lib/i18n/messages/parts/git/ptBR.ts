@@ -338,7 +338,7 @@ export const gitPtBR: GitMessages = {
     cloneAuthorizedDesc: 'Escolha uma pasta; o repositório será clonado nela e se tornará a fonte local deste projeto.',
     clonePublicDesc: 'Você pode tentar clonar repositórios públicos; para repositórios privados, adicione um Token de Acesso em Adicionar remoto primeiro.',
     authorize: 'Autorizar',
-    pickFolderClone: 'Escolher pasta e clonar',
+    pickFolderClone: 'Escolher e clonar',
     syncAndAdd: 'Sincronizar e adicionar',
     add: 'Adicionar',
     create: 'Criar',

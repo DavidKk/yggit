@@ -142,20 +142,27 @@ export function SidebarGroupedCleanupModal<TMeta>({
                 onClick={onRestoreIgnored}
                 className="shrink-0 whitespace-nowrap text-accent hover:underline cursor-pointer disabled:opacity-50"
               >
-                {t('git.operations.cleanupRestoreIgnored', { count: ignoredCount }) || `Restore ${ignoredCount} ignored exception(s)`}
+                {t('git.operations.cleanupRestoreIgnored', { count: ignoredCount }) || `Restore ${ignoredCount} ignored`}
               </button>
             ) : null}
           </div>
           <div className="flex w-full items-center justify-end gap-2">
-            <Button variant="plain" size="md" disabled={busy} onClick={onClose}>
+            <Button variant="plain" size="md" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={onClose}>
               {t('common.cancel') || 'Cancel'}
             </Button>
             {selectedItems.length === 0 ? (
-              <Button variant="ghost" size="md" disabled={busy} onClick={() => onIgnoreAll(allItems)}>
+              <Button variant="ghost" size="md" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => onIgnoreAll(allItems)}>
                 {t('git.operations.cleanupIgnoreAllBtn', { count: allItems.length }) || `Ignore All (${allItems.length})`}
               </Button>
             ) : null}
-            <Button variant="fail" size="md" disabled={selectedItems.length === 0 || busy} loading={busy} onClick={() => void onConfirm(selectedItems, uncheckedItems)}>
+            <Button
+              variant="fail"
+              size="md"
+              className="shrink-0 whitespace-nowrap"
+              disabled={selectedItems.length === 0 || busy}
+              loading={busy}
+              onClick={() => void onConfirm(selectedItems, uncheckedItems)}
+            >
               <LuEraser className="size-3.5 shrink-0" aria-hidden />
               {confirmLabel || t('git.operations.pruneWorktreesConfirmBtn') || 'Clean'}
             </Button>

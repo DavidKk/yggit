@@ -113,8 +113,8 @@ export function LocalPermissionModal() {
 
   const description = details
     ? details.permissionScope === 'automation'
-      ? (t('git.operations.localPermAutomationDesc') || '{host} needs permission to open Finder / select folders.').replace('{host}', details.hostProcessHint)
-      : (t('git.operations.localPermFilesDesc') || '{host} does not have permission to read or write "{path}".')
+      ? (t('git.operations.localPermAutomationDesc') || 'Allow {host} in Privacy & Security → Automation, or enter the path below.').replace('{host}', details.hostProcessHint)
+      : (t('git.operations.localPermFilesDesc') || 'Allow {host} to access "{path}" in Privacy & Security → Files and Folders.')
           .replace('{host}', details.hostProcessHint)
           .replace('{path}', details.targetPath || '~')
     : undefined
@@ -122,10 +122,21 @@ export function LocalPermissionModal() {
   return (
     <Modal
       open={Boolean(req)}
-      title={t('git.operations.localPermTitle') || 'System / Directory Permission Required'}
+      title={t('git.operations.localPermTitle') || 'Permission Required'}
       description={description}
       onClose={() => finish({ action: 'cancel' })}
       userConfirmOnly
+      footer={
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button variant="plain" type="button" className="shrink-0 whitespace-nowrap" onClick={() => finish({ action: 'cancel' })}>
+            {t('git.operations.localPermClose') || 'Cancel'}
+          </Button>
+          <Button variant="accent" type="button" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => finish({ action: 'retry' })}>
+            <LuRefreshCw className="size-3.5 shrink-0" />
+            {t('git.operations.localPermRetry') || 'Retry'}
+          </Button>
+        </div>
+      }
     >
       <div className="flex flex-col gap-3 py-1">
         {req?.message ? <div className="rounded-md border border-line bg-panel-2 px-3 py-2 font-mono text-[11px] text-ink-soft break-words">{req.message}</div> : null}
@@ -138,26 +149,26 @@ export function LocalPermissionModal() {
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="default" type="button" disabled={busy} onClick={() => void handleOpenSettings()}>
-            <LuExternalLink className="size-3.5" />
-            {t('git.operations.localPermOpenSettings') || 'Open System Settings'}
+          <Button variant="default" type="button" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => void handleOpenSettings()}>
+            <LuExternalLink className="size-3.5 shrink-0" />
+            {t('git.operations.localPermOpenSettings') || 'Open Settings'}
           </Button>
           {details?.canRevealTarget && details.targetPath ? (
-            <Button variant="default" type="button" disabled={busy} onClick={() => void handleRevealTarget()}>
-              <LuFolderOpen className="size-3.5" />
-              {t('git.operations.localPermRevealFinder') || 'Reveal in Finder'}
+            <Button variant="default" type="button" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => void handleRevealTarget()}>
+              <LuFolderOpen className="size-3.5 shrink-0" />
+              {t('git.operations.localPermRevealFinder') || 'Show in Finder'}
             </Button>
           ) : null}
-          <Button variant="default" type="button" disabled={busy} onClick={() => finish({ action: 'switch_project' })}>
-            {t('git.operations.localPermSwitchProject') || 'Choose another folder'}
+          <Button variant="default" type="button" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => finish({ action: 'switch_project' })}>
+            {t('git.operations.localPermSwitchProject') || 'Switch folder'}
           </Button>
         </div>
 
         {details?.allowManualPathInput ? (
           <form onSubmit={handleManualSubmit} className="mt-1 flex flex-col gap-1.5 rounded-md border border-line bg-panel-2/60 p-2.5">
             <label className="flex items-center gap-1.5 text-xs font-medium text-ink" htmlFor="local-perm-manual-path">
-              <LuFolderInput className="size-3.5 text-accent" />
-              <span>{t('git.operations.localPermManualLabel') || 'Enter folder path manually'}</span>
+              <LuFolderInput className="size-3.5 shrink-0 text-accent" />
+              <span>{t('git.operations.localPermManualLabel') || 'Folder path'}</span>
             </label>
             <div className="flex gap-2">
               <TextInput
@@ -167,22 +178,12 @@ export function LocalPermissionModal() {
                 placeholder={t('git.operations.localPermManualPlaceholder') || '/Users/name/Develop/my-repo'}
                 className="flex-1 font-mono text-xs"
               />
-              <Button variant="accent" type="submit" disabled={!manualPath.trim()}>
-                {t('git.operations.localPermManualSubmit') || 'Use this path'}
+              <Button variant="accent" type="submit" className="shrink-0 whitespace-nowrap" disabled={!manualPath.trim()}>
+                {t('git.operations.localPermManualSubmit') || 'Use path'}
               </Button>
             </div>
           </form>
         ) : null}
-
-        <div className="mt-1 flex justify-end gap-2">
-          <Button variant="plain" type="button" onClick={() => finish({ action: 'cancel' })}>
-            {t('git.operations.localPermClose') || 'Cancel'}
-          </Button>
-          <Button variant="accent" type="button" disabled={busy} onClick={() => finish({ action: 'retry' })}>
-            <LuRefreshCw className="size-3.5" />
-            {t('git.operations.localPermRetry') || 'I enabled permission, retry'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )

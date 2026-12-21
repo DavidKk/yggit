@@ -85,10 +85,10 @@ export function MrAuthManageModal({ open, target, status, onClose, onChooseOAuth
               size="sm"
               type="button"
               disabled={revoking}
-              className="text-fail hover:enabled:bg-fail/10 hover:enabled:text-fail"
+              className="shrink-0 whitespace-nowrap text-fail hover:enabled:bg-fail/10 hover:enabled:text-fail"
               onClick={() => void handleRevoke()}
             >
-              <LuTrash2 className="size-3.5" aria-hidden="true" />
+              <LuTrash2 className="size-3.5 shrink-0" aria-hidden="true" />
               <span>{t('git.mr.revokeAction')}</span>
             </Button>
           ) : (
@@ -97,26 +97,28 @@ export function MrAuthManageModal({ open, target, status, onClose, onChooseOAuth
                 variant="outline-accent"
                 size="sm"
                 type="button"
+                className="shrink-0 whitespace-nowrap"
                 disabled={revoking}
                 onClick={() => {
                   onClose()
                   onChooseOAuth()
                 }}
               >
-                <LuShieldCheck className="size-3.5" aria-hidden="true" />
+                <LuShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('git.mr.connectOAuthAction')}</span>
               </Button>
               <Button
                 variant="default"
                 size="sm"
                 type="button"
+                className="shrink-0 whitespace-nowrap"
                 disabled={revoking}
                 onClick={() => {
                   onClose()
                   onChooseToken()
                 }}
               >
-                <LuKeyRound className="size-3.5" aria-hidden="true" />
+                <LuKeyRound className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('git.mr.connectAction')}</span>
               </Button>
             </>
