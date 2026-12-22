@@ -380,19 +380,22 @@ export function GitLogRightCommitPane({
         }
         subHeaderSlot={
           branchComparison.session ? (
-            <>
-              <BranchCompareHeader
-                view={view}
-                session={branchComparison.session}
-                onSelectBase={branchComparison.setBaseBranch}
-                onSwap={branchComparison.swapBranches}
-                onToggleIncludeWorktree={branchComparison.setIncludeWorktree}
-                onQuoteAgent={branchComparison.quoteComparisonToAgent}
-              />
-              <BranchDecisionCard view={view} branchComparison={branchComparison} />
-            </>
+            <BranchCompareHeader
+              view={view}
+              session={branchComparison.session}
+              onSelectBase={branchComparison.setBaseBranch}
+              onSwap={branchComparison.swapBranches}
+              onToggleIncludeWorktree={branchComparison.setIncludeWorktree}
+              onQuoteAgent={branchComparison.quoteComparisonToAgent}
+            />
           ) : null
         }
+        footerKey={
+          branchComparison.session
+            ? `${branchComparison.session.base.kind}:${branchComparison.session.base.name}->${branchComparison.session.target.kind}:${branchComparison.session.target.name}:${branchComparison.session.includeWorktree ? 1 : 0}:${branchComparison.uniqueCommitCount}:${branchComparison.changedFileCount}:${branchComparison.loadedFiles.length}`
+            : undefined
+        }
+        footerSlot={branchComparison.session ? <BranchDecisionCard view={view} branchComparison={branchComparison} /> : null}
         onSelect={(path, status, scope) => selectCommitFile(path, status, activeIsComparison ? undefined : mr.effectiveConflictRecord, scope)}
         onOpenFileHistory={(path) => {
           setSelectedFile(path)

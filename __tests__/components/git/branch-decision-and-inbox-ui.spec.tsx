@@ -162,7 +162,9 @@ describe('Stage 3 BranchDecisionCard & BranchInboxCollapsibleSection UI', () => 
 
     const card = host.querySelector('[data-testid="branch-decision-card"]')
     expect(card).not.toBeNull()
-    expect(card?.textContent).toContain('Agent 1')
+    expect(card?.querySelector('[data-testid="branch-decision-agent-count"]')).toBeNull()
+    expect(card?.querySelector('[data-testid="branch-decision-user-count"]')).toBeNull()
+    expect(card?.textContent).not.toContain('人类')
     expect(card?.textContent).toContain('配置 1')
     expect(card?.textContent).toContain('接口/鉴权 1')
     expect(card?.querySelector('[data-testid="branch-decision-quick-mr-btn"]')).not.toBeNull()
@@ -175,6 +177,16 @@ describe('Stage 3 BranchDecisionCard & BranchInboxCollapsibleSection UI', () => 
 
     expect(sendAgentCompletionMock).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="branch-decision-summary-text"]')?.textContent).toContain('Added cross-machine conflict radar endpoint')
+
+    // Verify leaked tool_code JSON blocks are stripped and never displayed to users
+    sendAgentCompletionMock.mockResolvedValueOnce({
+      content: '```tool_code\n{"name": "git_branch_diff", "arguments": {"baseBranch": "origin/master", "compareBranch": "demo"}}\n```',
+    })
+    await act(async () => {
+      aiBtn?.click()
+    })
+    expect(host.querySelector('[data-testid="branch-decision-summary-text"]')?.textContent).not.toContain('tool_code')
+    expect(host.querySelector('[data-testid="branch-decision-summary-text"]')?.textContent).not.toContain('git_branch_diff')
   })
 
   it('expands Inbox with single-line rows and navigates to worktree changes or branch net diff on click', async () => {

@@ -72,6 +72,8 @@ type Props = {
   diffRequest?: BranchComparisonDiffRequest | null
   subHeaderSlot?: ReactNode
   subHeaderKey?: string
+  footerSlot?: ReactNode
+  footerKey?: string
 }
 
 function GitCommitPanelInner({
@@ -98,6 +100,7 @@ function GitCommitPanelInner({
   onOpenMrView,
   diffRequest = null,
   subHeaderSlot = null,
+  footerSlot = null,
 }: Props) {
   const t = useT()
   const notify = useNotification()
@@ -778,6 +781,7 @@ function GitCommitPanelInner({
         />
       )}
 
+      {!isWorktree ? footerSlot : null}
       <CommitPanelOverlays
         commitSettingsAnchor={commitSettingsAnchor}
         setCommitSettingsAnchor={setCommitSettingsAnchor}

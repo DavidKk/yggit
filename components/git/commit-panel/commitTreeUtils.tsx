@@ -224,6 +224,7 @@ export interface CommitPanelMemoComparable {
   mrDetail?: { number: number; headSha?: string } | null
   diffRequest?: { perspective: string; previewBase: string; previewHead: string } | null
   subHeaderKey?: string
+  footerKey?: string
 }
 
 export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(prev: T, next: T): boolean {
@@ -233,6 +234,7 @@ export function areCommitPanelPropsEqual<T extends CommitPanelMemoComparable>(pr
   if (prev.title !== next.title) return false
   if (prev.selectedPath !== next.selectedPath) return false
   if (prev.subHeaderKey !== next.subHeaderKey) return false
+  if (prev.footerKey !== next.footerKey) return false
   if (
     prev.diffRequest?.perspective !== next.diffRequest?.perspective ||
     prev.diffRequest?.previewBase !== next.diffRequest?.previewBase ||
