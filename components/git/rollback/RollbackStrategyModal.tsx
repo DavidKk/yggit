@@ -7,7 +7,7 @@ import { RollbackDefectBanner } from '@/components/git/rollback/RollbackDefectBa
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Checkbox, Modal } from '@/components/sk'
-import { getDriverMode } from '@/lib/git/driver'
+import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import type { CherryPickRebuildExportMode, ExecuteRollbackResult, RollbackImpactReport, RollbackSessionState, RollbackStrategyId } from '@/lib/git/rollback-types'
 import { cn } from '@/lib/utils'
 
@@ -63,13 +63,46 @@ export function RollbackStrategyModal({ open, repo, hash, initialStrategy, onClo
     if (!open || !repo || !hash) return
     setProbeError('')
     setConfirmChecked(false)
-    if (mode !== 'local') {
-      setReport(null)
-      setActiveSession(null)
-      return
+    let cancelled = false
+
+    const applyReport = (nextReport: RollbackImpactReport) => {
+      setReport(nextReport)
+      const preferred = initialStrategy && nextReport.assessments[initialStrategy]?.available ? initialStrategy : nextReport.recommendedStrategy
+      setSelectedStrategy(preferred)
+      setSelectedQueue(nextReport.cherryPickQueue.filter((item) => item.selectedByDefault).map((item) => item.hash))
+      setExportMode(nextReport.isTargetBranchProtectedHint ? 'tree_sync_branch' : 'new_branch')
+      setSelectedFiles(nextReport.targetCommit.files)
     }
 
-    let cancelled = false
+    if (mode === 'edge') {
+      const driver = getGitDriver('edge')
+      if (!driver.probeRollback) {
+        setReport(null)
+        setActiveSession(null)
+        setProbeError(t('git.rollback.edgeUnsupported'))
+        return
+      }
+      setActiveSession(null)
+      setLoadingProbe(true)
+      driver
+        .probeRollback(repo, hash)
+        .then((nextReport) => {
+          if (!cancelled) applyReport(nextReport)
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setReport(null)
+            setProbeError(err instanceof Error ? err.message : 'Probe failed')
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingProbe(false)
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+
     setLoadingProbe(true)
     Promise.all([
       fetch(`/api/git/rollback?repo=${encodeURIComponent(repo)}&mode=status`).then((r) => (r.ok ? r.json() : null)),
@@ -87,13 +120,7 @@ export function RollbackStrategyModal({ open, repo, hash, initialStrategy, onClo
           setReport(null)
           return
         }
-        const nextReport = probeBody.report as RollbackImpactReport
-        setReport(nextReport)
-        const preferred = initialStrategy && nextReport.assessments[initialStrategy]?.available ? initialStrategy : nextReport.recommendedStrategy
-        setSelectedStrategy(preferred)
-        setSelectedQueue(nextReport.cherryPickQueue.filter((item) => item.selectedByDefault).map((item) => item.hash))
-        setExportMode(nextReport.isTargetBranchProtectedHint ? 'tree_sync_branch' : 'new_branch')
-        setSelectedFiles(nextReport.targetCommit.files)
+        applyReport(probeBody.report as RollbackImpactReport)
       })
       .catch((err) => {
         if (!cancelled) setProbeError(err instanceof Error ? err.message : 'Probe failed')
@@ -104,7 +131,7 @@ export function RollbackStrategyModal({ open, repo, hash, initialStrategy, onClo
     return () => {
       cancelled = true
     }
-  }, [hash, initialStrategy, mode, open, repo])
+  }, [hash, initialStrategy, mode, open, repo, t])
 
   const assessment = report ? report.assessments[selectedStrategy] : undefined
   const strategyLabel = useCallback(
@@ -144,6 +171,32 @@ export function RollbackStrategyModal({ open, repo, hash, initialStrategy, onClo
     if (!repo || executing) return
     setExecuting(true)
     try {
+      if (mode === 'edge') {
+        const driver = getGitDriver('edge')
+        if (!driver.executeRollback) {
+          notify.error(t('git.rollback.edgeUnsupported'))
+          return
+        }
+        const result = await driver.executeRollback({
+          action,
+          repo,
+          hash,
+          strategy: selectedStrategy,
+          includeCommits: selectedQueue,
+          exportMode,
+          files: selectedFiles,
+          resetMode,
+        })
+        if (!result.ok) {
+          notify.error(result.message || t('git.rollback.execFailed'))
+          return
+        }
+        notify.success(result.message || t('git.rollback.execSuccess'))
+        onCompleted?.(result)
+        onClose()
+        return
+      }
+
       const res = await fetch('/api/git/rollback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -178,6 +231,8 @@ export function RollbackStrategyModal({ open, repo, hash, initialStrategy, onClo
       notify.success(body.message || t('git.rollback.execSuccess'))
       onCompleted?.(body as ExecuteRollbackResult)
       onClose()
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : t('git.rollback.execFailed'))
     } finally {
       setExecuting(false)
     }
@@ -186,9 +241,8 @@ export function RollbackStrategyModal({ open, repo, hash, initialStrategy, onClo
   return (
     <Modal open={open} title={t('git.rollback.modalTitle')} description={t('git.rollback.modalDesc')} busy={executing} onClose={onClose} userConfirmOnly>
       <div className="flex max-h-[75vh] flex-col gap-3 overflow-y-auto py-1 text-xs">
-        {mode !== 'local' ? (
-          <div className="rounded-md border border-warn/35 bg-warn/10 px-3 py-2 text-warn">{t('git.rollback.edgeUnsupported')}</div>
-        ) : loadingProbe ? (
+        {mode === 'edge' ? <div className="rounded-md border border-accent/30 bg-accent/8 px-3 py-1.5 text-[11px] text-ink-soft">{t('git.rollback.edgeBatch1Notice')}</div> : null}
+        {loadingProbe ? (
           <div className="flex items-center gap-2 py-8 text-ink-soft">
             <LuLoaderCircle className="size-4 animate-spin" aria-hidden="true" />
             <span>{t('git.rollback.probingStatus')}</span>

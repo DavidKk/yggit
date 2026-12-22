@@ -1280,6 +1280,9 @@ export type GitMessages = {
     modalTitle: string
     modalDesc: string
     edgeUnsupported: string
+    edgeBatch1Notice: string
+    edgeDisabledConflict: string
+    edgeDisabledLocalOnly: string
     probingStatus: string
     pushedBadge: string
     localOnlyBadge: string

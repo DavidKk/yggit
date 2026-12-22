@@ -50,6 +50,7 @@ import {
 import { commitEdgeChanges, fetchEdgeRepo, fixEdgeCaseIssues, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
 import { broadcastEdgeRepoMutation, subscribeEdgeRepoMutations, withEdgeRepoWriteLock } from './edge-repo-lock'
 import { EdgeRepositoryReader } from './edge-repository-reader'
+import { executeEdgeRollbackStrategy, probeEdgeRollbackImpact } from './edge-rollback'
 import {
   type AddProjectPayload,
   type AddRemoteProjectOptions,
@@ -565,6 +566,19 @@ export class EdgeGitDriver implements IGitDriver {
 
   async fetch(repo: string, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }> {
     return this.withLockedRepo(repo, (reader) => fetchEdgeRepo(reader, options), { invalidateLogs: true })
+  }
+
+  async probeRollback(repo: string, hash: string, files?: string[]) {
+    const resolvedRepo = await this.resolveRepo(repo)
+    const reader = await this.repository(resolvedRepo)
+    return probeEdgeRollbackImpact(reader, hash, files)
+  }
+
+  async executeRollback(input: import('@/lib/git/rollback-types').ExecuteRollbackInput) {
+    return this.withLockedRepo(input.repo, (reader) => executeEdgeRollbackStrategy(reader, input), {
+      invalidateLogs: true,
+      notifyWorktreeFiles: input.strategy === 'isolated_revert_mr' ? undefined : null,
+    })
   }
 
   async stash(_repo: string, _options: GitStashOptions): Promise<{ ok: boolean; message: string }> {

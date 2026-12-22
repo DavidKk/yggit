@@ -1,6 +1,7 @@
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GitBlobSegment } from '@/lib/git/content-segments'
 import type { MergeComparisonPerspective } from '@/lib/git/platform-mr-types'
+import type { ExecuteRollbackInput, ExecuteRollbackResult, RollbackImpactReport } from '@/lib/git/rollback-types'
 import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectView, GitRemoteSource, GitWorktree } from '@/lib/git/types'
 
 export type GitDriverMode = 'edge' | 'local'
@@ -293,6 +294,16 @@ export interface IGitDriver {
    * Fetch from remote
    */
   fetch(repo: string, options?: GitFetchOptions): Promise<{ ok: boolean; message: string }>
+
+  /**
+   * Probe rollback impact for a target commit (pure-browser in Edge Batch 1).
+   */
+  probeRollback?(repo: string, hash: string, files?: string[]): Promise<RollbackImpactReport>
+
+  /**
+   * Execute a rollback strategy (Batch 1 Edge supports local_reset and conflict-free safe_revert / isolated_revert_mr).
+   */
+  executeRollback?(input: ExecuteRollbackInput): Promise<ExecuteRollbackResult>
 
   /**
    * Get remotes configured for a repository
