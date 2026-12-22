@@ -53,6 +53,9 @@ export class MultiBranchLogSession {
   private readonly visited = new Set<string>()
   private readonly queued = new Set<string>()
   private readonly queue: RawCommitItem[] = []
+  private readonly readyBuffer: RawCommitItem[] = []
+  // Tracks how many currently queued commits reference each OID as a direct parent so parents never emit before children.
+  private readonly parentRefCount = new Map<string, number>()
   private initialized = false
   private exhausted = false
   readonly lastPerf: EdgeLogWalkerPerf = {}
@@ -109,7 +112,10 @@ export class MultiBranchLogSession {
       const batch = uniqueOids.slice(i, i + batchSize)
       const loaded = await Promise.all(batch.map((oid) => this.getCommit(oid)))
       for (const c of loaded) {
-        if (c) this.queue.push(c)
+        if (c) {
+          this.queue.push(c)
+          this.trackParents(c, 1)
+        }
       }
       if (Date.now() - lastYield >= YIELD_INTERVAL_MS) {
         await yieldToEventLoop()
@@ -124,12 +130,78 @@ export class MultiBranchLogSession {
     }
   }
 
-  private async stepNext(): Promise<RawCommitItem | null> {
+  private trackParents(item: RawCommitItem, delta: 1 | -1): void {
+    for (const pOid of item.commit.parent || []) {
+      const pClean = pOid.trim().toLowerCase()
+      if (!pClean) continue
+      const next = (this.parentRefCount.get(pClean) || 0) + delta
+      if (next <= 0) this.parentRefCount.delete(pClean)
+      else this.parentRefCount.set(pClean, next)
+    }
+  }
+
+  private pickNextQueueIndex(): number {
+    for (let i = 0; i < this.queue.length; i += 1) {
+      const oid = this.queue[i].oid.trim().toLowerCase()
+      if (!this.parentRefCount.has(oid)) return i
+    }
+    return 0
+  }
+
+  private topoSortEqualTsBatch(batch: RawCommitItem[]): RawCommitItem[] {
+    if (batch.length <= 1) return batch
+    const batchMap = new Map<string, RawCommitItem>(batch.map((c) => [c.oid.trim().toLowerCase(), c]))
+    const indegree = new Map<string, number>()
+    const orderIdx = new Map<string, number>()
+    batch.forEach((c, i) => {
+      const oid = c.oid.trim().toLowerCase()
+      indegree.set(oid, 0)
+      orderIdx.set(oid, i)
+    })
+    const children = new Map<string, string[]>()
+    for (const c of batch) {
+      const childOid = c.oid.trim().toLowerCase()
+      for (const pRaw of c.commit.parent || []) {
+        const pOid = pRaw.trim().toLowerCase()
+        if (!batchMap.has(pOid)) continue
+        indegree.set(pOid, (indegree.get(pOid) || 0) + 1)
+        const list = children.get(childOid) || []
+        list.push(pOid)
+        children.set(childOid, list)
+      }
+    }
+    const zero: string[] = []
+    for (const [oid, deg] of indegree.entries()) {
+      if (deg === 0) zero.push(oid)
+    }
+    const result: RawCommitItem[] = []
+    while (zero.length > 0) {
+      zero.sort((a, b) => (orderIdx.get(a) ?? 0) - (orderIdx.get(b) ?? 0))
+      const nextOid = zero.shift()!
+      const item = batchMap.get(nextOid)
+      if (item) result.push(item)
+      for (const pOid of children.get(nextOid) || []) {
+        const nextDeg = (indegree.get(pOid) || 0) - 1
+        indegree.set(pOid, nextDeg)
+        if (nextDeg === 0) zero.push(pOid)
+      }
+    }
+    if (result.length < batch.length) {
+      const emitted = new Set(result.map((c) => c.oid.trim().toLowerCase()))
+      for (const item of batch) {
+        if (!emitted.has(item.oid.trim().toLowerCase())) result.push(item)
+      }
+    }
+    return result
+  }
+
+  private async popOneFromQueue(): Promise<RawCommitItem | null> {
     while (this.queue.length > 0) {
-      const top = this.queue.shift()!
+      const nextIdx = this.pickNextQueueIndex()
+      const [top] = this.queue.splice(nextIdx, 1)
+      this.trackParents(top, -1)
       if (this.visited.has(top.oid)) continue
       this.visited.add(top.oid)
-      this.commits.push(top)
 
       for (const pOid of top.commit.parent || []) {
         const pClean = pOid.trim().toLowerCase()
@@ -149,13 +221,39 @@ export class MultiBranchLogSession {
               }
             }
             this.queue.splice(low, 0, parentCommit)
+            this.trackParents(parentCommit, 1)
           }
         }
       }
       return top
     }
-    this.exhausted = true
     return null
+  }
+
+  private async stepNext(): Promise<RawCommitItem | null> {
+    if (this.readyBuffer.length > 0) {
+      const next = this.readyBuffer.shift()!
+      this.commits.push(next)
+      return next
+    }
+    const first = await this.popOneFromQueue()
+    if (!first) {
+      this.exhausted = true
+      return null
+    }
+    const batchTs = commitTimestamp(first)
+    const batch: RawCommitItem[] = [first]
+    // Drain all commits sharing the exact same second and topologically sort them so parents never precede children.
+    while (this.queue.length > 0 && batch.length < 500 && commitTimestamp(this.queue[0]) >= batchTs) {
+      const item = await this.popOneFromQueue()
+      if (!item) break
+      batch.push(item)
+    }
+    const sorted = this.topoSortEqualTsBatch(batch)
+    this.readyBuffer.push(...sorted)
+    const head = this.readyBuffer.shift()!
+    this.commits.push(head)
+    return head
   }
 
   async ensureCount(targetCount: number, signal?: AbortSignal): Promise<RawCommitItem[]> {
