@@ -38,6 +38,8 @@ export interface GitMessageComposerFieldsProps {
   minRows?: number
   maxRows?: number
   maxHeightClassName?: string
+  /** Move horizontal/vertical padding onto inner rows so the divider and scrollbar sit flush against a bordered card edge. */
+  flushEdge?: boolean
   className?: string
 }
 
@@ -71,6 +73,7 @@ export function GitMessageComposerFields({
   minRows = 3,
   maxRows = 6,
   maxHeightClassName = 'max-h-[140px]',
+  flushEdge = false,
   className,
 }: GitMessageComposerFieldsProps) {
   const internalDescRef = useRef<HTMLTextAreaElement | null>(null)
@@ -79,8 +82,8 @@ export function GitMessageComposerFields({
   const hasRightControls = hasCounter || Boolean(onAiCompose)
 
   return (
-    <div className={cn('flex flex-col gap-1.5', expandToFill && 'flex-1 min-h-0', className)}>
-      <div className="relative flex items-center">
+    <div className={cn('flex flex-col', flushEdge ? 'gap-0' : 'gap-1.5', expandToFill && 'flex-1 min-h-0', className)}>
+      <div className={cn('relative flex items-center', flushEdge && 'px-2.5 py-2')}>
         <input
           ref={summaryRef}
           id={summaryId}
@@ -106,7 +109,7 @@ export function GitMessageComposerFields({
           )}
         />
         {hasRightControls ? (
-          <div className="absolute right-0 flex items-center gap-1.5">
+          <div className={cn('absolute flex items-center gap-1.5', flushEdge ? 'right-2.5' : 'right-0')}>
             {hasCounter ? (
               <span className={cn('text-[10px] tabular-nums select-none', summary.length > maxSummaryLengthHint ? 'text-warn font-semibold' : 'text-ink-soft/70')}>
                 {maxSummaryLengthHint - summary.length}
@@ -135,7 +138,7 @@ export function GitMessageComposerFields({
         ) : null}
       </div>
 
-      <div className="h-px w-full bg-line/60 my-0.5" />
+      <div className={cn('h-px w-full bg-line/60', !flushEdge && 'my-0.5')} />
 
       <CustomScrollTextarea
         ref={effectiveDescRef}
@@ -152,7 +155,11 @@ export function GitMessageComposerFields({
           }
         }}
         wrapperClassName={expandToFill ? 'flex-1 min-h-[56px]' : 'shrink-0'}
-        className={cn('resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]', expandToFill ? 'h-full' : maxHeightClassName)}
+        className={cn(
+          'resize-none bg-transparent text-xs text-ink placeholder:text-ink-soft/60 focus:outline-none min-h-[56px]',
+          flushEdge && 'py-2 pl-2.5 pr-3',
+          expandToFill ? 'h-full' : maxHeightClassName
+        )}
       />
     </div>
   )

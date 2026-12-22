@@ -130,13 +130,11 @@ describe('QuickMrLaunchModal dual-mode UX (Direct Submit + Agent Fill vs Agent Q
           status: 200,
           json: async () => ({
             ok: true,
-            data: {
-              overview: {
-                commits: [{ shortSha: 'a1b2c3d', subject: 'feat(JZY-3420): support dual quick MR creation modes' }],
-                files: [{ path: 'components/git/mr/QuickMrLaunchModal.tsx', status: 'M', additions: 48, deletions: 12 }],
-              },
-              diffSnippets: [{ path: 'components/git/mr/QuickMrLaunchModal.tsx', diff: '+direct submit button' }],
+            overview: {
+              commits: [{ shortSha: 'a1b2c3d', subject: 'feat(JZY-3420): support dual quick MR creation modes' }],
+              files: [{ path: 'components/git/mr/QuickMrLaunchModal.tsx', status: 'M', additions: 48, deletions: 12 }],
             },
+            diffSnippets: [{ path: 'components/git/mr/QuickMrLaunchModal.tsx', diff: '+direct submit button' }],
           }),
         } as Response
       }
@@ -155,16 +153,14 @@ describe('QuickMrLaunchModal dual-mode UX (Direct Submit + Agent Fill vs Agent Q
         status: 200,
         json: async () => ({
           ok: true,
-          data: {
-            mr: {
-              action: 'created',
-              provider: 'gitlab',
-              number: 88,
-              title: parsedBody.title,
-              webUrl: 'https://git.example.com/team/app/-/merge_requests/88',
-              sourceBranch: 'feature/JZY-3420/quick-mr',
-              targetBranch: 'main',
-            },
+          mr: {
+            action: 'created',
+            provider: 'gitlab',
+            number: 88,
+            title: parsedBody.title,
+            webUrl: 'https://git.example.com/team/app/-/merge_requests/88',
+            sourceBranch: 'feature/JZY-3420/quick-mr',
+            targetBranch: 'main',
           },
         }),
       } as Response

@@ -12,6 +12,7 @@ import { Button, Modal, Spinner } from '@/components/sk'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { quoteToAgent } from '@/lib/agent/agent-quote'
 import { composeMergeRequestWithAi, type ComposeMrCommitItem, type ComposeMrFileItem } from '@/lib/agent/mr-composer'
+import { readApiErrorMessage } from '@/lib/api-error'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { clearEdgeGitCredential, getStoredEdgeGitCredential } from '@/lib/git/edge-auth'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
@@ -190,24 +191,22 @@ export function QuickMrLaunchModal({
         const res = await fetch(`/api/git/mr/create?${qs.toString()}`)
         const body = (await res.json().catch(() => null)) as {
           ok?: boolean
-          error?: string
-          data?: {
-            overview?: {
-              commits?: ComposeMrCommitItem[]
-              files?: ComposeMrFileItem[]
-            }
-            diffSnippets?: Array<{ path: string; diff: string }>
+          error?: unknown
+          overview?: {
+            commits?: ComposeMrCommitItem[]
+            files?: ComposeMrFileItem[]
           }
+          diffSnippets?: Array<{ path: string; diff: string }>
         } | null
         if (!res.ok || !body?.ok) {
-          throw new Error(body?.error || `HTTP ${res.status}`)
+          throw new Error(readApiErrorMessage(body, `HTTP ${res.status}`))
         }
-        commits = body.data?.overview?.commits || []
-        files = body.data?.overview?.files || []
-        diffSnippets = body.data?.diffSnippets || []
+        commits = body.overview?.commits || []
+        files = body.overview?.files || []
+        diffSnippets = body.diffSnippets || []
       } else {
         const driver = getGitDriver()
-        const treeRes = repo ? await driver.readCommitDiff({ repo, hash: sourceBranch, tree: true, previewBase: targetBranch, previewHead: sourceBranch }).catch(() => null) : null
+        const treeRes = repo ? await driver.readCommitDiff({ repo, hash: sourceBranch, tree: true, previewBase: targetBranch, previewHead: sourceBranch }) : null
         files = (treeRes?.files || []).map((f) => ({ path: f.path, status: f.status }))
         const topPaths = files
           .filter((f) => !LOCK_OR_MINIFIED_RE.test(f.path))
@@ -315,13 +314,13 @@ export function QuickMrLaunchModal({
         })
         const body = (await res.json().catch(() => null)) as {
           ok?: boolean
-          error?: string
-          data?: { mr?: UpsertMergeRequestResult }
+          error?: unknown
+          mr?: UpsertMergeRequestResult
         } | null
-        if (!res.ok || !body?.ok || !body.data?.mr) {
-          throw new Error(body?.error || `HTTP ${res.status}`)
+        if (!res.ok || !body?.ok || !body.mr) {
+          throw new Error(readApiErrorMessage(body, `HTTP ${res.status}`))
         }
-        createdMr = body.data.mr
+        createdMr = body.mr
       } else {
         const target = resolvePlatformRepoTarget({ remoteUrl: effectiveRemoteUrl })
         if (!target) {
@@ -474,7 +473,7 @@ export function QuickMrLaunchModal({
             {effectiveProvider === 'github' ? t('git.mr.quickPrContentLabel') : t('git.mr.quickMrContentLabel')}
           </label>
 
-          <div className="flex flex-col rounded-lg border border-line bg-panel p-2.5 shadow-xs transition-colors focus-within:border-accent/60">
+          <div className="flex flex-col overflow-hidden rounded-lg border border-line bg-panel shadow-xs transition-colors focus-within:border-accent/60">
             <GitMessageComposerFields
               summary={title}
               onSummaryChange={setTitle}
@@ -494,6 +493,7 @@ export function QuickMrLaunchModal({
               minRows={4}
               maxRows={7}
               maxHeightClassName="max-h-[168px]"
+              flushEdge
             />
           </div>
         </div>
