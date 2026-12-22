@@ -85,7 +85,7 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
       }
       await onRefresh()
     } catch (error) {
-      reportToolbarError(error, t('git.errors.readGit') || 'Pull failed', () => handleExecutePull(op))
+      reportToolbarError(error, t('git.errors.pullFailed') || 'Pull failed', () => handleExecutePull(op))
     } finally {
       setPulling(false)
     }

@@ -90,6 +90,8 @@ export function useCommitPanelActions({
   const mutationQueueRef = useRef<Promise<void>>(Promise.resolve())
   const batchFailedRef = useRef(false)
   const suppressTailReloadRef = useRef(false)
+  const [inProgressConflict, setInProgressConflict] = useState<'merge' | 'rebase' | 'cherry-pick' | 'revert' | null>(null)
+  const [isAbortingConflict, setIsAbortingConflict] = useState(false)
 
   useEffect(() => {
     if (pendingStageCountRef.current === 0) {
@@ -264,7 +266,8 @@ export function useCommitPanelActions({
 
   const handleCommitSubmit = async () => {
     const trimmed = commitSummary.trim()
-    if (!trimmed) {
+    const isContinuingSeqConflict = !amendCommit && (inProgressConflict === 'rebase' || inProgressConflict === 'cherry-pick')
+    if (!trimmed && !isContinuingSeqConflict) {
       notify.error(t('git.operations.commitPlaceholder') || 'Please enter commit summary')
       return
     }
@@ -307,6 +310,27 @@ export function useCommitPanelActions({
       }
 
       const driver = getGitDriver()
+      if (isContinuingSeqConflict && driver.mode === 'local') {
+        const hasRemainingUnmerged = currentFiles.some((f) => f.status === 'U' || Boolean(f.conflict))
+        if (resolvedStageAll && !hasRemainingUnmerged) {
+          await driver.stage(repo, undefined, true)
+        }
+        const seqRes = inProgressConflict === 'rebase' ? await driver.rebaseBranch(repo, '', { continue: true }) : await driver.cherryPick(repo, '', { continue: true })
+        if (!seqRes.ok) {
+          notify.error(seqRes.message || t('git.errors.operationFailed') || 'Operation failed')
+          await reloadDiff()
+          await onRefresh?.()
+          return
+        }
+        setInProgressConflict(null)
+        setCommitSummary('')
+        setCommitDesc('')
+        setAmendCommit(false)
+        notify.success(seqRes.message || (inProgressConflict === 'rebase' ? 'Rebase continued' : 'Cherry-pick continued'))
+        await reloadDiff()
+        await onRefresh?.()
+        return
+      }
       const commitPayloadOptions = {
         stageAll: resolvedStageAll,
         amend: amendCommit,
@@ -476,9 +500,6 @@ export function useCommitPanelActions({
       })
     }
   }
-
-  const [inProgressConflict, setInProgressConflict] = useState<'merge' | 'rebase' | 'cherry-pick' | 'revert' | null>(null)
-  const [isAbortingConflict, setIsAbortingConflict] = useState(false)
 
   const hasUnmergedFiles = files.some((f) => f.status === 'U' || Boolean(f.conflict))
   const isLocalMode = (() => {

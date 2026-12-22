@@ -20,7 +20,9 @@ const ALLOWED_METHODS = new Set(['GET', 'POST'])
 const ALLOWED_SMART_HTTP_SERVICES = new Set(['git-upload-pack', 'git-receive-pack'])
 const ALLOWED_POST_CONTENT_TYPES = new Set(['application/x-git-upload-pack-request', 'application/x-git-receive-pack-request'])
 const ALLOWED_FORWARD_REQUEST_HEADERS = ['accept', 'content-type', 'authorization', 'git-protocol', 'user-agent'] as const
-const ALLOWED_FORWARD_RESPONSE_HEADERS = ['content-type', 'cache-control', 'pragma', 'expires', 'www-authenticate'] as const
+// Intentionally omit `www-authenticate` so 401 responses do not trigger the browser's native Basic Auth
+// prompt for the proxy origin (e.g. localhost); isomorphic-git handles 401 via custom onAuth / EdgeGitAuthModal.
+const ALLOWED_FORWARD_RESPONSE_HEADERS = ['content-type', 'cache-control', 'pragma', 'expires'] as const
 const MAX_REDIRECTS = 3
 
 export class GitProxyValidationError extends Error {

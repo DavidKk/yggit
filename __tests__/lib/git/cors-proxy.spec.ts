@@ -208,7 +208,7 @@ describe('Git Smart HTTP CORS proxy & SSRF hardening', () => {
         'Set-Cookie': 'evil=1',
       })
     )
-    expect(safeRes.get('www-authenticate')).toBe('Basic realm="GitHub"')
+    expect(safeRes.get('www-authenticate')).toBeNull()
     expect(safeRes.get('content-encoding')).toBeNull()
     expect(safeRes.get('set-cookie')).toBeNull()
 

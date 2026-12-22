@@ -1,4 +1,4 @@
-export const CONFLICT_ANALYSIS_VERSION = 2
+export const CONFLICT_ANALYSIS_VERSION = 3
 
 export type ConflictResolutionKind = 'unresolved' | 'new_edit' | 'keep_ours' | 'keep_theirs' | 'both_merged'
 

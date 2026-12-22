@@ -218,6 +218,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   const targetRef = branch || ref || currentBranch || 'HEAD'
   const scopedTips = decodeHistoryTips(targetRef)
   let commits: GitCommit[] = []
+  let topology: Array<{ hash: string; parents: string[] }> | undefined
   let hasMore = false
   let hasPrev = false
   let startIndex = Math.max(0, Math.floor(options.skip || 0))
@@ -247,7 +248,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
         locatedIdx = located.locatedIndex
         if (locatedIdx >= 0) {
           startIndex = Math.max(0, locatedIdx - half)
-          await session.ensureCount(startIndex + take + 1, signal)
+          rawCommits = await session.ensureCount(startIndex + take + 1, signal)
         }
       } else {
         rawCommits = await session.ensureCount(startIndex + take + 1, signal)
@@ -307,6 +308,10 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
 
     hasMore = rawCommits.length > startIndex + take
     hasPrev = startIndex > 0
+    if (options.locate && options.includeTopology && startIndex > 0 && rawCommits.length >= startIndex) {
+      // Reuse the already-walked prefix in memory so detached Edge segments render at exact lane/color on frame 1.
+      topology = rawCommits.slice(0, startIndex).map((item) => ({ hash: item.oid, parents: item.commit.parent || [] }))
+    }
     commits = rawCommits.slice(startIndex, startIndex + take).map((item) => {
       const oid = item.oid
       const c = item.commit
@@ -393,6 +398,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     hasPrev,
     startIndex,
     locatedIndex: locatedIdx >= 0 ? locatedIdx : undefined,
+    ...(topology ? { topology } : {}),
     marks: {},
     worktree: worktreeStatus,
     ...(deferredWorktreeScan || deferredAheadBehind ? { dehydrated: true } : {}),

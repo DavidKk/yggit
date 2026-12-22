@@ -10,6 +10,7 @@ import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitSelection }
 const AUTO_FETCH_MIN_INTERVAL_MS = 45_000
 const AUTO_FETCH_BASE_BACKOFF_MS = 120_000
 const AUTO_FETCH_MAX_BACKOFF_MS = 900_000
+const FOCUS_REFRESH_MIN_INTERVAL_MS = 1500
 
 export function computeAutoFetchBackoffMs(failureCount: number): number {
   if (failureCount <= 0) return 0
@@ -91,7 +92,7 @@ export function useGitLogAutoSync({
           }
           const driver = getGitDriver()
           if (driver.prepareRefresh) {
-            driver.prepareRefresh(currentRepo)
+            await Promise.resolve(driver.prepareRefresh(currentRepo))
           } else {
             driver.clearCache?.(currentRepo)
           }
@@ -302,26 +303,26 @@ export function useGitLogAutoSync({
     const startEdgeFallbackPoll = () => {
       if (mode !== 'edge' || realtimeObserverActive || edgePollInterval !== null) return
       edgePollInterval = window.setInterval(() => {
-        if (document.visibilityState === 'visible' && isIdle && isMainOverviewRef.current) {
+        if (document.visibilityState === 'visible') {
           void silentRefresh()
         }
       }, EDGE_POLL_MS)
     }
 
     const handleTrigger = () => {
-      if (document.visibilityState !== 'visible' || !isMainOverviewRef.current) return
+      if (document.visibilityState !== 'visible') return
       if (debounceTimer) clearTimeout(debounceTimer)
       debounceTimer = setTimeout(() => {
-        if (!isMainOverviewRef.current) return
+        if (document.visibilityState !== 'visible') return
         const now = Date.now()
-        if (now - lastFetchTimeRef.current >= AUTO_FETCH_MIN_INTERVAL_MS && now >= nextFetchAllowedAtRef.current) {
+        // Always scan local changes on focus/visibility return regardless of observer status,
+        // open diff panes, or remote autoFetch backoff (critical for Edge mode).
+        if (pendingWatchRefresh || now - lastRefreshCompletedAtRef.current >= FOCUS_REFRESH_MIN_INTERVAL_MS) {
           pendingWatchRefresh = false
+          void silentRefresh()
+        }
+        if (isMainOverviewRef.current && now - lastFetchTimeRef.current >= AUTO_FETCH_MIN_INTERVAL_MS && now >= nextFetchAllowedAtRef.current) {
           void autoFetch()
-        } else if (pendingWatchRefresh) {
-          pendingWatchRefresh = false
-          void silentRefresh()
-        } else if (!realtimeObserverActive && now - lastRefreshCompletedAtRef.current >= 4000) {
-          void silentRefresh()
         }
       }, 250)
     }

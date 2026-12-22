@@ -30,11 +30,11 @@ export interface RepoOperabilityResult {
 }
 
 const UNMERGED_STATUS_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'])
-const IN_PROGRESS_STATE_FILES = ['MERGE_HEAD', 'REBASE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'] as const
+// Rely on rebase-merge/rebase-apply rather than REBASE_HEAD, which Git can leave behind after `rebase --continue`.
+const IN_PROGRESS_STATE_FILES = ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'] as const
 
 const IN_PROGRESS_STATE_LABELS: Record<(typeof IN_PROGRESS_STATE_FILES)[number], string> = {
   MERGE_HEAD: '合并分支（Merge）',
-  REBASE_HEAD: '变基（Rebase）',
   'rebase-merge': '变基（Rebase）',
   'rebase-apply': '变基（Rebase）',
   CHERRY_PICK_HEAD: '拣选提交（Cherry-pick）',

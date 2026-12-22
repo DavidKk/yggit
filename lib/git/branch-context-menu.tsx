@@ -32,6 +32,7 @@ export type FloatingMenuItem = {
 
 export interface BuildBranchMenuOptions {
   target?: 'branch' | 'commit' | 'graph'
+  isEdge?: boolean
   branchName?: string
   rawBranchName?: string
   remoteNames?: string[]

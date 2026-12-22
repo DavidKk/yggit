@@ -24,6 +24,7 @@ export function useGitBranchActions({
   setRenameModal,
   setCreateBranchModal,
   runWithGraphRollback,
+  onConflictDetected,
 }: {
   view: GitLogView | null
   loadRef: MutableRefObject<(repo: string) => Promise<void>>
@@ -34,6 +35,7 @@ export function useGitBranchActions({
   setRenameModal: Dispatch<SetStateAction<{ open: boolean; oldName: string }>>
   setCreateBranchModal: Dispatch<SetStateAction<{ open: boolean; startPoint?: string; currentBranch?: string }>>
   runWithGraphRollback?: RunWithGraphRollback
+  onConflictDetected?: () => void
 }) {
   const t = useT()
   const confirmModal = useOptionalConfirm()
@@ -160,6 +162,7 @@ export function useGitBranchActions({
         } else if (res.conflict) {
           notification.error(res.message || `Merge conflict while merging ${branchName}`)
           await refreshRepoAfterWrite(repoId)
+          onConflictDetected?.()
         } else {
           reportBranchError(repoId, new Error(res.message || fallbackMsg), fallbackMsg)
         }
@@ -170,7 +173,7 @@ export function useGitBranchActions({
         setProgressStage('')
       }
     },
-    [view, notification, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage, t]
+    [view, notification, onConflictDetected, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage, t]
   )
 
   const handleRebaseBranch = useCallback(
@@ -192,6 +195,7 @@ export function useGitBranchActions({
         } else if (res.conflict) {
           notification.error(res.message || `Rebase conflict while rebasing onto ${branchName}`)
           await refreshRepoAfterWrite(repoId)
+          onConflictDetected?.()
         } else {
           reportBranchError(repoId, new Error(res.message || fallbackMsg), fallbackMsg)
         }
@@ -202,7 +206,7 @@ export function useGitBranchActions({
         setProgressStage('')
       }
     },
-    [view, notification, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage, t]
+    [view, notification, onConflictDetected, refreshRepoAfterWrite, reportBranchError, setBusy, setProgressStage, t]
   )
 
   const handlePushBranch = useCallback(

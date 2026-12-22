@@ -1,3 +1,4 @@
+import type { HttpClient } from 'isomorphic-git'
 import git from 'isomorphic-git'
 
 import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
@@ -7,6 +8,97 @@ import { ensureEdgeWritePermission } from '@/lib/git/edge-permission'
 import type { EdgeRepositoryReader } from './edge-repository-reader'
 import { checkoutEdgeWorktreeTarget } from './edge-worktree-checkout'
 import type { GitCommitOptions, GitFetchOptions, GitPullOptions, GitPushOptions } from './types'
+
+const MAX_PROXY_ERROR_BODY_BYTES = 64 * 1024
+
+interface ProxyJsonPayload {
+  ok?: unknown
+  error?: unknown
+  code?: unknown
+}
+
+async function readBoundedBodyBytes(body: unknown): Promise<Uint8Array | undefined> {
+  if (!body || typeof body !== 'object' || !(Symbol.asyncIterator in body || Symbol.iterator in body)) {
+    return undefined
+  }
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for await (const raw of body as AsyncIterable<Uint8Array>) {
+      const chunk = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+      if (!chunk.byteLength) continue
+      total += chunk.byteLength
+      if (total > MAX_PROXY_ERROR_BODY_BYTES) return undefined
+      chunks.push(chunk)
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return merged
+  } catch {
+    return undefined
+  }
+}
+
+async function* replayBodyBytes(bytes: Uint8Array): AsyncIterableIterator<Uint8Array> {
+  if (bytes.byteLength > 0) {
+    yield bytes
+  }
+}
+
+function parseProxyJsonPayload(bytes: Uint8Array): ProxyJsonPayload | undefined {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as ProxyJsonPayload
+    return parsed && typeof parsed === 'object' ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Wrap `isomorphic-git`'s Web HTTP client so JSON `{ error }` responses from `/api/git-proxy`
+ * (e.g. 403 allowlist denials or Yggit's own 401 session-auth responses) surface directly instead
+ * of opaque `HTTP Error: 403 Forbidden` or mis-triggering the remote Git PAT prompt.
+ * Upstream Git 401/203 responses pass through untouched for `onAuth` / `onAuthFailure`.
+ */
+export function wrapEdgeGitHttpClient(baseHttp: HttpClient): HttpClient {
+  return {
+    async request(req) {
+      const res = await baseHttp.request(req)
+      if (res.statusCode < 400) {
+        return res
+      }
+      const contentType = String(res.headers?.['content-type'] ?? res.headers?.['Content-Type'] ?? '').toLowerCase()
+      const isAuthChallenge = res.statusCode === 401 || res.statusCode === 203
+      if (!contentType.includes('application/json')) {
+        return res
+      }
+      const bytes = await readBoundedBodyBytes(res.body)
+      if (!bytes) {
+        return res
+      }
+      const parsed = parseProxyJsonPayload(bytes)
+      const errorMessage = typeof parsed?.error === 'string' && parsed.error.trim() ? parsed.error.trim() : undefined
+
+      if (isAuthChallenge) {
+        // Distinguish Yggit's own session auth failure from upstream Git Basic Auth challenges
+        const isYggitSessionError = parsed?.ok === false && (parsed.code === 'UNAUTHORIZED' || parsed.code === 'FORBIDDEN')
+        if (isYggitSessionError && errorMessage) {
+          throw new Error(errorMessage)
+        }
+        return { ...res, body: replayBodyBytes(bytes) }
+      }
+
+      if (errorMessage) {
+        throw new Error(errorMessage)
+      }
+      return { ...res, body: replayBodyBytes(bytes) }
+    },
+  }
+}
 
 async function pathExistsOnDiskExactCase(reader: EdgeRepositoryReader, filepath: string): Promise<boolean> {
   const segments = filepath.replace(/^\/+/, '').split('/').filter(Boolean)
@@ -299,7 +391,7 @@ export async function pushEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
     const configuredMerge = options?.branch ? undefined : await git.getConfig({ fs: reader.fs, dir: '/', path: `branch.${branch}.merge` }).catch(() => undefined)
     const remoteRef = typeof configuredMerge === 'string' && configuredMerge.trim() ? configuredMerge.trim() : `refs/heads/${branch}`
 
-    const http = (await import('isomorphic-git/http/web')).default
+    const http = wrapEdgeGitHttpClient((await import('isomorphic-git/http/web')).default)
     const result = await git.push({
       fs: reader.fs,
       http,
@@ -356,7 +448,7 @@ export async function pullEdgeRepo(reader: EdgeRepositoryReader, options?: GitPu
       remoteName,
       remoteUrl,
     })
-    const http = (await import('isomorphic-git/http/web')).default
+    const http = wrapEdgeGitHttpClient((await import('isomorphic-git/http/web')).default)
     const beforeOid = await git.resolveRef({ fs: reader.fs, dir: '/', ref: `refs/heads/${branch}` }).catch(() => undefined)
 
     return await reader.runInternalIndexWrite(async () => {
@@ -442,7 +534,7 @@ export async function fetchEdgeRepo(reader: EdgeRepositoryReader, options?: GitF
       remoteName,
       remoteUrl,
     })
-    const http = (await import('isomorphic-git/http/web')).default
+    const http = wrapEdgeGitHttpClient((await import('isomorphic-git/http/web')).default)
     const fetchAll = Boolean(options?.all)
     await reader.runInternalIndexWrite(() =>
       git.fetch({

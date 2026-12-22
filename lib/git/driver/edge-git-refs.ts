@@ -75,7 +75,7 @@ async function collectLooseRefsUnder(fs: EdgeRepositoryReader['fs'], prefix: str
   }
   await Promise.all(
     entries.map(async (entry) => {
-      if (!entry || entry.endsWith('.lock')) return
+      if (!entry || entry.endsWith('.lock') || entry.endsWith('.crswap')) return
       const refPath = `${prefix}/${entry}`
       const fullPath = `/.git/${refPath}`
       try {

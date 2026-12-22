@@ -26,6 +26,12 @@ export type GitMessages = {
     operationFailed: string
     pushFailed: string
     pullFailed: string
+    proxyHostNotAllowed: string
+    proxyPublicRepoOnly: string
+    proxyDisabled: string
+    proxyHttpDisabled: string
+    proxyPortNotAllowed: string
+    edgeMergeRebaseUnsupported: string
     deleteBranchFailed: string
     renameBranchFailed: string
     createBranchFailed: string

@@ -52,12 +52,36 @@ export interface NotifyGitWriteErrorOptions {
   onRetry?: () => Promise<void> | void
 }
 
+/** Translate known `/api/git-proxy` validation errors into localized user-facing messages. */
+export function formatGitWriteErrorMessage(message: string, t?: GitTranslateFn): string {
+  if (!t || !message) return message
+  const hostMatch = message.match(/Host "([^"]+)" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS/i)
+  if (hostMatch?.[1]) {
+    return t('git.errors.proxyHostNotAllowed', { host: hostMatch[1] }) || message
+  }
+  if (/Hosted demo only proxies public open-source repositories/i.test(message)) {
+    return t('git.errors.proxyPublicRepoOnly') || message
+  }
+  if (/Git Smart HTTP proxy is disabled/i.test(message)) {
+    return t('git.errors.proxyDisabled') || message
+  }
+  if (/Plaintext HTTP remotes are disabled in remote mode/i.test(message)) {
+    return t('git.errors.proxyHttpDisabled') || message
+  }
+  const portMatch = message.match(/Non-standard port (\d+) is not allowed/i)
+  if (portMatch?.[1]) {
+    return t('git.errors.proxyPortNotAllowed', { port: portMatch[1] }) || message
+  }
+  return message
+}
+
 /**
  * Show a git write error modal (or fallback toast action) when running in Edge mode
  * and browser permissions/handles expired or could not be found.
  */
 export function notifyGitWriteError({ err, fallbackMessage, repoId, notify, t, reauthorizeLabel, reauthorizeFailedMessage, onRetry }: NotifyGitWriteErrorOptions): void {
-  const message = err instanceof Error ? err.message : fallbackMessage
+  const rawMessage = err instanceof Error ? err.message : fallbackMessage
+  const message = formatGitWriteErrorMessage(rawMessage, t)
   if (getDriverMode() === 'edge' && repoId && isEdgePermissionError(err)) {
     if (
       openEdgeHandleReauthModal({

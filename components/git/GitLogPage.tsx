@@ -462,6 +462,15 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setRenameModal,
     setCreateBranchModal,
     runWithGraphRollback,
+    onConflictDetected: () => {
+      branchComparison.closeComparison()
+      setSelectedHash(GIT_WORKTREE_HASH)
+      setSelectedFile('')
+      setSelectedStatus('')
+      setConflictViewActive(false)
+      setLineageHashes(null)
+      setFilePanel(null)
+    },
   })
 
   useGitLogWindowEvents({

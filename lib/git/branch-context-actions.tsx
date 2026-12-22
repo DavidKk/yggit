@@ -255,7 +255,15 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
       key: 'merge-branch',
       label: tr('git.operations.mergeBranch', 'Merge into current branch'),
       icon: <LuGitMerge className="size-4 shrink-0 text-ink-soft" />,
+      disabled: Boolean(options.isEdge),
+      ...(options.isEdge
+        ? {
+            defectWarning: tr('git.errors.edgeMergeRebaseUnsupported', 'Not supported in Edge mode; switch to Local mode.'),
+            defectTone: 'warn' as const,
+          }
+        : {}),
       onSelect: () => {
+        if (options.isEdge) return
         if (branchName && onMergeBranch) {
           onMergeBranch(branchName)
         } else {
@@ -267,7 +275,15 @@ export function buildBranchContextActions({ options, tr, shortHash, copyVal, cle
       key: 'rebase-branch',
       label: tr('git.operations.rebaseBranch', 'Rebase onto this branch'),
       icon: <LuGitCommitHorizontal className="size-4 shrink-0 text-accent" />,
+      disabled: Boolean(options.isEdge),
+      ...(options.isEdge
+        ? {
+            defectWarning: tr('git.errors.edgeMergeRebaseUnsupported', 'Not supported in Edge mode; switch to Local mode.'),
+            defectTone: 'warn' as const,
+          }
+        : {}),
       onSelect: () => {
+        if (options.isEdge) return
         if (branchName && onRebaseBranch) {
           onRebaseBranch(branchName)
         } else {

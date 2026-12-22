@@ -112,7 +112,13 @@ export function GitModeSwitcher({
           // Keep current canonical repository route seamlessly across mode switches
           nextUrl = withDriverModePath(`${logicalPath}${window.location.search}`, nextMode)
         } else if (match) {
-          const base = match.id ? `/git/${match.id}` : `/git?repo=${encodeURIComponent(nextRepo)}`
+          // Avoid embedding raw `https://...` inside `/git/${id}`, which browsers collapse to `/git/https:/...`.
+          const normalizedId = match.id && /^https?:\/\//i.test(match.id) ? normalizeRemote(match.id) : null
+          const base = normalizedId
+            ? `/git/${normalizedId.key}?remote=${encodeURIComponent(normalizedId.httpsUrl)}`
+            : match.id
+              ? `/git/${match.id}`
+              : `/git?repo=${encodeURIComponent(nextRepo)}`
           nextUrl = withDriverModePath(base, nextMode)
         }
       }

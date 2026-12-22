@@ -292,10 +292,11 @@ export class LocalGitDriver implements IGitDriver {
       body: JSON.stringify({ action: 'merge', repo, branch }),
     })
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; conflict?: boolean }
+    // Check `conflict` before `data.ok` because defineApiRoute wraps route return objects with `ok: true`.
+    if (data.conflict) {
+      return { ok: false, message: data.message || 'Merge conflict detected', conflict: true }
+    }
     if (!res.ok || data.ok === false) {
-      if (data.conflict) {
-        return { ok: false, message: data.message || 'Merge conflict detected', conflict: true }
-      }
       throw new Error(readApiErrorMessage(data, 'Failed to merge branch'))
     }
     return { ok: true, message: data.message || `Merged branch ${branch}`, conflict: false }
@@ -321,10 +322,11 @@ export class LocalGitDriver implements IGitDriver {
       body: JSON.stringify({ action: 'rebase', repo, branch, abort: options?.abort, continue: options?.continue }),
     })
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; conflict?: boolean }
+    // Check `conflict` before `data.ok` because defineApiRoute wraps route return objects with `ok: true`.
+    if (data.conflict) {
+      return { ok: false, message: data.message || 'Rebase conflict detected', conflict: true }
+    }
     if (!res.ok || data.ok === false) {
-      if (data.conflict) {
-        return { ok: false, message: data.message || 'Rebase conflict detected', conflict: true }
-      }
       throw new Error(readApiErrorMessage(data, 'Failed to rebase branch'))
     }
     return { ok: true, message: data.message || `Rebased onto ${branch}`, conflict: false }
@@ -337,10 +339,11 @@ export class LocalGitDriver implements IGitDriver {
       body: JSON.stringify({ action: 'cherry-pick', repo, hash, abort: options?.abort, continue: options?.continue }),
     })
     const data = (await res.json()) as { ok?: boolean; message?: string; error?: string; conflict?: boolean }
+    // Check `conflict` before `data.ok` because defineApiRoute wraps route return objects with `ok: true`.
+    if (data.conflict) {
+      return { ok: false, message: data.message || 'Cherry-pick conflict detected', conflict: true }
+    }
     if (!res.ok || data.ok === false) {
-      if (data.conflict) {
-        return { ok: false, message: data.message || 'Cherry-pick conflict detected', conflict: true }
-      }
       throw new Error(readApiErrorMessage(data, 'Failed to cherry-pick commit'))
     }
     return { ok: true, message: data.message || `Cherry-picked commit ${hash.slice(0, 7)}`, conflict: false }

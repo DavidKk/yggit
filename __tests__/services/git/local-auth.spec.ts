@@ -47,6 +47,7 @@ describe('LOCAL git auth, Keychain helper, and OS permission classification', ()
     const env = buildLocalGitEnv()
     expect(env.GIT_TERMINAL_PROMPT).toBe('0')
     expect(env.GCM_INTERACTIVE).toBe('never')
+    expect(env.GIT_EDITOR).toBe('true')
 
     expect(formatGitCredentialPayload({ protocol: 'https', host: 'GitHub.com', username: 'alice', password: 'secret' })).toBe(
       'protocol=https\nhost=github.com\nusername=alice\npassword=secret\n\n'

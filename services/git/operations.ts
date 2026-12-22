@@ -130,7 +130,8 @@ async function detectInProgressConflict(repo: string): Promise<InProgressConflic
   const gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(repo, rawGitDir)
   const exists = (name: string) => fs.existsSync(path.join(gitDir, name))
   if (exists('MERGE_HEAD')) return 'merge'
-  if (exists('rebase-merge') || exists('rebase-apply') || exists('REBASE_HEAD')) return 'rebase'
+  // Rely on rebase-merge/rebase-apply rather than REBASE_HEAD, which Git can leave behind after `rebase --continue`.
+  if (exists('rebase-merge') || exists('rebase-apply')) return 'rebase'
   if (exists('CHERRY_PICK_HEAD')) return 'cherry-pick'
   if (exists('REVERT_HEAD')) return 'revert'
   return null
@@ -154,15 +155,22 @@ export async function gitAbortConflict(repoInput: string): Promise<{ ok: boolean
   })
 }
 
+const CONFLICT_MESSAGE_RE = /\bCONFLICT\b|conflict|unmerged files|冲突|未合并的文件|未解决的冲突/i
+
+async function isMergeConflictFailure(repo: string, msg: string): Promise<boolean> {
+  if (CONFLICT_MESSAGE_RE.test(msg)) return true
+  return (await detectInProgressConflict(repo)) !== null
+}
+
 export async function gitMergeBranch(repoInput: string, branch: string): Promise<{ ok: boolean; message: string; conflict?: boolean }> {
   return withResolvedRepoLock(repoInput, async (repo) => {
     const args = ['merge', branch]
     try {
       const { stdout, stderr } = await runGit(repo, args)
-      return { ok: true, message: stdout || stderr || `已合并分支 ${branch}`, conflict: false }
+      return { ok: true, message: stdout || stderr || `Merged branch ${branch}`, conflict: false }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
-      if (msg.includes('CONFLICT') || msg.includes('conflict')) {
+      if (await isMergeConflictFailure(repo, msg)) {
         return { ok: false, message: msg, conflict: true }
       }
       throw err
@@ -178,16 +186,16 @@ export async function gitRebaseBranch(
   return withResolvedRepoLock(repoInput, async (repo) => {
     if (options?.abort) {
       await runGit(repo, ['rebase', '--abort'])
-      return { ok: true, message: '已中止变基 (Rebase Aborted)', conflict: false }
+      return { ok: true, message: 'Rebase aborted', conflict: false }
     }
     const args = options?.continue ? ['rebase', '--continue'] : ['rebase', branch]
-    const okFallback = options?.continue ? '已继续变基' : `已将当前分支变基到 ${branch}`
+    const okFallback = options?.continue ? 'Rebase continued' : `Rebased current branch onto ${branch}`
     try {
       const { stdout, stderr } = await runGit(repo, args)
       return { ok: true, message: stdout || stderr || okFallback, conflict: false }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
-      if (msg.includes('CONFLICT') || msg.includes('conflict')) {
+      if (await isMergeConflictFailure(repo, msg)) {
         return { ok: false, message: msg, conflict: true }
       }
       throw err
@@ -203,16 +211,16 @@ export async function gitCherryPick(
   return withResolvedRepoLock(repoInput, async (repo) => {
     if (options?.abort) {
       await runGit(repo, ['cherry-pick', '--abort'])
-      return { ok: true, message: '已中止遴选 (Cherry-pick Aborted)', conflict: false }
+      return { ok: true, message: 'Cherry-pick aborted', conflict: false }
     }
     const args = options?.continue ? ['cherry-pick', '--continue'] : ['cherry-pick', hash]
-    const okFallback = options?.continue ? '已继续遴选' : `已成功遴选提交 ${hash.slice(0, 7)}`
+    const okFallback = options?.continue ? 'Cherry-pick continued' : `Cherry-picked ${hash.slice(0, 7)}`
     try {
       const { stdout, stderr } = await runGit(repo, args)
       return { ok: true, message: stdout || stderr || okFallback, conflict: false }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
-      if (msg.includes('CONFLICT') || msg.includes('conflict')) {
+      if (await isMergeConflictFailure(repo, msg)) {
         return { ok: false, message: msg, conflict: true }
       }
       throw err

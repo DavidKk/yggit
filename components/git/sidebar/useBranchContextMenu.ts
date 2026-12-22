@@ -265,6 +265,7 @@ export function useBranchContextMenu({
         if (type === 'success') notify.success(msg)
         else notify.error(msg)
       },
+      isEdge: _isEdge,
       onCheckoutBranch: (name, isRem) => void onCheckoutBranch?.(name, isRem ?? kind === 'remote'),
       onCreateBranch: (name, tip) => void onCreateBranch?.(name, tip),
       onDeleteBranch: (name) => void onDeleteBranch?.(name),

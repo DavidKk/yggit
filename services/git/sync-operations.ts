@@ -153,6 +153,9 @@ export async function gitPull(
           wtArgs.push('--rebase')
         } else if (options?.ffOnly) {
           wtArgs.push('--ff-only')
+        } else {
+          // Explicitly pass --no-rebase so Pull (Merge) works even when pull.rebase is unset globally.
+          wtArgs.push('--no-rebase')
         }
         wtArgs.push(targetRemote, remoteBranch)
         const { stdout, stderr } = await runLocalRemoteGit({
@@ -207,6 +210,9 @@ export async function gitPull(
       args.push('--rebase')
     } else if (options?.ffOnly) {
       args.push('--ff-only')
+    } else {
+      // Explicitly pass --no-rebase so Pull (Merge) works even when pull.rebase is unset globally.
+      args.push('--no-rebase')
     }
 
     if (targetBranch) {

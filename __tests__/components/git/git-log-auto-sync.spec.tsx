@@ -59,7 +59,7 @@ describe('useGitLogAutoSync backoff', () => {
     expect(computeAutoFetchBackoffMs(10)).toBe(900_000)
   })
 
-  it('skips silentRefresh on fetch error and respects exponential backoff across focus triggers', async () => {
+  it('runs local silentRefresh on focus while keeping remote fetch backed off', async () => {
     const fetchMock = jest.fn().mockRejectedValue(new Error('timeout'))
     const readLogMock = jest.fn().mockResolvedValue(sampleView('repo-a'))
     ;(getGitDriver as jest.Mock).mockReturnValue({
@@ -119,7 +119,8 @@ describe('useGitLogAutoSync backoff', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(readLogMock).not.toHaveBeenCalled()
 
-      // Refocusing 50s later (>45s min interval) is still blocked by 2m failure backoff
+      // Refocusing 50s later (>45s min interval): remote fetch stays blocked by 2m failure backoff,
+      // while local silentRefresh still runs so local commits/edits are picked up immediately.
       await act(async () => {
         jest.advanceTimersByTime(50_000)
         window.dispatchEvent(new Event('focus'))
@@ -127,9 +128,10 @@ describe('useGitLogAutoSync backoff', () => {
         await Promise.resolve()
       })
       expect(fetchMock).toHaveBeenCalledTimes(1)
-      expect(readLogMock).not.toHaveBeenCalled()
+      expect(readLogMock).toHaveBeenCalledTimes(1)
 
-      // Advance past 2m backoff and simulate recovery on next trigger
+      // Advance past 2m backoff and simulate recovery on next trigger.
+      // autoFetch deduplicates onto the in-flight silentRefresh triggered by the same focus event.
       fetchMock.mockResolvedValueOnce({ ok: true, message: 'ok' })
       await act(async () => {
         jest.advanceTimersByTime(80_000)
@@ -138,7 +140,7 @@ describe('useGitLogAutoSync backoff', () => {
         await Promise.resolve()
       })
       expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(readLogMock).toHaveBeenCalledTimes(1)
+      expect(readLogMock).toHaveBeenCalledTimes(2)
 
       // Force fetch still works immediately if explicitly requested
       fetchMock.mockResolvedValueOnce({ ok: true, message: 'ok' })
@@ -146,7 +148,7 @@ describe('useGitLogAutoSync backoff', () => {
         await api?.autoFetch(true)
       })
       expect(fetchMock).toHaveBeenCalledTimes(3)
-      expect(readLogMock).toHaveBeenCalledTimes(2)
+      expect(readLogMock).toHaveBeenCalledTimes(3)
     } finally {
       await act(async () => root.unmount())
       host.remove()

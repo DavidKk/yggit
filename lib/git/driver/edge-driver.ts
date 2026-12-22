@@ -115,29 +115,30 @@ export class EdgeGitDriver implements IGitDriver {
     }
   }
 
-  prepareRefresh(repo?: string): void {
-    const refreshReader = (pending: Promise<EdgeRepositoryReader> | undefined) => {
+  async prepareRefresh(repo?: string): Promise<void> {
+    const refreshReader = async (pending: Promise<EdgeRepositoryReader> | undefined) => {
       if (!pending) return
-      void pending
-        .then((reader) => {
-          reader.invalidateLogCaches()
-          reader.fs.invalidatePath('.git/refs')
-          reader.fs.invalidatePath('.git/HEAD')
-        })
-        .catch(() => {})
+      try {
+        const reader = await pending
+        reader.invalidateMutableState()
+        reader.fs.invalidatePath('.git/refs')
+        reader.fs.invalidatePath('.git/packed-refs')
+        reader.fs.invalidatePath('.git/HEAD')
+        reader.fs.invalidatePath('.git/index')
+        // Clear the 10s .git/objects directory listing cache once per refresh so newly created external loose objects never hit stale ENOENT.
+        reader.fs.invalidatePath('.git/objects')
+      } catch {
+        // Ignore disposed/unavailable readers during background refresh
+      }
     }
 
     if (!repo) {
-      for (const pending of this.repositories.values()) {
-        refreshReader(pending)
-      }
+      await Promise.all(Array.from(this.repositories.values(), refreshReader))
       return
     }
 
     const candidates = new Set([repo, this.repoPathCache.get(repo)].filter((item): item is string => Boolean(item)))
-    for (const key of candidates) {
-      refreshReader(this.repositories.get(key))
-    }
+    await Promise.all(Array.from(candidates, (key) => refreshReader(this.repositories.get(key))))
   }
 
   private readonly repoPathCache = new Map<string, string>()

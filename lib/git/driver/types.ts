@@ -146,7 +146,7 @@ export interface IGitDriver {
   /**
    * Lightly invalidate mutable log/ref caches before a UI refresh without tearing down pack caches or observers.
    */
-  prepareRefresh?(repo?: string): void
+  prepareRefresh?(repo?: string): void | Promise<void>
 
   /**
    * Check if this driver is supported and operational in the current environment

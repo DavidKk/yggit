@@ -188,7 +188,13 @@ export function GitCommitBox({
 
               {/* Separated Commit Button & Amend Icon Button */}
               {(() => {
-                const cannotCommit = isCommitting || (!commitSummary.trim() && !amendCommit) || (stagedFiles.length === 0 && unstagedFiles.length === 0 && !amendCommit)
+                const hasUnmerged = stagedFiles.some((f) => f.status === 'U' || Boolean(f.conflict)) || unstagedFiles.some((f) => f.status === 'U' || Boolean(f.conflict))
+                const isContinuingSeqConflict = !amendCommit && !hasUnmerged && (inProgressConflict === 'rebase' || inProgressConflict === 'cherry-pick')
+                const cannotCommit =
+                  isCommitting ||
+                  hasUnmerged ||
+                  (!commitSummary.trim() && !amendCommit && !isContinuingSeqConflict) ||
+                  (stagedFiles.length === 0 && unstagedFiles.length === 0 && !amendCommit && !isContinuingSeqConflict)
                 return (
                   <div className="flex h-8 w-full items-center gap-1.5 mt-1">
                     {/* Main Commit Button */}
@@ -248,24 +254,27 @@ export function GitCommitBox({
                         <LuHistory className="size-3.5" />
                       </button>
                     </Tooltip>
+
+                    {inProgressConflict && handleAbortConflict ? (
+                      <Tooltip content={t('git.operations.abortConflictBtn') || 'Abort Conflict Resolution'}>
+                        <button
+                          type="button"
+                          data-testid="abort-conflict-btn"
+                          aria-label={t('git.operations.abortConflictBtn') || 'Abort Conflict Resolution'}
+                          disabled={isAbortingConflict || isCommitting}
+                          onClick={() => void handleAbortConflict()}
+                          className={cn(
+                            'flex h-full size-8 shrink-0 items-center justify-center rounded-md border border-fail/50 bg-fail/10 text-fail transition-colors select-none shadow-xs',
+                            isAbortingConflict || isCommitting ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-fail/18 active:brightness-95'
+                          )}
+                        >
+                          {isAbortingConflict ? <Spinner className="size-3 text-fail" /> : <LuX className="size-3.5 shrink-0" />}
+                        </button>
+                      </Tooltip>
+                    ) : null}
                   </div>
                 )
               })()}
-              {inProgressConflict && handleAbortConflict ? (
-                <button
-                  type="button"
-                  data-testid="abort-conflict-btn"
-                  disabled={isAbortingConflict || isCommitting}
-                  onClick={() => void handleAbortConflict()}
-                  className={cn(
-                    'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-fail/50 bg-fail/10 px-3 text-xs font-medium text-fail transition-colors select-none',
-                    isAbortingConflict || isCommitting ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-fail/18 active:brightness-95'
-                  )}
-                >
-                  {isAbortingConflict ? <Spinner className="size-3 text-fail" /> : <LuX className="size-3.5 shrink-0" />}
-                  <span className="truncate">{t('git.operations.abortConflictBtn') || 'Abort Conflict Resolution'}</span>
-                </button>
-              ) : null}
             </div>
           ) : (
             /* Stash Form */

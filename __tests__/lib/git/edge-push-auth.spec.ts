@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { pushEdgeRepo } from '@/lib/git/driver/edge-git-write'
+import { pushEdgeRepo, wrapEdgeGitHttpClient } from '@/lib/git/driver/edge-git-write'
 import type { EdgeRepositoryReader } from '@/lib/git/driver/edge-repository-reader'
 import {
   clearEdgeGitCredential,
@@ -13,6 +13,7 @@ import {
   prepareEdgeRemoteTransport,
   registerEdgeGitAuthHandler,
 } from '@/lib/git/edge-auth'
+import { formatGitWriteErrorMessage } from '@/lib/git/edge-permission-ui'
 
 function createPromiseFsAdapter(rootDir: string) {
   const resolveLocal = (p: string) => {
@@ -164,5 +165,63 @@ describe('Edge Git auth & push preparation', () => {
     } as unknown as EdgeRepositoryReader
 
     await expect(pushEdgeRepo(fakeReader, { remote: 'origin', branch: 'main' })).rejects.toThrow(/local filesystem path/i)
+  })
+
+  it('surfaces JSON proxy error bodies and localizes allowlist denials without intercepting upstream 401', async () => {
+    async function* toAsyncBody(text: string): AsyncIterableIterator<Uint8Array> {
+      yield new TextEncoder().encode(text)
+    }
+
+    const wrapped = wrapEdgeGitHttpClient({
+      async request(req) {
+        if (req.url.includes('deny-host')) {
+          return {
+            url: req.url,
+            method: req.method,
+            statusCode: 403,
+            statusMessage: 'Forbidden',
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+            body: toAsyncBody(JSON.stringify({ ok: false, error: 'Host "git.inshopline.com" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS' })),
+          }
+        }
+        if (req.url.includes('yggit-session-401')) {
+          return {
+            url: req.url,
+            method: req.method,
+            statusCode: 401,
+            statusMessage: 'Unauthorized',
+            headers: { 'content-type': 'application/json' },
+            body: toAsyncBody(JSON.stringify({ ok: false, error: 'Authentication required', code: 'UNAUTHORIZED' })),
+          }
+        }
+        return {
+          url: req.url,
+          method: req.method,
+          statusCode: 401,
+          statusMessage: 'Unauthorized',
+          headers: { 'content-type': 'application/json' },
+          body: toAsyncBody(JSON.stringify({ error: 'should not intercept upstream 401' })),
+        }
+      },
+    })
+
+    await expect(wrapped.request({ url: 'https://proxy/deny-host', method: 'GET', headers: {} })).rejects.toThrow(
+      'Host "git.inshopline.com" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS'
+    )
+
+    await expect(wrapped.request({ url: 'https://proxy/yggit-session-401', method: 'GET', headers: {} })).rejects.toThrow('Authentication required')
+
+    const authRes = await wrapped.request({ url: 'https://proxy/needs-auth', method: 'GET', headers: {} })
+    expect(authRes.statusCode).toBe(401)
+    const chunks: Uint8Array[] = []
+    for await (const chunk of authRes.body!) {
+      chunks.push(chunk)
+    }
+    expect(new TextDecoder().decode(chunks[0])).toContain('should not intercept upstream 401')
+
+    const formatted = formatGitWriteErrorMessage('Failed to push: Host "git.inshopline.com" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS', (key, params) =>
+      key === 'git.errors.proxyHostNotAllowed' ? `Host ${String(params?.host)} not in allowlist` : ''
+    )
+    expect(formatted).toBe('Host git.inshopline.com not in allowlist')
   })
 })

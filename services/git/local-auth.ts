@@ -83,6 +83,8 @@ export function buildLocalGitEnv(extra?: Record<string, string>): NodeJS.Process
     ...process.env,
     GIT_TERMINAL_PROMPT: '0',
     GCM_INTERACTIVE: 'never',
+    // Prevent rebase/cherry-pick/merge `--continue` from hanging on an interactive editor or failing when GIT_EDITOR=false
+    GIT_EDITOR: 'true',
     ...extra,
   }
 }

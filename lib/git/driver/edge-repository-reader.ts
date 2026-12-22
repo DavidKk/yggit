@@ -227,7 +227,8 @@ export class EdgeRepositoryReader {
     }, 200)
   }
 
-  invalidateWorktree(): void {
+  /** Clear mutable worktree and log caches while keeping immutable `.git/objects` directory caches warm. */
+  invalidateMutableState(): void {
     this.worktreeSnapshot = undefined
     this.worktreeInFlight = undefined
     this.lastWorktreeStatus = undefined
@@ -235,6 +236,10 @@ export class EdgeRepositoryReader {
     this.observerClean = false
     this.observerDirtyPaths.clear()
     this.invalidateLogCaches()
+  }
+
+  invalidateWorktree(): void {
+    this.invalidateMutableState()
     this.fs.clearCache()
   }
 
