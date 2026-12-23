@@ -483,7 +483,8 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'apply_project_grouping',
-      description: 'Apply the approved project grouping plan by creating folders and moving projects into their target groups.',
+      description:
+        'Apply the approved project grouping plan by updating Yggdrasil catalog group metadata only (creates target folders and reassigns project groups; NEVER moves or renames physical directories on disk).',
       parameters: {
         type: 'object',
         properties: {

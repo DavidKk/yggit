@@ -48,7 +48,7 @@ import {
   listLocalMergeRequests,
   listLocalMrComments,
 } from '@/services/git/platform-mr'
-import { createGitFolder, listGitCatalog, moveGitProject } from '@/services/git/projects'
+import { createGitFolder, deleteGitFolder, listGitCatalog, moveGitProject } from '@/services/git/projects'
 import { checkLocalRepoOperability } from '@/services/git/repo-operability'
 import { executeRollbackStrategy } from '@/services/git/rollback-exec'
 import { probeRollbackImpact } from '@/services/git/rollback-probe'
@@ -662,6 +662,9 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
   if (tool === 'apply_project_grouping') {
     const groupsToCreate = Array.isArray(args.groupsToCreate) ? args.groupsToCreate.filter((g): g is string => typeof g === 'string' && Boolean(g.trim())) : []
     const moves = Array.isArray(args.moves) ? (args.moves as Array<{ projectId?: unknown; targetGroup?: unknown }>) : []
+    const beforeCatalog = listGitCatalog()
+    const sourceGroupById = new Map(beforeCatalog.projects.map((p) => [p.id, (p.group || '').trim()]))
+    const affectedSourceGroups = new Set<string>()
     for (const groupName of groupsToCreate) {
       try {
         createGitFolder(groupName.trim())
@@ -676,24 +679,43 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
       const projectId = typeof move?.projectId === 'string' ? move.projectId.trim() : ''
       const targetGroup = typeof move?.targetGroup === 'string' ? move.targetGroup.trim() : ''
       if (!projectId || !targetGroup) continue
+      const prevGroup = sourceGroupById.get(projectId)
       try {
         moveGitProject(projectId, targetGroup)
         successCount += 1
+        if (prevGroup && prevGroup !== targetGroup) affectedSourceGroups.add(prevGroup)
         if (!settledByGroup[targetGroup]) settledByGroup[targetGroup] = []
         settledByGroup[targetGroup].push(projectId)
       } catch {
         failedCount += 1
       }
     }
+    // Safely remove emptied custom source groups so no ghost folders remain (catalog metadata only).
+    const protectedFolders = new Set(['个人项目', '工作项目', '未分组'])
+    const removedEmptyGroups: string[] = []
+    if (affectedSourceGroups.size > 0) {
+      const afterCatalog = listGitCatalog()
+      const nonEmptyGroups = new Set(afterCatalog.projects.map((p) => (p.group || '').trim()).filter(Boolean))
+      for (const sourceGroup of affectedSourceGroups) {
+        if (protectedFolders.has(sourceGroup) || nonEmptyGroups.has(sourceGroup)) continue
+        try {
+          deleteGitFolder(sourceGroup)
+          removedEmptyGroups.push(sourceGroup)
+        } catch {
+          // Ignore folder cleanup failure
+        }
+      }
+    }
     return {
       ok: successCount > 0 || failedCount === 0,
       data: {
-        message: `Applied project grouping: moved ${successCount} project(s)${failedCount > 0 ? `, ${failedCount} failed` : ''}.`,
+        message: `Updated catalog group metadata for ${successCount} project(s) (no physical directories moved on disk)${failedCount > 0 ? `, ${failedCount} failed` : ''}${removedEmptyGroups.length > 0 ? `; removed empty group(s): ${removedEmptyGroups.join(', ')}` : ''}.`,
         successCount,
         failedCount,
         settledByGroup,
+        removedEmptyGroups,
       },
-      uiEffect: { tool: 'apply_project_grouping', args: { successCount, failedCount, groupsToCreate } },
+      uiEffect: { tool: 'apply_project_grouping', args: { successCount, failedCount, groupsToCreate, removedEmptyGroups } },
     }
   }
 

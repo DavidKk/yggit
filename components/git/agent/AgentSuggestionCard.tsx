@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuCheck, LuExternalLink, LuFolderGit2, LuGitBranch, LuLayoutGrid, LuPlay, LuSearch, LuSlidersHorizontal, LuSparkles, LuTerminal, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Spinner } from '@/components/sk'
+import { Button, Checkbox, Radio, Spinner } from '@/components/sk'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { branchAuditProjectValue } from '@/lib/agent/page-capabilities'
 import { buildApplyProjectGroupingArgs, deriveGroupingCardDataFromCard } from '@/lib/agent/project-grouping-card'
@@ -54,6 +54,16 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   const [selectedTargetBranch, setSelectedTargetBranch] = useState('')
   const derivedGroupingPlan = useMemo(() => deriveGroupingCardDataFromCard(suggestionCard), [suggestionCard])
   const [groupingPlanDraft, setGroupingPlanDraft] = useState<AgentProjectGroupingCardData | null>(() => derivedGroupingPlan)
+  const hasBranchChecklist = branchCandidates.length > 0
+  const hasProjectChecklist = projectCandidates.length > 0
+  const choiceMode: 'single' | 'multiple' | null = useMemo(() => {
+    if (groupingPlanDraft || filterPrompt || targetPicker || hasBranchChecklist || hasProjectChecklist) return null
+    if (suggestionCard.actions.length < 2) return null
+    if (suggestionCard.selectionMode === 'multiple') return 'multiple'
+    if (suggestionCard.selectionMode === 'single' || suggestionCard.actions.every((action) => action.kind === 'send_prompt')) return 'single'
+    return null
+  }, [filterPrompt, groupingPlanDraft, hasBranchChecklist, hasProjectChecklist, suggestionCard.actions, suggestionCard.selectionMode, targetPicker])
+  const [selectedChoiceIds, setSelectedChoiceIds] = useState<string[]>(() => (choiceMode === 'single' && suggestionCard.actions[0] ? [suggestionCard.actions[0].id] : []))
 
   useEffect(() => {
     setSelectedCandidateIds(allCandidateIds)
@@ -73,9 +83,12 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
     setRefineFilterKind(filterPrompt?.kind ?? 'all')
   }, [suggestionCard.id, initialFilterText, filterPrompt?.kind])
 
+  useEffect(() => {
+    setSelectedChoiceIds(choiceMode === 'single' && suggestionCard.actions[0] ? [suggestionCard.actions[0].id] : [])
+  }, [suggestionCard.id, choiceMode, suggestionCard.actions])
+
   const selectedSet = useMemo(() => new Set(selectedCandidateIds), [selectedCandidateIds])
-  const hasBranchChecklist = branchCandidates.length > 0
-  const hasProjectChecklist = projectCandidates.length > 0
+  const selectedChoiceSet = useMemo(() => new Set(selectedChoiceIds), [selectedChoiceIds])
   const updatePlanInContext = agent?.updateSuggestionCardPlan
   const handleGroupingPlanChange = useCallback(
     (nextPlan: AgentProjectGroupingCardData) => {
@@ -131,6 +144,33 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
 
   const toggleCandidateId = (id: string) => {
     setSelectedCandidateIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  const toggleChoiceId = (id: string) => {
+    if (choiceMode === 'single') {
+      setSelectedChoiceIds([id])
+      return
+    }
+    setSelectedChoiceIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  const handleConfirmChoices = async () => {
+    if (runningActionId || isTriggered || !agent?.triggerSuggestionAction || !choiceMode) return
+    const pickedActions = suggestionCard.actions.filter((action) => selectedChoiceSet.has(action.id))
+    if (pickedActions.length === 0) return
+    if (pickedActions.length === 1) {
+      const only = pickedActions[0]
+      await handleActionClick(only.id, only.kind, only.toolName)
+      return
+    }
+    setRunningActionId(pickedActions[0].id)
+    try {
+      for (const action of pickedActions) {
+        await agent.triggerSuggestionAction(messageId, action.id, selectedProject || undefined)
+      }
+    } finally {
+      setRunningActionId(null)
+    }
   }
 
   const handleActionClick = async (actionId: string, actionKind: string, toolName?: string) => {
@@ -282,7 +322,69 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
         </select>
       )}
 
-      {hasActions && (
+      {hasActions && choiceMode ? (
+        <div className="flex flex-col gap-1.5 pt-0.5">
+          <div className={cn('flex flex-col gap-1', isTriggered && 'pointer-events-none')} role={choiceMode === 'single' ? 'radiogroup' : 'group'} aria-label={cardTitle}>
+            {suggestionCard.actions.map((action) => {
+              const checked = isTriggered ? suggestionCard.triggeredActionId === action.id : selectedChoiceSet.has(action.id)
+              const tone = action.tone === 'danger' ? 'fail' : 'accent'
+              return (
+                <div
+                  key={action.id}
+                  className={cn(
+                    'flex min-w-0 items-center rounded-md border text-[11px] transition-colors',
+                    checked ? 'border-accent/45 bg-accent/10 text-ink' : 'border-line bg-paper text-ink-soft',
+                    !isTriggered && !checked && 'hover:border-accent/30 hover:text-ink',
+                    isTriggered && !checked && 'opacity-55'
+                  )}
+                >
+                  {choiceMode === 'single' ? (
+                    <Radio
+                      name={`suggestion-choice-${suggestionCard.id}`}
+                      size="sm"
+                      tone={tone}
+                      checked={checked}
+                      disabled={Boolean(runningActionId) || isTriggered}
+                      onSelect={() => toggleChoiceId(action.id)}
+                      label={action.label}
+                      labelClassName="text-[11px] text-ink break-words [overflow-wrap:anywhere]"
+                      className="w-full px-2.5 py-1.5"
+                    />
+                  ) : (
+                    <Checkbox
+                      size="sm"
+                      tone={tone}
+                      checked={checked}
+                      disabled={Boolean(runningActionId) || isTriggered}
+                      onCheckedChange={() => toggleChoiceId(action.id)}
+                      label={action.label}
+                      labelClassName="text-[11px] text-ink break-words [overflow-wrap:anywhere]"
+                      className="w-full px-2.5 py-1.5"
+                    />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <div className="flex items-center justify-end pt-0.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={isTriggered ? 'default' : 'accent'}
+              disabled={Boolean(runningActionId) || isTriggered || selectedChoiceIds.length === 0 || Boolean(selection && !selectedProject)}
+              onClick={() => void handleConfirmChoices()}
+              className="h-7 gap-1 px-3 text-[11px]"
+            >
+              {runningActionId ? <Spinner className="size-3 shrink-0" /> : <LuCheck className="size-3 shrink-0" aria-hidden="true" />}
+              <span>
+                {choiceMode === 'multiple' && !isTriggered && selectedChoiceIds.length > 0
+                  ? `${t('gitAgent.suggestionConfirmBtn') || 'Confirm'} (${selectedChoiceIds.length})`
+                  : t('gitAgent.suggestionConfirmBtn') || 'Confirm'}
+              </span>
+            </Button>
+          </div>
+        </div>
+      ) : hasActions ? (
         <div className={cn('flex flex-wrap items-center gap-1.5 pt-0.5', groupingPlanDraft && 'justify-end')}>
           {suggestionCard.actions.map((action) => {
             const isRunning = runningActionId === action.id
@@ -324,7 +426,7 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
             )
           })}
         </div>
-      )}
+      ) : null}
 
       {navigationLinks.length > 0 && (
         <div data-testid="agent-suggestion-nav-links" className="flex flex-wrap items-center gap-1.5 pt-0.5">

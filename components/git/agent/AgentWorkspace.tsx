@@ -578,7 +578,24 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     </div>
 
                     {!isUser && m.approvalCard && <AgentApprovalBanner compact messageId={m.id} approvalCard={m.approvalCard} className="w-full mt-1" />}
-                    {!isUser && m.suggestionCard && <AgentSuggestionCard compact messageId={m.id} suggestionCard={m.suggestionCard} className="w-full mt-1" />}
+                    {!isUser &&
+                      m.suggestionCard &&
+                      (() => {
+                        const card = m.suggestionCard
+                        let effectiveCard = card
+                        if (card.status === 'active') {
+                          const matchedAction = card.actions.find(
+                            (action) =>
+                              action.kind === 'send_prompt' &&
+                              Boolean(action.prompt?.trim()) &&
+                              renderedMessages.slice(index + 1).some((later) => later.role === 'user' && later.content.trim() === action.prompt!.trim())
+                          )
+                          if (matchedAction) {
+                            effectiveCard = { ...card, status: 'triggered', triggeredActionId: matchedAction.id }
+                          }
+                        }
+                        return <AgentSuggestionCard compact messageId={m.id} suggestionCard={effectiveCard} className="w-full mt-1" />
+                      })()}
 
                     {((m.content && !m.isStreaming) || isBackgroundDetached) && (
                       <div

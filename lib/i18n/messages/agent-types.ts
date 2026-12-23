@@ -447,6 +447,7 @@ export type GitAgentMessages = TeamCollabMessages &
     skillUnpinCodeView?: string
     toolStatusSuggestionCard?: string
     suggestionDismissBtn?: string
+    suggestionConfirmBtn?: string
     suggestionDismissedLabel?: string
     mcpSectionDesc?: string
     mcpCardDesc?: string

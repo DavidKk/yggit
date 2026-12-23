@@ -19,6 +19,11 @@ export const PROPOSE_FOLLOW_UP_ACTIONS_TOOL_DEFINITION: AgentToolDefinition = {
           type: 'string',
           description: 'Optional short evidence summary explaining why these actions are recommended (<= 200 chars)',
         },
+        selectionMode: {
+          type: 'string',
+          enum: ['single', 'multiple'],
+          description: 'Optional choice UI mode when presenting mutually exclusive (single/radio) or combinable (multiple/checkbox) options with a confirm button.',
+        },
         actions: {
           type: 'array',
           description: 'Up to 3 suggested follow-up actions',
@@ -106,10 +111,13 @@ export function normalizeSuggestionCardArgs(args: Record<string, unknown>, allow
 
   if (actions.length === 0) return null
 
+  const selectionMode = args.selectionMode === 'single' || args.selectionMode === 'multiple' ? args.selectionMode : undefined
+
   return {
     id: `suggest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     title,
     ...(reason ? { reason } : {}),
+    ...(selectionMode ? { selectionMode } : {}),
     actions,
     status: 'active',
     createdAt: Date.now(),

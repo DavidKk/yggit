@@ -259,6 +259,9 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
       const driver = getGitDriver()
       const groupsToCreate = Array.isArray(args.groupsToCreate) ? (args.groupsToCreate as string[]) : []
       const moves = Array.isArray(args.moves) ? (args.moves as Array<{ projectId: string; targetGroup: string }>) : []
+      const beforeCatalog = await driver.getProjects().catch(() => null)
+      const sourceGroupById = new Map((beforeCatalog?.projects ?? []).map((p) => [p.id, (p.group || '').trim()]))
+      const affectedSourceGroups = new Set<string>()
       for (const groupName of groupsToCreate) {
         if (groupName && groupName.trim()) {
           await driver.createFolder(groupName.trim()).catch(() => {})
@@ -269,21 +272,37 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
       const settledByGroup: Record<string, string[]> = {}
       for (const move of moves) {
         if (!move.projectId || !move.targetGroup) continue
+        const prevGroup = sourceGroupById.get(move.projectId)
         try {
           await driver.moveProject(move.projectId, move.targetGroup)
           successCount++
           const groupKey = move.targetGroup.trim()
+          if (prevGroup && prevGroup !== groupKey) affectedSourceGroups.add(prevGroup)
           if (!settledByGroup[groupKey]) settledByGroup[groupKey] = []
           settledByGroup[groupKey].push(move.projectId)
         } catch {
           failedCount++
         }
       }
-      if (typeof window !== 'undefined' && (successCount > 0 || groupsToCreate.length > 0)) {
+      const protectedFolders = new Set(['个人项目', '工作项目', '未分组'])
+      const removedEmptyGroups: string[] = []
+      const refreshed = successCount > 0 ? await driver.getProjects().catch(() => null) : null
+      if (refreshed?.projects?.length && affectedSourceGroups.size > 0) {
+        const nonEmptyGroups = new Set(refreshed.projects.map((p) => (p.group || '').trim()).filter(Boolean))
+        for (const sourceGroup of affectedSourceGroups) {
+          if (protectedFolders.has(sourceGroup) || nonEmptyGroups.has(sourceGroup)) continue
+          try {
+            await driver.deleteFolder(sourceGroup)
+            removedEmptyGroups.push(sourceGroup)
+          } catch {
+            // Ignore empty folder cleanup failures
+          }
+        }
+      }
+      if (typeof window !== 'undefined' && (successCount > 0 || groupsToCreate.length > 0 || removedEmptyGroups.length > 0)) {
         window.dispatchEvent(new CustomEvent('yggit:projects_updated'))
       }
       if (successCount > 0) {
-        const refreshed = await driver.getProjects().catch(() => null)
         if (refreshed?.projects?.length) {
           for (const targetGroup of Object.keys(settledByGroup)) {
             const members = refreshed.projects.filter((project) => (project.group || '个人项目').trim() === targetGroup).map((project) => project.id)
@@ -299,9 +318,10 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
         result: {
           message:
             failedCount > 0
-              ? `已创建 ${groupsToCreate.length} 个分组，迁移 ${successCount} 个项目，另有 ${failedCount} 个项目迁移失败。`
-              : `成功创建 ${groupsToCreate.length} 个分组，并已将 ${successCount} 个项目迁移至新分组。`,
+              ? `已更新 ${successCount} 个项目的分组归属（仅修改目录元数据，不移动磁盘文件），另有 ${failedCount} 个失败。`
+              : `已更新 ${successCount} 个项目的分组归属（仅修改目录元数据，不移动磁盘文件）${removedEmptyGroups.length > 0 ? `，并清理空分组：${removedEmptyGroups.join('、')}` : ''}。`,
           createdGroups: groupsToCreate,
+          removedEmptyGroups,
           movedCount: successCount,
           failedCount,
         },

@@ -423,6 +423,7 @@ export const gitAgentCht: { gitAgent: GitAgentMessages } = {
     skillUnpinCodeView: '取消固定原始碼檢視',
     toolStatusSuggestionCard: '正在產生推薦操作卡片...',
     suggestionDismissBtn: '忽略建議',
+    suggestionConfirmBtn: '確認',
     suggestionDismissedLabel: '已忽略',
     mcpSectionDesc: '設定與管理外部 HTTP MCP Server 工具服務。',
     mcpCardDesc: '連接外部 HTTP MCP Server 工具與資料來源。',

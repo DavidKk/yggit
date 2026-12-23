@@ -440,6 +440,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     skillUnpinCodeView: 'Unpin Code view',
     toolStatusSuggestionCard: 'Preparing recommendation card...',
     suggestionDismissBtn: 'Dismiss recommendation',
+    suggestionConfirmBtn: 'Confirm',
     suggestionDismissedLabel: 'Ignored',
     mcpSectionDesc: 'Configure and manage external HTTP MCP Server tools.',
     mcpCardDesc: 'Connect external HTTP MCP Server tools and data sources.',

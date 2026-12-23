@@ -131,6 +131,8 @@ export interface AgentPersistedSuggestionCard {
   navigationLinks?: AgentSuggestionNavigationLink[]
   externalTraceRunId?: string
   actions: SuggestionActionItem[]
+  /** When set (or when multiple `send_prompt` choices are present), render as radio/checkbox options with a confirm button. */
+  selectionMode?: 'single' | 'multiple'
   status: 'active' | 'dismissed' | 'triggered'
   triggeredActionId?: string
   createdAt: number

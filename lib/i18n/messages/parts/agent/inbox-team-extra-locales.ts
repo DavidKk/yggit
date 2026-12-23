@@ -20,6 +20,7 @@ type InboxTeamExtraLocale = Pick<
   | 'branchInboxFilterBranch'
   | 'branchInboxFilterWorkdesk'
   | 'branchInboxFilterEmpty'
+  | 'suggestionConfirmBtn'
 >
 
 export const inboxTeamExtraJa: InboxTeamExtraLocale = {
@@ -41,6 +42,7 @@ export const inboxTeamExtraJa: InboxTeamExtraLocale = {
   branchInboxFilterBranch: 'ブランチ',
   branchInboxFilterWorkdesk: 'ワークデスク',
   branchInboxFilterEmpty: '該当するタスクはありません',
+  suggestionConfirmBtn: '確定',
 }
 
 export const inboxTeamExtraKo: InboxTeamExtraLocale = {
@@ -62,6 +64,7 @@ export const inboxTeamExtraKo: InboxTeamExtraLocale = {
   branchInboxFilterBranch: '브랜치',
   branchInboxFilterWorkdesk: '워크데스크',
   branchInboxFilterEmpty: '일치하는 작업이 없습니다',
+  suggestionConfirmBtn: '확인',
 }
 
 export const inboxTeamExtraFr: InboxTeamExtraLocale = {
@@ -83,6 +86,7 @@ export const inboxTeamExtraFr: InboxTeamExtraLocale = {
   branchInboxFilterBranch: 'Branches',
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Aucune tâche correspondante',
+  suggestionConfirmBtn: 'Confirmer',
 }
 
 export const inboxTeamExtraDe: InboxTeamExtraLocale = {
@@ -104,6 +108,7 @@ export const inboxTeamExtraDe: InboxTeamExtraLocale = {
   branchInboxFilterBranch: 'Branches',
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Keine passenden Aufgaben',
+  suggestionConfirmBtn: 'Bestätigen',
 }
 
 export const inboxTeamExtraEs: InboxTeamExtraLocale = {
@@ -125,6 +130,7 @@ export const inboxTeamExtraEs: InboxTeamExtraLocale = {
   branchInboxFilterBranch: 'Ramas',
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'No hay tareas coincidentes',
+  suggestionConfirmBtn: 'Confirmar',
 }
 
 export const inboxTeamExtraRu: InboxTeamExtraLocale = {
@@ -146,6 +152,7 @@ export const inboxTeamExtraRu: InboxTeamExtraLocale = {
   branchInboxFilterBranch: 'Ветки',
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Нет подходящих задач',
+  suggestionConfirmBtn: 'Подтвердить',
 }
 
 export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
@@ -167,4 +174,5 @@ export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
   branchInboxFilterBranch: 'Branches',
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Nenhuma tarefa correspondente',
+  suggestionConfirmBtn: 'Confirmar',
 }

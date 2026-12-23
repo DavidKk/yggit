@@ -315,6 +315,10 @@ export function applyServerUiEffectsToSpotlight(
         if (navigation.router) navigation.router.push(route)
         else if (typeof window !== 'undefined') window.location.href = route
       }
+    } else if (eff.tool === 'apply_project_grouping') {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('yggit:projects_updated'))
+      }
     } else if (eff.tool === 'open_project' && typeof eff.args.url === 'string' && navigation) {
       const url = withDriverModePath(eff.args.url, navigation.mode)
       if (typeof window !== 'undefined') {

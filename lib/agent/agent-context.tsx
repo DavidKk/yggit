@@ -713,7 +713,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
             clientApprovalResolverRef.current = resolve
             setClientPendingApproval(item)
           }),
-        setMessages,
+        setMessages: (updater) => setMessages((messagesRef.current = typeof updater === 'function' ? updater(messagesRef.current) : updater)),
         sendMessage,
       })
     },

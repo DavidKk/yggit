@@ -123,6 +123,102 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
     }
   })
 
+  it('renders Radio options with Confirm button for single-choice send_prompt cards and Checkbox options for multiple selectionMode', async () => {
+    const triggerSuggestionAction = jest.fn().mockResolvedValue(undefined)
+    const singleCard: AgentPersistedSuggestionCard = {
+      id: 'sug_radio_1',
+      title: '合并重复的后端分组',
+      reason: '存在分组重叠',
+      actions: [
+        { id: 'opt_1', label: '确认：sl-backend 并入后端微服务', kind: 'send_prompt', prompt: '方案 1' },
+        { id: 'opt_2', label: '改为：后端微服务并入 sl-backend', kind: 'send_prompt', prompt: '方案 2' },
+      ],
+      status: 'active',
+      createdAt: 1,
+    }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root: Root = createRoot(host)
+
+    try {
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_radio" suggestionCard={singleCard} />
+          </AgentContext.Provider>
+        )
+      })
+
+      const radios = host.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      expect(radios).toHaveLength(2)
+      expect(radios[0].checked).toBe(true)
+
+      await act(async () => {
+        radios[1].click()
+      })
+      expect(triggerSuggestionAction).not.toHaveBeenCalled()
+
+      const confirmBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '确认')
+      expect(confirmBtn).toBeTruthy()
+      await act(async () => {
+        confirmBtn!.click()
+      })
+      expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_radio', 'opt_2')
+
+      // Multi-select mode renders Checkboxes and confirms all checked options
+      triggerSuggestionAction.mockClear()
+      const multiCard: AgentPersistedSuggestionCard = {
+        ...singleCard,
+        id: 'sug_multi_1',
+        selectionMode: 'multiple',
+      }
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_multi" suggestionCard={multiCard} />
+          </AgentContext.Provider>
+        )
+      })
+
+      const checkboxes = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+      expect(checkboxes).toHaveLength(2)
+      await act(async () => {
+        checkboxes[0].click()
+        checkboxes[1].click()
+      })
+      const multiConfirmBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('确认 (2)'))
+      expect(multiConfirmBtn).toBeTruthy()
+      await act(async () => {
+        multiConfirmBtn!.click()
+      })
+      expect(triggerSuggestionAction).toHaveBeenNthCalledWith(1, 'msg_multi', 'opt_1', undefined)
+      expect(triggerSuggestionAction).toHaveBeenNthCalledWith(2, 'msg_multi', 'opt_2', undefined)
+
+      // Once triggered/confirmed, all choice controls and confirm/dismiss buttons are locked
+      triggerSuggestionAction.mockClear()
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction, dismissSuggestionCard: jest.fn() } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_done" suggestionCard={{ ...singleCard, id: 'sug_done_1', status: 'triggered', triggeredActionId: 'opt_1' }} />
+          </AgentContext.Provider>
+        )
+      })
+      const lockedRadios = host.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      expect(lockedRadios[0].checked).toBe(true)
+      expect(lockedRadios[0].disabled).toBe(true)
+      expect(lockedRadios[1].disabled).toBe(true)
+      expect(host.querySelector('button[aria-label="忽略建议"]')).toBeNull()
+      const lockedConfirmBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '确认')
+      expect(lockedConfirmBtn?.disabled).toBe(true)
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      host.remove()
+    }
+  })
+
   it('renders selectable branchCandidates inside AgentSuggestionCard and forwards checked branch IDs', async () => {
     const triggerSuggestionAction = jest.fn().mockResolvedValue(undefined)
     const dismissSuggestionCard = jest.fn()
