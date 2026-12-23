@@ -20,6 +20,7 @@ import {
   switchTeamProfile,
   syncTeamBindingSnapshot,
   TeamAuthRequiredError,
+  TeamServerUnreachableError,
   TeamTwoFactorRequiredError,
 } from '@/services/team/client-binding'
 
@@ -198,6 +199,22 @@ export const POST = defineApiRoute('post:/api/team/client', async ({ request }) 
           },
         },
         { status: 401 }
+      )
+    }
+    if (error instanceof TeamServerUnreachableError) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: error.code,
+            message: error.message,
+          },
+          data: {
+            profileId: error.profileId,
+            serverOrigin: error.serverOrigin,
+          },
+        },
+        { status: 502 }
       )
     }
     return apiErrorFromThrown(error, 'Failed to connect Team Server')

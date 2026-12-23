@@ -2,6 +2,7 @@ import { extractSpotlightSnapshotFromUiEffects } from '@/lib/agent/agent-message
 import { isFabricatedExecutionReply, resolveFallbackAssistantContent, stripPseudoCardMarkers, type ToolExecutionSummary, type TranslateFn } from '@/lib/agent/agent-reply-fallback'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard } from '@/lib/agent/branch-cleanup-card'
 import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExecutions, hasNewerTurnMessagesAfter } from '@/lib/agent/navigation-cards'
+import { buildProjectGroupingSuggestionCard, extractProjectGroupingExistingGroups, extractProjectGroupingPlan } from '@/lib/agent/project-grouping-card'
 import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentToolCall } from '@/lib/agent/types'
 
 import { type LocalAgentRunRecord, type LocalServerAgentThread, pruneThreadActiveRunsMap, selectPrimaryThreadActiveRun } from './run-store'
@@ -201,6 +202,28 @@ export async function resolveAndBuildCompletedOutcome(params: {
     allowClientFollowUpSuggestion: Boolean(params.repo),
     t: params.t,
   })
+  // Mirror foreground runner: when `analyze_project_groups` succeeded in a background run
+  // without an executed `apply_project_grouping`, attach the interactive `ProjectGroupingBoard` card.
+  let groupingCard: AgentPersistedSuggestionCard | null = null
+  const hasGroupingApplied = params.branchToolRecords.some((r) => r.toolName === 'apply_project_grouping' && r.ok)
+  if (!hasGroupingApplied && !card) {
+    let latestPlan: ReturnType<typeof extractProjectGroupingPlan> = null
+    let latestExistingGroups: string[] | undefined
+    for (const rec of params.branchToolRecords) {
+      if (rec.toolName === 'analyze_project_groups' && rec.ok) {
+        latestPlan = extractProjectGroupingPlan(rec.result) ?? latestPlan
+        latestExistingGroups = extractProjectGroupingExistingGroups(rec.result) ?? latestExistingGroups
+      }
+    }
+    if (latestPlan) {
+      const candidate = buildProjectGroupingSuggestionCard(latestPlan, params.t, { existingGroups: latestExistingGroups })
+      const dismissedTitles = new Set(params.history.filter((m) => m.suggestionCard?.status === 'dismissed').map((m) => m.suggestionCard!.title))
+      if (candidate && !dismissedTitles.has(candidate.title)) {
+        groupingCard = candidate
+      }
+    }
+  }
+  const effectiveCard = card ?? groupingCard
   const fabricated = isFabricatedExecutionReply(params.rawContent, params.toolExecutions)
   const sanitizedCleaned = stripPseudoCardMarkers(params.cleaned)
   const effectiveStalled = params.stalled || fabricated
@@ -216,7 +239,7 @@ export async function resolveAndBuildCompletedOutcome(params: {
       .find((line) => line.trim())
       ?.slice(0, 120) || params.t('gitAgent.agentFallbackEmptyResponse')
   const withLinks = attachNavigationLinksToSuggestionCard({
-    existingCard: card,
+    existingCard: effectiveCard,
     links: deriveNavigationLinksFromToolExecutions(params.branchToolRecords, params.repo),
     title: params.t('gitAgent.navCardCompletedTitle'),
     reason: finalSummary,

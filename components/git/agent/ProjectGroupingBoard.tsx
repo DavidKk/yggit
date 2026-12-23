@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuEyeOff, LuFolder, LuFolderGit2, LuGripVertical, LuRotateCcw, LuSearch, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Tooltip } from '@/components/sk'
+import { Badge, Button, Checkbox, Tooltip } from '@/components/sk'
 import { reorderGroupingItems } from '@/lib/agent/project-grouping-card'
 import type { AgentProjectGroupingCardData, AgentProjectGroupingItem } from '@/lib/agent/types'
 import { getGitDriver } from '@/lib/git/driver'
@@ -17,6 +17,8 @@ interface Props {
   compact?: boolean
   readonly?: boolean
   disabled?: boolean
+  /** Use in-place checkboxes (no rows disappear when unchecked) instead of close/skip buttons. */
+  selectionMode?: 'exclude' | 'checkbox'
   onChange: (nextPlan: AgentProjectGroupingCardData) => void
 }
 
@@ -31,7 +33,8 @@ interface GroupBucket {
  * Supports ordered vertical project rows, cross-folder drag-and-drop with hover auto-collapse/expand,
  * creating/picking destination groups, and skipping individual items or entire groups.
  */
-export function ProjectGroupingBoard({ plan, compact = false, readonly = false, disabled = false, onChange }: Props) {
+export function ProjectGroupingBoard({ plan, compact = false, readonly = false, disabled = false, selectionMode = 'exclude', onChange }: Props) {
+  const isCheckboxMode = selectionMode === 'checkbox'
   const t = useT()
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -46,7 +49,6 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
     if (unresolved.length === 0) return
     const sig = unresolved.map((item) => item.projectId).join(',')
     if (hydratedSigRef.current === sig) return
-    hydratedSigRef.current = sig
     let active = true
     void (async () => {
       try {
@@ -55,6 +57,7 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
         const projects = catalog.projects || []
         const folders = catalog.folders || []
         if (!active || projects.length === 0) return
+        hydratedSigRef.current = sig
         const byId = new Map(projects.map((project) => [project.id, project]))
         let changed = false
         const current = planRef.current
@@ -109,7 +112,7 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
       return created
     }
 
-    for (const item of activeItems) {
+    for (const item of isCheckboxMode ? plan.items : activeItems) {
       const target = item.targetGroup.trim()
       if (!target) continue
       const bucket = ensureBucket(target)
@@ -120,7 +123,7 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
     }
 
     return Array.from(map.values()).sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name))
-  }, [activeItems])
+  }, [activeItems, isCheckboxMode, plan.items])
 
   const itemsByGroup = useMemo(() => {
     const map = new Map<string, AgentProjectGroupingItem[]>()
@@ -172,6 +175,16 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
       ...plan,
       items: updater(plan.items),
     })
+  }
+
+  const toggleGroupSelection = (groupName: string, nextChecked: boolean) => {
+    if (readonly || disabled) return
+    updateItems((items) => items.map((item) => (item.targetGroup === groupName ? { ...item, excluded: !nextChecked } : item)))
+  }
+
+  const toggleProjectSelection = (projectId: string, nextChecked: boolean) => {
+    if (readonly || disabled) return
+    updateItems((items) => items.map((item) => (item.projectId === projectId ? { ...item, excluded: !nextChecked } : item)))
   }
 
   const skipProject = (projectId: string) => {
@@ -301,7 +314,7 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
         </div>
       </div>
 
-      <div className="text-[10.5px] text-ink-soft leading-tight">{t('gitAgent.projectGroupingDragHint')}</div>
+      {!isCheckboxMode && <div className="text-[10.5px] text-ink-soft leading-tight">{t('gitAgent.projectGroupingDragHint')}</div>}
 
       <div ref={scrollRef} onDragOver={dnd.onListDragOver} className={cn('flex flex-col gap-1.5 overflow-y-auto pr-0.5', compact ? 'max-h-72' : 'max-h-[420px]')}>
         {filteredBuckets.map((bucket) => {
@@ -344,10 +357,29 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
                   <LuFolder className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                   <span className="truncate text-[11px] font-semibold text-ink">{bucket.name}</span>
                   <Badge tone="neutral" size="mini" dot={false} className="shrink-0 tabular-nums">
-                    {bucket.items.length}
+                    {isCheckboxMode ? `${bucket.items.filter((it) => !it.excluded).length}/${bucket.items.length}` : bucket.items.length}
                   </Badge>
                 </button>
-                {!disabled && bucket.items.length > 0 && (
+                {isCheckboxMode &&
+                  !disabled &&
+                  bucket.items.length > 0 &&
+                  (() => {
+                    const checkedInGroup = bucket.items.filter((it) => !it.excluded).length
+                    const allChecked = checkedInGroup === bucket.items.length
+                    const someChecked = checkedInGroup > 0 && !allChecked
+                    return (
+                      <span onClick={(event) => event.stopPropagation()} className="ml-auto inline-flex shrink-0 items-center">
+                        <Checkbox
+                          size="sm"
+                          checked={allChecked}
+                          indeterminate={someChecked}
+                          aria-label={`${bucket.name}`}
+                          onCheckedChange={(checked) => toggleGroupSelection(bucket.name, Boolean(checked))}
+                        />
+                      </span>
+                    )
+                  })()}
+                {!isCheckboxMode && !disabled && bucket.items.length > 0 && (
                   <Tooltip content={t('gitAgent.projectGroupingSkipGroupTip')} placement="top">
                     <button
                       type="button"
@@ -391,6 +423,7 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
                             className={cn(
                               'relative flex items-center gap-1.5 px-2.5 py-1 text-[11px] transition-colors select-none',
                               wasMoved ? 'bg-accent/8 text-ink' : 'hover:bg-[var(--overlay-06)] text-ink',
+                              isCheckboxMode && item.excluded && 'opacity-55',
                               !disabled && 'cursor-grab active:cursor-grabbing',
                               isBeingDragged && 'opacity-45'
                             )}
@@ -402,7 +435,18 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
                             {wasMoved && (
                               <span className="shrink-0 rounded bg-accent/15 px-1 py-0.2 text-[9.5px] font-medium text-accent">{t('gitAgent.projectGroupingModifiedBadge')}</span>
                             )}
-                            {!disabled && (
+                            {isCheckboxMode && (
+                              <span onClick={(event) => event.stopPropagation()} className="ml-auto inline-flex shrink-0 items-center">
+                                <Checkbox
+                                  size="sm"
+                                  checked={!item.excluded}
+                                  disabled={disabled}
+                                  aria-label={item.projectName}
+                                  onCheckedChange={(checked) => toggleProjectSelection(item.projectId, Boolean(checked))}
+                                />
+                              </span>
+                            )}
+                            {!isCheckboxMode && !disabled && (
                               <button
                                 type="button"
                                 draggable={false}
@@ -430,7 +474,7 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
         })}
       </div>
 
-      {skippedItems.length > 0 && (
+      {!isCheckboxMode && skippedItems.length > 0 && (
         <div className="rounded-md border border-line/70 bg-panel-2/60 px-2.5 py-1.5" data-testid="grouping-skipped-tray">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <button

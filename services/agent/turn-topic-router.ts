@@ -37,9 +37,6 @@ export interface TurnRoutingResult {
 
 const ROUTER_TIMEOUT_MS = 600
 const MIN_STEER_CONFIDENCE = 0.78
-const STEER_STRONG_CUES_RE =
-  /^(?:停一下|算了|取消|别查了?|不用查了?|不要查|改查|把刚才)|^(?:stop|cancel|abort|never\s*mind|instead)\b|^(?:等下|等等)[，,\s]+(?:刚才|上面|那个|别|不用|只)/i
-const FOLLOWUP_COMPLETED_CUES_RE = /(?:刚才那个|上面那个|那条检查|那次检查|推送的结果|分组结果|上次结果)/i
 
 export type SmallRouterClassifier = (prompt: string, signal: AbortSignal) => Promise<string>
 
@@ -115,17 +112,8 @@ export async function classifyIncomingChatTurn(
     }
   }
 
-  // Tier 1: Fast path when nothing is active and prompt does not ask to follow up a pushed card
+  // Tier 1: Fast path when nothing is active (no keyword guessing; explicit bindings already ran in Tier 0)
   if (ctx.activeRuns.length === 0) {
-    if (ctx.recentFinishedRuns.length > 0 && FOLLOWUP_COMPLETED_CUES_RE.test(trimmedPrompt)) {
-      return {
-        decision: 'followup_completed',
-        targetRunId: ctx.recentFinishedRuns[0].runId,
-        confidence: 0.82,
-        reason: 'Follow-up reference to recent completed task summary',
-        source: 'heuristic',
-      }
-    }
     return {
       decision: 'new_topic',
       confidence: 1,
@@ -134,18 +122,7 @@ export async function classifyIncomingChatTurn(
     }
   }
 
-  // Tier 2: High-confidence deterministic steer heuristic when a single run is active
-  if (ctx.activeRuns.length === 1 && STEER_STRONG_CUES_RE.test(trimmedPrompt)) {
-    return {
-      decision: 'steer_active',
-      targetRunId: ctx.activeRuns[0].runId,
-      confidence: 0.88,
-      reason: 'High-confidence interruption/correction phrase for single active run',
-      source: 'heuristic',
-    }
-  }
-
-  // Tier 3: Bounded small-model classification with strict timeout & safe fallback
+  // Tier 2: Bounded small-model classification with strict timeout & safe fallback
   const llmTarget = options?.llmTarget
   const hasClassifier = Boolean(options?.classifierOverride || llmTarget)
   if (!hasClassifier) {

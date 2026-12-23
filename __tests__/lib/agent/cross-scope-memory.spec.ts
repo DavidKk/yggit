@@ -112,7 +112,7 @@ describe('Cross-scope continuous Agent context, L0/L1/L2 memory, and Phase 1-3 p
     expect(promptBlock).toContain('Mutating tools default strictly to this active repository')
   })
 
-  it('recognizes deictic recall cues and retrieves relevant cross-scope L1 digests across all 10 Yggit locales under <20ms (Phase 2)', () => {
+  it('retrieves relevant cross-scope L1 digests via entity/scope/BM25 across all 10 Yggit locales without keyword regexes (Phase 2)', () => {
     const cuesByLocale: Record<(typeof LOCALES)[number], string> = {
       en: 'Follow the same approach as ticket-janitor earlier',
       zh: '按照刚才 ticket-janitor 的做法来处理这个分支目录树',
@@ -143,7 +143,7 @@ describe('Cross-scope continuous Agent context, L0/L1/L2 memory, and Phase 1-3 p
     const start = performance.now()
     for (const locale of LOCALES) {
       const q = cuesByLocale[locale]
-      expect(hasDeicticCrossScopeCue(q)).toBe(true)
+      expect(hasDeicticCrossScopeCue(q)).toBe(false)
       const route = resolveCrossScopeContext({
         prompt: q,
         activeProjectKey: 'local:remote:org/admin',

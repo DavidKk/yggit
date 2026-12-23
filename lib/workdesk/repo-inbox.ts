@@ -1,0 +1,206 @@
+import type { RepoInboxSeverity, RepoInboxTask, RepoInboxTaskKind } from '@/lib/git/branch-inbox'
+import type { WorkdeskAgentTask, WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
+import { isWorkdeskTargetIgnoredInList } from '@/lib/workdesk/ignored-targets'
+import type { WorkdeskIgnoredTarget, WorkdeskStoreData, WorkItem } from '@/lib/workdesk/types'
+
+/**
+ * Maps real-time Git Inbox task kinds to canonical Workdesk card/rule IDs
+ * so overlapping signals are deduplicated and share Workdesk ignore state.
+ */
+const INBOX_KIND_TO_WORKDESK_TASK_ID: Partial<Record<RepoInboxTaskKind, string>> = {
+  sensitive: 'review-sensitive-secrets',
+  case_issue: 'standard-case-sensitivity',
+  worktree: 'review-pending-commits',
+  secondary_worktree: 'worktree-parallel-dev',
+  remote_update: 'sync-default-branches',
+  branch_conflict: 'merge-diverged-branches',
+}
+
+export function resolveWorkdeskTaskIdForInboxKind(kind: RepoInboxTaskKind): string | undefined {
+  return INBOX_KIND_TO_WORKDESK_TASK_ID[kind]
+}
+
+function normalizeToken(value?: string): string {
+  return (value || '')
+    .trim()
+    .replace(/[\\/]+$/, '')
+    .toLowerCase()
+}
+
+function extractAliasFromRepo(repo: string, displayPath?: string): string {
+  const source = (displayPath || repo || '').trim().replace(/[\\/]+$/, '')
+  if (!source) return ''
+  const parts = source.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] || source
+}
+
+/**
+ * Matches a Workdesk finding/item/agent-match against the currently opened repository
+ * across Local paths, Edge IDs, remote slugs, and repository aliases.
+ */
+export function matchesWorkdeskRepo(entry: { repoId?: string; repoAlias?: string; repoKey?: string }, repo: string, displayPath?: string): boolean {
+  const repoToken = normalizeToken(repo)
+  const displayToken = normalizeToken(displayPath)
+  const aliasToken = normalizeToken(extractAliasFromRepo(repo, displayPath))
+  if (!repoToken && !displayToken) return false
+
+  const entryId = normalizeToken(entry.repoId || entry.repoKey)
+  const entryAlias = normalizeToken(entry.repoAlias)
+
+  if (entryId && (entryId === repoToken || (displayToken && entryId === displayToken))) return true
+  if (entryAlias && aliasToken && entryAlias === aliasToken) return true
+  if (entryAlias && (repoToken.endsWith(`/${entryAlias}`) || repoToken.endsWith(`\\${entryAlias}`))) return true
+  if (entryId && aliasToken && (entryId.endsWith(`/${aliasToken}`) || entryId.endsWith(`\\${aliasToken}`))) return true
+  // Handle mode-prefixed agent match keys such as "local:/path/to/repo" or "edge:edge_123"
+  const strippedEntryId = entryId.replace(/^(?:local|edge):/, '')
+  if (strippedEntryId && (strippedEntryId === repoToken || (displayToken && strippedEntryId === displayToken))) return true
+  return false
+}
+
+function mapMatchSeverity(severity: WorkdeskAgentTaskMatch['severity']): RepoInboxSeverity {
+  if (severity === 'blocking') return 'fail'
+  if (severity === 'warning') return 'warn'
+  return 'accent'
+}
+
+function mapWorkItemSeverity(state: 'safe' | 'warn' | 'bad'): RepoInboxSeverity {
+  if (state === 'bad') return 'fail'
+  if (state === 'warn') return 'warn'
+  return 'neutral'
+}
+
+function severityRank(severity: RepoInboxSeverity): number {
+  if (severity === 'fail') return 3
+  if (severity === 'warn') return 2
+  if (severity === 'accent') return 1
+  return 0
+}
+
+/**
+ * Unifies real-time single-repo Git Inbox signals with persisted Workdesk rule cards
+ * and Agent Watch task matches for the active repository.
+ *
+ * - Overlapping Workdesk cards are skipped when a fresher real-time Inbox task already covers them,
+ *   while attaching `workdeskTaskId` onto the surviving real-time row for traceability.
+ * - Repositories ignored inside Workdesk are hidden consistently across both sources.
+ */
+export function mergeWorkdeskIntoRepoInbox(params: {
+  realtimeTasks: readonly RepoInboxTask[]
+  store?: WorkdeskStoreData | null
+  agentTasks?: readonly WorkdeskAgentTask[]
+  ignoredTargets?: readonly WorkdeskIgnoredTarget[]
+  repo: string
+  displayPath?: string
+}): RepoInboxTask[] {
+  const { realtimeTasks, store, agentTasks = [], ignoredTargets = [], repo, displayPath } = params
+  const effectiveIgnored = store?.ignoredTargets?.length ? [...store.ignoredTargets, ...ignoredTargets] : ignoredTargets
+  const repoAlias = extractAliasFromRepo(repo, displayPath)
+
+  // 1. Filter real-time tasks ignored in Workdesk and annotate canonical Workdesk task IDs
+  const coveredWorkdeskIds = new Set<string>()
+  const merged: RepoInboxTask[] = []
+
+  for (const task of realtimeTasks) {
+    const canonicalId = task.workdeskTaskId || resolveWorkdeskTaskIdForInboxKind(task.kind)
+    if (canonicalId && isWorkdeskTargetIgnoredInList(effectiveIgnored, canonicalId, repo, repoAlias)) {
+      continue
+    }
+    if (canonicalId) {
+      coveredWorkdeskIds.add(canonicalId)
+    }
+    merged.push({
+      ...task,
+      source: task.source || 'git',
+      ...(canonicalId ? { workdeskTaskId: canonicalId } : {}),
+    })
+  }
+
+  // 2. Project active Workdesk rule cards scoped to this repository
+  if (store?.cards && Array.isArray(store.cards)) {
+    const allItems = Array.isArray(store.items) ? store.items : []
+    const itemsById = new Map<string, WorkItem>(allItems.map((item) => [item.id, item]))
+    const repoItems = allItems.filter((item) => matchesWorkdeskRepo(item, repo, displayPath))
+
+    for (const card of store.cards) {
+      if (card.hidden || card.state === 'archived' || card.state === 'completed') continue
+      if (coveredWorkdeskIds.has(card.id)) continue
+      if (isWorkdeskTargetIgnoredInList(effectiveIgnored, card.id, repo, repoAlias)) continue
+
+      const matchedItems = card.itemIds.map((id) => itemsById.get(id)).filter((item): item is WorkItem => Boolean(item && matchesWorkdeskRepo(item, repo, displayPath)))
+      // Also match cards whose items array is empty/partial in pre-filtered server responses
+      const effectiveItems = matchedItems.length > 0 ? matchedItems : card.itemIds.length === 0 ? [] : repoItems.filter((item) => item.cardId === card.id)
+      if (effectiveItems.length === 0) continue
+
+      let topSeverity: RepoInboxSeverity = 'neutral'
+      for (const item of effectiveItems) {
+        const s = mapWorkItemSeverity(item.state)
+        if (severityRank(s) > severityRank(topSeverity)) topSeverity = s
+      }
+
+      const firstItem = effectiveItems[0]
+      const priorityBase = topSeverity === 'fail' ? 1850 : topSeverity === 'warn' ? 1150 : 650
+
+      merged.push({
+        id: `inbox:workdesk:rule:${card.id}`,
+        kind: 'workdesk_rule',
+        source: card.categorySource === 'agent' ? 'agent' : 'rule',
+        severity: topSeverity,
+        priorityScore: priorityBase + Math.min(effectiveItems.length, 50),
+        title: card.title,
+        detail: firstItem?.summary || card.summary,
+        countLabel: effectiveItems.length > 1 ? String(effectiveItems.length) : undefined,
+        workdeskTaskId: card.id,
+        meta: {
+          workdeskCardTitle: card.title,
+          workdeskItemCount: effectiveItems.length,
+          workdeskState: card.state,
+          workdeskCategory: card.categoryId,
+          matchSummary: firstItem?.name ? `${firstItem.name}: ${firstItem.summary}` : card.summary,
+          issuePaths: firstItem?.paths?.slice(0, 4),
+        },
+      })
+    }
+  }
+
+  // 3. Project enabled Workdesk Agent Watch task matches scoped to this repository
+  for (const task of agentTasks) {
+    if (!task.enabled) continue
+    if (isWorkdeskTargetIgnoredInList(effectiveIgnored, task.id, repo, repoAlias)) continue
+    const matches = (task.lastResults || []).filter((m) => matchesWorkdeskRepo(m, repo, displayPath))
+    if (matches.length === 0) continue
+
+    let topSeverity: RepoInboxSeverity = 'accent'
+    let topMatch = matches[0]
+    for (const m of matches) {
+      const s = mapMatchSeverity(m.severity)
+      if (severityRank(s) > severityRank(topSeverity)) {
+        topSeverity = s
+        topMatch = m
+      }
+    }
+
+    const priorityBase = topSeverity === 'fail' ? 2050 : topSeverity === 'warn' ? 1250 : 880
+    merged.push({
+      id: `inbox:workdesk:agent:${task.id}`,
+      kind: 'workdesk_agent',
+      source: 'agent',
+      severity: topSeverity,
+      priorityScore: priorityBase + Math.min(matches.length, 50),
+      title: task.title,
+      detail: topMatch.summary,
+      countLabel: matches.length > 1 ? String(matches.length) : undefined,
+      branchName: topMatch.branch,
+      workdeskTaskId: task.id,
+      meta: {
+        workdeskCardTitle: task.title,
+        workdeskItemCount: matches.length,
+        workdeskCategory: task.category,
+        matchSummary: topMatch.summary,
+        issuePaths: topMatch.paths?.slice(0, 4),
+        lastCommitSubject: topMatch.summary,
+      },
+    })
+  }
+
+  return merged.sort((a, b) => b.priorityScore - a.priorityScore || a.id.localeCompare(b.id))
+}

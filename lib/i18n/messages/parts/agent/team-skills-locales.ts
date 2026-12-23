@@ -106,6 +106,21 @@ export interface TeamSkillMessages {
   branchInboxTipAheadMeta?: string
   branchInboxTipAheadHint?: string
   branchInboxTipOwnerLabel?: string
+  branchInboxWorkdeskTag?: string
+  branchInboxWorkdeskAgentTag?: string
+  branchInboxOpenWorkdeskTooltip?: string
+  branchInboxTipWorkdeskRuleTitle?: string
+  branchInboxTipWorkdeskRuleHint?: string
+  branchInboxTipWorkdeskAgentTitle?: string
+  branchInboxTipWorkdeskAgentHint?: string
+  branchInboxFilterLabel?: string
+  branchInboxFilterAll?: string
+  branchInboxFilterAlerts?: string
+  branchInboxFilterMr?: string
+  branchInboxFilterWorktree?: string
+  branchInboxFilterBranch?: string
+  branchInboxFilterWorkdesk?: string
+  branchInboxFilterEmpty?: string
 }
 
 export const teamSkillsEn: Required<TeamSkillMessages> = {
@@ -217,6 +232,21 @@ export const teamSkillsEn: Required<TeamSkillMessages> = {
   branchInboxTipAheadMeta: '+{ahead} commit(s) ahead of trunk without an open MR',
   branchInboxTipAheadHint: 'Click to review net diff and launch Quick MR',
   branchInboxTipOwnerLabel: 'Owner',
+  branchInboxWorkdeskTag: 'Workdesk',
+  branchInboxWorkdeskAgentTag: 'Agent',
+  branchInboxOpenWorkdeskTooltip: 'Open Workdesk',
+  branchInboxTipWorkdeskRuleTitle: 'Workdesk Task',
+  branchInboxTipWorkdeskRuleHint: 'Click to open task detail and batch actions in Workdesk',
+  branchInboxTipWorkdeskAgentTitle: 'Workdesk Agent Watch',
+  branchInboxTipWorkdeskAgentHint: 'Click to inspect Agent match evidence and run history in Workdesk',
+  branchInboxFilterLabel: 'Filter by type',
+  branchInboxFilterAll: 'All',
+  branchInboxFilterAlerts: 'Alerts',
+  branchInboxFilterMr: 'MR',
+  branchInboxFilterWorktree: 'Workspace',
+  branchInboxFilterBranch: 'Branches',
+  branchInboxFilterWorkdesk: 'Workdesk',
+  branchInboxFilterEmpty: 'No matching tasks',
 }
 
 export const teamSkillsZh: Required<TeamSkillMessages> = {
@@ -327,6 +357,21 @@ export const teamSkillsZh: Required<TeamSkillMessages> = {
   branchInboxTipAheadMeta: '领先主干 {ahead} 个提交且尚未检测到对应 Open MR',
   branchInboxTipAheadHint: '点击审阅分支整体净变更并快捷提单',
   branchInboxTipOwnerLabel: '负责人',
+  branchInboxWorkdeskTag: '工作台',
+  branchInboxWorkdeskAgentTag: 'Agent',
+  branchInboxOpenWorkdeskTooltip: '打开工作台',
+  branchInboxTipWorkdeskRuleTitle: '工作台任务',
+  branchInboxTipWorkdeskRuleHint: '点击前往工作台查看详情并执行处理',
+  branchInboxTipWorkdeskAgentTitle: '工作台 Agent 巡检命中',
+  branchInboxTipWorkdeskAgentHint: '点击前往工作台查看命中证据与运行记录',
+  branchInboxFilterLabel: '按类型筛选',
+  branchInboxFilterAll: '全部',
+  branchInboxFilterAlerts: '告警',
+  branchInboxFilterMr: 'MR',
+  branchInboxFilterWorktree: '工作区',
+  branchInboxFilterBranch: '分支',
+  branchInboxFilterWorkdesk: '工作台',
+  branchInboxFilterEmpty: '当前筛选下暂无任务',
 }
 
 export const teamSkillsCht: Required<TeamSkillMessages> = {
@@ -437,4 +482,19 @@ export const teamSkillsCht: Required<TeamSkillMessages> = {
   branchInboxTipAheadMeta: '領先主幹 {ahead} 個提交且尚未偵測到對應 Open MR',
   branchInboxTipAheadHint: '點擊審閱分支整體淨異動並快捷發起 MR',
   branchInboxTipOwnerLabel: '負責人',
+  branchInboxWorkdeskTag: '工作台',
+  branchInboxWorkdeskAgentTag: 'Agent',
+  branchInboxOpenWorkdeskTooltip: '開啟工作台',
+  branchInboxTipWorkdeskRuleTitle: '工作台任務',
+  branchInboxTipWorkdeskRuleHint: '點擊前往工作台檢視詳情並執行處理',
+  branchInboxTipWorkdeskAgentTitle: '工作台 Agent 巡檢命中',
+  branchInboxTipWorkdeskAgentHint: '點擊前往工作台檢視命中證據與執行紀錄',
+  branchInboxFilterLabel: '依類型篩選',
+  branchInboxFilterAll: '全部',
+  branchInboxFilterAlerts: '告警',
+  branchInboxFilterMr: 'MR',
+  branchInboxFilterWorktree: '工作區',
+  branchInboxFilterBranch: '分支',
+  branchInboxFilterWorkdesk: '工作台',
+  branchInboxFilterEmpty: '目前篩選下暫無任務',
 }

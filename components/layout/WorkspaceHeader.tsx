@@ -156,10 +156,13 @@ export function WorkspaceHeader() {
       await switchProfile(profileId)
       notify.success((t('gitAgent.teamSwitchedWorkspaceToast') || 'Switched to {name}').replace('{name}', displayName))
     } catch (err) {
-      const typedErr = err as Error & { code?: string; profileId?: string }
+      const typedErr = err as Error & { code?: string; profileId?: string; serverOrigin?: string }
       if (typedErr?.code === 'TEAM_AUTH_REQUIRED') {
         notify.info(t('gitAgent.teamAuthRequiredToast') || 'Session expired. Please sign in again.')
         handleOpenSettings(`/settings/team/${encodeURIComponent(typedErr.profileId || profileId)}`)
+      } else if (typedErr?.code === 'TEAM_SERVER_UNREACHABLE') {
+        const origin = typedErr.serverOrigin || teamProfiles.find((p) => p.id === profileId)?.serverOrigin || displayName
+        notify.error((t('gitAgent.teamServerUnreachableToast') || 'Cannot reach Team Server at {origin}. Ensure it is running and try again.').replace('{origin}', origin))
       } else {
         notify.error(typedErr?.message || String(err))
       }
@@ -220,30 +223,34 @@ export function WorkspaceHeader() {
           <Menu.Portal>
             <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
               <Menu.Popup aria-label={profileLabel} className={dropdownPopupClass}>
-                <div className="flex flex-col gap-0.5 px-2.5 py-1.5 text-xs">
-                  <div className="flex items-center gap-1.5 font-medium text-ink">
-                    {isPausedTeamSession ? (
-                      <LuLaptop className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                    ) : (
-                      <LuUser className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                    )}
-                    <span className="max-w-40 truncate">{profileLabel}</span>
-                  </div>
-                  {activeUser ? (
-                    <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
-                      @{activeUser.username}
-                      {activeUser.source === 'team' && (teamStatus.governance?.teamName || teamStatus.teamName)
-                        ? ` · ${teamStatus.governance?.teamName || teamStatus.teamName}`
-                        : ''}
-                    </span>
-                  ) : isPausedTeamSession && teamStatus.savedUser?.username ? (
-                    <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
-                      @{teamStatus.savedUser.username}
-                      {teamStatus.teamName ? ` · ${teamStatus.teamName}` : ''}
-                    </span>
-                  ) : null}
-                </div>
-                <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
+                {!(effectiveMode === 'local' && teamProfiles.length > 0 && !activeUser) ? (
+                  <>
+                    <div className="flex flex-col gap-0.5 px-2.5 py-1.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-medium text-ink">
+                        {isPausedTeamSession ? (
+                          <LuLaptop className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                        ) : (
+                          <LuUser className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                        )}
+                        <span className="max-w-40 truncate">{profileLabel}</span>
+                      </div>
+                      {activeUser ? (
+                        <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
+                          @{activeUser.username}
+                          {activeUser.source === 'team' && teamProfiles.length === 0 && (teamStatus.governance?.teamName || teamStatus.teamName)
+                            ? ` · ${teamStatus.governance?.teamName || teamStatus.teamName}`
+                            : ''}
+                        </span>
+                      ) : isPausedTeamSession && teamStatus.savedUser?.username ? (
+                        <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
+                          @{teamStatus.savedUser.username}
+                          {teamStatus.teamName ? ` · ${teamStatus.teamName}` : ''}
+                        </span>
+                      ) : null}
+                    </div>
+                    <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
+                  </>
+                ) : null}
 
                 {effectiveMode === 'local' && teamProfiles.length > 0 ? (
                   <>

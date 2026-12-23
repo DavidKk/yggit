@@ -518,8 +518,9 @@ describe('MR/PR API fail-closed policy & UI components', () => {
         )
       })
 
-      const mrBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('!720'))
+      const mrBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'MR')
       expect(mrBtn).toBeTruthy()
+      expect(mrBtn?.textContent).not.toContain('720')
       act(() => {
         mrBtn!.click()
       })

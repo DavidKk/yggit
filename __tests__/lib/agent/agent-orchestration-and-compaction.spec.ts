@@ -128,11 +128,11 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
 
     const mergedQueryPruned = selectRelevantTools('查已经合并到 MASTER 的分支', sampleTools, 'compact').map((t) => t.function.name)
     expect(mergedQueryPruned).toContain('get_merged_branches')
-    expect(mergedQueryPruned).toContain('check_branch_containment')
-    expect(mergedQueryPruned).toContain('get_today_merges')
-    expect(mergedQueryPruned).not.toContain('yggit_merge_branch')
+    expect(mergedQueryPruned).toContain('yggit_audit_branches')
+    expect(mergedQueryPruned).not.toContain('set_ui_theme')
+    expect(mergedQueryPruned).not.toContain('open_project')
 
-    // Contextual follow-up without explicit keywords preserves domain branch tools from prior turns
+    // Contextual follow-up without explicit keywords preserves branch tools from prior turns via BM25 + history
     const followUpPruned = selectRelevantTools('帮我删除上面列出的前两个', sampleTools, 'compact', [
       { id: 'u1', role: 'user', content: '查已经合并到 master 的分支', createdAt: 1 },
       { id: 'a1', role: 'assistant', content: '已找到 8 个分支...', createdAt: 2 },
@@ -142,7 +142,7 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
     expect(followUpPruned).toContain('yggit_cleanup_branches')
     expect(followUpPruned).toContain('get_merged_branches')
 
-    // Contextual follow-up mentioning overlapping keywords (e.g. commit/switch) still keeps prior branch domain tools
+    // Contextual follow-up preserves previously invoked tools from tool messages without hardcoded intent regexes
     const mixedFollowUpPruned = selectRelevantTools('帮我看一下上面这些分支的提交记录', sampleTools, 'compact', [
       { id: 'u1', role: 'user', content: '查已经合并到 master 的分支', createdAt: 1 },
       {
@@ -154,9 +154,8 @@ describe('Agent runtime policy, compaction, weak-model pruning, and isolated sub
         createdAt: 2,
       },
     ]).map((t) => t.function.name)
-    expect(mixedFollowUpPruned).toContain('get_recent_commits')
+    expect(mixedFollowUpPruned).toContain('find_commits')
     expect(mixedFollowUpPruned).toContain('get_merged_branches')
-    expect(mixedFollowUpPruned).toContain('yggit_cleanup_branches')
 
     // Follow-up compaction preserves quotedMessage + deferred approvalCard summaries and never emits orphaned leading tool messages
     const compactedFollowUp = compactHistoryForModel(

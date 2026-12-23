@@ -3,6 +3,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 import { toolEmbeddingKo } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusKo } from './general-menus-locales-cjk'
+import { inboxTeamExtraKo } from './inbox-team-extra-locales'
 import { memoryKo } from './memory-locales'
 import { permissionsKo } from './permissions-locales-cjk'
 import { quoteKo } from './quote-locales'
@@ -475,5 +476,6 @@ export const gitAgentKo: { gitAgent: GitAgentMessages } = {
     ...toolEmbeddingKo,
     ...memoryKo,
     ...systemPromptKo,
+    ...inboxTeamExtraKo,
   },
 }

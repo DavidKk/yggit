@@ -44,7 +44,7 @@ import { isModelAllowed, type ModelFilterOptions } from './model-filter'
 import { sendAgentCompletion } from './openapi-client'
 import type { AgentRuntimePermissionConfig } from './permissions'
 import type { ProjectGroupingPlan } from './project-categorizer'
-import { buildProjectGroupingSuggestionCard, extractProjectGroupingExistingGroups, extractProjectGroupingPlan } from './project-grouping-card'
+import { extractProjectGroupingExistingGroups, extractProjectGroupingPlan, resolveProjectGroupingTurnCards } from './project-grouping-card'
 import { projectTurnTools } from './project-turn-tools'
 import { RedactionEngine } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
@@ -621,9 +621,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
           latestGroupingPlan = extractProjectGroupingPlan(toolExec.result) ?? latestGroupingPlan
           latestGroupingExistingGroups = extractProjectGroupingExistingGroups(toolExec.result) ?? latestGroupingExistingGroups
         }
-        if (tc.function.name === 'apply_project_grouping') {
-          hasGroupingMutation = true
-        }
+        if (tc.function.name === 'apply_project_grouping' && toolExec.ok && !deferredApproval) hasGroupingMutation = true
         const branchReport = toolExec.ok ? extractBranchQueryReportFromToolResult(tc.function.name, toolExec.result) : null
         if (branchReport) latestBranchReport = branchReport
         recordBranchToolResult(branchToolRecords, tc.function.name, preparedCalls[i].parsedArgs, toolExec.ok, toolExec.result)
@@ -747,6 +745,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       branchToolRecords,
       allowedToolNames,
       hasPageCard: Boolean(pageCard),
+      explicitCleanup: strategy.executionPlan?.intent === 'cleanup_or_delete',
       deferredApproval,
       latestSuggestionCard,
       resolveBranchPreview,
@@ -770,19 +769,19 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       hitLoopGuard,
       t: tNow,
     })
-    const deferredCard = resolvedDeferred
-      ? {
-          approval: resolvedDeferred.approval,
-          calls: resolvedDeferred.calls,
-          repo: session.repo || repo || undefined,
-          status: 'pending' as const,
-        }
+    const { effectiveDeferred, finalSuggestionCard } = resolveProjectGroupingTurnCards({
+      hasGroupingMutation,
+      hasPageCard: Boolean(pageCard),
+      resolvedDeferred,
+      latestGroupingPlan,
+      latestGroupingExistingGroups,
+      dismissedTitles,
+      resolvedSuggestionCard,
+      t: tNow,
+    })
+    const deferredCard = effectiveDeferred
+      ? { approval: effectiveDeferred.approval, calls: effectiveDeferred.calls, repo: session.repo || repo || undefined, status: 'pending' as const }
       : undefined
-    const groupingSuggestionCard =
-      !hasGroupingMutation && !pageCard && !resolvedDeferred && latestGroupingPlan
-        ? buildProjectGroupingSuggestionCard(latestGroupingPlan, tNow, { existingGroups: latestGroupingExistingGroups })
-        : null
-    const finalSuggestionCard = groupingSuggestionCard && !dismissedTitles.has(groupingSuggestionCard.title) ? groupingSuggestionCard : resolvedSuggestionCard
     const totalDurationMs = Date.now() - runStartedAt
     if (activeTaskId) await completeTask(activeTaskId, { tokenUsage: usage })
     setMessages((prev) =>

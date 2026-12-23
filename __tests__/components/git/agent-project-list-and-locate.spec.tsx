@@ -779,4 +779,37 @@ describe('Project list checklist, Markdown project chips, and auto-switch naviga
       resumeItemIds: ['item_warn_1'],
     })
   })
+
+  it('renders GFM Markdown tables in AgentFormattedMessage with inline formatting, alignment, and escaped pipes', async () => {
+    const markdown = [
+      '现有 11 个分组概览：',
+      '',
+      '| 分组 | 说明 | 数量 |',
+      '| :--- | :---: | ---: |',
+      '| **后端微服务** | 含 `a\\|b` 架构 | 10 |',
+      '| 独立工作树与实验 | 工作树与实验性仓库 | 2 |',
+    ].join('\n')
+
+    await act(async () => {
+      root.render(
+        <LocaleProvider initialLocale="zh">
+          <AgentFormattedMessage content={markdown} />
+        </LocaleProvider>
+      )
+    })
+
+    const table = host.querySelector('table')
+    expect(table).not.toBeNull()
+    const headers = Array.from(table!.querySelectorAll<HTMLTableCellElement>('thead th'))
+    expect(headers.map((th) => th.textContent?.trim())).toEqual(['分组', '说明', '数量'])
+    expect(headers.map((th) => th.style.textAlign)).toEqual(['left', 'center', 'right'])
+
+    const rows = Array.from(table!.querySelectorAll('tbody tr'))
+    expect(rows).toHaveLength(2)
+    expect(rows[0].querySelector('strong')?.textContent).toBe('后端微服务')
+    expect(rows[0].querySelector('code')?.textContent).toBe('a|b')
+    expect(rows[0].querySelectorAll('td')[2]?.style.textAlign).toBe('right')
+    expect(rows[0].querySelectorAll('td')[2]?.textContent?.trim()).toBe('10')
+    expect(rows[1].querySelectorAll('td')[0]?.textContent?.trim()).toBe('独立工作树与实验')
+  })
 })

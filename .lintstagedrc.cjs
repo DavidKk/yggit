@@ -21,6 +21,11 @@ module.exports = {
   '**/*.{ts,tsx,mjs}': (files) => {
     const filtered = files.filter(isEslintPath)
     if (filtered.length === 0) return []
-    return `eslint --config eslint.config.mjs --no-warn-ignored ${filtered.map((file) => JSON.stringify(file)).join(' ')}`
+    const cmds = [`eslint --config eslint.config.mjs --no-warn-ignored ${filtered.map((file) => JSON.stringify(file)).join(' ')}`]
+    const agentFiles = filtered.filter((file) => /(^|\/)(lib|services)\/agent\//.test(file.replace(/\\/g, '/')))
+    if (agentFiles.length > 0) {
+      cmds.push(`node scripts/check-no-keyword-intent.mjs ${agentFiles.map((file) => JSON.stringify(file)).join(' ')}`)
+    }
+    return cmds
   },
 }

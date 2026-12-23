@@ -65,8 +65,8 @@ describe('classifyIncomingChatTurn (4-tier topic & intent router)', () => {
     expect(classifierSpy).not.toHaveBeenCalled()
   })
 
-  it('detects strong steer cues deterministically via heuristic when an active run exists', async () => {
-    const classifierSpy = jest.fn()
+  it('routes natural-language interruption cues via small-model classifier instead of keyword heuristics', async () => {
+    const classifierSpy = jest.fn(async () => JSON.stringify({ decision: 'steer_active', targetRunId: 'r1', confidence: 0.92, reason: 'User cancels active scan' }))
     const result = await classifyIncomingChatTurn(
       baseContext({
         prompt: '算了别查了',
@@ -74,10 +74,10 @@ describe('classifyIncomingChatTurn (4-tier topic & intent router)', () => {
       }),
       { classifierOverride: classifierSpy }
     )
+    expect(classifierSpy).toHaveBeenCalledTimes(1)
     expect(result.decision).toBe('steer_active')
     expect(result.targetRunId).toBe('r1')
-    expect(result.source).toBe('heuristic')
-    expect(classifierSpy).not.toHaveBeenCalled()
+    expect(result.source).toBe('small_model')
   })
 
   it('routes ambiguous prompts via small-model classifier and enforces safety fallbacks', async () => {

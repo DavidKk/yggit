@@ -341,11 +341,7 @@ export function formatConcurrentLimitNotice(): string {
   return tNow('gitAgent.concurrentLimitReached')
 }
 
-const CLIENT_STEER_STRONG_CUES_RE =
-  /^(?:停一下|算了|取消|别查了?|不用查了?|不要查|改查|把刚才)|^(?:stop|cancel|abort|never\s*mind|instead)\b|^(?:等下|等等)[，,\s]+(?:刚才|上面|那个|别|不用|只)/i
-const CLIENT_FOLLOWUP_CUES_RE = /(?:刚才那个|上面那个|那条检查|那次检查|推送的结果|分组结果|上次结果)/i
-
-/** Lightweight synchronous client-side 4-tier turn classifier matching server routing rules. */
+/** Lightweight synchronous client-side turn classifier relying solely on explicit bindings (no keyword heuristics). */
 export function classifyClientTurnIntent(params: {
   prompt: string
   explicitMode?: 'auto' | 'new' | 'steer'
@@ -365,14 +361,6 @@ export function classifyClientTurnIntent(params: {
   }
   if (targetId && params.messages.some((m) => m.role === 'assistant' && !m.isStreaming && m.runId === targetId)) {
     return { decision: 'followup_completed', targetRunId: targetId }
-  }
-  const trimmed = params.prompt.trim()
-  if (params.activeRuns.length === 1 && CLIENT_STEER_STRONG_CUES_RE.test(trimmed)) {
-    return { decision: 'steer_active', targetRunId: params.activeRuns[0].runId }
-  }
-  if (params.activeRuns.length === 0 && CLIENT_FOLLOWUP_CUES_RE.test(trimmed)) {
-    const lastCompleted = [...params.messages].reverse().find((m) => m.role === 'assistant' && !m.isStreaming && m.runId)
-    if (lastCompleted?.runId) return { decision: 'followup_completed', targetRunId: lastCompleted.runId }
   }
   return { decision: 'new_topic' }
 }

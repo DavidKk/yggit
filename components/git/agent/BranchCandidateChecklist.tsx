@@ -4,7 +4,7 @@ import React from 'react'
 import { LuCloud, LuGitBranch } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Checkbox } from '@/components/sk'
+import { Checkbox, type CheckboxTone } from '@/components/sk'
 import type { ClientServerPendingApprovalBranchCandidate } from '@/lib/agent/local-server-sync'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { cn } from '@/lib/utils'
@@ -13,11 +13,12 @@ interface BranchCandidateRowsProps {
   candidates: ClientServerPendingApprovalBranchCandidate[]
   selectedSet: ReadonlySet<string>
   disabled?: boolean
+  tone?: CheckboxTone
   onToggleItem: (id: string) => void
 }
 
 /** Shared list rows for reviewing, locating, and toggling branch deletion candidates. */
-export function BranchCandidateRows({ candidates, selectedSet, disabled = false, onToggleItem }: BranchCandidateRowsProps) {
+export function BranchCandidateRows({ candidates, selectedSet, disabled = false, tone = 'accent', onToggleItem }: BranchCandidateRowsProps) {
   const t = useT()
   const spotlight = useOptionalSpotlight()
 
@@ -49,6 +50,7 @@ export function BranchCandidateRows({ candidates, selectedSet, disabled = false,
           <div key={item.id} className={cn('flex items-start gap-2 px-2.5 py-1.5 text-[11px] hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
             <Checkbox
               size="sm"
+              tone={tone}
               checked={checked}
               disabled={disabled}
               onCheckedChange={() => onToggleItem(item.id)}

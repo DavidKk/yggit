@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import {
   LuChevronsDownUp,
   LuChevronsUpDown,
@@ -34,6 +34,11 @@ import type { GitCommitChanges } from '@/lib/git/types'
 import { buildYggitWebDeepLink } from '@/lib/navigation/deep-link'
 
 import type { FileView, WorktreeLayout } from './commitTreeUtils'
+import { useHeaderOverflowPriority } from './useHeaderOverflowPriority'
+
+// Exact hiding priority: MR badge first, file count badge second, then toolbar buttons left-to-right.
+const HEADER_HIDE_ORDER = ['mr', 'count', 'locate', 'search', 'filter', 'layout', 'view', 'expand', 'copy'] as const
+type HeaderItemKey = (typeof HEADER_HIDE_ORDER)[number]
 
 export interface CommitPanelHeaderProps {
   panelTitle: string
@@ -106,6 +111,13 @@ export function CommitPanelHeader({
       : undefined
   const worktreeShortcuts = useWorktreeShortcutLabels()
   const [moreMenuAnchor, setMoreMenuAnchor] = useState<{ x: number; y: number } | null>(null)
+  const headerRef = useRef<HTMLElement>(null)
+  const hiddenHeaderItems = useHeaderOverflowPriority<HeaderItemKey>(
+    headerRef,
+    HEADER_HIDE_ORDER,
+    `${panelTitle}:${badgeCount}:${mrNumber ?? ''}:${isWorktree ? 1 : 0}:${worktreeLayout}:${selectedPath ? 1 : 0}:${conflictFileCount}:${canExpand ? 1 : 0}:${deepLinkHref ? 1 : 0}`
+  )
+  const hideItem = (key: HeaderItemKey) => (hiddenHeaderItems.has(key) ? 'hidden' : 'inline-flex')
   let highestSeverity: ConflictSeverity | undefined
   const resolutionList = Object.values(conflictFileResolutions ?? {})
   const fileSeverityCounts: Record<ConflictSeverity, number> = { critical: 0, high: 0, medium: 0, low: 0 }
@@ -126,149 +138,170 @@ export function CommitPanelHeader({
 
   return (
     <>
-      <header className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-b border-line px-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {isWorktree ? (
-            <LuFolderGit2 className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
-          ) : (
-            <LuGitCommitHorizontal className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
-          )}
-          <h2 className="m-0 shrink-0 whitespace-nowrap text-xs font-semibold text-ink">{panelTitle}</h2>
+      <header ref={headerRef} className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 overflow-hidden border-b border-line px-2">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+          <span data-header-fixed="true" className="inline-flex shrink-0 items-center gap-1.5">
+            {isWorktree ? (
+              <LuFolderGit2 className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+            ) : (
+              <LuGitCommitHorizontal className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+            )}
+            <h2 className="m-0 shrink-0 whitespace-nowrap text-xs font-semibold text-ink">{panelTitle}</h2>
+          </span>
           {changes ? (
-            <Badge tone="neutral" size="mini" dot={false}>
-              {badgeCount}
-            </Badge>
+            <span data-header-item="count" className={`${hideItem('count')} shrink-0 items-center`}>
+              <Badge tone="neutral" size="mini" dot={false}>
+                {badgeCount}
+              </Badge>
+            </span>
           ) : null}
           {!isWorktree && mrNumber && onOpenMrView ? (
-            <Tooltip content={t('git.mr.openDetailAction')}>
-              <Button
-                variant="outline-accent"
-                size="mini"
-                aria-label={t('git.mr.openDetailAction')}
-                className="h-5 w-auto min-w-0 shrink-0 gap-1 px-1.5 font-mono text-[10px]"
-                onClick={onOpenMrView}
-              >
-                <LuGitPullRequest className="size-3 shrink-0" aria-hidden="true" />
-                <span>
-                  {mrProvider === 'gitlab' ? '!' : '#'}
-                  {mrNumber}
-                </span>
-              </Button>
-            </Tooltip>
+            <span data-header-item="mr" className={`${hideItem('mr')} shrink-0 items-center`}>
+              <Tooltip content={t('git.mr.openDetailAction')}>
+                <Button
+                  variant="outline-accent"
+                  size="mini"
+                  aria-label={t('git.mr.openDetailAction')}
+                  className="h-5 w-auto min-w-0 shrink-0 gap-1 px-1.5 font-mono text-[10px]"
+                  onClick={onOpenMrView}
+                >
+                  <LuGitPullRequest className="size-3 shrink-0" aria-hidden="true" />
+                  <span>{mrProvider === 'github' ? 'PR' : 'MR'}</span>
+                </Button>
+              </Tooltip>
+            </span>
           ) : null}
         </div>
-        <div className="flex h-8 items-center justify-end gap-1 [&_button:not([data-severity-popover-trigger])]:size-6">
-          {selectedPath && <GitLocateButton label={t('git.operations.locateCurrentFile') || 'Locate current file'} onLocate={onLocateCurrentFile} />}
+        <div className="flex h-8 shrink-0 items-center justify-end gap-1 [&_button:not([data-severity-popover-trigger])]:size-6">
+          {selectedPath && (
+            <span data-header-item="locate" className={`${hideItem('locate')} shrink-0 items-center`}>
+              <GitLocateButton label={t('git.operations.locateCurrentFile') || 'Locate current file'} onLocate={onLocateCurrentFile} />
+            </span>
+          )}
 
           {/* Main search dropdown for unified mode */}
           {(!isWorktree || worktreeLayout === 'unified') && (
-            <GitSearchDropdown
-              className="mr-0 size-6"
-              label={t('git.project.searchProjects') || 'Search files'}
-              description={t('git.commit.allFiles') || 'Filter by name or path'}
-              placeholder={`${t('git.commit.allFiles') || 'Search files'}…`}
-              value={fileQuery}
-              onChange={setFileQuery}
-            />
+            <span data-header-item="search" className={`${hideItem('search')} shrink-0 items-center`}>
+              <GitSearchDropdown
+                className="mr-0 size-6"
+                label={t('git.project.searchProjects') || 'Search files'}
+                description={t('git.commit.allFiles') || 'Filter by name or path'}
+                placeholder={`${t('git.commit.allFiles') || 'Search files'}…`}
+                value={fileQuery}
+                onChange={setFileQuery}
+              />
+            </span>
           )}
 
           {/* Conflict filter popover (conflicts-only + multi-select severity levels, without extra dropdown chevron) */}
           {!isWorktree && conflictFileCount > 0 && (
-            <ConflictSeverityFilterPopover
-              icon="alert"
-              showChevron={false}
-              showAllTiers
-              highestSeverity={highestSeverity}
-              counts={fileSeverityCounts}
-              selected={selectedSeverities}
-              onChange={(next) => {
-                onSeverityChange(next)
-                if (next.length > 0) setConflictsOnly(true)
-              }}
-              totalConflictCount={conflictFileCount}
-              conflictsOnly={filterConflicts}
-              onConflictsOnlyChange={setConflictsOnly}
-              ariaLabel={t('git.commit.conflictsOnly')}
-              tooltip={conflictsOnlyTooltip}
-            />
+            <span data-header-item="filter" className={`${hideItem('filter')} shrink-0 items-center`}>
+              <ConflictSeverityFilterPopover
+                icon="alert"
+                showChevron={false}
+                showAllTiers
+                highestSeverity={highestSeverity}
+                counts={fileSeverityCounts}
+                selected={selectedSeverities}
+                onChange={(next) => {
+                  onSeverityChange(next)
+                  if (next.length > 0) setConflictsOnly(true)
+                }}
+                totalConflictCount={conflictFileCount}
+                conflictsOnly={filterConflicts}
+                onConflictsOnlyChange={setConflictsOnly}
+                ariaLabel={t('git.commit.conflictsOnly')}
+                tooltip={conflictsOnlyTooltip}
+              />
+            </span>
           )}
 
           {/* Toggle between Split and Unified view mode */}
           {isWorktree && (
-            <Tooltip
-              content={`${worktreeLayout === 'split' ? t('git.operations.switchToUnifiedView') || 'Switch to unified list' : t('git.operations.switchToSplitView') || 'Switch to split panels'} (${worktreeShortcuts.toggleLayout})`}
-            >
-              <Button
-                variant="plain"
-                size="icon"
-                className="size-6 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-ink"
-                aria-label={
-                  worktreeLayout === 'split'
-                    ? t('git.operations.switchToUnifiedView') || 'Switch to unified list'
-                    : t('git.operations.switchToSplitView') || 'Switch to split panels'
-                }
-                aria-keyshortcuts={worktreeShortcuts.toggleLayout}
-                onClick={() => onToggleLayout(worktreeLayout === 'split' ? 'unified' : 'split')}
+            <span data-header-item="layout" className={`${hideItem('layout')} shrink-0 items-center`}>
+              <Tooltip
+                content={`${worktreeLayout === 'split' ? t('git.operations.switchToUnifiedView') || 'Switch to unified list' : t('git.operations.switchToSplitView') || 'Switch to split panels'} (${worktreeShortcuts.toggleLayout})`}
               >
-                {worktreeLayout === 'split' ? <LuRows2 className="size-3.5 text-accent" /> : <LuColumns2 className="size-3.5" />}
-              </Button>
-            </Tooltip>
+                <Button
+                  variant="plain"
+                  size="icon"
+                  className="size-6 text-ink-soft hover:enabled:bg-[var(--overlay-08)] hover:enabled:text-ink"
+                  aria-label={
+                    worktreeLayout === 'split'
+                      ? t('git.operations.switchToUnifiedView') || 'Switch to unified list'
+                      : t('git.operations.switchToSplitView') || 'Switch to split panels'
+                  }
+                  aria-keyshortcuts={worktreeShortcuts.toggleLayout}
+                  onClick={() => onToggleLayout(worktreeLayout === 'split' ? 'unified' : 'split')}
+                >
+                  {worktreeLayout === 'split' ? <LuRows2 className="size-3.5 text-accent" /> : <LuColumns2 className="size-3.5" />}
+                </Button>
+              </Tooltip>
+            </span>
           )}
 
           {/* View switcher dropdown */}
-          <Button
-            variant="plain"
-            size="icon"
-            className="size-6 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
-            aria-label={t('git.commit.fileViewsAria') || 'View options'}
-            tooltip={t('git.commit.fileViewsAria') || 'View options'}
-            onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
-              e.stopPropagation()
-              const rect = e.currentTarget.getBoundingClientRect()
-              setMoreMenuAnchor((prev) => (prev ? null : { x: rect.right, y: rect.bottom + 4 }))
-            }}
-          >
-            <LuPanelsTopLeft className="size-3.5" aria-hidden="true" />
-          </Button>
-
-          {canExpand ? (
+          <span data-header-item="view" className={`${hideItem('view')} shrink-0 items-center`}>
             <Button
               variant="plain"
               size="icon"
-              aria-label={allOpen ? t('git.commit.collapseAll') : t('git.commit.expandAll')}
-              aria-pressed={allOpen}
-              tooltip={allOpen ? t('git.commit.collapseAll') : t('git.commit.expandAll')}
-              onClick={onToggleExpandAll}
+              className="size-6 text-ink-soft hover:enabled:bg-[var(--overlay-08)]"
+              aria-label={t('git.commit.fileViewsAria') || 'View options'}
+              tooltip={t('git.commit.fileViewsAria') || 'View options'}
+              onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+                e.stopPropagation()
+                const rect = e.currentTarget.getBoundingClientRect()
+                setMoreMenuAnchor((prev) => (prev ? null : { x: rect.right, y: rect.bottom + 4 }))
+              }}
             >
-              {allOpen ? <LuChevronsDownUp className="size-3.5" aria-hidden /> : <LuChevronsUpDown className="size-3.5" aria-hidden />}
+              <LuPanelsTopLeft className="size-3.5" aria-hidden="true" />
             </Button>
+          </span>
+
+          {canExpand ? (
+            <span data-header-item="expand" className={`${hideItem('expand')} shrink-0 items-center`}>
+              <Button
+                variant="plain"
+                size="icon"
+                aria-label={allOpen ? t('git.commit.collapseAll') : t('git.commit.expandAll')}
+                aria-pressed={allOpen}
+                tooltip={allOpen ? t('git.commit.collapseAll') : t('git.commit.expandAll')}
+                onClick={onToggleExpandAll}
+              >
+                {allOpen ? <LuChevronsDownUp className="size-3.5" aria-hidden /> : <LuChevronsUpDown className="size-3.5" aria-hidden />}
+              </Button>
+            </span>
           ) : null}
 
           {!isWorktree && deepLinkHref ? (
-            <Button
-              variant="plain"
-              size="icon"
-              data-testid="commit-panel-copy-deeplink-btn"
-              aria-label={t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'}
-              tooltip={t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'}
-              onClick={() => {
-                const origin = typeof window !== 'undefined' ? window.location.origin : ''
-                const fullUrl = origin && deepLinkHref.startsWith('/') ? `${origin}${deepLinkHref}` : deepLinkHref
-                navigator.clipboard
-                  ?.writeText(fullUrl)
-                  .then(() => {
-                    notify.success(t('gitAgent.deepLinkCopiedToast') || 'Copied deep link to clipboard')
-                  })
-                  .catch(() => null)
-              }}
-            >
-              <LuLink2 className="size-3.5" aria-hidden="true" />
-            </Button>
+            <span data-header-item="copy" className={`${hideItem('copy')} shrink-0 items-center`}>
+              <Button
+                variant="plain"
+                size="icon"
+                data-testid="commit-panel-copy-deeplink-btn"
+                aria-label={t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'}
+                tooltip={t('gitAgent.deepLinkCopyBtnTooltip') || 'Copy Deep Link'}
+                onClick={() => {
+                  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+                  const fullUrl = origin && deepLinkHref.startsWith('/') ? `${origin}${deepLinkHref}` : deepLinkHref
+                  navigator.clipboard
+                    ?.writeText(fullUrl)
+                    .then(() => {
+                      notify.success(t('gitAgent.deepLinkCopiedToast') || 'Copied deep link to clipboard')
+                    })
+                    .catch(() => null)
+                }}
+              >
+                <LuLink2 className="size-3.5" aria-hidden="true" />
+              </Button>
+            </span>
           ) : null}
 
-          <Button variant="plain" size="icon" aria-label={t('git.commit.closeTree')} onClick={onClose}>
-            <LuX className="size-3.5" aria-hidden />
-          </Button>
+          <span data-header-fixed="true" className="inline-flex shrink-0 items-center">
+            <Button variant="plain" size="icon" aria-label={t('git.commit.closeTree')} onClick={onClose}>
+              <LuX className="size-3.5" aria-hidden />
+            </Button>
+          </span>
         </div>
       </header>
 

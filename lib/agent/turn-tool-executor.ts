@@ -1,6 +1,7 @@
 import { tNow } from '@/lib/i18n/current'
 import type { WorkdeskBatchProgressSnapshot } from '@/lib/workdesk/batch-queue-types'
 
+import { extractGenericApprovalCandidates, filterGenericItemCallArgs } from './approval-item-candidates'
 import { BRANCH_AUDIT_TOOL_NAME } from './branch-audit-capability'
 import { BRANCH_CLEANUP_SELECTION, type BranchCleanupArgs, branchCleanupCandidateId, extractAuditedBranchesFromToolResult } from './branch-audit-helper'
 import type {
@@ -23,6 +24,7 @@ import { extractProjectCandidatesFromBatchReport } from './project-batch-card'
 import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from './stash-audit-helper'
 import { normalizeToolArgsForExecution } from './tool-pruning'
 import type { ToolExecutionResponse } from './tools'
+import type { AgentProjectGroupingCardData } from './types'
 import type { AgentApprovalCardCall, AgentToolCall, AgentToolDefinition } from './types'
 
 export function prepareTurnToolCall(tc: AgentToolCall, definition: AgentToolDefinition | undefined) {
@@ -49,7 +51,54 @@ export type TurnToolExecOptions = {
   onBatchProgress?: (progress: WorkdeskBatchProgressSnapshot) => void
 }
 
-function applySelectionToCalls(
+/** Build a unified grouping preview payload for both foreground and background approval banners. */
+export function resolveGroupingPreviewFromArgs(
+  args: Record<string, unknown>,
+  resolveProjectMeta?: (projectId: string) => { name?: string; group?: string } | undefined
+): AgentProjectGroupingCardData | undefined {
+  const rawMoves = Array.isArray(args.moves) ? args.moves : []
+  if (rawMoves.length === 0) return undefined
+  const items = rawMoves
+    .filter((m): m is { projectId: string; targetGroup: string } =>
+      Boolean(m && typeof m === 'object' && typeof (m as { projectId?: unknown }).projectId === 'string' && typeof (m as { targetGroup?: unknown }).targetGroup === 'string')
+    )
+    .map((m, index) => {
+      const meta = resolveProjectMeta?.(m.projectId)
+      return {
+        projectId: m.projectId,
+        projectName: meta?.name?.trim() || m.projectId,
+        currentGroup: meta?.group || '',
+        targetGroup: m.targetGroup,
+        originalTargetGroup: m.targetGroup,
+        originalIndex: index,
+        excluded: false,
+      }
+    })
+  return items.length > 0 ? { totalProjects: items.length, items } : undefined
+}
+
+export function filterApplyProjectGroupingArgs(args: Record<string, unknown>, selectedIds: string[]): Record<string, unknown> {
+  const allowed = new Set(selectedIds)
+  const rawMoves = Array.isArray(args.moves) ? args.moves : []
+  const moves = rawMoves.filter(
+    (m) => m && typeof m === 'object' && typeof (m as { projectId?: unknown }).projectId === 'string' && allowed.has((m as { projectId: string }).projectId)
+  )
+  const neededGroups = new Set(
+    moves
+      .map((m) => (m && typeof m === 'object' ? (m as { targetGroup?: unknown }).targetGroup : undefined))
+      .filter((g): g is string => typeof g === 'string' && Boolean(g.trim()))
+      .map((g) => g.trim())
+  )
+  const rawGroups = Array.isArray(args.groupsToCreate) ? args.groupsToCreate : []
+  const groupsToCreate = rawGroups.filter((g): g is string => typeof g === 'string' && neededGroups.has(g.trim()))
+  return {
+    ...args,
+    groupsToCreate,
+    moves,
+  }
+}
+
+export function applySelectionToCalls(
   calls: TurnBatchCallInput[],
   selectedIds?: string[],
   batchControl?: { pilotLimit?: number; resumeRepoIds?: string[]; resumeItemIds?: string[] }
@@ -112,13 +161,25 @@ function applySelectionToCalls(
         },
       }
     }
+    if (call.toolName === 'apply_project_grouping') {
+      return {
+        ...call,
+        parsedArgs: filterApplyProjectGroupingArgs(call.parsedArgs, selectedIds),
+      }
+    }
     if (call.toolName === 'yggit_drop_stash' && typeof call.parsedArgs.id === 'string' && !selectedSet.has(call.parsedArgs.id)) {
       skippedIndices.add(idx)
     }
     if (call.toolName === 'yggit_delete_branch' && typeof call.parsedArgs.branch === 'string' && !selectedSet.has(call.parsedArgs.branch)) {
       skippedIndices.add(idx)
+      return call
     }
-    return call
+    const genericFiltered = filterGenericItemCallArgs(call.toolName, call.parsedArgs, selectedSet)
+    if (genericFiltered.skip) {
+      skippedIndices.add(idx)
+      return call
+    }
+    return genericFiltered.parsedArgs === call.parsedArgs ? call : { ...call, parsedArgs: genericFiltered.parsedArgs }
   })
   return { adjustedCalls, skippedIndices }
 }
@@ -232,6 +293,9 @@ export async function executeTurnBatchWithApproval(params: {
       const stashCandidates = resolveStashPreview ? await resolveStashPreview(calls) : undefined
       const branchCandidates = [...branchesById.values()]
       const projectCandidates = [...projectsById.values()]
+      const itemCandidates = extractGenericApprovalCandidates(calls)
+      const groupingCall = calls.find((c) => c.toolName === 'apply_project_grouping')
+      const groupingPreview = groupingCall ? resolveGroupingPreviewFromArgs(groupingCall.parsedArgs) : undefined
       const approval: ClientServerPendingApproval = {
         id: `client_approval_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         tool: primaryAsk?.tool ?? calls[0].toolName,
@@ -253,6 +317,8 @@ export async function executeTurnBatchWithApproval(params: {
         ...(stashCandidates && stashCandidates.length > 0 ? { stashCandidates } : {}),
         ...(branchCandidates.length > 0 ? { branchCandidates } : {}),
         ...(projectCandidates.length > 0 ? { projectCandidates } : {}),
+        ...(itemCandidates.length > 0 ? { itemCandidates } : {}),
+        ...(groupingPreview ? { groupingPreview } : {}),
         createdAt: Date.now(),
       }
 

@@ -2,6 +2,7 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 
 import { gitAgentEn } from './en'
 import { generalMenusPtBr } from './general-menus-locales-west'
+import { inboxTeamExtraPtBr } from './inbox-team-extra-locales'
 import { memoryPtBr } from './memory-locales'
 import { permissionsPtBr } from './permissions-locales-west'
 import { quotePtBr } from './quote-locales'
@@ -35,5 +36,6 @@ export const gitAgentPtBR: { gitAgent: GitAgentMessages } = {
     ...permissionsPtBr,
     ...memoryPtBr,
     ...systemPromptPtBR,
+    ...inboxTeamExtraPtBr,
   },
 }

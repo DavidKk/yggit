@@ -2,10 +2,13 @@
 
 import { useSyncExternalStore } from 'react'
 
+import type { DebugApprovalPreviewKind } from './agent/debug-approval-previews'
+
 let holdExploreLoading = false
 let previewGapStrip = false
 let holdGapLoading = false
 let previewAgentBgRun = false
+let previewApprovalKind: DebugApprovalPreviewKind = 'none'
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -71,4 +74,18 @@ export function setGitUiDebugPreviewAgentBgRun(next: boolean) {
 
 export function useGitUiDebugPreviewAgentBgRun() {
   return useSyncExternalStore(subscribe, getGitUiDebugPreviewAgentBgRun, getGitUiDebugPreviewAgentBgRun)
+}
+
+export function getGitUiDebugPreviewApprovalKind(): DebugApprovalPreviewKind {
+  return previewApprovalKind
+}
+
+export function setGitUiDebugPreviewApprovalKind(next: DebugApprovalPreviewKind) {
+  if (previewApprovalKind === next) return
+  previewApprovalKind = next
+  emit()
+}
+
+export function useGitUiDebugPreviewApprovalKind(): DebugApprovalPreviewKind {
+  return useSyncExternalStore(subscribe, getGitUiDebugPreviewApprovalKind, getGitUiDebugPreviewApprovalKind)
 }

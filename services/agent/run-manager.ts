@@ -688,6 +688,8 @@ async function executeDetachedRun(input: StartServerAgentRunInput, seedThread: L
               assistantMsgId,
               pendingApprovals,
               commitThread,
+              executeBackgroundTool: executeBackgroundRunTool,
+              repo,
               onSelectedIds: (ids) => {
                 selectedBatchRepoIds = ids
               },

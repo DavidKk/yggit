@@ -359,7 +359,7 @@ export function CaseIssueMark({ file }: { file?: GitFileChange }) {
 
 export function CountMarks({ counts, className }: { counts: ChangeCounts; className?: string }) {
   return (
-    <span className={cn('ml-1.5 inline-flex h-4 shrink-0 items-center gap-2 text-xs leading-none tabular-nums', className)}>
+    <span className={cn('ml-1.5 hidden @min-[220px]/tree-panel:inline-flex h-4 shrink-0 items-center gap-2 text-xs leading-none tabular-nums', className)}>
       {counts.edit > 0 ? (
         <span className="inline-flex h-4 items-center gap-0.5 leading-none text-warn">
           <LuPencil className="size-3 shrink-0" aria-hidden />

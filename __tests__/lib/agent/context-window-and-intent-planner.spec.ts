@@ -116,10 +116,16 @@ describe('Context-window discovery, 200K passthrough default, AI intent planner,
     expect(isContextOverflowError(new Error('Rate limit exceeded: tokens per minute (TPM)'))).toBe(false)
   })
 
-  it('prevents read-only branch queries from exposing destructive cleanup tools even if planner hallucinates them', async () => {
-    const confusedPlan = sanitizeExecutionPlan(
+  it('fails closed to read_only without planner output and trusts structured planner intent without keyword overrides', async () => {
+    // Missing / failed planner output must never guess mutate/cleanup via regexes.
+    const fallbackPlan = sanitizeExecutionPlan(null, '删除已经合并到 master 的本地分支', SAMPLE_TOOLS, [], false)
+    expect(fallbackPlan.intent).toBe('read_only')
+    expect(fallbackPlan.tasks.flatMap((t) => t.toolNames)).not.toContain('yggit_cleanup_branches')
+
+    // Read-only planner output strips destructive tools even if task list hallucinates one.
+    const readOnlyPlan = sanitizeExecutionPlan(
       {
-        intent: 'cleanup_or_delete',
+        intent: 'read_only',
         tasks: [{ goal: '查分支顺便删掉', toolNames: ['get_merged_branches', 'yggit_cleanup_branches'] }],
       },
       '找出已经合并到 master 的分支',
@@ -127,12 +133,13 @@ describe('Context-window discovery, 200K passthrough default, AI intent planner,
       [],
       true
     )
-    expect(confusedPlan.intent).toBe('read_only')
-    expect(confusedPlan.tasks[0]?.toolNames).toEqual(['get_merged_branches'])
-    expect(confusedPlan.tasks[0]?.toolNames).not.toContain('yggit_cleanup_branches')
+    expect(readOnlyPlan.intent).toBe('read_only')
+    expect(readOnlyPlan.tasks[0]?.toolNames).toEqual(['get_merged_branches'])
+    expect(readOnlyPlan.tasks[0]?.toolNames).not.toContain('yggit_cleanup_branches')
 
+    // Structured planner intent works across any phrasing/language without regex keyword gates.
     const explicitCleanup = await planTurnWithIntentSubagent({
-      prompt: '删除已经合并到 master 的本地分支',
+      prompt: 'Clean up obsolete branches please',
       history: [],
       availableTools: SAMPLE_TOOLS,
       signal: new AbortController().signal,
@@ -147,20 +154,6 @@ describe('Context-window discovery, 200K passthrough default, AI intent planner,
     })
     expect(explicitCleanup.intent).toBe('cleanup_or_delete')
     expect(explicitCleanup.tasks[0]?.toolNames).toContain('yggit_cleanup_branches')
-
-    // Affirmative confirmation following a prior cleanup proposal is also honored
-    const confirmedFollowUp = sanitizeExecutionPlan(
-      {
-        intent: 'cleanup_or_delete',
-        tasks: [{ goal: '执行删除已合并分支', toolNames: ['yggit_cleanup_branches'] }],
-      },
-      '确认',
-      SAMPLE_TOOLS,
-      [{ id: 'a1', role: 'assistant', content: '查到 3 个已合并本地分支，需要帮你清理删除吗？', createdAt: 1 }],
-      true
-    )
-    expect(confirmedFollowUp.intent).toBe('cleanup_or_delete')
-    expect(confirmedFollowUp.tasks[0]?.toolNames).toContain('yggit_cleanup_branches')
   })
 
   it('bypasses Step 0 planner on unknown 200K passthrough models', async () => {

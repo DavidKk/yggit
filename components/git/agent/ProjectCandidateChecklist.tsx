@@ -4,7 +4,7 @@ import React from 'react'
 import { LuCircleCheck, LuCircleX, LuFolderGit2, LuGitBranch, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Checkbox } from '@/components/sk'
+import { Badge, Checkbox, type CheckboxTone } from '@/components/sk'
 import type { ClientServerPendingApprovalProjectCandidate } from '@/lib/agent/local-server-sync'
 import { cn } from '@/lib/utils'
 
@@ -15,6 +15,7 @@ interface ProjectCandidateRowsProps {
   selectedSet: ReadonlySet<string>
   disabled?: boolean
   selectable?: boolean
+  tone?: CheckboxTone
   onToggleItem?: (id: string) => void
 }
 
@@ -43,7 +44,7 @@ function CandidateStatusIcon({ status }: { status: 'ok' | 'up_to_date' | 'fail' 
 }
 
 /** Shared list rows for reviewing, selecting, and switching target projects in batch cards. */
-export function ProjectCandidateRows({ candidates, selectedSet, disabled = false, selectable = true, onToggleItem }: ProjectCandidateRowsProps) {
+export function ProjectCandidateRows({ candidates, selectedSet, disabled = false, selectable = true, tone = 'accent', onToggleItem }: ProjectCandidateRowsProps) {
   const t = useT()
   const hasMultiTier = candidates.some((c) => (c.severityTier ?? 1) >= 2)
   return (
@@ -71,6 +72,7 @@ export function ProjectCandidateRows({ candidates, selectedSet, disabled = false
             {selectable && onToggleItem && (
               <Checkbox
                 size="sm"
+                tone={tone}
                 checked={checked}
                 disabled={disabled || isBlockedInPreflight}
                 onCheckedChange={() => onToggleItem(item.id)}

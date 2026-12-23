@@ -32,20 +32,21 @@ export const DESTRUCTIVE_OR_MUTATING_TOOLS = new Set([
   'apply_project_grouping',
 ])
 
-const PLANNER_EXPLICIT_CLEANUP_RE = /(?:删除|删掉|清理|清除|移除|丢弃|drop|delete|remove|prune|clean\s*up)/i
-const PLANNER_EXPLICIT_MUTATE_RE =
-  /(?:合并|同步|拉取|切换|新建分组|应用分组|分好(?:项目|组)|自动分组|帮我(?:整理|分组|归类|批量|一次过|全部)|队列(?:处理|执行|同步)|分批(?:安全)?(?:处理|执行|同步)|批量(?:处理|执行|同步)|确认.*分组|执行.*分组|merge|sync|rebase|checkout|pull|switch\s+branch|group|batch)/i
-const PLANNER_AFFIRMATIVE_REPLY_RE = /^(?:确认|确定|是的?|好(?:的|啊|吧)?|可以|执行|开始|行|来吧|继续|ok|yes|yeah|sure|go ahead|do it|proceed)\s*[!！.。?？]*$/i
-
-function hasExplicitMutateIntent(text: string): boolean {
-  // Ignore passive read-only mentions of the card name "同步默认分支" when asking to list/inspect its items.
-  const withoutReadOnlyCardMention = text.replace(/同步默认分支(?=(?:任务)?(?:里|中)?(?:有哪些|有什么|多少|列表|状态|情况|项目))/gi, '')
-  return PLANNER_EXPLICIT_MUTATE_RE.test(withoutReadOnlyCardMention)
-}
-
-function hasPriorProposal(history: AgentChatMessage[], proposalRe: RegExp): boolean {
-  const lastAssistant = [...history].reverse().find((m) => m.role === 'assistant' && m.content?.trim())
-  return Boolean(lastAssistant?.content && proposalRe.test(lastAssistant.content))
+/**
+ * Normalize structured intent emitted by the LLM planner without regex overrides.
+ * Missing or unrecognized planner output fails closed to `read_only`; runtime approvals
+ * remain enforced by `permissions.ts` for every mutating/destructive tool call.
+ */
+function normalizePlannerIntent(raw: unknown): PlannerIntent {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  if (value === 'cleanup_or_delete' || value === 'delete' || value === 'cleanup') {
+    return 'cleanup_or_delete'
+  }
+  if (value === 'mutate' || value === 'write') {
+    return 'mutate'
+  }
+  if (value === 'chat') return 'chat'
+  return 'read_only'
 }
 
 /** Strip fenced code blocks and extract the outermost JSON object from planner output. */
@@ -79,35 +80,6 @@ export function buildPlannerToolCatalog(tools: AgentToolDefinition[]): string {
     .join('\n')
 }
 
-function normalizePlannerIntent(raw: unknown, prompt: string, history: AgentChatMessage[]): PlannerIntent {
-  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
-  const explicitCleanup = PLANNER_EXPLICIT_CLEANUP_RE.test(prompt)
-  const explicitMutate = hasExplicitMutateIntent(prompt)
-  const isAffirmative = PLANNER_AFFIRMATIVE_REPLY_RE.test(prompt.trim())
-  if (value === 'cleanup_or_delete' || value === 'delete' || value === 'cleanup') {
-    if (explicitCleanup || (isAffirmative && hasPriorProposal(history, PLANNER_EXPLICIT_CLEANUP_RE))) {
-      return 'cleanup_or_delete'
-    }
-    return 'read_only'
-  }
-  if (value === 'mutate' || value === 'write') {
-    if (explicitCleanup) return 'cleanup_or_delete'
-    if (explicitMutate || (isAffirmative && hasPriorProposal(history, PLANNER_EXPLICIT_MUTATE_RE))) {
-      return 'mutate'
-    }
-    return 'read_only'
-  }
-  if (value === 'chat') return 'chat'
-  if (value === 'read_only' || value === 'readonly' || value === 'query') return 'read_only'
-  return inferFallbackIntent(prompt)
-}
-
-function inferFallbackIntent(prompt: string): PlannerIntent {
-  if (PLANNER_EXPLICIT_CLEANUP_RE.test(prompt)) return 'cleanup_or_delete'
-  if (hasExplicitMutateIntent(prompt)) return 'mutate'
-  return 'read_only'
-}
-
 /** Enforce hard tool guardrails so read-only plans can never emit destructive/mutating tools. */
 export function sanitizeExecutionPlan(
   rawPlan: { intent?: unknown; mode?: unknown; concurrency?: unknown; tasks?: unknown } | null,
@@ -117,7 +89,7 @@ export function sanitizeExecutionPlan(
   usedAiPlanner: boolean
 ): TurnExecutionPlan {
   const validToolSet = new Set(availableTools.map((t) => t.function.name).filter((n) => n !== 'run_subtask'))
-  const intent = normalizePlannerIntent(rawPlan?.intent, prompt, history)
+  const intent = normalizePlannerIntent(rawPlan?.intent)
   const allowMutating = intent === 'cleanup_or_delete' || intent === 'mutate'
   const safePool = allowMutating ? availableTools : availableTools.filter((t) => !DESTRUCTIVE_OR_MUTATING_TOOLS.has(t.function.name))
   const mode = rawPlan?.mode === 'queue' ? 'queue' : 'sequential'

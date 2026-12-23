@@ -1489,6 +1489,7 @@ export type GitAgentMessages = TeamCollabMessages &
     teamProfileLabelPlaceholder?: string
     teamSwitchProfileBtn?: string
     teamSwitchTeamTooltip?: string
+    teamServerUnreachableToast?: string
     teamOpenAdminTooltip?: string
     teamSyncTooltip?: string
     teamReauthTooltip?: string

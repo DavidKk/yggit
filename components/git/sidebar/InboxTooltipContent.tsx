@@ -87,6 +87,14 @@ export function InboxTaskTooltipContent({ task }: { task: RepoInboxTask }) {
       remote: task.title,
     })
     clickHint = t('gitAgent.branchInboxTipRemoteHint' as MessageKey) || ''
+  } else if (task.kind === 'workdesk_rule') {
+    categoryTitle = t('gitAgent.branchInboxTipWorkdeskRuleTitle' as MessageKey) || 'Workdesk Task'
+    summaryLine = [m?.matchSummary || task.detail, m?.issuePaths?.join(', ')].filter(Boolean).join('\n')
+    clickHint = t('gitAgent.branchInboxTipWorkdeskRuleHint' as MessageKey) || ''
+  } else if (task.kind === 'workdesk_agent') {
+    categoryTitle = t('gitAgent.branchInboxTipWorkdeskAgentTitle' as MessageKey) || 'Workdesk Agent Watch'
+    summaryLine = [m?.matchSummary || task.detail, m?.issuePaths?.join(', ')].filter(Boolean).join('\n')
+    clickHint = t('gitAgent.branchInboxTipWorkdeskAgentHint' as MessageKey) || ''
   } else {
     categoryTitle = t('gitAgent.branchInboxTipAheadTitle' as MessageKey) || 'Unmerged Branch Pending MR'
     const aheadLine = fmt(t('gitAgent.branchInboxTipAheadMeta' as MessageKey) || '+{ahead} commit(s) ahead of trunk', {

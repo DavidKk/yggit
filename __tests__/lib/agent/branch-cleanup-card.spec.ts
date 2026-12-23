@@ -132,16 +132,7 @@ describe('branch cleanup card emission & candidate hydration', () => {
       toolArgs: { kind: 'local', onlyMerged: true, mergedInto: 'master', names: ['feat/x', 'feat/y'] },
     })
 
-    // Skips when user negated cleanup or already dismissed cleanup suggestion
-    const negated = await resolveFallbackBranchCleanupCard({
-      prompt: '查看已合并到 master 的分支，不要删除',
-      history: [],
-      branchToolRecords: records,
-      allowedToolNames: new Set(['yggit_cleanup_branches']),
-      t: tZh,
-    })
-    expect(negated.suggestionCard).toBeUndefined()
-
+    // Skips when user already dismissed cleanup suggestion (no keyword negation regex)
     const dismissed = await resolveFallbackBranchCleanupCard({
       prompt: '查看已合并到 master 的分支',
       history: [
@@ -189,6 +180,7 @@ describe('branch cleanup card emission & candidate hydration', () => {
       history: [],
       branchToolRecords: records,
       allowedToolNames: new Set(['yggit_audit_branches', 'yggit_cleanup_branches']),
+      explicitCleanup: true,
       resolveBranchPreview: async () => [{ id: 'refs/heads/hotfix/old-1', name: 'hotfix/old-1', kind: 'local', date: '2026-12-01', ageDays: 4, mergedIntoTarget: true }],
       permissionConfig: normalizeRuntimePermissionConfig('ask'),
       executeCall: jest.fn(async () => ({ ok: true, result: { ok: true } })),
@@ -260,7 +252,8 @@ describe('branch cleanup card emission & candidate hydration', () => {
     expect(normalized).toEqual({
       kind: 'local',
       prefix: 'merge',
-      onlyMerged: true,
+      query: '已合并',
+      onlyMerged: false,
     })
 
     const keywordOnlyMerged = normalizeToolArgsForExecution(

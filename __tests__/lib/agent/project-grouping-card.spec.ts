@@ -9,6 +9,7 @@ import {
 } from '@/lib/agent/project-grouping-card'
 import { projectTurnTools } from '@/lib/agent/project-turn-tools'
 import { executeTurnBatchWithApproval } from '@/lib/agent/turn-tool-executor'
+import { resolveAndBuildCompletedOutcome } from '@/services/agent/run-manager-outcomes'
 
 const mockT = (key: string, params?: Record<string, string | number>) => `${key}:${JSON.stringify(params ?? {})}`
 
@@ -137,6 +138,16 @@ describe('Project grouping card and secondary confirmation', () => {
     expect(assessment.risk).toBe('write')
     expect(assessment.summary).toContain('1 projects -> 2 groups')
 
+    const mixedZhAssessment = assessAgentToolCall('apply_project_grouping', {
+      locale: 'zh',
+      groupsToCreate: ['项目 / sdk', '项目 / sl-backend'],
+      moves: [
+        { projectId: 'p1', targetGroup: '项目 / sl-themes' },
+        { projectId: 'p2', targetGroup: '后端微服务' },
+      ],
+    })
+    expect(mixedZhAssessment.summary).toBe('应用项目分组方案（2 个项目 → 4 个分组）')
+
     const executeCall = jest.fn(async () => ({ ok: true, result: { message: 'done' } }))
     let deferred: unknown = null
     const res = await executeTurnBatchWithApproval({
@@ -157,5 +168,48 @@ describe('Project grouping card and secondary confirmation', () => {
     expect(deferred).not.toBeNull()
     expect(executeCall).not.toHaveBeenCalled()
     expect(res[0]?.ok).toBe(true)
+  })
+
+  it('attaches the interactive ProjectGroupingBoard card when background_detached runs analyze_project_groups', async () => {
+    const outcome = await resolveAndBuildCompletedOutcome({
+      cleaned: 'Analysis complete. Review the interactive grouping card below.',
+      stalled: false,
+      rawContent: 'Analysis complete. Review the interactive grouping card below.',
+      latestSuggestionCard: null,
+      prompt: '帮我整理一下项目',
+      history: [],
+      branchToolRecords: [
+        {
+          toolName: 'analyze_project_groups',
+          args: {},
+          ok: true,
+          result: {
+            existingGroups: ['个人项目', '后端微服务'],
+            plan: {
+              totalProjects: 2,
+              newGroupsToCreate: ['后端微服务', '项目 / sdk'],
+              actions: [
+                { projectId: 'p1', projectName: 'internal', currentGroup: '个人项目', targetGroup: '后端微服务', reason: 'backend' },
+                { projectId: 'p2', projectName: 'layout-engine', currentGroup: '个人项目', targetGroup: '项目 / sdk', reason: 'sdk' },
+              ],
+            },
+          },
+        },
+      ],
+      toolExecutions: [{ name: 'analyze_project_groups', ok: true, outputPreview: '{}' }],
+      allowedToolNames: new Set(['analyze_project_groups', 'apply_project_grouping']),
+      sessionId: 'sess_test',
+      runId: 'run_test',
+      assistantMsgId: 'msg_test',
+      activeAssistantId: 'msg_test',
+      t: mockT,
+    })
+
+    expect(outcome.latestSuggestionCard).not.toBeNull()
+    expect(outcome.latestSuggestionCard?.projectGroupingPlan?.items).toHaveLength(2)
+    expect(outcome.latestSuggestionCard?.actions[0]?.toolName).toBe('apply_project_grouping')
+    expect(outcome.latestSuggestionCard?.actions[0]?.toolArgs).toMatchObject({
+      groupsToCreate: ['后端微服务', '项目 / sdk'],
+    })
   })
 })

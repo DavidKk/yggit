@@ -446,7 +446,75 @@ function InlineFormatted({ text }: { text: string }) {
   )
 }
 
-/** Formats LLM responses with simple markdown parsing and clickable stash / branch / project / commit references. */
+const TABLE_SEPARATOR_CELL_RE = /^:?-{2,}:?$/
+
+type TableAlignment = 'left' | 'center' | 'right'
+
+function splitMarkdownTableRow(line: string): string[] {
+  let trimmed = line.trim()
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1)
+  const cells: string[] = []
+  let current = ''
+  let inCode = false
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i]
+    if (ch === '\\' && i + 1 < trimmed.length && trimmed[i + 1] === '|') {
+      current += '|'
+      i += 1
+      continue
+    }
+    if (ch === '`') {
+      inCode = !inCode
+      current += ch
+      continue
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(current.trim())
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  cells.push(current.trim())
+  return cells
+}
+
+function parseTableSeparatorAlignments(line: string): TableAlignment[] | null {
+  if (!line.includes('|')) return null
+  const cells = splitMarkdownTableRow(line)
+  if (cells.length === 0) return null
+  const alignments: TableAlignment[] = []
+  for (const cell of cells) {
+    if (!TABLE_SEPARATOR_CELL_RE.test(cell)) return null
+    if (cell.startsWith(':') && cell.endsWith(':')) alignments.push('center')
+    else if (cell.endsWith(':')) alignments.push('right')
+    else alignments.push('left')
+  }
+  return alignments
+}
+
+function tryParseMarkdownTable(lines: string[], startIndex: number): { headers: string[]; alignments: TableAlignment[]; rows: string[][]; nextIndex: number } | null {
+  if (startIndex + 1 >= lines.length) return null
+  const headerLine = lines[startIndex]
+  const separatorLine = lines[startIndex + 1]
+  if (!headerLine.includes('|')) return null
+  const alignments = parseTableSeparatorAlignments(separatorLine)
+  if (!alignments) return null
+  const headers = splitMarkdownTableRow(headerLine)
+  if (headers.length !== alignments.length) return null
+  const rows: string[][] = []
+  let cursor = startIndex + 2
+  while (cursor < lines.length) {
+    const rowLine = lines[cursor]
+    if (!rowLine.trim() || !rowLine.includes('|') || isRawJsonLikeLine(rowLine)) break
+    rows.push(splitMarkdownTableRow(rowLine))
+    cursor += 1
+  }
+  return { headers, alignments, rows, nextIndex: cursor }
+}
+
+/** Formats LLM responses with markdown parsing (including GFM tables) and clickable stash / branch / project / commit references. */
 export function AgentFormattedMessage({ content, projectHints }: { content: string; projectHints?: ReadonlyArray<SpotlightProjectTarget> }) {
   const spotlight = useOptionalSpotlight()
   const projectCtxValue = useMemo(() => {
@@ -457,13 +525,47 @@ export function AgentFormattedMessage({ content, projectHints }: { content: stri
 
   const parts = useMemo(() => {
     const lines = content.split('\n')
-    return lines.map((line, index) => {
+    const nodes: React.ReactNode[] = []
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      const parsedTable = tryParseMarkdownTable(lines, index)
+      if (parsedTable) {
+        nodes.push(
+          <div key={`table-${index}`} className="my-1.5 w-full min-w-0 overflow-x-auto rounded-lg border border-line bg-panel">
+            <table className="w-full border-collapse text-left text-[11px]">
+              <thead className="border-b border-line bg-panel-2/70">
+                <tr>
+                  {parsedTable.headers.map((headerCell, cellIdx) => (
+                    <th key={cellIdx} style={{ textAlign: parsedTable.alignments[cellIdx] ?? 'left' }} className="whitespace-nowrap px-2 py-1.5 font-semibold text-ink">
+                      <InlineFormatted text={headerCell} />
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line/60">
+                {parsedTable.rows.map((row, rowIdx) => (
+                  <tr key={rowIdx} className="align-top transition-colors hover:bg-[var(--overlay-04)]">
+                    {parsedTable.headers.map((_, cellIdx) => (
+                      <td key={cellIdx} style={{ textAlign: parsedTable.alignments[cellIdx] ?? 'left' }} className="px-2 py-1.5 text-ink break-words [overflow-wrap:anywhere]">
+                        <InlineFormatted text={row[cellIdx] ?? ''} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+        index = parsedTable.nextIndex - 1
+        continue
+      }
       if (isRawJsonLikeLine(line)) {
-        return (
+        nodes.push(
           <p key={index} className="my-0.5 font-mono text-[11px] text-ink-soft break-all whitespace-pre-wrap">
             {line}
           </p>
         )
+        continue
       }
       const { tone, statusIcon } = inferLineStatus(line, projectCtxValue.explicit)
       const wrapTone = (node: React.ReactNode) =>
@@ -475,51 +577,64 @@ export function AgentFormattedMessage({ content, projectHints }: { content: stri
           </LineToneContext.Provider>
         )
       if (/^[-*]\s+/.test(line)) {
-        return wrapTone(
-          statusIcon ? (
-            <li key={index} data-batch-status={statusIcon} className="ml-0.5 flex list-none items-start gap-1.5 my-0.5 break-words [overflow-wrap:anywhere]">
-              {renderBatchItemStatusIcon(statusIcon)}
-              <span className="min-w-0 flex-1">{renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}</span>
-            </li>
-          ) : (
-            <li key={index} className="ml-3.5 list-disc my-0.5 break-words [overflow-wrap:anywhere]">
-              {renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}
-            </li>
+        nodes.push(
+          wrapTone(
+            statusIcon ? (
+              <li key={index} data-batch-status={statusIcon} className="ml-0.5 flex list-none items-start gap-1.5 my-0.5 break-words [overflow-wrap:anywhere]">
+                {renderBatchItemStatusIcon(statusIcon)}
+                <span className="min-w-0 flex-1">{renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}</span>
+              </li>
+            ) : (
+              <li key={index} className="ml-3.5 list-disc my-0.5 break-words [overflow-wrap:anywhere]">
+                {renderInlineWithOptionalJsonSuffix(line.replace(/^[-*]\s+/, ''))}
+              </li>
+            )
           )
         )
+        continue
       }
       if (/^\d+\.\s+/.test(line)) {
-        return wrapTone(
-          statusIcon ? (
-            <li key={index} data-batch-status={statusIcon} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
-              <span className="inline-flex items-start gap-1.5">
-                {renderBatchItemStatusIcon(statusIcon)}
-                <span className="min-w-0 flex-1">{renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}</span>
-              </span>
-            </li>
-          ) : (
-            <li key={index} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
-              {renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}
-            </li>
+        nodes.push(
+          wrapTone(
+            statusIcon ? (
+              <li key={index} data-batch-status={statusIcon} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
+                <span className="inline-flex items-start gap-1.5">
+                  {renderBatchItemStatusIcon(statusIcon)}
+                  <span className="min-w-0 flex-1">{renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}</span>
+                </span>
+              </li>
+            ) : (
+              <li key={index} className="ml-3.5 list-decimal my-0.5 break-words [overflow-wrap:anywhere]">
+                {renderInlineWithOptionalJsonSuffix(line.replace(/^\d+\.\s+/, ''))}
+              </li>
+            )
           )
         )
+        continue
       }
       if (/^#{1,3}\s+/.test(line)) {
-        return wrapTone(
-          <p key={index} className="font-semibold text-ink my-1 break-words [overflow-wrap:anywhere]">
-            <InlineFormatted text={line.replace(/^#{1,3}\s+/, '')} />
-          </p>
+        nodes.push(
+          wrapTone(
+            <p key={index} className="font-semibold text-ink my-1 break-words [overflow-wrap:anywhere]">
+              <InlineFormatted text={line.replace(/^#{1,3}\s+/, '')} />
+            </p>
+          )
         )
+        continue
       }
       if (!line.trim()) {
-        return <div key={index} className="h-1.5" />
+        nodes.push(<div key={index} className="h-1.5" />)
+        continue
       }
-      return wrapTone(
-        <p key={index} className="my-0.5 break-words [overflow-wrap:anywhere]">
-          {renderInlineWithOptionalJsonSuffix(line)}
-        </p>
+      nodes.push(
+        wrapTone(
+          <p key={index} className="my-0.5 break-words [overflow-wrap:anywhere]">
+            {renderInlineWithOptionalJsonSuffix(line)}
+          </p>
+        )
       )
-    })
+    }
+    return nodes
   }, [content, projectCtxValue.explicit])
 
   return (

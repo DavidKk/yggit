@@ -174,6 +174,7 @@ export type TeamLocaleKeys = TeamCollabMessages &
     | 'teamProfileLabelPlaceholder'
     | 'teamSwitchProfileBtn'
     | 'teamSwitchTeamTooltip'
+    | 'teamServerUnreachableToast'
     | 'teamOpenAdminTooltip'
     | 'teamSyncTooltip'
     | 'teamReauthTooltip'
@@ -519,6 +520,7 @@ export const teamEn: TeamLocaleKeys = {
   teamProfileLabelPlaceholder: 'Auto-detected from Team Name or Server Host',
   teamSwitchProfileBtn: 'Switch',
   teamSwitchTeamTooltip: 'Switch to this team',
+  teamServerUnreachableToast: 'Cannot reach Team Server at {origin}. Ensure it is running and try again.',
   teamOpenAdminTooltip: 'Team settings',
   teamSyncTooltip: 'Sync policies',
   teamReauthTooltip: 'Sign in again',
@@ -867,6 +869,7 @@ export const teamZh: TeamLocaleKeys = {
   teamProfileLabelPlaceholder: '留空则自动使用服务端「团队名称」或域名',
   teamSwitchProfileBtn: '切换',
   teamSwitchTeamTooltip: '切换到该团队',
+  teamServerUnreachableToast: '无法连接到团队服务 {origin}，请确认服务已启动后重试',
   teamOpenAdminTooltip: '团队管理',
   teamSyncTooltip: '同步策略',
   teamReauthTooltip: '重新登录',
@@ -1215,6 +1218,7 @@ export const teamCht: TeamLocaleKeys = {
   teamProfileLabelPlaceholder: '留空則自動使用伺服端「團隊名稱」或網域',
   teamSwitchProfileBtn: '切換',
   teamSwitchTeamTooltip: '切換至該團隊',
+  teamServerUnreachableToast: '無法連線到團隊服務 {origin}，請確認服務已啟動後重試',
   teamOpenAdminTooltip: '團隊管理',
   teamSyncTooltip: '同步策略',
   teamReauthTooltip: '重新登入',

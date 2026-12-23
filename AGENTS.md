@@ -8,6 +8,7 @@
 - Workbench UI layout, toolbar 3-zone grid (`1fr auto 1fr`), centered icon+tooltip view tabs, and platform icon rules are specified in `docs/ux/git-workbench-layout-spec.md` — follow them without requiring user reminders.
 - All UI icons must strictly use `react-icons` (e.g. `react-icons/lu`, `react-icons/io5`). Never use raw Unicode emojis for UI iconography.
 - Code file size limit: Files must not exceed 600-800 lines of code. Decompose oversized components and business logic into dedicated submodules, custom hooks, or utility files.
+- Never use hardcoded keyword or regex matching to recognize user intent in `lib/agent/` or `services/agent/` (enforced by `pnpm intent:check`, pre-commit, and `pnpm ok:ci`). Rely on structured LLM output, explicit UI bindings, BM25/embedding tool retrieval, and runtime permission/approval gates instead.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

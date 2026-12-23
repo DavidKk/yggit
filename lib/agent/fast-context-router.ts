@@ -3,15 +3,9 @@ import { resolveEpisodeScopeLabel, sanitizeMemoryText } from './episode-distille
 import type { AgentEpisodeRecord, AgentPatternMemory, FastContextRouteResult } from './memory-types'
 import { rankTextDocumentsWithBm25 } from './tool-bm25'
 
-/**
- * 10-language deictic & replication cues ("just now", "previous page", "same approach as X").
- * Covers zh, cht, en, ja, ko, de, es, fr, ru, pt-BR.
- */
-const DEICTIC_RECALL_RE =
-  /(?:刚才|剛才|剛剛|刚看|剛看|上一[页頁个個条條仓倉]|前[一]?[页頁个個条條]|刚聊|剛聊|刚才那[个個]|剛才那[个個]|那套|(?:按|依照?).*?做法|跟.*?一样|跟.*?一樣|参考.*?做法|參考.*?做法|just\s*now|earlier|previous\s*(?:page|repo|session|tab)|last\s*(?:repo|page|analysis)|same\s*(?:way|approach|pattern)\s+as|like\s+[a-z0-9._-]+\s+did|さっき|先ほど|先程|前の(?:ページ|リポ)|と同様に|同じやり方|방금|아까|이전\s*(?:페이지|저장소)|방식대로|똑같이|vorhin|gerade\s+eben|vorherig|wie\s+bei|genauso\s+wie|pr[ée]c[ée]dent|tout\s+[àa]\s+l['’]heure|comme\s+(?:pour|dans)|pareil\s+[àa]|reci[ée]n|hace\s+un\s+momento|anterior|igual\s+que|como\s+en|только\s*что|ранее|предыдущ|как\s+в\s+|по\s+аналогии|agora\s*mesmo|anterior|mesmo\s+jeito|igual\s+ao)/iu
-
-export function hasDeicticCrossScopeCue(prompt: string): boolean {
-  return DEICTIC_RECALL_RE.test(prompt || '')
+export function hasDeicticCrossScopeCue(_prompt: string): boolean {
+  // Deprecated: deictic keyword regexes are disabled; cross-scope routing uses structured scope/entity/BM25 signals.
+  return false
 }
 
 function formatAgeLabel(updatedAt: number, now: number): string {
@@ -86,7 +80,6 @@ export function resolveCrossScopeContext(params: ResolveCrossScopeContextParams)
   const prefetchedL1Digests: FastContextRouteResult['prefetchedL1Digests'] = []
   const seenKeys = new Set<string>()
   const promptLower = sanitizeMemoryText(params.prompt || '').toLowerCase()
-  const deictic = hasDeicticCrossScopeCue(params.prompt)
 
   const pushDigest = (entry: FastContextRouteResult['prefetchedL1Digests'][number], uniqueKey: string) => {
     if (seenKeys.has(uniqueKey) || prefetchedL1Digests.length >= maxPrefetched) return
@@ -111,8 +104,8 @@ export function resolveCrossScopeContext(params: ResolveCrossScopeContextParams)
     }
   }
 
-  // 2. Deictic link to the immediately preceding scope after route switch
-  if (deictic && params.previousProjectKey && params.previousProjectKey !== params.activeProjectKey) {
+  // 2. Include immediately preceding scope after route switch (structured navigation signal, no keyword gating)
+  if (params.previousProjectKey && params.previousProjectKey !== params.activeProjectKey) {
     const prevEp = cleanEpisodes.find((ep) => ep.projectKey === params.previousProjectKey)
     if (prevEp) {
       pushDigest(
@@ -211,23 +204,6 @@ export function resolveCrossScopeContext(params: ResolveCrossScopeContextParams)
           )
         }
       }
-    }
-  }
-
-  // 5. If user explicitly gave a deictic cue without previousProjectKey recorded, include most recent cross-scope episode
-  if (deictic && prefetchedL1Digests.length === 0) {
-    const otherEp = cleanEpisodes.find((ep) => ep.projectKey !== params.activeProjectKey) ?? cleanEpisodes[0]
-    if (otherEp) {
-      pushDigest(
-        {
-          episodeId: otherEp.episodeId,
-          scopeLabel: otherEp.scopeLabel,
-          content: otherEp.summaryL1,
-          matchReason: 'recent_deictic',
-          referenceFiles: otherEp.touchedFiles,
-        },
-        `ep:${otherEp.episodeId}`
-      )
     }
   }
 

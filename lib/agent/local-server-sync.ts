@@ -3,7 +3,7 @@
 import type { AgentOperationRisk, AgentOperationScope, AgentPermissionCategory, AgentPermissionMode, AgentRuleAction, AgentRuntimePermissionConfig } from './permissions'
 import type { RedactionOptions } from './redact/types'
 import type { AgentWorkspaceScope } from './tool-scope'
-import type { AgentChatMessage, EphemeralAgentConfig } from './types'
+import type { AgentChatMessage, AgentProjectGroupingCardData, EphemeralAgentConfig } from './types'
 
 export interface ClientServerUiEffect {
   id: string
@@ -62,6 +62,15 @@ export interface ClientServerPendingApprovalProjectCandidate {
   autoIgnored?: boolean
 }
 
+export interface ClientServerPendingApprovalGenericCandidate {
+  id: string
+  kind: 'file' | 'worktree' | 'tag'
+  label: string
+  subtitle?: string
+  badge?: string
+  scope?: 'local' | 'remote'
+}
+
 export type AgentApprovalDecision = boolean | { approved: boolean; selectedIds?: string[] }
 
 export interface ClientServerPendingApproval {
@@ -77,6 +86,8 @@ export interface ClientServerPendingApproval {
   stashCandidates?: ClientServerPendingApprovalStashCandidate[]
   branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
   projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
+  itemCandidates?: ClientServerPendingApprovalGenericCandidate[]
+  groupingPreview?: AgentProjectGroupingCardData
   createdAt: number
 }
 

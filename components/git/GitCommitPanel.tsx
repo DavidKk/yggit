@@ -576,7 +576,7 @@ function GitCommitPanelInner({
       data-git-find="files"
       data-git-tree
       data-git-tree-root
-      className="relative z-20 flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-line bg-panel outline-none"
+      className="@container/tree-panel relative z-20 flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-line bg-panel outline-none"
       style={{ width: `var(--git-tree-w, ${width}px)` }}
       aria-label={panelTitle}
       tabIndex={-1}

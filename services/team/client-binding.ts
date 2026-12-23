@@ -47,6 +47,36 @@ export class TeamAuthRequiredError extends Error {
   }
 }
 
+export class TeamServerUnreachableError extends Error {
+  readonly code = 'TEAM_SERVER_UNREACHABLE'
+  readonly profileId: string
+  readonly serverOrigin: string
+
+  constructor(profileId: string, serverOrigin: string, detail?: string) {
+    super(`Cannot reach Team Server at ${serverOrigin}${detail ? ` (${detail})` : ''}`)
+    this.name = 'TeamServerUnreachableError'
+    this.profileId = profileId
+    this.serverOrigin = serverOrigin
+  }
+}
+
+function isNetworkFetchError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const msg = err.message.toLowerCase()
+  const causeCode = String((err as { cause?: { code?: unknown } }).cause?.code || '').toUpperCase()
+  return (
+    msg.includes('fetch failed') ||
+    msg.includes('network') ||
+    msg.includes('econnrefused') ||
+    msg.includes('enotfound') ||
+    msg.includes('ehostunreach') ||
+    msg.includes('aborted') ||
+    err.name === 'TimeoutError' ||
+    err.name === 'AbortError' ||
+    ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ETIMEDOUT', 'ECONNRESET'].includes(causeCode)
+  )
+}
+
 export class TeamTwoFactorRequiredError extends Error {
   readonly code = 'TOTP_REQUIRED'
   readonly serverOrigin: string
@@ -601,6 +631,11 @@ export async function switchTeamProfile(targetProfileId: string, dataDir = DATA_
     if (message.includes('(401)') || message.includes('(403)')) {
       logoutTeamProfile(target.id, dataDir)
       throw new TeamAuthRequiredError(target.id, target.serverOrigin, message)
+    }
+    if (isNetworkFetchError(err)) {
+      const causeCode = (err as { cause?: { code?: unknown } }).cause?.code
+      const detail = typeof causeCode === 'string' && causeCode ? causeCode : message
+      throw new TeamServerUnreachableError(target.id, target.serverOrigin, detail)
     }
     throw err
   }

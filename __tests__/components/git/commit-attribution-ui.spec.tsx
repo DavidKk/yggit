@@ -96,11 +96,8 @@ describe('Stage 2 Commit Attribution Filter Bar & Graph Row Badges', () => {
       root.render(<Harness />)
     })
 
-    // Icon-only Agent badge rendered only on the Agent commit (text moved into tooltip/aria-label)
-    const badges = host.querySelectorAll('[data-testid="commit-agent-badge"]')
-    expect(badges).toHaveLength(1)
-    expect(badges[0]?.textContent).toBe('')
-    expect(badges[0]?.getAttribute('aria-label')).toContain('yggi')
+    // Inline robot Agent badges are removed from commit graph rows to keep history uncluttered
+    expect(host.querySelectorAll('[data-testid="commit-agent-badge"]')).toHaveLength(0)
 
     // Click "Agent 提交" button
     const agentBtn = host.querySelector('[data-testid="commit-filter-source-agent"]') as HTMLButtonElement | null

@@ -7,7 +7,18 @@ import type { TeamConflictRadarWarning, TeamDirectoryPayload } from '@/lib/team/
 
 export type BranchInboxBucket = 'conflict' | 'agent_ready' | 'ahead_review'
 
-export type RepoInboxTaskKind = 'sensitive' | 'case_issue' | 'branch_conflict' | 'mr' | 'worktree' | 'secondary_worktree' | 'branch_agent_ready' | 'remote_update' | 'branch_ahead'
+export type RepoInboxTaskKind =
+  | 'sensitive'
+  | 'case_issue'
+  | 'branch_conflict'
+  | 'mr'
+  | 'worktree'
+  | 'secondary_worktree'
+  | 'branch_agent_ready'
+  | 'remote_update'
+  | 'branch_ahead'
+  | 'workdesk_rule'
+  | 'workdesk_agent'
 
 export type RepoInboxSeverity = 'fail' | 'warn' | 'accent' | 'neutral'
 
@@ -37,6 +48,11 @@ export interface RepoInboxTaskMeta {
   mergeableStatus?: string
   remoteName?: string
   remoteBranch?: string
+  workdeskCardTitle?: string
+  workdeskItemCount?: number
+  workdeskState?: string
+  workdeskCategory?: string
+  matchSummary?: string
 }
 
 export interface RepoInboxTask {
@@ -50,6 +66,8 @@ export interface RepoInboxTask {
   branchName?: string
   worktreePath?: string
   remoteBranchName?: string
+  workdeskTaskId?: string
+  source?: 'git' | 'rule' | 'agent'
   mr?: PlatformMergeRequestSummary
   meta?: RepoInboxTaskMeta
 }

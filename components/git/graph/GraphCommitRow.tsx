@@ -1,20 +1,17 @@
 'use client'
 
 import { type CSSProperties, memo, useMemo } from 'react'
-import { LuBot } from 'react-icons/lu'
 
 import { CommitChecksBadge } from '@/components/git/graph/CommitChecksBadge'
 import { commitFindHit, isCommitCurrentBranch } from '@/components/git/graph/GraphPrimitives'
 import { type RefChip, RefChipsCell } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Tooltip } from '@/components/sk'
 import { resolveCommitChecks } from '@/lib/git/commit-checks'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { DOT, type graphScene, laneColor, xAt } from '@/lib/git/graph-scene'
 import type { BranchCiStatusSummary, PlatformProvider } from '@/lib/git/platform-mr-types'
 import type { GitHistoryBranch } from '@/lib/git/scope'
 import type { GitCommit } from '@/lib/git/types'
-import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { SpotlightTarget } from '@/services/git/agent-impact'
 
@@ -285,24 +282,6 @@ export const GraphCommitRow = memo(function GraphCommitRow({
           >
             {commit.subject}
           </span>
-          {commit.attribution?.kind === 'agent'
-            ? (() => {
-                const agentTooltip = (t('gitAgent.commitAttrBadgeTooltip' as MessageKey) || 'AI Agent commit · {agent}{task}')
-                  .replace('{agent}', commit.attribution.agentName || 'agent')
-                  .replace('{task}', commit.attribution.taskRef ? ` (${commit.attribution.taskRef})` : '')
-                return (
-                  <Tooltip content={agentTooltip} placement="top">
-                    <span
-                      data-testid="commit-agent-badge"
-                      aria-label={agentTooltip}
-                      className="ml-1.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded border border-accent/35 bg-accent/10 text-accent select-none"
-                    >
-                      <LuBot className="size-3 shrink-0" aria-hidden="true" />
-                    </span>
-                  </Tooltip>
-                )
-              })()
-            : null}
           {checks.length > 0 ? <CommitChecksBadge checks={checks} isActiveTip={isActiveTip} className="ml-2" /> : null}
         </span>
       </div>

@@ -24,6 +24,10 @@ jest.mock('@/components/git/hooks/useBranchCiStatuses', () => ({
   useMultiRemoteBranchCiStatuses: () => ({ ciByBranch: new Map(), ciByRemoteName: new Map() }),
 }))
 
+jest.mock('@/components/git/hooks/useRepoWorkdeskInbox', () => ({
+  useRepoWorkdeskInbox: () => ({ store: null, agentTasks: [], ignoredTargets: [] }),
+}))
+
 jest.mock('@/components/team/useTeamConflictRadar', () => ({
   useTeamConflictRadar: () => ({ warnings: [], warningsByBranch: new Map(), active: false, loading: false, refresh: jest.fn() }),
 }))
@@ -211,8 +215,34 @@ describe('Stage 3 BranchDecisionCard & BranchInboxCollapsibleSection UI', () => 
     // Single total count badge in Inbox header, matching sibling sidebar sections
     expect(toggle?.querySelectorAll('.inline-flex.items-center').length).toBe(1)
     expect(toggle?.textContent).toContain('2')
+    const inboxTools = host.querySelector('[data-git-section-tools="inbox"]')
+    expect(inboxTools?.className).toContain('opacity-0')
+    expect(inboxTools?.className).toContain('group-hover/sec:opacity-100')
+    expect(host.querySelector('[data-testid="branch-inbox-open-workdesk"]')).not.toBeNull()
+    const filterBtn = host.querySelector('[data-testid="branch-inbox-filter-btn"]') as HTMLButtonElement | null
+    expect(filterBtn).not.toBeNull()
     await act(async () => {
       toggle?.click()
+    })
+
+    // Verify type filtering narrows visible rows and pins the header tools
+    await act(async () => {
+      filterBtn?.click()
+    })
+    const worktreeMenuItem = Array.from(document.querySelectorAll('[role="menuitemcheckbox"]')).find((el) => el.textContent?.includes('工作区')) as HTMLButtonElement | undefined
+    expect(worktreeMenuItem).toBeDefined()
+    await act(async () => {
+      worktreeMenuItem?.click()
+    })
+    expect(host.querySelector('[data-testid="inbox:worktree:current"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="branch-inbox-row-feat/radar"]')).toBeNull()
+    expect(host.querySelector('[data-git-section-tools="inbox"]')?.className).toContain('opacity-100')
+    await act(async () => {
+      filterBtn?.click()
+    })
+    const allMenuItem = Array.from(document.querySelectorAll('[role="menuitemcheckbox"]')).find((el) => el.textContent?.includes('全部')) as HTMLButtonElement | undefined
+    await act(async () => {
+      allMenuItem?.click()
     })
 
     const wtRow = host.querySelector('[data-testid="inbox:worktree:current"]') as HTMLButtonElement | null

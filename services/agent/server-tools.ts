@@ -48,7 +48,7 @@ import {
   listLocalMergeRequests,
   listLocalMrComments,
 } from '@/services/git/platform-mr'
-import { listGitCatalog } from '@/services/git/projects'
+import { createGitFolder, listGitCatalog, moveGitProject } from '@/services/git/projects'
 import { checkLocalRepoOperability } from '@/services/git/repo-operability'
 import { executeRollbackStrategy } from '@/services/git/rollback-exec'
 import { probeRollbackImpact } from '@/services/git/rollback-probe'
@@ -656,6 +656,44 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
         groupedSummary,
         plan,
       },
+    }
+  }
+
+  if (tool === 'apply_project_grouping') {
+    const groupsToCreate = Array.isArray(args.groupsToCreate) ? args.groupsToCreate.filter((g): g is string => typeof g === 'string' && Boolean(g.trim())) : []
+    const moves = Array.isArray(args.moves) ? (args.moves as Array<{ projectId?: unknown; targetGroup?: unknown }>) : []
+    for (const groupName of groupsToCreate) {
+      try {
+        createGitFolder(groupName.trim())
+      } catch {
+        // Ignore already-existing folders
+      }
+    }
+    let successCount = 0
+    let failedCount = 0
+    const settledByGroup: Record<string, string[]> = {}
+    for (const move of moves) {
+      const projectId = typeof move?.projectId === 'string' ? move.projectId.trim() : ''
+      const targetGroup = typeof move?.targetGroup === 'string' ? move.targetGroup.trim() : ''
+      if (!projectId || !targetGroup) continue
+      try {
+        moveGitProject(projectId, targetGroup)
+        successCount += 1
+        if (!settledByGroup[targetGroup]) settledByGroup[targetGroup] = []
+        settledByGroup[targetGroup].push(projectId)
+      } catch {
+        failedCount += 1
+      }
+    }
+    return {
+      ok: successCount > 0 || failedCount === 0,
+      data: {
+        message: `Applied project grouping: moved ${successCount} project(s)${failedCount > 0 ? `, ${failedCount} failed` : ''}.`,
+        successCount,
+        failedCount,
+        settledByGroup,
+      },
+      uiEffect: { tool: 'apply_project_grouping', args: { successCount, failedCount, groupsToCreate } },
     }
   }
 

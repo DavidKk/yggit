@@ -16,7 +16,7 @@ import {
 import type { AgentRuntimePermissionConfig } from './permissions'
 import type { RecordSessionLogInput } from './session-log-store'
 import { executeSubtaskOrchestration, type SubtaskBatchApprovalRequest, type SubtaskChildExecContext } from './subtask-orchestrator'
-import { CORE_ANCHOR_TOOLS, selectDomainMatchedTools } from './tool-pruning'
+import { CORE_ANCHOR_TOOLS } from './tool-pruning'
 import { rankToolsHybridAsync } from './tool-retrieval'
 import type { AgentChatMessage, AgentCompletionResponse, AgentToolDefinition, EphemeralAgentConfig } from './types'
 
@@ -129,10 +129,9 @@ export async function resolveTurnExecutionStrategy(params: {
   const effectiveSplitWindow = forceSplit ? Math.min(decision.contextWindow, COMPACT_SPLIT_CONTEXT_THRESHOLD) : decision.contextWindow
   const budgetTier = resolveModelBudgetTier(config, effectiveSplitWindow)
 
-  // Narrow oversized built-in + external MCP tool catalogs using L0/L2 retrieval + matched skill/domain hints.
+  // Narrow oversized built-in + external MCP tool catalogs using L0/L2 retrieval + matched skill hints.
   const allAvailableNames = new Set(availableTools.map((t) => t.function.name))
   const skillToolNames = collectMatchedSkillToolNames(matchedSkills, allAvailableNames, matchedSkillToolNames)
-  const domainTools = selectDomainMatchedTools(prompt, availableTools, history)
 
   let plannerTools = availableTools
   if (availableTools.length > 24) {
@@ -147,7 +146,6 @@ export async function resolveTurnExecutionStrategy(params: {
       if (allAvailableNames.has(anchor)) pickedNames.add(anchor)
     }
     for (const name of skillToolNames) pickedNames.add(name)
-    for (const dt of domainTools) pickedNames.add(dt.function.name)
     for (const tool of retrieved.tools) {
       if (pickedNames.size >= 24) break
       pickedNames.add(tool.function.name)

@@ -73,14 +73,13 @@ describe('universal queued subtasks and compact-model Workdesk batch capabilitie
     const prunedCompact = selectRelevantTools('请分批同步工作台任务 sync-default-branches，一次过完成并汇总失败原因', MIXED_TOOLS, 'compact')
     const prunedNames = prunedCompact.map((t) => t.function.name)
     expect(prunedNames).toContain('execute_workdesk_batch')
-    expect(prunedNames).toContain('get_task_results')
     expect(prunedNames).toContain('check_repo_operability')
     expect(prunedNames).toContain('run_subtask')
 
-    // Read-only query should strip mutating execute_workdesk_batch even if compact model planner suggests it
+    // Read-only planner intent strips mutating execute_workdesk_batch even if task list hallucinates it
     const readOnlyPlan = sanitizeExecutionPlan(
       {
-        intent: 'mutate',
+        intent: 'read_only',
         mode: 'queue',
         concurrency: 8,
         tasks: [{ goal: '查看同步默认分支任务有哪些项目', toolNames: ['get_task_results', 'execute_workdesk_batch'] }],
@@ -92,6 +91,11 @@ describe('universal queued subtasks and compact-model Workdesk batch capabilitie
     )
     expect(readOnlyPlan.intent).toBe('read_only')
     expect(readOnlyPlan.tasks[0]?.toolNames).not.toContain('execute_workdesk_batch')
+
+    // Missing planner output fails closed to read_only without regex heuristics
+    const fallbackPlan = sanitizeExecutionPlan(null, '请分批同步工作台任务 sync-default-branches', MIXED_TOOLS, [], false)
+    expect(fallbackPlan.intent).toBe('read_only')
+    expect(fallbackPlan.tasks.flatMap((t) => t.toolNames)).not.toContain('execute_workdesk_batch')
 
     // Explicit batch queue execution plan preserves queue mode and clamps concurrency into 2..4
     const plan = await planTurnWithIntentSubagent({

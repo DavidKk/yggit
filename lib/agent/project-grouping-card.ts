@@ -193,3 +193,33 @@ export function buildProjectGroupingSuggestionCard(plan: ProjectGroupingPlan, t:
     ],
   }
 }
+
+/**
+ * Resolve whether a turn that produced a project grouping plan should surface the interactive
+ * `ProjectGroupingBoard` card even when the model prematurely called `apply_project_grouping`
+ * and triggered deferred approval.
+ */
+export function resolveProjectGroupingTurnCards<TDeferred extends { calls: ReadonlyArray<{ toolName: string }> }>(params: {
+  hasGroupingMutation: boolean
+  hasPageCard: boolean
+  resolvedDeferred: TDeferred | null | undefined
+  latestGroupingPlan: ProjectGroupingPlan | null
+  latestGroupingExistingGroups?: string[]
+  dismissedTitles: ReadonlySet<string>
+  resolvedSuggestionCard: AgentPersistedSuggestionCard | null | undefined
+  t: TranslateFn
+}): { effectiveDeferred: TDeferred | undefined; finalSuggestionCard: AgentPersistedSuggestionCard | undefined } {
+  const { hasGroupingMutation, hasPageCard, resolvedDeferred, latestGroupingPlan, latestGroupingExistingGroups, dismissedTitles, resolvedSuggestionCard, t } = params
+  const isGroupingOnlyDeferred = Boolean(
+    resolvedDeferred && resolvedDeferred.calls.length > 0 && resolvedDeferred.calls.every((call) => call.toolName === 'apply_project_grouping')
+  )
+  const groupingSuggestionCard =
+    !hasGroupingMutation && !hasPageCard && (!resolvedDeferred || isGroupingOnlyDeferred) && latestGroupingPlan
+      ? buildProjectGroupingSuggestionCard(latestGroupingPlan, t, { existingGroups: latestGroupingExistingGroups })
+      : null
+  const activeGroupingCard = groupingSuggestionCard && !dismissedTitles.has(groupingSuggestionCard.title) ? groupingSuggestionCard : undefined
+  return {
+    effectiveDeferred: isGroupingOnlyDeferred && activeGroupingCard ? undefined : resolvedDeferred || undefined,
+    finalSuggestionCard: activeGroupingCard ?? resolvedSuggestionCard ?? undefined,
+  }
+}

@@ -17,8 +17,6 @@ export interface BranchToolRecord {
 }
 
 const PROTECTED_BRANCH_NAMES = new Set(['main', 'master', 'develop', 'dev', 'test', 'head'])
-const EXPLICIT_CLEANUP_RE = /(?:删除|删掉|清理|清除|移除|delete|remove|prune|clean\s*up)/i
-const NEGATED_CLEANUP_RE = /(?:不要删除|别删|不要清理|先不删|无需删除|不用删|don'?t delete|do not delete|no cleanup)/i
 
 function isTrunkBranchName(name: string | undefined): boolean {
   if (!name) return false
@@ -149,11 +147,10 @@ export function hasDismissedBranchCleanupSuggestion(history: ReadonlyArray<Agent
 }
 
 function findCleanupProposalSpec(params: {
-  prompt: string
   records: ReadonlyArray<BranchToolRecord>
+  explicitCleanup?: boolean
 }): { cleanupArgs: Record<string, unknown>; fallbackCandidates: ClientServerPendingApprovalBranchCandidate[]; mergedTargetLabel?: string } | null {
-  const { prompt, records } = params
-  const explicitCleanup = EXPLICIT_CLEANUP_RE.test(prompt)
+  const { records, explicitCleanup = false } = params
 
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const rec = records[i]
@@ -220,6 +217,7 @@ export async function resolveFallbackBranchCleanupCard(params: {
   branchToolRecords: ReadonlyArray<BranchToolRecord>
   allowedToolNames: ReadonlySet<string>
   allowClientFollowUpSuggestion?: boolean
+  explicitCleanup?: boolean
   resolveBranchPreview?: (call: { toolName: string; parsedArgs: Record<string, unknown> }) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
   permissionConfig?: AgentRuntimePermissionConfig
   executeCall?: (
@@ -229,13 +227,12 @@ export async function resolveFallbackBranchCleanupCard(params: {
   ) => Promise<ToolExecutionResponse>
   t: TranslateFn
 }): Promise<{ suggestionCard?: AgentPersistedSuggestionCard; deferredPayload?: DeferredApprovalPayload }> {
-  const { prompt, history, branchToolRecords, allowedToolNames, allowClientFollowUpSuggestion, resolveBranchPreview, permissionConfig, executeCall, t } = params
+  const { history, branchToolRecords, allowedToolNames, allowClientFollowUpSuggestion, explicitCleanup = false, resolveBranchPreview, permissionConfig, executeCall, t } = params
   if (branchToolRecords.length === 0) return {}
-  if (NEGATED_CLEANUP_RE.test(prompt)) return {}
   if (!allowClientFollowUpSuggestion && !allowedToolNames.has('yggit_cleanup_branches')) return {}
   if (hasDismissedBranchCleanupSuggestion(history)) return {}
 
-  const spec = findCleanupProposalSpec({ prompt, records: branchToolRecords })
+  const spec = findCleanupProposalSpec({ records: branchToolRecords, explicitCleanup })
   if (!spec) return {}
 
   const liveCandidates = resolveBranchPreview ? await resolveBranchPreview({ toolName: 'yggit_cleanup_branches', parsedArgs: spec.cleanupArgs }).catch(() => undefined) : undefined
@@ -245,7 +242,6 @@ export async function resolveFallbackBranchCleanupCard(params: {
   const candidates = liveCandidates && liveCandidates.length > 0 ? liveCandidates : spec.fallbackCandidates
   if (candidates.length === 0) return {}
 
-  const explicitCleanup = EXPLICIT_CLEANUP_RE.test(prompt)
   if (explicitCleanup && allowedToolNames.has('yggit_cleanup_branches') && permissionConfig && resolveBranchPreview && executeCall) {
     let deferredPayload: DeferredApprovalPayload | undefined
     await executeTurnBatchWithApproval({
@@ -538,6 +534,7 @@ export async function finalizeClientBranchCleanupTurn(params: {
   branchToolRecords: ReadonlyArray<BranchToolRecord>
   allowedToolNames: ReadonlySet<string>
   hasPageCard: boolean
+  explicitCleanup?: boolean
   deferredApproval: DeferredApprovalPayload | null
   latestSuggestionCard: AgentPersistedSuggestionCard | null
   resolveBranchPreview: (call: { toolName: string; parsedArgs: Record<string, unknown> }) => Promise<ClientServerPendingApprovalBranchCandidate[] | undefined>
@@ -564,6 +561,7 @@ export async function finalizeClientBranchCleanupTurn(params: {
       history: params.history,
       branchToolRecords: params.branchToolRecords,
       allowedToolNames: params.allowedToolNames,
+      explicitCleanup: params.explicitCleanup,
       resolveBranchPreview: params.resolveBranchPreview,
       permissionConfig: params.permissionConfig,
       executeCall: params.executeCall,

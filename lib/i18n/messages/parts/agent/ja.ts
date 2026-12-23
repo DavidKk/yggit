@@ -4,6 +4,7 @@ import { branchAuditJa } from './branch-audit-locales'
 import { toolEmbeddingJa } from './embedding-locales'
 import { gitAgentEn } from './en'
 import { generalMenusJa } from './general-menus-locales-cjk'
+import { inboxTeamExtraJa } from './inbox-team-extra-locales'
 import { memoryJa } from './memory-locales'
 import { permissionsJa } from './permissions-locales-cjk'
 import { quoteJa } from './quote-locales'
@@ -282,5 +283,6 @@ export const gitAgentJa: { gitAgent: GitAgentMessages } = {
     ...toolEmbeddingJa,
     ...memoryJa,
     ...systemPromptJa,
+    ...inboxTeamExtraJa,
   },
 }

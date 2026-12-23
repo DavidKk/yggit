@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuCheck, LuCircleAlert, LuClock, LuCopy, LuCpu, LuFileText, LuFolderGit2, LuGitBranch, LuReply, LuSearch, LuSend, LuShieldAlert, LuSquare, LuX } from 'react-icons/lu'
 
 import { type DebugRegistration, useDebugMenuRegistration } from '@/components/debug/registry'
-import { setGitUiDebugPreviewAgentBgRun, useGitUiDebugPreviewAgentBgRun } from '@/components/git/git-ui-debug'
+import { setGitUiDebugPreviewAgentBgRun, setGitUiDebugPreviewApprovalKind, useGitUiDebugPreviewAgentBgRun, useGitUiDebugPreviewApprovalKind } from '@/components/git/git-ui-debug'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner, Tooltip } from '@/components/sk'
@@ -35,6 +35,7 @@ import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { AnimatedStatusText } from './AnimatedStatusText'
+import { buildDebugApprovalPreviewCard } from './debug-approval-previews'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -67,6 +68,7 @@ const MAX_SIDEBAR_WIDTH = 720
 function AgentStatusBubbleDebug() {
   const t = useT()
   const previewBgRun = useGitUiDebugPreviewAgentBgRun()
+  const previewApprovalKind = useGitUiDebugPreviewApprovalKind()
 
   const registration = useMemo<DebugRegistration>(
     () => ({
@@ -80,9 +82,33 @@ function AgentStatusBubbleDebug() {
           active: previewBgRun,
           run: () => setGitUiDebugPreviewAgentBgRun(!previewBgRun),
         },
+        {
+          id: 'agent-approval-preview-grouping',
+          label: t('debug.agentApprovalGroupingPreview') || 'Preview Grouping Approval Card',
+          active: previewApprovalKind === 'grouping',
+          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'grouping' ? 'none' : 'grouping'),
+        },
+        {
+          id: 'agent-approval-preview-files',
+          label: t('debug.agentApprovalFilesPreview') || 'Preview File Stage Checklist',
+          active: previewApprovalKind === 'files',
+          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'files' ? 'none' : 'files'),
+        },
+        {
+          id: 'agent-approval-preview-worktrees',
+          label: t('debug.agentApprovalWorktreesPreview') || 'Preview Worktree Prune Checklist',
+          active: previewApprovalKind === 'worktrees',
+          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'worktrees' ? 'none' : 'worktrees'),
+        },
+        {
+          id: 'agent-approval-preview-tags',
+          label: t('debug.agentApprovalTagsPreview') || 'Preview Tag Delete Checklist',
+          active: previewApprovalKind === 'tags',
+          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'tags' ? 'none' : 'tags'),
+        },
       ],
     }),
-    [previewBgRun, t]
+    [previewApprovalKind, previewBgRun, t]
   )
 
   useDebugMenuRegistration(registration)
@@ -119,12 +145,13 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const [references, setReferences] = useState<AgentReference[]>([])
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const rawPreviewBgRun = useGitUiDebugPreviewAgentBgRun()
+  const rawPreviewApprovalKind = useGitUiDebugPreviewApprovalKind()
   const previewBgRun = process.env.NODE_ENV === 'development' && rawPreviewBgRun
+  const previewApprovalCard = useMemo(() => (process.env.NODE_ENV === 'development' ? buildDebugApprovalPreviewCard(rawPreviewApprovalKind) : null), [rawPreviewApprovalKind])
   const renderedMessages = useMemo(() => {
-    if (!previewBgRun) return messages
-    return [
-      ...messages,
-      {
+    const next = [...messages]
+    if (previewBgRun) {
+      next.push({
         id: '__debug_bg_run_msg__',
         role: 'assistant' as const,
         content: '',
@@ -133,9 +160,19 @@ export function AgentWorkspace({ repoPath, className }: Props) {
         executionMode: 'background_detached' as const,
         statusTool: { name: '__synthesizing__' },
         createdAt: 0,
-      },
-    ]
-  }, [messages, previewBgRun])
+      })
+    }
+    if (previewApprovalCard) {
+      next.push({
+        id: `__debug_approval_msg_${rawPreviewApprovalKind}__`,
+        role: 'assistant' as const,
+        content: '',
+        approvalCard: previewApprovalCard,
+        createdAt: 0,
+      })
+    }
+    return next
+  }, [messages, previewApprovalCard, previewBgRun, rawPreviewApprovalKind])
   const renderedActiveRuns = useMemo(() => {
     if (!previewBgRun) return activeRuns
     return [

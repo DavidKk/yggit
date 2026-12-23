@@ -1,16 +1,30 @@
 import crypto from 'node:crypto'
 
 import type { ToolExecutionSummary, TranslateFn } from '@/lib/agent/agent-reply-fallback'
+import { extractGenericApprovalCandidates } from '@/lib/agent/approval-item-candidates'
+import { BRANCH_CLEANUP_SELECTION, branchCleanupCandidateId, extractAuditedBranchesFromToolResult } from '@/lib/agent/branch-audit-helper'
 import { type BranchToolRecord, recordBranchToolResult, runServerSuggestionCardTool } from '@/lib/agent/branch-cleanup-card'
 import { compactToolResultForModel, compactTracePreview } from '@/lib/agent/context-compaction'
+import type { ClientServerPendingApprovalBranchCandidate, ClientServerPendingApprovalProjectCandidate } from '@/lib/agent/local-server-sync'
 import { type AgentRuntimePermissionConfig, assessTransactionBatch, isToolCoveredByBatchGrant } from '@/lib/agent/permissions'
 import { extractProjectCandidatesFromBatchReport } from '@/lib/agent/project-batch-card'
 import type { RedactionEngine } from '@/lib/agent/redact/engine'
 import { QUERY_SESSION_LOGS_TOOL_NAME } from '@/lib/agent/session-log-store'
+import { type AuditedStashEntry, extractAuditedStashesFromToolResult } from '@/lib/agent/stash-audit-helper'
 import { executeSubtaskOrchestration, SUBTASK_TOOL_NAME, type SubtaskBatchApprovalRequest, type SubtaskChildExecContext } from '@/lib/agent/subtask-orchestrator'
 import { SUGGESTION_CARD_TOOL_NAME } from '@/lib/agent/suggestion-card-tool'
 import { normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
-import type { AgentChatMessage, AgentCompletionResponse, AgentPersistedSuggestionCard, AgentToolCall, AgentToolDefinition, EphemeralAgentConfig } from '@/lib/agent/types'
+import { applySelectionToCalls, resolveGroupingPreviewFromArgs } from '@/lib/agent/turn-tool-executor'
+import type {
+  AgentChatMessage,
+  AgentCompletionResponse,
+  AgentPersistedSuggestionCard,
+  AgentProjectGroupingCardData,
+  AgentToolCall,
+  AgentToolDefinition,
+  EphemeralAgentConfig,
+} from '@/lib/agent/types'
+import { listGitCatalog } from '@/services/git/projects'
 
 import { patchThreadActiveRunRecord } from './run-manager-concurrent'
 import type { LocalAgentPendingApproval, LocalAgentUiEffect, LocalServerAgentThread } from './run-store'
@@ -24,6 +38,8 @@ type AssessedBatch = ReturnType<typeof assessTransactionBatch>
 export interface PreparedBatchCall {
   tc: AgentToolCall
   parsedArgs: Record<string, unknown>
+  branchCandidates?: ClientServerPendingApprovalBranchCandidate[]
+  projectCandidates?: ClientServerPendingApprovalProjectCandidate[]
 }
 
 export type ServerApprovalResolution = boolean | { approved: boolean; selectedIds?: string[] }
@@ -64,8 +80,10 @@ export async function requestServerBatchApproval(params: {
   pendingApprovals: Map<string, PendingApprovalWaiter>
   commitThread: (updater: (prev: LocalServerAgentThread) => LocalServerAgentThread, options?: { forceDisk?: boolean }) => void
   onSelectedIds?: (selectedIds: string[]) => void
+  executeBackgroundTool?: (tool: string, args: Record<string, unknown>, repo?: string) => Promise<ServerToolDispatchResult>
+  repo?: string
 }): Promise<boolean> {
-  const { batch, preparedCalls, signal, assistantMsgId, pendingApprovals, commitThread, onSelectedIds } = params
+  const { batch, preparedCalls, signal, assistantMsgId, pendingApprovals, commitThread, onSelectedIds, executeBackgroundTool, repo } = params
   if (signal.aborted) throw new Error('Run cancelled by user')
 
   const approvalId = crypto.randomUUID()
@@ -76,9 +94,61 @@ export async function requestServerBatchApproval(params: {
     const preview = await executeLocalServerWorkdeskBatchTool({ ...batchWorkdeskCall.parsedArgs, dryRun: true }).catch(() => null)
     if (preview?.ok && preview.data) {
       const extracted = extractProjectCandidatesFromBatchReport(preview.data)
-      if (extracted.length > 0) projectCandidates = extracted
+      if (extracted.length > 0) {
+        projectCandidates = extracted
+        batchWorkdeskCall.projectCandidates = extracted
+      }
     }
   }
+
+  let stashCandidates: AuditedStashEntry[] | undefined
+  if (executeBackgroundTool && preparedCalls.some((c) => c.tc.function.name === 'yggit_cleanup_stale_stashes' || c.tc.function.name === 'yggit_drop_stash')) {
+    const collected = new Map<string, AuditedStashEntry>()
+    const dropIds: string[] = []
+    for (const call of preparedCalls) {
+      if (call.tc.function.name === 'yggit_cleanup_stale_stashes') {
+        const auditRes = await executeBackgroundTool('yggit_audit_stashes', { ...call.parsedArgs, limit: 100 }, repo).catch(() => null)
+        for (const entry of extractAuditedStashesFromToolResult(auditRes?.data)) collected.set(entry.id, entry)
+      } else if (call.tc.function.name === 'yggit_drop_stash' && typeof call.parsedArgs.id === 'string' && /^stash@\{\d+\}$/.test(call.parsedArgs.id)) {
+        dropIds.push(call.parsedArgs.id)
+      }
+    }
+    if (dropIds.length > 0) {
+      const auditDrops = await executeBackgroundTool('yggit_audit_stashes', { ids: dropIds, limit: 100 }, repo).catch(() => null)
+      for (const entry of extractAuditedStashesFromToolResult(auditDrops?.data)) collected.set(entry.id, entry)
+    }
+    if (collected.size > 0) stashCandidates = Array.from(collected.values())
+  }
+
+  let branchCandidates: ReturnType<typeof extractAuditedBranchesFromToolResult> | undefined
+  if (executeBackgroundTool && preparedCalls.some((c) => c.tc.function.name === 'yggit_cleanup_branches')) {
+    const branchesById = new Map<string, ReturnType<typeof extractAuditedBranchesFromToolResult>[number]>()
+    for (const call of preparedCalls) {
+      if (call.tc.function.name !== 'yggit_cleanup_branches') continue
+      const preview = await executeBackgroundTool('yggit_cleanup_branches', { ...call.parsedArgs, [BRANCH_CLEANUP_SELECTION]: 'preview' }, repo).catch(() => null)
+      if (!preview?.ok || !preview.data || !Array.isArray((preview.data as { items?: unknown }).items)) continue
+      const items = extractAuditedBranchesFromToolResult(preview.data)
+      if (items.some((item) => item.current || item.id !== branchCleanupCandidateId(item))) continue
+      call.branchCandidates = items
+      for (const item of items) branchesById.set(item.id, item)
+    }
+    if (branchesById.size > 0) branchCandidates = [...branchesById.values()]
+  }
+
+  const groupingCall = preparedCalls.find((c) => c.tc.function.name === 'apply_project_grouping')
+  let groupingPreview: AgentProjectGroupingCardData | undefined
+  if (groupingCall) {
+    const projectsById = new Map<string, { name: string; group: string }>()
+    try {
+      for (const proj of listGitCatalog().projects || []) {
+        projectsById.set(proj.id, { name: proj.name, group: proj.group || '' })
+      }
+    } catch {
+      // Client-side ProjectGroupingBoard still hydrates unresolved names if catalog lookup fails
+    }
+    groupingPreview = resolveGroupingPreviewFromArgs(groupingCall.parsedArgs, (id) => projectsById.get(id))
+  }
+  const itemCandidates = extractGenericApprovalCandidates(preparedCalls.map(({ tc, parsedArgs }) => ({ toolName: tc.function.name, parsedArgs })))
   const pendingApproval: LocalAgentPendingApproval = {
     id: approvalId,
     tool: primaryItem?.tool ?? preparedCalls[0]?.tc.function.name ?? 'batch',
@@ -97,7 +167,11 @@ export async function requestServerBatchApproval(params: {
       decision: item.decision,
       summary: item.summary,
     })),
+    ...(stashCandidates ? { stashCandidates } : {}),
+    ...(branchCandidates ? { branchCandidates } : {}),
     ...(projectCandidates ? { projectCandidates } : {}),
+    ...(itemCandidates.length > 0 ? { itemCandidates } : {}),
+    ...(groupingPreview ? { groupingPreview } : {}),
     createdAt: Date.now(),
   }
 
@@ -311,9 +385,26 @@ export async function executeServerPreparedBatchCalls(params: {
   const roundToolOutcomes: Array<{ ok: boolean; result: unknown }> = []
   const roundExecutedCalls: Array<{ toolName: string; args: Record<string, unknown>; ok: boolean }> = []
 
-  for (const { tc, parsedArgs } of preparedCalls) {
+  const selectionResult = applySelectionToCalls(
+    preparedCalls.map(({ tc, parsedArgs, branchCandidates, projectCandidates }) => ({
+      toolName: tc.function.name,
+      parsedArgs,
+      branchCandidates,
+      projectCandidates,
+    })),
+    selectedBatchRepoIds
+  )
+
+  for (let callIdx = 0; callIdx < preparedCalls.length; callIdx += 1) {
+    const { tc } = preparedCalls[callIdx]
     if (signal.aborted) throw new Error('Run cancelled by user')
-    const effectiveParsedArgs = tc.function.name === 'execute_workdesk_batch' && Array.isArray(selectedBatchRepoIds) ? { ...parsedArgs, repoIds: selectedBatchRepoIds } : parsedArgs
+    if (selectionResult.skippedIndices.has(callIdx)) {
+      const skippedRes = { ok: true, skipped: true, reason: 'Excluded by user selection.' }
+      roundToolOutcomes.push({ ok: true, result: skippedRes })
+      toolMessages.push({ id: `tool_${tc.id}_${Date.now()}`, role: 'tool', content: JSON.stringify(skippedRes), tool_call_id: tc.id, createdAt: Date.now() })
+      continue
+    }
+    const effectiveParsedArgs = selectionResult.adjustedCalls[callIdx]?.parsedArgs ?? preparedCalls[callIdx].parsedArgs
     const toolBranch =
       typeof effectiveParsedArgs.branchName === 'string' ? effectiveParsedArgs.branchName : typeof effectiveParsedArgs.branch === 'string' ? effectiveParsedArgs.branch : undefined
     commitThread(
@@ -386,7 +477,7 @@ export async function executeServerPreparedBatchCalls(params: {
     roundToolOutcomes.push({ ok: Boolean(execRes.ok), result: rawResultObj })
     const shapedText = compactToolResultForModel(rawResultObj, maxToolResultChars)
     toolExecutions.push({ name: tc.function.name, ok: Boolean(execRes.ok), outputPreview: compactTracePreview(shapedText) })
-    roundExecutedCalls.push({ toolName: tc.function.name, args: parsedArgs, ok: Boolean(execRes.ok) })
+    roundExecutedCalls.push({ toolName: tc.function.name, args: effectiveParsedArgs, ok: Boolean(execRes.ok) })
     appendServerSessionLog(
       {
         sessionId: resolvedSessionKey,

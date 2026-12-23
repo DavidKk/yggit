@@ -605,13 +605,23 @@ export function assessAgentToolCall(toolName: string, args: Record<string, unkno
   if (toolName === 'apply_project_grouping') {
     const groups = Array.isArray(args.groupsToCreate) ? args.groupsToCreate.filter((g): g is string => typeof g === 'string' && Boolean(g.trim())) : []
     const moves = Array.isArray(args.moves) ? args.moves : []
-    const groupPreview = groups.slice(0, 4).join(', ') + (groups.length > 4 ? `, +${groups.length - 4}` : '')
+    const targetGroupSet = new Set<string>(groups)
+    for (const move of moves) {
+      if (move && typeof move === 'object') {
+        const target = (move as { targetGroup?: unknown }).targetGroup
+        if (typeof target === 'string' && target.trim()) {
+          targetGroupSet.add(target.trim())
+        }
+      }
+    }
+    const groupPreview = [...targetGroupSet].slice(0, 4).join(', ') + (targetGroupSet.size > 4 ? `, +${targetGroupSet.size - 4}` : '')
+    const c = APPROVAL_COPY[resolveApprovalCopyLocale(typeof args.locale === 'string' ? args.locale : undefined)]
     return {
       risk: 'write',
       scope: 'local',
       category: 'branch_create_rename',
       commandPreview: `apply_project_grouping({ groups: [${groupPreview}], moves: ${moves.length} })`,
-      summary: `Apply project grouping (${moves.length} projects -> ${groups.length} groups; catalog metadata only)`,
+      summary: c.applyProjectGrouping(moves.length, targetGroupSet.size),
     }
   }
 
