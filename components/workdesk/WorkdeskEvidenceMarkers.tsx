@@ -15,16 +15,17 @@ import type { WorkdeskEvidenceCodeBlock, WorkdeskItemEvidencePayload } from '@/s
 const NO_DIFF_MARKERS_CARD_IDS = new Set(['sync-default-branches', 'standard-project-organization', 'clean-merged-branches', 'clean-worktrees'])
 
 function parseLocalSnippetBlock(snippet: string, filePath: string): WorkdeskEvidenceCodeBlock | null {
-  const trimmed = snippet.trim()
-  if (!trimmed) return null
+  const cleaned = snippet.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, '')
+  if (!cleaned.trim()) return null
   return {
     filePath,
-    lines: trimmed
+    lines: cleaned
       .split(/\r?\n/)
       .slice(0, 14)
       .map((line) => {
         if (line.startsWith('+')) return { kind: 'add', text: line, highlight: true }
         if (line.startsWith('-')) return { kind: 'del', text: line, highlight: true }
+        if (line.startsWith(' ')) return { kind: 'context', text: line, highlight: false }
         return { kind: 'match', text: line, highlight: true }
       }),
   }
@@ -75,9 +76,15 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
       }),
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((json: { data?: WorkdeskItemEvidencePayload } | null) => {
-        if (active && json?.data) {
-          setLiveEvidence(json.data)
+      .then((json: (WorkdeskItemEvidencePayload & { data?: WorkdeskItemEvidencePayload }) | null) => {
+        const payload = json?.data ?? json
+        if (active && payload && Array.isArray(payload.codeBlocks)) {
+          setLiveEvidence({
+            branchRefs: Array.isArray(payload.branchRefs) ? payload.branchRefs : [],
+            commits: Array.isArray(payload.commits) ? payload.commits : [],
+            files: Array.isArray(payload.files) ? payload.files : [],
+            codeBlocks: payload.codeBlocks,
+          })
         }
       })
       .catch(() => {})
@@ -131,11 +138,12 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
       })
     }
     if (metaCodeSnippet) {
-      const localBlock = parseLocalSnippetBlock(metaCodeSnippet, files[0] || item.name)
+      // Avoid attributing a multi-file finding's snippet to `files[0]` (e.g. `.gitignore`) before live diff matching finishes.
+      const localBlock = parseLocalSnippetBlock(metaCodeSnippet, files.length === 1 ? files[0] : '')
       if (localBlock) blocks.push(localBlock)
     }
     return blocks
-  }, [allowCodeOrFileMarkers, liveEvidence, caseOldPath, caseNewPath, metaCodeSnippet, files, item.name])
+  }, [allowCodeOrFileMarkers, liveEvidence, caseOldPath, caseNewPath, metaCodeSnippet, files])
 
   const hasTargetBranchMeta = Boolean(metaTargetBranch && metaTargetBranch !== item.name) || branchRefs.length > 1
   const hasAnyMarkers = hasTargetBranchMeta || Boolean(metaWorktreePath) || commits.length > 0 || files.length > 0 || codeBlocks.length > 0 || loadingLive
@@ -236,14 +244,16 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
             </div>
           ) : (
             codeBlocks.map((block, blockIdx) => (
-              <div key={`${block.filePath}-${blockIdx}`} className="overflow-hidden rounded-lg border border-line bg-paper">
-                <div className="flex items-center justify-between gap-2 border-b border-line/70 bg-panel-2/70 px-2.5 py-1 text-[11px]">
-                  <span className="truncate font-mono font-medium text-ink">{block.filePath}</span>
-                  <Link href={buildFileDiffHref(block.filePath)} className="inline-flex shrink-0 items-center gap-1 text-[11px] text-accent hover:underline">
-                    <span>{t('workdesk.evidence.openFileDiff' as MessageKey) || 'View in Diff'}</span>
-                    <LuExternalLink className="size-2.5" aria-hidden="true" />
-                  </Link>
-                </div>
+              <div key={`${block.filePath || 'snippet'}-${blockIdx}`} className="overflow-hidden rounded-lg border border-line bg-paper">
+                {block.filePath ? (
+                  <div className="flex items-center justify-between gap-2 border-b border-line/70 bg-panel-2/70 px-2.5 py-1 text-[11px]">
+                    <span className="truncate font-mono font-medium text-ink">{block.filePath}</span>
+                    <Link href={buildFileDiffHref(block.filePath)} className="inline-flex shrink-0 items-center gap-1 text-[11px] text-accent hover:underline">
+                      <span>{t('workdesk.evidence.openFileDiff' as MessageKey) || 'View in Diff'}</span>
+                      <LuExternalLink className="size-2.5" aria-hidden="true" />
+                    </Link>
+                  </div>
+                ) : null}
                 <div className="overflow-x-auto py-1 font-mono text-[11px] leading-relaxed">
                   {/* Ensure full scrollable width so line diff backgrounds extend across horizontal overflow */}
                   <div className="min-w-full w-max">

@@ -123,19 +123,116 @@ function parseUnifiedDiffToBlocks(diffText: string, maxFiles = 3, maxLinesPerFil
   return blocks
 }
 
-function buildSnippetBlock(snippet: string, fallbackPath: string): WorkdeskEvidenceCodeBlock | null {
-  const trimmed = snippet.trim()
-  if (!trimmed) return null
-  const lines: WorkdeskEvidenceCodeLine[] = trimmed
+function extractSnippetNeedles(snippet: string): string[] {
+  return snippet
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[+-]\s*/, '').trim())
+    .filter((line) => line.length >= 4)
+    .slice(0, 8)
+}
+
+function findBestFileMatchInDiff(diffText: string, needles: string[]): { filePath: string; score: number } | null {
+  if (!diffText.trim() || needles.length === 0) return null
+  let currentFile = ''
+  const seenNeedles = new Set<string>()
+  let best: { filePath: string; score: number } | null = null
+
+  const flush = () => {
+    if (currentFile && seenNeedles.size > 0 && (!best || seenNeedles.size > best.score)) {
+      best = { filePath: currentFile, score: seenNeedles.size }
+    }
+    seenNeedles.clear()
+  }
+
+  for (const rawLine of diffText.split(/\r?\n/)) {
+    if (rawLine.startsWith('diff --git ')) {
+      flush()
+      const m = /\sb\/(.+)$/.exec(rawLine)
+      currentFile = m?.[1]?.trim() || ''
+      continue
+    }
+    if (!currentFile || rawLine.startsWith('---') || rawLine.startsWith('+++') || rawLine.startsWith('@@')) continue
+    if (!rawLine.startsWith('+') && !rawLine.startsWith('-')) continue
+    const content = rawLine.slice(1)
+    for (const needle of needles) {
+      if (content.includes(needle)) seenNeedles.add(needle)
+    }
+  }
+  flush()
+  return best
+}
+
+async function resolveSnippetFilePath(params: { repoPath: string; files: string[]; snippet: string; commit?: string; branch?: string; targetBranch?: string }): Promise<string> {
+  const { repoPath, files, snippet, commit, branch, targetBranch } = params
+  if (files.length === 0) return ''
+  if (files.length === 1) return files[0]
+
+  const needles = extractSnippetNeedles(snippet)
+  if (needles.length === 0) return ''
+
+  const pathArgs = ['--', ...files.slice(0, 20)]
+  const diffCommands: string[][] = []
+  if (commit) {
+    diffCommands.push(['show', '--format=', '--unified=0', '--no-ext-diff', commit, ...pathArgs])
+  } else {
+    if (branch && targetBranch && branch !== targetBranch) {
+      diffCommands.push(['diff', '--unified=0', '--no-ext-diff', `${branch}..${targetBranch}`, ...pathArgs])
+      diffCommands.push(['diff', '--unified=0', '--no-ext-diff', `${targetBranch}..${branch}`, ...pathArgs])
+    }
+    diffCommands.push(['diff', 'HEAD', '--unified=0', '--no-ext-diff', ...pathArgs])
+  }
+
+  let best: { filePath: string; score: number } | null = null
+  for (const args of diffCommands) {
+    const diffOut = await runReadOnlyGit(repoPath, args).catch(() => '')
+    const hit = findBestFileMatchInDiff(diffOut, needles)
+    if (hit && (!best || hit.score > best.score)) {
+      best = hit
+      if (best.score === needles.length) return best.filePath
+    }
+  }
+  if (best) return best.filePath
+
+  // Fallback: inspect small candidate working-tree files for literal matches.
+  const resolvedRoot = path.resolve(repoPath)
+  for (const rel of files.slice(0, 12)) {
+    try {
+      const cleanRel = rel.replace(/^[/\\]+/, '')
+      const abs = path.resolve(resolvedRoot, cleanRel)
+      if (!abs.startsWith(`${resolvedRoot}${path.sep}`)) continue
+      const stat = await fs.promises.stat(abs)
+      if (!stat.isFile() || stat.size > 32 * 1024) continue
+      const raw = await fs.promises.readFile(abs, 'utf8')
+      const score = needles.filter((n) => raw.includes(n)).length
+      if (score > 0 && (!best || score > best.score)) {
+        best = { filePath: rel, score }
+        if (best.score === needles.length) return best.filePath
+      }
+    } catch {
+      // Ignore missing or unreadable files
+    }
+  }
+
+  return best?.filePath || ''
+}
+
+const LOCKFILE_RE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock|Cargo\.lock|go\.sum)$|\.(?:min\.js|min\.css|map)$/i
+const MAX_EVIDENCE_CODE_BLOCKS = 4
+
+function buildSnippetBlock(snippet: string, resolvedPath: string): WorkdeskEvidenceCodeBlock | null {
+  const cleaned = snippet.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, '')
+  if (!cleaned.trim()) return null
+  const lines: WorkdeskEvidenceCodeLine[] = cleaned
     .split(/\r?\n/)
     .slice(0, 14)
     .map((raw) => {
       const redacted = redactSensitiveContentForAi(raw.slice(0, 220))
       if (redacted.startsWith('+')) return { kind: 'add', text: redacted, highlight: true }
       if (redacted.startsWith('-')) return { kind: 'del', text: redacted, highlight: true }
+      if (redacted.startsWith(' ')) return { kind: 'context', text: redacted, highlight: false }
       return { kind: 'match', text: redacted, highlight: true }
     })
-  return { filePath: fallbackPath, lines }
+  return { filePath: resolvedPath, lines }
 }
 
 /**
@@ -150,15 +247,14 @@ export async function collectWorkdeskItemEvidence(input: WorkdeskItemEvidenceReq
     codeBlocks: [],
   }
 
-  if (input.codeSnippet) {
-    const preBlock = buildSnippetBlock(input.codeSnippet, result.files[0] || input.branch || 'snippet')
-    if (preBlock) result.codeBlocks.push(preBlock)
-  }
-
   const projects = deps?.repoPathOverride ? [] : listGitProjects()
   const matchedProject = projects.find((p) => p.id === input.repoId || p.name === input.repoId || p.localPath === input.repoId)
   const repoPath = deps?.repoPathOverride || matchedProject?.localPath || ''
   if (!repoPath || !fs.existsSync(repoPath)) {
+    if (input.codeSnippet) {
+      const preBlock = buildSnippetBlock(input.codeSnippet, result.files.length === 1 ? result.files[0] : '')
+      if (preBlock) result.codeBlocks.push(preBlock)
+    }
     return result
   }
 
@@ -188,6 +284,21 @@ export async function collectWorkdeskItemEvidence(input: WorkdeskItemEvidenceReq
       role: 'target',
       ...(sourceInfo ? { ahead: sourceInfo.behind, behind: sourceInfo.ahead } : {}),
     })
+  }
+
+  // Resolve the actual file owning `codeSnippet` against real Git diffs so multi-file findings
+  // never falsely attribute a snippet to `files[0]` (e.g. `.gitignore`).
+  if (input.codeSnippet) {
+    const snippetPath = await resolveSnippetFilePath({
+      repoPath,
+      files: result.files,
+      snippet: input.codeSnippet,
+      commit: input.commit,
+      branch: input.branch,
+      targetBranch: resolvedTarget,
+    })
+    const preBlock = buildSnippetBlock(input.codeSnippet, snippetPath)
+    if (preBlock) result.codeBlocks.push(preBlock)
   }
 
   // Non-code simple housekeeping cards only need branch & ref metadata (avoid unnecessary diff I/O)
@@ -246,29 +357,41 @@ export async function collectWorkdeskItemEvidence(input: WorkdeskItemEvidenceReq
     }
   }
 
-  // 5. Extract live sanitized code hunks if none supplied by Watch agent
-  if (result.codeBlocks.length === 0) {
-    const pathArgs = result.files.length > 0 ? ['--', ...result.files.slice(0, 5)] : ['--', '.', ...WATCH_DIFF_EXCLUDES]
-    let diffRaw = ''
-    if (input.commit) {
-      diffRaw = await runReadOnlyGit(repoPath, ['show', '--format=', '--unified=2', '--no-ext-diff', input.commit, ...pathArgs]).catch(() => '')
-    } else if (result.files.length > 0 || input.cardId === 'review-sensitive-secrets' || input.cardId === 'review-pending-commits') {
-      diffRaw = await runReadOnlyGit(repoPath, ['diff', 'HEAD', '--unified=2', '--no-ext-diff', ...pathArgs]).catch(() => '')
-      if (!diffRaw.trim() && resolvedTarget && input.branch) {
-        diffRaw = await runReadOnlyGit(repoPath, ['diff', '--unified=2', '--no-ext-diff', `${resolvedTarget}..${input.branch}`, ...pathArgs]).catch(() => '')
+  // 5. Extract live sanitized code hunks across remaining touched files (up to MAX_EVIDENCE_CODE_BLOCKS total)
+  const existingBlockFiles = new Set(result.codeBlocks.map((b) => b.filePath).filter(Boolean))
+  const remainingSlots = MAX_EVIDENCE_CODE_BLOCKS - result.codeBlocks.length
+  if (remainingSlots > 0) {
+    const candidateFiles = result.files.filter((f) => !existingBlockFiles.has(f) && !LOCKFILE_RE.test(f))
+    const shouldInspectDiff =
+      candidateFiles.length > 0 || (result.codeBlocks.length === 0 && (input.cardId === 'review-sensitive-secrets' || input.cardId === 'review-pending-commits'))
+    if (shouldInspectDiff) {
+      const pathArgs = candidateFiles.length > 0 ? ['--', ...candidateFiles.slice(0, 6)] : ['--', '.', ...WATCH_DIFF_EXCLUDES]
+      let diffRaw = ''
+      if (input.commit) {
+        diffRaw = await runReadOnlyGit(repoPath, ['show', '--format=', '--unified=2', '--no-ext-diff', input.commit, ...pathArgs]).catch(() => '')
+      } else {
+        diffRaw = await runReadOnlyGit(repoPath, ['diff', 'HEAD', '--unified=2', '--no-ext-diff', ...pathArgs]).catch(() => '')
+        if (!diffRaw.trim() && resolvedTarget && input.branch) {
+          diffRaw = await runReadOnlyGit(repoPath, ['diff', '--unified=2', '--no-ext-diff', `${resolvedTarget}..${input.branch}`, ...pathArgs]).catch(() => '')
+        }
+      }
+
+      const highlightTerms: string[] = []
+      if (input.cardId === 'review-sensitive-secrets' && diffRaw) {
+        for (const hit of scanDiffTextForSecrets(diffRaw)) {
+          if (hit.reason) highlightTerms.push('[REDACTED_')
+        }
+      }
+      const parsedBlocks = parseUnifiedDiffToBlocks(diffRaw, remainingSlots, 18, highlightTerms)
+      for (const block of parsedBlocks) {
+        if (!existingBlockFiles.has(block.filePath)) {
+          existingBlockFiles.add(block.filePath)
+          result.codeBlocks.push(block)
+        }
       }
     }
 
-    const highlightTerms: string[] = []
-    if (input.cardId === 'review-sensitive-secrets' && diffRaw) {
-      for (const hit of scanDiffTextForSecrets(diffRaw)) {
-        if (hit.reason) highlightTerms.push('[REDACTED_')
-      }
-    }
-    const parsedBlocks = parseUnifiedDiffToBlocks(diffRaw, 3, 18, highlightTerms)
-    if (parsedBlocks.length > 0) {
-      result.codeBlocks.push(...parsedBlocks)
-    } else if (result.files.length > 0 && (input.cardId === 'review-sensitive-secrets' || input.isAgentWatchItem)) {
+    if (result.codeBlocks.length === 0 && result.files.length > 0 && (input.cardId === 'review-sensitive-secrets' || input.isAgentWatchItem)) {
       // Untracked file preview (containment-checked)
       const resolvedRoot = path.resolve(repoPath)
       for (const rel of result.files.slice(0, 2)) {

@@ -79,4 +79,69 @@ describe('workdesk-item-evidence (code and branch markers)', () => {
     expect(watchEvidence.branchRefs.map((b) => `${b.role}:${b.name}`)).toEqual(['source:feat/auth', 'target:main'])
     expect(watchEvidence.codeBlocks[0].lines).toHaveLength(2)
   })
+
+  it('matches codeSnippet to the actual file in git diff instead of blindly attributing it to paths[0] (.gitignore)', async () => {
+    const repoDir = path.join(root, 'repo-snippet-match')
+    fs.mkdirSync(repoDir, { recursive: true })
+    git(repoDir, ['init', '-b', 'master'])
+    git(repoDir, ['config', 'user.email', 'dev@example.com'])
+    git(repoDir, ['config', 'user.name', 'Dev'])
+
+    fs.writeFileSync(path.join(repoDir, '.gitignore'), 'node_modules\n')
+    fs.writeFileSync(path.join(repoDir, '.npmrc'), '@sentry:registry=https://registry.npmmirror.com\nsentrycli_cdnurl=https://npmmirror.com/mirrors/sentry-cli\n')
+    git(repoDir, ['add', '.'])
+    git(repoDir, ['commit', '-m', 'chore: init'])
+
+    git(repoDir, ['checkout', '-b', 'gray'])
+    git(repoDir, ['checkout', 'master'])
+    fs.writeFileSync(path.join(repoDir, '.gitignore'), 'node_modules\ndist\n')
+    fs.writeFileSync(path.join(repoDir, '.npmrc'), '# cleaned registry\n')
+    git(repoDir, ['add', '.'])
+    git(repoDir, ['commit', '-m', 'fix: remove sentry registry'])
+
+    const evidence = await collectWorkdeskItemEvidence(
+      {
+        repoId: repoDir,
+        cardId: 'agent_preset_trunk_sync_conflict_watch',
+        branch: 'gray',
+        targetBranch: 'master',
+        paths: ['.gitignore', '.npmrc'],
+        codeSnippet: '-@sentry:registry=https://registry.npmmirror.com\n-sentrycli_cdnurl=https://npmmirror.com/mirrors/sentry-cli',
+        isAgentWatchItem: true,
+      },
+      { repoPathOverride: repoDir }
+    )
+    expect(evidence.codeBlocks[0].filePath).toBe('.npmrc')
+    expect(evidence.codeBlocks.some((b) => b.filePath === '.gitignore')).toBe(true)
+
+    // Leading-space context lines inside codeSnippet render as neutral context rather than pink match highlights.
+    const ctxEvidence = await collectWorkdeskItemEvidence(
+      {
+        repoId: repoDir,
+        cardId: 'agent_preset_trunk_sync_conflict_watch',
+        branch: 'gray',
+        targetBranch: 'master',
+        paths: ['.npmrc'],
+        codeSnippet: '-@sentry:registry=https://registry.npmmirror.com\n # context line',
+        isAgentWatchItem: true,
+      },
+      { repoPathOverride: repoDir }
+    )
+    expect(ctxEvidence.codeBlocks[0].lines[1]).toMatchObject({ kind: 'context', highlight: false })
+
+    // Unmatched snippet across multiple candidate paths stays unattributed instead of blaming `.gitignore`.
+    const unmatched = await collectWorkdeskItemEvidence(
+      {
+        repoId: repoDir,
+        cardId: 'agent_preset_trunk_sync_conflict_watch',
+        branch: 'gray',
+        targetBranch: 'master',
+        paths: ['.gitignore', '.npmrc'],
+        codeSnippet: '-const totallyUnknownSymbol = 42',
+        isAgentWatchItem: true,
+      },
+      { repoPathOverride: repoDir }
+    )
+    expect(unmatched.codeBlocks[0].filePath).toBe('')
+  })
 })
