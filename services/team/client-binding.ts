@@ -373,18 +373,50 @@ export function resolveEffectiveManagedOAuthProviders(dataDir = DATA_DIR): Manag
   return resolveManagedOAuthProviders(JSON.stringify(status.oauthProviders))
 }
 
-export async function probeTeamServerHealth(rawOrigin: string, fetchImpl: typeof fetch = fetch): Promise<{ origin: string; health: TeamHealthResponse }> {
+export async function probeTeamServerHealth(rawOrigin: string, fetchImpl: typeof fetch = fetch, timeoutMs = 10_000): Promise<{ origin: string; health: TeamHealthResponse }> {
   const origin = normalizeTeamServerOrigin(rawOrigin)
   const res = await fetchImpl(`${origin}/api/team/health`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(Math.max(500, Math.min(15_000, timeoutMs))),
   })
   const body = (await res.json().catch(() => null)) as Partial<TeamHealthResponse> | null
   if (!res.ok || body?.service !== 'yggit-team-server') {
     throw new Error('Target endpoint is not a reachable Yggit Team Server')
   }
   return { origin, health: body as TeamHealthResponse }
+}
+
+export async function probeConfiguredTeamProfiles(
+  dataDir = DATA_DIR,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 2000
+): Promise<{ profiles: Record<string, boolean>; origins: Record<string, boolean> }> {
+  const status = getClientTeamBindingStatus(dataDir)
+  const profiles = status.profiles || []
+  const uniqueOrigins = new Set<string>()
+  for (const p of profiles) {
+    if (p.serverOrigin) uniqueOrigins.add(p.serverOrigin)
+  }
+  if (status.serverOrigin) uniqueOrigins.add(status.serverOrigin)
+
+  const origins: Record<string, boolean> = {}
+  await Promise.all(
+    [...uniqueOrigins].map(async (origin) => {
+      try {
+        await probeTeamServerHealth(origin, fetchImpl, timeoutMs)
+        origins[origin] = true
+      } catch {
+        origins[origin] = false
+      }
+    })
+  )
+
+  const profileMap: Record<string, boolean> = {}
+  for (const p of profiles) {
+    profileMap[p.id] = Boolean(origins[p.serverOrigin])
+  }
+  return { profiles: profileMap, origins }
 }
 
 async function fetchBootstrapWithToken(origin: string, token: string, fetchImpl: typeof fetch = fetch): Promise<TeamBootstrapPayload> {

@@ -1471,6 +1471,9 @@ export type GitAgentMessages = TeamCollabMessages &
     teamSwitchedToPersonalToast?: string
     teamSwitchedToTeamToast?: string
     teamPersonalModeBadge?: string
+    teamHeaderTagTeam?: string
+    teamHeaderTagPersonal?: string
+    teamServerOfflineBadge?: string
     teamPausedHint?: string
     tabTeam?: string
     teamViewSwitchLabel?: string

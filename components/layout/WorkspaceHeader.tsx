@@ -17,7 +17,7 @@ import { DesktopUpdateReadyBadge } from '@/components/layout/DesktopUpdateReadyB
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { useWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { useNotification } from '@/components/notification/useNotification'
-import { Tooltip } from '@/components/sk'
+import { Badge, Spinner, Tooltip } from '@/components/sk'
 import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
@@ -35,7 +35,17 @@ export function WorkspaceHeader() {
   const { mode } = useGitDriver()
   const { session, logout } = useAuthSession()
   const notify = useNotification()
-  const { status: teamStatus, isTeamAdmin, isPersonalModelControlledByTeam, logoutTeam, pauseTeam, resumeTeam, switchProfile, logoutProfile } = useTeamClientBinding()
+  const {
+    status: teamStatus,
+    isTeamAdmin,
+    isPersonalModelControlledByTeam,
+    logoutTeam,
+    pauseTeam,
+    resumeTeam,
+    switchProfile,
+    logoutProfile,
+    probeProfiles,
+  } = useTeamClientBinding()
   const modeHref = useModeHref()
   const ctx = useWorkspaceHeader()
   const { dockMode, setDockMode, isProcessing } = useAgent()
@@ -170,6 +180,44 @@ export function WorkspaceHeader() {
   }
 
   const teamProfiles = teamStatus.profiles || []
+  const loggedInHeaderUser = activeUser
+    ? {
+        username: activeUser.username,
+        displayName: activeUser.displayName || activeUser.username,
+        tag: activeUser.source === 'team' ? ('team' as const) : ('personal' as const),
+      }
+    : isPausedTeamSession && teamStatus.savedUser
+      ? {
+          username: teamStatus.savedUser.username,
+          displayName: teamStatus.savedUser.displayName || teamStatus.savedUser.username,
+          tag: 'personal' as const,
+        }
+      : null
+
+  const [probingTeams, setProbingTeams] = React.useState(false)
+  const [teamReachability, setTeamReachability] = React.useState<{ profiles: Record<string, boolean>; origins: Record<string, boolean> } | null>(null)
+  const probeReqRef = React.useRef(0)
+
+  const handleMenuOpenChange = (open: boolean) => {
+    if (!open || effectiveMode !== 'local' || typeof probeProfiles !== 'function') return
+    if (teamProfiles.length === 0 && !(isPausedTeamSession && teamStatus.serverOrigin)) return
+    const reqId = ++probeReqRef.current
+    setProbingTeams(true)
+    void probeProfiles()
+      .then((res) => {
+        if (probeReqRef.current === reqId) {
+          setTeamReachability(res)
+        }
+      })
+      .catch(() => {
+        // Keep existing reachability cache on unexpected local API failure
+      })
+      .finally(() => {
+        if (probeReqRef.current === reqId) {
+          setProbingTeams(false)
+        }
+      })
+  }
 
   return (
     <header data-desktop-titlebar="" className={WORKSPACE_HEADER_BAR_CLASS}>
@@ -207,7 +255,7 @@ export function WorkspaceHeader() {
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
 
-        <Menu.Root>
+        <Menu.Root onOpenChange={handleMenuOpenChange}>
           <Menu.Trigger
             aria-label={profileLabel}
             title={profileLabel}
@@ -223,30 +271,16 @@ export function WorkspaceHeader() {
           <Menu.Portal>
             <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} positionMethod="fixed" className="z-popover">
               <Menu.Popup aria-label={profileLabel} className={dropdownPopupClass}>
-                {!(effectiveMode === 'local' && teamProfiles.length > 0 && !activeUser) ? (
+                {loggedInHeaderUser ? (
                   <>
-                    <div className="flex flex-col gap-0.5 px-2.5 py-1.5 text-xs">
-                      <div className="flex items-center gap-1.5 font-medium text-ink">
-                        {isPausedTeamSession ? (
-                          <LuLaptop className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                        ) : (
-                          <LuUser className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                        )}
-                        <span className="max-w-40 truncate">{profileLabel}</span>
-                      </div>
-                      {activeUser ? (
-                        <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
-                          @{activeUser.username}
-                          {activeUser.source === 'team' && teamProfiles.length === 0 && (teamStatus.governance?.teamName || teamStatus.teamName)
-                            ? ` · ${teamStatus.governance?.teamName || teamStatus.teamName}`
-                            : ''}
-                        </span>
-                      ) : isPausedTeamSession && teamStatus.savedUser?.username ? (
-                        <span className="max-w-44 truncate pl-5 font-mono text-[10px] text-ink-soft">
-                          @{teamStatus.savedUser.username}
-                          {teamStatus.teamName ? ` · ${teamStatus.teamName}` : ''}
-                        </span>
-                      ) : null}
+                    <div data-testid="header-user-status-label" className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink">
+                        <LuUser className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                        <span className="max-w-32 truncate">{loggedInHeaderUser.displayName}</span>
+                      </span>
+                      <Badge size="mini" tone={loggedInHeaderUser.tag === 'team' ? 'accent' : 'neutral'} dot={false}>
+                        {loggedInHeaderUser.tag === 'team' ? t('gitAgent.teamHeaderTagTeam') || 'TEAM' : t('gitAgent.teamHeaderTagPersonal') || 'PERSONAL'}
+                      </Badge>
                     </div>
                     <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
                   </>
@@ -254,7 +288,6 @@ export function WorkspaceHeader() {
 
                 {effectiveMode === 'local' && teamProfiles.length > 0 ? (
                   <>
-                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-ink-soft">{t('gitAgent.teamWorkspaceSwitcherHeading') || 'Workspaces'}</div>
                     <Menu.Item
                       data-testid="header-switch-personal-item"
                       onClick={() => {
@@ -273,21 +306,39 @@ export function WorkspaceHeader() {
                     {teamProfiles.map((profile) => {
                       const isActiveProfile = Boolean(teamStatus.connected && teamStatus.activeProfileId === profile.id)
                       const labelText = profile.teamName || profile.label
-                      const switchTooltip = !isActiveProfile && profile.hasToken ? t('gitAgent.teamSwitchTeamTooltip') || 'Switch to this team' : undefined
+                      const knownReachable = teamReachability?.profiles?.[profile.id]
+                      const isOffline = knownReachable === false
+                      const isCheckingInitial = probingTeams && knownReachable === undefined && !isActiveProfile
+                      const isSwitchDisabled = isOffline || isCheckingInitial
+                      const offlineTooltip = (t('gitAgent.teamServerUnreachableToast') || 'Cannot reach Team Server at {origin}').replace('{origin}', profile.serverOrigin)
+                      const switchTooltip = isOffline
+                        ? offlineTooltip
+                        : !isActiveProfile && profile.hasToken
+                          ? t('gitAgent.teamSwitchTeamTooltip') || 'Switch to this team'
+                          : undefined
                       return (
                         <Menu.Item
                           key={profile.id}
                           data-testid={`header-workspace-team-${profile.id}`}
+                          disabled={isSwitchDisabled}
                           title={switchTooltip}
-                          onClick={() => void handleSwitchWorkspaceProfile(profile.id, labelText)}
+                          onClick={() => {
+                            if (!isSwitchDisabled) void handleSwitchWorkspaceProfile(profile.id, labelText)
+                          }}
                           className={dropdownItemClass}
                         >
                           <span className="flex w-full items-center justify-between gap-3">
                             <span className="inline-flex min-w-0 items-center gap-2">
-                              <LuUsers className={cn('size-3.5 shrink-0', isActiveProfile ? 'text-accent' : 'opacity-80')} aria-hidden="true" />
-                              <span className={cn('max-w-36 truncate', isActiveProfile && 'font-medium text-accent')}>{labelText}</span>
+                              <LuUsers className={cn('size-3.5 shrink-0', isActiveProfile && !isOffline ? 'text-accent' : 'opacity-80')} aria-hidden="true" />
+                              <span className={cn('max-w-36 truncate', isActiveProfile && !isOffline && 'font-medium text-accent')}>{labelText}</span>
                             </span>
-                            {isActiveProfile ? (
+                            {isOffline ? (
+                              <Badge size="mini" tone="neutral" dot={false}>
+                                {t('gitAgent.teamServerOfflineBadge') || 'Offline'}
+                              </Badge>
+                            ) : isCheckingInitial ? (
+                              <Spinner className="size-3 shrink-0" />
+                            ) : isActiveProfile ? (
                               <LuCheck className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
                             ) : !profile.hasToken ? (
                               <LuLogIn className="size-3 shrink-0 text-warn" aria-hidden="true" />
@@ -306,12 +357,36 @@ export function WorkspaceHeader() {
                     </span>
                   </Menu.Item>
                 ) : isPausedTeamSession ? (
-                  <Menu.Item data-testid="header-switch-team-item" onClick={() => void handleSwitchToTeam()} className={dropdownItemClass}>
-                    <span className="inline-flex items-center gap-2 font-medium text-accent">
-                      <LuUsers className="size-3.5 shrink-0" aria-hidden="true" />
-                      {t('gitAgent.teamSwitchToTeamBtn') || 'Switch back to Team View'}
-                    </span>
-                  </Menu.Item>
+                  (() => {
+                    const pausedOriginReachable = teamStatus.serverOrigin ? teamReachability?.origins?.[teamStatus.serverOrigin] : undefined
+                    const isPausedOffline = pausedOriginReachable === false
+                    const isPausedChecking = probingTeams && pausedOriginReachable === undefined
+                    const isPausedDisabled = isPausedOffline || isPausedChecking
+                    return (
+                      <Menu.Item
+                        data-testid="header-switch-team-item"
+                        disabled={isPausedDisabled}
+                        onClick={() => {
+                          if (!isPausedDisabled) void handleSwitchToTeam()
+                        }}
+                        className={dropdownItemClass}
+                      >
+                        <span className="flex w-full items-center justify-between gap-3">
+                          <span className={cn('inline-flex items-center gap-2', !isPausedOffline && 'font-medium text-accent')}>
+                            <LuUsers className="size-3.5 shrink-0" aria-hidden="true" />
+                            {t('gitAgent.teamSwitchToTeamBtn') || 'Switch back to Team View'}
+                          </span>
+                          {isPausedOffline ? (
+                            <Badge size="mini" tone="neutral" dot={false}>
+                              {t('gitAgent.teamServerOfflineBadge') || 'Offline'}
+                            </Badge>
+                          ) : isPausedChecking ? (
+                            <Spinner className="size-3 shrink-0" />
+                          ) : null}
+                        </span>
+                      </Menu.Item>
+                    )
+                  })()
                 ) : null}
 
                 {effectiveMode === 'local' && isTeamAdmin ? (

@@ -155,6 +155,9 @@ export type TeamLocaleKeys = TeamCollabMessages &
     | 'teamSwitchedToPersonalToast'
     | 'teamSwitchedToTeamToast'
     | 'teamPersonalModeBadge'
+    | 'teamHeaderTagTeam'
+    | 'teamHeaderTagPersonal'
+    | 'teamServerOfflineBadge'
     | 'teamPausedHint'
     | 'tabTeam'
     | 'teamViewSwitchLabel'
@@ -501,6 +504,9 @@ export const teamEn: TeamLocaleKeys = {
   teamSwitchedToPersonalToast: 'Switched to Personal View (team session kept)',
   teamSwitchedToTeamToast: 'Switched back to Team View',
   teamPersonalModeBadge: 'Personal View',
+  teamHeaderTagTeam: 'TEAM',
+  teamHeaderTagPersonal: 'PERSONAL',
+  teamServerOfflineBadge: 'Offline',
   teamPausedHint: 'Working in standalone personal view. Team credentials remain saved for instant 1-click switchback.',
   tabTeam: 'Team Server',
   teamViewSwitchLabel: 'Workspace View',
@@ -850,6 +856,9 @@ export const teamZh: TeamLocaleKeys = {
   teamSwitchedToPersonalToast: '已切换至个人视图（团队登录态已保留）',
   teamSwitchedToTeamToast: '已切换回团队视图',
   teamPersonalModeBadge: '个人视图',
+  teamHeaderTagTeam: '团队',
+  teamHeaderTagPersonal: '个人',
+  teamServerOfflineBadge: '无法连接',
   teamPausedHint: '当前已暂停团队接管并切至个人视图（使用个人模型、Skills 与个人授权），团队登录凭据已安全保留，可随时一键切回。',
   tabTeam: '团队服务',
   teamViewSwitchLabel: '视图切换',
@@ -1199,6 +1208,9 @@ export const teamCht: TeamLocaleKeys = {
   teamSwitchedToPersonalToast: '已切換至個人視圖（團隊登入狀態已保留）',
   teamSwitchedToTeamToast: '已切換回團隊視圖',
   teamPersonalModeBadge: '個人視圖',
+  teamHeaderTagTeam: '團隊',
+  teamHeaderTagPersonal: '個人',
+  teamServerOfflineBadge: '無法連線',
   teamPausedHint: '目前已暫停團隊接管並切至個人視圖（使用個人模型、Skills 與個人授權），團隊登入憑據已安全保留，可隨時一鍵切回。',
   tabTeam: '團隊服務',
   teamViewSwitchLabel: '視圖切換',

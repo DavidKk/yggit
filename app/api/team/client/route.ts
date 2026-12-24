@@ -12,6 +12,7 @@ import {
   logoutTeamProfile,
   logoutTeamSession,
   pauseTeamBinding,
+  probeConfiguredTeamProfiles,
   probeTeamServerHealth,
   removeTeamProfile,
   renameTeamProfile,
@@ -28,6 +29,10 @@ export const runtime = 'nodejs'
 
 export const GET = defineApiRoute('get:/api/team/client', async ({ request }) => {
   const url = new URL(request.url)
+  if (url.searchParams.get('probeProfiles') === '1') {
+    const reachability = await probeConfiguredTeamProfiles()
+    return apiOk({ ...reachability, data: reachability })
+  }
   const probeOrigin = url.searchParams.get('probeOrigin')?.trim()
   if (probeOrigin) {
     try {

@@ -8,4 +8,4 @@ export const dropdownTriggerClass = [
 export const dropdownPopupClass = 'min-w-[10rem] rounded-md border border-line bg-panel p-1 shadow-lg outline-none'
 
 export const dropdownItemClass =
-  'flex cursor-pointer items-center justify-between gap-3 rounded-[0.25rem] px-3 py-2 text-[0.8125rem] whitespace-nowrap text-ink outline-none data-[checked]:text-accent data-[highlighted]:bg-[var(--overlay-08)]'
+  'flex cursor-pointer items-center justify-between gap-3 rounded-[0.25rem] px-3 py-2 text-[0.8125rem] whitespace-nowrap text-ink outline-none data-[checked]:text-accent data-[highlighted]:bg-[var(--overlay-08)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55'

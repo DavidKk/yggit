@@ -21,6 +21,9 @@ type InboxTeamExtraLocale = Pick<
   | 'branchInboxFilterWorkdesk'
   | 'branchInboxFilterEmpty'
   | 'suggestionConfirmBtn'
+  | 'teamHeaderTagTeam'
+  | 'teamHeaderTagPersonal'
+  | 'teamServerOfflineBadge'
 >
 
 export const inboxTeamExtraJa: InboxTeamExtraLocale = {
@@ -43,6 +46,9 @@ export const inboxTeamExtraJa: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'ワークデスク',
   branchInboxFilterEmpty: '該当するタスクはありません',
   suggestionConfirmBtn: '確定',
+  teamHeaderTagTeam: 'チーム',
+  teamHeaderTagPersonal: '個人',
+  teamServerOfflineBadge: '接続不可',
 }
 
 export const inboxTeamExtraKo: InboxTeamExtraLocale = {
@@ -65,6 +71,9 @@ export const inboxTeamExtraKo: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: '워크데스크',
   branchInboxFilterEmpty: '일치하는 작업이 없습니다',
   suggestionConfirmBtn: '확인',
+  teamHeaderTagTeam: '팀',
+  teamHeaderTagPersonal: '개인',
+  teamServerOfflineBadge: '연결 불가',
 }
 
 export const inboxTeamExtraFr: InboxTeamExtraLocale = {
@@ -87,6 +96,9 @@ export const inboxTeamExtraFr: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Aucune tâche correspondante',
   suggestionConfirmBtn: 'Confirmer',
+  teamHeaderTagTeam: 'ÉQUIPE',
+  teamHeaderTagPersonal: 'PERSONNEL',
+  teamServerOfflineBadge: 'Hors ligne',
 }
 
 export const inboxTeamExtraDe: InboxTeamExtraLocale = {
@@ -109,6 +121,9 @@ export const inboxTeamExtraDe: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Keine passenden Aufgaben',
   suggestionConfirmBtn: 'Bestätigen',
+  teamHeaderTagTeam: 'TEAM',
+  teamHeaderTagPersonal: 'PERSÖNLICH',
+  teamServerOfflineBadge: 'Nicht erreichbar',
 }
 
 export const inboxTeamExtraEs: InboxTeamExtraLocale = {
@@ -131,6 +146,9 @@ export const inboxTeamExtraEs: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'No hay tareas coincidentes',
   suggestionConfirmBtn: 'Confirmar',
+  teamHeaderTagTeam: 'EQUIPO',
+  teamHeaderTagPersonal: 'PERSONAL',
+  teamServerOfflineBadge: 'Sin conexión',
 }
 
 export const inboxTeamExtraRu: InboxTeamExtraLocale = {
@@ -153,6 +171,9 @@ export const inboxTeamExtraRu: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Нет подходящих задач',
   suggestionConfirmBtn: 'Подтвердить',
+  teamHeaderTagTeam: 'КОМАНДА',
+  teamHeaderTagPersonal: 'ЛИЧНЫЙ',
+  teamServerOfflineBadge: 'Недоступен',
 }
 
 export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
@@ -175,4 +196,7 @@ export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Nenhuma tarefa correspondente',
   suggestionConfirmBtn: 'Confirmar',
+  teamHeaderTagTeam: 'EQUIPE',
+  teamHeaderTagPersonal: 'PESSOAL',
+  teamServerOfflineBadge: 'Indisponível',
 }

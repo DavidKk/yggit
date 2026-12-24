@@ -115,6 +115,19 @@ export function useTeamClientBinding() {
     }
   }, [debugMode, isEdge, loadStatus, status.connected, status.paused])
 
+  const probeProfiles = useCallback(async (): Promise<{ profiles: Record<string, boolean>; origins: Record<string, boolean> }> => {
+    const res = await fetch('/api/team/client?probeProfiles=1')
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean
+      profiles?: Record<string, boolean>
+      origins?: Record<string, boolean>
+      data?: { profiles?: Record<string, boolean>; origins?: Record<string, boolean> }
+    } | null
+    const profiles = body?.profiles ?? body?.data?.profiles ?? {}
+    const origins = body?.origins ?? body?.data?.origins ?? {}
+    return { profiles, origins }
+  }, [])
+
   const probeServer = useCallback(async (serverOrigin: string): Promise<{ origin: string; health: TeamHealthResponse }> => {
     const res = await fetch(`/api/team/client?probeOrigin=${encodeURIComponent(serverOrigin.trim())}`)
     const body = (await res.json().catch(() => null)) as {
@@ -299,6 +312,7 @@ export function useTeamClientBinding() {
     isPersonalRuleControlledByTeam,
     isModelLocked,
     isRuleLocked,
+    probeProfiles,
     probeServer,
     bootstrapAdmin: (params: { serverOrigin: string; setupToken: string; username: string; password: string; label?: string; profileId?: string }) =>
       postAction({ action: 'bootstrap', ...params }),

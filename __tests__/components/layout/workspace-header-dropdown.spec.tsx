@@ -49,6 +49,7 @@ const pauseTeamMock = jest.fn(async () => undefined)
 const resumeTeamMock = jest.fn(async () => undefined)
 const switchProfileMock = jest.fn(async () => undefined)
 const logoutProfileMock = jest.fn(async () => undefined)
+let probeProfilesImpl: undefined | (() => Promise<{ profiles: Record<string, boolean>; origins: Record<string, boolean> }>)
 
 jest.mock('@/components/team/useTeamClientBinding', () => ({
   useTeamClientBinding: () => ({
@@ -60,6 +61,7 @@ jest.mock('@/components/team/useTeamClientBinding', () => ({
     switchProfile: switchProfileMock,
     logoutProfile: logoutProfileMock,
     logoutTeam: jest.fn(async () => undefined),
+    ...(probeProfilesImpl ? { probeProfiles: probeProfilesImpl } : {}),
   }),
 }))
 
@@ -132,6 +134,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   mockPathname = '/git'
   mockSessionState = { authEnabled: false, user: null, needsSetup: false }
+  probeProfilesImpl = undefined
   window.history.replaceState(null, '', '/git')
   host = document.createElement('div')
   document.body.append(host)
@@ -543,6 +546,98 @@ describe('WorkspaceHeader dropdowns and Agent sidebar isolation', () => {
       switchPersonalBtn.click()
     })
     expect(pauseTeamMock).toHaveBeenCalledTimes(1)
+
+    mockTeamStatus = { connected: false }
+  })
+
+  it('shows username + TEAM/PERSONAL tag only when logged in, omits Workspaces heading, and disables offline Team Servers on dropdown pre-check', async () => {
+    switchProfileMock.mockClear()
+    mockPathname = '/local/git'
+    window.history.replaceState(null, '', '/local/git')
+
+    // 1. Logged out without saved user -> no top status label
+    mockTeamStatus = { connected: false }
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    const trigger = host.querySelector('[data-testid="header-user-menu-trigger"]') as HTMLButtonElement
+    await act(async () => {
+      trigger.click()
+    })
+    expect(document.body.querySelector('[data-testid="header-user-status-label"]')).toBeNull()
+    await act(async () => {
+      trigger.click()
+    })
+
+    // 2. Paused personal view with savedUser + offline Team Server -> PERSONAL tag, no Workspaces heading, offline Team item disabled
+    probeProfilesImpl = jest.fn(async () => ({
+      profiles: { srv_local: false },
+      origins: { 'http://localhost:9010': false },
+    }))
+    mockTeamStatus = {
+      connected: false,
+      paused: true,
+      serverOrigin: 'http://localhost:9010',
+      savedUser: { id: 'u-1', username: 'davidjones', displayName: 'DavidJones', role: 'admin' },
+      profiles: [
+        {
+          id: 'srv_local',
+          label: '本地测试',
+          teamName: '本地测试',
+          serverOrigin: 'http://localhost:9010',
+          hasToken: true,
+        },
+      ],
+    }
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    await act(async () => {
+      ;(host.querySelector('[data-testid="header-user-menu-trigger"]') as HTMLButtonElement).click()
+    })
+
+    expect(probeProfilesImpl).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain('gitAgent.teamWorkspaceSwitcherHeading')
+    const statusLabel = document.body.querySelector('[data-testid="header-user-status-label"]')
+    expect(statusLabel?.textContent).toContain('DavidJones')
+    expect(statusLabel?.textContent).toContain('gitAgent.teamHeaderTagPersonal')
+
+    const offlineTeamItem = document.body.querySelector('[data-testid="header-workspace-team-srv_local"]') as HTMLElement
+    expect(offlineTeamItem).not.toBeNull()
+    expect(offlineTeamItem.textContent).toContain('gitAgent.teamServerOfflineBadge')
+    expect(offlineTeamItem.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => {
+      offlineTeamItem.click()
+    })
+    expect(switchProfileMock).not.toHaveBeenCalled()
+
+    // 3. Connected to Team Server -> shows TEAM tag
+    mockTeamStatus = {
+      connected: true,
+      paused: false,
+      activeProfileId: 'srv_local',
+      serverOrigin: 'http://localhost:9010',
+      user: { id: 'u-1', username: 'davidjones', displayName: 'DavidJones', role: 'admin' },
+      profiles: [
+        {
+          id: 'srv_local',
+          label: '本地测试',
+          teamName: '本地测试',
+          serverOrigin: 'http://localhost:9010',
+          hasToken: true,
+        },
+      ],
+    }
+    probeProfilesImpl = jest.fn(async () => ({
+      profiles: { srv_local: true },
+      origins: { 'http://localhost:9010': true },
+    }))
+    await act(async () => {
+      root.render(<Harness />)
+    })
+    const activeStatusLabel = document.body.querySelector('[data-testid="header-user-status-label"]')
+    expect(activeStatusLabel?.textContent).toContain('DavidJones')
+    expect(activeStatusLabel?.textContent).toContain('gitAgent.teamHeaderTagTeam')
 
     mockTeamStatus = { connected: false }
   })
