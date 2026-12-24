@@ -195,34 +195,36 @@ Follow these rules for commit messages:
   {
     id: 'builtin_project_categorizer',
     presetId: 'builtin_project_categorizer',
-    presetVersion: 3,
+    presetVersion: 4,
     name: 'Project Organization & Taxonomy',
-    description: 'Guidelines and heuristics for analyzing repository paths, remotes, and architecture domains to clean up bloated project folders into structured groups.',
+    description: 'Guidelines for inspecting repository hosts, namespaces, and folders and delivering one-turn interactive Checkbox grouping confirmation cards.',
     triggers: {
       keywords: ['organize projects', 'categorize', 'folder taxonomy', 'project groups'],
-      afterTools: ['analyze_project_groups'],
+      afterTools: ['analyze_project_groups', 'list_projects'],
     },
     compactHint:
-      'Run analyze_project_groups first, give a concise high-level group overview, and let the interactive grouping card below handle dragging projects and exclusions before apply_project_grouping confirmation.',
+      'For specific grouping criteria, call list_projects then analyze_project_groups({ proposedMoves }) in the same turn to render the Checkbox confirmation card directly; use propose_follow_up_actions choice cards only when taxonomy direction is genuinely ambiguous.',
     source: {
       type: 'builtin',
       uri: 'builtin://skills/project-categorizer',
     },
     content: `---
 name: Project Organization & Taxonomy
-description: Guidelines and heuristics for analyzing repository paths, remotes, and architecture domains to clean up bloated project folders into structured groups.
+description: Guidelines for inspecting repository hosts, namespaces, and folders and delivering one-turn interactive Checkbox grouping confirmation cards.
 keywords: [organize projects, categorize, folder taxonomy, project groups]
-afterTools: [analyze_project_groups]
-compactHint: Run analyze_project_groups first, give a concise high-level group overview, and let the interactive grouping card below handle dragging projects and exclusions before apply_project_grouping confirmation.
+afterTools: [analyze_project_groups, list_projects]
+compactHint: For specific grouping criteria, call list_projects then analyze_project_groups({ proposedMoves }) in the same turn to render the Checkbox confirmation card directly; use propose_follow_up_actions choice cards only when taxonomy direction is genuinely ambiguous.
 ---
 
 # Project Organization & Categorization Guide
 
-When assisting users with project catalog cleanup, folder restructuring, or organizing bloated groups:
-1. **Analyze Existing Catalog**: Call \`analyze_project_groups\` to inspect the project list, common physical path prefixes, and Git remote namespaces.
-2. **Concise Summary + Interactive Card**: Provide a brief group-level overview (do not dump dozens of per-project lines if an interactive card is presented). Point the user to the interactive grouping card below where they can inspect each group, drag projects between groups, or remove projects to skip before applying.
-3. **Execution Guard**: Never call \`apply_project_grouping\` without explicit user approval or card confirmation.
-4. **Safety Verification**: Ensure no disk operations are performed; only Yggit project catalog metadata is modified.
+When assisting users with project catalog organization or folder restructuring:
+1. **One-Turn Direct Proposal (Clear Criteria)**: When the user specifies how to group or separate projects:
+   - First call \`list_projects\` once (it returns the full compact inventory with \`id\`, \`name\`, \`group\`, \`host\`, \`remote\`, and \`dir\` without truncation — do NOT loop over \`yggit_inspect_remote_repo\`).
+   - Immediately call \`analyze_project_groups\` with \`proposedMoves\` in the **same turn** so the interactive Checkbox + drag-and-drop confirmation card renders right below your summary, ready for 1-click apply without forcing a second user message.
+2. **Strategy Alignment Card (Ambiguous Criteria)**: Only when the request is open-ended with multiple genuinely different organization strategies (e.g. by platform vs by business domain vs by architecture layer), summarize 2-3 options concisely and emit \`propose_follow_up_actions\` (\`selectionMode: "single"\`) so the user can pick an option, enter a custom preference, or skip.
+3. **Execution Guard**: Never call \`apply_project_grouping\` unprompted before the user confirms a proposal or explicitly instructs immediate execution of a confirmed plan.
+4. **Catalog Metadata Only**: Grouping updates only Yggdrasil project catalog metadata and never moves physical directories on disk.
 `,
     enabled: true,
     trusted: true,

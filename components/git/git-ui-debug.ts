@@ -8,6 +8,8 @@ let holdExploreLoading = false
 let previewGapStrip = false
 let holdGapLoading = false
 let previewAgentBgRun = false
+let previewAgentAutoTask = false
+let previewAgentCardReply = false
 let previewApprovalKind: DebugApprovalPreviewKind = 'none'
 const listeners = new Set<() => void>()
 
@@ -88,4 +90,32 @@ export function setGitUiDebugPreviewApprovalKind(next: DebugApprovalPreviewKind)
 
 export function useGitUiDebugPreviewApprovalKind(): DebugApprovalPreviewKind {
   return useSyncExternalStore(subscribe, getGitUiDebugPreviewApprovalKind, getGitUiDebugPreviewApprovalKind)
+}
+
+export function getGitUiDebugPreviewAgentAutoTask() {
+  return previewAgentAutoTask
+}
+
+export function setGitUiDebugPreviewAgentAutoTask(next: boolean) {
+  if (previewAgentAutoTask === next) return
+  previewAgentAutoTask = next
+  emit()
+}
+
+export function useGitUiDebugPreviewAgentAutoTask() {
+  return useSyncExternalStore(subscribe, getGitUiDebugPreviewAgentAutoTask, getGitUiDebugPreviewAgentAutoTask)
+}
+
+export function getGitUiDebugPreviewAgentCardReply() {
+  return previewAgentCardReply
+}
+
+export function setGitUiDebugPreviewAgentCardReply(next: boolean) {
+  if (previewAgentCardReply === next) return
+  previewAgentCardReply = next
+  emit()
+}
+
+export function useGitUiDebugPreviewAgentCardReply() {
+  return useSyncExternalStore(subscribe, getGitUiDebugPreviewAgentCardReply, getGitUiDebugPreviewAgentCardReply)
 }

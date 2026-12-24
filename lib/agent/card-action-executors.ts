@@ -12,7 +12,7 @@ import { readBranchAuditReport } from './branch-audit-report'
 import { type BranchToolRecord, finalizeBranchCleanupSuggestionCard, findZeroMatchFilterPrompt } from './branch-cleanup-card'
 import { buildDirectBranchContainmentReply, buildDirectBranchQueryReply, extractBranchQueryReportFromToolResult } from './branch-reply-helper'
 import type { AgentApprovalDecision, ClientServerPendingApproval, ClientServerPendingApprovalProjectCandidate } from './local-server-sync'
-import { attachNavigationLinksToSuggestionCard, deriveNavigationLinksFromToolExecutions } from './navigation-cards'
+import { attachNavigationLinksToSuggestionCard, buildTriggeredSuggestionSourceQuote, deriveNavigationLinksFromToolExecutions } from './navigation-cards'
 import { planBranchAudit } from './page-capabilities'
 import { runPageCapabilityAction } from './page-capability-executor'
 import type { AgentRuntimePermissionConfig } from './permissions'
@@ -284,6 +284,7 @@ export async function dispatchSuggestionAction(params: {
     selectedIds?: string[]
     branchFilter?: Record<string, unknown>
     selectedBranch?: string
+    customPrompt?: string
     projectGroupingPlan?: AgentProjectGroupingCardData
   }
   messages: AgentChatMessage[]
@@ -296,7 +297,7 @@ export async function dispatchSuggestionAction(params: {
   notify: Parameters<typeof runPageCapabilityAction>[0]['notify']
   requestApproval: (item: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
   setMessages: (updater: React.SetStateAction<AgentChatMessage[]>, source?: AgentSessionTarget) => void
-  sendMessage: (prompt: string, repo?: string) => Promise<void>
+  sendMessage: (prompt: string, repo?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage'] }) => Promise<void>
 }): Promise<void> {
   const {
     messageId,
@@ -344,6 +345,7 @@ export async function dispatchSuggestionAction(params: {
     selectedIds: options?.selectedIds,
     branchFilter: options?.branchFilter,
     selectedBranch: options?.selectedBranch,
+    customPrompt: options?.customPrompt,
     projectGroupingPlan: options?.projectGroupingPlan,
     messages,
     activeRepo,
@@ -362,6 +364,7 @@ export async function runTriggerSuggestionAction(params: {
   selectedIds?: string[]
   branchFilter?: Record<string, unknown>
   selectedBranch?: string
+  customPrompt?: string
   projectGroupingPlan?: AgentProjectGroupingCardData
   messages: AgentChatMessage[]
   activeRepo: string
@@ -370,7 +373,7 @@ export async function runTriggerSuggestionAction(params: {
   router: ReturnType<typeof useOptionalRouter>
   spotlightCtx: ReturnType<typeof useOptionalSpotlight>
   setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
-  sendMessage: (prompt: string, repo?: string) => Promise<void>
+  sendMessage: (prompt: string, repo?: string, options?: { quotedMessage?: AgentChatMessage['quotedMessage'] }) => Promise<void>
 }): Promise<void> {
   const {
     messageId,
@@ -378,6 +381,7 @@ export async function runTriggerSuggestionAction(params: {
     selectedIds,
     branchFilter,
     selectedBranch,
+    customPrompt,
     projectGroupingPlan,
     messages,
     activeRepo,
@@ -390,8 +394,30 @@ export async function runTriggerSuggestionAction(params: {
   } = params
   const targetMsg = messages.find((m) => m.id === messageId)
   const card = targetMsg?.suggestionCard
-  const action = card?.actions.find((a) => a.id === actionId)
-  if (!card || !action || card.status === 'triggered') return
+  if (!card || card.status === 'triggered') return
+
+  const trimmedCustomPrompt = customPrompt?.trim() || ''
+  if (actionId === '__custom__' && trimmedCustomPrompt) {
+    const customQuote = buildTriggeredSuggestionSourceQuote({
+      messageId,
+      cardId: card.id,
+      runId: targetMsg?.runId,
+      cardTitle: card.title,
+      sourceCreatedAt: targetMsg?.createdAt || card.createdAt,
+    })
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId && m.suggestionCard
+          ? { ...m, suggestionCard: { ...m.suggestionCard, status: 'triggered', triggeredActionId: '__custom__', customReply: trimmedCustomPrompt } }
+          : m
+      )
+    )
+    await sendMessage(trimmedCustomPrompt, activeRepo, { quotedMessage: customQuote })
+    return
+  }
+
+  const action = card.actions.find((a) => a.id === actionId)
+  if (!action) return
 
   const selectedSet = Array.isArray(selectedIds) ? new Set(selectedIds) : null
   const selectedCandidates = selectedSet && card.branchCandidates?.length ? card.branchCandidates.filter((c) => selectedSet.has(c.id)) : null
@@ -407,6 +433,17 @@ export async function runTriggerSuggestionAction(params: {
   if (action.toolName === 'apply_project_grouping' && groupingOverrides && groupingOverrides.moves.length === 0) {
     return
   }
+  const sourceQuote = buildTriggeredSuggestionSourceQuote({
+    messageId,
+    cardId: card.id,
+    runId: targetMsg?.runId,
+    cardTitle:
+      groupingOverrides && projectGroupingPlan
+        ? tNow('gitAgent.projectGroupingCardTitle', { count: groupingOverrides.moves.length, groups: groupingOverrides.groupsToCreate.length })
+        : card.title,
+    actionLabel: groupingOverrides ? tNow('gitAgent.projectGroupingApplyAction', { count: groupingOverrides.moves.length }) : action.label,
+    sourceCreatedAt: targetMsg?.createdAt || card.createdAt,
+  })
 
   setMessages((prev) =>
     prev.map((m) =>
@@ -454,7 +491,7 @@ export async function runTriggerSuggestionAction(params: {
   )
 
   if (action.kind === 'send_prompt' && action.prompt) {
-    await sendMessage(action.prompt, activeRepo)
+    await sendMessage(action.prompt, activeRepo, { quotedMessage: sourceQuote })
     return
   }
 
@@ -474,7 +511,8 @@ export async function runTriggerSuggestionAction(params: {
             id: followUpId,
             role: 'assistant',
             content: tNow('gitAgent.branchAudit.pending') || planned.card!.reason || planned.card!.title,
-            suggestionCard: planned.card,
+            quotedMessage: sourceQuote,
+            suggestionCard: { ...planned.card!, sourceQuote },
             sessionId: targetMsg?.sessionId || sessionId,
             isStreaming: false,
             createdAt: Date.now(),
@@ -541,9 +579,10 @@ export async function runTriggerSuggestionAction(params: {
         id: followUpId,
         role: 'assistant',
         content: replyContent,
+        quotedMessage: sourceQuote,
         ...(auditReport ? { branchAuditFilters: auditReport.filters, branchAuditRepo: `${mode}:${activeRepo}` } : {}),
         ...spotlightCollector.toMessageFields(),
-        ...(nextCard ? { suggestionCard: nextCard } : {}),
+        ...(nextCard ? { suggestionCard: { ...nextCard, sourceQuote } } : {}),
         sessionId: targetMsg?.sessionId || sessionId,
         isStreaming: false,
         isError: !first?.ok || undefined,
@@ -596,12 +635,16 @@ export async function runTriggerSuggestionAction(params: {
       return candidates.filter((c) => allowedIds.has(c.id) || allowedNamesOnly.has(c.name))
     }
 
+    // Clicking "Apply Grouping" on an interactive ProjectGroupingBoard card is itself the user's explicit checklist confirmation;
+    // execute directly in 1 click (unless explicitly denied by policy) instead of popping a duplicate confirmation banner.
+    const groupingCardDirectConfirm = resolvedToolName === 'apply_project_grouping' && permissionConfig.rules.branch_create_rename !== 'deny'
     let deferredPayload: DeferredApprovalPayload | null = null
     const spotlightCollector = createSpotlightSnapshotCollector(() => activeRepo || undefined)
     const results = await executeTurnBatchWithApproval({
       calls: [{ toolName: resolvedToolName, parsedArgs: effectiveToolArgs }],
       navigated: false,
       permissionConfig,
+      preApproved: groupingCardDirectConfirm,
       resolveStashPreview,
       resolveBranchPreview: filteredResolveBranchPreview,
       resolveProjectPreview,
@@ -624,6 +667,7 @@ export async function runTriggerSuggestionAction(params: {
         calls: payload.calls,
         repo: activeRepo || undefined,
         status: 'pending',
+        sourceQuote,
       }
       setMessages((prev) => [
         ...prev,
@@ -680,6 +724,7 @@ export async function runTriggerSuggestionAction(params: {
         links: deriveNavigationLinksFromToolExecutions(nextRecords, activeRepo),
         title: tNow('gitAgent.navCardCompletedTitle'),
         reason: summary,
+        sourceQuote,
       })
       setMessages((prev) => [
         ...prev,
@@ -687,6 +732,7 @@ export async function runTriggerSuggestionAction(params: {
           id: followUpId,
           role: 'assistant',
           content: summary,
+          quotedMessage: sourceQuote,
           ...(auditReport ? { branchAuditFilters: auditReport.filters, branchAuditRepo: `${mode}:${activeRepo}` } : {}),
           ...spotlightCollector.toMessageFields(),
           ...(nextCard ? { suggestionCard: nextCard } : {}),

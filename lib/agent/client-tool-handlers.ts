@@ -5,7 +5,7 @@ import type { AgentEpisodeRecord, AgentPatternMemory } from '@/lib/agent/memory-
 import { MR_APPROVAL_AGENT_TOOL_NAMES } from '@/lib/agent/mr-approval-tools'
 import { executeEdgeMrCommentTool } from '@/lib/agent/mr-comment-edge'
 import { MR_COMMENT_AGENT_TOOL_NAMES } from '@/lib/agent/mr-comment-tools'
-import { classifyProjects } from '@/lib/agent/project-categorizer'
+import { buildProjectGroupingAnalysisPayload, formatCompactProjectInventory } from '@/lib/agent/project-categorizer'
 import { executeEdgeQuickMrTool } from '@/lib/agent/quick-mr-edge'
 import { QUICK_MR_AGENT_TOOL_NAMES } from '@/lib/agent/quick-mr-tools'
 import { REMOTE_REPO_AGENT_TOOL_NAMES } from '@/lib/agent/remote-repo-tools'
@@ -164,15 +164,11 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
   if (toolName === 'list_projects') {
     try {
       const projectsList = await getCatalogProjects()
-      const projects = projectsList.map((p) => ({
-        id: p.id,
-        name: p.name,
-        group: p.group || '未分组',
-        localPath: p.localPath || '',
-        httpsUrl: p.httpsUrl || '',
-        isLocal: Boolean(p.localPath),
-      }))
-      return { ok: true, result: { total: projects.length, projects } }
+      const inventory = formatCompactProjectInventory(projectsList, {
+        group: typeof args.group === 'string' ? args.group : undefined,
+        host: typeof args.host === 'string' ? args.host : undefined,
+      })
+      return { ok: true, result: inventory }
     } catch (err) {
       return { ok: false, result: { error: err instanceof Error ? err.message : '获取项目列表失败' } }
     }
@@ -216,38 +212,9 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
   if (toolName === 'analyze_project_groups') {
     try {
       const projects = await getCatalogProjects()
-      const existingGroups = Array.from(new Set(projects.map((p) => (p.group || '').trim()).filter(Boolean)))
-      const sourceGroup = args.sourceGroup ? String(args.sourceGroup) : undefined
-      const plan = classifyProjects(projects, sourceGroup)
-      const groupedSummary: Record<string, string[]> = {}
-      const groupReasons: Record<string, string> = {}
-      for (const action of plan.actions) {
-        if (!groupedSummary[action.targetGroup]) groupedSummary[action.targetGroup] = []
-        groupedSummary[action.targetGroup].push(action.projectName)
-        if (!groupReasons[action.targetGroup] && action.reason) {
-          groupReasons[action.targetGroup] = action.reason
-        }
-      }
-      const groupStats = Object.entries(groupedSummary).map(([targetGroup, names]) => ({
-        targetGroup,
-        count: names.length,
-        reason: groupReasons[targetGroup] || '',
-        sampleProjects: names.slice(0, 6),
-      }))
       return {
         ok: true,
-        result: {
-          message:
-            plan.actions.length > 0
-              ? `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`
-              : `已为您检查 ${plan.totalProjects} 个项目：当前均已归类到对应分组，无需再次迁移；若工作台仍提示某分组堆叠，可在详情页点击「标记此分组已整理」将其完成。`,
-          totalProjects: plan.totalProjects,
-          newGroupsToCreate: plan.newGroupsToCreate,
-          existingGroups,
-          groupStats,
-          groupedSummary,
-          plan,
-        },
+        result: buildProjectGroupingAnalysisPayload(projects, args),
       }
     } catch (err) {
       return { ok: false, result: { error: err instanceof Error ? err.message : '分析项目分组失败' } }

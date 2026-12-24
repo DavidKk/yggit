@@ -364,6 +364,7 @@ export interface AgentContextValue {
       selectedIds?: string[]
       branchFilter?: Record<string, unknown>
       selectedBranch?: string
+      customPrompt?: string
       projectGroupingPlan?: AgentPersistedSuggestionCard['projectGroupingPlan']
     }
   ) => Promise<void>

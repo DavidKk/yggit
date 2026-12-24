@@ -688,6 +688,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         selectedIds?: string[]
         branchFilter?: Record<string, unknown>
         selectedBranch?: string
+        customPrompt?: string
         projectGroupingPlan?: AgentProjectGroupingCardData
       }
     ) => {

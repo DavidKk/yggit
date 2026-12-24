@@ -436,10 +436,19 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     function: {
       name: 'list_projects',
       description:
-        'List all registered repositories/projects in Yggdrasil, showing their names, paths, groups, and remote/local status. Call this tool when the user asks "有哪些项目", "列出所有项目", or when finding the exact project name before opening it.',
+        'List all registered repositories/projects in Yggdrasil in a compact non-truncating inventory (`id`, `name`, `group`, `host`, `remote`, `dir`, plus `groupCounts` and `hostCounts`). Call this tool when listing projects or inspecting catalog metadata before proposing project grouping.',
       parameters: {
         type: 'object',
-        properties: {},
+        properties: {
+          group: {
+            type: 'string',
+            description: 'Optional group name filter (case-insensitive substring or exact group name).',
+          },
+          host: {
+            type: 'string',
+            description: 'Optional remote host or namespace filter.',
+          },
+        },
       },
     },
   },
@@ -467,13 +476,27 @@ export const AGENT_GIT_TOOLS: AgentToolDefinition[] = [
     function: {
       name: 'analyze_project_groups',
       description:
-        'Analyze all imported Git projects in the catalog (no projectId required; works directly in global/Workdesk views), inspect their paths and remotes, and propose a structured multi-group organization plan.',
+        'Read-only project grouping proposal tool (never mutates catalog directly; renders the interactive Checkbox + drag-and-drop grouping confirmation card below your reply). Pass `proposedMoves` computed from `list_projects` for any user-specified grouping rule, or omit `proposedMoves` for baseline catalog grouping.',
       parameters: {
         type: 'object',
         properties: {
           sourceGroup: {
             type: 'string',
             description: 'Optional group name to analyze (e.g. "个人项目"). If omitted, analyzes all projects.',
+          },
+          proposedMoves: {
+            type: 'array',
+            description:
+              'Optional custom grouping proposal moves computed from `list_projects` to present directly in the interactive Checkbox confirmation card without mutating yet.',
+            items: {
+              type: 'object',
+              properties: {
+                projectId: { type: 'string', description: 'Exact project `id` from `list_projects`.' },
+                targetGroup: { type: 'string', description: 'Destination group folder name.' },
+                reason: { type: 'string', description: 'Short explanation for this group assignment.' },
+              },
+              required: ['projectId', 'targetGroup'],
+            },
           },
         },
       },

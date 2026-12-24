@@ -21,9 +21,20 @@ type InboxTeamExtraLocale = Pick<
   | 'branchInboxFilterWorkdesk'
   | 'branchInboxFilterEmpty'
   | 'suggestionConfirmBtn'
+  | 'suggestionSkipBtn'
+  | 'suggestionCustomOption'
+  | 'suggestionCustomPlaceholder'
   | 'teamHeaderTagTeam'
   | 'teamHeaderTagPersonal'
   | 'teamServerOfflineBadge'
+  | 'automatedTaskBadge'
+  | 'quotedCardBadge'
+  | 'quotedMessageBadge'
+  | 'jumpToOriginBtn'
+  | 'quotedOriginPruned'
+  | 'originHasReplyBelowHint'
+  | 'originJumpedHint'
+  | 'returnToReplyBtn'
 >
 
 export const inboxTeamExtraJa: InboxTeamExtraLocale = {
@@ -46,9 +57,20 @@ export const inboxTeamExtraJa: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'ワークデスク',
   branchInboxFilterEmpty: '該当するタスクはありません',
   suggestionConfirmBtn: '確定',
+  suggestionSkipBtn: 'スキップ',
+  suggestionCustomOption: 'カスタム回答…',
+  suggestionCustomPlaceholder: '希望する条件や指示を入力…',
   teamHeaderTagTeam: 'チーム',
   teamHeaderTagPersonal: '個人',
   teamServerOfflineBadge: '接続不可',
+  automatedTaskBadge: 'ワークデスク自動タスク',
+  quotedCardBadge: '引用カード',
+  quotedMessageBadge: '引用メッセージ',
+  jumpToOriginBtn: '元の位置へ',
+  quotedOriginPruned: '元のメッセージは履歴範囲外です',
+  originHasReplyBelowHint: 'このカードの結果は下部に表示されています',
+  originJumpedHint: '元のカードを表示中 · クリックで結果へ戻る',
+  returnToReplyBtn: '結果へ戻る',
 }
 
 export const inboxTeamExtraKo: InboxTeamExtraLocale = {
@@ -71,9 +93,20 @@ export const inboxTeamExtraKo: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: '워크데스크',
   branchInboxFilterEmpty: '일치하는 작업이 없습니다',
   suggestionConfirmBtn: '확인',
+  suggestionSkipBtn: '건너뛰기',
+  suggestionCustomOption: '직접 입력…',
+  suggestionCustomPlaceholder: '원하는 조건이나 지시를 입력하세요…',
   teamHeaderTagTeam: '팀',
   teamHeaderTagPersonal: '개인',
   teamServerOfflineBadge: '연결 불가',
+  automatedTaskBadge: '워크데스크 자동 작업',
+  quotedCardBadge: '인용 카드',
+  quotedMessageBadge: '인용 메시지',
+  jumpToOriginBtn: '원래 위치로',
+  quotedOriginPruned: '원본이 현재 기록 범위를 벗어났습니다',
+  originHasReplyBelowHint: '이 카드의 처리 결과가 아래에 생성되었습니다',
+  originJumpedHint: '원본 카드를 보고 있습니다 · 클릭하여 돌아가기',
+  returnToReplyBtn: '결과로 돌아가기',
 }
 
 export const inboxTeamExtraFr: InboxTeamExtraLocale = {
@@ -96,9 +129,20 @@ export const inboxTeamExtraFr: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Aucune tâche correspondante',
   suggestionConfirmBtn: 'Confirmer',
+  suggestionSkipBtn: 'Ignorer',
+  suggestionCustomOption: 'Réponse personnalisée…',
+  suggestionCustomPlaceholder: 'Saisissez votre préférence…',
   teamHeaderTagTeam: 'ÉQUIPE',
   teamHeaderTagPersonal: 'PERSONNEL',
   teamServerOfflineBadge: 'Hors ligne',
+  automatedTaskBadge: 'Tâche auto Workdesk',
+  quotedCardBadge: 'Carte citée',
+  quotedMessageBadge: 'Message cité',
+  jumpToOriginBtn: 'Voir l’original',
+  quotedOriginPruned: 'Original hors de l’historique récent',
+  originHasReplyBelowHint: 'Résultat disponible plus bas',
+  originJumpedHint: 'Carte d’origine affichée — revenir au résultat',
+  returnToReplyBtn: 'Retour au résultat',
 }
 
 export const inboxTeamExtraDe: InboxTeamExtraLocale = {
@@ -121,9 +165,20 @@ export const inboxTeamExtraDe: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Keine passenden Aufgaben',
   suggestionConfirmBtn: 'Bestätigen',
+  suggestionSkipBtn: 'Überspringen',
+  suggestionCustomOption: 'Eigene Antwort…',
+  suggestionCustomPlaceholder: 'Eigene Vorgabe eingeben…',
   teamHeaderTagTeam: 'TEAM',
   teamHeaderTagPersonal: 'PERSÖNLICH',
   teamServerOfflineBadge: 'Nicht erreichbar',
+  automatedTaskBadge: 'Workdesk-Auto-Aufgabe',
+  quotedCardBadge: 'Zitierte Karte',
+  quotedMessageBadge: 'Zitierte Nachricht',
+  jumpToOriginBtn: 'Zum Original',
+  quotedOriginPruned: 'Original außerhalb des Verlaufsfensters',
+  originHasReplyBelowHint: 'Ergebnis weiter unten im Verlauf',
+  originJumpedHint: 'Originalkarte — zurück zum Ergebnis',
+  returnToReplyBtn: 'Zurück zum Ergebnis',
 }
 
 export const inboxTeamExtraEs: InboxTeamExtraLocale = {
@@ -146,9 +201,20 @@ export const inboxTeamExtraEs: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'No hay tareas coincidentes',
   suggestionConfirmBtn: 'Confirmar',
+  suggestionSkipBtn: 'Omitir',
+  suggestionCustomOption: 'Respuesta personalizada…',
+  suggestionCustomPlaceholder: 'Escribe tu preferencia…',
   teamHeaderTagTeam: 'EQUIPO',
   teamHeaderTagPersonal: 'PERSONAL',
   teamServerOfflineBadge: 'Sin conexión',
+  automatedTaskBadge: 'Tarea auto de Workdesk',
+  quotedCardBadge: 'Tarjeta citada',
+  quotedMessageBadge: 'Mensaje citado',
+  jumpToOriginBtn: 'Ir al origen',
+  quotedOriginPruned: 'El original está fuera del historial reciente',
+  originHasReplyBelowHint: 'Resultado generado más abajo',
+  originJumpedHint: 'Viendo tarjeta original — volver al resultado',
+  returnToReplyBtn: 'Volver al resultado',
 }
 
 export const inboxTeamExtraRu: InboxTeamExtraLocale = {
@@ -171,9 +237,20 @@ export const inboxTeamExtraRu: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Нет подходящих задач',
   suggestionConfirmBtn: 'Подтвердить',
+  suggestionSkipBtn: 'Пропустить',
+  suggestionCustomOption: 'Свой ответ…',
+  suggestionCustomPlaceholder: 'Введите ваше уточнение…',
   teamHeaderTagTeam: 'КОМАНДА',
   teamHeaderTagPersonal: 'ЛИЧНЫЙ',
   teamServerOfflineBadge: 'Недоступен',
+  automatedTaskBadge: 'Автозадача Workdesk',
+  quotedCardBadge: 'Цитируемая карточка',
+  quotedMessageBadge: 'Цитируемое сообщение',
+  jumpToOriginBtn: 'К оригиналу',
+  quotedOriginPruned: 'Оригинал за пределами истории',
+  originHasReplyBelowHint: 'Результат доступен ниже',
+  originJumpedHint: 'Исходная карточка — вернуться к результату',
+  returnToReplyBtn: 'К результату',
 }
 
 export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
@@ -196,7 +273,18 @@ export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
   branchInboxFilterWorkdesk: 'Workdesk',
   branchInboxFilterEmpty: 'Nenhuma tarefa correspondente',
   suggestionConfirmBtn: 'Confirmar',
+  suggestionSkipBtn: 'Pular',
+  suggestionCustomOption: 'Resposta personalizada…',
+  suggestionCustomPlaceholder: 'Digite sua preferência…',
   teamHeaderTagTeam: 'EQUIPE',
   teamHeaderTagPersonal: 'PESSOAL',
   teamServerOfflineBadge: 'Indisponível',
+  automatedTaskBadge: 'Tarefa auto do Workdesk',
+  quotedCardBadge: 'Card citado',
+  quotedMessageBadge: 'Mensagem citada',
+  jumpToOriginBtn: 'Ir ao original',
+  quotedOriginPruned: 'Original fora do histórico recente',
+  originHasReplyBelowHint: 'Resultado gerado mais abaixo',
+  originJumpedHint: 'Visualizando card original — voltar ao resultado',
+  returnToReplyBtn: 'Voltar ao resultado',
 }

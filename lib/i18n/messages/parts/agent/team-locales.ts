@@ -158,6 +158,14 @@ export type TeamLocaleKeys = TeamCollabMessages &
     | 'teamHeaderTagTeam'
     | 'teamHeaderTagPersonal'
     | 'teamServerOfflineBadge'
+    | 'automatedTaskBadge'
+    | 'quotedCardBadge'
+    | 'quotedMessageBadge'
+    | 'jumpToOriginBtn'
+    | 'quotedOriginPruned'
+    | 'originHasReplyBelowHint'
+    | 'originJumpedHint'
+    | 'returnToReplyBtn'
     | 'teamPausedHint'
     | 'tabTeam'
     | 'teamViewSwitchLabel'
@@ -507,6 +515,14 @@ export const teamEn: TeamLocaleKeys = {
   teamHeaderTagTeam: 'TEAM',
   teamHeaderTagPersonal: 'PERSONAL',
   teamServerOfflineBadge: 'Offline',
+  automatedTaskBadge: 'Workdesk Auto-Task',
+  quotedCardBadge: 'Quoted Card',
+  quotedMessageBadge: 'Quoted Message',
+  jumpToOriginBtn: 'Go to original',
+  quotedOriginPruned: 'Original outside history window',
+  originHasReplyBelowHint: 'Result posted below in timeline',
+  originJumpedHint: 'Viewing original card — click to jump back',
+  returnToReplyBtn: 'Back to result',
   teamPausedHint: 'Working in standalone personal view. Team credentials remain saved for instant 1-click switchback.',
   tabTeam: 'Team Server',
   teamViewSwitchLabel: 'Workspace View',
@@ -859,6 +875,14 @@ export const teamZh: TeamLocaleKeys = {
   teamHeaderTagTeam: '团队',
   teamHeaderTagPersonal: '个人',
   teamServerOfflineBadge: '无法连接',
+  automatedTaskBadge: '工作台自动任务',
+  quotedCardBadge: '引用卡片',
+  quotedMessageBadge: '引用消息',
+  jumpToOriginBtn: '回到原位置',
+  quotedOriginPruned: '原位置已超出当前历史范围',
+  originHasReplyBelowHint: '该卡片已在下方生成处理结果',
+  originJumpedHint: '已回到原卡片位置，查看后可一键返回',
+  returnToReplyBtn: '返回结果处',
   teamPausedHint: '当前已暂停团队接管并切至个人视图（使用个人模型、Skills 与个人授权），团队登录凭据已安全保留，可随时一键切回。',
   tabTeam: '团队服务',
   teamViewSwitchLabel: '视图切换',
@@ -1211,6 +1235,14 @@ export const teamCht: TeamLocaleKeys = {
   teamHeaderTagTeam: '團隊',
   teamHeaderTagPersonal: '個人',
   teamServerOfflineBadge: '無法連線',
+  automatedTaskBadge: '工作台自動任務',
+  quotedCardBadge: '引用卡片',
+  quotedMessageBadge: '引用訊息',
+  jumpToOriginBtn: '回到原位置',
+  quotedOriginPruned: '原位置已超出目前歷史範圍',
+  originHasReplyBelowHint: '該卡片已在下方產生處理結果',
+  originJumpedHint: '已回到原卡片位置，查看後可一鍵返回',
+  returnToReplyBtn: '返回結果處',
   teamPausedHint: '目前已暫停團隊接管並切至個人視圖（使用個人模型、Skills 與個人授權），團隊登入憑據已安全保留，可隨時一鍵切回。',
   tabTeam: '團隊服務',
   teamViewSwitchLabel: '視圖切換',

@@ -70,6 +70,7 @@ export function getQuotedMessage(referenceInput: AgentReference | AgentReference
     if (reference.kind === 'reply' && typeof reference.quotedMessageId === 'string') {
       return {
         id: reference.quotedMessageId,
+        quoteKind: 'message',
         role: reference.quotedRole === 'user' ? 'user' : 'assistant',
         ...(typeof reference.quotedRunId === 'string' && reference.quotedRunId ? { runId: reference.quotedRunId } : {}),
         title: reference.title,

@@ -51,6 +51,12 @@ export function compactTracePreview(raw: string, maxChars = TRACE_PREVIEW_MAX_CH
  * and sample entries while avoiding token explosion on large repositories.
  */
 export function compactToolResultForModel(rawResult: unknown, maxChars: number): string {
+  // Preserve full compact `list_projects` catalogs (up to ~250 projects / 28 KB) without indentation bloat
+  // so project grouping & platform audits never lose `name`/`group`/`host`/`remote` fields.
+  if (rawResult && typeof rawResult === 'object' && Array.isArray((rawResult as { projects?: unknown }).projects)) {
+    const compactProjectsJson = JSON.stringify(rawResult)
+    if (compactProjectsJson.length <= Math.max(maxChars, 28_000)) return compactProjectsJson
+  }
   const rawStr = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult ?? '', null, 2)
   if (rawStr.length <= maxChars) return rawStr
 
@@ -148,6 +154,9 @@ export function compactToolResultForModel(rawResult: unknown, maxChars: number):
             .map((entry) => {
               if (!entry || typeof entry !== 'object') return String(entry)
               const rec = entry as Record<string, unknown>
+              if (arrayKey === 'projects') {
+                return [rec.id, rec.name, rec.group, rec.host, rec.remote, rec.dir].map((v) => (typeof v === 'string' ? v : '')).join('|')
+              }
               const id = typeof rec.id === 'string' ? rec.id : typeof rec.name === 'string' ? rec.name : typeof rec.hash === 'string' ? String(rec.hash).slice(0, 8) : ''
               const age = typeof rec.ageDays === 'number' ? `${rec.ageDays}d` : ''
               const date = typeof rec.date === 'string' ? rec.date : ''

@@ -26,6 +26,20 @@ export interface AgentApprovalCardBatchProgress {
   coolingOrigins?: Array<{ origin: string; remainingSec: number }>
 }
 
+export interface AgentQuotedMessageRef {
+  id?: string
+  /** Distinguishes quoting a specific executed card vs quoting an Agent/user text reply. */
+  quoteKind?: 'card' | 'message'
+  /** Specific card ID (`suggestionCard.id` or `approvalCard.approval.id`) when `quoteKind === 'card'`. */
+  cardId?: string
+  role: 'user' | 'assistant' | 'reference'
+  runId?: string
+  title?: string
+  content: string
+  actionLabel?: string
+  sourceCreatedAt?: number
+}
+
 export interface AgentPersistedApprovalCard {
   approval: ClientServerPendingApproval
   calls: AgentApprovalCardCall[]
@@ -35,6 +49,7 @@ export interface AgentPersistedApprovalCard {
   resultSummary?: string
   projectResults?: ClientServerPendingApprovalProjectCandidate[]
   batchProgress?: AgentApprovalCardBatchProgress
+  sourceQuote?: AgentQuotedMessageRef
   resolvedAt?: number
 }
 
@@ -135,6 +150,8 @@ export interface AgentPersistedSuggestionCard {
   selectionMode?: 'single' | 'multiple'
   status: 'active' | 'dismissed' | 'triggered'
   triggeredActionId?: string
+  customReply?: string
+  sourceQuote?: AgentQuotedMessageRef
   createdAt: number
 }
 
@@ -536,13 +553,7 @@ export interface AgentChatMessage {
     completionTokens?: number
     totalTokens?: number
   }
-  quotedMessage?: {
-    id?: string
-    role: 'user' | 'assistant' | 'reference'
-    runId?: string
-    title?: string
-    content: string
-  }
+  quotedMessage?: AgentQuotedMessageRef
   isStreaming?: boolean
   isError?: boolean
   isFallback?: boolean
@@ -553,6 +564,8 @@ export interface AgentChatMessage {
   scopeKey?: string
   scopeLabel?: string
   executionMode?: 'foreground' | 'background_detached'
+  /** Marks non-conversational timeline entries such as background Workdesk automation receipts. */
+  messageSource?: 'workdesk_auto'
   parentTaskRunId?: string
   statusTool?: { name: string; branch?: string }
   branchAuditFilters?: Record<string, unknown>

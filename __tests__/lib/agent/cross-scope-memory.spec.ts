@@ -39,6 +39,7 @@ describe('Cross-scope continuous Agent context, L0/L1/L2 memory, and Phase 1-3 p
     const rawPrompt = 'Analyze auth token ghp_1234567890abcdef1234567890abcdef and glpat-secretToken12345 in components/git/Directory.tsx'
     expect(sanitizeMemoryText(rawPrompt)).not.toContain('ghp_1234567890')
     expect(sanitizeMemoryText(rawPrompt)).not.toContain('glpat-secretToken')
+    expect(sanitizeMemoryText('<think:6124c78e>internal chain of thought\n\nSummary result')).toBe('Summary result')
 
     const ep = extractDeterministicEpisodeSummary({
       episodeId: 'ep_tj_1',

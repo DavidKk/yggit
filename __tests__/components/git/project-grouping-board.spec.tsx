@@ -163,14 +163,14 @@ describe('ProjectGroupingBoard inside AgentSuggestionCard', () => {
     expect(targetGroupEl.textContent).toContain('billing-api')
     expect(updateSuggestionCardPlan).toHaveBeenCalled()
 
-    // Exclude p1 (orders-api) so it is skipped
-    const skipBtn = host.querySelector('button[aria-label="去掉此项目（暂不处理）: orders-api"]') as HTMLButtonElement
-    expect(skipBtn).not.toBeNull()
+    // Uncheck p1 (orders-api) checkbox so it is skipped (stays in place dimmed, no accidental close button)
+    const p1Checkbox = host.querySelector('[data-testid="grouping-item-p1"] input[type="checkbox"]') as HTMLInputElement
+    expect(p1Checkbox).not.toBeNull()
+    expect(p1Checkbox.checked).toBe(true)
     await act(async () => {
-      skipBtn.click()
+      p1Checkbox.click()
     })
-
-    expect(host.querySelector('[data-testid="grouping-skipped-tray"]')?.textContent).toContain('暂不处理 (1)')
+    expect(p1Checkbox.checked).toBe(false)
     expect(host.textContent).toContain('应用分组 (2)')
 
     // Click Apply button and verify edited grouping plan is forwarded
@@ -200,10 +200,10 @@ describe('ProjectGroupingBoard inside AgentSuggestionCard', () => {
       )
     })
 
-    // Skip p1 then restore all
-    const skipBtn = host.querySelector('button[aria-label="去掉此项目（暂不处理）: orders-api"]') as HTMLButtonElement
+    // Uncheck p1 checkbox then reset all via reset icon button
+    const p1Checkbox = host.querySelector('[data-testid="grouping-item-p1"] input[type="checkbox"]') as HTMLInputElement
     await act(async () => {
-      skipBtn.click()
+      p1Checkbox.click()
     })
     expect(host.textContent).toContain('应用分组 (2)')
 
@@ -213,19 +213,17 @@ describe('ProjectGroupingBoard inside AgentSuggestionCard', () => {
     await act(async () => {
       resetIconBtn.click()
     })
-    expect(host.querySelector('[data-testid="grouping-skipped-tray"]')).toBeNull()
     expect(host.textContent).toContain('应用分组 (3)')
 
-    // Also test restore all from skipped tray
+    // Also test group-level checkbox toggles entire group on/off
+    const groupCheckbox = host.querySelector('[data-testid="grouping-group-后端微服务"] input[type="checkbox"]') as HTMLInputElement
     await act(async () => {
-      ;(host.querySelector('button[aria-label="去掉此项目（暂不处理）: orders-api"]') as HTMLButtonElement).click()
+      groupCheckbox.click()
     })
-    expect(host.textContent).toContain('应用分组 (2)')
-    const restoreAllBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('全部恢复')) as HTMLButtonElement
+    expect(host.textContent).toContain('应用分组 (1)')
     await act(async () => {
-      restoreAllBtn.click()
+      groupCheckbox.click()
     })
-    expect(host.querySelector('[data-testid="grouping-skipped-tray"]')).toBeNull()
     expect(host.textContent).toContain('应用分组 (3)')
   })
 

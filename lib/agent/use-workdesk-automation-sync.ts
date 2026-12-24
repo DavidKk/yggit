@@ -185,6 +185,7 @@ export function useWorkdeskAutomationSync(params: {
       const msg: AgentChatMessage = {
         id: `auto_${detail.taskId}_${detail.executedAt}`,
         role: 'assistant',
+        messageSource: 'workdesk_auto',
         content: tFn('workdesk.automation.agentMessageLead', { title: taskTitle, ok: okTotal, skipped: skippedTotal }) || cardTitle,
         createdAt: detail.executedAt,
         sessionId,

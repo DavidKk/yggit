@@ -512,7 +512,7 @@ export function runServerSuggestionCardTool(params: {
   return { ok: cardOut.ok, result: cardOut.result }
 }
 
-/** Record branch audit/merge query outputs for cleanup candidate hydration and fallback cards. */
+/** Record branch audit/merge query and project grouping outputs for candidate hydration and fallback cards. */
 export function recordBranchToolResult(records: BranchToolRecord[], toolName: string, args: Record<string, unknown>, ok: boolean, result: unknown): void {
   if (
     toolName === 'get_merged_branches' ||
@@ -521,7 +521,9 @@ export function recordBranchToolResult(records: BranchToolRecord[], toolName: st
     toolName === 'get_today_merges' ||
     toolName === 'sync_branch' ||
     toolName === 'yggit_audit_branches' ||
-    toolName === 'get_branches'
+    toolName === 'get_branches' ||
+    toolName === 'analyze_project_groups' ||
+    toolName === 'apply_project_grouping'
   ) {
     records.push({ toolName, args, ok, result })
   }

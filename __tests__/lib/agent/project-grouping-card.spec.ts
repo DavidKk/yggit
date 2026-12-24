@@ -212,4 +212,52 @@ describe('Project grouping card and secondary confirmation', () => {
       groupsToCreate: ['后端微服务', '项目 / sdk'],
     })
   })
+
+  it('keeps 130+ projects compact without truncation, supports custom proposedMoves, separates GitHub vs GitLab, and records analyze_project_groups', () => {
+    const { recordBranchToolResult } = jest.requireActual('@/lib/agent/branch-cleanup-card') as typeof import('@/lib/agent/branch-cleanup-card')
+    const { compactToolResultForModel } = jest.requireActual('@/lib/agent/context-compaction') as typeof import('@/lib/agent/context-compaction')
+    const { buildProjectGroupingAnalysisPayload, classifyProjects, formatCompactProjectInventory } = jest.requireActual(
+      '@/lib/agent/project-categorizer'
+    ) as typeof import('@/lib/agent/project-categorizer')
+
+    const bulkProjects = Array.from({ length: 130 }, (_, idx) => ({
+      id: `p_${idx}`,
+      name: idx < 14 ? `gh-tool-${idx}` : idx < 18 ? `sl-svc-${idx}` : `repo-${idx}`,
+      group: idx < 14 ? '基础架构与运维' : idx < 18 ? '后端微服务' : '项目 / sl',
+      localPath: idx < 14 ? `/Users/dev/Develop/ops/cloud-services/gh-tool-${idx}` : idx < 18 ? `/Users/dev/Develop/sl-backend/sl-svc-${idx}` : `/Users/dev/Develop/sl/repo-${idx}`,
+      httpsUrl: idx < 14 ? `https://github.com/DavidKk/gh-tool-${idx}.git` : `https://git.inshopline.com/shopline/center-1/website/repo-${idx}.git`,
+    }))
+
+    const inventory = formatCompactProjectInventory(bulkProjects)
+    expect(inventory.total).toBe(130)
+    expect(inventory.hostCounts['github.com']).toBe(14)
+    expect(inventory.hostCounts['git.inshopline.com']).toBe(116)
+    const compacted = compactToolResultForModel(inventory, 14_000)
+    expect(JSON.parse(compacted).projects).toHaveLength(130)
+
+    // Baseline classifyProjects separates GitHub repos and does NOT revert curated 后端微服务 repos back to 项目 / sl-backend
+    const baseline = classifyProjects(bulkProjects)
+    expect(baseline.actions.filter((a) => a.targetGroup === 'GitHub / 个人项目')).toHaveLength(14)
+    expect(baseline.actions.some((a) => a.targetGroup === '项目 / sl-backend')).toBe(false)
+
+    // Custom proposedMoves builds a clean plan directly for the interactive Checkbox grouping card
+    const customAnalysis = buildProjectGroupingAnalysisPayload(bulkProjects, {
+      proposedMoves: [{ projectId: 'p_0', targetGroup: '个人 GitHub 云服务', reason: '独立拆分 GitHub 项目' }],
+    })
+    const customPlan = extractProjectGroupingPlan(customAnalysis)
+    expect(customPlan?.actions).toEqual([
+      {
+        projectId: 'p_0',
+        projectName: 'gh-tool-0',
+        currentGroup: '基础架构与运维',
+        targetGroup: '个人 GitHub 云服务',
+        reason: '独立拆分 GitHub 项目',
+      },
+    ])
+
+    // recordBranchToolResult records analyze_project_groups so background_detached runs attach the card
+    const records: Array<{ toolName: string; args: Record<string, unknown>; ok: boolean; result: unknown }> = []
+    recordBranchToolResult(records, 'analyze_project_groups', {}, true, customAnalysis)
+    expect(records).toHaveLength(1)
+  })
 })

@@ -1,4 +1,5 @@
-import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentSuggestionNavigationLink } from '@/lib/agent/types'
+import { isAutomatedWorkdeskMessage } from '@/lib/agent/automated-message'
+import type { AgentChatMessage, AgentPersistedSuggestionCard, AgentQuotedMessageRef, AgentSuggestionNavigationLink } from '@/lib/agent/types'
 import { type MessageKey, translateByLocale } from '@/lib/i18n'
 import { resolveLocalizedPresetWatchCopy, type WorkdeskAgentTask, type WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
 
@@ -191,6 +192,7 @@ export function attachNavigationLinksToSuggestionCard(params: {
   title: string
   reason?: string
   runId?: string
+  sourceQuote?: AgentQuotedMessageRef
 }): AgentPersistedSuggestionCard | null {
   const deduped = dedupeNavigationLinks(params.links)
   if (deduped.length === 0) return params.existingCard
@@ -199,6 +201,7 @@ export function attachNavigationLinksToSuggestionCard(params: {
       ...params.existingCard,
       navigationLinks: dedupeNavigationLinks([...(params.existingCard.navigationLinks ?? []), ...deduped]),
       ...(params.runId && !params.existingCard.externalTraceRunId ? { externalTraceRunId: params.runId } : {}),
+      ...(params.sourceQuote && !params.existingCard.sourceQuote ? { sourceQuote: params.sourceQuote } : {}),
     }
   }
   return {
@@ -207,10 +210,101 @@ export function attachNavigationLinksToSuggestionCard(params: {
     ...(params.reason ? { reason: params.reason.slice(0, 180) } : {}),
     navigationLinks: deduped,
     ...(params.runId ? { externalTraceRunId: params.runId } : {}),
+    ...(params.sourceQuote ? { sourceQuote: params.sourceQuote } : {}),
     actions: [],
     status: 'active',
     createdAt: Date.now(),
   }
+}
+
+/**
+ * Builds a single-card reference pointing strictly to the specific suggestion card that triggered a follow-up card/turn,
+ * without mixing prose paragraphs or card sub-fragments.
+ */
+export function buildTriggeredSuggestionSourceQuote(params: {
+  messageId: string
+  cardId?: string
+  runId?: string
+  cardTitle: string
+  actionLabel?: string
+  sourceCreatedAt?: number
+}): AgentQuotedMessageRef {
+  const cleanLabel = params.actionLabel?.trim() || ''
+  return {
+    id: params.messageId,
+    quoteKind: 'card',
+    ...(params.cardId ? { cardId: params.cardId } : {}),
+    role: 'assistant',
+    ...(params.runId ? { runId: params.runId } : {}),
+    title: params.cardTitle,
+    ...(cleanLabel ? { actionLabel: cleanLabel } : {}),
+    ...(typeof params.sourceCreatedAt === 'number' && params.sourceCreatedAt > 0 ? { sourceCreatedAt: params.sourceCreatedAt } : {}),
+    content: params.cardTitle,
+  }
+}
+
+/**
+ * Returns true when a completed navigation card already repeats the assistant message text verbatim,
+ * allowing the timeline to render a single clean completed card with its reply-quote dependency.
+ */
+export function hasRedundantCompletionCardBubble(m: AgentChatMessage): boolean {
+  if (m.role !== 'assistant' || m.isError || m.isStreaming) return false
+  const card = m.suggestionCard
+  if (!card || card.actions.length > 0 || (card.navigationLinks?.length ?? 0) === 0) return false
+  const text = m.content?.trim() || ''
+  return Boolean(text && card.reason?.trim() === text)
+}
+
+/**
+ * Resolves the source card/message quote for a completed navigation card, including historical sessions
+ * where a card action executed after automated tasks or concurrent turns were inserted.
+ */
+export function resolveCompletedCardSourceQuote(messages: AgentChatMessage[], index: number): AgentQuotedMessageRef | undefined {
+  const m = messages[index]
+  const card = m?.suggestionCard
+  if (!m || !card) return undefined
+  if (card.sourceQuote) return card.sourceQuote
+  const isCompletionCard = card.actions.length === 0 && (card.navigationLinks?.length ?? 0) > 0
+  if (!isCompletionCard) return undefined
+  if (m.quotedMessage && hasRedundantCompletionCardBubble(m)) return m.quotedMessage
+
+  if (!m.runId) {
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const prev = messages[i]
+      if (!prev?.suggestionCard || prev.suggestionCard.status !== 'triggered') continue
+      const actLabel = prev.suggestionCard.actions.find((a) => a.id === prev.suggestionCard?.triggeredActionId)?.label
+      return buildTriggeredSuggestionSourceQuote({
+        messageId: prev.id,
+        cardId: prev.suggestionCard.id,
+        runId: prev.runId,
+        cardTitle: prev.suggestionCard.title,
+        actionLabel: actLabel,
+        sourceCreatedAt: prev.createdAt || prev.suggestionCard.createdAt,
+      })
+    }
+  }
+
+  let sawInterveningOtherEntry = false
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const prev = messages[i]
+    if (!prev || prev.role === 'tool') continue
+    if (prev.role === 'user') {
+      if (!sawInterveningOtherEntry) return undefined
+      const preview = prev.content.replace(/\s+/g, ' ').trim()
+      if (!preview) return undefined
+      return {
+        id: prev.id,
+        quoteKind: 'message',
+        role: 'user',
+        title: preview.slice(0, 80),
+        content: prev.content,
+      }
+    }
+    if (isAutomatedWorkdeskMessage(prev) || (m.runId && prev.runId && prev.runId !== m.runId)) {
+      sawInterveningOtherEntry = true
+    }
+  }
+  return undefined
 }
 
 /**
@@ -227,4 +321,36 @@ export function hasNewerTurnMessagesAfter(messages: AgentChatMessage[], activeAs
     if (msg.role === 'assistant' && !msg.runId) return true
   }
   return false
+}
+
+export interface TimelineQuoteRelations {
+  presentMessageIds: Set<string>
+  prevVisibleIdByMessageId: Map<string, string>
+}
+
+/**
+ * Computes visual adjacency and presence across a chat message list,
+ * ignoring hidden tool results and intermediate tool-call turns.
+ */
+export function buildTimelineQuoteRelations(messages: AgentChatMessage[]): TimelineQuoteRelations {
+  const presentMessageIds = new Set<string>()
+  const prevVisibleIdByMessageId = new Map<string, string>()
+  let lastVisibleId = ''
+
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i]
+    if (!m || m.role === 'tool') continue
+    const hasLaterAssistant = messages.slice(i + 1).some((later) => later.role === 'assistant')
+    if (m.role !== 'user' && !m.isError && !m.isStreaming && (m.tool_calls?.length ?? 0) > 0 && !m.approvalCard && !m.suggestionCard && (!m.content?.trim() || hasLaterAssistant)) {
+      continue
+    }
+
+    presentMessageIds.add(m.id)
+    if (lastVisibleId) {
+      prevVisibleIdByMessageId.set(m.id, lastVisibleId)
+    }
+    lastVisibleId = m.id
+  }
+
+  return { presentMessageIds, prevVisibleIdByMessageId }
 }

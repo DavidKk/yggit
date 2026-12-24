@@ -10,7 +10,7 @@ import {
   parsePostMrCommentArgs,
   parseReadMrCommentsArgs,
 } from '@/lib/agent/mr-comment-tools'
-import { classifyProjects } from '@/lib/agent/project-categorizer'
+import { buildProjectGroupingAnalysisPayload, formatCompactProjectInventory } from '@/lib/agent/project-categorizer'
 import { QUICK_MR_AGENT_TOOL_NAMES } from '@/lib/agent/quick-mr-tools'
 import { buildRemoteRepoDiagnosisSummary, parseInspectRemoteRepoArgs, REMOTE_REPO_INSPECT_TOOL_NAME } from '@/lib/agent/remote-repo-tools'
 import { ROLLBACK_EXEC_TOOL_NAME, ROLLBACK_PROBE_TOOL_NAME } from '@/lib/agent/rollback-tools'
@@ -607,55 +607,21 @@ export async function executeLocalServerGitTool(tool: string, args: Record<strin
 export async function executeBackgroundRunTool(tool: string, args: Record<string, unknown> = {}, repo?: string): Promise<ServerToolDispatchResult> {
   if (tool === 'list_projects') {
     const catalog = await listGitCatalog()
-    const projects = (catalog.projects || []).map((p) => ({
-      id: p.id,
-      name: p.name,
-      group: p.group || '',
-      localPath: p.localPath || '',
-      httpsUrl: p.httpsUrl || '',
-      isLocal: Boolean(p.localPath),
-    }))
+    const inventory = formatCompactProjectInventory(catalog.projects || [], {
+      group: typeof args.group === 'string' ? args.group : undefined,
+      host: typeof args.host === 'string' ? args.host : undefined,
+    })
     return {
       ok: true,
-      data: { total: projects.length, projects },
+      data: inventory,
     }
   }
 
   if (tool === 'analyze_project_groups') {
     const catalog = await listGitCatalog()
-    const projects = catalog.projects || []
-    const existingGroups = Array.from(new Set(projects.map((p) => (p.group || '').trim()).filter(Boolean)))
-    const sourceGroup = typeof args.sourceGroup === 'string' && args.sourceGroup.trim() ? args.sourceGroup.trim() : undefined
-    const plan = classifyProjects(projects, sourceGroup)
-    const groupedSummary: Record<string, string[]> = {}
-    const groupReasons: Record<string, string> = {}
-    for (const action of plan.actions) {
-      if (!groupedSummary[action.targetGroup]) groupedSummary[action.targetGroup] = []
-      groupedSummary[action.targetGroup].push(action.projectName)
-      if (!groupReasons[action.targetGroup] && action.reason) {
-        groupReasons[action.targetGroup] = action.reason
-      }
-    }
-    const groupStats = Object.entries(groupedSummary).map(([targetGroup, names]) => ({
-      targetGroup,
-      count: names.length,
-      reason: groupReasons[targetGroup] || '',
-      sampleProjects: names.slice(0, 6),
-    }))
     return {
       ok: true,
-      data: {
-        message:
-          plan.actions.length > 0
-            ? `已为您分析 ${plan.totalProjects} 个项目，规划了 ${plan.newGroupsToCreate.length} 个新分组，建议迁移 ${plan.actions.length} 个项目。`
-            : `已为您检查 ${plan.totalProjects} 个项目：当前均已归类到对应分组，无需再次迁移；若工作台仍提示某分组堆叠，可在详情页点击「标记此分组已整理」将其完成。`,
-        totalProjects: plan.totalProjects,
-        newGroupsToCreate: plan.newGroupsToCreate,
-        existingGroups,
-        groupStats,
-        groupedSummary,
-        plan,
-      },
+      data: buildProjectGroupingAnalysisPayload(catalog.projects || [], args),
     }
   }
 

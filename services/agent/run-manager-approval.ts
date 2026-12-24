@@ -205,19 +205,33 @@ export async function requestServerBatchApproval(params: {
     })
   })
   const approved = typeof resolution === 'boolean' ? resolution : resolution.approved
-  if (approved && typeof resolution === 'object' && resolution !== null && Array.isArray(resolution.selectedIds)) {
-    onSelectedIds?.(resolution.selectedIds)
+  const resolvedSelectedIds = typeof resolution === 'object' && resolution !== null && Array.isArray(resolution.selectedIds) ? resolution.selectedIds : undefined
+  if (approved && resolvedSelectedIds) {
+    onSelectedIds?.(resolvedSelectedIds)
   }
 
   if (signal.aborted) throw new Error('Run cancelled by user')
+  const resolvedAt = Date.now()
+  const persistedApprovalCard = {
+    approval: pendingApproval,
+    calls: preparedCalls.map(({ tc, parsedArgs }) => ({ toolName: tc.function.name, parsedArgs })),
+    status: approved ? ('approved' as const) : ('rejected' as const),
+    resolvedAt,
+    ...(resolvedSelectedIds ? { selectedIds: resolvedSelectedIds } : {}),
+  }
   commitThread(
-    (prev) =>
-      patchThreadActiveRunRecord(prev, assistantMsgId, (rec) => ({
+    (prev) => {
+      const next = patchThreadActiveRunRecord(prev, assistantMsgId, (rec) => ({
         ...rec,
         status: 'running',
         pendingApproval: null,
-        updatedAt: Date.now(),
-      })),
+        updatedAt: resolvedAt,
+      }))
+      return {
+        ...next,
+        messages: next.messages.map((m) => (m.id === assistantMsgId ? { ...m, approvalCard: persistedApprovalCard } : m)),
+      }
+    },
     { forceDisk: true }
   )
 

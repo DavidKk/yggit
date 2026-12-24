@@ -205,6 +205,7 @@ export async function executeTurnBatchWithApproval(params: {
   resolveProjectPreview?: (call: TurnBatchCallInput) => Promise<ClientServerPendingApprovalProjectCandidate[] | undefined>
   onDeferApproval?: (payload: DeferredApprovalPayload) => void
   requestApproval?: (approval: ClientServerPendingApproval) => Promise<AgentApprovalDecision>
+  preApproved?: boolean
   executeCall: (call: TurnBatchCallInput, index: number, options: TurnToolExecOptions) => Promise<ToolExecutionResponse>
 }): Promise<ToolExecutionResponse[]> {
   const {
@@ -218,6 +219,7 @@ export async function executeTurnBatchWithApproval(params: {
     resolveProjectPreview,
     onDeferApproval,
     requestApproval,
+    preApproved = false,
     executeCall,
   } = params
   if (calls.length === 0) return []
@@ -248,7 +250,7 @@ export async function executeTurnBatchWithApproval(params: {
     !hasGroupingApply &&
     batch.items.every((item) => item.decision !== 'ask' || isToolCoveredByBatchGrant(batchGrant, permissionConfig, item.tool, item))
   const effectiveRequiresApproval = batch.requiresApproval && !grantCoversBatch
-  const needsBatchGate = effectiveRequiresApproval || hasBranchCleanup || hasGroupingApply
+  const needsBatchGate = !preApproved && (effectiveRequiresApproval || hasBranchCleanup || hasGroupingApply)
   const preparedCalls: TurnBatchCallInput[] = []
   const branchesById = new Map<string, ClientServerPendingApprovalBranchCandidate>()
   const projectsById = new Map<string, ClientServerPendingApprovalProjectCandidate>()

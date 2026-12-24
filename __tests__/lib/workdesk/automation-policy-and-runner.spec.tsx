@@ -3,7 +3,15 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { AgentMessageQuote } from '@/components/git/agent/AgentMessageQuote'
+import { AgentSuggestionCard } from '@/components/git/agent/AgentSuggestionCard'
+import { ContinuousTimelineList } from '@/components/git/agent/ContinuousTimelineList'
+import { GitAgentQuickCard } from '@/components/git/agent/GitAgentQuickCard'
 import { WorkdeskAutomationLevelSelect } from '@/components/workdesk/WorkdeskAutomationLevelSelect'
+import { isAutomatedWorkdeskMessage } from '@/lib/agent/automated-message'
+import { sanitizeMessagesForStorage } from '@/lib/agent/chat-storage'
+import { buildTimelineQuoteRelations, hasRedundantCompletionCardBubble, resolveCompletedCardSourceQuote } from '@/lib/agent/navigation-cards'
+import { QUOTE_FLASH_CLASS, QUOTE_JUMP_EVENT } from '@/lib/agent/quote-navigation'
 import type { AgentChatMessage } from '@/lib/agent/types'
 import { useWorkdeskAutomationSync } from '@/lib/agent/use-workdesk-automation-sync'
 import * as driverMod from '@/lib/git/driver'
@@ -43,10 +51,23 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({
   useT: () => (key: string) => key,
 }))
 
+jest.mock('@/lib/agent/agent-context', () => ({
+  useAgent: () => ({
+    pendingApproval: null,
+    resolvePendingApproval: jest.fn(),
+    resolveApprovalCard: jest.fn(),
+  }),
+  useOptionalAgent: () => null,
+}))
+
 jest.mock('@/components/sk', () => ({
+  ...jest.requireActual('@/components/sk/Badge'),
   ...jest.requireActual('@/components/sk/Button'),
+  ...jest.requireActual('@/components/sk/Checkbox'),
   ...jest.requireActual('@/components/sk/Modal'),
+  ...jest.requireActual('@/components/sk/Radio'),
   ...jest.requireActual('@/components/sk/Select'),
+  ...jest.requireActual('@/components/sk/Spinner'),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
 
@@ -615,6 +636,12 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
       expect(messagesState).toHaveLength(1)
       const cardMsg = messagesState[0]!
       expect(cardMsg.id).toBe('auto_sync-default-branches_1797324142680')
+      expect(cardMsg.messageSource).toBe('workdesk_auto')
+      expect(isAutomatedWorkdeskMessage(cardMsg)).toBe(true)
+      expect(sanitizeMessagesForStorage([cardMsg])[0]?.messageSource).toBe('workdesk_auto')
+      // Legacy persisted receipts without messageSource are still recognized as automated tasks
+      expect(isAutomatedWorkdeskMessage({ id: 'auto_clean-merged-branches_1798020999610' })).toBe(true)
+      expect(isAutomatedWorkdeskMessage({ id: 'msg_normal_reply' })).toBe(false)
       const card = cardMsg.approvalCard!
       expect(card.resultSummary).toContain('成功 1 个')
       expect(card.resultSummary).not.toContain('admin')
@@ -638,6 +665,137 @@ describe('Workdesk automation policy, tiered filtering, and runner', () => {
       })
       expect(isWorkdeskTargetIgnored('sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(false)
       expect(hasUserActiveOverrideInList(getIgnoredWorkdeskTargets(), 'sync-default-branches', '/tmp/archived-repo', 'archived-repo')).toBe(true)
+
+      // Renders automated task icon badge and solid blue container distinctly from normal conversational replies, plus completed card reply dependency
+      const historicalTimeline: AgentChatMessage[] = [
+        {
+          id: 'msg_grouping_card',
+          role: 'assistant',
+          content: 'Grouping proposal',
+          suggestionCard: {
+            id: 'sug_grouping_1',
+            title: '建议调整 14 个项目的分组，归入 3 个分组',
+            reason: '仅更新分组元数据',
+            actions: [{ id: 'apply-grouping', label: '应用分组 (14)', kind: 'invoke_tool', toolName: 'apply_project_grouping' }],
+            status: 'triggered',
+            triggeredActionId: 'apply-grouping',
+            createdAt: 1,
+          },
+        },
+        cardMsg,
+        {
+          id: 'msg_completed_followup',
+          role: 'assistant',
+          content: '已更新 14 个项目的分组归属（仅修改目录元数据，不移动磁盘文件）。',
+          suggestionCard: {
+            id: 'nav_completed_1',
+            title: '任务已完成 · 快捷跳转',
+            reason: '已更新 14 个项目的分组归属（仅修改目录元数据，不移动磁盘文件）。',
+            navigationLinks: [{ id: 'nav-wd', label: '打开工作台看板', href: '/workdesk' }],
+            actions: [],
+            status: 'active',
+            createdAt: 2,
+          },
+        },
+      ]
+      const resolvedQuote = resolveCompletedCardSourceQuote(historicalTimeline, 2)
+      expect(resolvedQuote).toEqual(
+        expect.objectContaining({
+          id: 'msg_grouping_card',
+          quoteKind: 'card',
+          cardId: 'sug_grouping_1',
+          title: '建议调整 14 个项目的分组，归入 3 个分组',
+          actionLabel: '应用分组 (14)',
+        })
+      )
+      expect(hasRedundantCompletionCardBubble(historicalTimeline[2]!)).toBe(true)
+      const relations = buildTimelineQuoteRelations(historicalTimeline)
+      expect(relations.prevVisibleIdByMessageId.get('msg_completed_followup')).toBe(cardMsg.id)
+      const adjacentRelations = buildTimelineQuoteRelations([historicalTimeline[0]!, historicalTimeline[2]!])
+      expect(adjacentRelations.prevVisibleIdByMessageId.get('msg_completed_followup')).toBe('msg_grouping_card')
+
+      const jumpEvents: Array<{ targetDomId: string }> = []
+      const onQuoteJump = (e: Event) => jumpEvents.push((e as CustomEvent).detail)
+      window.addEventListener(QUOTE_JUMP_EVENT, onQuoteJump)
+
+      try {
+        act(() => {
+          root.render(
+            <div>
+              <div id="agent-msg-msg_grouping_card">
+                <div id="agent-bubble-msg_grouping_card">Agent Prose Reply</div>
+                <div id="agent-card-sug_grouping_1">Specific Grouping Card</div>
+              </div>
+              <GitAgentQuickCard isOpen isCollapsing={false} isProcessing={false} lastAssistantMessage={cardMsg} onCollapseCard={() => {}} onDockRight={() => {}} />
+              <div id="agent-msg-msg_completed_followup">
+                <AgentSuggestionCard messageId="msg_completed_followup" suggestionCard={historicalTimeline[2]!.suggestionCard!} sourceQuote={resolvedQuote} />
+              </div>
+              <AgentMessageQuote quote={{ id: 'msg_grouping_card', quoteKind: 'message', role: 'assistant', content: 'Agent Prose Reply' }} />
+              <AgentMessageQuote quote={{ id: 'msg_pruned_old', role: 'assistant', title: 'Old plan', content: 'Old details' }} sourceExists={false} />
+              <ContinuousTimelineList
+                activeProjectKey="workdesk"
+                activeScopeLabel="Workdesk"
+                messages={[
+                  {
+                    id: 'auto_clean-merged-branches_1798020999610',
+                    role: 'assistant',
+                    content: 'Auto task notice',
+                    createdAt: 1798020999610,
+                    projectKey: 'workdesk',
+                    scopeLabel: 'Workdesk',
+                  },
+                  {
+                    id: 'msg_conversational_1',
+                    role: 'assistant',
+                    content: 'Normal agent reply',
+                    createdAt: 1798021000000,
+                    projectKey: 'workdesk',
+                    scopeLabel: 'Workdesk',
+                  },
+                ]}
+              />
+            </div>
+          )
+        })
+        const autoBox = host.querySelector('[data-automated-task="true"]')
+        expect(autoBox).not.toBeNull()
+        expect(autoBox?.className).not.toContain('border-dashed')
+        expect(autoBox?.className).toContain('border-info')
+        expect(host.querySelector('[data-automated-task-badge]')).not.toBeNull()
+        expect(host.textContent).toContain('gitAgent.automatedTaskBadge')
+        expect(host.textContent).toContain('建议调整 14 个项目的分组，归入 3 个分组')
+        expect(host.textContent).toContain('应用分组 (14)')
+        // Card quote must not render extra prose reason or card sub-fragments
+        expect(host.textContent).not.toContain('仅更新分组元数据')
+        expect(host.querySelector('[data-testid="quote-origin-pruned"]')?.getAttribute('aria-label')).toBe('gitAgent.quotedOriginPruned')
+        expect(host.querySelector('[data-testid="agent-origin-return-bar"]')).toBeNull()
+
+        // Card quote jumps strictly to #agent-card-sug_grouping_1, whereas Message quote jumps strictly to #agent-bubble-msg_grouping_card
+        const specificCardEl = host.querySelector('#agent-card-sug_grouping_1') as HTMLElement
+        const specificBubbleEl = host.querySelector('#agent-bubble-msg_grouping_card') as HTMLElement
+        specificCardEl.scrollIntoView = jest.fn()
+        specificBubbleEl.scrollIntoView = jest.fn()
+
+        const jumpBtns = host.querySelectorAll('[data-testid="quote-jump-origin-btn"]')
+        expect(jumpBtns).toHaveLength(2)
+        act(() => {
+          ;(jumpBtns[0] as HTMLButtonElement).click()
+        })
+        expect(specificCardEl.scrollIntoView).toHaveBeenCalledTimes(1)
+        expect(specificCardEl.classList.contains(QUOTE_FLASH_CLASS)).toBe(true)
+        expect(specificBubbleEl.scrollIntoView).not.toHaveBeenCalled()
+        expect(specificBubbleEl.classList.contains(QUOTE_FLASH_CLASS)).toBe(false)
+        expect(jumpEvents[0]).toEqual({ targetDomId: 'agent-card-sug_grouping_1' })
+
+        act(() => {
+          ;(jumpBtns[1] as HTMLButtonElement).click()
+        })
+        expect(specificBubbleEl.scrollIntoView).toHaveBeenCalledTimes(1)
+        expect(specificBubbleEl.classList.contains(QUOTE_FLASH_CLASS)).toBe(true)
+        expect(jumpEvents[1]).toEqual({ targetDomId: 'agent-bubble-msg_grouping_card' })
+      } finally {
+        window.removeEventListener(QUOTE_JUMP_EVENT, onQuoteJump)
+      }
     } finally {
       markIgnoredSpy.mockRestore()
       clearIgnoredWorkdeskTargets()

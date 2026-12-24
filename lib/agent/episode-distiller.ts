@@ -9,13 +9,15 @@ import { DEFAULT_REDACTION_OPTIONS } from './redact/types'
 const FILE_PATH_RE = /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,10}/g
 const BRANCH_MENTION_RE = /(?:feature|fix|hotfix|release|bugfix|chore|merge)\/[A-Za-z0-9._-]+/gi
 const PLATFORM_SECRET_TOKEN_RE = /\b(gh[pousr]_[A-Za-z0-9_]{12,}|glpat-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{16,}|Bearer\s+[A-Za-z0-9._-]{12,})\b/g
+const THINK_TAG_BLOCK_RE = /<think(?::[^>]*)?>[\s\S]*?(?:<\/think>|(?=\n\n|$))/gi
 
 /**
- * Redacts credentials, tokens, emails, and PII before writing any text into cross-scope episode/pattern memory.
+ * Redacts credentials, tokens, emails, PII, and internal `<think>` blocks before writing text into cross-scope episode/pattern memory.
  */
 export function sanitizeMemoryText(text: string): string {
   if (!text) return ''
-  const stripped = stripToolCodeBlocks(text)
+  const withoutThink = text.replace(THINK_TAG_BLOCK_RE, '').trim()
+  const stripped = stripToolCodeBlocks(withoutThink)
   if (!stripped) return ''
   const engine = new RedactionEngine(DEFAULT_REDACTION_OPTIONS)
   const masked = engine.mask(stripped).sanitizedText

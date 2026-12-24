@@ -2,19 +2,41 @@
 
 import Link from 'next/link'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuCheck, LuCircleAlert, LuClock, LuCopy, LuCpu, LuFileText, LuFolderGit2, LuGitBranch, LuReply, LuSearch, LuSend, LuShieldAlert, LuSquare, LuX } from 'react-icons/lu'
+import {
+  LuCheck,
+  LuCircleAlert,
+  LuClock,
+  LuCopy,
+  LuCpu,
+  LuFileText,
+  LuFolderGit2,
+  LuGitBranch,
+  LuReply,
+  LuSearch,
+  LuSend,
+  LuShieldAlert,
+  LuSquare,
+  LuX,
+  LuZap,
+} from 'react-icons/lu'
 
-import { type DebugRegistration, useDebugMenuRegistration } from '@/components/debug/registry'
-import { setGitUiDebugPreviewAgentBgRun, setGitUiDebugPreviewApprovalKind, useGitUiDebugPreviewAgentBgRun, useGitUiDebugPreviewApprovalKind } from '@/components/git/git-ui-debug'
+import {
+  useGitUiDebugPreviewAgentAutoTask,
+  useGitUiDebugPreviewAgentBgRun,
+  useGitUiDebugPreviewAgentCardReply,
+  useGitUiDebugPreviewApprovalKind,
+} from '@/components/git/git-ui-debug'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button, Spinner, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { isAutomatedWorkdeskMessage } from '@/lib/agent/automated-message'
 import { shouldAttemptRemoteDispatch } from '@/lib/agent/concurrent-chat-merge'
 import { getQuotedMessage, mergeAgentReferences } from '@/lib/agent/message-reference'
 import { isModelAllowed } from '@/lib/agent/model-filter'
+import { buildTimelineQuoteRelations, hasRedundantCompletionCardBubble, resolveCompletedCardSourceQuote } from '@/lib/agent/navigation-cards'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import { AGENT_MAX_CONCURRENT_RUNS } from '@/lib/agent/types'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -33,9 +55,10 @@ import { AgentReferencePills } from './AgentReferencePills'
 import { AgentRetryableFallback } from './AgentRetryableFallback'
 import { AgentRunInfoPopover } from './AgentRunInfoPopover'
 import { AgentSessionPopover } from './AgentSessionPopover'
+import { AgentStatusBubbleDebug } from './AgentStatusBubbleDebug'
 import { AgentSuggestionCard } from './AgentSuggestionCard'
 import { AnimatedStatusText } from './AnimatedStatusText'
-import { buildDebugApprovalPreviewCard } from './debug-approval-previews'
+import { buildDebugApprovalPreviewCard, buildDebugAutoTaskPreviewMessage, buildDebugCompletedCardReplySequence } from './debug-approval-previews'
 import { GitAgentAssistiveReminder } from './GitAgentAssistiveReminder'
 
 export { FormattedMessage }
@@ -64,56 +87,6 @@ const SIDEBAR_WIDTH_STORAGE_KEY = 'yggit.agent.sidebar-width'
 const DEFAULT_SIDEBAR_WIDTH = 440
 const MIN_SIDEBAR_WIDTH = 320
 const MAX_SIDEBAR_WIDTH = 720
-
-function AgentStatusBubbleDebug() {
-  const t = useT()
-  const previewBgRun = useGitUiDebugPreviewAgentBgRun()
-  const previewApprovalKind = useGitUiDebugPreviewApprovalKind()
-
-  const registration = useMemo<DebugRegistration>(
-    () => ({
-      id: 'agent:ui',
-      order: 20,
-      title: t('debug.agentTitle') || 'Yggi Agent',
-      actions: [
-        {
-          id: 'agent-bg-run-preview',
-          label: t('debug.agentBgRunPreview') || 'Preview Background Run Bubble',
-          active: previewBgRun,
-          run: () => setGitUiDebugPreviewAgentBgRun(!previewBgRun),
-        },
-        {
-          id: 'agent-approval-preview-grouping',
-          label: t('debug.agentApprovalGroupingPreview') || 'Preview Grouping Approval Card',
-          active: previewApprovalKind === 'grouping',
-          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'grouping' ? 'none' : 'grouping'),
-        },
-        {
-          id: 'agent-approval-preview-files',
-          label: t('debug.agentApprovalFilesPreview') || 'Preview File Stage Checklist',
-          active: previewApprovalKind === 'files',
-          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'files' ? 'none' : 'files'),
-        },
-        {
-          id: 'agent-approval-preview-worktrees',
-          label: t('debug.agentApprovalWorktreesPreview') || 'Preview Worktree Prune Checklist',
-          active: previewApprovalKind === 'worktrees',
-          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'worktrees' ? 'none' : 'worktrees'),
-        },
-        {
-          id: 'agent-approval-preview-tags',
-          label: t('debug.agentApprovalTagsPreview') || 'Preview Tag Delete Checklist',
-          active: previewApprovalKind === 'tags',
-          run: () => setGitUiDebugPreviewApprovalKind(previewApprovalKind === 'tags' ? 'none' : 'tags'),
-        },
-      ],
-    }),
-    [previewApprovalKind, previewBgRun, t]
-  )
-
-  useDebugMenuRegistration(registration)
-  return null
-}
 
 function clampSidebarWidth(width: number): number {
   const viewportMax = typeof window !== 'undefined' ? Math.max(MIN_SIDEBAR_WIDTH, Math.floor(window.innerWidth * 0.65)) : MAX_SIDEBAR_WIDTH
@@ -145,11 +118,22 @@ export function AgentWorkspace({ repoPath, className }: Props) {
   const [references, setReferences] = useState<AgentReference[]>([])
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const rawPreviewBgRun = useGitUiDebugPreviewAgentBgRun()
+  const rawPreviewAutoTask = useGitUiDebugPreviewAgentAutoTask()
+  const rawPreviewCardReply = useGitUiDebugPreviewAgentCardReply()
   const rawPreviewApprovalKind = useGitUiDebugPreviewApprovalKind()
-  const previewBgRun = process.env.NODE_ENV === 'development' && rawPreviewBgRun
-  const previewApprovalCard = useMemo(() => (process.env.NODE_ENV === 'development' ? buildDebugApprovalPreviewCard(rawPreviewApprovalKind) : null), [rawPreviewApprovalKind])
+  const isDev = process.env.NODE_ENV === 'development'
+  const previewBgRun = isDev && rawPreviewBgRun
+  const previewAutoTask = isDev && rawPreviewAutoTask
+  const previewCardReply = isDev && rawPreviewCardReply
+  const previewApprovalCard = useMemo(() => (isDev ? buildDebugApprovalPreviewCard(rawPreviewApprovalKind) : null), [isDev, rawPreviewApprovalKind])
   const renderedMessages = useMemo(() => {
     const next = [...messages]
+    if (previewAutoTask) {
+      next.push(buildDebugAutoTaskPreviewMessage())
+    }
+    if (previewCardReply) {
+      next.push(...buildDebugCompletedCardReplySequence())
+    }
     if (previewBgRun) {
       next.push({
         id: '__debug_bg_run_msg__',
@@ -172,7 +156,8 @@ export function AgentWorkspace({ repoPath, className }: Props) {
       })
     }
     return next
-  }, [messages, previewApprovalCard, previewBgRun, rawPreviewApprovalKind])
+  }, [messages, previewApprovalCard, previewAutoTask, previewBgRun, previewCardReply, rawPreviewApprovalKind])
+  const quoteRelations = useMemo(() => buildTimelineQuoteRelations(renderedMessages), [renderedMessages])
   const renderedActiveRuns = useMemo(() => {
     if (!previewBgRun) return activeRuns
     return [
@@ -480,6 +465,13 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                 }
 
                 const isError = !isUser && Boolean(m.isError)
+                const isAutomatedTask = !isUser && !isError && isAutomatedWorkdeskMessage(m)
+                const suppressDuplicateBubble = !isUser && !isAutomatedTask && hasRedundantCompletionCardBubble(m)
+                const resolvedCardQuote = !isUser ? resolveCompletedCardSourceQuote(renderedMessages, index) : undefined
+                const effectiveTopQuote = isUser ? m.quotedMessage : (m.quotedMessage ?? resolvedCardQuote ?? m.approvalCard?.sourceQuote)
+                const isVisuallyAdjacentOrigin = Boolean(!isUser && effectiveTopQuote?.id && quoteRelations.prevVisibleIdByMessageId.get(m.id) === effectiveTopQuote.id)
+                const shouldShowQuotedCard = Boolean(effectiveTopQuote && !isVisuallyAdjacentOrigin)
+                const sourceExistsInTimeline = Boolean(!effectiveTopQuote?.id || quoteRelations.presentMessageIds.has(effectiveTopQuote.id))
                 const renderedAssistantText = isError
                   ? localizeAgentError(m.content, t)
                   : m.content?.trim()
@@ -520,16 +512,22 @@ export function AgentWorkspace({ repoPath, className }: Props) {
 
                 return (
                   <div key={m.id} id={`agent-msg-${m.id}`} className={cn('group flex min-w-0 max-w-full flex-col gap-1', isUser ? 'items-end' : 'items-start')}>
-                    {m.quotedMessage && <AgentMessageQuote quote={m.quotedMessage} />}
+                    {shouldShowQuotedCard && effectiveTopQuote && (
+                      <AgentMessageQuote quote={effectiveTopQuote} align={isUser ? 'end' : 'start'} sourceExists={sourceExistsInTimeline} />
+                    )}
                     <div
-                      hidden={isUser && !m.content}
+                      id={`agent-bubble-${m.id}`}
+                      hidden={(isUser && !m.content) || suppressDuplicateBubble}
+                      data-automated-task={isAutomatedTask ? 'true' : undefined}
                       className={cn(
-                        'relative min-w-0 max-w-[90%] px-3.5 py-2 text-xs leading-relaxed select-text break-words [overflow-wrap:anywhere]',
+                        'relative min-w-0 px-3.5 py-2 text-xs leading-relaxed select-text break-words [overflow-wrap:anywhere]',
                         isUser
-                          ? 'rounded-2xl rounded-tr-xs bg-accent text-white shadow-xs selection:bg-black/30 selection:text-white'
+                          ? 'max-w-[90%] rounded-2xl rounded-tr-xs bg-accent text-white shadow-xs selection:bg-black/30 selection:text-white'
                           : isError
-                            ? 'rounded-lg border border-fail/35 border-l-[3px] border-l-fail bg-fail/[0.06] text-ink shadow-none'
-                            : 'rounded-2xl rounded-tl-xs border border-line bg-panel-2 text-ink shadow-xs'
+                            ? 'max-w-[90%] rounded-lg border border-fail/35 border-l-[3px] border-l-fail bg-fail/[0.06] text-ink shadow-none'
+                            : isAutomatedTask
+                              ? 'w-full max-w-full rounded-lg border border-info/30 border-l-[3px] border-l-info bg-info/[0.05] text-ink shadow-xs'
+                              : 'max-w-[90%] rounded-2xl rounded-tl-xs border border-line bg-panel-2 text-ink shadow-xs'
                       )}
                     >
                       {isUser ? (
@@ -566,6 +564,14 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                         />
                       ) : renderedAssistantText ? (
                         <div className="flex flex-col gap-1.5">
+                          {isAutomatedTask && (
+                            <div data-automated-task-badge="" className="flex items-center gap-1.5 text-[11px] font-semibold text-info">
+                              <span className="inline-flex size-4 shrink-0 items-center justify-center rounded bg-info/15 text-info">
+                                <LuZap className="size-2.5" aria-hidden="true" />
+                              </span>
+                              <span>{t('gitAgent.automatedTaskBadge') || 'Workdesk Auto-Task'}</span>
+                            </div>
+                          )}
                           {m.parentTaskRunId && !m.isStreaming && (
                             <span className="text-[10px] font-medium text-accent">{t('gitAgent.taskPushbackTag') || 'Background result'}</span>
                           )}
@@ -577,7 +583,15 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                       ) : null}
                     </div>
 
-                    {!isUser && m.approvalCard && <AgentApprovalBanner compact messageId={m.id} approvalCard={m.approvalCard} className="w-full mt-1" />}
+                    {!isUser && m.approvalCard && (
+                      <AgentApprovalBanner
+                        compact
+                        messageId={m.id}
+                        approvalCard={m.approvalCard}
+                        hideSourceQuote={Boolean(effectiveTopQuote)}
+                        className={cn('w-full', suppressDuplicateBubble && shouldShowQuotedCard ? 'mt-0' : 'mt-1')}
+                      />
+                    )}
                     {!isUser &&
                       m.suggestionCard &&
                       (() => {
@@ -594,7 +608,15 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                             effectiveCard = { ...card, status: 'triggered', triggeredActionId: matchedAction.id }
                           }
                         }
-                        return <AgentSuggestionCard compact messageId={m.id} suggestionCard={effectiveCard} className="w-full mt-1" />
+                        return (
+                          <AgentSuggestionCard
+                            compact
+                            messageId={m.id}
+                            suggestionCard={effectiveCard}
+                            hideSourceQuote={Boolean(effectiveTopQuote)}
+                            className={cn('w-full', suppressDuplicateBubble && shouldShowQuotedCard ? 'mt-0' : 'mt-1')}
+                          />
+                        )
                       })()}
 
                     {((m.content && !m.isStreaming) || isBackgroundDetached) && (

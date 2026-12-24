@@ -6,18 +6,18 @@
   "pooling": "cls",
   "normalize": true,
   "dimensions": 384,
-  "toolsHash": "sha256:9af1c46e0898e076bffdf7f2e75cdbad3bfdf7a513e4a71d53b6100985d2d49c",
-  "generatedAt": "2026-12-18T08:05:25.186Z",
+  "toolsHash": "sha256:04e217a643f77db883cb566096a6f7bfa3f5b9949e99483ddf84a9e236d6a751",
+  "generatedAt": "2026-12-24T08:17:39.727Z",
   "entries": [
     {
       "name": "analyze_project_groups",
       "offset": 0,
-      "contentHash": "sha256:48bef0e68652976c6d6d52cdbf28da37655be1e6bcc4a387720ba02471d75427"
+      "contentHash": "sha256:eb472099ce4e2e9e463f1f277b5da5d3cb81535ef0d03241fb1a5d011bdd6d09"
     },
     {
       "name": "apply_project_grouping",
       "offset": 1,
-      "contentHash": "sha256:c4d72d9d91d262bf2d7d0a3095db9fa46837471ccb6b4903165f909e0fec5a5b"
+      "contentHash": "sha256:bc918557a98268756fc4f86d8cb736206203a4a4a9d1a931f453cd3b227d0aaf"
     },
     {
       "name": "check_branch_containment",
@@ -117,7 +117,7 @@
     {
       "name": "list_projects",
       "offset": 21,
-      "contentHash": "sha256:c4ca1eaecd97ab00d93ed06aaed90e5afc3e6c2570b8d57b6864207883cdd74a"
+      "contentHash": "sha256:0e549e4005e43249a2391296f1098d76c02e409c7a72a5a2e3f84a6ef5da11c9"
     },
     {
       "name": "list_recent_episodes",
@@ -157,7 +157,7 @@
     {
       "name": "propose_follow_up_actions",
       "offset": 29,
-      "contentHash": "sha256:52de2bfd60c7eefe53c401fd1677e4133cd3e57fff24e686277444891c06d605"
+      "contentHash": "sha256:40641510458d5ce76fc07f8151b5baffa9c8b86b02829934d81ec4625a058cdd"
     },
     {
       "name": "query_session_logs",

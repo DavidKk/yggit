@@ -151,7 +151,7 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       })
 
       const radios = host.querySelectorAll<HTMLInputElement>('input[type="radio"]')
-      expect(radios).toHaveLength(2)
+      expect(radios).toHaveLength(3) // 2 options + Custom reply
       expect(radios[0].checked).toBe(true)
 
       await act(async () => {
@@ -166,7 +166,42 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       })
       expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_radio', 'opt_2')
 
-      // Multi-select mode renders Checkboxes and confirms all checked options
+      // Custom reply option reveals input, sends customPrompt on confirm, and Skip button dismisses cleanly
+      triggerSuggestionAction.mockClear()
+      const dismissSpy = jest.fn()
+      await act(async () => {
+        root.render(
+          <AgentContext.Provider value={{ triggerSuggestionAction, dismissSuggestionCard: dismissSpy } as unknown as AgentContextValue}>
+            <AgentSuggestionCard messageId="msg_custom" suggestionCard={{ ...singleCard, id: 'sug_custom_1' }} />
+          </AgentContext.Provider>
+        )
+      })
+      const customRadios = host.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      await act(async () => {
+        customRadios[2].click()
+      })
+      const customInput = host.querySelector<HTMLInputElement>('[data-testid="suggestion-custom-input"]')
+      expect(customInput).not.toBeNull()
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+        setter?.call(customInput, '单独新建 GitHub / 个人云服务 分组')
+        customInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      const customConfirmBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '确认')
+      await act(async () => {
+        customConfirmBtn!.click()
+      })
+      expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_custom', '__custom__', undefined, {
+        customPrompt: '单独新建 GitHub / 个人云服务 分组',
+      })
+      const skipBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '跳过')
+      expect(skipBtn).toBeTruthy()
+      await act(async () => {
+        skipBtn!.click()
+      })
+      expect(dismissSpy).toHaveBeenCalledWith('msg_custom')
+
+      // Multi-select mode renders Checkboxes and combines selected send_prompt options cleanly
       triggerSuggestionAction.mockClear()
       const multiCard: AgentPersistedSuggestionCard = {
         ...singleCard,
@@ -182,7 +217,7 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       })
 
       const checkboxes = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
-      expect(checkboxes).toHaveLength(2)
+      expect(checkboxes).toHaveLength(3) // 2 options + Custom reply
       await act(async () => {
         checkboxes[0].click()
         checkboxes[1].click()
@@ -192,8 +227,9 @@ describe('propose_follow_up_actions tool and AgentSuggestionCard', () => {
       await act(async () => {
         multiConfirmBtn!.click()
       })
-      expect(triggerSuggestionAction).toHaveBeenNthCalledWith(1, 'msg_multi', 'opt_1', undefined)
-      expect(triggerSuggestionAction).toHaveBeenNthCalledWith(2, 'msg_multi', 'opt_2', undefined)
+      expect(triggerSuggestionAction).toHaveBeenCalledWith('msg_multi', '__custom__', undefined, {
+        customPrompt: '方案 1\n方案 2',
+      })
 
       // Once triggered/confirmed, all choice controls and confirm/dismiss buttons are locked
       triggerSuggestionAction.mockClear()

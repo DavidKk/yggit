@@ -14,6 +14,7 @@ import { driverModeFromPathname, stripLocalPrefix, withDriverModePath } from '@/
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
+import { AgentMessageQuote } from './AgentMessageQuote'
 import { BranchCandidateChecklist } from './BranchCandidateChecklist'
 import { BranchFilterRefineForm, buildRefinedBranchAuditArgs } from './BranchFilterRefineForm'
 import { BranchTargetPickerList } from './BranchTargetPickerList'
@@ -23,11 +24,13 @@ import { ProjectGroupingBoard } from './ProjectGroupingBoard'
 interface Props {
   messageId: string
   suggestionCard: AgentPersistedSuggestionCard
+  sourceQuote?: AgentPersistedSuggestionCard['sourceQuote']
+  hideSourceQuote?: boolean
   compact?: boolean
   className?: string
 }
 
-export function AgentSuggestionCard({ messageId, suggestionCard, compact = false, className }: Props) {
+export function AgentSuggestionCard({ messageId, suggestionCard, sourceQuote, hideSourceQuote = false, compact = false, className }: Props) {
   const t = useT()
   const agent = useOptionalAgent()
   const [runningActionId, setRunningActionId] = useState<string | null>(null)
@@ -64,6 +67,8 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
     return null
   }, [filterPrompt, groupingPlanDraft, hasBranchChecklist, hasProjectChecklist, suggestionCard.actions, suggestionCard.selectionMode, targetPicker])
   const [selectedChoiceIds, setSelectedChoiceIds] = useState<string[]>(() => (choiceMode === 'single' && suggestionCard.actions[0] ? [suggestionCard.actions[0].id] : []))
+  const [customReplyText, setCustomReplyText] = useState(() => suggestionCard.customReply || '')
+  const customInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setSelectedCandidateIds(allCandidateIds)
@@ -85,7 +90,8 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
 
   useEffect(() => {
     setSelectedChoiceIds(choiceMode === 'single' && suggestionCard.actions[0] ? [suggestionCard.actions[0].id] : [])
-  }, [suggestionCard.id, choiceMode, suggestionCard.actions])
+    setCustomReplyText(suggestionCard.customReply || '')
+  }, [suggestionCard.id, suggestionCard.customReply, choiceMode, suggestionCard.actions])
 
   const selectedSet = useMemo(() => new Set(selectedCandidateIds), [selectedCandidateIds])
   const selectedChoiceSet = useMemo(() => new Set(selectedChoiceIds), [selectedChoiceIds])
@@ -149,18 +155,73 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
   const toggleChoiceId = (id: string) => {
     if (choiceMode === 'single') {
       setSelectedChoiceIds([id])
+      if (id === '__custom__') {
+        queueMicrotask(() => customInputRef.current?.focus())
+      }
       return
     }
-    setSelectedChoiceIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+    setSelectedChoiceIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      if (id === '__custom__' && !prev.includes(id)) {
+        queueMicrotask(() => customInputRef.current?.focus())
+      }
+      return next
+    })
   }
 
+  const isCustomSelected = isTriggered ? suggestionCard.triggeredActionId === '__custom__' : selectedChoiceSet.has('__custom__')
+  const trimmedCustomReply = customReplyText.trim()
+  const canConfirmChoices =
+    selectedChoiceIds.length > 0 &&
+    !(selectedChoiceIds.length === 1 && selectedChoiceSet.has('__custom__') && !trimmedCustomReply) &&
+    !(selectedChoiceSet.has('__custom__') && !trimmedCustomReply && choiceMode === 'single')
+
   const handleConfirmChoices = async () => {
-    if (runningActionId || isTriggered || !agent?.triggerSuggestionAction || !choiceMode) return
+    if (runningActionId || isTriggered || !agent?.triggerSuggestionAction || !choiceMode || !canConfirmChoices) return
     const pickedActions = suggestionCard.actions.filter((action) => selectedChoiceSet.has(action.id))
+    const includeCustom = selectedChoiceSet.has('__custom__') && Boolean(trimmedCustomReply)
+
+    if (includeCustom && pickedActions.length === 0) {
+      setRunningActionId('__custom__')
+      try {
+        await agent.triggerSuggestionAction(messageId, '__custom__', selectedProject || undefined, {
+          customPrompt: trimmedCustomReply,
+        })
+      } finally {
+        setRunningActionId(null)
+      }
+      return
+    }
+
+    if (includeCustom && pickedActions.length > 0) {
+      const combinedPrompt = [...pickedActions.map((a) => (a.kind === 'send_prompt' && a.prompt ? a.prompt : a.label)), trimmedCustomReply].join('；')
+      setRunningActionId('__custom__')
+      try {
+        await agent.triggerSuggestionAction(messageId, '__custom__', selectedProject || undefined, {
+          customPrompt: combinedPrompt,
+        })
+      } finally {
+        setRunningActionId(null)
+      }
+      return
+    }
+
     if (pickedActions.length === 0) return
     if (pickedActions.length === 1) {
       const only = pickedActions[0]
       await handleActionClick(only.id, only.kind, only.toolName)
+      return
+    }
+    if (pickedActions.every((a) => a.kind === 'send_prompt' && a.prompt)) {
+      const combinedPrompt = pickedActions.map((a) => a.prompt!.trim()).join('\n')
+      setRunningActionId(pickedActions[0].id)
+      try {
+        await agent.triggerSuggestionAction(messageId, '__custom__', selectedProject || undefined, {
+          customPrompt: combinedPrompt,
+        })
+      } finally {
+        setRunningActionId(null)
+      }
       return
     }
     setRunningActionId(pickedActions[0].id)
@@ -224,234 +285,308 @@ export function AgentSuggestionCard({ messageId, suggestionCard, compact = false
       ? t('gitAgent.projectGroupingCardReason', { count: effectiveGroupingArgs.moves.length, groups: effectiveGroupingArgs.groupsToCreate.length })
       : suggestionCard.reason
 
+  const effectiveSourceQuote = hideSourceQuote ? undefined : (sourceQuote ?? suggestionCard.sourceQuote)
+
   return (
-    <div
-      data-testid="agent-suggestion-card"
-      className={cn(
-        'flex min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-lg border border-accent/25 bg-accent/5 p-2.5 text-xs text-ink shadow-xs',
-        compact && 'p-2',
-        className
-      )}
-    >
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 font-semibold text-ink">
-          <LuSparkles className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
-          <span className="break-words [overflow-wrap:anywhere]">{cardTitle}</span>
+    <div className={cn('flex min-w-0 max-w-full flex-col gap-1', className)}>
+      {effectiveSourceQuote && <AgentMessageQuote quote={effectiveSourceQuote} align="start" />}
+      <div
+        id={`agent-card-${suggestionCard.id}`}
+        data-testid="agent-suggestion-card"
+        className={cn('flex min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-lg border border-accent/25 bg-accent/5 p-2.5 text-xs text-ink shadow-xs', compact && 'p-2')}
+      >
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 font-semibold text-ink">
+            <LuSparkles className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+            <span className="break-words [overflow-wrap:anywhere]">{cardTitle}</span>
+          </div>
+          {!isTriggered && hasActions && agent?.dismissSuggestionCard && (
+            <button
+              type="button"
+              disabled={Boolean(pageCapability && runningActionId)}
+              onClick={() => agent.dismissSuggestionCard?.(messageId)}
+              aria-label={t('gitAgent.suggestionDismissBtn') || 'Dismiss recommendation'}
+              title={t('gitAgent.suggestionDismissBtn') || 'Dismiss recommendation'}
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink transition-colors cursor-pointer"
+            >
+              <LuX className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
-        {!isTriggered && hasActions && agent?.dismissSuggestionCard && (
-          <button
-            type="button"
-            disabled={Boolean(pageCapability && runningActionId)}
-            onClick={() => agent.dismissSuggestionCard?.(messageId)}
-            aria-label={t('gitAgent.suggestionDismissBtn') || 'Dismiss recommendation'}
-            title={t('gitAgent.suggestionDismissBtn') || 'Dismiss recommendation'}
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-[var(--overlay-06)] hover:text-ink transition-colors cursor-pointer"
-          >
-            <LuX className="size-3.5" aria-hidden="true" />
-          </button>
+
+        {cardReason && <p className="text-[11px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{cardReason}</p>}
+
+        {groupingPlanDraft && (
+          <ProjectGroupingBoard
+            plan={groupingPlanDraft}
+            compact={compact}
+            selectionMode="checkbox"
+            readonly={isTriggered}
+            disabled={Boolean(runningActionId)}
+            onChange={handleGroupingPlanChange}
+          />
         )}
-      </div>
 
-      {cardReason && <p className="text-[11px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{cardReason}</p>}
+        {!isTriggered && hasBranchChecklist && (
+          <BranchCandidateChecklist
+            candidates={branchCandidates}
+            selectedSet={selectedSet}
+            disabled={Boolean(runningActionId)}
+            onToggleAll={toggleAllCandidates}
+            onToggleItem={toggleCandidateId}
+          />
+        )}
 
-      {groupingPlanDraft && (
-        <ProjectGroupingBoard plan={groupingPlanDraft} compact={compact} readonly={isTriggered} disabled={Boolean(runningActionId)} onChange={handleGroupingPlanChange} />
-      )}
+        {!isTriggered && hasProjectChecklist && (
+          <ProjectCandidateChecklist
+            candidates={projectCandidates}
+            selectedSet={selectedSet}
+            disabled={Boolean(runningActionId)}
+            onToggleAll={toggleAllCandidates}
+            onToggleItem={toggleCandidateId}
+          />
+        )}
 
-      {!isTriggered && hasBranchChecklist && (
-        <BranchCandidateChecklist
-          candidates={branchCandidates}
-          selectedSet={selectedSet}
-          disabled={Boolean(runningActionId)}
-          onToggleAll={toggleAllCandidates}
-          onToggleItem={toggleCandidateId}
-        />
-      )}
+        {!isTriggered && targetPicker && (
+          <BranchTargetPickerList picker={targetPicker} selectedBranch={selectedTargetBranch} disabled={Boolean(runningActionId)} onSelect={setSelectedTargetBranch} />
+        )}
+        {isTriggered && (targetPicker?.selectedBranch?.trim() || selectedTargetBranch.trim()) && (
+          <div
+            data-testid="confirmed-target-branch"
+            className="inline-flex max-w-full items-center gap-1.5 self-start rounded border border-accent/30 bg-paper/80 px-2 py-1 text-[11px] font-mono text-ink"
+          >
+            <LuGitBranch className="size-3 shrink-0 text-accent" aria-hidden="true" />
+            <span className="truncate">{targetPicker?.selectedBranch?.trim() || selectedTargetBranch.trim()}</span>
+          </div>
+        )}
 
-      {!isTriggered && hasProjectChecklist && (
-        <ProjectCandidateChecklist
-          candidates={projectCandidates}
-          selectedSet={selectedSet}
-          disabled={Boolean(runningActionId)}
-          onToggleAll={toggleAllCandidates}
-          onToggleItem={toggleCandidateId}
-        />
-      )}
+        {!isTriggered && filterPrompt && (
+          <BranchFilterRefineForm
+            prompt={filterPrompt}
+            filterText={refineFilterText}
+            filterKind={refineFilterKind}
+            disabled={Boolean(runningActionId)}
+            onFilterTextChange={setRefineFilterText}
+            onDraftChange={(draft) => {
+              refineDraftRef.current = draft
+            }}
+            onFilterKindChange={setRefineFilterKind}
+          />
+        )}
 
-      {!isTriggered && targetPicker && (
-        <BranchTargetPickerList picker={targetPicker} selectedBranch={selectedTargetBranch} disabled={Boolean(runningActionId)} onSelect={setSelectedTargetBranch} />
-      )}
-      {isTriggered && (targetPicker?.selectedBranch?.trim() || selectedTargetBranch.trim()) && (
-        <div
-          data-testid="confirmed-target-branch"
-          className="inline-flex max-w-full items-center gap-1.5 self-start rounded border border-accent/30 bg-paper/80 px-2 py-1 text-[11px] font-mono text-ink"
-        >
-          <LuGitBranch className="size-3 shrink-0 text-accent" aria-hidden="true" />
-          <span className="truncate">{targetPicker?.selectedBranch?.trim() || selectedTargetBranch.trim()}</span>
-        </div>
-      )}
+        {!isTriggered && selection && (
+          <select
+            aria-label={t('gitAgent.branchAudit.selectProject')}
+            className="w-full rounded border border-line bg-paper px-2 py-1 text-xs text-ink"
+            disabled={Boolean(runningActionId)}
+            value={selectedProject}
+            onChange={(event) => setSelectedProject(event.target.value)}
+          >
+            <option value="">{t('gitAgent.branchAudit.selectProject')}</option>
+            {selection.projects.map((project) => (
+              <option key={branchAuditProjectValue(project)} value={branchAuditProjectValue(project)}>
+                {project.name} · {project.checkout}
+              </option>
+            ))}
+          </select>
+        )}
 
-      {!isTriggered && filterPrompt && (
-        <BranchFilterRefineForm
-          prompt={filterPrompt}
-          filterText={refineFilterText}
-          filterKind={refineFilterKind}
-          disabled={Boolean(runningActionId)}
-          onFilterTextChange={setRefineFilterText}
-          onDraftChange={(draft) => {
-            refineDraftRef.current = draft
-          }}
-          onFilterKindChange={setRefineFilterKind}
-        />
-      )}
-
-      {!isTriggered && selection && (
-        <select
-          aria-label={t('gitAgent.branchAudit.selectProject')}
-          className="w-full rounded border border-line bg-paper px-2 py-1 text-xs text-ink"
-          disabled={Boolean(runningActionId)}
-          value={selectedProject}
-          onChange={(event) => setSelectedProject(event.target.value)}
-        >
-          <option value="">{t('gitAgent.branchAudit.selectProject')}</option>
-          {selection.projects.map((project) => (
-            <option key={branchAuditProjectValue(project)} value={branchAuditProjectValue(project)}>
-              {project.name} · {project.checkout}
-            </option>
-          ))}
-        </select>
-      )}
-
-      {hasActions && choiceMode ? (
-        <div className="flex flex-col gap-1.5 pt-0.5">
-          <div className={cn('flex flex-col gap-1', isTriggered && 'pointer-events-none')} role={choiceMode === 'single' ? 'radiogroup' : 'group'} aria-label={cardTitle}>
-            {suggestionCard.actions.map((action) => {
-              const checked = isTriggered ? suggestionCard.triggeredActionId === action.id : selectedChoiceSet.has(action.id)
-              const tone = action.tone === 'danger' ? 'fail' : 'accent'
-              return (
-                <div
-                  key={action.id}
-                  className={cn(
-                    'flex min-w-0 items-center rounded-md border text-[11px] transition-colors',
-                    checked ? 'border-accent/45 bg-accent/10 text-ink' : 'border-line bg-paper text-ink-soft',
-                    !isTriggered && !checked && 'hover:border-accent/30 hover:text-ink',
-                    isTriggered && !checked && 'opacity-55'
-                  )}
+        {hasActions && choiceMode ? (
+          <div className="flex flex-col gap-1.5 pt-0.5">
+            <div className={cn('flex flex-col gap-1', isTriggered && 'pointer-events-none')} role={choiceMode === 'single' ? 'radiogroup' : 'group'} aria-label={cardTitle}>
+              {suggestionCard.actions.map((action) => {
+                const checked = isTriggered ? suggestionCard.triggeredActionId === action.id : selectedChoiceSet.has(action.id)
+                const tone = action.tone === 'danger' ? 'fail' : 'accent'
+                return (
+                  <div
+                    key={action.id}
+                    className={cn(
+                      'flex min-w-0 items-center rounded-md border text-[11px] transition-colors',
+                      checked ? 'border-accent/45 bg-accent/10 text-ink' : 'border-line bg-paper text-ink-soft',
+                      !isTriggered && !checked && 'hover:border-accent/30 hover:text-ink',
+                      isTriggered && !checked && 'opacity-55'
+                    )}
+                  >
+                    {choiceMode === 'single' ? (
+                      <Radio
+                        name={`suggestion-choice-${suggestionCard.id}`}
+                        size="sm"
+                        tone={tone}
+                        checked={checked}
+                        disabled={Boolean(runningActionId) || isTriggered}
+                        onSelect={() => toggleChoiceId(action.id)}
+                        label={action.label}
+                        labelClassName="text-[11px] text-ink break-words [overflow-wrap:anywhere]"
+                        className="w-full px-2.5 py-1.5"
+                      />
+                    ) : (
+                      <Checkbox
+                        size="sm"
+                        tone={tone}
+                        checked={checked}
+                        disabled={Boolean(runningActionId) || isTriggered}
+                        onCheckedChange={() => toggleChoiceId(action.id)}
+                        label={action.label}
+                        labelClassName="text-[11px] text-ink break-words [overflow-wrap:anywhere]"
+                        className="w-full px-2.5 py-1.5"
+                      />
+                    )}
+                  </div>
+                )
+              })}
+              <div
+                className={cn(
+                  'flex min-w-0 flex-col rounded-md border text-[11px] transition-colors',
+                  isCustomSelected ? 'border-accent/45 bg-accent/10 text-ink' : 'border-line bg-paper text-ink-soft',
+                  !isTriggered && !isCustomSelected && 'hover:border-accent/30 hover:text-ink',
+                  isTriggered && !isCustomSelected && 'opacity-55'
+                )}
+              >
+                {choiceMode === 'single' ? (
+                  <Radio
+                    name={`suggestion-choice-${suggestionCard.id}`}
+                    size="sm"
+                    tone="accent"
+                    checked={isCustomSelected}
+                    disabled={Boolean(runningActionId) || isTriggered}
+                    onSelect={() => toggleChoiceId('__custom__')}
+                    label={t('gitAgent.suggestionCustomOption') || 'Custom reply...'}
+                    labelClassName="text-[11px] text-ink"
+                    className="w-full px-2.5 py-1.5"
+                  />
+                ) : (
+                  <Checkbox
+                    size="sm"
+                    tone="accent"
+                    checked={isCustomSelected}
+                    disabled={Boolean(runningActionId) || isTriggered}
+                    onCheckedChange={() => toggleChoiceId('__custom__')}
+                    label={t('gitAgent.suggestionCustomOption') || 'Custom reply...'}
+                    labelClassName="text-[11px] text-ink"
+                    className="w-full px-2.5 py-1.5"
+                  />
+                )}
+                {isCustomSelected ? (
+                  <div className="px-2.5 pb-2">
+                    <input
+                      ref={customInputRef}
+                      data-testid="suggestion-custom-input"
+                      type="text"
+                      value={isTriggered ? suggestionCard.customReply || customReplyText : customReplyText}
+                      disabled={Boolean(runningActionId) || isTriggered}
+                      onChange={(e) => setCustomReplyText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && canConfirmChoices) {
+                          e.preventDefault()
+                          void handleConfirmChoices()
+                        }
+                      }}
+                      placeholder={t('gitAgent.suggestionCustomPlaceholder') || 'Enter your preference or instruction...'}
+                      className="h-7 w-full rounded border border-line bg-paper px-2 text-[11px] text-ink outline-none focus:border-accent"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-1.5 pt-0.5">
+              {!isTriggered && agent?.dismissSuggestionCard ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  disabled={Boolean(runningActionId)}
+                  onClick={() => agent.dismissSuggestionCard?.(messageId)}
+                  className="h-7 px-2.5 text-[11px]"
                 >
-                  {choiceMode === 'single' ? (
-                    <Radio
-                      name={`suggestion-choice-${suggestionCard.id}`}
-                      size="sm"
-                      tone={tone}
-                      checked={checked}
-                      disabled={Boolean(runningActionId) || isTriggered}
-                      onSelect={() => toggleChoiceId(action.id)}
-                      label={action.label}
-                      labelClassName="text-[11px] text-ink break-words [overflow-wrap:anywhere]"
-                      className="w-full px-2.5 py-1.5"
-                    />
-                  ) : (
-                    <Checkbox
-                      size="sm"
-                      tone={tone}
-                      checked={checked}
-                      disabled={Boolean(runningActionId) || isTriggered}
-                      onCheckedChange={() => toggleChoiceId(action.id)}
-                      label={action.label}
-                      labelClassName="text-[11px] text-ink break-words [overflow-wrap:anywhere]"
-                      className="w-full px-2.5 py-1.5"
-                    />
-                  )}
-                </div>
+                  <span>{t('gitAgent.suggestionSkipBtn') || 'Skip'}</span>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant={isTriggered ? 'default' : 'accent'}
+                disabled={Boolean(runningActionId) || isTriggered || !canConfirmChoices || Boolean(selection && !selectedProject)}
+                onClick={() => void handleConfirmChoices()}
+                className="h-7 gap-1 px-3 text-[11px]"
+              >
+                {runningActionId ? <Spinner className="size-3 shrink-0" /> : <LuCheck className="size-3 shrink-0" aria-hidden="true" />}
+                <span>
+                  {choiceMode === 'multiple' && !isTriggered && selectedChoiceIds.length > 0
+                    ? `${t('gitAgent.suggestionConfirmBtn') || 'Confirm'} (${selectedChoiceIds.length})`
+                    : t('gitAgent.suggestionConfirmBtn') || 'Confirm'}
+                </span>
+              </Button>
+            </div>
+          </div>
+        ) : hasActions ? (
+          <div className={cn('flex flex-wrap items-center gap-1.5 pt-0.5', groupingPlanDraft && 'justify-end')}>
+            {suggestionCard.actions.map((action) => {
+              const isRunning = runningActionId === action.id
+              const wasChosen = isTriggered && suggestionCard.triggeredActionId === action.id
+              const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
+              const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
+              const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
+              const noProjectsSelected = hasProjectChecklist && action.toolName === 'execute_workdesk_batch' && selectedCandidateIds.length === 0
+              const noGroupingMoves = action.toolName === 'apply_project_grouping' && (!effectiveGroupingArgs || effectiveGroupingArgs.moves.length === 0)
+              const actionLabel =
+                !isTriggered && action.toolName === 'apply_project_grouping' && effectiveGroupingArgs
+                  ? t('gitAgent.projectGroupingApplyAction', { count: effectiveGroupingArgs.moves.length })
+                  : action.label
+              const trimmedTarget = selectedTargetBranch.trim()
+              const noTargetBranchSelected =
+                action.kind === 'select_branch_target' && (!trimmedTarget || (Boolean(targetPickerOptionSet?.size) && !targetPickerOptionSet!.has(trimmedTarget)))
+
+              return (
+                <Button
+                  key={action.id}
+                  type="button"
+                  size="sm"
+                  variant={wasChosen ? 'default' : variant}
+                  disabled={
+                    Boolean(runningActionId) ||
+                    isTriggered ||
+                    Boolean(action.pageCapability?.requiresSelection && !selectedProject) ||
+                    noBranchesSelected ||
+                    noProjectsSelected ||
+                    noGroupingMoves ||
+                    noTargetBranchSelected
+                  }
+                  onClick={() => void handleActionClick(action.id, action.kind, action.toolName)}
+                  className="h-7 gap-1 px-2.5 text-[11px]"
+                >
+                  {isRunning ? <Spinner className="size-3 shrink-0" /> : <Icon className="size-3 shrink-0" aria-hidden="true" />}
+                  <span>{actionLabel}</span>
+                </Button>
               )
             })}
           </div>
-          <div className="flex items-center justify-end pt-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={isTriggered ? 'default' : 'accent'}
-              disabled={Boolean(runningActionId) || isTriggered || selectedChoiceIds.length === 0 || Boolean(selection && !selectedProject)}
-              onClick={() => void handleConfirmChoices()}
-              className="h-7 gap-1 px-3 text-[11px]"
-            >
-              {runningActionId ? <Spinner className="size-3 shrink-0" /> : <LuCheck className="size-3 shrink-0" aria-hidden="true" />}
-              <span>
-                {choiceMode === 'multiple' && !isTriggered && selectedChoiceIds.length > 0
-                  ? `${t('gitAgent.suggestionConfirmBtn') || 'Confirm'} (${selectedChoiceIds.length})`
-                  : t('gitAgent.suggestionConfirmBtn') || 'Confirm'}
-              </span>
-            </Button>
+        ) : null}
+
+        {navigationLinks.length > 0 && (
+          <div data-testid="agent-suggestion-nav-links" className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {navigationLinks.map((link) => {
+              const resolvedHref = resolveNavHref(link.href)
+              const linkLabel = link.labelKey ? t(link.labelKey as MessageKey, link.labelParams) || link.label : link.label
+              return (
+                <Link
+                  key={link.id}
+                  href={resolvedHref}
+                  target={link.icon === 'logs' ? '_blank' : undefined}
+                  rel={link.icon === 'logs' ? 'noopener noreferrer' : undefined}
+                  className={cn(
+                    'inline-flex h-7 max-w-full items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition-colors',
+                    link.primary ? 'border-accent/40 bg-accent/12 text-accent hover:bg-accent/20' : 'border-line bg-paper text-ink hover:border-accent/45 hover:text-accent'
+                  )}
+                >
+                  {renderNavIcon(link.icon)}
+                  <span className="truncate">{linkLabel}</span>
+                  <LuExternalLink className="size-2.5 shrink-0 opacity-65" aria-hidden="true" />
+                </Link>
+              )
+            })}
           </div>
-        </div>
-      ) : hasActions ? (
-        <div className={cn('flex flex-wrap items-center gap-1.5 pt-0.5', groupingPlanDraft && 'justify-end')}>
-          {suggestionCard.actions.map((action) => {
-            const isRunning = runningActionId === action.id
-            const wasChosen = isTriggered && suggestionCard.triggeredActionId === action.id
-            const variant = action.tone === 'danger' ? 'outline-fail' : action.tone === 'neutral' ? 'default' : 'accent'
-            const Icon = wasChosen ? LuCheck : action.kind === 'refine_branch_filter' ? LuSearch : action.tone === 'danger' ? LuTrash2 : LuPlay
-            const noBranchesSelected = hasBranchChecklist && action.toolName === 'yggit_cleanup_branches' && selectedCandidateIds.length === 0
-            const noProjectsSelected = hasProjectChecklist && action.toolName === 'execute_workdesk_batch' && selectedCandidateIds.length === 0
-            const noGroupingMoves = action.toolName === 'apply_project_grouping' && (!effectiveGroupingArgs || effectiveGroupingArgs.moves.length === 0)
-            const actionLabel =
-              !isTriggered && action.toolName === 'apply_project_grouping' && effectiveGroupingArgs
-                ? t('gitAgent.projectGroupingApplyAction', { count: effectiveGroupingArgs.moves.length })
-                : action.label
-            const trimmedTarget = selectedTargetBranch.trim()
-            const noTargetBranchSelected =
-              action.kind === 'select_branch_target' && (!trimmedTarget || (Boolean(targetPickerOptionSet?.size) && !targetPickerOptionSet!.has(trimmedTarget)))
-
-            return (
-              <Button
-                key={action.id}
-                type="button"
-                size="sm"
-                variant={wasChosen ? 'default' : variant}
-                disabled={
-                  Boolean(runningActionId) ||
-                  isTriggered ||
-                  Boolean(action.pageCapability?.requiresSelection && !selectedProject) ||
-                  noBranchesSelected ||
-                  noProjectsSelected ||
-                  noGroupingMoves ||
-                  noTargetBranchSelected
-                }
-                onClick={() => void handleActionClick(action.id, action.kind, action.toolName)}
-                className="h-7 gap-1 px-2.5 text-[11px]"
-              >
-                {isRunning ? <Spinner className="size-3 shrink-0" /> : <Icon className="size-3 shrink-0" aria-hidden="true" />}
-                <span>{actionLabel}</span>
-              </Button>
-            )
-          })}
-        </div>
-      ) : null}
-
-      {navigationLinks.length > 0 && (
-        <div data-testid="agent-suggestion-nav-links" className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          {navigationLinks.map((link) => {
-            const resolvedHref = resolveNavHref(link.href)
-            const linkLabel = link.labelKey ? t(link.labelKey as MessageKey, link.labelParams) || link.label : link.label
-            return (
-              <Link
-                key={link.id}
-                href={resolvedHref}
-                target={link.icon === 'logs' ? '_blank' : undefined}
-                rel={link.icon === 'logs' ? 'noopener noreferrer' : undefined}
-                className={cn(
-                  'inline-flex h-7 max-w-full items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition-colors',
-                  link.primary ? 'border-accent/40 bg-accent/12 text-accent hover:bg-accent/20' : 'border-line bg-paper text-ink hover:border-accent/45 hover:text-accent'
-                )}
-              >
-                {renderNavIcon(link.icon)}
-                <span className="truncate">{linkLabel}</span>
-                <LuExternalLink className="size-2.5 shrink-0 opacity-65" aria-hidden="true" />
-              </Link>
-            )
-          })}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

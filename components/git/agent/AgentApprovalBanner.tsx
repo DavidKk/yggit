@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { LuArchive, LuCheck, LuFolderGit2, LuGitBranch, LuPlay, LuShieldAlert, LuShieldCheck, LuSquare, LuTerminal } from 'react-icons/lu'
+import { LuArchive, LuCheck, LuFolderGit2, LuGitBranch, LuPlay, LuShieldAlert, LuShieldCheck, LuSquare, LuTerminal, LuZap } from 'react-icons/lu'
 
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { formatBatchItemMarkdownLine } from '@/lib/workdesk/batch-queue-types'
 
 import { AgentFormattedMessage } from './AgentFormattedMessage'
+import { AgentMessageQuote } from './AgentMessageQuote'
 import { ApprovalItemChecklistRows } from './ApprovalItemChecklist'
 import { BranchCandidateRows } from './BranchCandidateChecklist'
 import { ProjectCandidateRows } from './ProjectCandidateChecklist'
@@ -28,6 +29,7 @@ interface Props {
   className?: string
   messageId?: string
   approvalCard?: AgentPersistedApprovalCard
+  hideSourceQuote?: boolean
 }
 
 const EMPTY_SELECTED_SET = new Set<string>()
@@ -50,7 +52,7 @@ function resolveDisplayApprovalSummary(summary: string, tool?: string, args?: Re
   return trimmed
 }
 
-export function AgentApprovalBanner({ compact = false, className, messageId, approvalCard }: Props) {
+export function AgentApprovalBanner({ compact = false, className, messageId, approvalCard, hideSourceQuote = false }: Props) {
   const t = useT()
   const { pendingApproval, resolvePendingApproval, resolveApprovalCard } = useAgent()
   const spotlight = useOptionalSpotlight()
@@ -189,7 +191,10 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
       total: String(progress.total),
     })
     return (
-      <div className={cn('flex min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-accent/40 bg-panel-2/70 p-2.5 text-xs', className)}>
+      <div
+        id={`agent-card-${activeApproval.id}`}
+        className={cn('flex min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-accent/40 bg-panel-2/70 p-2.5 text-xs', className)}
+      >
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink">
             <LuShieldCheck className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
@@ -267,114 +272,129 @@ export function AgentApprovalBanner({ compact = false, className, messageId, app
             .join('\n')
         : ''
     const displayResultContent = rawResultSummary || fallbackProjectMarkdown || (effectiveError ? t('gitAgent.agentErrGeneric') : '')
+    const isAutoReceipt = activeApproval.id.startsWith('auto_app_')
     return (
-      <div className={cn('flex min-w-0 max-w-full flex-col gap-1.5 overflow-hidden rounded-xl border border-line/80 bg-panel-2/60 p-2.5 text-xs', className)}>
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink">
-            <LuShieldCheck className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
-            <span className="truncate" title={displaySummary}>
-              {displaySummary}
-            </span>
-          </div>
-          <Badge className="shrink-0" tone={statusTone}>
-            {statusLabel}
-          </Badge>
-        </div>
-        {resolvedStashItems.length > 0 ? (
-          <ul className="space-y-0.5 pl-5 text-[11px] text-ink-soft list-disc">
-            {resolvedStashItems.map((item) => (
-              <li key={item.id} className="truncate">
-                {formatConciseStashLabel(item.subject, item.sourceBranch, item.id)}
-              </li>
-            ))}
-          </ul>
-        ) : resolvedBranchItems.length > 0 ? (
-          <ul className="space-y-0.5 pl-5 text-[11px] text-ink-soft list-disc">
-            {resolvedBranchItems.map((item) => (
-              <li key={item.id} className="truncate font-mono">
-                {item.name}
-              </li>
-            ))}
-          </ul>
-        ) : displayResultContent && displayResultContent !== statusLabel.trim() ? (
-          <div className={cn('text-[11px] leading-relaxed', effectiveError && projectResultsList.length === 0 && !summaryIndicatesAllFailed ? 'text-fail' : 'text-ink-soft')}>
-            <AgentFormattedMessage content={displayResultContent} projectHints={resolvedProjectHints} />
-          </div>
-        ) : null}
-        {isPausedWithRemaining ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
-            <span className="text-[11px] font-medium text-warn">
-              {pausedBatch?.pauseReason === 'pilot'
-                ? t('gitAgent.approvalBatchPausedPilot', { count: String(remainingCount) })
-                : pausedBatch?.pauseReason === 'rate_limited'
-                  ? t('gitAgent.approvalBatchPausedRateLimit', { count: String(remainingCount) })
-                  : t('gitAgent.approvalBatchPausedStopped', { count: String(remainingCount) })}
-            </span>
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {remainingCount > 5 ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="neutral"
-                  disabled={submitting !== null}
-                  onClick={() => void handleDecision(true, { pilotLimit: 5, resumeRepoIds: remainingRepoIds })}
-                >
-                  <span>{t('gitAgent.approvalContinueNext', { count: '5' })}</span>
-                </Button>
-              ) : null}
-              <Button type="button" size="sm" variant="accent" disabled={submitting !== null} onClick={() => void handleDecision(true, { resumeRepoIds: remainingRepoIds })}>
-                <LuPlay className="size-3" aria-hidden="true" />
-                <span>{t('gitAgent.approvalContinueRemaining', { count: String(remainingCount) })}</span>
-              </Button>
+      <div className={cn('flex min-w-0 max-w-full flex-col gap-1', className)}>
+        {!hideSourceQuote && approvalCard?.sourceQuote && <AgentMessageQuote quote={approvalCard.sourceQuote} align="start" />}
+        <div
+          id={`agent-card-${activeApproval.id}`}
+          className={cn(
+            'flex min-w-0 max-w-full flex-col gap-1.5 overflow-hidden rounded-xl border p-2.5 text-xs',
+            isAutoReceipt ? 'border-info/30 bg-info/[0.04]' : 'border-line/80 bg-panel-2/60'
+          )}
+        >
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-ink">
+              {isAutoReceipt ? (
+                <LuZap className="size-3.5 shrink-0 text-info" aria-hidden="true" />
+              ) : (
+                <LuShieldCheck className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
+              )}
+              <span className="truncate" title={displaySummary}>
+                {displaySummary}
+              </span>
             </div>
+            <Badge className="shrink-0" tone={statusTone}>
+              {statusLabel}
+            </Badge>
           </div>
-        ) : deferredTierCandidates.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
-            <span className="text-[11px] font-medium text-warn">{t('gitAgent.approvalBatchNextTierReady', { count: String(deferredTierCandidates.length) })}</span>
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {deferredTierRepoIds.length > 5 ? (
+          {resolvedStashItems.length > 0 ? (
+            <ul className="space-y-0.5 pl-5 text-[11px] text-ink-soft list-disc">
+              {resolvedStashItems.map((item) => (
+                <li key={item.id} className="truncate">
+                  {formatConciseStashLabel(item.subject, item.sourceBranch, item.id)}
+                </li>
+              ))}
+            </ul>
+          ) : resolvedBranchItems.length > 0 ? (
+            <ul className="space-y-0.5 pl-5 text-[11px] text-ink-soft list-disc">
+              {resolvedBranchItems.map((item) => (
+                <li key={item.id} className="truncate font-mono">
+                  {item.name}
+                </li>
+              ))}
+            </ul>
+          ) : displayResultContent && displayResultContent !== statusLabel.trim() ? (
+            <div className={cn('text-[11px] leading-relaxed', effectiveError && projectResultsList.length === 0 && !summaryIndicatesAllFailed ? 'text-fail' : 'text-ink-soft')}>
+              <AgentFormattedMessage content={displayResultContent} projectHints={resolvedProjectHints} />
+            </div>
+          ) : null}
+          {isPausedWithRemaining ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
+              <span className="text-[11px] font-medium text-warn">
+                {pausedBatch?.pauseReason === 'pilot'
+                  ? t('gitAgent.approvalBatchPausedPilot', { count: String(remainingCount) })
+                  : pausedBatch?.pauseReason === 'rate_limited'
+                    ? t('gitAgent.approvalBatchPausedRateLimit', { count: String(remainingCount) })
+                    : t('gitAgent.approvalBatchPausedStopped', { count: String(remainingCount) })}
+              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {remainingCount > 5 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="neutral"
+                    disabled={submitting !== null}
+                    onClick={() => void handleDecision(true, { pilotLimit: 5, resumeRepoIds: remainingRepoIds })}
+                  >
+                    <span>{t('gitAgent.approvalContinueNext', { count: '5' })}</span>
+                  </Button>
+                ) : null}
+                <Button type="button" size="sm" variant="accent" disabled={submitting !== null} onClick={() => void handleDecision(true, { resumeRepoIds: remainingRepoIds })}>
+                  <LuPlay className="size-3" aria-hidden="true" />
+                  <span>{t('gitAgent.approvalContinueRemaining', { count: String(remainingCount) })}</span>
+                </Button>
+              </div>
+            </div>
+          ) : deferredTierCandidates.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
+              <span className="text-[11px] font-medium text-warn">{t('gitAgent.approvalBatchNextTierReady', { count: String(deferredTierCandidates.length) })}</span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {deferredTierRepoIds.length > 5 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="neutral"
+                    disabled={submitting !== null}
+                    onClick={() =>
+                      void handleDecision(true, {
+                        pilotLimit: 5,
+                        selectedIds: deferredTierCandidates.map((c) => c.id),
+                        resumeRepoIds: deferredTierRepoIds,
+                        resumeItemIds: deferredTierItemIds,
+                      })
+                    }
+                  >
+                    <span>{t('gitAgent.approvalContinueNext', { count: '5' })}</span>
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
-                  variant="neutral"
+                  variant="accent"
                   disabled={submitting !== null}
                   onClick={() =>
                     void handleDecision(true, {
-                      pilotLimit: 5,
                       selectedIds: deferredTierCandidates.map((c) => c.id),
                       resumeRepoIds: deferredTierRepoIds,
                       resumeItemIds: deferredTierItemIds,
                     })
                   }
                 >
-                  <span>{t('gitAgent.approvalContinueNext', { count: '5' })}</span>
+                  <LuPlay className="size-3" aria-hidden="true" />
+                  <span>{t('gitAgent.approvalContinueNextTier', { count: String(deferredTierCandidates.length) })}</span>
                 </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                disabled={submitting !== null}
-                onClick={() =>
-                  void handleDecision(true, {
-                    selectedIds: deferredTierCandidates.map((c) => c.id),
-                    resumeRepoIds: deferredTierRepoIds,
-                    resumeItemIds: deferredTierItemIds,
-                  })
-                }
-              >
-                <LuPlay className="size-3" aria-hidden="true" />
-                <span>{t('gitAgent.approvalContinueNextTier', { count: String(deferredTierCandidates.length) })}</span>
-              </Button>
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     )
   }
 
   return (
     <div
+      id={`agent-card-${activeApproval.id}`}
       role="alertdialog"
       aria-label={t('gitAgent.approvalTitle')}
       className={cn(

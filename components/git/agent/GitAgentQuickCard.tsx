@@ -1,11 +1,12 @@
 'use client'
 
 import React, { forwardRef } from 'react'
-import { LuCircleAlert, LuMinus, LuPanelRight, LuSparkles, LuX } from 'react-icons/lu'
+import { LuCircleAlert, LuMinus, LuPanelRight, LuSparkles, LuX, LuZap } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Spinner, Tooltip } from '@/components/sk'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
+import { isAutomatedWorkdeskMessage } from '@/lib/agent/automated-message'
 import { deriveGroupingCardDataFromCard } from '@/lib/agent/project-grouping-card'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import type { AgentChatMessage } from '@/lib/agent/types'
@@ -111,8 +112,8 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
       {/* Content Body */}
       <div className={cn('overflow-y-auto px-4 py-3 text-xs leading-relaxed text-ink select-text', hasGroupingBoard ? 'max-h-[min(68vh,530px)]' : 'max-h-64')}>
         {lastUserMessage?.quotedMessage && (
-          <div className="mb-2 flex flex-col items-end gap-1">
-            <AgentMessageQuote quote={lastUserMessage.quotedMessage} canJump={false} />
+          <div className="mb-2 flex flex-col items-end gap-0.5">
+            <AgentMessageQuote quote={lastUserMessage.quotedMessage} align="end" canJump={false} />
             {lastUserMessage.content && <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-accent px-2 py-1 text-white">{lastUserMessage.content}</p>}
           </div>
         )}
@@ -146,6 +147,16 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
               onRetry={() => onRetry(lastAssistantMessage.id)}
               renderMultiline={(content) => <FormattedMessage content={content} />}
             />
+          ) : isAutomatedWorkdeskMessage(lastAssistantMessage) ? (
+            <div data-automated-task="true" className="flex flex-col gap-1.5 rounded-lg border border-info/30 border-l-[3px] border-l-info bg-info/[0.05] px-3 py-2 text-ink">
+              <div data-automated-task-badge="" className="flex items-center gap-1.5 text-[11px] font-semibold text-info">
+                <span className="inline-flex size-4 shrink-0 items-center justify-center rounded bg-info/15 text-info">
+                  <LuZap className="size-2.5" aria-hidden="true" />
+                </span>
+                <span>{t('gitAgent.automatedTaskBadge') || 'Workdesk Auto-Task'}</span>
+              </div>
+              <FormattedMessage content={lastAssistantMessage.content || ''} />
+            </div>
           ) : (
             <FormattedMessage content={lastAssistantMessage.content || ''} />
           )

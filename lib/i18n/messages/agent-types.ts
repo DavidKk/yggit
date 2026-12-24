@@ -448,6 +448,9 @@ export type GitAgentMessages = TeamCollabMessages &
     toolStatusSuggestionCard?: string
     suggestionDismissBtn?: string
     suggestionConfirmBtn?: string
+    suggestionSkipBtn?: string
+    suggestionCustomOption?: string
+    suggestionCustomPlaceholder?: string
     suggestionDismissedLabel?: string
     mcpSectionDesc?: string
     mcpCardDesc?: string
@@ -1474,6 +1477,14 @@ export type GitAgentMessages = TeamCollabMessages &
     teamHeaderTagTeam?: string
     teamHeaderTagPersonal?: string
     teamServerOfflineBadge?: string
+    automatedTaskBadge?: string
+    quotedCardBadge?: string
+    quotedMessageBadge?: string
+    jumpToOriginBtn?: string
+    quotedOriginPruned?: string
+    originHasReplyBelowHint?: string
+    originJumpedHint?: string
+    returnToReplyBtn?: string
     teamPausedHint?: string
     tabTeam?: string
     teamViewSwitchLabel?: string

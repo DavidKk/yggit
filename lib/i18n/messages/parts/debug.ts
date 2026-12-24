@@ -24,6 +24,8 @@ export type DebugMessages = {
   gitGapLoading: string
   agentTitle: string
   agentBgRunPreview: string
+  agentAutoTaskPreview: string
+  agentCardReplyPreview: string
   agentApprovalGroupingPreview: string
   agentApprovalFilesPreview: string
   agentApprovalWorktreesPreview: string
@@ -69,6 +71,8 @@ export const debugZh: DebugMessages = {
   gitGapLoading: '折叠行 Loading',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: '预览后台运行态气泡',
+  agentAutoTaskPreview: '预览工作台自动任务',
+  agentCardReplyPreview: '预览完成卡片回复依赖',
   agentApprovalGroupingPreview: '预览分组确认卡片',
   agentApprovalFilesPreview: '预览文件暂存清单',
   agentApprovalWorktreesPreview: '预览 Worktree 清理清单',
@@ -114,6 +118,8 @@ export const debugEn: DebugMessages = {
   gitGapLoading: 'Gap row loading',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'Preview Background Run Bubble',
+  agentAutoTaskPreview: 'Preview Workdesk Auto-Task',
+  agentCardReplyPreview: 'Preview Completed Card Reply Quote',
   agentApprovalGroupingPreview: 'Preview Grouping Approval Card',
   agentApprovalFilesPreview: 'Preview File Stage Checklist',
   agentApprovalWorktreesPreview: 'Preview Worktree Prune Checklist',
@@ -159,6 +165,8 @@ export const debugJa: DebugMessages = {
   gitGapLoading: '折りたたみ行 Loading',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'バックグラウンド実行バブル',
+  agentAutoTaskPreview: 'ワークデスク自動タスク表示',
+  agentCardReplyPreview: '完了カードの返信引用を表示',
   agentApprovalGroupingPreview: '分類承認カードを表示',
   agentApprovalFilesPreview: 'ファイルステージ確認を表示',
   agentApprovalWorktreesPreview: 'ワークツリー削除確認を表示',
@@ -204,6 +212,8 @@ export const debugKo: DebugMessages = {
   gitGapLoading: '접힘 행 Loading',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: '백그라운드 실행 버블 미리보기',
+  agentAutoTaskPreview: '워크데스크 자동 작업 미리보기',
+  agentCardReplyPreview: '완료 카드 답장 참조 미리보기',
   agentApprovalGroupingPreview: '그룹화 승인 카드 미리보기',
   agentApprovalFilesPreview: '파일 스테이징 목록 미리보기',
   agentApprovalWorktreesPreview: '워크트리 정리 목록 미리보기',
@@ -249,6 +259,8 @@ export const debugCht: DebugMessages = {
   gitGapLoading: '折疊列 Loading',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: '預覽背景執行態氣泡',
+  agentAutoTaskPreview: '預覽工作台自動任務',
+  agentCardReplyPreview: '預覽完成卡片回覆依賴',
   agentApprovalGroupingPreview: '預覽分組確認卡片',
   agentApprovalFilesPreview: '預覽檔案暫存清單',
   agentApprovalWorktreesPreview: '預覽 Worktree 清理清單',
@@ -294,6 +306,8 @@ export const debugDe: DebugMessages = {
   gitGapLoading: 'Faltzeilen-Loading',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'Hintergrund-Statusblase',
+  agentAutoTaskPreview: 'Vorschau: Workdesk-Auto-Aufgabe',
+  agentCardReplyPreview: 'Vorschau: Abschlusskarte mit Zitat',
   agentApprovalGroupingPreview: 'Vorschau: Gruppierungs-Karte',
   agentApprovalFilesPreview: 'Vorschau: Datei-Staging-Liste',
   agentApprovalWorktreesPreview: 'Vorschau: Worktree-Bereinigung',
@@ -339,6 +353,8 @@ export const debugEs: DebugMessages = {
   gitGapLoading: 'Loading fila de hueco',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'Vista previa burbuja en segundo plano',
+  agentAutoTaskPreview: 'Vista previa tarea auto Workdesk',
+  agentCardReplyPreview: 'Vista previa cita en tarjeta completada',
   agentApprovalGroupingPreview: 'Vista previa tarjeta de agrupación',
   agentApprovalFilesPreview: 'Vista previa lista de archivos',
   agentApprovalWorktreesPreview: 'Vista previa lista de worktrees',
@@ -384,6 +400,8 @@ export const debugFr: DebugMessages = {
   gitGapLoading: 'Loading intervalle',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'Aperçu bulle en arrière-plan',
+  agentAutoTaskPreview: 'Aperçu tâche auto Workdesk',
+  agentCardReplyPreview: 'Aperçu citation sur carte terminée',
   agentApprovalGroupingPreview: 'Aperçu carte de regroupement',
   agentApprovalFilesPreview: 'Aperçu liste de fichiers',
   agentApprovalWorktreesPreview: 'Aperçu liste de worktrees',
@@ -429,6 +447,8 @@ export const debugRu: DebugMessages = {
   gitGapLoading: 'Loading строки пропуска',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'Предпросмотр фонового статуса',
+  agentAutoTaskPreview: 'Предпросмотр автозадачи Workdesk',
+  agentCardReplyPreview: 'Предпросмотр цитаты завершённой карточки',
   agentApprovalGroupingPreview: 'Предпросмотр группировки',
   agentApprovalFilesPreview: 'Предпросмотр списка файлов',
   agentApprovalWorktreesPreview: 'Предпросмотр списка worktree',
@@ -474,6 +494,8 @@ export const debugPtBR: DebugMessages = {
   gitGapLoading: 'Loading linha de lacuna',
   agentTitle: 'Yggi Agent',
   agentBgRunPreview: 'Prévia do balão em segundo plano',
+  agentAutoTaskPreview: 'Prévia tarefa auto do Workdesk',
+  agentCardReplyPreview: 'Prévia citação no card concluído',
   agentApprovalGroupingPreview: 'Prévia card de agrupamento',
   agentApprovalFilesPreview: 'Prévia lista de arquivos',
   agentApprovalWorktreesPreview: 'Prévia lista de worktrees',
