@@ -1,4 +1,5 @@
 import { parseFallbackToolCalls, stripToolCodeBlocks } from '@/lib/agent/fallback-tool-parser'
+import { normalizeToolArgsForExecution } from '@/lib/agent/tool-pruning'
 
 describe('parseFallbackToolCalls', () => {
   const allowed = new Set(['get_branches', 'find_commits', 'get_unmerged_branches'])
@@ -140,5 +141,34 @@ describe('parseFallbackToolCalls', () => {
     ).toBe('正在检查：')
     expect(stripToolCodeBlocks('分析中\n<tool_calls:6124')).toBe('分析中')
     expect(stripToolCodeBlocks('保留正常 HTML 示例 `<div>hello</div>`')).toBe('保留正常 HTML 示例 `<div>hello</div>`')
+  })
+
+  it('bridges Local-only tool names emitted by Gemini Nano in Edge mode to Edge WebMCP equivalents and canonicalizes natural-language arg keys', () => {
+    const edgeAllowed = new Set(['yggit_search_commits', 'yggit_list_loaded_commits', 'yggit_read_git_diff'])
+    const rawNano = '```tool_code\n{"name": "find_commits", "arguments": {"commit SHA": "e92ec09"}}\n`\n`'
+
+    const { toolCalls, cleanedContent } = parseFallbackToolCalls(rawNano, edgeAllowed)
+    expect(toolCalls).toHaveLength(1)
+    expect(toolCalls[0].function.name).toBe('yggit_search_commits')
+    expect(cleanedContent).toBe('')
+
+    const searchToolDef = {
+      type: 'function' as const,
+      function: {
+        name: 'yggit_search_commits',
+        description: 'Search commits',
+        parameters: {
+          type: 'object' as const,
+          properties: {
+            query: { type: 'string' },
+            limit: { type: 'integer' },
+          },
+          required: ['query'],
+          additionalProperties: false,
+        },
+      },
+    }
+    const normalized = normalizeToolArgsForExecution(JSON.parse(toolCalls[0].function.arguments) as Record<string, unknown>, searchToolDef)
+    expect(normalized).toEqual({ query: 'e92ec09' })
   })
 })

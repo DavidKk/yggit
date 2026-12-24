@@ -16,7 +16,7 @@ import {
 import type { AgentRuntimePermissionConfig } from './permissions'
 import type { RecordSessionLogInput } from './session-log-store'
 import { executeSubtaskOrchestration, type SubtaskBatchApprovalRequest, type SubtaskChildExecContext } from './subtask-orchestrator'
-import { CORE_ANCHOR_TOOLS } from './tool-pruning'
+import { CORE_ANCHOR_TOOLS, selectFixedSimpleToolsForSmallModel, selectRelevantTools } from './tool-pruning'
 import { rankToolsHybridAsync } from './tool-retrieval'
 import type { AgentChatMessage, AgentCompletionResponse, AgentToolDefinition, EphemeralAgentConfig } from './types'
 
@@ -75,12 +75,23 @@ export interface TurnExecutionStrategy {
   executionPlan: TurnExecutionPlan | null
 }
 
+/**
+ * Returns true for on-device small models (`browser-ai`, `browser-local`) or profiles explicitly
+ * marked `isSmallModel: true`. These models receive a fixed, curated set of simple tools directly
+ * without complex multi-stage orchestration, external MCP schemas, or Step-0 planner overhead.
+ */
+export function usesFixedSimpleSmallModelTools(config?: Partial<Pick<EphemeralAgentConfig, 'provider' | 'isSmallModel'>> | null): boolean {
+  if (!config) return false
+  return config.provider === 'browser-ai' || config.provider === 'browser-local' || config.isSmallModel === true
+}
+
 export function resolvePassthroughStrategySync(params: {
-  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow'>
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow' | 'isSmallModel'>
   systemMessagesForEstimation: AgentChatMessage[]
   availableTools: AgentToolDefinition[]
   forceSplit?: boolean
 }): TurnExecutionStrategy | null {
+  if (usesFixedSimpleSmallModelTools(params.config)) return null
   const decision = shouldSplitTurnExecution({
     config: params.config,
     messages: params.systemMessagesForEstimation,
@@ -100,11 +111,12 @@ export function resolvePassthroughStrategySync(params: {
 
 /**
  * Resolve execution strategy for a turn:
+ * - On-device / explicitly marked small models: fixed curated simple toolset (`SMALL_MODEL_SIMPLE_TOOLS`), zero complex tools.
  * - Unknown / >= 200K / sufficient context window: direct full passthrough with zero pre-pruning.
  * - Insufficient context window or overflow fallback: run AI Intent & Task Planner Subagent and isolate scoped tools.
  */
 export async function resolveTurnExecutionStrategy(params: {
-  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow'>
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow' | 'isSmallModel'>
   prompt: string
   history: AgentChatMessage[]
   systemMessagesForEstimation: AgentChatMessage[]
@@ -125,6 +137,19 @@ export async function resolveTurnExecutionStrategy(params: {
     tools: availableTools,
     forceSplit,
   })
+
+  if (usesFixedSimpleSmallModelTools(config)) {
+    const fixedSimpleTools = selectFixedSimpleToolsForSmallModel(availableTools)
+    const fixedSimpleNames = new Set(fixedSimpleTools.map((t) => t.function.name))
+    return {
+      isSplit: true,
+      decision: decision.split ? decision : { ...decision, split: true, reason: 'known_small_window' },
+      budgetTier: 'compact',
+      activeTools: fixedSimpleTools,
+      allowedToolNames: fixedSimpleNames,
+      executionPlan: null,
+    }
+  }
 
   const effectiveSplitWindow = forceSplit ? Math.min(decision.contextWindow, COMPACT_SPLIT_CONTEXT_THRESHOLD) : decision.contextWindow
   const budgetTier = resolveModelBudgetTier(config, effectiveSplitWindow)
@@ -186,7 +211,9 @@ export async function resolveTurnExecutionStrategy(params: {
     }
     activeTools = safePool.filter((t) => plannedNames.has(t.function.name))
     if (activeTools.length === 0 && plan.tasks.length > 0) {
-      activeTools = safePool.slice(0, 6)
+      activeTools = selectRelevantTools(prompt, safePool, 'compact', history)
+        .filter((t) => t.function.name !== 'run_subtask')
+        .slice(0, 8)
     }
   }
 
@@ -267,7 +294,7 @@ export function learnOverflowContextLimit(params: {
 }
 
 export async function recoverOverflowSplitStrategy(params: {
-  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow'>
+  config: Pick<EphemeralAgentConfig, 'provider' | 'baseUrl' | 'model' | 'contextWindow' | 'isSmallModel'>
   error: unknown
   isAlreadySplit: boolean
   signal: AbortSignal

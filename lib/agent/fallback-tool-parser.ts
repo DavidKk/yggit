@@ -13,6 +13,43 @@ const XML_TOOL_BLOCK_OR_UNCLOSED_RE = /<(?:tool_calls|tool_call)(?::[a-zA-Z0-9_-
 const XML_ARG_OR_ORPHAN_TAG_RE =
   /<(?:arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>[\s\S]*?(?:<\/(?:arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?>|$)|<\/?(?:tool_calls|tool_call|arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?(?:\s[^>]*)?>|<\/?(?:tool_calls|tool_call|arg_key|arg_value)(?::[a-zA-Z0-9_-]+)?[^>]*$/gi
 
+const CROSS_MODE_TOOL_EQUIVALENTS: Readonly<Record<string, readonly string[]>> = {
+  find_commits: ['yggit_search_commits', 'yggit_list_loaded_commits'],
+  search_commits: ['yggit_search_commits', 'find_commits', 'yggit_list_loaded_commits'],
+  git_log: ['yggit_search_commits', 'find_commits', 'yggit_list_loaded_commits', 'get_recent_commits'],
+  git_history: ['yggit_search_commits', 'find_commits', 'yggit_list_loaded_commits', 'get_recent_commits'],
+  list_commits: ['yggit_list_loaded_commits', 'get_recent_commits', 'yggit_search_commits', 'find_commits'],
+  get_recent_commits: ['yggit_list_loaded_commits', 'yggit_search_commits'],
+  get_commit_details: ['yggit_read_git_diff', 'yggit_search_commits'],
+  get_commit: ['get_commit_details', 'yggit_read_git_diff', 'yggit_search_commits', 'find_commits'],
+  show_commit: ['get_commit_details', 'yggit_read_git_diff', 'yggit_search_commits', 'find_commits'],
+  git_show: ['get_commit_details', 'yggit_read_git_diff', 'yggit_search_commits', 'find_commits'],
+  git_diff: ['yggit_read_git_diff', 'get_commit_details'],
+  get_branches: ['yggit_list_git_branches', 'yggit_audit_branches'],
+  list_branches: ['get_branches', 'yggit_list_git_branches', 'yggit_audit_branches'],
+  git_branch: ['get_branches', 'yggit_list_git_branches', 'yggit_audit_branches'],
+  git_status: ['yggit_get_project_context', 'get_repo_status'],
+}
+
+function resolveAllowedToolName(rawName: string, allowedToolNames: Set<string>): string | null {
+  const clean = rawName.trim()
+  if (!clean) return null
+  if (allowedToolNames.has(clean)) return clean
+  const equivalents = CROSS_MODE_TOOL_EQUIVALENTS[clean]
+  if (equivalents) {
+    for (const candidate of equivalents) {
+      if (allowedToolNames.has(candidate)) return candidate
+    }
+  }
+  if (!clean.startsWith('yggit_') && allowedToolNames.has(`yggit_${clean}`)) {
+    return `yggit_${clean}`
+  }
+  if (clean.startsWith('yggit_') && allowedToolNames.has(clean.slice('yggit_'.length))) {
+    return clean.slice('yggit_'.length)
+  }
+  return null
+}
+
 function coerceXmlArgValue(raw: string): unknown {
   const trimmed = raw.trim()
   if (trimmed === 'true') return true
@@ -48,8 +85,9 @@ function parseXmlToolCalls(body: string, allowedToolNames: Set<string>, startInd
       }
       continue
     }
-    const name = inner.slice(0, firstArgIdx).trim()
-    if (!name || !allowedToolNames.has(name)) continue
+    const rawName = inner.slice(0, firstArgIdx).trim()
+    const name = rawName ? resolveAllowedToolName(rawName, allowedToolNames) : null
+    if (!name) continue
     const args: Record<string, unknown> = {}
     let pairMatch: RegExpExecArray | null
     while ((pairMatch = XML_ARG_PAIR_RE.exec(inner)) !== null) {
@@ -71,9 +109,10 @@ function parseDsmlInvokes(body: string, allowedToolNames: Set<string>, startInde
   DSML_INVOKE_RE.lastIndex = 0
   let invokeMatch: RegExpExecArray | null
   while ((invokeMatch = DSML_INVOKE_RE.exec(body)) !== null) {
-    const name = invokeMatch[1]?.trim()
+    const rawName = invokeMatch[1]?.trim() || ''
+    const name = rawName ? resolveAllowedToolName(rawName, allowedToolNames) : null
     const inner = invokeMatch[2] || ''
-    if (!name || !allowedToolNames.has(name)) continue
+    if (!name) continue
     const args: Record<string, unknown> = {}
     DSML_PARAM_RE.lastIndex = 0
     let paramMatch: RegExpExecArray | null
@@ -289,8 +328,9 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
       for (const item of items) {
         if (!item || typeof item !== 'object') continue
         const obj = item as Record<string, unknown>
-        const name = typeof obj.name === 'string' ? obj.name : typeof obj.tool === 'string' ? obj.tool : ''
-        if (!name || !allowedToolNames.has(name)) continue
+        const rawName = typeof obj.name === 'string' ? obj.name : typeof obj.tool === 'string' ? obj.tool : ''
+        const name = rawName ? resolveAllowedToolName(rawName, allowedToolNames) : null
+        if (!name) continue
         const rawArgs = obj.arguments ?? obj.args ?? obj.params ?? {}
         const repairedRawArgs = typeof rawArgs === 'string' ? (tryParseJsonWithRepair(rawArgs) ?? rawArgs) : rawArgs
         const argsStr = typeof repairedRawArgs === 'string' ? repairedRawArgs : JSON.stringify(repairedRawArgs)
@@ -316,8 +356,9 @@ function parseToolBlockBody(body: string, allowedToolNames: Set<string>, startIn
     const match = unwrapped.match(/^([a-zA-Z_][a-zA-Z0-9_]*)(?:\(([\s\S]*)\))?;?$/)
     if (!match) continue
 
-    const name = match[1]
-    if (!allowedToolNames.has(name)) continue
+    const rawName = match[1]
+    const name = rawName ? resolveAllowedToolName(rawName, allowedToolNames) : null
+    if (!name) continue
 
     const rawArgs = (match[2] || '').trim()
     const argsObj = parseKeywordOrJsonArgs(rawArgs, toolParamNames?.get(name))

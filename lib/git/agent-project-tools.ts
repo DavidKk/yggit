@@ -105,6 +105,18 @@ function isCommit(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value)
 }
 
+function resolveCommitInput(project: AgentProject, value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (/^[a-f0-9]{40}$/i.test(trimmed)) return trimmed
+  if (/^[a-f0-9]{4,39}$/i.test(trimmed)) {
+    const lower = trimmed.toLowerCase()
+    const match = project.view.commits.find((c) => c.hash.toLowerCase().startsWith(lower))
+    if (match) return match.hash
+  }
+  return null
+}
+
 function isFile(value: unknown): value is string {
   return typeof value === 'string' && !/[\u0000\\]/.test(value) && value.split('/').every((part) => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git')
 }
@@ -180,20 +192,25 @@ export function buildAgentProjectTools(getProject: () => AgentProject | null, mo
       'Read a commit diff by full object ID. In a mounted repository use WORKTREE for pending changes.',
       { hash: { type: 'string' }, path: pathProperty },
       ['hash'],
-      async (_project, { hash, path }) => {
-        if ((!isCommit(hash) && !(mounted && hash === GIT_WORKTREE_HASH)) || (path !== undefined && !isFile(path)))
-          return invalid('Provide a full commit object ID or WORKTREE and an optional repository-relative file path.')
-        const changes = await driver.readCommitDiff({ repo, hash, file: path })
+      async (project, { hash, path }) => {
+        const resolvedHash = mounted && hash === GIT_WORKTREE_HASH ? GIT_WORKTREE_HASH : resolveCommitInput(project, hash)
+        const rawPath = typeof path === 'string' ? path.trim() : undefined
+        const normalizedPath =
+          rawPath && rawPath !== '.' && rawPath !== '/' && rawPath !== '*' && rawPath !== '**' && !rawPath.includes('*') && rawPath.toLowerCase() !== 'all' ? rawPath : undefined
+        if (!resolvedHash || (normalizedPath !== undefined && !isFile(normalizedPath))) {
+          return invalid('Provide a commit hash (or WORKTREE) and an optional repository-relative file path.')
+        }
+        const changes = await driver.readCommitDiff({ repo, hash: resolvedHash, file: normalizedPath })
         const files = changes.files.slice(0, diffFileLimit)
         let patch = changes.patch
         let truncated = changes.truncated || changes.files.length > files.length
-        if (mounted && path === undefined && hash !== GIT_WORKTREE_HASH && !patch) {
+        if (mounted && normalizedPath === undefined && resolvedHash !== GIT_WORKTREE_HASH && !patch) {
           for (const file of files) {
             if (patch.length >= diffTextLimit) {
               truncated = true
               break
             }
-            const diff = await driver.readCommitDiff({ repo, hash, file: file.path })
+            const diff = await driver.readCommitDiff({ repo, hash: resolvedHash, file: file.path })
             patch += diff.patch
             truncated ||= diff.truncated
           }
@@ -210,11 +227,12 @@ export function buildAgentProjectTools(getProject: () => AgentProject | null, mo
     define(
       'read_git_file',
       'Read a text file from a commit in the active repository.',
-      { hash: commitProperty, path: pathProperty },
+      { hash: { type: 'string', description: 'Commit object ID or abbreviated SHA prefix.' }, path: pathProperty },
       ['hash', 'path'],
-      async (_project, { hash, path }) => {
-        if (!isCommit(hash) || !isFile(path)) return invalid('Provide a full commit object ID and a repository-relative file path.')
-        const { content, binary } = await driver.readBlob({ repo, hash, path })
+      async (project, { hash, path }) => {
+        const resolvedHash = resolveCommitInput(project, hash)
+        if (!resolvedHash || !isFile(path)) return invalid('Provide a commit hash and a repository-relative file path.')
+        const { content, binary } = await driver.readBlob({ repo, hash: resolvedHash, path })
         return { ok: true, binary, content: content.slice(0, 64_000), truncated: content.length > 64_000 }
       }
     )

@@ -193,8 +193,9 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   const targetsMap = useMemo(() => {
     const map = new Map<string, SpotlightTarget>()
     for (const t of targets) {
+      if (!t || typeof t.hash !== 'string' || !t.hash) continue
       map.set(t.hash.toLowerCase(), t)
-      if (t.shortHash) {
+      if (typeof t.shortHash === 'string' && t.shortHash) {
         map.set(t.shortHash.toLowerCase(), t)
       }
     }
@@ -208,11 +209,14 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
 
   const setSpotlightTargets = useCallback(
     (newTargets: SpotlightTarget[]) => {
-      setTargets(newTargets)
+      const sanitized = (Array.isArray(newTargets) ? newTargets : []).filter((t): t is SpotlightTarget =>
+        Boolean(t && typeof t === 'object' && typeof t.hash === 'string' && t.hash.trim())
+      )
+      setTargets(sanitized)
       setCurrentIndex(0)
-      if (newTargets.length > 0) {
-        setFocusedHash(newTargets[0].hash)
-        notifyNavigate(newTargets[0].hash)
+      if (sanitized.length > 0) {
+        setFocusedHash(sanitized[0].hash)
+        notifyNavigate(sanitized[0].hash)
       } else {
         setFocusedHash(null)
       }

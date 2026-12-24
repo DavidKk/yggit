@@ -123,6 +123,12 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
     await logoutFromRequest(bobReq)
     await expect(assertAuthorizedRequest(bobReq, 'get:/api/git/log')).rejects.toThrow(/Authentication required/)
 
+    // Pure browser Edge routes (e.g. /git) bypass local SQLite auth.db unless YGGIT_AUTH_REQUIRED=1 is explicitly set
+    const edgeProxyReq = new Request('http://localhost/api/git-proxy/github.com/org/repo.git/info/refs', {
+      headers: { referer: 'http://localhost:9009/git' },
+    })
+    await expect(assertAuthorizedRequest(edgeProxyReq, 'proxy:git')).resolves.toBeNull()
+
     // Protect last active admin
     expect(() => deleteBuiltinUser(setupRes.user.id)).toThrow(/last active administrator/)
     expect(() => updateBuiltinUser(setupRes.user.id, { disabled: true })).toThrow(/last active administrator/)

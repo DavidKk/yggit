@@ -24,11 +24,13 @@ export interface CompletionOptions {
 
 function formatBrowserToolSignature(tool: AgentToolDefinition['function']): string {
   const props = tool.parameters?.properties || {}
+  const requiredSet = new Set(Array.isArray(tool.parameters?.required) ? tool.parameters.required : [])
   const keys = Object.keys(props)
   const params = keys
     .map((key) => {
+      const label = requiredSet.has(key) ? key : `${key}?`
       const schema = props[key] as { enum?: unknown[] } | undefined
-      return Array.isArray(schema?.enum) && schema.enum.length > 0 ? `${key}: ${schema.enum.join('|')}` : key
+      return Array.isArray(schema?.enum) && schema.enum.length > 0 ? `${label}: ${schema.enum.join('|')}` : label
     })
     .join(', ')
   return `${tool.name}(${params})`
@@ -48,9 +50,17 @@ export function withBrowserToolInstructions(messages: AgentChatMessage[], tools:
   if (names.has('yggit_focus_branch')) {
     hints.push('Use yggit_focus_branch(kind="local"|"remote", name="...") ONLY to jump/highlight in the UI (never to pull/sync).')
   }
+  if (names.has('yggit_read_git_diff')) {
+    hints.push('Use yggit_read_git_diff(hash="<sha>") to inspect a commit\'s changed files and code diff.')
+  }
+  if (names.has('yggit_get_history_state')) {
+    hints.push('Use yggit_get_history_state(commitHash="<sha>") to inspect a commit\'s metadata and its previous/parent commits.')
+  }
   if (names.has('yggit_audit_stashes')) {
     hints.push(
-      'For stash (暂存) inspection or filtering: use yggit_audit_stashes(...) with offset/limit pagination and optional filters (month, dateFrom/dateTo, branch, query, minAgeDays, onlyOrphanBranch), or yggit_inspect_stashes_files(offset, limit, minFiles/maxFiles) when changed file counts or paths matter.'
+      names.has('yggit_inspect_stashes_files')
+        ? 'For stash (暂存) inspection or filtering: use yggit_audit_stashes(...) with offset/limit pagination and optional filters (month, dateFrom/dateTo, branch, query, minAgeDays, onlyOrphanBranch), or yggit_inspect_stashes_files(offset, limit, minFiles/maxFiles) when changed file counts or paths matter.'
+        : 'For stash (暂存) inspection or filtering: use yggit_audit_stashes(...) with offset/limit pagination and optional filters (month, dateFrom/dateTo, branch, query, minAgeDays, onlyOrphanBranch).'
     )
   }
   if (names.has('yggit_cleanup_stale_stashes')) {
@@ -206,6 +216,7 @@ export async function sendAgentCompletion(options: CompletionOptions): Promise<A
       name: m.name,
       tool_calls: m.tool_calls,
       tool_call_id: m.tool_call_id,
+      ...(m.quotedMessage ? { quotedMessage: m.quotedMessage } : {}),
     }
   })
 

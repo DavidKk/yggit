@@ -191,7 +191,7 @@ describe('Hybrid L0 + L2 tool retrieval and manifest validation', () => {
 
     let seenPlannerCatalog = ''
     const strategy = await resolveTurnExecutionStrategy({
-      config: { provider: 'browser-ai', model: 'gemini-nano', contextWindow: 4096 },
+      config: { provider: 'openai', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b', contextWindow: 4096 },
       prompt: '请帮我分析当前分组中堆叠的项目，并提供智能分组整理方案',
       history: [],
       systemMessagesForEstimation: [{ id: 's', role: 'system', content: 'sys', createdAt: 0 }],
@@ -230,5 +230,40 @@ describe('Hybrid L0 + L2 tool retrieval and manifest validation', () => {
     expect(activeNames).toContain('analyze_project_groups')
     expect(activeNames).toContain('propose_follow_up_actions')
     expect(activeNames).not.toContain('apply_project_grouping')
+  })
+
+  it('gives on-device and marked small models only the fixed simple toolset without complex/MCP tools or planner step', async () => {
+    const tools: AgentToolDefinition[] = [
+      makeTool('yggit_get_project_context', 'Get current project context'),
+      makeTool('yggit_get_history_state', 'Get commit history state'),
+      makeTool('yggit_search_commits', 'Search commits'),
+      makeTool('yggit_read_git_diff', 'Read commit diff'),
+      makeTool('spotlight_commits', 'Complex nested spotlight targets'),
+      makeTool('inspect_code_issue', 'UI code jump side-effect'),
+      makeTool('run_subtask', 'Multi-stage subtask orchestration'),
+      makeTool('yggit_discover_tools', 'Lazy tool discovery'),
+      makeTool('propose_follow_up_actions', 'Complex nested action cards'),
+      makeTool('apply_project_grouping', 'Mutating grouping tool'),
+      makeTool('mcp__jira__search_issues', 'External MCP tool'),
+    ]
+
+    let plannerInvoked = false
+    const strategy = await resolveTurnExecutionStrategy({
+      config: { provider: 'browser-ai', model: 'gemini-nano', contextWindow: 9216 },
+      prompt: '上一个提交是什么',
+      history: [],
+      systemMessagesForEstimation: [{ id: 's', role: 'system', content: 'sys', createdAt: 0 }],
+      availableTools: tools,
+      signal: new AbortController().signal,
+      runPlannerStep: async () => {
+        plannerInvoked = true
+        return { id: 'p', content: '{}' }
+      },
+    })
+
+    expect(plannerInvoked).toBe(false)
+    expect(strategy.budgetTier).toBe('compact')
+    expect(strategy.executionPlan).toBeNull()
+    expect(strategy.activeTools.map((t) => t.function.name)).toEqual(['yggit_get_project_context', 'yggit_get_history_state', 'yggit_search_commits', 'yggit_read_git_diff'])
   })
 })

@@ -191,6 +191,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
     baseTools,
     workspaceScope: params.workspaceScope,
     repo: session.repo || repo,
+    config: effectiveConfig,
   })
   if (matchedSkills.length > 0) {
     if (activeTaskId) {
@@ -238,7 +239,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
   let budgetSpec = getContextBudgetSpec(budgetTier)
   let skillsPrompt = buildSkillsText(budgetTier)
   let activeTools = strategy.activeTools
-  let activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
+  const allToolDefsByName = new Map(combinedTools.map((tool) => [tool.function.name, tool]))
   let allowedToolNames = strategy.allowedToolNames
   const toolParamNames = new Map(combinedTools.map((tool) => [tool.function.name, Object.keys(tool.function.parameters?.properties || {})]))
   const buildSystemHistory = (history: AgentChatMessage[], tierOverride = budgetTier) => {
@@ -423,7 +424,6 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
         budgetSpec = getContextBudgetSpec(budgetTier)
         skillsPrompt = buildSkillsText(budgetTier)
         activeTools = strategy.activeTools
-        activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
         allowedToolNames = strategy.allowedToolNames
         requestHistory = buildSystemHistory(updatedHistory)
         traceBase.toolNames = activeTools.map((t) => t.function.name)
@@ -508,7 +508,7 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
 
       const preparedCalls = []
       for (const tc of toolCalls) {
-        const call = prepareTurnToolCall(tc, activeToolDefsByName.get(tc.function.name))
+        const call = prepareTurnToolCall(tc, allToolDefsByName.get(tc.function.name))
         preparedCalls.push({ ...call, ...(await branchAudit.prepare(call.toolName, call.parsedArgs, history, allowedToolNames, navigated)) })
       }
 
@@ -696,7 +696,6 @@ export async function executeClientAgentTurn(params: ExecuteClientAgentTurnParam
       })
       if (expandedTools) {
         activeTools = expandedTools
-        activeToolDefsByName = new Map(activeTools.map((tool) => [tool.function.name, tool]))
       }
       const forceCompactSynth = shouldForceCompactSynthesis({
         isSplit: strategy.isSplit,

@@ -187,8 +187,23 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
   }
 
   if (toolName === 'inspect_code_issue') {
+    const rawFile = String(args.file || '').trim()
+    const isKnownExtensionlessFile = /^(?:Dockerfile|Makefile|Jenkinsfile|Procfile|Gemfile|Rakefile|Vagrantfile|Brewfile|Podfile|LICENSE|README|CHANGELOG|AUTHORS|NOTICE)$/i.test(
+      rawFile
+    )
+    if (
+      !rawFile ||
+      /^(?:unknown|none|n\/a|null|undefined|未提供|未知|无)/i.test(rawFile) ||
+      /^[0-9a-f]{7,64}$/i.test(rawFile) ||
+      (!/[/.]/.test(rawFile) && !isKnownExtensionlessFile)
+    ) {
+      return {
+        ok: false,
+        result: { error: `"${rawFile || 'empty'}" is not a valid repository file path. Pass an exact file path from the commit diff before calling inspect_code_issue.` },
+      }
+    }
     const annotation: AgentCodeAnnotation = {
-      file: String(args.file || ''),
+      file: rawFile,
       startLine: Number(args.startLine) || 1,
       endLine: args.endLine ? Number(args.endLine) : undefined,
       commitHash: args.commitHash ? String(args.commitHash) : undefined,
@@ -205,7 +220,37 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
   }
 
   if (toolName === 'spotlight_commits') {
-    const targets = (args.targets as SpotlightTarget[]) || []
+    const rawTargets = Array.isArray(args.targets) ? args.targets : []
+    const targets: SpotlightTarget[] = rawTargets
+      .map((entry): SpotlightTarget | null => {
+        if (typeof entry === 'string' && entry.trim()) {
+          const hash = entry.trim()
+          return {
+            hash,
+            shortHash: hash.slice(0, 7),
+            role: 'primary',
+            evidenceGrade: 'Fact',
+            reason: 'Highlighted commit',
+          }
+        }
+        if (entry && typeof entry === 'object' && typeof (entry as { hash?: unknown }).hash === 'string') {
+          const rec = entry as Partial<SpotlightTarget> & { hash: string }
+          const hash = rec.hash.trim()
+          if (!hash) return null
+          return {
+            hash,
+            shortHash: typeof rec.shortHash === 'string' && rec.shortHash.trim() ? rec.shortHash.trim() : hash.slice(0, 7),
+            role: rec.role === 'related' || rec.role === 'candidate' ? rec.role : 'primary',
+            evidenceGrade: rec.evidenceGrade === 'Derived' || rec.evidenceGrade === 'Hypothesis' ? rec.evidenceGrade : 'Fact',
+            reason: typeof rec.reason === 'string' && rec.reason.trim() ? rec.reason : 'Highlighted commit',
+            ...(typeof rec.subject === 'string' ? { subject: rec.subject } : {}),
+            ...(typeof rec.author === 'string' ? { author: rec.author } : {}),
+            ...(typeof rec.date === 'string' ? { date: rec.date } : {}),
+          }
+        }
+        return null
+      })
+      .filter((entry): entry is SpotlightTarget => entry !== null)
     return { ok: true, result: { message: `Spotlighted ${targets.length} commits in graph`, count: targets.length }, spotlightTargets: targets }
   }
 

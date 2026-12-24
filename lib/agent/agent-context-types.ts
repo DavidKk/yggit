@@ -22,8 +22,10 @@ import { DEFAULT_REDACTION_OPTIONS, type RedactionOptions } from './redact/types
 import type { AgentSessionSnapshot } from './session-history'
 import type { AgentCodeAnnotation, AgentSidebarAnnotation, SpotlightContextValue } from './spotlight-context'
 import { type SystemPromptConfigHint, withSystemPrompt } from './system-prompt'
+import { selectFixedSimpleToolsForSmallModel } from './tool-pruning'
 import { type AgentWorkspaceScope, filterToolsForWorkspaceScope } from './tool-scope'
 import { buildMcpToolDefinitions, type ToolExecutionResponse } from './tools'
+import { usesFixedSimpleSmallModelTools } from './turn-context-strategy'
 import {
   AGENT_PRESETS,
   type AgentChatMessage,
@@ -412,11 +414,19 @@ export async function loadClientTurnSkillsAndMcp(params: {
   baseTools: AgentToolDefinition[]
   workspaceScope?: AgentWorkspaceScope
   repo?: string
+  config?: Partial<Pick<EphemeralAgentConfig, 'provider' | 'isSmallModel'>>
 }): Promise<{
   matchedSkills: Awaited<ReturnType<typeof listSkills>>
   matchedSkillNames: string[]
   combinedTools: AgentToolDefinition[]
 }> {
+  if (usesFixedSimpleSmallModelTools(params.config)) {
+    const simpleTools = filterToolsForWorkspaceScope(selectFixedSimpleToolsForSmallModel(params.baseTools), {
+      workspaceScope: params.workspaceScope,
+      repo: params.repo,
+    })
+    return { matchedSkills: [], matchedSkillNames: [], combinedTools: simpleTools }
+  }
   let matchedSkillNames: string[] = []
   let matchedSkills: Awaited<ReturnType<typeof listSkills>> = []
   try {

@@ -18,18 +18,19 @@ export const metadata: Metadata = {
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { status, pathname } = await getServerAuthSession()
   const isAdminTarget = stripLocalPrefix(pathname || '').startsWith('/admin')
-  const isLocalClientRoute = driverModeFromPathname(pathname) === 'local' || isAdminTarget
 
-  if (isLocalClientRoute) {
-    // In Personal/Desktop Client mode, user login exists exclusively when a Team Server is configured.
-    if (isAdminTarget) {
-      const teamBinding = getClientTeamBindingStatus()
-      if (teamBinding.serverOrigin && !teamBinding.connected) {
-        const targetNext = pathname && pathname !== '/admin' ? pathname : '/admin/users'
-        redirect(`/login?next=${encodeURIComponent(targetNext)}`)
-      }
+  if (isAdminTarget) {
+    // In Personal/Desktop Client mode, /admin requires an active Team Server session (or explicit env-locked auth).
+    const teamBinding = getClientTeamBindingStatus()
+    if (teamBinding.serverOrigin && !teamBinding.connected) {
+      const targetNext = pathname && pathname !== '/admin' ? pathname : '/admin/users'
+      redirect(`/login?next=${encodeURIComponent(targetNext)}`)
     }
-  } else if (status.authEnabled && !status.user) {
+    if (!teamBinding.serverOrigin && status.authEnabled && !status.user) {
+      const targetNext = pathname && pathname !== '/admin' ? pathname : '/admin/users'
+      redirect(`/login?next=${encodeURIComponent(targetNext)}`)
+    }
+  } else if (process.env.YGGIT_AUTH_REQUIRED === '1' && driverModeFromPathname(pathname) === 'edge' && status.authEnabled && !status.user) {
     const nextParam = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : ''
     redirect(`/login${nextParam}`)
   }

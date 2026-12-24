@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 
+import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 import { canUseDisk } from '@/lib/service-mode'
 import { getClientTeamBindingStatus } from '@/services/team/client-binding'
@@ -206,11 +207,13 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
 
 export async function getAuthSessionStatus(request?: Request): Promise<AuthSessionStatus> {
   const config = getAuthRuntimeConfig()
-  const needsSetup = config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers() && !isEnvAdminConfigured()
+  const bypassSqliteForEdge = process.env.YGGIT_AUTH_REQUIRED !== '1' && Boolean(request && isUnprotectedEdgeClientRequest(request))
+  const authEnabled = bypassSqliteForEdge ? false : config.authEnabled
+  const needsSetup = !bypassSqliteForEdge && config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers() && !isEnvAdminConfigured()
   const user = request ? await resolveRequestAuthUser(request) : null
 
   return {
-    authEnabled: config.authEnabled,
+    authEnabled,
     envLocked: config.envLocked,
     authMode: config.authMode,
     signetEnabled: config.signetEnabled,
@@ -222,10 +225,36 @@ export async function getAuthSessionStatus(request?: Request): Promise<AuthSessi
   }
 }
 
+function isUnprotectedEdgeWorkspacePathname(pathname: string): boolean {
+  if (!pathname || pathname === '/api' || pathname.startsWith('/api/')) return false
+  const logical = stripLocalPrefix(pathname)
+  if (logical.startsWith('/admin') || logical === '/login' || logical === '/setup') return false
+  return driverModeFromPathname(pathname) === 'edge'
+}
+
+function isUnprotectedEdgeClientRequest(request: Request): boolean {
+  try {
+    if (isUnprotectedEdgeWorkspacePathname(new URL(request.url).pathname)) return true
+  } catch {
+    // Ignore malformed synthetic URLs
+  }
+  const referer = request.headers.get('referer')?.trim()
+  if (!referer) return false
+  try {
+    return isUnprotectedEdgeWorkspacePathname(new URL(referer).pathname)
+  } catch {
+    return false
+  }
+}
+
 /** Enforce login and RBAC permission check when authentication is enabled. */
 export async function assertAuthorizedRequest(request: Request, policyId: string): Promise<AuthUser | null> {
   const config = getAuthRuntimeConfig()
   if (!config.authEnabled) return null
+  // Pure browser Edge routes never require login unless explicitly locked by YGGIT_AUTH_REQUIRED=1
+  if (process.env.YGGIT_AUTH_REQUIRED !== '1' && !policyId.includes('/api/auth/') && isUnprotectedEdgeClientRequest(request)) {
+    return null
+  }
 
   const requiredPerm = resolveRequiredPermissionForPolicy(policyId)
   if (!requiredPerm) return null

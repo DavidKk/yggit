@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-24T08:17:39.727Z",
-  "toolsHash": "sha256:04e217a643f77db883cb566096a6f7bfa3f5b9949e99483ddf84a9e236d6a751",
+  "generatedAt": "2026-12-24T13:43:18.956Z",
+  "toolsHash": "sha256:5118ff1a88b781b885f05b3892428c23e0cf59762d47812614d41bbf2f0c24cb",
   "entries": [
     {
       "name": "analyze_project_groups",
@@ -100,8 +100,8 @@
       "name": "find_commits",
       "description": "Find commits by commit message keyword, author name, or date range.",
       "parametersText": "query: Keyword to search for in commit messages\nauthor: Author name or email pattern\nsince: Time filter, e.g. \"3 days ago\", \"1 week ago\"\nmaxCount: Maximum number of commits to return (default 20)",
-      "aliases": ["查找提交", "搜索commit", "某个作者的提交", "find commits"],
-      "contentHash": "sha256:d0ee4fa29d176a52ec50a6ec2f887ce473246d168e06636b409e694ff72e383c"
+      "aliases": ["查找提交", "搜索commit", "某个作者的提交", "上一个提交", "父提交", "find commits", "previous commit", "parent commit"],
+      "contentHash": "sha256:777c43d57e26e13ab8e01f2ffefa4e576348a50f674e26396785607b849c1d51"
     },
     {
       "name": "focus_branch",
@@ -557,10 +557,10 @@
     },
     {
       "name": "yggit_get_history_state",
-      "description": "Read the active center commit-graph state including loaded segments, active filters, selected commit or worktree, lineage highlight, and detected conflicts.",
-      "parametersText": "",
-      "aliases": ["提交图谱状态", "当前选中的提交", "history state"],
-      "contentHash": "sha256:7e3d0176df67b80ddd9a240c8653d389eeb3409bc245360de0476913fd9e95aa"
+      "description": "Read the active center commit-graph state including the inspected or selected commit (and its previous/parent commits), loaded segments, active filters, lineage highlight, and detected conflicts.",
+      "parametersText": "commitHash: Optional commit SHA or prefix to inspect (defaults to currently selected commit).",
+      "aliases": ["提交图谱状态", "当前选中的提交", "上一个提交", "父提交", "history state", "selected commit"],
+      "contentHash": "sha256:fcf78b347ecc79edaa5ec5c857373e0f75759f2b6da5d63d20b7342626fa5065"
     },
     {
       "name": "yggit_get_merge_lineage",
@@ -657,8 +657,8 @@
       "name": "yggit_list_loaded_commits",
       "description": "List commits currently loaded in the center commit graph with optional filtering for merges or conflict commits.",
       "parametersText": "offset\nlimit\nonlyMerges\nonlyConflicts",
-      "aliases": [],
-      "contentHash": "sha256:df4de6d863aac9073c1d79d3e3a8b89dbe2f298a93ab4d0179561fd0a0cd10fd"
+      "aliases": ["查看提交列表", "最近提交", "上一个提交", "前一个提交", "提交记录", "loaded commits", "recent commits"],
+      "contentHash": "sha256:ead6553cf8a14cb9a5fa7a373363b3ffebd99364e33bfa138f18149d728148c5"
     },
     {
       "name": "yggit_list_merge_requests",
@@ -930,8 +930,8 @@
       "name": "yggit_search_commits",
       "description": "Search commits by message, author, or hash. Uses deep native Git log search in local mode, and filters loaded commits in Edge/GitHub modes.",
       "parametersText": "query\nlimit",
-      "aliases": ["搜索提交历史", "深搜commit", "search commits"],
-      "contentHash": "sha256:f1a88fa5a859a6e9dfd3d6f489dfae303540075e777d4f4cffc1a93ff0aeff03"
+      "aliases": ["搜索提交历史", "查找提交", "查看提交", "上一个提交", "前一个提交", "父提交", "深搜commit", "search commits", "parent commit"],
+      "contentHash": "sha256:986a8f7c6ea10e5e1dee861eb9c65802959b26f156a25d24eb5d01196a5b8e1e"
     },
     {
       "name": "yggit_search_projects",

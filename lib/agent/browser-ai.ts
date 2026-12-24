@@ -47,7 +47,7 @@ When a tool call is needed from the Available tools list provided below, output 
 \`\`\`tool_code
 {"name": "<tool_name>", "arguments": {"targetBranch": "master"}}
 \`\`\`
-ONLY call tools that appear in the Available tools list provided in this request. NEVER invent tool names, and NEVER invoke destructive cleanup/delete/merge/sync tools unless the user explicitly requested that destructive operation and that tool is provided in Available tools. Reply concisely in Simplified Chinese when the user writes in Chinese.`
+ONLY call tools that appear in the Available tools list provided in this request. Once a [tool ...] result in the conversation already contains the facts needed for the latest User question, STOP calling tools and answer the latest User question directly in plain text (do NOT output another tool_code block; treat [Referenced message] only as context for which commit/branch is being asked about, not as an extra task to execute). Note: a commit's "previous commit" (上一个提交 / 父提交) is found in \`previousCommits\` / \`parentCommits\`, NOT the commit's own \`hash\`. NEVER invent tool names, and NEVER invoke destructive cleanup/delete/merge/sync tools unless the user explicitly requested that destructive operation and that tool is provided in Available tools. Reply concisely in Simplified Chinese when the user writes in Chinese.`
 
 /** Compact JSON tool payloads cleanly without amputating `total` / `count` / local branch summary fields. */
 function clipToolOutputForBrowserAi(raw: string, maxChars: number): string {
@@ -134,24 +134,37 @@ function buildCompactBrowserAiInput(
 ): { systemPrompt: string; promptText: string } {
   const synthOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Do NOT output any tool_code'))
   const plannerOnly = messages.some((m) => m.role === 'system' && m.content?.includes('Yggi Intent & Task Planner'))
-  const hasBranchAuditTool = messages.some((m) => m.role === 'system' && m.content?.includes('yggit_audit_branches('))
-  const extraSystem = messages
-    .filter((m) => m.role === 'system' && m.content && !m.content.includes('You are Git Agent, an expert Git diagnostic'))
-    .map((m) => {
-      let text = m.content.trim()
-      if (!hasBranchAuditTool && text.includes('- Branch Scope Follow-ups:')) {
-        text = text.replace(/\n?- Branch Scope Follow-ups:[^\n]*/g, '')
-      }
-      return text
-    })
-    .filter(Boolean)
-    .join('\n')
-    .slice(0, 4800)
+  const availableToolsLines = messages.filter((m) => m.role === 'system' && m.content?.trim().startsWith('Available tools:')).map((m) => m.content.trim())
+  const hasAvailableTools = availableToolsLines.length > 0
+  const hasBranchAuditTool = availableToolsLines.some((line) => line.includes('yggit_audit_branches('))
+  const synthSystemLines = synthOnly ? messages.filter((m) => m.role === 'system' && m.content?.includes('Do NOT output any tool_code')).map((m) => m.content.trim()) : []
+  const otherSystem = synthOnly
+    ? synthSystemLines.join('\n').slice(0, 1200)
+    : messages
+        .filter(
+          (m) =>
+            m.role === 'system' &&
+            m.content &&
+            !m.content.trim().startsWith('Available tools:') &&
+            !m.content.includes('You are Git Agent, an expert Git diagnostic') &&
+            !m.content.includes('You are Yggi, an embedded Git assistant')
+        )
+        .map((m) => {
+          let text = m.content.trim()
+          if (!hasBranchAuditTool && text.includes('- Branch Scope Follow-ups:')) {
+            text = text.replace(/\n?- Branch Scope Follow-ups:[^\n]*/g, '')
+          }
+          return text
+        })
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 2200)
+  const extraSystem = [...availableToolsLines, ...(otherSystem ? [otherSystem] : [])].join('\n\n')
 
   const today = new Date().toISOString().slice(0, 10)
   const basePrompt = plannerOnly
     ? 'You are Yggi Intent & Task Planner. Output strictly valid JSON only.'
-    : synthOnly
+    : synthOnly || !hasAvailableTools
       ? 'You are Yggi, a Git assistant in Yggdrasil. Do NOT output any tool_code or JSON tool block. Answer directly in plain concise text (reply in Simplified Chinese if the user writes in Chinese).'
       : COMPACT_BROWSER_AI_SYSTEM_PROMPT
   const systemPrompt = plannerOnly ? extraSystem || basePrompt : extraSystem ? `${basePrompt}\nToday: ${today}\n\n${extraSystem}` : `${basePrompt}\nToday: ${today}`

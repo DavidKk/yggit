@@ -36,7 +36,19 @@ export interface BranchQueryReport {
   summary?: string
 }
 
-const SINGLE_SHOT_READONLY_BRANCH_TOOLS = new Set(['get_merged_branches', 'get_unmerged_branches', 'get_today_merges', 'check_branch_containment'])
+const SINGLE_SHOT_READONLY_BRANCH_TOOLS = new Set([
+  'get_merged_branches',
+  'get_unmerged_branches',
+  'get_today_merges',
+  'check_branch_containment',
+  'find_commits',
+  'yggit_get_history_state',
+  'yggit_search_commits',
+  'yggit_get_merge_lineage',
+  'yggit_read_git_diff',
+  'yggit_list_git_branches',
+  'yggit_list_loaded_commits',
+])
 
 export function extractBranchQueryReportFromToolResult(toolName: string, result: unknown): BranchQueryReport | null {
   if (toolName !== 'get_merged_branches' && toolName !== 'get_unmerged_branches') return null
@@ -350,7 +362,7 @@ export function withForcedSynthesisPrompt(messages: AgentChatMessage[], forceSyn
       id: 'force_synth_sys',
       role: 'system',
       content:
-        'Do NOT output any tool_code or JSON tool call. Present the complete queried branch counts and concrete branch names concisely in the user query language (or the active supported UI language if unclear/unsupported) based on the tool result above.',
+        'Do NOT output any tool_code or JSON tool call. Directly answer the latest User question concisely in the user query language (or the active supported UI language if unclear/unsupported) based strictly on the tool result above — cite exact commit SHAs/subjects (using previousCommits/parentCommits when asked for the previous/parent commit) or complete branch counts and concrete branch names as requested.',
       createdAt: 0,
     },
     ...messages,

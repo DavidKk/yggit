@@ -115,60 +115,141 @@ function updateBranchListPref(repo: string, key: 'pinnedBranches' | 'hiddenBranc
   return next
 }
 
+async function hydrateParentCommitSummaries(
+  parentHashes: readonly string[],
+  commits: GitCommit[],
+  mode: GitDriverMode,
+  repo: string
+): Promise<Array<{ parentIndex: number; role: string; hash: string; short: string; subject?: string; author?: string; date?: string }>> {
+  const driver = getGitDriver(mode)
+  return Promise.all(
+    parentHashes.map(async (pHash, index) => {
+      const parentIndex = index + 1
+      const role = index === 0 ? 'first_parent_mainline' : 'merged_branch_parent'
+      const loadedParent = resolveLoadedCommit(commits, pHash)
+      if (loadedParent) {
+        return {
+          parentIndex,
+          role,
+          hash: loadedParent.hash,
+          short: loadedParent.short || loadedParent.hash.slice(0, 7),
+          subject: loadedParent.subject,
+          author: loadedParent.author,
+          date: loadedParent.date,
+        }
+      }
+      try {
+        const single = await driver.readLog({ repo, branch: pHash, take: 1, fast: true })
+        const resolved = single.commits[0]
+        if (resolved) {
+          return {
+            parentIndex,
+            role,
+            hash: resolved.hash,
+            short: resolved.short || resolved.hash.slice(0, 7),
+            subject: resolved.subject,
+            author: resolved.author,
+            date: resolved.date,
+          }
+        }
+      } catch {
+        // Preserve raw parent hash when offline or shallow
+      }
+      return { parentIndex, role, hash: pHash, short: pHash.slice(0, 7) }
+    })
+  )
+}
+
 export function buildGitHistoryTools(source: ReturnType<typeof sidebarToolSource>, getContext: () => GitHistoryToolContext | null): WebMcpToolDefinition[] {
   const tools: WebMcpToolDefinition[] = [
     readOnlyTool(
       'get_history_state',
-      'Read the active center commit-graph state including loaded segments, active filters, selected commit or worktree, lineage highlight, and detected conflicts.',
-      { type: 'object', properties: {}, additionalProperties: false },
+      'Read the active center commit-graph state including the inspected or selected commit (and its previous/parent commits), loaded segments, active filters, lineage highlight, and detected conflicts.',
+      {
+        type: 'object',
+        properties: {
+          commitHash: { type: 'string', description: 'Optional commit SHA or prefix to inspect (defaults to currently selected commit).' },
+        },
+        additionalProperties: false,
+      },
       getContext,
-      ({
-        view,
-        mode,
-        source: ctxSource,
-        commits,
-        segments,
-        hasMore,
-        hasPrev,
-        selectedHash,
-        selectedFile,
-        conflictViewActive,
-        highlighted,
-        lineageHashes,
-        conflicts,
-        filterBranches,
-        soloRemote,
-        locateStatus,
-      }) => ({
-        repo: view.displayPath || view.repo,
-        mode,
-        source: ctxSource,
-        currentBranch: view.head || view.branch || undefined,
-        headOid: view.headOid || undefined,
-        worktreeFiles: view.worktree?.files ?? 0,
-        loadedCommitCount: commits.length,
-        segments: segments.map((seg, index) => ({
-          index,
-          id: seg.id,
-          startIndex: seg.startIndex,
-          count: seg.commits.length,
-          hasMore: seg.hasMore,
-        })),
-        hasMore,
-        hasPrev,
-        filterBranches,
-        soloRemote,
-        selectedHash: selectedHash || null,
-        selectedTarget: selectedHash === GIT_WORKTREE_HASH ? 'worktree' : selectedHash ? 'commit' : 'none',
-        selectedFile: selectedFile || null,
-        conflictViewActive,
-        lineageHighlighted: highlighted,
-        lineageCommitCount: lineageHashes.length,
-        conflictCommitHashes: Object.entries(conflicts)
-          .filter(([, record]) => record?.hasConflict)
-          .map(([hash]) => hash),
-        locateStatus,
-      })
+      async (
+        {
+          view,
+          mode,
+          source: ctxSource,
+          commits,
+          segments,
+          hasMore,
+          hasPrev,
+          selectedHash,
+          selectedFile,
+          conflictViewActive,
+          highlighted,
+          lineageHashes,
+          conflicts,
+          filterBranches,
+          soloRemote,
+          locateStatus,
+        },
+        input
+      ) => {
+        const requestedHash = typeof input?.commitHash === 'string' && input.commitHash.trim() ? input.commitHash.trim() : ''
+        const lookupHash = requestedHash || (selectedHash && selectedHash !== GIT_WORKTREE_HASH ? selectedHash : '')
+        let selectedEntry = lookupHash ? resolveLoadedCommit(commits, lookupHash) : undefined
+        if (!selectedEntry && requestedHash && /^[a-f0-9]{4,64}$/i.test(requestedHash)) {
+          try {
+            const single = await getGitDriver(mode).readLog({ repo: view.repo, branch: requestedHash, take: 1, fast: true })
+            selectedEntry = single.commits[0]
+          } catch {
+            // Leave undefined if lookup fails
+          }
+        }
+        const hydratedParents = selectedEntry && selectedEntry.parents.length > 0 ? await hydrateParentCommitSummaries(selectedEntry.parents, commits, mode, view.repo) : []
+        const previousCommitSummary =
+          hydratedParents.length > 0
+            ? hydratedParents.map((p) => `Parent ${p.parentIndex} (${p.role}): ${p.short} (${p.hash})${p.subject ? ` - ${p.subject}` : ''}`).join('; ')
+            : 'Root commit (no parent/previous commit)'
+        const selectedCommit = selectedEntry
+          ? {
+              ...summarizeCommit(selectedEntry, conflicts[selectedEntry.hash]),
+              previousCommitSummary,
+              previousCommits: hydratedParents,
+              parentCommits: hydratedParents,
+            }
+          : null
+        return {
+          selectedCommit,
+          selectedHash: selectedEntry?.hash || selectedHash || null,
+          selectedTarget: selectedHash === GIT_WORKTREE_HASH && !requestedHash ? 'worktree' : selectedCommit ? 'commit' : 'none',
+          repo: view.displayPath || view.repo,
+          mode,
+          source: ctxSource,
+          currentBranch: view.head || view.branch || undefined,
+          headOid: view.headOid || undefined,
+          worktreeFiles: view.worktree?.files ?? 0,
+          loadedCommitCount: commits.length,
+          segments: segments.map((seg, index) => ({
+            index,
+            id: seg.id,
+            startIndex: seg.startIndex,
+            count: seg.commits.length,
+            hasMore: seg.hasMore,
+          })),
+          hasMore,
+          hasPrev,
+          filterBranches,
+          soloRemote,
+          selectedFile: selectedFile || null,
+          conflictViewActive,
+          lineageHighlighted: highlighted,
+          lineageCommitCount: lineageHashes.length,
+          conflictCommitHashes: Object.entries(conflicts)
+            .filter(([, record]) => record?.hasConflict)
+            .map(([hash]) => hash),
+          locateStatus,
+        }
+      }
     ),
     readOnlyTool(
       'list_loaded_commits',
@@ -250,11 +331,21 @@ export function buildGitHistoryTools(source: ReturnType<typeof sidebarToolSource
             commit.author.toLowerCase().includes(needle) ||
             commit.refs.some((ref) => ref.toLowerCase().includes(needle))
         )
+        const sliced = matched.slice(0, limit)
+        const items = await Promise.all(
+          sliced.map(async (commit, idx) => {
+            const summary = summarizeCommit(commit, conflicts[commit.hash])
+            if (idx >= 3 || commit.parents.length === 0) return summary
+            const parentCommits = await hydrateParentCommitSummaries(commit.parents, commits, mode, view.repo)
+            const previousCommitSummary = parentCommits.map((p) => `Parent ${p.parentIndex} (${p.role}): ${p.short} (${p.hash})${p.subject ? ` - ${p.subject}` : ''}`).join('; ')
+            return { ...summary, previousCommitSummary, previousCommits: parentCommits, parentCommits }
+          })
+        )
         return {
           scope: 'loaded_commits_only',
           query,
           count: matched.length,
-          items: matched.slice(0, limit).map((commit) => summarizeCommit(commit, conflicts[commit.hash])),
+          items,
         }
       }
     ),
@@ -519,7 +610,12 @@ export function buildGitHistoryTools(source: ReturnType<typeof sidebarToolSource
           compareBranchWithWorkdir(branch, isRemote)
           return { ok: true, branch, isRemote }
         }
-      ),
+      )
+    )
+  }
+
+  if (source === 'local') {
+    tools.push(
       readOnlyTool(
         'probe_rollback_impact',
         'Inspect downstream colleague commits, predicted dry-run conflicts, erased commits, and Merge re-merge silent-drop warnings before executing a rollback (local mode only).',
