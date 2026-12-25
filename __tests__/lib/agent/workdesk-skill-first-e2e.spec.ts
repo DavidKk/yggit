@@ -49,7 +49,13 @@ describe('Skill-first SOP & Scoped Tool Routing E2E', () => {
       availableTools: scopedWorkdeskTools,
       matchedSkills,
       signal: new AbortController().signal,
-      runPlannerStep: async () => ({ id: 'unused', content: '' }),
+      runPlannerStep: async () => ({
+        id: 'plan_clean_merged',
+        content: JSON.stringify({
+          intent: 'cleanup_or_delete',
+          tasks: [{ goal: paraphrasedPrompt, toolNames: ['execute_workdesk_batch', 'yggit_discover_tools'] }],
+        }),
+      }),
     })
 
     const activeNames = strategy.activeTools.map((t) => t.function.name)
@@ -116,7 +122,13 @@ describe('Skill-first SOP & Scoped Tool Routing E2E', () => {
       availableTools: scopedPool,
       matchedSkills: matched,
       signal: new AbortController().signal,
-      runPlannerStep: async () => ({ id: 'unused', content: '' }),
+      runPlannerStep: async () => ({
+        id: 'plan_ticket_sync',
+        content: JSON.stringify({
+          intent: 'mutate',
+          tasks: [{ goal: 'Run Ticket Sync Helper', toolNames: ['execute_workdesk_batch', 'mcp__jira__search_issues'] }],
+        }),
+      }),
     })
 
     const activeNames = strategy.activeTools.map((t) => t.function.name)

@@ -70,9 +70,22 @@ describe('Project Categorizer Engine', () => {
     expect(targetGroup).toBe('插件与扩展组件')
   })
 
-  it('correctly categorizes ops and infrastructure repositories', () => {
-    const proj: GitProjectView = {
+  it('correctly categorizes ops and infrastructure repositories while separating github.com projects', () => {
+    const enterpriseOpsProj: GitProjectView = {
       id: 'p5',
+      name: 'infra-gateway',
+      group: '个人项目',
+      host: 'gitlab',
+      localPath: '/Users/davidjones/Develop/ops/apps/infra-gateway',
+      httpsUrl: 'https://git.example.com/ops/infra-gateway.git',
+      local: true,
+      remote: true,
+      authorized: true,
+    }
+    expect(determineTargetGroup(enterpriseOpsProj).targetGroup).toBe('基础架构与运维')
+
+    const githubProj: GitProjectView = {
+      id: 'p6',
       name: 'yggdrasil',
       group: '个人项目',
       host: 'github',
@@ -82,9 +95,7 @@ describe('Project Categorizer Engine', () => {
       remote: true,
       authorized: true,
     }
-
-    const { targetGroup } = determineTargetGroup(proj)
-    expect(targetGroup).toBe('基础架构与运维')
+    expect(determineTargetGroup(githubProj).targetGroup).toBe('GitHub / 个人项目')
   })
 
   it('generates a complete ProjectGroupingPlan with distinct new groups to create', () => {
@@ -113,11 +124,11 @@ describe('Project Categorizer Engine', () => {
       },
       {
         id: '3',
-        name: 'yggdrasil',
+        name: 'infra-gateway',
         group: '个人项目',
-        host: 'github',
-        localPath: '/Users/davidjones/Develop/ops/apps/yggdrasil',
-        httpsUrl: 'https://github.com/DavidKk/yggit.git',
+        host: 'gitlab',
+        localPath: '/Users/davidjones/Develop/ops/apps/infra-gateway',
+        httpsUrl: 'https://git.example.com/org/team/ops/infra-gateway.git',
         local: true,
         remote: true,
         authorized: true,

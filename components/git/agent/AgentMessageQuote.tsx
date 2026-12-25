@@ -54,7 +54,7 @@ export function AgentMessageQuote({
   }
 
   const cardTitle = quote.title?.trim() || quote.content.trim().slice(0, 120)
-  const messageExcerpt = (quote.content?.trim() || quote.title?.trim() || '').replace(/\s+/g, ' ')
+  const messageExcerpt = (quote.title?.trim() || quote.content?.trim() || '').replace(/\s+/g, ' ')
   const locateLabel = t('gitAgent.jumpToOriginBtn') || 'Go to original'
   const prunedLabel = t('gitAgent.quotedOriginPruned') || 'Original outside history window'
 

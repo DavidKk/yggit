@@ -173,7 +173,7 @@ export function buildGitHistoryTools(source: ReturnType<typeof sidebarToolSource
         additionalProperties: false,
       },
       getContext,
-      async (
+      (
         {
           view,
           mode,
@@ -194,61 +194,89 @@ export function buildGitHistoryTools(source: ReturnType<typeof sidebarToolSource
         },
         input
       ) => {
-        const requestedHash = typeof input?.commitHash === 'string' && input.commitHash.trim() ? input.commitHash.trim() : ''
-        const lookupHash = requestedHash || (selectedHash && selectedHash !== GIT_WORKTREE_HASH ? selectedHash : '')
-        let selectedEntry = lookupHash ? resolveLoadedCommit(commits, lookupHash) : undefined
-        if (!selectedEntry && requestedHash && /^[a-f0-9]{4,64}$/i.test(requestedHash)) {
-          try {
-            const single = await getGitDriver(mode).readLog({ repo: view.repo, branch: requestedHash, take: 1, fast: true })
-            selectedEntry = single.commits[0]
-          } catch {
-            // Leave undefined if lookup fails
+        const formatState = (
+          selectedEntry: GitCommit | undefined,
+          hydratedParents: Array<{ parentIndex: number; role: string; hash: string; short: string; subject?: string; author?: string; date?: string }>,
+          requestedHash: string
+        ) => {
+          const previousCommitSummary =
+            hydratedParents.length > 0
+              ? hydratedParents.map((p) => `Parent ${p.parentIndex} (${p.role}): ${p.short} (${p.hash})${p.subject ? ` - ${p.subject}` : ''}`).join('; ')
+              : 'Root commit (no parent/previous commit)'
+          const selectedCommit = selectedEntry
+            ? {
+                ...summarizeCommit(selectedEntry, conflicts[selectedEntry.hash]),
+                previousCommitSummary,
+                previousCommits: hydratedParents,
+                parentCommits: hydratedParents,
+              }
+            : null
+          return {
+            selectedCommit,
+            selectedHash: selectedEntry?.hash || selectedHash || null,
+            selectedTarget: selectedHash === GIT_WORKTREE_HASH && !requestedHash ? 'worktree' : selectedCommit ? 'commit' : 'none',
+            repo: view.displayPath || view.repo,
+            mode,
+            source: ctxSource,
+            currentBranch: view.head || view.branch || undefined,
+            headOid: view.headOid || undefined,
+            worktreeFiles: view.worktree?.files ?? 0,
+            loadedCommitCount: commits.length,
+            segments: segments.map((seg, index) => ({
+              index,
+              id: seg.id,
+              startIndex: seg.startIndex,
+              count: seg.commits.length,
+              hasMore: seg.hasMore,
+            })),
+            hasMore,
+            hasPrev,
+            filterBranches,
+            soloRemote,
+            selectedFile: selectedFile || null,
+            conflictViewActive,
+            lineageHighlighted: highlighted,
+            lineageCommitCount: lineageHashes.length,
+            conflictCommitHashes: Object.entries(conflicts)
+              .filter(([, record]) => record?.hasConflict)
+              .map(([hash]) => hash),
+            locateStatus,
           }
         }
-        const hydratedParents = selectedEntry && selectedEntry.parents.length > 0 ? await hydrateParentCommitSummaries(selectedEntry.parents, commits, mode, view.repo) : []
-        const previousCommitSummary =
-          hydratedParents.length > 0
-            ? hydratedParents.map((p) => `Parent ${p.parentIndex} (${p.role}): ${p.short} (${p.hash})${p.subject ? ` - ${p.subject}` : ''}`).join('; ')
-            : 'Root commit (no parent/previous commit)'
-        const selectedCommit = selectedEntry
-          ? {
-              ...summarizeCommit(selectedEntry, conflicts[selectedEntry.hash]),
-              previousCommitSummary,
-              previousCommits: hydratedParents,
-              parentCommits: hydratedParents,
-            }
-          : null
-        return {
-          selectedCommit,
-          selectedHash: selectedEntry?.hash || selectedHash || null,
-          selectedTarget: selectedHash === GIT_WORKTREE_HASH && !requestedHash ? 'worktree' : selectedCommit ? 'commit' : 'none',
-          repo: view.displayPath || view.repo,
-          mode,
-          source: ctxSource,
-          currentBranch: view.head || view.branch || undefined,
-          headOid: view.headOid || undefined,
-          worktreeFiles: view.worktree?.files ?? 0,
-          loadedCommitCount: commits.length,
-          segments: segments.map((seg, index) => ({
-            index,
-            id: seg.id,
-            startIndex: seg.startIndex,
-            count: seg.commits.length,
-            hasMore: seg.hasMore,
-          })),
-          hasMore,
-          hasPrev,
-          filterBranches,
-          soloRemote,
-          selectedFile: selectedFile || null,
-          conflictViewActive,
-          lineageHighlighted: highlighted,
-          lineageCommitCount: lineageHashes.length,
-          conflictCommitHashes: Object.entries(conflicts)
-            .filter(([, record]) => record?.hasConflict)
-            .map(([hash]) => hash),
-          locateStatus,
+
+        const requestedHash = typeof input?.commitHash === 'string' && input.commitHash.trim() ? input.commitHash.trim() : ''
+        const lookupHash = requestedHash || (selectedHash && selectedHash !== GIT_WORKTREE_HASH ? selectedHash : '')
+        const loadedEntry = lookupHash ? resolveLoadedCommit(commits, lookupHash) : undefined
+        const needsAsyncCommitLookup = Boolean(!loadedEntry && requestedHash && /^[a-f0-9]{4,64}$/i.test(requestedHash))
+        const syncParents = loadedEntry && loadedEntry.parents.length > 0 ? loadedEntry.parents.map((pHash) => resolveLoadedCommit(commits, pHash)) : []
+        const hasUnloadedParent = Boolean(loadedEntry && syncParents.some((p) => !p))
+
+        if (!needsAsyncCommitLookup && !hasUnloadedParent) {
+          const hydratedSync = syncParents.map((loadedParent, index) => ({
+            parentIndex: index + 1,
+            role: index === 0 ? 'first_parent_mainline' : 'merged_branch_parent',
+            hash: loadedParent!.hash,
+            short: loadedParent!.short || loadedParent!.hash.slice(0, 7),
+            subject: loadedParent!.subject,
+            author: loadedParent!.author,
+            date: loadedParent!.date,
+          }))
+          return formatState(loadedEntry, hydratedSync, requestedHash)
         }
+
+        return (async () => {
+          let selectedEntry = loadedEntry
+          if (!selectedEntry && needsAsyncCommitLookup) {
+            try {
+              const single = await getGitDriver(mode).readLog({ repo: view.repo, branch: requestedHash, take: 1, fast: true })
+              selectedEntry = single.commits[0]
+            } catch {
+              // Leave undefined if lookup fails
+            }
+          }
+          const hydratedParents = selectedEntry && selectedEntry.parents.length > 0 ? await hydrateParentCommitSummaries(selectedEntry.parents, commits, mode, view.repo) : []
+          return formatState(selectedEntry, hydratedParents, requestedHash)
+        })()
       }
     ),
     readOnlyTool(

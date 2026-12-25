@@ -256,6 +256,7 @@ describe('GitKraken-style scrollable graph with sticky right node pinning & hove
       const mergeDot = host.querySelector<HTMLElement>('[data-git-node-hash="201cfbcc"]')!
       await act(async () => {
         mergeDot.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+        await new Promise((r) => setTimeout(r, 230))
       })
       const mergeCard = host.querySelector('[data-testid="graph-hover-card"]')!
       expect(mergeCard).not.toBeNull()
@@ -266,6 +267,7 @@ describe('GitKraken-style scrollable graph with sticky right node pinning & hove
       const normalDot = host.querySelector<HTMLElement>('[data-git-node-hash="1111111"]')!
       await act(async () => {
         normalDot.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+        await new Promise((r) => setTimeout(r, 230))
       })
       const commitCard = host.querySelector('[data-testid="graph-hover-card"]')!
       expect(commitCard.querySelector('[data-hover-actor="author"]')?.textContent).toContain('kangweibin')

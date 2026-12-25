@@ -46,21 +46,24 @@ it('shows a secondary branch badge and its node connector on pointer hover', asy
     expect(cell.className).not.toContain('bg-[color-mix')
     const warning = cell.querySelector('button')!
     expect(warning.className).toContain('text-fail')
+    const tipRow = host.querySelector('[data-git-commit-hash="other-tip"]')!
+    expect(tipRow.textContent).toContain('feature')
+    expect(host.querySelector('line[y1="39"]')).not.toBeNull()
     const row = host.querySelector('[data-git-commit-hash="other"]')!
-    const badge = row.querySelector('[title="feature"]')!
-    const connector = () => host.querySelector('line[y1="65"]')
-    expect(badge.classList.contains('hidden')).toBe(true)
-    expect(connector()).toBeNull()
+    const rowItem = row.closest('li')!
+    expect(row.querySelector('[title="feature"]')).toBeNull()
+    expect(host.querySelector('line[y1="65"]')).toBeNull()
+    expect(rowItem.getAttribute('data-hovered')).toBeNull()
     await act(async () => {
       row.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, relatedTarget: document.body }))
     })
-    expect(badge.classList.contains('hidden')).toBe(false)
-    expect(connector()).not.toBeNull()
+    expect(rowItem.getAttribute('data-hovered')).toBe('true')
+    expect(row.querySelector('[title="feature"]')).toBeNull()
+    expect(host.querySelector('line[y1="65"]')).toBeNull()
     await act(async () => {
       row.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }))
     })
-    expect(badge.classList.contains('hidden')).toBe(true)
-    expect(connector()).toBeNull()
+    expect(rowItem.getAttribute('data-hovered')).toBeNull()
   } finally {
     await act(async () => root.unmount())
     host.remove()

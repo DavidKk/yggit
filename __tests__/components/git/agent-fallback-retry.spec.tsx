@@ -102,7 +102,7 @@ describe('Fallback empty/tool-limit replies render clickable retry controls', ()
       )
     })
     const rendered = host.querySelector('#agent-msg-quote-user')
-    expect(rendered?.children[0].textContent).toBe('本地分支目录「merge」（7 个分支）')
+    expect(rendered?.children[0].textContent).toContain('本地分支目录「merge」（7 个分支）')
     expect(rendered?.children[1].textContent).toBe(request)
     const modelInput = formatReferencedUserMessage(request, message.quotedMessage)
     for (const branch of branches) {

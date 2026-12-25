@@ -327,7 +327,7 @@ describe('MR/PR API fail-closed policy & UI components', () => {
 
       const dialogOAuthBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.includes('OAuth Auth'))
       const dialogTokenBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.includes('Token Auth'))
-      const dialogRevokeBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.includes('Revoke Authorization'))
+      const dialogRevokeBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'Revoke')
       expect(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).some((b) => b.textContent?.trim() === 'Close')).toBe(false)
       expect(dialogOAuthBtn).toBeUndefined()
       expect(dialogTokenBtn).toBeUndefined()
@@ -378,7 +378,7 @@ describe('MR/PR API fail-closed policy & UI components', () => {
         )
       })
       const unauthBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
-      expect(unauthBtns.some((b) => b.textContent?.includes('Revoke Authorization'))).toBe(false)
+      expect(unauthBtns.some((b) => b.textContent?.trim() === 'Revoke')).toBe(false)
       const unauthTokenBtn = unauthBtns.find((b) => b.textContent?.includes('Token Auth'))
       expect(unauthTokenBtn).toBeTruthy()
       act(() => {
@@ -871,7 +871,7 @@ describe('MR/PR API fail-closed policy & UI components', () => {
 
         const footerButtons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('form button'))
         expect(footerButtons.some((b) => b.textContent?.trim() === 'Cancel')).toBe(false)
-        expect(footerButtons.some((b) => b.textContent?.trim() === 'Revoke Authorization')).toBe(false)
+        expect(footerButtons.some((b) => b.textContent?.trim() === 'Revoke')).toBe(false)
         const switchBtn = footerButtons.find((b) => b.textContent?.includes('Token Auth'))
         const submitIndex = footerButtons.findIndex((b) => b.textContent?.includes('Authorize'))
         expect(switchBtn?.className).toContain('bg-panel-2')
@@ -916,7 +916,7 @@ describe('MR/PR API fail-closed policy & UI components', () => {
         expect(document.body.querySelector<HTMLInputElement>('#mr-oauth-client-secret')?.disabled).toBe(true)
         const lockedButtons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('form button'))
         const lockedSwitchBtn = lockedButtons.find((b) => b.textContent?.includes('Token Auth'))
-        const lockedRevokeBtn = lockedButtons.find((b) => b.textContent?.trim() === 'Revoke Authorization')
+        const lockedRevokeBtn = lockedButtons.find((b) => b.textContent?.trim() === 'Revoke')
         const lockedSubmitBtn = lockedButtons.find((b) => b.textContent?.includes('Authorize'))
         expect(lockedSwitchBtn?.disabled).toBe(true)
         expect(lockedRevokeBtn?.disabled).toBe(false)
