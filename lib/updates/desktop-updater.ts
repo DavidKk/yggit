@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react'
 
 import { fetchGlobalActiveServerRuns } from '@/lib/agent/local-server-sync'
 import { type DesktopUpdateStateSnapshot, getYggitDesktopBridge, isDesktopApp } from '@/lib/desktop-bridge'
+import packageJson from '@/package.json'
 
 export interface DesktopUpdaterPrefs {
   /** Automatically check for signed official updates 10s after launch and every 6h; true by default. */
@@ -27,7 +28,7 @@ export const DEFAULT_DESKTOP_UPDATER_PREFS: DesktopUpdaterPrefs = Object.freeze(
 })
 
 const DEFAULT_UPDATE_STATE: DesktopUpdateStateSnapshot = Object.freeze({
-  currentVersion: '0.0.2',
+  currentVersion: packageJson.version,
   phase: 'idle',
   signatureVerified: false,
   writable: true,

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Yggit",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "identifier": "app.yggit.workbench",
   "build": {
     "devUrl": "http://127.0.0.1:9009",

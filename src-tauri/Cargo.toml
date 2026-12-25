@@ -1,6 +1,6 @@
 [package]
 name = "yggit-desktop"
-version = "0.0.2"
+version = "0.0.3"
 description = "Yggit Desktop Workbench Shell"
 authors = ["DavidJones"]
 license = "MIT"

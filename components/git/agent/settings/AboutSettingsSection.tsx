@@ -7,6 +7,7 @@ import { LuArrowUpRight, LuGithub, LuShieldCheck } from 'react-icons/lu'
 import { BrandMark } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
+import packageJson from '@/package.json'
 
 import { SettingsSectionCard } from './SettingsSectionCard'
 
@@ -50,7 +51,7 @@ export function AboutSettingsSection() {
             <div className="space-y-1 min-w-0">
               <div className="flex items-baseline gap-2">
                 <h2 className="font-display text-lg font-bold tracking-tight text-accent">Yggit</h2>
-                <span className="font-mono text-xs text-ink-soft">v0.0.2</span>
+                <span className="font-mono text-xs text-ink-soft">v{packageJson.version}</span>
               </div>
               <p className="text-xs text-ink">{t('gitAgent.aboutSubtitle') || 'Local-first Git visual workspace & intelligent engineering assistant'}</p>
               <p className="text-[11px] text-ink-soft">Yggdrasil · World Tree</p>
