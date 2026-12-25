@@ -76,6 +76,11 @@ export function projectAgentTaskItems(task: WorkdeskAgentTask): WorkItem[] {
       ...(match.targetBranch ? { targetBranch: match.targetBranch } : {}),
       ...(match.codeSnippet ? { codeSnippet: match.codeSnippet } : {}),
       ...(match.detailsUrl ? { detailsUrl: match.detailsUrl } : {}),
+      ...(match.projectGroup ? { projectGroup: match.projectGroup } : {}),
+      ...(match.author ? { author: match.author } : {}),
+      ...(match.authorEmail ? { authorEmail: match.authorEmail } : {}),
+      ...(typeof match.isMine === 'boolean' ? { isMine: match.isMine } : {}),
+      ...(typeof match.repoHasMyActivity === 'boolean' ? { repoHasMyActivity: match.repoHasMyActivity } : {}),
     },
   }))
 }

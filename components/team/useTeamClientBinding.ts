@@ -20,6 +20,10 @@ let inFlightAutoSync: Promise<void> | null = null
 let cachedClientBindingStatus: ClientTeamBindingStatus | null = null
 let cachedClientBindingLoaded = false
 
+export function getCachedTeamClientBindingStatus(): ClientTeamBindingStatus | null {
+  return cachedClientBindingStatus
+}
+
 export function dispatchTeamBindingUpdated(): void {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(YGGIT_TEAM_BINDING_UPDATED_EVENT))

@@ -39,6 +39,7 @@ import type { GitLogView, GitRemoteProbe, GitSelection } from '@/lib/git/types'
 import { isBoolean, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { buildSelfIdentitySet, computeRepoHasMyActivity, parseIdentityAliasEntries } from '@/lib/workdesk/author-identity'
 import { mergeWorkdeskIntoRepoInbox } from '@/lib/workdesk/repo-inbox'
 
 import { InboxTaskTooltipContent } from './InboxTooltipContent'
@@ -191,6 +192,11 @@ export function BranchInboxCollapsibleSection({ view, remoteUpdates = [], onView
       teamDirectory,
       currentTeamUsername: teamStatus.user?.username,
     })
+    const selfId = buildSelfIdentitySet([
+      { name: view.gitUser?.name, email: view.gitUser?.email, username: teamStatus.user?.username },
+      ...parseIdentityAliasEntries(workdeskInbox.taskFilter?.selfAliases),
+    ])
+    const repoHasMyActivity = computeRepoHasMyActivity(view, selfId)
     return mergeWorkdeskIntoRepoInbox({
       realtimeTasks,
       store: workdeskInbox.store,
@@ -198,6 +204,12 @@ export function BranchInboxCollapsibleSection({ view, remoteUpdates = [], onView
       ignoredTargets: workdeskInbox.ignoredTargets,
       repo: view.repo,
       displayPath: view.displayPath,
+      taskFilter: workdeskInbox.taskFilter,
+      projectGroup: workdeskInbox.projectGroup,
+      branches: view.branches,
+      gitUser: view.gitUser,
+      currentTeamUsername: teamStatus.user?.username,
+      repoHasMyActivity,
     })
   }, [
     cachedOpenMrs,
@@ -205,22 +217,13 @@ export function BranchInboxCollapsibleSection({ view, remoteUpdates = [], onView
     remoteUpdates,
     teamDirectory,
     teamStatus.user?.username,
-    view.branch,
-    view.branches,
-    view.caseIssues,
-    view.commits,
-    view.displayPath,
-    view.head,
-    view.primaryBranch,
-    view.remotes,
-    view.repo,
-    view.sensitiveFindings,
-    view.worktree,
-    view.worktrees,
+    view,
     warningsByBranch,
     workdeskInbox.agentTasks,
     workdeskInbox.ignoredTargets,
+    workdeskInbox.projectGroup,
     workdeskInbox.store,
+    workdeskInbox.taskFilter,
   ])
 
   const filterCounts = useMemo(() => {

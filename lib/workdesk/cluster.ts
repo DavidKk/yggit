@@ -639,5 +639,25 @@ export function clusterFindingsToCards(findings: Finding[], inMemoryDismissedIds
     })
   }
 
+  // Propagate author/owner identity & project group metadata from source findings onto clustered items
+  const findingById = new Map<string, Finding>(openFindings.map((f) => [f.id, f]))
+  for (const item of Object.values(items)) {
+    const primaryFinding = item.findingIds[0] ? findingById.get(item.findingIds[0]) : undefined
+    const details = (primaryFinding?.evidence?.details || {}) as Record<string, unknown>
+    const extraMeta: Record<string, string | number | boolean> = {}
+    if (typeof details.projectGroup === 'string' && details.projectGroup) extraMeta.projectGroup = details.projectGroup
+    if (typeof details.author === 'string' && details.author) extraMeta.author = details.author
+    if (typeof details.authorEmail === 'string' && details.authorEmail) extraMeta.authorEmail = details.authorEmail
+    if (typeof details.gitUserName === 'string' && details.gitUserName) extraMeta.gitUserName = details.gitUserName
+    if (typeof details.gitUserEmail === 'string' && details.gitUserEmail) extraMeta.gitUserEmail = details.gitUserEmail
+    if (typeof details.isMine === 'boolean') extraMeta.isMine = details.isMine
+    if (typeof details.isLocalSelfOwned === 'boolean') extraMeta.isLocalSelfOwned = details.isLocalSelfOwned
+    if (typeof details.isRepoSharedTask === 'boolean') extraMeta.isRepoSharedTask = details.isRepoSharedTask
+    if (typeof details.repoHasMyActivity === 'boolean') extraMeta.repoHasMyActivity = details.repoHasMyActivity
+    if (Object.keys(extraMeta).length > 0) {
+      item.meta = { ...extraMeta, ...(item.meta || {}) }
+    }
+  }
+
   return { cards, items }
 }

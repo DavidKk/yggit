@@ -31,6 +31,7 @@ export interface EdgeRefsSnapshot {
   remotes: GitRemoteBranch[]
   remoteSources: GitRemoteSource[]
   remoteUrl: string
+  gitUser?: { name?: string; email?: string }
 }
 
 const OID_LINE_RE = /^[0-9a-f]{40}$/i
@@ -297,7 +298,16 @@ export async function readEdgeRefsSnapshot(reader: EdgeRepositoryReader, perf?: 
     perf.tagsCount = tags.length
     perf.remotesCount = remotes.length
   }
-  return { currentBranch, headOid, branches, tags, remotes, remoteSources, remoteUrl }
+  return {
+    currentBranch,
+    headOid,
+    branches,
+    tags,
+    remotes,
+    remoteSources,
+    remoteUrl,
+    ...(configData.user ? { gitUser: configData.user } : {}),
+  }
 }
 
 async function resolveRemoteTrackingTarget(reader: EdgeRepositoryReader, rawBranch: string): Promise<{ remote: string; localBranch: string }> {

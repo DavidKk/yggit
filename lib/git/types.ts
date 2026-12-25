@@ -32,6 +32,7 @@ export type GitBranch = {
   behindPrimary?: number
   abandonment?: GitAbandonmentMetrics
   author?: string
+  authorEmail?: string
   date?: string
 }
 
@@ -203,6 +204,7 @@ export type GitLogView = {
   locatedIndex?: number
   marks: Record<string, BranchMark>
   worktree: GitWorktree | null
+  gitUser?: { name?: string; email?: string }
   /** True when returned from a fast-first-paint query before background worktree/hygiene enrichment completes. */
   dehydrated?: boolean
   sensitiveFindings?: RepoSensitiveFinding[]

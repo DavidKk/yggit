@@ -10,10 +10,22 @@ import { cn } from '@/lib/utils'
 export interface TagInputProps {
   value: string[]
   onChange: (tags: string[]) => void
+  /** Optional controlled draft value for autocomplete integrations. */
+  draft?: string
   onDraftChange?: (draft: string) => void
+  /** Non-removable tags displayed ahead of editable `value` tags (e.g. auto-detected Git identities). */
+  lockedTags?: string[]
+  /** Optional formatter mapping stored tag tokens to user-facing labels. */
+  formatTagLabel?: (tag: string) => string
+  /** Optional clear-all button rendered inline at the right end of the input box. */
+  clearable?: boolean
+  onClear?: () => void
+  clearLabel?: string
+  clearTestId?: string
   placeholder?: string
   addPlaceholder?: string
   commitOnSpace?: boolean
+  commitOnBlur?: boolean
   compact?: boolean
   disabled?: boolean
   invalid?: boolean
@@ -21,10 +33,13 @@ export interface TagInputProps {
   warn?: ReactNode
   className?: string
   id?: string
+  inputTestId?: string
   'aria-label'?: string
   maxTags?: number
   multiline?: boolean
   rows?: number
+  onFocus?: () => void
+  onBlur?: () => void
 }
 
 /**
@@ -41,10 +56,18 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
   {
     value = [],
     onChange,
+    draft,
     onDraftChange,
+    lockedTags = [],
+    formatTagLabel,
+    clearable = false,
+    onClear,
+    clearLabel = 'Clear',
+    clearTestId,
     placeholder = '输入内容后按 Enter 添加...',
     addPlaceholder = '+ 添加...',
     commitOnSpace = false,
+    commitOnBlur = true,
     compact = false,
     disabled = false,
     invalid = false,
@@ -52,10 +75,13 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
     warn,
     className,
     id,
+    inputTestId,
     'aria-label': ariaLabel,
     maxTags,
     multiline = false,
     rows,
+    onFocus,
+    onBlur,
   },
   forwardedRef
 ) {
@@ -66,17 +92,18 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
   const internalInputRef = useRef<HTMLInputElement>(null)
   const inputRef = (forwardedRef as React.RefObject<HTMLInputElement>) || internalInputRef
 
-  const [inputValue, setInputValue] = useState('')
+  const [internalDraft, setInternalDraft] = useState('')
+  const inputValue = draft !== undefined ? draft : internalDraft
 
   const isMultiline = multiline || (typeof rows === 'number' && rows > 1)
   const multilineHeightClass = rows ? (rows >= 5 ? 'min-h-36' : rows === 4 ? 'min-h-32' : rows === 3 ? 'min-h-24' : 'min-h-16') : isMultiline ? 'min-h-24' : 'min-h-8'
 
   const updateDraft = useCallback(
     (next: string) => {
-      setInputValue(next)
+      if (draft === undefined) setInternalDraft(next)
       onDraftChange?.(next)
     },
-    [onDraftChange]
+    [draft, onDraftChange]
   )
 
   const commitValue = useCallback(
@@ -148,9 +175,10 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
   }
 
   const handleBlur = () => {
-    if (inputValue.trim()) {
+    if (commitOnBlur && inputValue.trim()) {
       commitValue(inputValue)
     }
+    onBlur?.()
   }
 
   const removeTag = (indexToRemove: number) => {
@@ -158,6 +186,8 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
     onChange(value.filter((_, idx) => idx !== indexToRemove))
     inputRef.current?.focus()
   }
+
+  const totalTags = lockedTags.length + value.length
 
   const box = (
     <div
@@ -173,15 +203,27 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
         !error && !warn && className
       )}
     >
+      {lockedTags.map((tag, idx) => (
+        <span
+          key={`locked-${tag}-${idx}`}
+          className={cn(
+            'inline-flex items-center rounded-md border border-line/70 bg-panel-2/70 py-0 text-ink-muted select-none',
+            compact ? 'h-5 px-1.5 text-[11px]' : 'h-6 px-2 text-xs'
+          )}
+        >
+          <span className="max-w-[200px] truncate leading-none">{formatTagLabel ? formatTagLabel(tag) : tag}</span>
+        </span>
+      ))}
+
       {value.map((tag, idx) => (
         <span
           key={`${tag}-${idx}`}
           className={cn(
-            'inline-flex items-center rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)] border border-line/70 py-0 text-ink font-mono select-none',
+            'inline-flex items-center rounded-md bg-[color-mix(in_oklab,var(--ink)_8%,transparent)] border border-line/70 py-0 text-ink select-none',
             compact ? 'h-5 gap-1 px-1.5 text-[11px]' : 'h-6 gap-1.5 px-2 text-xs'
           )}
         >
-          <span className="max-w-[200px] truncate leading-none">{tag}</span>
+          <span className="max-w-[200px] truncate leading-none">{formatTagLabel ? formatTagLabel(tag) : tag}</span>
           {!disabled && (
             <button
               type="button"
@@ -190,7 +232,7 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
                 removeTag(idx)
               }}
               className="text-ink-soft hover:text-danger hover:bg-danger/10 rounded p-0.5 transition-colors cursor-pointer"
-              aria-label={`Remove ${tag}`}
+              aria-label={`Remove ${formatTagLabel ? formatTagLabel(tag) : tag}`}
             >
               <LuX className="size-3" aria-hidden="true" />
             </button>
@@ -202,20 +244,44 @@ export const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function Tag
         ref={inputRef}
         id={inputId}
         type="text"
+        autoComplete="off"
+        data-testid={inputTestId}
         disabled={disabled}
         value={inputValue}
+        onFocus={onFocus}
         onChange={(e) => updateDraft(e.target.value)}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
         onBlur={handleBlur}
-        placeholder={value.length === 0 ? placeholder : addPlaceholder}
+        placeholder={totalTags === 0 ? placeholder : addPlaceholder}
         aria-label={ariaLabel || placeholder}
         className={cn(
-          'min-w-[5.5rem] flex-1 appearance-none border-none bg-transparent px-1 leading-normal text-ink placeholder:text-ink-soft/70 outline-none',
-          compact ? 'h-5 font-mono text-[11px]' : 'h-6 text-xs',
+          'min-w-[5rem] flex-1 appearance-none border-none bg-transparent px-1 leading-normal text-ink placeholder:text-ink-soft/70 outline-none',
+          compact ? 'h-5 text-[11px]' : 'h-6 text-xs',
           controlDisabled
         )}
       />
+
+      {clearable && !disabled && (value.length > 0 || inputValue.length > 0) && (
+        <button
+          type="button"
+          data-testid={clearTestId}
+          aria-label={clearLabel}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation()
+            updateDraft('')
+            if (onClear) {
+              onClear()
+            } else {
+              onChange([])
+            }
+          }}
+          className="ml-auto inline-flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded text-ink-soft transition-colors hover:bg-panel-2 hover:text-ink"
+        >
+          <LuX className="size-3" aria-hidden="true" />
+        </button>
+      )}
     </div>
   )
 

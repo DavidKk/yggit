@@ -5,7 +5,7 @@ export interface RepoProbeFingerprint {
   checkedAt: number
 }
 
-const STORAGE_KEY_PREFIX = 'yggit.workdesk.probe.v1.'
+const STORAGE_KEY_PREFIX = 'yggit.workdesk.probe.v2.'
 export const FINGERPRINT_FORCE_RECHECK_MS = 60 * 60 * 1000 // Force full check at most once per hour
 
 export function loadProbeFingerprints(mode: GitDriverMode): Record<string, RepoProbeFingerprint> {

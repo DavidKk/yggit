@@ -10,9 +10,15 @@ export interface EdgeGitBranchUpstream {
   merge: string
 }
 
+export interface EdgeGitUserConfig {
+  name?: string
+  email?: string
+}
+
 export interface EdgeGitConfigData {
   remotes: EdgeGitRemoteConfig[]
   branchUpstreams: Map<string, EdgeGitBranchUpstream>
+  user?: EdgeGitUserConfig
 }
 
 interface FsReadOnlyLike {
@@ -60,8 +66,10 @@ function unquoteGitConfigValue(raw: string): string {
 export function parseGitConfigText(text: string): EdgeGitConfigData {
   const remoteMap = new Map<string, string>()
   const branchUpstreams = new Map<string, EdgeGitBranchUpstream>()
+  let userName = ''
+  let userEmail = ''
 
-  let currentKind: 'remote' | 'branch' | '' = ''
+  let currentKind: 'remote' | 'branch' | 'user' | '' = ''
   let currentName = ''
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -81,6 +89,9 @@ export function parseGitConfigText(text: string): EdgeGitConfigData {
       if ((section === 'remote' || section === 'branch') && subsection) {
         currentKind = section
         currentName = subsection
+      } else if (section === 'user' && !subsection) {
+        currentKind = 'user'
+        currentName = 'user'
       } else {
         currentKind = ''
         currentName = ''
@@ -101,12 +112,23 @@ export function parseGitConfigText(text: string): EdgeGitConfigData {
       if (key === 'remote') prev.remote = value
       else if (key === 'merge') prev.merge = value
       branchUpstreams.set(currentName, prev)
+    } else if (currentKind === 'user' && value) {
+      if (key === 'name' && !userName) userName = value
+      else if (key === 'email' && !userEmail) userEmail = value
     }
   }
 
   return {
     remotes: Array.from(remoteMap.entries()).map(([remote, url]) => ({ remote, url })),
     branchUpstreams,
+    ...(userName || userEmail
+      ? {
+          user: {
+            ...(userName ? { name: userName } : {}),
+            ...(userEmail ? { email: userEmail } : {}),
+          },
+        }
+      : {}),
   }
 }
 

@@ -7,6 +7,7 @@ import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { GitLogView, GitProjectView } from '@/lib/git/types'
 import { createScopedLogger } from '@/lib/logger'
+import { enrichRepoFindingsWithIdentity } from '@/lib/workdesk/author-identity'
 import { clusterFindingsToCards } from '@/lib/workdesk/cluster'
 import { detectBranchAndStashHygiene } from '@/lib/workdesk/detectors/branch-hygiene'
 import { detectDefaultBranchSync } from '@/lib/workdesk/detectors/branch-sync'
@@ -121,7 +122,7 @@ function evaluateRepoDetectors(project: GitProjectView, logView: GitLogView): Fi
   findings.push(...detectMergeIntegration({ project, logView }))
   findings.push(...detectStandardHygiene({ project, logView }))
   findings.push(...detectCodeReview({ project, logView }))
-  return suppressIgnoredFindings(findings)
+  return enrichRepoFindingsWithIdentity(suppressIgnoredFindings(findings), project, logView)
 }
 
 class WorkdeskEngine {

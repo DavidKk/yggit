@@ -26,9 +26,14 @@ export interface WorkdeskAgentTaskMatch {
   matchedAt: number
   repoKey: string
   repoAlias: string
+  projectGroup?: string
   branch?: string
   targetBranch?: string
   commit?: string
+  author?: string
+  authorEmail?: string
+  isMine?: boolean
+  repoHasMyActivity?: boolean
   paths?: string[]
   codeSnippet?: string
   severity: 'blocking' | 'warning' | 'info'

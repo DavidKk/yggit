@@ -465,4 +465,28 @@ export interface WorkdeskMessages {
     filterAwareness: string
     filterStandard: string
   }
+  filter?: {
+    ownerBtn: string
+    ownerMine: string
+    authorAutocompletePlaceholder: string
+    clearOwnerBtn: string
+    identitySettingsBtn: string
+    identityConfigHeading: string
+    identityEmptyHint: string
+    identityInputPlaceholder: string
+    foldedBoardSummary: string
+    expandFoldedAction: string
+    collapseFoldedAction: string
+    foldedDetailHeading: string
+    scopeBtn: string
+    searchPlaceholder: string
+    groupsHeading: string
+    reposHeading: string
+    clearScopeBtn: string
+    severityAll: string
+    severityWarnUp: string
+    severityBlocking: string
+    resetBtn: string
+    detailActiveHint: string
+  }
 }

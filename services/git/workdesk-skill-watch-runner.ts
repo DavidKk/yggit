@@ -15,6 +15,7 @@ import {
   type WorkdeskAgentTask,
   type WorkdeskAgentTaskMatch,
 } from '@/lib/workdesk/agent-tasks'
+import { buildSelfIdentitySet, matchesAuthorIdentity } from '@/lib/workdesk/author-identity'
 import { hasUserActiveOverrideInList, isWorkdeskTargetIgnoredInList } from '@/lib/workdesk/ignored-targets'
 import { redactSensitiveContentForAi } from '@/lib/workdesk/sensitive-commit-guard'
 import { findGlobalActiveRunByTaskId } from '@/services/agent/active-runs-registry'
@@ -49,6 +50,8 @@ export interface LocalBranchStatus {
   ahead: number
   behind: number
   gone: boolean
+  author?: string
+  authorEmail?: string
 }
 
 export interface UnpushedBranchCommitDigest {
@@ -62,6 +65,10 @@ export interface LocalRepoWatchContext {
   repoKey: string
   repoAlias: string
   repoPath: string
+  projectGroup?: string
+  gitUserName?: string
+  gitUserEmail?: string
+  repoHasMyActivity?: boolean
   currentBranch: string
   defaultBranch?: string
   dirtyPaths: string[]
@@ -123,12 +130,14 @@ export async function probeLocalRepoWatchContext(project: GitProjectView, capabi
   const repoKey = project.id || repoPath
   const repoAlias = project.label || project.name || path.basename(repoPath)
 
-  const [branchOut, originHeadOut, porcelainOut, refsOut, caseAudit] = await Promise.all([
+  const [branchOut, originHeadOut, porcelainOut, refsOut, caseAudit, gitUserNameOut, gitUserEmailOut] = await Promise.all([
     runReadOnlyGit(repoPath, ['symbolic-ref', '--short', 'HEAD']).catch(() => 'HEAD'),
     runReadOnlyGit(repoPath, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(() => ''),
     runReadOnlyGit(repoPath, ['status', '--porcelain', '-uall']).catch(() => ''),
-    runReadOnlyGit(repoPath, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%00%(upstream:short)%00%(upstream:track)']).catch(() => ''),
+    runReadOnlyGit(repoPath, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%00%(upstream:short)%00%(upstream:track)%00%(authorname)%00%(authoremail)']).catch(() => ''),
     inspectLocalCaseIssues(repoPath).catch(() => ({ coreIgnoreCase: false, issues: [] })),
+    runReadOnlyGit(repoPath, ['config', 'user.name']).catch(() => ''),
+    runReadOnlyGit(repoPath, ['config', 'user.email']).catch(() => ''),
   ])
 
   const currentBranch = branchOut.trim() || 'HEAD'
@@ -142,11 +151,23 @@ export async function probeLocalRepoWatchContext(project: GitProjectView, capabi
   const branches: LocalBranchStatus[] = []
   for (const line of refsOut.split(/\r?\n/)) {
     if (!line.trim()) continue
-    const [name, upstream = '', track = ''] = line.split('\0')
+    const [name, upstream = '', track = '', rawAuthor = '', rawEmail = ''] = line.split('\0')
     if (!name) continue
     const parsed = parseTrack(track)
-    branches.push({ name, ...(upstream ? { upstream } : {}), ...parsed })
+    const author = rawAuthor.trim()
+    const authorEmail = rawEmail.trim().replace(/^<|>$/g, '')
+    branches.push({
+      name,
+      ...(upstream ? { upstream } : {}),
+      ...(author ? { author } : {}),
+      ...(authorEmail ? { authorEmail } : {}),
+      ...parsed,
+    })
   }
+
+  const gitUserName = gitUserNameOut.trim()
+  const gitUserEmail = gitUserEmailOut.trim()
+  const selfId = buildSelfIdentitySet([{ name: gitUserName, email: gitUserEmail }])
 
   const originHeadShort = originHeadOut.trim().replace(/^origin\//, '')
   const defaultBranch =
@@ -213,10 +234,21 @@ export async function probeLocalRepoWatchContext(project: GitProjectView, capabi
     contractSignals.slice(0, 200),
   ].join('::')
 
+  const repoHasMyActivity =
+    dirtyPaths.length > 0 ||
+    Boolean(stashes?.length) ||
+    branches.some(
+      (b) => b.name !== defaultBranch && !b.gone && Boolean(b.author || b.authorEmail) && matchesAuthorIdentity({ author: b.author, authorEmail: b.authorEmail }, selfId)
+    )
+
   return {
     repoKey,
     repoAlias,
     repoPath,
+    projectGroup: (project.group || '').trim() || '个人项目',
+    ...(gitUserName ? { gitUserName } : {}),
+    ...(gitUserEmail ? { gitUserEmail } : {}),
+    repoHasMyActivity,
     currentBranch,
     ...(defaultBranch ? { defaultBranch } : {}),
     dirtyPaths,
@@ -497,13 +529,30 @@ export async function evaluateAgentTaskWithPureAgent(
       const commit = typeof hit.commit === 'string' && hit.commit.trim() ? hit.commit.trim() : matchedRepo.unpushedBranches.find((u) => u.branch === branch)?.commits?.[0]?.oid
       const codeSnippet = typeof hit.codeSnippet === 'string' && hit.codeSnippet.trim() ? redactSensitiveContentForAi(hit.codeSnippet.trim().slice(0, 800)) : undefined
       const isDirtyRef = branch === matchedRepo.currentBranch && matchedRepo.dirtyPaths.length > 0
+      const branchMeta = matchedRepo.branches.find((b) => b.name === branch)
+      const selfId = buildSelfIdentitySet([{ name: matchedRepo.gitUserName, email: matchedRepo.gitUserEmail }])
+      const isPrimaryTarget = branch === matchedRepo.defaultBranch && !isDirtyRef
+      const matchAuthor = isDirtyRef ? matchedRepo.gitUserName || branchMeta?.author : branchMeta?.author
+      const matchEmail = isDirtyRef ? matchedRepo.gitUserEmail || branchMeta?.authorEmail : branchMeta?.authorEmail
+      const isMine = isDirtyRef
+        ? true
+        : isPrimaryTarget
+          ? Boolean(matchedRepo.repoHasMyActivity)
+          : matchAuthor || matchEmail
+            ? matchesAuthorIdentity({ author: matchAuthor, authorEmail: matchEmail }, selfId)
+            : Boolean(matchedRepo.repoHasMyActivity)
       matches.push({
         matchedAt: now,
         repoKey: matchedRepo.repoKey,
         repoAlias: matchedRepo.repoAlias,
+        ...(matchedRepo.projectGroup ? { projectGroup: matchedRepo.projectGroup } : {}),
         branch,
         ...(targetBranch && targetBranch !== branch ? { targetBranch } : {}),
         ...(commit ? { commit } : {}),
+        ...(matchAuthor ? { author: matchAuthor } : {}),
+        ...(matchEmail ? { authorEmail: matchEmail } : {}),
+        isMine,
+        repoHasMyActivity: Boolean(matchedRepo.repoHasMyActivity),
         ...(Array.isArray(hit.paths) && hit.paths.length > 0 ? { paths: hit.paths.map(String).filter(Boolean).slice(0, 12) } : {}),
         ...(codeSnippet ? { codeSnippet } : {}),
         severity,

@@ -51,7 +51,8 @@ export function parseGitLog(raw: string): GitCommit[] {
     .filter((commit) => commit.hash.length > 0)
 }
 
-export const GIT_BRANCH_REF_FORMAT = '%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)%00%(authorname)%00%(creatordate:iso-strict)'
+export const GIT_BRANCH_REF_FORMAT =
+  '%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(objectname)%00%(upstream:track,nobracket)%00%(authorname)%00%(creatordate:iso-strict)%00%(authoremail)'
 export const GIT_REMOTE_REF_FORMAT = '%(refname:short)%00%(objectname)%00%(authorname)%00%(creatordate:iso-strict)'
 
 /** `git for-each-ref refs/heads --format=...` */
@@ -61,7 +62,8 @@ export function parseGitBranches(raw: string): GitBranch[] {
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [name = '', upstream = '', head = '', tip = '', track = '', author = '', date = ''] = line.split('\0')
+      const [name = '', upstream = '', head = '', tip = '', track = '', author = '', date = '', rawAuthorEmail = ''] = line.split('\0')
+      const authorEmail = rawAuthorEmail.trim().replace(/^<|>$/g, '')
       let ahead: number | undefined
       let behind: number | undefined
       let gone: boolean | undefined
@@ -81,6 +83,7 @@ export function parseGitBranches(raw: string): GitBranch[] {
         behind,
         gone,
         ...(author ? { author } : {}),
+        ...(authorEmail ? { authorEmail } : {}),
         ...(date ? { date } : {}),
       }
     })

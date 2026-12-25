@@ -23,11 +23,14 @@ import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { projectAgentTaskItems, projectAgentTaskToCard, useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
 import { useWorkdeskMultiSelect } from './useWorkdeskMultiSelect'
+import { useWorkdeskTaskFilter } from './useWorkdeskTaskFilter'
 import { useWorkdeskWatchRunController } from './useWorkdeskWatchRunController'
 import { useWorkdeskWebMcp } from './useWorkdeskWebMcp'
 import { getCrAnalysis, getItemCardSummary, getItemProblemTitle, localizeWorkdeskSummary } from './workdesk-detail-helpers'
 import { CARD_I18N_MAP } from './WorkdeskCard'
 import { WorkdeskEvidencePanel } from './WorkdeskEvidencePanel'
+import { WorkdeskDetailFilterBanner } from './WorkdeskFilterBar'
+import { WorkdeskFoldedDetailItemsSection } from './WorkdeskFoldedNoiseSection'
 import { WORKDESK_DEAL_KEYFRAMES, WorkdeskTaskItemCard } from './WorkdeskTaskItemCard'
 import { WorkdeskTaskListHeader } from './WorkdeskTaskListHeader'
 
@@ -175,11 +178,24 @@ export function WorkdeskTaskDetailView({
     }
   }, [taskId, card, initialCard, matchedAgentTask])
 
-  // Get list of work items for this card
+  // Get list of work items for this card (filtered when Workdesk task filters are active)
+  const singleCardList = useMemo(() => (effectiveCard ? [effectiveCard] : []), [effectiveCard])
+  const { resetFilter: resetTaskFilter, evaluation: detailFilterEval } = useWorkdeskTaskFilter(singleCardList, effectiveItemsMap)
+  const unfilteredItemCount = useMemo(() => (effectiveCard ? effectiveCard.itemIds.filter((id) => Boolean(effectiveItemsMap[id])).length : 0), [effectiveCard, effectiveItemsMap])
   const taskItems = useMemo(() => {
     if (!effectiveCard) return []
-    return effectiveCard.itemIds.map((id) => effectiveItemsMap[id]).filter(Boolean)
-  }, [effectiveCard, effectiveItemsMap])
+    const targetCard = detailFilterEval.isActive ? detailFilterEval.filteredCards[0] : effectiveCard
+    if (!targetCard) return []
+    return targetCard.itemIds.map((id) => effectiveItemsMap[id]).filter(Boolean)
+  }, [detailFilterEval.filteredCards, detailFilterEval.isActive, effectiveCard, effectiveItemsMap])
+
+  const foldedTaskItems = useMemo(() => {
+    if (!effectiveCard || !detailFilterEval.isActive) return []
+    const foldedIds = detailFilterEval.foldedItemIdsByCard[effectiveCard.id] || []
+    return foldedIds.map((id) => effectiveItemsMap[id]).filter(Boolean)
+  }, [detailFilterEval.foldedItemIdsByCard, detailFilterEval.isActive, effectiveCard, effectiveItemsMap])
+
+  const allCardSelectableItems = useMemo(() => [...taskItems, ...foldedTaskItems], [foldedTaskItems, taskItems])
 
   const isMultiple = Boolean((effectiveCard && effectiveCard.itemIds && effectiveCard.itemIds.length > 1) || taskItems.length > 1)
 
@@ -188,22 +204,23 @@ export function WorkdeskTaskDetailView({
     if (initialItemId) setActiveItemId(initialItemId)
   }, [initialItemId])
 
-  // Ensure activeItemId stays scoped to items belonging to this task card
+  // Ensure activeItemId stays scoped to items belonging to this task card (including expandable folded items)
   useEffect(() => {
-    if (taskItems.length > 0) {
-      if (!activeItemId || !taskItems.some((item) => item.id === activeItemId)) {
-        const first = taskItems[0]
-        setActiveItemId(first.id)
+    if (allCardSelectableItems.length > 0) {
+      if (!activeItemId || !allCardSelectableItems.some((item) => item.id === activeItemId)) {
+        const first = taskItems[0] || foldedTaskItems[0]
+        if (first) setActiveItemId(first.id)
       }
     } else if (activeItemId) {
       setActiveItemId('')
     }
-  }, [taskItems, activeItemId])
+  }, [allCardSelectableItems, activeItemId, foldedTaskItems, taskItems])
 
-  const activeItem = taskItems.find((item) => item.id === activeItemId) || taskItems[0]
+  const activeItem = allCardSelectableItems.find((item) => item.id === activeItemId) || taskItems[0] || foldedTaskItems[0]
 
-  // Auto-return to Workdesk home once a rule task's remaining items are completely cleared
+  // Auto-return to Workdesk home once a rule task's remaining items are completely cleared (unless hidden by an active filter)
   useEffect(() => {
+    if (detailFilterEval.isActive) return
     if (matchedAgentTask || initialCard?.categorySource === 'agent' || taskId === 'standard-project-organization') return
     if (effectiveCard && taskItems.length > 0) return
     if (!settledEmptyRef.current && (isLoading || agentLoading)) return
@@ -214,7 +231,7 @@ export function WorkdeskTaskDetailView({
     } else {
       router.replace(modeHref('/workdesk'))
     }
-  }, [agentLoading, effectiveCard, initialCard?.categorySource, isLoading, matchedAgentTask, modeHref, onCollapse, router, taskId, taskItems.length])
+  }, [agentLoading, detailFilterEval.isActive, effectiveCard, initialCard?.categorySource, isLoading, matchedAgentTask, modeHref, onCollapse, router, taskId, taskItems.length])
 
   const cardTitle = useMemo(() => {
     if (!effectiveCard) return ''
@@ -645,6 +662,7 @@ export function WorkdeskTaskDetailView({
             onQuoteWholeCard={() => dispatchWorkdeskCardQuote({ card: effectiveCard, cardTitle, locale })}
             onCollapse={handleCollapse}
           />
+          {detailFilterEval.isActive && <WorkdeskDetailFilterBanner shownCount={taskItems.length} unfilteredCount={unfilteredItemCount} onResetFilter={resetTaskFilter} />}
 
           {/* Keyframes for Dealing Downwards and Gathering Upwards */}
           <style>{WORKDESK_DEAL_KEYFRAMES}</style>
@@ -709,7 +727,7 @@ export function WorkdeskTaskDetailView({
             })}
 
             {/* Empty Watch Matches Helper */}
-            {renderedItems.length === 0 && matchedAgentTask && (
+            {renderedItems.length === 0 && foldedTaskItems.length === 0 && matchedAgentTask && (
               <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line/60 bg-panel/40 px-3 py-6 text-center">
                 <span className="text-[11px] text-ink-muted">
                   {isWatchRunning
@@ -729,6 +747,18 @@ export function WorkdeskTaskDetailView({
                 <span className="mr-2 size-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
                 <span>{t('common.loading') || 'Loading more…'}</span>
               </div>
+            )}
+
+            {/* Non-Destructive Collapsible Folded Items (Other authors / noise-reduced items remain viewable) */}
+            {foldedTaskItems.length > 0 && (
+              <WorkdeskFoldedDetailItemsSection
+                foldedItems={foldedTaskItems}
+                primaryCount={taskItems.length}
+                activeItemId={activeItem?.id}
+                onItemClick={handleItemClick}
+                onQuoteItem={(item) => handleSendToAgent(item)}
+                t={t}
+              />
             )}
           </ScrollArea>
         </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { FORM_CONTROL_H } from '@/components/sk/control'
 import { Tooltip } from '@/components/sk/Tooltip/Tooltip'
@@ -9,10 +9,22 @@ import { cn } from '@/lib/utils'
 export type SegmentedNavItem<T extends string> = {
   id: T
   label: string
-  /** 有 icon 时展示图标，label 作 aria / tooltip */
+  /** Optional icon; when provided without `showLabel`, renders icon-only with label as aria/tooltip. */
   icon?: ReactNode
-  /** 对应内容面板；提供时自动关联 tab / tabpanel。 */
+  /** Keep text label visible alongside `icon`. */
+  showLabel?: boolean
+  /** Optional trailing icon rendered after the text label (e.g. dropdown chevron). */
+  trailingIcon?: ReactNode
+  /** Optional content panel ID; automatically wires tab/tabpanel ARIA linkage. */
   panelId?: string
+  /** Optional `data-testid` forwarded to the tab button. */
+  testId?: string
+  /** Optional tooltip shown on hover/focus (suppressed when `ariaExpanded` is true). */
+  tooltip?: string
+  /** Optional ref forwarded to the tab button (e.g. popover anchor). */
+  buttonRef?: Ref<HTMLButtonElement>
+  ariaExpanded?: boolean
+  ariaControls?: string
 }
 
 export type SegmentedNavSize = 'mini' | 'sm' | 'md'
@@ -33,9 +45,12 @@ type IndicatorState = { left: number; width: number; opacity: number }
 function measureIndicator(nav: HTMLElement, target: HTMLElement): IndicatorState {
   const navRect = nav.getBoundingClientRect()
   const targetRect = target.getBoundingClientRect()
+  const rawLeft = targetRect.left - navRect.left + nav.scrollLeft - nav.clientLeft
+  const left = Math.floor(rawLeft)
+  const right = Math.ceil(rawLeft + targetRect.width)
   return {
-    left: Math.round(targetRect.left - navRect.left + nav.scrollLeft - nav.clientLeft),
-    width: Math.round(targetRect.width),
+    left,
+    width: Math.max(0, right - left),
     opacity: 1,
   }
 }
@@ -59,7 +74,7 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
     setIndicator((prev) => (prev.left === next.left && prev.width === next.width && prev.opacity === next.opacity ? prev : next))
   }, [value])
 
-  const itemSignature = items.map((item) => item.id).join('\0')
+  const itemSignature = items.map((item) => `${item.id}:${item.label}:${item.showLabel ? 1 : 0}:${item.trailingIcon ? 1 : 0}`).join('\0')
 
   useLayoutEffect(() => {
     syncToActive()
@@ -70,6 +85,8 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
     const nav = navRef.current
     if (!nav || !ready) return
     const navElement = nav
+    const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
+    const active = navElement.querySelector<HTMLElement>(`${LINK_SELECTOR}[data-nav-id="${escaped}"]`)
 
     function handlePointerOver(event: PointerEvent) {
       const link = (event.target as HTMLElement).closest<HTMLElement>(LINK_SELECTOR)
@@ -100,6 +117,23 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
       syncToActive()
     }
 
+    let resizeObserver: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        syncToActive()
+      })
+      resizeObserver.observe(navElement)
+      if (active) resizeObserver.observe(active)
+    }
+
+    const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined
+    let activeMounted = true
+    if (fonts?.ready) {
+      void fonts.ready.then(() => {
+        if (activeMounted) syncToActive()
+      })
+    }
+
     navElement.addEventListener('pointerover', handlePointerOver)
     navElement.addEventListener('pointerleave', handlePointerLeave)
     navElement.addEventListener('focusin', handleFocusIn)
@@ -107,13 +141,15 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
     window.addEventListener('resize', handleResize)
 
     return () => {
+      activeMounted = false
+      resizeObserver?.disconnect()
       navElement.removeEventListener('pointerover', handlePointerOver)
       navElement.removeEventListener('pointerleave', handlePointerLeave)
       navElement.removeEventListener('focusin', handleFocusIn)
       navElement.removeEventListener('focusout', handleFocusOut)
       window.removeEventListener('resize', handleResize)
     }
-  }, [ready, syncToActive])
+  }, [ready, syncToActive, value])
 
   return (
     <nav
@@ -138,17 +174,20 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
       />
       {items.map((item) => {
         const active = item.id === value
-        const iconOnly = !!item.icon
+        const iconOnly = !!item.icon && !item.showLabel
         const btn = (
           <button
+            ref={item.buttonRef}
             type="button"
             role="tab"
             data-header-nav-link=""
             data-nav-id={item.id}
+            data-testid={item.testId}
             aria-label={item.label}
             aria-selected={active}
+            aria-expanded={item.ariaExpanded}
+            aria-controls={item.ariaControls ?? item.panelId}
             id={item.panelId ? `${item.panelId}-tab` : undefined}
-            aria-controls={item.panelId}
             tabIndex={active ? 0 : -1}
             className={cn(
               'relative z-[1] inline-flex h-full min-h-0 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[0.15rem] border-0 bg-transparent',
@@ -161,10 +200,10 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
                     ? 'w-7.5 px-0'
                     : 'w-8 px-0'
                 : size === 'mini'
-                  ? 'px-2 text-[0.72rem]'
+                  ? 'gap-1 px-2 text-[0.72rem]'
                   : size === 'sm'
-                    ? 'px-2.5 text-[0.75rem]'
-                    : 'px-3 text-[0.8125rem]',
+                    ? 'gap-1 px-2.5 text-[0.75rem]'
+                    : 'gap-1.5 px-3 text-[0.8125rem]',
               active && 'text-accent'
             )}
             onClick={() => onChange(item.id)}
@@ -191,12 +230,21 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
                 {item.icon}
               </span>
             ) : (
-              item.label
+              <>
+                {item.icon && (
+                  <span className={cn('inline-flex shrink-0 items-center justify-center [&_svg]:size-full', size === 'mini' ? 'size-3' : size === 'sm' ? 'size-3.5' : 'size-4')}>
+                    {item.icon}
+                  </span>
+                )}
+                <span className="truncate">{item.label}</span>
+                {item.trailingIcon && <span className="inline-flex shrink-0 items-center justify-center">{item.trailingIcon}</span>}
+              </>
             )}
           </button>
         )
-        return iconOnly ? (
-          <Tooltip key={item.id} content={item.label} placement="top" touchBehavior="passthrough">
+        const tooltipContent = item.ariaExpanded ? null : iconOnly ? item.label : item.tooltip
+        return tooltipContent ? (
+          <Tooltip key={item.id} content={tooltipContent} placement="top" touchBehavior="passthrough">
             {btn}
           </Tooltip>
         ) : (

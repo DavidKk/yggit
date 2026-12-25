@@ -104,7 +104,7 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     return { unchanged: true, signature }
   }
 
-  const [head, branchText, remoteText, stashText, worktreeText, status, page] = await Promise.all([
+  const [head, branchText, remoteText, stashText, worktreeText, status, page, gitUserNameRaw, gitUserEmailRaw] = await Promise.all([
     readHead(repo),
     git(repo, ['for-each-ref', 'refs/heads', `--format=${GIT_BRANCH_REF_FORMAT}`]),
     gitOptional(repo, ['for-each-ref', 'refs/remotes', `--format=${GIT_REMOTE_REF_FORMAT}`]),
@@ -112,6 +112,8 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     gitOptional(repo, ['worktree', 'list', '--porcelain']),
     readWorktree(repo),
     readLogPage(repo, '*', 0, 15).catch(() => ({ commits: [], hasMore: false })),
+    gitOptional(repo, ['config', 'user.name']),
+    gitOptional(repo, ['config', 'user.email']),
   ])
 
   const rawBranches = parseGitBranches(branchText)
@@ -134,6 +136,9 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     inspectLocalCaseIssues(repo).catch(() => null),
   ])
 
+  const gitUserName = gitUserNameRaw.trim()
+  const gitUserEmail = gitUserEmailRaw.trim()
+
   const logView: GitLogView = {
     repo,
     displayPath: repo,
@@ -150,6 +155,7 @@ export async function probeLocalRepoForWorkdesk(input: { repo: string; knownSign
     hasMore: page.hasMore,
     marks: {},
     worktree: status,
+    ...(gitUserName || gitUserEmail ? { gitUser: { ...(gitUserName ? { name: gitUserName } : {}), ...(gitUserEmail ? { email: gitUserEmail } : {}) } } : {}),
     ...(sensitiveScan && sensitiveScan.findings.length > 0 ? { sensitiveFindings: sensitiveScan.findings } : {}),
     ...(caseAudit && caseAudit.issues.length > 0 ? { caseIssues: caseAudit.issues } : {}),
   }

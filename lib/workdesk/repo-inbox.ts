@@ -1,6 +1,16 @@
 import type { RepoInboxSeverity, RepoInboxTask, RepoInboxTaskKind } from '@/lib/git/branch-inbox'
+import type { GitBranch } from '@/lib/git/types'
 import type { WorkdeskAgentTask, WorkdeskAgentTaskMatch } from '@/lib/workdesk/agent-tasks'
+import { buildSelfIdentitySet, matchesAuthorIdentity, parseIdentityAliasEntries, type SelfIdentitySet } from '@/lib/workdesk/author-identity'
 import { isWorkdeskTargetIgnoredInList } from '@/lib/workdesk/ignored-targets'
+import {
+  DEFAULT_WORKDESK_TASK_FILTER,
+  getNormalizedSelectedAuthors,
+  isWorkdeskTaskFilterActive,
+  matchesSpecificAuthorKey,
+  type WorkdeskSeverityFilterMode,
+  type WorkdeskTaskFilterState,
+} from '@/lib/workdesk/task-filter'
 import type { WorkdeskIgnoredTarget, WorkdeskStoreData, WorkItem } from '@/lib/workdesk/types'
 
 /**
@@ -76,6 +86,74 @@ function severityRank(severity: RepoInboxSeverity): number {
   return 0
 }
 
+function matchesInboxSeverity(severity: RepoInboxSeverity, mode: WorkdeskSeverityFilterMode): boolean {
+  if (mode === 'all') return true
+  if (mode === 'warning_up') return severity === 'fail' || severity === 'warn'
+  return severity === 'fail'
+}
+
+function matchesRealtimeTaskOwner(params: {
+  task: RepoInboxTask
+  filter: WorkdeskTaskFilterState
+  branches: readonly GitBranch[]
+  self: SelfIdentitySet
+  repoHasMyActivity: boolean
+}): boolean {
+  const { task, filter, branches, self, repoHasMyActivity } = params
+  if (filter.ownerMode === 'all') return true
+  const selectedAuthors = getNormalizedSelectedAuthors(filter)
+  const includeMine = Boolean(filter.includeMine)
+
+  const matchesMine = (): boolean => {
+    if (task.kind === 'worktree' || task.kind === 'sensitive') return true
+    if (task.kind === 'remote_update' || task.kind === 'case_issue') return repoHasMyActivity
+    const bMeta = task.branchName ? branches.find((b) => b.name === task.branchName) : undefined
+    const mrName = typeof task.mr?.author === 'string' ? task.mr.author : task.mr?.author?.name || task.mr?.author?.username
+    const mrUser = typeof task.mr?.author === 'object' ? task.mr?.author?.username : undefined
+    const a = bMeta?.author || mrName || task.meta?.ownerLabel || task.meta?.authorUsername
+    const e = bMeta?.authorEmail || mrUser || task.meta?.ownerUsername
+    if (a || e) return matchesAuthorIdentity({ author: a, authorEmail: e }, self)
+    return repoHasMyActivity
+  }
+
+  if (filter.ownerMode === 'mine' && selectedAuthors.length === 0) {
+    return matchesMine()
+  }
+
+  // Local working-tree edits & dirty secrets belong directly to the local developer
+  if (task.kind === 'worktree' || task.kind === 'sensitive') {
+    return includeMine && selectedAuthors.length > 0
+  }
+
+  // Shared repository-wide tasks follow the active-personal-repository rule
+  if (task.kind === 'remote_update' || task.kind === 'case_issue') {
+    return includeMine && selectedAuthors.length > 0 ? repoHasMyActivity : false
+  }
+
+  const branchMeta = task.branchName ? branches.find((b) => b.name === task.branchName) : undefined
+  const mrAuthorName = typeof task.mr?.author === 'string' ? task.mr.author : task.mr?.author?.name || task.mr?.author?.username
+  const mrAuthorUser = typeof task.mr?.author === 'object' ? task.mr?.author?.username : undefined
+  const author = branchMeta?.author || mrAuthorName || task.meta?.ownerLabel || task.meta?.authorUsername
+  const authorEmail = branchMeta?.authorEmail || mrAuthorUser || task.meta?.ownerUsername
+
+  if (filter.ownerMode === 'others') {
+    if ((author || authorEmail) && self.hasIdentity) {
+      return !matchesAuthorIdentity({ author, authorEmail }, self)
+    }
+    return false
+  }
+
+  if (selectedAuthors.length > 0) {
+    if (includeMine && matchesMine()) return true
+    if (author || authorEmail) {
+      return selectedAuthors.some((key) => matchesSpecificAuthorKey(author, authorEmail, key))
+    }
+    return false
+  }
+
+  return true
+}
+
 /**
  * Unifies real-time single-repo Git Inbox signals with persisted Workdesk rule cards
  * and Agent Watch task matches for the active repository.
@@ -83,6 +161,7 @@ function severityRank(severity: RepoInboxSeverity): number {
  * - Overlapping Workdesk cards are skipped when a fresher real-time Inbox task already covers them,
  *   while attaching `workdeskTaskId` onto the surviving real-time row for traceability.
  * - Repositories ignored inside Workdesk are hidden consistently across both sources.
+ * - Honors persisted Workdesk task filters (`ownerMode`, `groups`, `repos`, `repoQuery`, `severity`).
  */
 export function mergeWorkdeskIntoRepoInbox(params: {
   realtimeTasks: readonly RepoInboxTask[]
@@ -91,10 +170,46 @@ export function mergeWorkdeskIntoRepoInbox(params: {
   ignoredTargets?: readonly WorkdeskIgnoredTarget[]
   repo: string
   displayPath?: string
+  taskFilter?: WorkdeskTaskFilterState
+  projectGroup?: string
+  branches?: readonly GitBranch[]
+  gitUser?: { name?: string; email?: string }
+  currentTeamUsername?: string
+  repoHasMyActivity?: boolean
 }): RepoInboxTask[] {
-  const { realtimeTasks, store, agentTasks = [], ignoredTargets = [], repo, displayPath } = params
+  const {
+    realtimeTasks,
+    store,
+    agentTasks = [],
+    ignoredTargets = [],
+    repo,
+    displayPath,
+    taskFilter = DEFAULT_WORKDESK_TASK_FILTER,
+    projectGroup,
+    branches = [],
+    gitUser,
+    currentTeamUsername,
+    repoHasMyActivity = true,
+  } = params
   const effectiveIgnored = store?.ignoredTargets?.length ? [...store.ignoredTargets, ...ignoredTargets] : ignoredTargets
   const repoAlias = extractAliasFromRepo(repo, displayPath)
+  const filterActive = isWorkdeskTaskFilterActive(taskFilter)
+
+  if (filterActive) {
+    if (taskFilter.groups.length > 0 && projectGroup) {
+      const groupSet = new Set(taskFilter.groups.map((g) => g.toLowerCase()))
+      if (!groupSet.has(projectGroup.toLowerCase())) return []
+    }
+    if (taskFilter.repos.length > 0) {
+      const matchesSelectedRepo = taskFilter.repos.some((r) => matchesWorkdeskRepo({ repoId: r, repoAlias: r }, repo, displayPath))
+      if (!matchesSelectedRepo) return []
+    }
+  }
+
+  const self = buildSelfIdentitySet([{ name: gitUser?.name, email: gitUser?.email, username: currentTeamUsername }, ...parseIdentityAliasEntries(taskFilter.selfAliases)])
+  const selectedAuthors = getNormalizedSelectedAuthors(taskFilter)
+  const includeMineWithAuthors = Boolean(taskFilter.includeMine)
+  const queryNeedle = filterActive ? taskFilter.repoQuery.trim().toLowerCase() : ''
 
   // 1. Filter real-time tasks ignored in Workdesk and annotate canonical Workdesk task IDs
   const coveredWorkdeskIds = new Set<string>()
@@ -107,6 +222,14 @@ export function mergeWorkdeskIntoRepoInbox(params: {
     }
     if (canonicalId) {
       coveredWorkdeskIds.add(canonicalId)
+    }
+    if (filterActive) {
+      if (!matchesInboxSeverity(task.severity, taskFilter.severity)) continue
+      if (!matchesRealtimeTaskOwner({ task, filter: taskFilter, branches, self, repoHasMyActivity })) continue
+      if (queryNeedle) {
+        const hay = `${repoAlias} ${projectGroup || ''} ${task.branchName || ''} ${task.title} ${task.detail} ${task.meta?.ownerLabel || ''}`.toLowerCase()
+        if (!hay.includes(queryNeedle)) continue
+      }
     }
     merged.push({
       ...task,
@@ -127,8 +250,40 @@ export function mergeWorkdeskIntoRepoInbox(params: {
       if (isWorkdeskTargetIgnoredInList(effectiveIgnored, card.id, repo, repoAlias)) continue
 
       const matchedItems = card.itemIds.map((id) => itemsById.get(id)).filter((item): item is WorkItem => Boolean(item && matchesWorkdeskRepo(item, repo, displayPath)))
-      // Also match cards whose items array is empty/partial in pre-filtered server responses
-      const effectiveItems = matchedItems.length > 0 ? matchedItems : card.itemIds.length === 0 ? [] : repoItems.filter((item) => item.cardId === card.id)
+      const rawEffectiveItems = matchedItems.length > 0 ? matchedItems : card.itemIds.length === 0 ? [] : repoItems.filter((item) => item.cardId === card.id)
+      const effectiveItems = filterActive
+        ? rawEffectiveItems.filter((item) => {
+            const s = mapWorkItemSeverity(item.state)
+            if (!matchesInboxSeverity(s, taskFilter.severity)) return false
+            const author = typeof item.meta?.author === 'string' ? item.meta.author : undefined
+            const authorEmail = typeof item.meta?.authorEmail === 'string' ? item.meta.authorEmail : undefined
+            if (queryNeedle) {
+              const hay = `${repoAlias} ${projectGroup || ''} ${item.name} ${item.summary} ${author || ''}`.toLowerCase()
+              if (!hay.includes(queryNeedle)) return false
+            }
+            if (taskFilter.ownerMode === 'mine' && selectedAuthors.length === 0) {
+              if (item.meta?.isRepoSharedTask === true) return repoHasMyActivity
+              if (item.meta?.isLocalSelfOwned === true) return true
+              if ((author || authorEmail) && self.hasIdentity) return matchesAuthorIdentity({ author, authorEmail }, self)
+              if (typeof item.meta?.isMine === 'boolean') return item.meta.isMine
+              return repoHasMyActivity
+            }
+            if (taskFilter.ownerMode === 'others') {
+              if (item.meta?.isRepoSharedTask === true || item.meta?.isLocalSelfOwned === true) return false
+              if (author || authorEmail) return self.hasIdentity ? !matchesAuthorIdentity({ author, authorEmail }, self) : item.meta?.isMine === false
+              return item.meta?.isMine === false
+            }
+            if (selectedAuthors.length > 0) {
+              if (includeMineWithAuthors) {
+                if (item.meta?.isRepoSharedTask === true && repoHasMyActivity) return true
+                if (item.meta?.isLocalSelfOwned === true) return true
+                if ((author || authorEmail) && self.hasIdentity && matchesAuthorIdentity({ author, authorEmail }, self)) return true
+              }
+              return Boolean((author || authorEmail) && selectedAuthors.some((key) => matchesSpecificAuthorKey(author, authorEmail, key)))
+            }
+            return true
+          })
+        : rawEffectiveItems
       if (effectiveItems.length === 0) continue
 
       let topSeverity: RepoInboxSeverity = 'neutral'
@@ -166,7 +321,33 @@ export function mergeWorkdeskIntoRepoInbox(params: {
   for (const task of agentTasks) {
     if (!task.enabled) continue
     if (isWorkdeskTargetIgnoredInList(effectiveIgnored, task.id, repo, repoAlias)) continue
-    const matches = (task.lastResults || []).filter((m) => matchesWorkdeskRepo(m, repo, displayPath))
+    const rawMatches = (task.lastResults || []).filter((m) => matchesWorkdeskRepo(m, repo, displayPath))
+    const matches = filterActive
+      ? rawMatches.filter((m) => {
+          const s = mapMatchSeverity(m.severity)
+          if (!matchesInboxSeverity(s, taskFilter.severity)) return false
+          if (queryNeedle) {
+            const hay = `${repoAlias} ${projectGroup || ''} ${m.branch || ''} ${m.summary} ${m.author || ''}`.toLowerCase()
+            if (!hay.includes(queryNeedle)) return false
+          }
+          if (taskFilter.ownerMode === 'mine' && selectedAuthors.length === 0) {
+            if ((m.author || m.authorEmail) && self.hasIdentity) return matchesAuthorIdentity({ author: m.author, authorEmail: m.authorEmail }, self)
+            if (typeof m.isMine === 'boolean') return m.isMine
+            return repoHasMyActivity
+          }
+          if (taskFilter.ownerMode === 'others') {
+            if (m.author || m.authorEmail) return self.hasIdentity ? !matchesAuthorIdentity({ author: m.author, authorEmail: m.authorEmail }, self) : m.isMine === false
+            return m.isMine === false
+          }
+          if (selectedAuthors.length > 0) {
+            if (includeMineWithAuthors && (m.author || m.authorEmail) && self.hasIdentity && matchesAuthorIdentity({ author: m.author, authorEmail: m.authorEmail }, self)) {
+              return true
+            }
+            return Boolean((m.author || m.authorEmail) && selectedAuthors.some((key) => matchesSpecificAuthorKey(m.author, m.authorEmail, key)))
+          }
+          return true
+        })
+      : rawMatches
     if (matches.length === 0) continue
 
     let topSeverity: RepoInboxSeverity = 'accent'

@@ -343,6 +343,38 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
   }
   perf.commitsMs = Math.round(performance.now() - tCommitsStart)
 
+  // Enrich local branches with tip commit author/email/date/subject for Workdesk owner filtering in Edge mode
+  const commitByOid = new Map<string, GitCommit>(commits.map((c) => [c.hash, c]))
+  const enrichedBranches = await Promise.all(
+    branches.map(async (b, idx) => {
+      if (b.author || !b.tip) return b
+      const loaded = commitByOid.get(b.tip)
+      if (loaded) {
+        return {
+          ...b,
+          author: loaded.author,
+          ...(loaded.authorEmail ? { authorEmail: loaded.authorEmail } : {}),
+          date: b.date || loaded.date,
+        }
+      }
+      if (idx >= 64) return b
+      try {
+        const read = await git.readCommit({ fs, cache, dir: '/', oid: b.tip })
+        const author = read.commit.author?.name || undefined
+        const authorEmail = read.commit.author?.email || undefined
+        const date = read.commit.author?.timestamp ? new Date(read.commit.author.timestamp * 1000).toISOString() : undefined
+        return {
+          ...b,
+          ...(author ? { author } : {}),
+          ...(authorEmail ? { authorEmail } : {}),
+          ...(date && !b.date ? { date } : {}),
+        }
+      } catch {
+        return b
+      }
+    })
+  )
+
   let worktreeStatus: GitWorktree | null = null
   let deferredWorktreeScan = false
   const tWorktreeStatusStart = performance.now()
@@ -386,7 +418,8 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
     head: currentBranch,
     headOid,
     branch: currentBranch,
-    branches,
+    branches: enrichedBranches,
+    ...(refsSnapshot.gitUser ? { gitUser: refsSnapshot.gitUser } : {}),
     remotes,
     remoteSources,
     tags,

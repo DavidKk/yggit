@@ -22,7 +22,11 @@ import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
 
 import { projectAgentTasksToCards, useWorkdeskAgentTasks } from './useWorkdeskAgentTasks'
 import { useWorkdeskProgramTasks } from './useWorkdeskProgramTasks'
+import { useWorkdeskTaskFilter } from './useWorkdeskTaskFilter'
 import { CARD_I18N_MAP, getAgentWatchCardClasses, WorkdeskCard } from './WorkdeskCard'
+import { WorkdeskFilterBar } from './WorkdeskFilterBar'
+import { WorkdeskFoldedBoardSection } from './WorkdeskFoldedNoiseSection'
+import { WorkdeskIdentityConfigButton } from './WorkdeskOwnerFilterMenu'
 import { WorkdeskTaskDetailView } from './WorkdeskTaskDetailView'
 import { WorkdeskTopActions } from './WorkdeskTopActions'
 
@@ -365,9 +369,17 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   }, [undoToast])
 
   // Filter out hidden/dismissed/disabled program cards and append active custom Agent watch cards
-  const visibleCards = useMemo(() => {
+  const unfilteredVisibleCards = useMemo(() => {
     return [...cards.filter((c) => !c.hidden && !disabledProgramIds.has(c.id)), ...resolvedAgentCards]
   }, [cards, disabledProgramIds, resolvedAgentCards])
+
+  const allItemsMap = useMemo(() => {
+    return { ...itemsMap, ...agentItemsMap }
+  }, [agentItemsMap, itemsMap])
+
+  const { filter: taskFilter, patchFilter: patchTaskFilter, evaluation: filterEvaluation } = useWorkdeskTaskFilter(unfilteredVisibleCards, allItemsMap)
+  const visibleCards = filterEvaluation.filteredCards
+  const [showFoldedNoise, setShowFoldedNoise] = useState(false)
 
   const renderDraggableCard = (card: WorkCard, noWrapperMargin = false) => {
     const isTransitioning = transition?.cardId === card.id
@@ -383,10 +395,6 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       </div>
     )
   }
-
-  const allItemsMap = useMemo(() => {
-    return { ...itemsMap, ...agentItemsMap }
-  }, [agentItemsMap, itemsMap])
 
   // Track the exact rendered card width on the board to keep detail view cards 100% identical in size
   useEffect(() => {
@@ -429,7 +437,8 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     },
   ]
 
-  const activeCard = activeTaskId ? visibleCards.find((c) => c.id === activeTaskId) : undefined
+  const activeCard = activeTaskId ? visibleCards.find((c) => c.id === activeTaskId) || unfilteredVisibleCards.find((c) => c.id === activeTaskId) : undefined
+  const unfilteredActiveCard = activeTaskId ? unfilteredVisibleCards.find((c) => c.id === activeTaskId) || activeCard : undefined
 
   useWorkdeskWebMcp({
     scopeKey: 'board',
@@ -473,7 +482,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       {/* Hero Proxy Floating Card during transition */}
       {transition &&
         (() => {
-          const c = visibleCards.find((item) => item.id === transition.cardId)
+          const c = visibleCards.find((item) => item.id === transition.cardId) || filterEvaluation.foldedCards.find((item) => item.id === transition.cardId)
           if (!c) return null
           const i18nKey = CARD_I18N_MAP[c.id]
           const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
@@ -608,8 +617,12 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
             <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
           </div>
         ) : (
-          <div data-testid="workdesk-top-actions-row" className="mb-3 flex h-9 w-full shrink-0 items-center justify-end gap-2">
-            <WorkdeskTopActions />
+          <div data-testid="workdesk-top-actions-row" className="mb-3 flex min-h-9 w-full shrink-0 flex-wrap items-center justify-between gap-2">
+            <WorkdeskFilterBar filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <WorkdeskIdentityConfigButton filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} />
+              <WorkdeskTopActions />
+            </div>
           </div>
         )}
 
@@ -683,6 +696,19 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           })}
         </div>
 
+        {filterEvaluation.isActive && filterEvaluation.foldedItemCount > 0 && (
+          <WorkdeskFoldedBoardSection
+            foldedCards={filterEvaluation.foldedCards}
+            foldedItemCount={filterEvaluation.foldedItemCount}
+            expanded={showFoldedNoise}
+            onToggleExpanded={() => setShowFoldedNoise((prev) => !prev)}
+            onSelectFoldedCard={(cardId, firstItemId) => {
+              if (firstItemId) setSelectedItemId(firstItemId)
+              handleSelectCard(cardId)
+            }}
+          />
+        )}
+
         {/* Fallback centered single-line Undo Toast when rendered outside WorkspaceShell */}
         {undoToast && (
           <div className="pointer-events-none fixed inset-x-4 top-14 z-toast flex justify-center">
@@ -708,8 +734,8 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           <WorkdeskTaskDetailView
             taskId={activeTaskId}
             initialItemId={selectedItemId}
-            initialCard={activeCard}
-            initialItems={activeCard ? activeCard.itemIds.map((id) => allItemsMap[id]).filter(Boolean) : []}
+            initialCard={unfilteredActiveCard}
+            initialItems={unfilteredActiveCard ? unfilteredActiveCard.itemIds.map((id) => allItemsMap[id]).filter(Boolean) : []}
             initialWatchTask={agentTasks.find((tItem) => tItem.id === activeTaskId)}
             enableWebMcp={false}
             onCollapse={handleCollapseCard}

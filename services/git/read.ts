@@ -481,8 +481,10 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
   let status: GitWorktree | null = null
   let origin = ''
   let projectRemotes: Awaited<ReturnType<typeof getProjectRemotes>> = []
+  let gitUserNameRaw = ''
+  let gitUserEmailRaw = ''
   try {
-    ;[branchText, remoteText, tagText, stashText, worktreeText, submoduleText, page, status, origin, projectRemotes] = await Promise.all([
+    ;[branchText, remoteText, tagText, stashText, worktreeText, submoduleText, page, status, origin, projectRemotes, gitUserNameRaw, gitUserEmailRaw] = await Promise.all([
       git(repo, ['for-each-ref', 'refs/heads', `--format=${GIT_BRANCH_REF_FORMAT}`]),
       gitOptional(repo, ['for-each-ref', 'refs/remotes', `--format=${GIT_REMOTE_REF_FORMAT}`]),
       gitOptional(repo, ['for-each-ref', 'refs/tags', '--sort=-creatordate', '--format=%(refname:short)%00%(*objectname)%00%(objectname)']),
@@ -493,6 +495,8 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
       isFast ? Promise.resolve(null) : readWorktree(repo),
       originUrl(repo),
       getProjectRemotes(repo),
+      gitOptional(repo, ['config', 'user.name']),
+      gitOptional(repo, ['config', 'user.email']),
     ])
   } catch (error) {
     throw new Error(gitFailure(error))
@@ -525,6 +529,8 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
   const branch = requested && branches.some((item) => item.name === requested) ? requested : head
   const rawWorktreeEntries = buildWorktreeEntries(worktreeText, repo)
   const worktrees = isFast ? rawWorktreeEntries : await enrichWorktreeDirtyState(rawWorktreeEntries, repo, status)
+  const gitUserName = gitUserNameRaw.trim()
+  const gitUserEmail = gitUserEmailRaw.trim()
   return {
     repo,
     displayPath: displayPath(repo),
@@ -546,6 +552,7 @@ export async function readGitLog(input?: { repo?: string; branch?: string; ref?:
     startIndex,
     marks: readBranchMarks(repo),
     worktree: status,
+    ...(gitUserName || gitUserEmail ? { gitUser: { ...(gitUserName ? { name: gitUserName } : {}), ...(gitUserEmail ? { email: gitUserEmail } : {}) } } : {}),
     ...(isFast ? { dehydrated: true } : {}),
   }
 }
