@@ -520,5 +520,13 @@ export const workdeskPtBR: { workdesk: WorkdeskMessages } = {
       resetBtn: 'Redefinir filtros',
       detailActiveHint: 'Filtrado ({shown}/{total})',
     },
+    onboarding: {
+      stageTitle: 'Visão geral do Workdesk',
+      title: 'Nenhum repositório conectado',
+      desc: 'Adicione primeiro seu workspace Git local para detectar tarefas de branches, conflitos, padrões e revisões.',
+      hint: 'Após adicionar um repositório, as tarefas aparecem automaticamente nas quatro colunas.',
+      addRepoBtn: 'Adicionar repositório',
+      settingsBtn: 'Configurações',
+    },
   },
 }

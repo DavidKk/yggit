@@ -520,5 +520,13 @@ export const workdeskEs: { workdesk: WorkdeskMessages } = {
       resetBtn: 'Restablecer filtros',
       detailActiveHint: 'Filtrado ({shown}/{total})',
     },
+    onboarding: {
+      stageTitle: 'Resumen de Workdesk',
+      title: 'Aún no hay repositorios conectados',
+      desc: 'Agrega primero tu espacio Git local para detectar tareas de ramas, conflictos, estándares y revisiones.',
+      hint: 'Al agregar un repositorio, las tareas aparecerán automáticamente en las cuatro columnas.',
+      addRepoBtn: 'Ir a agregar repositorio',
+      settingsBtn: 'Ajustes de tareas',
+    },
   },
 }

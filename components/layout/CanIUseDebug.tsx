@@ -15,6 +15,7 @@ export function CanIUseDebug() {
     () => ({
       id: 'caniuse:capabilities',
       order: 80,
+      module: 'Edge',
       title: t('debug.caniuseTitle') || 'CanIUse',
       actions: [
         {

@@ -522,5 +522,13 @@ export const workdeskEn: { workdesk: WorkdeskMessages } = {
       resetBtn: 'Reset filters',
       detailActiveHint: 'Filtered ({shown} focused / {total} total)',
     },
+    onboarding: {
+      stageTitle: 'Workdesk Overview',
+      title: 'No repositories connected yet',
+      desc: 'Add your local Git workspace first so Workdesk can surface branch hygiene, merge conflicts, standards, and review tasks.',
+      hint: 'Once a repository is added in Git, tasks appear across all four lanes automatically.',
+      addRepoBtn: 'Go to Add Repository',
+      settingsBtn: 'Task Settings',
+    },
   },
 }

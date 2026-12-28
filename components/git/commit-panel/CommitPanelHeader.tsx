@@ -184,9 +184,9 @@ export function CommitPanelHeader({
             <span data-header-item="search" className={`${hideItem('search')} shrink-0 items-center`}>
               <GitSearchDropdown
                 className="mr-0 size-6"
-                label={t('git.project.searchProjects') || 'Search files'}
-                description={t('git.commit.allFiles') || 'Filter by name or path'}
-                placeholder={`${t('git.commit.allFiles') || 'Search files'}…`}
+                label={view === 'all' ? t('git.commit.allFiles') || 'All files' : t('git.commit.changedFiles') || 'Changed files'}
+                description={view === 'all' ? t('git.commit.allFiles') || 'All files' : t('git.commit.changedFiles') || 'Changed files'}
+                placeholder={`${view === 'all' ? t('git.commit.allFiles') || 'All files' : t('git.commit.changedFiles') || 'Changed files'}…`}
                 value={fileQuery}
                 onChange={setFileQuery}
               />

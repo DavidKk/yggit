@@ -582,6 +582,14 @@ export function GitSidebar({
     sidebarSpotlightMap: spotlight?.sidebarTargetsMap,
     onClearSidebarSpotlight: spotlight?.clearSidebarSpotlight,
   })
+  const toggleSectionOpen = (id: SectionId, currentlyExpanded: boolean) => {
+    if (currentlyExpanded) {
+      if ((queries[id] || '').trim()) setQueries((prev) => ({ ...prev, [id]: '' }))
+      if ((id === 'local' || id === 'remote') && branchFocus?.branch.kind === id) setBranchFocus(null)
+    }
+    setOpen((prev) => ({ ...prev, [id]: !currentlyExpanded }))
+  }
+
   const expandedOf = (id: SectionId) => {
     if (!ready) return false
     if (deferredNeedles[id]) return true
@@ -639,7 +647,7 @@ export function GitSidebar({
                     isFirstSection ? 'h-full' : 'h-8'
                   )}
                   aria-expanded={expanded}
-                  onClick={() => setOpen((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
+                  onClick={() => toggleSectionOpen(section.id, expanded)}
                   onKeyDown={(event) => handleTreeExpandKey(event, expanded, (next) => setOpen((prev) => ({ ...prev, [section.id]: next })))}
                 >
                   {expanded ? <LuChevronDown className="size-3.5 shrink-0" aria-hidden /> : <LuChevronRight className="size-3.5 shrink-0" aria-hidden />}

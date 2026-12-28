@@ -692,10 +692,18 @@ export class EdgeRepositoryReader {
       const caseIssues = detectCaseIssuesInFileChanges(files)
       return { hash, files, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
     }
-    const commitParents = worktree ? [] : (await git.readCommit({ fs, dir: '/', oid: hash, cache })).commit.parent
+    // Defensive normalization: resolve symbolic `ref: refs/...` strings (e.g. from cached worktree entries).
+    const resolvedOid = worktree
+      ? ''
+      : /^ref:\s*/i.test(hash)
+        ? await git.resolveRef({ fs, dir: '/', ref: hash.replace(/^ref:\s*/i, '').trim() })
+        : /^[0-9a-f]{40,64}$/i.test(hash)
+          ? hash
+          : await git.resolveRef({ fs, dir: '/', ref: hash })
+    const commitParents = worktree ? [] : (await git.readCommit({ fs, dir: '/', oid: resolvedOid, cache })).commit.parent
     const isTwoParent = commitParents.length >= 2 && !worktree
     let compareFromRef: string | undefined = worktree ? await this.head() : commitParents[0]
-    let compareToRef: string = hash
+    let compareToRef: string = worktree ? hash : resolvedOid
     let mergeBaseHash: string | undefined
     let bothTouchedFiles: string[] | undefined
 

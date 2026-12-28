@@ -15,6 +15,8 @@ export function BrowserAiDebug() {
     () => ({
       id: 'agent:browser-ai',
       order: 90,
+      module: 'AI',
+      scope: ['/settings/models'],
       title: t('gitAgent.debugBrowserAiTitle') || 'Browser AI',
       actions: [
         {

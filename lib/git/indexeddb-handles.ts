@@ -27,6 +27,18 @@ export interface StoredRepoRecord {
   group?: string
   order?: number
   updatedAt: number
+  /** True when this handle points to a linked Git worktree collapsed under a main repository. */
+  isLinkedWorktree?: boolean
+  /** Canonical main repository record ID when `isLinkedWorktree` is true. */
+  parentRepoId?: string
+  /** Entry directory name inside the main repo's `.git/worktrees/<entryName>`. */
+  worktreeEntryName?: string
+}
+
+export interface LinkedWorktreeMeta {
+  isLinkedWorktree: true
+  parentRepoId: string
+  worktreeEntryName: string
 }
 
 export interface StoredAliasRecord {
@@ -551,9 +563,21 @@ export async function getEdgeCatalog(): Promise<GitProjectCatalog> {
 
   const defaultFolder = folders[0] || ''
 
-  const handleProjects: GitProjectView[] = await Promise.all(
+  const handleProjectsOrNull: Array<GitProjectView | null> = await Promise.all(
     handles.map(async (h) => {
+      // Linked worktree handles stay stored for permission-checked switching, never as standalone catalog rows.
+      if (h.isLinkedWorktree) return null
       const authorized = await verifyHandlePermission(h.handle)
+      if (authorized) {
+        try {
+          const { isLinkedWorktreeHandle } = await import('./driver/edge-discover')
+          if (await isLinkedWorktreeHandle(h.handle)) {
+            return null
+          }
+        } catch {
+          // Keep record visible if `.git` probe fails transiently.
+        }
+      }
       let remote = null
       let remotesList: Array<{ name: string; url: string; isPrivate: boolean }> = []
       if (authorized) {
@@ -585,6 +609,7 @@ export async function getEdgeCatalog(): Promise<GitProjectCatalog> {
       }
     })
   )
+  const handleProjects = handleProjectsOrNull.filter((item): item is GitProjectView => item !== null)
 
   const remoteProjects: GitProjectView[] = remotes.map((r) => ({
     id: r.id,
@@ -631,7 +656,7 @@ export async function getEdgeCatalog(): Promise<GitProjectCatalog> {
 /**
  * Save or update a directory handle in IndexedDB
  */
-export async function saveDirectoryHandle(repoId: string, handle: FileSystemDirectoryHandle, name?: string, group?: string): Promise<void> {
+export async function saveDirectoryHandle(repoId: string, handle: FileSystemDirectoryHandle, name?: string, group?: string, worktreeMeta?: LinkedWorktreeMeta): Promise<void> {
   const db = await openHandlesDatabase()
   if (!db) return
 
@@ -658,6 +683,9 @@ export async function saveDirectoryHandle(repoId: string, handle: FileSystemDire
           group: targetGroup || existing?.group || '未分类',
           order: existing?.order ?? 0,
           updatedAt: Date.now(),
+          isLinkedWorktree: worktreeMeta ? worktreeMeta.isLinkedWorktree : existing?.isLinkedWorktree,
+          parentRepoId: worktreeMeta ? worktreeMeta.parentRepoId : existing?.parentRepoId,
+          worktreeEntryName: worktreeMeta ? worktreeMeta.worktreeEntryName : existing?.worktreeEntryName,
         }
         const putReq = store.put(record)
         putReq.onsuccess = () => resolve()
@@ -668,6 +696,21 @@ export async function saveDirectoryHandle(repoId: string, handle: FileSystemDire
       reject(err)
     }
   })
+}
+
+/**
+ * Find a stored linked worktree handle belonging to `parentRepoId` (or matching folder name/entry).
+ */
+export async function findLinkedWorktreeHandle(parentRepoId: string, worktreePath: string): Promise<StoredRepoRecord | null> {
+  const records = await listStoredDirectoryHandles()
+  const baseName = worktreePath.replace(/\\/g, '/').split('/').filter(Boolean).pop() || worktreePath
+  const lower = baseName.toLowerCase()
+  const linkedMatches = records.filter(
+    (r) => r.isLinkedWorktree && r.parentRepoId === parentRepoId && (r.worktreeEntryName?.toLowerCase() === lower || r.name.toLowerCase() === lower)
+  )
+  if (linkedMatches.length > 0) return linkedMatches[0]
+  const legacyMatch = records.find((r) => !r.parentRepoId && r.id !== parentRepoId && r.name.toLowerCase() === lower)
+  return legacyMatch || null
 }
 
 /**

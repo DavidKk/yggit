@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useAgentQuoteGlobalShortcut } from '@/components/git/agent/agentQuoteShortcut'
-import { GitDebug } from '@/components/git/GitDebug'
+import { resolveFolderGuidePreviewProps, setGitUiDebugPreviewFolderGuide, useGitUiDebugPreviewFolderGuide } from '@/components/git/git-ui-debug'
+import { GitLogDevDebug } from '@/components/git/GitDebug'
 import { useGitFindShortcut } from '@/components/git/gitFind'
 import { GitSidebar } from '@/components/git/GitSidebar'
 import { useBranchComparison } from '@/components/git/hooks/useBranchComparison'
@@ -45,6 +46,8 @@ import { useMergeConflicts } from '@/components/git/useMergeConflicts'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useInWorkspaceHeader } from '@/components/layout/WorkspaceHeaderContext'
 import { useNotification } from '@/components/notification/useNotification'
+import { getDriverMode } from '@/lib/git/driver'
+import { dispatchWorktreeSwitch } from '@/lib/git/edge-worktree-switch'
 import { type GitHistoryBranch, gitSelectionHash } from '@/lib/git/scope'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitRemoteCheck, type GitSelection } from '@/lib/git/types'
 import { isPositiveNumber, readGitUiPref, repoPrefKey, useGitUiPref, writeGitUiPref } from '@/lib/git/ui-prefs'
@@ -64,6 +67,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [projectSearchRequest, setProjectSearchRequest] = useState(0)
+  const folderGuidePreview = useGitUiDebugPreviewFolderGuide()
   const { projects, folders, projectsRef, foldersRef, applyCatalog, refreshProjects } = useGitProjectCatalogState()
   const baseHistory = useSegmentedHistory(failed ? null : initial)
   const historyFilter = useGitHistoryFilter(view)
@@ -562,7 +566,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   return (
     <div ref={worldRef} data-git-world-tree aria-busy={busy || undefined} className="flex h-full min-h-0 flex-1 flex-col bg-paper text-ink" style={GIT_WORLD_TREE_BG_STYLE}>
-      {process.env.NODE_ENV === 'development' ? <GitDebug /> : null}
+      {process.env.NODE_ENV === 'development' ? <GitLogDevDebug /> : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel/80">
         <GitLogHeader
           inWorkspace={inWorkspace}
@@ -596,13 +600,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           t={t}
         />
 
-        {!view ? (
+        {!view || folderGuidePreview !== 'off' ? (
           <GitLogNoRepoState
-            error={error}
+            {...resolveFolderGuidePreviewProps(folderGuidePreview, error)}
+            hasProjects={projects.length > 0}
             onChooseFolder={() => {
-              void reauthorizeFailedRepo().then((handled) => {
-                if (!handled) void chooseFolder()
-              })
+              if (folderGuidePreview !== 'off') return setGitUiDebugPreviewFolderGuide('off')
+              void reauthorizeFailedRepo().then((handled) => (!handled ? void chooseFolder() : undefined))
             }}
             onOpenMenu={() => setMenuOpen(true)}
             t={t}
@@ -659,7 +663,18 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                     select(next)
                   }}
                   onOpenRepo={(repo) => void load(repo)}
-                  onSwitchWorktree={(worktreePath) => void load(worktreePath, { worktreeSwitch: true })}
+                  onSwitchWorktree={(wt) =>
+                    dispatchWorktreeSwitch({
+                      driverMode: getDriverMode(),
+                      mainRepoId: view.repo,
+                      worktreePath: wt,
+                      worktrees: view.worktrees,
+                      loadLocal: (p) => void load(p, { worktreeSwitch: true }),
+                      onSelectEdge: (next) => (branchComparison.closeComparison(), select(next)),
+                      notifyInfo: (msg) => notification.info(msg),
+                      t: (k, p) => t(k as Parameters<typeof t>[0], p),
+                    })
+                  }
                   onSelectWorktreeChanges={() => {
                     closeRightFileTree()
                     setSelectedHash(GIT_WORKTREE_HASH)

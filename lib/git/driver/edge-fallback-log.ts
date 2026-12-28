@@ -29,18 +29,32 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 /**
- * Fallback parser for reading worktrees from the on-disk .git/worktrees metadata
+ * Fallback parser for reading worktrees from the on-disk `.git/worktrees` metadata.
+ * Resolves symbolic `HEAD` files (`ref: refs/heads/...`) to actual commit OIDs so selecting
+ * a worktree row never passes a raw `ref: ...` string to `readCommitDiff`.
  */
-export async function readClientWorktrees(fs: ReturnType<typeof import('./handle-fs').createDirectoryHandleFs>): Promise<GitWorktreeEntry[]> {
+export async function readClientWorktrees(
+  fs: ReturnType<typeof import('./handle-fs').createDirectoryHandleFs>,
+  branches?: ReadonlyArray<{ name: string; tip: string }>
+): Promise<GitWorktreeEntry[]> {
   try {
     const entries = (await fs.promises.readdir('/.git/worktrees').catch(() => [])) as string[]
+    const branchTips = new Map((branches || []).map((b) => [b.name, b.tip]))
     const worktrees: GitWorktreeEntry[] = []
     for (const entry of entries) {
       if (!entry || entry.startsWith('.')) continue
       try {
         const gitdir = ((await fs.promises.readFile(`/.git/worktrees/${entry}/gitdir`, 'utf8').catch(() => '')) as string).trim()
-        const head = ((await fs.promises.readFile(`/.git/worktrees/${entry}/HEAD`, 'utf8').catch(() => '')) as string).trim()
-        const branch = head.replace(/^ref:\s*refs\/heads\//, '')
+        const rawHead = ((await fs.promises.readFile(`/.git/worktrees/${entry}/HEAD`, 'utf8').catch(() => '')) as string).trim()
+        let branch = ''
+        let head = ''
+        if (/^ref:\s*/i.test(rawHead)) {
+          const refPath = rawHead.replace(/^ref:\s*/i, '').trim()
+          branch = refPath.startsWith('refs/heads/') ? refPath.slice('refs/heads/'.length) : ''
+          head = (branch ? branchTips.get(branch) : '') || (await git.resolveRef({ fs, dir: '/', ref: refPath }).catch(() => ''))
+        } else if (/^[0-9a-f]{40,64}$/i.test(rawHead)) {
+          head = rawHead
+        }
         const path = gitdir.replace(/\/\.git$/, '') || entry
         worktrees.push({
           path,
@@ -195,7 +209,7 @@ export async function readClientLogFallback(reader: EdgeRepositoryReader, option
 
     // Worktrees
     const tWtMetaStart = performance.now()
-    worktrees = await readClientWorktrees(fs)
+    worktrees = await readClientWorktrees(fs, refsSnapshot.branches)
     perf.worktreeMetaMs = Math.round(performance.now() - tWtMetaStart)
 
     const allTips = collectAllRefTips(refsSnapshot.headOid, refsSnapshot)

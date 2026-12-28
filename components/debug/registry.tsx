@@ -2,6 +2,8 @@
 
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
+import { stripLocalPrefix } from '@/lib/git/route-mode'
+
 export interface DebugActionItem {
   id: string
   label: string
@@ -11,13 +13,36 @@ export interface DebugActionItem {
   closeOnRun?: boolean
 }
 
+/**
+ * Module-scoped debug menu entry.
+ * Feature debug components MUST be mounted inside their owning page/module (not AppShell/WorkspaceShell)
+ * so entering the module registers its debug actions and leaving unmounts/removes them automatically.
+ */
 export type DebugRegistration = {
   id: string
   order?: number
+  /** Short owning module label shown as a badge beside the section title (e.g. "Git", "Agent", "Team"). */
+  module?: string
+  /**
+   * Optional logical route prefix allowlist (compared against `stripLocalPrefix(pathname)`).
+   * Acts as a safeguard so out-of-scope entries never leak onto unrelated pages.
+   */
+  scope?: string[]
   title: string
   description?: string
   actions: DebugActionItem[]
   custom?: ReactNode
+}
+
+/** Return true when a registered debug entry is allowed to appear on the given pathname. */
+export function isDebugEntryVisible(entry: DebugRegistration, pathname: string): boolean {
+  if (!entry.scope || entry.scope.length === 0) return true
+  const logical = stripLocalPrefix(pathname || '/')
+  return entry.scope.some((prefix) => {
+    const clean = stripLocalPrefix(prefix || '/').replace(/\/+$/, '') || '/'
+    if (clean === '/') return true
+    return logical === clean || logical.startsWith(`${clean}/`)
+  })
 }
 
 function compareEntries(a: DebugRegistration, b: DebugRegistration): number {

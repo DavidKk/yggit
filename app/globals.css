@@ -529,3 +529,27 @@ html[data-desktop-os='macos'] .yggit-desktop-titlebar [data-brand-wordmark] {
     opacity: 1;
   }
 }
+
+/* Outward-radiating focus ring halo (keeps button background completely steady) to guide attention to Step 1 CTA */
+@media (prefers-reduced-motion: no-preference) {
+  .yggit-cta-focus-ring {
+    animation: yggit-cta-radiate 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .yggit-cta-focus-ring:hover,
+  .yggit-cta-focus-ring:focus-visible {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes yggit-cta-radiate {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 44%, transparent);
+  }
+  78% {
+    box-shadow: 0 0 0 11px color-mix(in oklab, var(--accent) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 11px color-mix(in oklab, var(--accent) 0%, transparent);
+  }
+}

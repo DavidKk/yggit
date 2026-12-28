@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { ConfirmProvider } from '@/components/confirm/ConfirmProvider'
 import { MenuSettingsSection } from '@/components/git/agent/settings/MenuSettingsSection'
 import { formatCompactCount, GitFindBox } from '@/components/git/GitFindBox'
+import { GitSearchDropdown } from '@/components/git/GitSearchDropdown'
 import { LocaleProvider } from '@/components/i18n/LocaleProvider'
 import { CONTEXT_MENU_STORAGE_KEY } from '@/lib/git/context-menu-config'
 
@@ -79,6 +80,55 @@ describe('GitFindBox component', () => {
     })
 
     expect(host.textContent).toContain('1.5K 条')
+  })
+})
+
+describe('GitSearchDropdown component', () => {
+  it('clears the query when closing via trigger toggle or Escape, while keeping query on outside mousedown', async () => {
+    const onChange = jest.fn()
+    const onOpenChange = jest.fn()
+
+    await act(async () => {
+      root.render(<GitSearchDropdown value="missing" onChange={onChange} placeholder="Filter branches" label="Filter branches" onOpenChange={onOpenChange} />)
+    })
+
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Filter branches"]')!
+    expect(trigger).not.toBeNull()
+
+    // 1. Open -> close via trigger toggle clears query
+    await act(async () => {
+      trigger.click()
+    })
+    expect(onOpenChange).toHaveBeenLastCalledWith(true)
+    await act(async () => {
+      trigger.click()
+    })
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(onChange).toHaveBeenCalledWith('')
+
+    // 2. Open -> close via Escape clears query
+    onChange.mockClear()
+    await act(async () => {
+      trigger.click()
+    })
+    const input = document.body.querySelector<HTMLInputElement>('[data-git-search-dropdown] input')!
+    expect(input).not.toBeNull()
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(onChange).toHaveBeenCalledWith('')
+
+    // 3. Open -> outside mousedown closes popover without wiping query (so clicking a result works)
+    onChange.mockClear()
+    await act(async () => {
+      trigger.click()
+    })
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(onChange).not.toHaveBeenCalled()
   })
 })
 

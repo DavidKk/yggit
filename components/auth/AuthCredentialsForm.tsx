@@ -12,6 +12,7 @@ import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
 import { Badge, Button, Checkbox, PasswordInput, TextInput } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
+import { TeamDebug } from '@/components/team/TeamDebug'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 
@@ -469,6 +470,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
           )}
         </div>
       </main>
+      {process.env.NODE_ENV === 'development' ? <TeamDebug /> : null}
     </div>
   )
 }

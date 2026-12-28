@@ -205,13 +205,13 @@ describe('LOCAL Keychain recovery, LocalPermissionModal, and EdgeHandleReauthMod
     await expect(pending).resolves.toEqual({ action: 'manual_path', manualPath: '/Users/demo/Develop/smoke-repo' })
   })
 
-  it('triggers two-tier reauthorization and retry inside EdgeHandleReauthModal', async () => {
+  it('triggers folder selection for missing handles and retry inside EdgeHandleReauthModal', async () => {
     await act(async () => {
       root.render(<EdgeHandleReauthModal />)
     })
 
     const onRetry = jest.fn(async () => {})
-    act(() => {
+    await act(async () => {
       openEdgeHandleReauthModal({
         repoId: 'edge_repo_1',
         repoName: 'smoke-repo',
@@ -219,14 +219,16 @@ describe('LOCAL Keychain recovery, LocalPermissionModal, and EdgeHandleReauthMod
         reason: 'RESOURCE_UNRESOLVED: Directory handle not found.',
         onRetry,
       })
+      await Promise.resolve()
     })
 
+    expect(host.textContent).toContain('git.page.handleMissingTitle')
     const buttons = [...host.querySelectorAll('button')]
-    const reauthBtn = buttons.find((b) => b.textContent?.includes('git.operations.edgeHandleReauthBtn'))
-    expect(reauthBtn).toBeDefined()
+    const pickBtn = buttons.find((b) => b.textContent?.includes('git.page.guidePickWorkspaceOrRepo'))
+    expect(pickBtn).toBeDefined()
 
     await act(async () => {
-      reauthBtn?.click()
+      pickBtn?.click()
     })
 
     expect(reauthorizeEdgeDirectoryHandle).toHaveBeenCalledWith('edge_repo_1', 'readwrite')

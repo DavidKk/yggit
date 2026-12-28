@@ -489,4 +489,12 @@ export interface WorkdeskMessages {
     resetBtn: string
     detailActiveHint: string
   }
+  onboarding: {
+    stageTitle: string
+    title: string
+    desc: string
+    hint: string
+    addRepoBtn: string
+    settingsBtn: string
+  }
 }

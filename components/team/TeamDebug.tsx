@@ -22,6 +22,8 @@ export function TeamDebug() {
     () => ({
       id: 'team:setup-modes',
       order: 65,
+      module: 'Team',
+      scope: ['/settings/team', '/setup', '/login'],
       title: t('gitAgent.debugTeamSectionTitle') || 'Team & Role Views',
       actions: [
         {

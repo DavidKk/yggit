@@ -546,7 +546,7 @@ export function useSidebarSections({
           const prevSelected = Boolean(prevEntry && (Boolean(selectedWorktrees?.has(prevEntry.path)) || active === `worktree:${prevEntry.path}`))
           const mainWorktree = view.worktrees[0] && !view.worktrees[0].bare && !view.worktrees[0].prunable ? view.worktrees[0] : undefined
           const isLinkedWorktreeActive = !isEdge && Boolean(entry.current && mainWorktree && entry.path !== mainWorktree.path && !entry.prunable && !entry.bare)
-          const switchable = !isEdge && !entry.current && !entry.prunable && !entry.bare
+          const switchable = !entry.current && !entry.prunable && !entry.bare && (!isEdge || Boolean(onSwitchWorktree))
           const manageMissing = !isEdge && Boolean(entry.prunable) && !entry.bare && Boolean(onManagePrunableWorktree)
           const canOpenFolder = !isEdge && !entry.prunable && !entry.bare
           const openFolderLabel = `${t('git.operations.openFolder') || 'Open folder'}: ${maskedPath}`

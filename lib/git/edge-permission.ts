@@ -106,7 +106,11 @@ function notifyHandleUpdated(repoId: string): void {
  * Must be invoked directly from a user interaction so Chrome preserves user activation.
  * Falls back to `showDirectoryPicker` and persists the refreshed handle when Chrome rejects `requestPermission`.
  */
-export async function reauthorizeEdgeDirectoryHandle(repoId: string, mode: 'read' | 'readwrite' = 'readwrite', options?: { forcePicker?: boolean }): Promise<boolean> {
+export async function reauthorizeEdgeDirectoryHandle(
+  repoId: string,
+  mode: 'read' | 'readwrite' = 'readwrite',
+  options?: { forcePicker?: boolean; allowWorktreeFile?: boolean; parentRepoId?: string; worktreeEntryName?: string }
+): Promise<boolean> {
   const existingHandle = await getDirectoryHandle(repoId)
   if (existingHandle && !options?.forcePicker) {
     const alreadyGranted = await verifyHandlePermission(existingHandle, mode)
@@ -123,16 +127,44 @@ export async function reauthorizeEdgeDirectoryHandle(repoId: string, mode: 'read
     return false
   }
 
+  let targetHandle: FileSystemDirectoryHandle = picked
   const sameEntry = existingHandle && typeof picked.isSameEntry === 'function' ? await picked.isSameEntry(existingHandle).catch(() => false) : false
   if (!sameEntry) {
+    let validGitRoot = false
     try {
       await picked.getDirectoryHandle('.git')
+      validGitRoot = true
     } catch {
-      return false
+      if (options?.allowWorktreeFile) {
+        try {
+          await picked.getFileHandle('.git')
+          validGitRoot = true
+        } catch {
+          validGitRoot = false
+        }
+      }
     }
+    if (!validGitRoot && options?.allowWorktreeFile) {
+      // User may have selected the workspace parent folder (e.g. `sl-backend`) to authorize a linked worktree.
+      const { discoverEdgeGitWorkspace } = await import('@/lib/git/driver/edge-discover')
+      const workspace = await discoverEdgeGitWorkspace(picked)
+      const targetEntryLower = options.worktreeEntryName?.toLowerCase()
+      const foundWt = workspace.repos
+        .flatMap((repo) => repo.worktrees || [])
+        .find((wt) => (targetEntryLower ? wt.entryName.toLowerCase() === targetEntryLower || wt.name.toLowerCase() === targetEntryLower : false))
+      if (foundWt) {
+        targetHandle = foundWt.handle
+        validGitRoot = true
+      }
+    }
+    if (!validGitRoot) return false
   }
 
-  await saveDirectoryHandle(repoId, picked, picked.name)
+  const worktreeMeta =
+    options?.allowWorktreeFile && options.parentRepoId && options.worktreeEntryName
+      ? { isLinkedWorktree: true as const, parentRepoId: options.parentRepoId, worktreeEntryName: options.worktreeEntryName }
+      : undefined
+  await saveDirectoryHandle(repoId, targetHandle, targetHandle.name, undefined, worktreeMeta)
   notifyHandleUpdated(repoId)
   return true
 }

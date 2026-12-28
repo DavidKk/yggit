@@ -778,7 +778,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
             </div>
           </form>
         </div>
-        {process.env.NODE_ENV === 'development' ? <AgentStatusBubbleDebug /> : null}
+        {process.env.NODE_ENV === 'development' ? <AgentStatusBubbleDebug panelOpen={!isCollapsed} /> : null}
       </aside>
     </>
   )

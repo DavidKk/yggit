@@ -520,5 +520,13 @@ export const workdeskCht: { workdesk: WorkdeskMessages } = {
       resetBtn: '重設篩選',
       detailActiveHint: '降噪篩選中（目前聚焦 {shown} / 共 {total}）',
     },
+    onboarding: {
+      stageTitle: '工作台概覽',
+      title: '工作台尚未關聯專案',
+      desc: '先在 Git 中新增本機工作區或倉庫，工作台才能自動巡檢分支、合併衝突、規範與評審任務。',
+      hint: '新增倉庫後，相關待辦會自動彙整到四個泳道中。',
+      addRepoBtn: '前往新增倉庫',
+      settingsBtn: '任務設定',
+    },
   },
 }

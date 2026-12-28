@@ -520,5 +520,13 @@ export const workdeskJa: { workdesk: WorkdeskMessages } = {
       resetBtn: 'フィルターをリセット',
       detailActiveHint: 'フィルター適用中（表示 {shown} / 全 {total}）',
     },
+    onboarding: {
+      stageTitle: 'ワークデスク概要',
+      title: 'リポジトリが未連携です',
+      desc: '先に Git でローカルワークスペースやリポジトリを追加すると、ブランチ・マージ・規約・レビューのタスクを自動検出します。',
+      hint: 'リポジトリ追加後、タスクが 4 つのレーンに自動集計されます。',
+      addRepoBtn: 'リポジトリを追加',
+      settingsBtn: 'タスク設定',
+    },
   },
 }

@@ -8,7 +8,6 @@ import { GitAgentBar } from '@/components/git/agent/GitAgentBar'
 import { AgentSpotlightNavigator } from '@/components/git/agent/spotlight/AgentSpotlightNavigator'
 import { EdgeGitAuthModal } from '@/components/git/EdgeGitAuthModal'
 import { EdgeHandleReauthModal } from '@/components/git/EdgeHandleReauthModal'
-import { GitRecoveryDebug } from '@/components/git/GitRecoveryDebug'
 import { LocalPermissionModal } from '@/components/git/LocalPermissionModal'
 import { useWorkspaceLogsWebMcp } from '@/components/layout/useWorkspaceLogsWebMcp'
 import { UndoToastViewport } from '@/components/undo-toast/UndoToastProvider'
@@ -37,7 +36,6 @@ export function WorkspaceShell({ header, children }: { header?: ReactNode; child
       <EdgeGitAuthModal />
       <LocalPermissionModal />
       <EdgeHandleReauthModal />
-      {process.env.NODE_ENV === 'development' ? <GitRecoveryDebug /> : null}
     </div>
   )
 }

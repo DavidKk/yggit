@@ -520,5 +520,13 @@ export const workdeskFr: { workdesk: WorkdeskMessages } = {
       resetBtn: 'Réinitialiser les filtres',
       detailActiveHint: 'Filtré ({shown}/{total})',
     },
+    onboarding: {
+      stageTitle: 'Aperçu Workdesk',
+      title: 'Aucun dépôt connecté',
+      desc: 'Ajoutez d’abord votre espace Git local pour détecter les tâches de branches, conflits, règles et revues.',
+      hint: 'Une fois un dépôt ajouté, les tâches apparaissent automatiquement dans les quatre colonnes.',
+      addRepoBtn: 'Ajouter un dépôt',
+      settingsBtn: 'Paramètres des tâches',
+    },
   },
 }

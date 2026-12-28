@@ -3,6 +3,19 @@
 import { useSyncExternalStore } from 'react'
 
 import type { DebugApprovalPreviewKind } from './agent/debug-approval-previews'
+import type { SharedLinkTargetInfo } from './EdgeFolderPickerDemo'
+
+export type FolderGuidePreviewMode = 'off' | 'empty' | 'shared_link' | 'reauth'
+
+/** Sample shared commit target used when previewing onboarding guides via DebugMenu. */
+export const DEBUG_SHARED_LINK_TARGET: SharedLinkTargetInfo = {
+  repoName: 'admin',
+  repoKey: 'git.inshopline.com/shopline/center-1/website/backend/admin',
+  remoteUrl: 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git',
+  commitHash: 'ce842e7172f994cc5c1bb7163ae2820f58b9d334',
+  filePath: 'storespeed/boot.go',
+  viewMode: 'diff',
+}
 
 let holdExploreLoading = false
 let previewGapStrip = false
@@ -11,6 +24,7 @@ let previewAgentBgRun = false
 let previewAgentAutoTask = false
 let previewAgentCardReply = false
 let previewApprovalKind: DebugApprovalPreviewKind = 'none'
+let previewFolderGuide: FolderGuidePreviewMode = 'off'
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -118,4 +132,36 @@ export function setGitUiDebugPreviewAgentCardReply(next: boolean) {
 
 export function useGitUiDebugPreviewAgentCardReply() {
   return useSyncExternalStore(subscribe, getGitUiDebugPreviewAgentCardReply, getGitUiDebugPreviewAgentCardReply)
+}
+
+export function getGitUiDebugPreviewFolderGuide(): FolderGuidePreviewMode {
+  return previewFolderGuide
+}
+
+export function setGitUiDebugPreviewFolderGuide(next: FolderGuidePreviewMode) {
+  if (previewFolderGuide === next) return
+  previewFolderGuide = next
+  emit()
+}
+
+export function useGitUiDebugPreviewFolderGuide(): FolderGuidePreviewMode {
+  return useSyncExternalStore(subscribe, getGitUiDebugPreviewFolderGuide, getGitUiDebugPreviewFolderGuide)
+}
+
+/** Resolve props for `GitLogNoRepoState` when a debug guide preview mode is active. */
+export function resolveFolderGuidePreviewProps(mode: FolderGuidePreviewMode, liveError: string): { error: string; sharedTargetOverride?: SharedLinkTargetInfo | null } {
+  if (mode === 'off') return { error: liveError }
+  if (mode === 'shared_link') {
+    return {
+      error: 'RESOURCE_UNRESOLVED: debug preview',
+      sharedTargetOverride: DEBUG_SHARED_LINK_TARGET,
+    }
+  }
+  if (mode === 'reauth') {
+    return {
+      error: 'PERMISSION_REQUIRED: debug preview',
+      sharedTargetOverride: DEBUG_SHARED_LINK_TARGET,
+    }
+  }
+  return { error: '', sharedTargetOverride: null }
 }

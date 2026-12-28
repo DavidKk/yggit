@@ -205,7 +205,7 @@ describe('GitSidebar worktree switching', () => {
     }
   })
 
-  it('keeps worktree rows read-only (no switch on double click or host folder button) in Edge mode', async () => {
+  it('allows permission-checked worktree switching without host folder open button in Edge mode', async () => {
     jest.mocked(getDriverMode).mockReturnValue('edge')
     jest.mocked(useGitDriver).mockReturnValue({ mode: 'edge', isEdge: true, isLocal: false } as never)
 
@@ -219,13 +219,14 @@ describe('GitSidebar worktree switching', () => {
 
     const wtR1Row = Array.from(host.querySelectorAll('[role="treeitem"]')).find((el) => el.textContent?.trim() === 'feature/r1') as HTMLElement | undefined
     expect(wtR1Row).toBeDefined()
-    expect(wtR1Row?.querySelector('button')).toBeNull()
+    expect(wtR1Row?.querySelector('button[aria-label*="openFolder"]')).toBeNull()
+    expect(wtR1Row?.querySelector('button[aria-label="git.operations.openWorktree"]')).not.toBeNull()
 
     await act(async () => {
       wtR1Row!.click()
       wtR1Row!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     })
-    expect(onSwitchWorktree).not.toHaveBeenCalled()
+    expect(onSwitchWorktree).toHaveBeenCalledWith('/tmp/wt-r1')
     expect(onOpenRepo).not.toHaveBeenCalled()
     expect(onSelect).toHaveBeenCalledWith({ kind: 'worktree', path: '/tmp/wt-r1' })
   })

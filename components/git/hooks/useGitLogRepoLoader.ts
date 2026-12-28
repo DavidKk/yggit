@@ -6,7 +6,6 @@ import { repoName } from '@/components/git/log-page/gitLogUtils'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { getDriverMode } from '@/lib/git/driver'
 import { isEdgePermissionError, reauthorizeEdgeDirectoryHandle } from '@/lib/git/edge-permission'
-import { openEdgeHandleReauthModal } from '@/lib/git/edge-permission-ui'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { hasLocalPermissionHandler, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
@@ -73,6 +72,7 @@ export function useGitLogRepoLoader({
   const loadGenRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const lastFailedRepoRef = useRef('')
+  const lastFailedOptionsRef = useRef<{ locate?: string; worktreeSwitch?: boolean } | undefined>(undefined)
   const viewRef = useRef(view)
   viewRef.current = view
 
@@ -88,6 +88,7 @@ export function useGitLogRepoLoader({
   async function load(repo: string, loadOptions?: { locate?: string; worktreeSwitch?: boolean }) {
     const mode = getDriverMode()
     lastFailedRepoRef.current = ''
+    lastFailedOptionsRef.current = undefined
     const currentView = viewRef.current
     const targetWt = loadOptions?.worktreeSwitch && currentView ? currentView.worktrees.find((w) => w.path === repo) : undefined
     if (targetWt && currentView) {
@@ -282,30 +283,28 @@ export function useGitLogRepoLoader({
     } catch (loadError) {
       if (gen !== loadGenRef.current || mode !== getDriverMode() || isAbortError(loadError)) return
       loadLog.error(`Failed to load repository ${repo}`, loadError)
+      const isEdgePermErr = mode === 'edge' && isEdgePermissionError(loadError)
+      const isLocalPermErr =
+        mode === 'local' && loadError instanceof LocalActionRecoveryError && loadError.code === 'LOCAL_PERMISSION_REQUIRED' && loadError.details.kind === 'local_permission'
+      const isRecoverablePermErr = isEdgePermErr || isLocalPermErr
       setView(null)
       setCommits([])
       setHasMore(false)
       setSelection({ kind: 'all' })
-      setSelectedHash('')
-      setSelectedFile('')
+      // Preserve deep-linked commit/file selection across recoverable authorization prompts
+      if (!isRecoverablePermErr) {
+        setSelectedHash('')
+        setSelectedFile('')
+      }
       const msg = loadError instanceof Error ? loadError.message : t('git.errors.readGit')
       lastFailedRepoRef.current = repo
+      lastFailedOptionsRef.current = loadOptions
       setError(msg)
-      if (mode === 'edge' && isEdgePermissionError(loadError)) {
-        const handled = openEdgeHandleReauthModal({
-          repoId: repo,
-          repoName: repoName(repo),
-          mode: 'readwrite',
-          reason: msg,
-          onRetry: () => void loadRef.current(repo, loadOptions),
-        })
-        if (!handled) onError?.(msg)
-      } else if (
-        mode === 'local' &&
-        loadError instanceof LocalActionRecoveryError &&
-        loadError.code === 'LOCAL_PERMISSION_REQUIRED' &&
-        loadError.details.kind === 'local_permission'
-      ) {
+      if (isEdgePermErr) {
+        // Full-screen `GitLogNoRepoState` already renders the missing-handle vs expired-permission guide;
+        // avoid stacking `EdgeHandleReauthModal` on top of it.
+        return
+      } else if (isLocalPermErr) {
         if (hasLocalPermissionHandler()) {
           void requestLocalPermissionResolution(loadError.details, msg).then((res) => {
             if (res.action === 'retry') void loadRef.current(repo, loadOptions)
@@ -438,10 +437,11 @@ export function useGitLogRepoLoader({
 
   async function reauthorizeFailedRepo(): Promise<boolean> {
     const failedRepo = lastFailedRepoRef.current
+    const failedOptions = lastFailedOptionsRef.current
     if (getDriverMode() !== 'edge' || !failedRepo) return false
     const granted = await reauthorizeEdgeDirectoryHandle(failedRepo, 'readwrite')
     if (granted) {
-      await loadRef.current(failedRepo)
+      await loadRef.current(failedRepo, failedOptions)
     }
     return granted
   }

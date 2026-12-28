@@ -520,5 +520,13 @@ export const workdeskRu: { workdesk: WorkdeskMessages } = {
       resetBtn: 'Сбросить фильтры',
       detailActiveHint: 'Фильтр ({shown}/{total})',
     },
+    onboarding: {
+      stageTitle: 'Обзор Workdesk',
+      title: 'Репозитории ещё не подключены',
+      desc: 'Сначала добавьте локальный Git-каталог, чтобы Workdesk находил задачи по веткам, конфликтам, правилам и ревью.',
+      hint: 'После добавления репозитория задачи появятся в четырёх колонках автоматически.',
+      addRepoBtn: 'Добавить репозиторий',
+      settingsBtn: 'Настройки задач',
+    },
   },
 }

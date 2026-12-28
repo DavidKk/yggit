@@ -44,6 +44,14 @@ export type DebugMessages = {
   gitEnvMode: string
   gitEnvBridge: string
   gitEnvPicker: string
+  gitGuideTitle: string
+  gitGuideEmptyPreview: string
+  gitGuideSharedLinkPreview: string
+  gitGuideReauthPagePreview: string
+  gitGuideReauthModalPreview: string
+  workdeskGuideTitle: string
+  workdeskGuideEmptyPreview: string
+  workdeskGuideEmptyTasksPreview: string
 }
 export const debugZh: DebugMessages = {
   title: '调试菜单',
@@ -91,6 +99,14 @@ export const debugZh: DebugMessages = {
   gitEnvMode: '驱动模式',
   gitEnvBridge: '桌面桥接',
   gitEnvPicker: '目录选择器',
+  gitGuideTitle: '引导调试',
+  gitGuideEmptyPreview: '预览空态文件夹引导',
+  gitGuideSharedLinkPreview: '预览未授权项目引导（无句柄）',
+  gitGuideReauthPagePreview: '预览授权过期引导（有句柄）',
+  gitGuideReauthModalPreview: '预览重授权弹窗引导',
+  workdeskGuideTitle: '工作台引导调试',
+  workdeskGuideEmptyPreview: '预览新用户空态引导',
+  workdeskGuideEmptyTasksPreview: '预览无任何任务空态',
 }
 export const debugEn: DebugMessages = {
   title: 'Debug menu',
@@ -138,6 +154,14 @@ export const debugEn: DebugMessages = {
   gitEnvMode: 'Driver',
   gitEnvBridge: 'Bridge',
   gitEnvPicker: 'Picker',
+  gitGuideTitle: 'Onboarding Guide Debug',
+  gitGuideEmptyPreview: 'Preview Empty Folder Guide',
+  gitGuideSharedLinkPreview: 'Preview Unlinked Repo (No Handle)',
+  gitGuideReauthPagePreview: 'Preview Expired Access (Has Handle)',
+  gitGuideReauthModalPreview: 'Preview Reauth Modal Guide',
+  workdeskGuideTitle: 'Workdesk Guide Debug',
+  workdeskGuideEmptyPreview: 'Preview New User Onboarding',
+  workdeskGuideEmptyTasksPreview: 'Preview No Tasks State',
 }
 export const debugJa: DebugMessages = {
   title: 'デバッグメニュー',
@@ -185,6 +209,14 @@ export const debugJa: DebugMessages = {
   gitEnvMode: 'ドライバー',
   gitEnvBridge: 'ブリッジ',
   gitEnvPicker: 'ピッカー',
+  gitGuideTitle: 'ガイドデバッグ',
+  gitGuideEmptyPreview: '空状態フォルダガイド表示',
+  gitGuideSharedLinkPreview: '共有リンクガイド表示',
+  gitGuideReauthPagePreview: '再認可ページガイド表示',
+  gitGuideReauthModalPreview: '再認可モーダルガイド表示',
+  workdeskGuideTitle: 'ワークデスクガイドデバッグ',
+  workdeskGuideEmptyPreview: '新規ユーザー初期画面を表示',
+  workdeskGuideEmptyTasksPreview: 'タスクなし状態を表示',
 }
 export const debugKo: DebugMessages = {
   title: '디버그 메뉴',
@@ -232,6 +264,14 @@ export const debugKo: DebugMessages = {
   gitEnvMode: '드라이버',
   gitEnvBridge: '브리지',
   gitEnvPicker: '선택기',
+  gitGuideTitle: '가이드 디버그',
+  gitGuideEmptyPreview: '빈 상태 폴더 가이드 미리보기',
+  gitGuideSharedLinkPreview: '공유 링크 가이드 미리보기',
+  gitGuideReauthPagePreview: '재인증 페이지 가이드 미리보기',
+  gitGuideReauthModalPreview: '재인증 모달 가이드 미리보기',
+  workdeskGuideTitle: '워크데스크 가이드 디버그',
+  workdeskGuideEmptyPreview: '신규 사용자 안내 미리보기',
+  workdeskGuideEmptyTasksPreview: '작업 없음 상태 미리보기',
 }
 export const debugCht: DebugMessages = {
   title: '除錯選單',
@@ -279,6 +319,14 @@ export const debugCht: DebugMessages = {
   gitEnvMode: '驅動模式',
   gitEnvBridge: '桌面橋接',
   gitEnvPicker: '目錄選擇器',
+  gitGuideTitle: '引導除錯',
+  gitGuideEmptyPreview: '預覽空態資料夾引導',
+  gitGuideSharedLinkPreview: '預覽分享連結空態引導',
+  gitGuideReauthPagePreview: '預覽重新授權頁面引導',
+  gitGuideReauthModalPreview: '預覽重新授權彈窗引導',
+  workdeskGuideTitle: '工作台引導除錯',
+  workdeskGuideEmptyPreview: '預覽新使用者空態引導',
+  workdeskGuideEmptyTasksPreview: '預覽無任何任務空態',
 }
 export const debugDe: DebugMessages = {
   title: 'Debug-Menü',
@@ -326,6 +374,14 @@ export const debugDe: DebugMessages = {
   gitEnvMode: 'Treiber',
   gitEnvBridge: 'Bridge',
   gitEnvPicker: 'Auswahl',
+  gitGuideTitle: 'Anleitungs-Debug',
+  gitGuideEmptyPreview: 'Vorschau: Leerer Ordner-Guide',
+  gitGuideSharedLinkPreview: 'Vorschau: Share-Link-Guide',
+  gitGuideReauthPagePreview: 'Vorschau: Reauth-Seiten-Guide',
+  gitGuideReauthModalPreview: 'Vorschau: Reauth-Modal-Guide',
+  workdeskGuideTitle: 'Workdesk-Guide-Debug',
+  workdeskGuideEmptyPreview: 'Vorschau: Onboarding-Ansicht',
+  workdeskGuideEmptyTasksPreview: 'Vorschau: Keine Aufgaben',
 }
 export const debugEs: DebugMessages = {
   title: 'Menú de depuración',
@@ -373,6 +429,14 @@ export const debugEs: DebugMessages = {
   gitEnvMode: 'Controlador',
   gitEnvBridge: 'Puente',
   gitEnvPicker: 'Selector',
+  gitGuideTitle: 'Depuración de guías',
+  gitGuideEmptyPreview: 'Vista previa guía vacía',
+  gitGuideSharedLinkPreview: 'Vista previa guía de enlace',
+  gitGuideReauthPagePreview: 'Vista previa página reauth',
+  gitGuideReauthModalPreview: 'Vista previa modal reauth',
+  workdeskGuideTitle: 'Depuración de guía Workdesk',
+  workdeskGuideEmptyPreview: 'Vista previa inicio vacío',
+  workdeskGuideEmptyTasksPreview: 'Vista previa sin tareas',
 }
 export const debugFr: DebugMessages = {
   title: 'Menu de débogage',
@@ -420,6 +484,14 @@ export const debugFr: DebugMessages = {
   gitEnvMode: 'Pilote',
   gitEnvBridge: 'Pont',
   gitEnvPicker: 'Sélecteur',
+  gitGuideTitle: 'Débogage des guides',
+  gitGuideEmptyPreview: 'Aperçu guide dossier vide',
+  gitGuideSharedLinkPreview: 'Aperçu guide lien partagé',
+  gitGuideReauthPagePreview: 'Aperçu guide page réauth',
+  gitGuideReauthModalPreview: 'Aperçu guide modale réauth',
+  workdeskGuideTitle: 'Débogage guide Workdesk',
+  workdeskGuideEmptyPreview: 'Aperçu accueil nouveau profil',
+  workdeskGuideEmptyTasksPreview: 'Aperçu aucune tâche',
 }
 export const debugRu: DebugMessages = {
   title: 'Меню отладки',
@@ -467,6 +539,14 @@ export const debugRu: DebugMessages = {
   gitEnvMode: 'Драйвер',
   gitEnvBridge: 'Мост',
   gitEnvPicker: 'Выбор',
+  gitGuideTitle: 'Отладка подсказок',
+  gitGuideEmptyPreview: 'Предпросмотр пустого гида',
+  gitGuideSharedLinkPreview: 'Предпросмотр гида по ссылке',
+  gitGuideReauthPagePreview: 'Предпросмотр страницы прав',
+  gitGuideReauthModalPreview: 'Предпросмотр окна прав',
+  workdeskGuideTitle: 'Отладка гида Workdesk',
+  workdeskGuideEmptyPreview: 'Предпросмотр пустого старта',
+  workdeskGuideEmptyTasksPreview: 'Предпросмотр без задач',
 }
 export const debugPtBR: DebugMessages = {
   title: 'Menu de depuração',
@@ -514,4 +594,12 @@ export const debugPtBR: DebugMessages = {
   gitEnvMode: 'Driver',
   gitEnvBridge: 'Ponte',
   gitEnvPicker: 'Seletor',
+  gitGuideTitle: 'Depuração de guias',
+  gitGuideEmptyPreview: 'Prévia guia de pasta vazia',
+  gitGuideSharedLinkPreview: 'Prévia guia de link',
+  gitGuideReauthPagePreview: 'Prévia página reauth',
+  gitGuideReauthModalPreview: 'Prévia modal reauth',
+  workdeskGuideTitle: 'Depuração do guia Workdesk',
+  workdeskGuideEmptyPreview: 'Prévia de onboarding vazio',
+  workdeskGuideEmptyTasksPreview: 'Prévia sem tarefas',
 }

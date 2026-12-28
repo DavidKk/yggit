@@ -519,5 +519,13 @@ export const workdeskKo: { workdesk: WorkdeskMessages } = {
       resetBtn: '필터 초기화',
       detailActiveHint: '필터 적용됨 ({shown}/{total})',
     },
+    onboarding: {
+      stageTitle: '워크데스크 개요',
+      title: '연결된 저장소가 없습니다',
+      desc: '먼저 Git에서 로컬 작업 공간이나 저장소를 추가하면 브랜치, 병합, 규칙 및 리뷰 작업이 자동으로 감지됩니다.',
+      hint: '저장소를 추가하면 네 개의 레인에 작업이 자동으로 표시됩니다.',
+      addRepoBtn: '저장소 추가하러 가기',
+      settingsBtn: '작업 설정',
+    },
   },
 }

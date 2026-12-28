@@ -19,6 +19,10 @@ export interface EdgeHandleReauthRequest {
   repoName?: string
   mode: 'read' | 'readwrite'
   reason?: string
+  /** Set when authorizing a linked Git worktree directory (accepts `.git` file or workspace parent folder). */
+  allowWorktreeFile?: boolean
+  parentRepoId?: string
+  worktreeEntryName?: string
   onRetry?: () => Promise<void> | void
 }
 

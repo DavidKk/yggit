@@ -520,5 +520,13 @@ export const workdeskDe: { workdesk: WorkdeskMessages } = {
       resetBtn: 'Filter zurücksetzen',
       detailActiveHint: 'Gefiltert ({shown}/{total})',
     },
+    onboarding: {
+      stageTitle: 'Workdesk-Übersicht',
+      title: 'Noch keine Repositories verbunden',
+      desc: 'Füge zuerst deinen lokalen Git-Workspace hinzu, damit Workdesk Branch-, Merge-, Standard- und Review-Aufgaben erkennt.',
+      hint: 'Danach erscheinen alle Aufgaben automatisch in den vier Spalten.',
+      addRepoBtn: 'Repository hinzufügen',
+      settingsBtn: 'Aufgabeneinstellungen',
+    },
   },
 }

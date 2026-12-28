@@ -14,6 +14,7 @@ import { setTeamDebugOverride } from '@/lib/team/team-debug'
 import type { TeamProfileListItem } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
+import { TeamDebug } from './TeamDebug'
 import { TeamProfileEditor } from './TeamProfileEditor'
 import { useTeamClientBinding } from './useTeamClientBinding'
 
@@ -229,6 +230,7 @@ export function TeamConnectionSettingsCard() {
       ) : (
         <TeamProfileEditor mode="inline" />
       )}
+      {process.env.NODE_ENV === 'development' ? <TeamDebug /> : null}
     </SettingsSectionCard>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { LuSearch } from 'react-icons/lu'
 
@@ -37,14 +37,23 @@ type Props = {
 export function GitSearchDropdown({ value, onChange, placeholder, label, description: _description, className, onOpenChange, activeWhenQuery = true }: Props) {
   const [open, setOpen] = useState(false)
   const openRef = useRef(false)
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
   const onOpenChangeRef = useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
 
-  function setOpenState(next: boolean) {
+  const setOpenState = useCallback((next: boolean) => {
     openRef.current = next
     setOpen(next)
     onOpenChangeRef.current?.(next)
-  }
+  }, [])
+
+  const closeAndClear = useCallback(() => {
+    setOpenState(false)
+    if (valueRef.current) onChangeRef.current('')
+  }, [setOpenState])
 
   useEffect(() => {
     function onClearSearches() {
@@ -52,7 +61,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
     }
     window.addEventListener('yggit:clear_searches', onClearSearches)
     return () => window.removeEventListener('yggit:clear_searches', onClearSearches)
-  }, [])
+  }, [setOpenState])
 
   const [mounted, setMounted] = useState(false)
   const anchorRef = useRef<HTMLButtonElement>(null)
@@ -88,7 +97,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
     }
     scope.addEventListener(GIT_FIND_EVENT, onFind)
     return () => scope.removeEventListener(GIT_FIND_EVENT, onFind)
-  }, [])
+  }, [setOpenState])
 
   useEffect(() => {
     if (!open) return
@@ -123,7 +132,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      setOpenState(false)
+      closeAndClear()
       anchorRef.current?.focus()
     }
     document.addEventListener('mousedown', onDoc)
@@ -132,7 +141,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [open])
+  }, [closeAndClear, open, setOpenState])
 
   const panel =
     open && mounted
@@ -146,16 +155,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <GitFindBox
-              inputRef={inputRef}
-              value={value}
-              placeholder={placeholder}
-              ariaLabel={label}
-              onChange={onChange}
-              onClose={() => setOpenState(false)}
-              size="medium"
-              autoFocus
-            />
+            <GitFindBox inputRef={inputRef} value={value} placeholder={placeholder} ariaLabel={label} onChange={onChange} onClose={closeAndClear} size="medium" autoFocus />
           </div>,
           document.body
         )
@@ -184,7 +184,10 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
           // Keep focus free for the search input when opening.
           if (!openRef.current) event.preventDefault()
         }}
-        onClick={() => setOpenState(!openRef.current)}
+        onClick={() => {
+          if (openRef.current) closeAndClear()
+          else setOpenState(true)
+        }}
       >
         <LuSearch className="size-3.5" aria-hidden />
       </Button>

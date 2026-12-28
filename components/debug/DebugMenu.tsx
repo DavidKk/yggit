@@ -1,10 +1,11 @@
 'use client'
 
 import { Popover } from '@base-ui/react/popover'
+import { usePathname } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LuBug, LuCheck, LuEraser, LuX } from 'react-icons/lu'
 
-import { useDebugMenuEntries } from '@/components/debug/registry'
+import { isDebugEntryVisible, useDebugMenuEntries } from '@/components/debug/registry'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Button } from '@/components/sk'
 import { dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
@@ -18,7 +19,9 @@ function clamp(top: number) {
 
 export function DebugMenu({ children }: { children?: React.ReactNode }) {
   const t = useT()
+  const pathname = usePathname() || '/'
   const entries = useDebugMenuEntries()
+  const visibleEntries = useMemo(() => entries.filter((entry) => isDebugEntryVisible(entry, pathname)), [entries, pathname])
   const [position, setPosition] = useState<Position>({ side: 'right', top: 280 })
   const [open, setOpen] = useState(false)
   const drag = useRef<{ x: number; y: number; top: number; moved: boolean } | null>(null)
@@ -26,13 +29,13 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
 
   const actions = useMemo(
     () =>
-      entries.flatMap((entry) =>
+      visibleEntries.flatMap((entry) =>
         entry.actions.map((action) => ({
           ...action,
           key: `${entry.id}:${action.id}`,
         }))
       ),
-    [entries]
+    [visibleEntries]
   )
   const hasActive = actions.some((action) => action.active)
 
@@ -51,11 +54,11 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (entries.length === 0) setOpen(false)
-  }, [entries.length])
+    if (visibleEntries.length === 0) setOpen(false)
+  }, [visibleEntries.length])
 
   if (process.env.NODE_ENV !== 'development') return null
-  if (entries.length === 0 && !children) return null
+  if (visibleEntries.length === 0 && !children) return null
 
   return (
     <div className="fixed z-popover" style={{ top: position.top, [position.side]: 4 }}>
@@ -151,9 +154,14 @@ export function DebugMenu({ children }: { children?: React.ReactNode }) {
               {/* Plain overflow — ScrollArea observers remasure every mutation and keep the popup “unstable” for clicks. */}
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
                 <div className="flex flex-col gap-1.5">
-                  {entries.map((entry, entryIdx) => (
+                  {visibleEntries.map((entry, entryIdx) => (
                     <div key={entry.id} className={cn('flex flex-col gap-px', entryIdx > 0 && 'border-t border-line/70 pt-1.5')}>
-                      {entry.title ? <div className="px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-ink-soft/75 uppercase">{entry.title}</div> : null}
+                      {entry.title ? (
+                        <div className="flex items-center justify-between gap-1.5 px-1.5 py-0.5">
+                          <span className="truncate text-[10px] font-semibold tracking-wide text-ink-soft/75 uppercase">{entry.title}</span>
+                          {entry.module ? <span className="shrink-0 rounded bg-panel-2 px-1 py-px font-mono text-[9px] font-medium text-ink-soft/80">{entry.module}</span> : null}
+                        </div>
+                      ) : null}
                       {entry.actions.map((action) => (
                         <button
                           key={`${entry.id}:${action.id}`}

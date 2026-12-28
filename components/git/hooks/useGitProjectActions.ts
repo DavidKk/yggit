@@ -7,6 +7,7 @@ import { readApiErrorMessage } from '@/lib/api-error'
 import { getYggitDesktopBridge } from '@/lib/desktop-bridge'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
+import { normalizeRemote } from '@/lib/git/identity'
 import { isFileSystemAccessSupported } from '@/lib/git/indexeddb-handles'
 import { executeWithLocalRecovery, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
 import {
@@ -19,6 +20,8 @@ import {
   applyOptimisticSetProjectLabel,
 } from '@/lib/git/optimistic-updates'
 import { buildLocalDriverError, LocalActionRecoveryError } from '@/lib/git/recovery-types'
+import { parseRepoSlug } from '@/lib/git/resolver'
+import { stripLocalPrefix } from '@/lib/git/route-mode'
 import type { GitCommit, GitLogView, GitProjectCatalog, GitProjectView, GitSelection } from '@/lib/git/types'
 import { logError, logInfo } from '@/lib/logger'
 
@@ -53,7 +56,7 @@ export function useGitProjectActions({
   foldersRef?: MutableRefObject<string[]>
   refreshProjects: () => Promise<void>
   closeMenu: () => void
-  load: (repo: string) => Promise<void>
+  load: (repo: string, options?: { locate?: string; worktreeSwitch?: boolean }) => Promise<void>
   setPicking: Dispatch<SetStateAction<boolean>>
   setBusy: Dispatch<SetStateAction<boolean>>
   setProgressStage: Dispatch<SetStateAction<string>>
@@ -153,16 +156,27 @@ export function useGitProjectActions({
           if (handle) {
             setBusy(true)
             setProgressStage('Scanning Git repositories...')
-            const { discoverEdgeGitRepos } = await import('@/lib/git/driver/edge-discover')
-            const discovered = await discoverEdgeGitRepos(handle)
+            const { discoverEdgeGitWorkspace } = await import('@/lib/git/driver/edge-discover')
+            const { findDirectoryHandleId, saveDirectoryHandle } = await import('@/lib/git/indexeddb-handles')
+            const { repos: discovered, orphanedWorktrees } = await discoverEdgeGitWorkspace(handle)
             if (discovered.length === 0) {
-              reportError(t('git.errors.noReposFound'))
+              if (orphanedWorktrees.length > 0) {
+                const wt = orphanedWorktrees[0]
+                reportError(
+                  t('git.errors.worktreeNeedsMainRepo', { name: wt.name, mainRepo: wt.mainRepoName }) ||
+                    `"${wt.name}" is a linked worktree of "${wt.mainRepoName}". Please select the workspace folder or "${wt.mainRepoName}".`
+                )
+              } else {
+                reportError(t('git.errors.noReposFound'))
+              }
               return
             }
 
             const driver = getGitDriver('edge')
             let firstProject: GitProjectView | null = null
+            const importedProjects: GitProjectView[] = []
             let importedCount = 0
+            let mergedWorktreeCount = 0
 
             for (const repo of discovered) {
               try {
@@ -171,7 +185,19 @@ export function useGitProjectActions({
                   handle: repo.handle,
                   name: repo.name,
                 })
+                // Persist discovered linked worktrees attached to the main repo (migrating any legacy standalone records).
+                for (const wt of repo.worktrees || []) {
+                  const existingWtId = await findDirectoryHandleId(wt.handle).catch(() => undefined)
+                  const wtId = existingWtId || `edge_wt_${crypto.randomUUID()}`
+                  await saveDirectoryHandle(wtId, wt.handle, wt.name, project.group, {
+                    isLinkedWorktree: true,
+                    parentRepoId: project.id,
+                    worktreeEntryName: wt.entryName,
+                  }).catch(() => {})
+                  mergedWorktreeCount++
+                }
                 if (!firstProject) firstProject = project
+                importedProjects.push(project)
                 importedCount++
               } catch {
                 // Skip individual invalid or duplicate repo entries
@@ -185,10 +211,33 @@ export function useGitProjectActions({
 
             await refreshProjects()
             closeMenu()
-            if (importedCount > 1) {
-              notification.success(t('git.project.importedCount', { count: importedCount }) || `Imported ${importedCount} Git repositories`)
+            if (importedCount > 1 || mergedWorktreeCount > 0) {
+              notification.success(
+                mergedWorktreeCount > 0
+                  ? t('git.errors.importedReposWithWorktrees', { count: importedCount, worktrees: mergedWorktreeCount }) ||
+                      `Imported ${importedCount} repositories (merged ${mergedWorktreeCount} linked worktrees)`
+                  : t('git.project.importedCount', { count: importedCount }) || `Imported ${importedCount} Git repositories`
+              )
             }
-            await load(firstProject.id || firstProject.name)
+            const parsedDeepLink =
+              typeof window !== 'undefined'
+                ? (() => {
+                    const parts = stripLocalPrefix(window.location.pathname).split('/').filter(Boolean)
+                    if (parts[0] !== 'git' || parts.length <= 1) return null
+                    const remoteParam = new URLSearchParams(window.location.search).get('remote') || undefined
+                    return parseRepoSlug(parts.slice(1), remoteParam)
+                  })()
+                : null
+            const targetIdentityKey = parsedDeepLink?.remoteUrl ? normalizeRemote(parsedDeepLink.remoteUrl)?.key : parsedDeepLink?.repoKey?.toLowerCase()
+            const matchedProject = targetIdentityKey
+              ? importedProjects.find((p) => {
+                  const pKey = p.httpsUrl ? normalizeRemote(p.httpsUrl)?.key : undefined
+                  return pKey === targetIdentityKey || (parsedDeepLink?.repo && p.name.toLowerCase() === parsedDeepLink.repo.toLowerCase())
+                })
+              : undefined
+            const targetProject = matchedProject || firstProject
+            const locateCommit = parsedDeepLink?.resourceType === 'commit' ? parsedDeepLink.resourceId : undefined
+            await load(targetProject.id || targetProject.name, locateCommit ? { locate: locateCommit } : undefined)
             return
           }
         } catch (e: unknown) {

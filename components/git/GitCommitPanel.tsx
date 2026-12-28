@@ -6,7 +6,7 @@ import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { type FloatingMenuItem } from '@/components/git/RefChipsCell'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { EmptyState, VirtualList } from '@/components/sk'
+import { VirtualList } from '@/components/sk'
 import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import type { ConflictSeverity, ConflictSummaryCounts } from '@/lib/git/conflict-types'
@@ -18,6 +18,7 @@ import { isBoolean, useGitUiPref } from '@/lib/git/ui-prefs'
 import { CaseSensitivityBanner } from './commit-panel/CaseSensitivityBanner'
 import { CommitPanelHeader } from './commit-panel/CommitPanelHeader'
 import { CommitPanelOverlays } from './commit-panel/CommitPanelOverlays'
+import { CommitSearchFallbackEmpty } from './commit-panel/CommitSearchFallbackEmpty'
 import {
   areCommitPanelPropsEqual,
   buildTree,
@@ -570,6 +571,19 @@ function GitCommitPanelInner({
     },
   })
 
+  const handleAllFilesLoaded = useCallback((files: GitFileChange[]) => {
+    setAllFiles(files)
+    setOpenPaths((prev) => mergeOpenPathsForFiles(prev, files, expandDefaultRef.current, selectedPathRef.current))
+  }, [])
+
+  const handleSelectFromAllFiles = useCallback(
+    (path: string, status: string) => {
+      setView('all')
+      onSelect(path, status)
+    },
+    [onSelect, setView]
+  )
+
   return (
     <aside
       ref={panelRef}
@@ -667,11 +681,19 @@ function GitCommitPanelInner({
           collapseEmptyFill={expandBottomCommit}
         />
       ) : (view === 'all' ? !filteredAllFiles?.length : !filteredChangedFiles.length) ? (
-        <EmptyState
-          density="compact"
-          className="px-3 py-8"
-          title={fileNeedle ? t('git.sidebar.noMatches') : diffRequest ? t('git.operations.branchCompareNoChanges') || t('git.commit.noChanges') : t('git.commit.noChanges')}
-          message={fileNeedle ? t('git.sidebar.noMatchesHint') : diffRequest ? '' : t('git.commit.noChangesMsg')}
+        <CommitSearchFallbackEmpty
+          repo={repo}
+          commitHash={commit.hash}
+          query={fileQuery}
+          canFallbackAllFiles={!isWorktree && !diffRequest && view !== 'all' && !filterConflicts}
+          allFiles={allFiles}
+          onAllFilesLoaded={handleAllFilesLoaded}
+          onSelectFromAllFiles={handleSelectFromAllFiles}
+          onSwitchToAllFiles={() => setView('all')}
+          fallbackTitle={
+            fileNeedle ? t('git.sidebar.noMatches') : diffRequest ? t('git.operations.branchCompareNoChanges') || t('git.commit.noChanges') : t('git.commit.noChanges')
+          }
+          fallbackMessage={fileNeedle ? t('git.sidebar.noMatchesHint') : diffRequest ? '' : t('git.commit.noChangesMsg')}
         />
       ) : view === 'path' ? (
         <VirtualList

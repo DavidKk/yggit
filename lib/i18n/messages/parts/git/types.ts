@@ -10,6 +10,10 @@ export type GitMessages = {
     readGit: string
     openFolder: string
     noReposFound: string
+    worktreeNeedsMainRepo: string
+    worktreePermissionRequired: string
+    worktreeSwitched: string
+    importedReposWithWorktrees: string
     addRemoteFailed: string
     createFolderFailed: string
     moveFailed: string
@@ -42,11 +46,33 @@ export type GitMessages = {
   page: {
     permissionRequired: string
     permissionRequiredHint: string
+    handleMissingTitle: string
+    handleMissingHint: string
+    handleMissingTargetLabel: string
     repoUnreadable: string
     repoUnreadableHint: string
     noProject: string
     noProjectMessage: string
     noProjectHint: string
+    guideDemoTitle: string
+    guideStepWorkspace: string
+    guideStepRepo: string
+    guideStepAllow: string
+    guideLocalOnly: string
+    guideRecommended: string
+    guideStepWorkspaceDesc: string
+    guideStepRepoDesc: string
+    guideBrowserAllowPrompt: string
+    guideAllowAction: string
+    guideStepAllowDesc: string
+    guideCopyClone: string
+    guidePickWorkspaceOrRepo: string
+    guideStepClickBtn: string
+    guideStepSelectFolder: string
+    guideStepConfirmAllow: string
+    guideSelectAction: string
+    guideOrRepoHint: string
+    guideReadyLabel: string
     noBranch: string
     noBranchMessage: string
     noCommitsInRef: string
@@ -251,6 +277,11 @@ export type GitMessages = {
     pathView: string
     treeView: string
     allFiles: string
+    changedFiles: string
+    searchingAllFiles: string
+    noChangedMatches: string
+    fromAllFilesUnchanged: string
+    switchToAllFiles: string
     fileViewsAria: string
     collapseAll: string
     expandAll: string

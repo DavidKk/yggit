@@ -520,5 +520,13 @@ export const workdeskZh: { workdesk: WorkdeskMessages } = {
       resetBtn: '重置筛选',
       detailActiveHint: '降噪筛选中（当前聚焦 {shown} / 共 {total}）',
     },
+    onboarding: {
+      stageTitle: '工作台概览',
+      title: '工作台暂未关联项目',
+      desc: '先在 Git 中添加本地工作区或仓库，工作台才能自动巡检分支、合并冲突、规范与评审任务。',
+      hint: '添加仓库后，相关待办会自动汇总到四个泳道中。',
+      addRepoBtn: '前往添加仓库',
+      settingsBtn: '任务设置',
+    },
   },
 }

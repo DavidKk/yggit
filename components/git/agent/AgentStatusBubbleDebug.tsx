@@ -15,17 +15,36 @@ import {
 } from '@/components/git/git-ui-debug'
 import { useT } from '@/components/i18n/LocaleProvider'
 
-export function AgentStatusBubbleDebug() {
-  const t = useT()
+/** Dev-only: registers Agent UI preview actions only while the Agent drawer is open (or a preview is active). */
+export function AgentStatusBubbleDebug({ panelOpen = true }: { panelOpen?: boolean }) {
   const previewBgRun = useGitUiDebugPreviewAgentBgRun()
   const previewAutoTask = useGitUiDebugPreviewAgentAutoTask()
   const previewCardReply = useGitUiDebugPreviewAgentCardReply()
   const previewApprovalKind = useGitUiDebugPreviewApprovalKind()
+  const hasActive = previewBgRun || previewAutoTask || previewCardReply || previewApprovalKind !== 'none'
+
+  if (!panelOpen && !hasActive) return null
+  return <AgentStatusBubbleDebugEntry previewBgRun={previewBgRun} previewAutoTask={previewAutoTask} previewCardReply={previewCardReply} previewApprovalKind={previewApprovalKind} />
+}
+
+function AgentStatusBubbleDebugEntry({
+  previewBgRun,
+  previewAutoTask,
+  previewCardReply,
+  previewApprovalKind,
+}: {
+  previewBgRun: boolean
+  previewAutoTask: boolean
+  previewCardReply: boolean
+  previewApprovalKind: ReturnType<typeof useGitUiDebugPreviewApprovalKind>
+}) {
+  const t = useT()
 
   const registration = useMemo<DebugRegistration>(
     () => ({
       id: 'agent:ui',
       order: 20,
+      module: 'Agent',
       title: t('debug.agentTitle') || 'Yggi Agent',
       actions: [
         {

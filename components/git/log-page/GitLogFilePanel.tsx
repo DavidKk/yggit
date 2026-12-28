@@ -2,10 +2,12 @@
 
 import Link from 'next/link'
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react'
-import { LuFileClock, LuFingerprint, LuFolderGit2, LuListTree, LuRows3, LuX } from 'react-icons/lu'
+import { LuFileClock, LuFileCode, LuFingerprint, LuFolderGit2, LuFolderSync, LuGitCommitHorizontal, LuListTree, LuRows3, LuShieldAlert, LuX } from 'react-icons/lu'
 
+import { BrandMark } from '@/components/BrandLogo'
 import { BranchCompareHeader } from '@/components/git/commit-panel/BranchCompareHeader'
 import { BranchDecisionCard } from '@/components/git/commit-panel/BranchDecisionCard'
+import { EdgeFolderPickerDemo, extractSharedLinkTargetFromLocation, type SharedLinkTargetInfo } from '@/components/git/EdgeFolderPickerDemo'
 import { CreateBranchModal, RenameBranchModal } from '@/components/git/GitBranchModal'
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
@@ -21,7 +23,7 @@ import { MrAuthBridgeModals } from '@/components/git/mr/MrSidebarSection'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { RollbackBridgeModal } from '@/components/git/rollback/RollbackStrategyModal'
 import type { useT } from '@/components/i18n/LocaleProvider'
-import { Button, EmptyState, SegmentedNav, Spinner, Tooltip } from '@/components/sk'
+import { Button, SegmentedNav, Spinner, Tooltip } from '@/components/sk'
 import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { useModeHref } from '@/lib/git/driver'
@@ -450,24 +452,154 @@ export function GitSettingsLink({ className, label, onBeforeNavigate }: { classN
   )
 }
 
-export function GitLogNoRepoState({ error, onChooseFolder, onOpenMenu, t }: { error: string; onChooseFolder: () => void; onOpenMenu: () => void; t: ReturnType<typeof useT> }) {
-  const isPermError = Boolean(error && (error.includes('RESOURCE_UNRESOLVED') || error.includes('PERMISSION_REQUIRED')))
+export function GitLogNoRepoState({
+  error,
+  sharedTargetOverride,
+  hasProjects = true,
+  onChooseFolder,
+  onOpenMenu,
+  t,
+}: {
+  error: string
+  sharedTargetOverride?: SharedLinkTargetInfo | null
+  hasProjects?: boolean
+  onChooseFolder: () => void
+  onOpenMenu: () => void
+  t: ReturnType<typeof useT>
+}) {
+  const isHandleMissing = Boolean(error && error.includes('RESOURCE_UNRESOLVED'))
+  const isPermExpired = Boolean(error && !isHandleMissing && error.includes('PERMISSION_REQUIRED'))
+  const isReauth = isPermExpired
+  const urlTarget = useMemo(() => extractSharedLinkTargetFromLocation(), [])
+  const sharedTarget = sharedTargetOverride === undefined ? urlTarget : sharedTargetOverride
+  const hasSharedTarget = Boolean(sharedTarget?.repoName)
+  const shortCommit = sharedTarget?.commitHash ? sharedTarget.commitHash.slice(0, 7) : ''
+  const primaryLabel = isReauth
+    ? t('git.project.reauthorizeLocal')
+    : hasSharedTarget
+      ? t('git.page.guidePickWorkspaceOrRepo', { repo: sharedTarget!.repoName }) || `Select workspace or ${sharedTarget!.repoName}`
+      : t('git.project.addLocal')
+
+  const heading = isHandleMissing
+    ? t('git.page.handleMissingTitle') || 'Select local repository folder'
+    : isPermExpired
+      ? t('git.page.permissionRequired')
+      : error
+        ? t('git.page.repoUnreadable')
+        : t('git.page.noProject')
+
+  const description = isHandleMissing
+    ? t('git.page.handleMissingHint') || 'This browser has not connected the repository below yet. Select your local workspace root or the repository folder to open it.'
+    : isPermExpired
+      ? t('git.page.permissionRequiredHint')
+      : error || t('git.page.noProjectMessage')
+
   return (
-    <EmptyState
-      title={error ? (isPermError ? t('git.page.permissionRequired') : t('git.page.repoUnreadable')) : t('git.page.noProject')}
-      message={error ? (isPermError ? t('git.page.permissionRequiredHint') : error) : t('git.page.noProjectMessage')}
-      hint={error ? t('git.page.repoUnreadableHint') : t('git.page.noProjectHint')}
-    >
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-        <Button variant="accent" size="md" onClick={onChooseFolder}>
-          <LuFolderGit2 className="size-4" aria-hidden />
-          {error && isPermError ? t('git.project.reauthorizeLocal') : t('git.project.addLocal')}
-        </Button>
-        <Button variant="default" size="md" onClick={onOpenMenu}>
-          {t('git.project.switcher')}
-        </Button>
+    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-2">
+      {/* Left half: distinct tinted tutorial stage with subtle world-tree watermark and enlarged self-playing walkthrough */}
+      <div
+        className="relative flex min-h-[22rem] flex-col items-center justify-center overflow-hidden border-b border-line bg-panel-2/75 px-6 py-10 lg:min-h-0 lg:border-r lg:border-b-0 lg:px-12 lg:py-12"
+        style={{
+          backgroundImage:
+            'radial-gradient(ellipse 80% 60% at 25% 15%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 65%), radial-gradient(ellipse 70% 55% at 85% 90%, color-mix(in oklab, var(--wt-secondary) 12%, transparent), transparent 65%)',
+        }}
+      >
+        <div className="pointer-events-none absolute -bottom-16 -left-16 select-none opacity-[0.06]" aria-hidden="true">
+          <BrandMark className="size-72 object-contain" />
+        </div>
+        <EdgeFolderPickerDemo
+          hero
+          className="relative z-10 shrink-0"
+          targetRepoName={sharedTarget?.repoName}
+          commitHash={sharedTarget?.commitHash}
+          filePath={sharedTarget?.filePath}
+          remoteUrl={sharedTarget?.remoteUrl}
+          actionLabel={primaryLabel}
+          isReauth={isReauth}
+        />
       </div>
-    </EmptyState>
+
+      {/* Right half: clean action stage with horizontal icon+title and crisp Step 1 button highlight */}
+      <div className="flex flex-col items-center justify-center bg-paper/90 px-6 py-10 lg:px-14 lg:py-12">
+        <section className="flex w-full max-w-md flex-col items-center gap-4 text-center lg:items-start lg:text-left">
+          <div className="flex items-center gap-3">
+            {isPermExpired ? (
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-warn/40 bg-warn/12 text-warn shadow-xs">
+                <LuShieldAlert className="size-5" aria-hidden />
+              </div>
+            ) : isHandleMissing || hasSharedTarget ? (
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent shadow-xs">
+                <LuFolderGit2 className="size-5" aria-hidden />
+              </div>
+            ) : (
+              <BrandMark className="size-9 shrink-0 object-contain" priority />
+            )}
+            <h2 className="m-0 text-2xl font-semibold tracking-tight text-ink lg:text-[1.7rem]">{heading}</h2>
+          </div>
+          <p className="m-0 text-sm leading-relaxed text-ink-muted">{description}</p>
+
+          {hasSharedTarget ? (
+            <div className="flex w-full flex-col gap-2 rounded-xl border border-line bg-panel px-3.5 py-2.5 text-left shadow-xs" data-testid="shared-link-target-summary">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[11px] font-medium text-ink-soft">{t('git.page.handleMissingTargetLabel') || 'Target repository'}</span>
+                <span className="inline-flex items-center gap-1 rounded-md border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono font-semibold text-accent">
+                  <LuFolderGit2 className="size-3 shrink-0" aria-hidden="true" />
+                  <span>{sharedTarget!.repoName}</span>
+                </span>
+                {shortCommit && (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-line bg-panel-2 px-2 py-0.5 font-mono text-ink-muted">
+                    <LuGitCommitHorizontal className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                    <span>{shortCommit}</span>
+                  </span>
+                )}
+              </div>
+              {sharedTarget!.repoKey &&
+                (() => {
+                  const segs = sharedTarget!.repoKey.split('/').filter(Boolean)
+                  const hostSeg = segs.length > 1 ? segs[0] : ''
+                  const repoSeg = segs.length > 0 ? segs[segs.length - 1] : ''
+                  const groupSegs = segs.length > 2 ? segs.slice(1, -1) : segs.length === 2 ? [] : segs
+                  return (
+                    <div
+                      className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5 rounded-lg border border-line/80 bg-panel-2/70 px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all"
+                      title={sharedTarget!.repoKey}
+                    >
+                      {hostSeg ? <span className="text-ink-soft">{hostSeg}/</span> : null}
+                      {groupSegs.length > 0 ? <span className="font-medium text-ink">{groupSegs.join('/')}/</span> : null}
+                      <span className="font-semibold text-accent">{repoSeg}</span>
+                    </div>
+                  )
+                })()}
+              {sharedTarget!.filePath && (
+                <div className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-ink-muted" title={sharedTarget!.filePath}>
+                  <LuFileCode className="size-3 shrink-0 text-accent" aria-hidden="true" />
+                  <span className="truncate">{sharedTarget!.filePath}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="m-0 text-xs leading-relaxed text-ink-soft">{error ? t('git.page.repoUnreadableHint') : t('git.page.noProjectHint')}</p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 lg:justify-start">
+            <Button
+              variant="accent"
+              size="md"
+              className="yggit-cta-focus-ring h-10 rounded-lg border-accent bg-accent/18 px-5 text-sm font-semibold hover:bg-accent/24"
+              onClick={onChooseFolder}
+            >
+              {isReauth ? <LuFolderSync className="size-4" aria-hidden /> : <LuFolderGit2 className="size-4" aria-hidden />}
+              {primaryLabel}
+            </Button>
+            {hasProjects ? (
+              <Button variant="default" size="md" className="h-10 rounded-lg px-4 text-sm" onClick={onOpenMenu}>
+                {t('git.project.switcher')}
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      </div>
+    </div>
   )
 }
 

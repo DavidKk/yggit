@@ -38,6 +38,8 @@ export function GitRecoveryDebug() {
     () => ({
       id: 'git:recovery',
       order: 20,
+      module: 'Git',
+      scope: ['/git'],
       title: t('debug.gitRecoveryTitle') || 'Git Auth & Permission Debug',
       actions: [
         {
