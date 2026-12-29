@@ -500,6 +500,11 @@ describe('Workdesk multi-dimensional noise filter (Owner, Group/Repo, Severity &
       const autocompleteInput = document.body.querySelector<HTMLInputElement>('[data-testid="workdesk-filter-author-autocomplete"]')!
       expect(autocompleteInput).not.toBeNull()
       expect(document.body.querySelector('[data-testid="workdesk-filter-selected-chips"]')).not.toBeNull()
+      // Options list renders inline inside the same popover card immediately on open (no two-layer nested dropdown)
+      const inlineList = document.body.querySelector<HTMLElement>('[data-testid="workdesk-filter-autocomplete-dropdown"]')!
+      expect(inlineList).not.toBeNull()
+      expect(inlineList.className).not.toContain('absolute')
+      expect(document.body.querySelector('[data-testid="workdesk-filter-owner-mine"]')).not.toBeNull()
 
       // Clicking "Clear author filter" inside the dropdown resets ownerMode to all
       const clearOwnerBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="workdesk-filter-owner-clear"]')!

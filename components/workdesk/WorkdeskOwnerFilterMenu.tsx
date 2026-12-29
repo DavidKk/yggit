@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LuCheck, LuChevronDown, LuUser, LuUserCog, LuUsers } from 'react-icons/lu'
+import { LuCheck, LuChevronDown, LuPlus, LuUser, LuUserCog, LuUsers } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, TagInput, Tooltip } from '@/components/sk'
@@ -29,15 +29,15 @@ interface WorkdeskOwnerFilterMenuProps {
 }
 
 /**
- * Pure left-side owner filter dropdown matching the exact pill & panel structure
- * of the Projects & Groups dropdown, backed by an inline TagInput + live filtered list.
+ * Unified single-layer owner filter popover combining the search/tag input
+ * and selectable author list inside one cohesive panel (matching Projects & Groups).
  */
 export function WorkdeskOwnerFilterMenu({ open, onOpenChange, menuId, mounted, filter, evaluation, onPatchFilter }: WorkdeskOwnerFilterMenuProps) {
   const t = useT()
   const anchorRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
-  const [suggestOpen, setSuggestOpen] = useState(false)
 
   const panelStyle = useFloatingPanel({
     open,
@@ -50,9 +50,11 @@ export function WorkdeskOwnerFilterMenu({ open, onOpenChange, menuId, mounted, f
   useEffect(() => {
     if (!open) {
       setQuery('')
-      setSuggestOpen(false)
       return
     }
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+    })
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target as Node
       if (anchorRef.current?.contains(target) || panelRef.current?.contains(target)) return
@@ -62,20 +64,17 @@ export function WorkdeskOwnerFilterMenu({ open, onOpenChange, menuId, mounted, f
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      if (suggestOpen) {
-        setSuggestOpen(false)
-        return
-      }
       onOpenChange(false)
       anchorRef.current?.focus()
     }
     document.addEventListener('mousedown', onMouseDown)
     document.addEventListener('keydown', onKeyDown, true)
     return () => {
+      window.cancelAnimationFrame(raf)
       document.removeEventListener('mousedown', onMouseDown)
       document.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [onOpenChange, open, suggestOpen])
+  }, [onOpenChange, open])
 
   const selectedAuthors = useMemo(() => getNormalizedSelectedAuthors(filter), [filter])
   const selectedSet = useMemo(() => new Set(selectedAuthors.map((k) => k.toLowerCase())), [selectedAuthors])
@@ -147,21 +146,32 @@ export function WorkdeskOwnerFilterMenu({ open, onOpenChange, menuId, mounted, f
     setQuery('')
   }
 
+  const trimmedQuery = query.trim()
+
   const showMineOption = useMemo(() => {
-    const needle = query.trim().toLowerCase()
+    const needle = trimmedQuery.toLowerCase()
     if (!needle) return true
     return mineLabel.toLowerCase().includes(needle) || mineHint.toLowerCase().includes(needle) || 'mine'.includes(needle)
-  }, [mineHint, mineLabel, query])
+  }, [mineHint, mineLabel, trimmedQuery])
 
   const filteredAuthors = useMemo(() => {
-    const needle = query.trim().toLowerCase()
+    const needle = trimmedQuery.toLowerCase()
     return evaluation.availableAuthors.filter((author) => {
       if (!needle) return true
       return author.label.toLowerCase().includes(needle) || author.key.toLowerCase().includes(needle) || (author.email || '').toLowerCase().includes(needle)
     })
-  }, [evaluation.availableAuthors, query])
+  }, [evaluation.availableAuthors, trimmedQuery])
+
+  const canAddCustomAuthor = useMemo(() => {
+    if (!trimmedQuery) return false
+    const lower = trimmedQuery.toLowerCase()
+    if (selectedSet.has(lower)) return false
+    if (lower === mineLabel.toLowerCase()) return false
+    return !evaluation.availableAuthors.some((a) => a.key.toLowerCase() === lower || a.label.toLowerCase() === lower)
+  }, [evaluation.availableAuthors, mineLabel, selectedSet, trimmedQuery])
 
   const placeholderText = t('workdesk.filter.authorAutocompletePlaceholder' as MessageKey) || 'Search or add author...'
+  const hasListContent = showMineOption || filteredAuthors.length > 0 || canAddCustomAuthor
 
   return (
     <>
@@ -192,11 +202,11 @@ export function WorkdeskOwnerFilterMenu({ open, onOpenChange, menuId, mounted, f
             id={menuId}
             role="dialog"
             style={panelStyle}
-            className="z-popover flex w-68 flex-col overflow-visible rounded-lg border border-line bg-panel p-2 text-xs shadow-lg"
+            className="z-popover flex w-68 flex-col gap-2 overflow-hidden rounded-lg border border-line bg-panel p-2.5 text-xs shadow-lg"
           >
-            {/* Plain TagInput with inline clear button; suggestions open only when input is focused */}
-            <div className="relative" data-testid="workdesk-filter-selected-chips">
+            <div data-testid="workdesk-filter-selected-chips">
               <TagInput
+                ref={inputRef}
                 compact
                 clearable
                 commitOnBlur={false}
@@ -204,80 +214,88 @@ export function WorkdeskOwnerFilterMenu({ open, onOpenChange, menuId, mounted, f
                 onChange={handleFilterTagsChange}
                 onClear={() => {
                   applySelection(false, [])
-                  setSuggestOpen(false)
-                  onOpenChange(false)
+                  setQuery('')
                 }}
                 clearLabel={t('workdesk.filter.clearOwnerBtn' as MessageKey) || 'Clear author filter'}
                 clearTestId="workdesk-filter-owner-clear"
                 draft={query}
-                onDraftChange={(next) => {
-                  setQuery(next)
-                  setSuggestOpen(true)
-                }}
-                onFocus={() => setSuggestOpen(true)}
-                onBlur={() => setSuggestOpen(false)}
+                onDraftChange={setQuery}
                 formatTagLabel={resolveAuthorLabel}
                 placeholder={placeholderText}
                 addPlaceholder={placeholderText}
                 inputTestId="workdesk-filter-author-autocomplete"
               />
-
-              {suggestOpen && (showMineOption || filteredAuthors.length > 0) && (
-                <div
-                  className="absolute inset-x-0 top-full z-20 mt-1.5 flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-lg"
-                  data-testid="workdesk-filter-autocomplete-dropdown"
-                >
-                  {showMineOption && (
-                    <button
-                      type="button"
-                      data-testid="workdesk-filter-owner-mine"
-                      onMouseDown={(e) => {
-                        e.preventDefault()
-                        toggleMine()
-                      }}
-                      className={cn(
-                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors',
-                        mineChecked ? 'bg-accent/12 text-accent font-medium' : 'text-ink hover:bg-panel-2'
-                      )}
-                    >
-                      <span className="truncate">{mineLabel}</span>
-                      <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-ink-soft">
-                        {mineHint && <span className="max-w-28 truncate">{mineHint}</span>}
-                        {mineChecked && <LuCheck className="size-3 text-accent" aria-hidden="true" />}
-                      </span>
-                    </button>
-                  )}
-
-                  {filteredAuthors.length > 0 && (
-                    <div className={cn('flex flex-col gap-0.5', showMineOption && 'mt-1 border-t border-line/60 pt-1')}>
-                      {filteredAuthors.map((author) => {
-                        const checked = selectedSet.has(author.key.toLowerCase())
-                        return (
-                          <button
-                            key={author.key}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault()
-                              toggleAuthor(author.key)
-                            }}
-                            className={cn(
-                              'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left transition-colors',
-                              checked ? 'bg-accent/12 text-accent font-medium' : 'text-ink hover:bg-panel-2'
-                            )}
-                          >
-                            <span className="truncate">{author.label}</span>
-                            <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-ink-soft">
-                              <span>{author.count}</span>
-                              {checked && <LuCheck className="size-3 text-accent" aria-hidden="true" />}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
+
+            {hasListContent && (
+              <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto pr-0.5" data-testid="workdesk-filter-autocomplete-dropdown">
+                {showMineOption && (
+                  <button
+                    type="button"
+                    data-testid="workdesk-filter-owner-mine"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      toggleMine()
+                    }}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors',
+                      mineChecked ? 'bg-accent/12 text-accent font-medium' : 'text-ink hover:bg-panel-2'
+                    )}
+                  >
+                    <span className="truncate">{mineLabel}</span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-ink-soft">
+                      {mineHint && <span className="max-w-28 truncate">{mineHint}</span>}
+                      {mineChecked && <LuCheck className="size-3 text-accent" aria-hidden="true" />}
+                    </span>
+                  </button>
+                )}
+
+                {filteredAuthors.length > 0 && (
+                  <div className={cn('flex flex-col gap-0.5', showMineOption && 'mt-0.5 border-t border-line/60 pt-1')}>
+                    {filteredAuthors.map((author) => {
+                      const checked = selectedSet.has(author.key.toLowerCase())
+                      return (
+                        <button
+                          key={author.key}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault()
+                            toggleAuthor(author.key)
+                          }}
+                          className={cn(
+                            'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left transition-colors',
+                            checked ? 'bg-accent/12 text-accent font-medium' : 'text-ink hover:bg-panel-2'
+                          )}
+                        >
+                          <span className="truncate">{author.label}</span>
+                          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-ink-soft">
+                            <span>{author.count}</span>
+                            {checked && <LuCheck className="size-3 text-accent" aria-hidden="true" />}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {canAddCustomAuthor && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      toggleAuthor(trimmedQuery)
+                    }}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-accent transition-colors hover:bg-accent/10',
+                      (showMineOption || filteredAuthors.length > 0) && 'mt-0.5 border-t border-line/60 pt-1.5'
+                    )}
+                  >
+                    <LuPlus className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{trimmedQuery}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>,
           document.body
         )}
@@ -293,16 +311,16 @@ interface WorkdeskIdentityConfigButtonProps {
 
 /**
  * Right-side configuration icon button (paired with WorkdeskTopActions) for managing
- * the current developer's Git identity aliases without cluttering left-side filters.
+ * the current developer's Git identity aliases inside a single unified popover.
  */
 export function WorkdeskIdentityConfigButton({ filter, evaluation, onPatchFilter }: WorkdeskIdentityConfigButtonProps) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [query, setQuery] = useState('')
-  const [suggestOpen, setSuggestOpen] = useState(false)
   const anchorRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const menuId = useId()
 
   useEffect(() => {
@@ -320,9 +338,11 @@ export function WorkdeskIdentityConfigButton({ filter, evaluation, onPatchFilter
   useEffect(() => {
     if (!open) {
       setQuery('')
-      setSuggestOpen(false)
       return
     }
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+    })
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target as Node
       if (anchorRef.current?.contains(target) || panelRef.current?.contains(target)) return
@@ -332,20 +352,17 @@ export function WorkdeskIdentityConfigButton({ filter, evaluation, onPatchFilter
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      if (suggestOpen) {
-        setSuggestOpen(false)
-        return
-      }
       setOpen(false)
       anchorRef.current?.focus()
     }
     document.addEventListener('mousedown', onMouseDown)
     document.addEventListener('keydown', onKeyDown, true)
     return () => {
+      window.cancelAnimationFrame(raf)
       document.removeEventListener('mousedown', onMouseDown)
       document.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [open, suggestOpen])
+  }, [open])
 
   const savedAliases = useMemo(() => filter.selfAliases || [], [filter.selfAliases])
 
@@ -402,60 +419,54 @@ export function WorkdeskIdentityConfigButton({ filter, evaluation, onPatchFilter
             role="dialog"
             data-testid="workdesk-filter-identity-settings-panel"
             style={panelStyle}
-            className="z-popover flex w-72 flex-col gap-2 overflow-visible rounded-lg border border-line bg-panel p-2.5 text-xs shadow-lg"
+            className="z-popover flex w-72 flex-col gap-2 overflow-hidden rounded-lg border border-line bg-panel p-2.5 text-xs shadow-lg"
           >
             <div className="px-0.5 text-[11px] font-semibold text-ink">{t('workdesk.filter.identityConfigHeading' as MessageKey) || 'My Git Identity (Name / Email)'}</div>
 
-            <div className="relative">
-              <TagInput
-                compact
-                clearable
-                commitOnBlur={false}
-                value={savedAliases}
-                lockedTags={evaluation.detectedSelfIdentities}
-                onChange={handleSelfAliasesChange}
-                draft={query}
-                onDraftChange={(next) => {
-                  setQuery(next)
-                  setSuggestOpen(true)
-                }}
-                onFocus={() => setSuggestOpen(true)}
-                onBlur={() => setSuggestOpen(false)}
-                placeholder={placeholderText}
-                addPlaceholder={placeholderText}
-                inputTestId="workdesk-filter-identity-input"
-              />
+            <TagInput
+              ref={inputRef}
+              compact
+              clearable
+              commitOnBlur={false}
+              value={savedAliases}
+              lockedTags={evaluation.detectedSelfIdentities}
+              onChange={handleSelfAliasesChange}
+              draft={query}
+              onDraftChange={setQuery}
+              placeholder={placeholderText}
+              addPlaceholder={placeholderText}
+              inputTestId="workdesk-filter-identity-input"
+            />
 
-              {suggestOpen && filteredSuggestions.length > 0 && (
-                <div className="absolute inset-x-0 top-full z-20 mt-1.5 flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-lg">
-                  {filteredSuggestions.map((author) => {
-                    const isSaved = savedAliases.some((a) => a.toLowerCase() === author.key.toLowerCase() || a.toLowerCase() === author.label.toLowerCase())
-                    const isDetected = evaluation.detectedSelfIdentities.some((d) => d.toLowerCase() === author.key.toLowerCase() || d.toLowerCase() === author.label.toLowerCase())
-                    return (
-                      <button
-                        key={`id-opt:${author.key}`}
-                        type="button"
-                        disabled={isDetected}
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          toggleAlias(author.label)
-                        }}
-                        className={cn(
-                          'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left transition-colors disabled:cursor-default disabled:opacity-60',
-                          isSaved || isDetected ? 'bg-accent/12 text-accent font-medium' : 'text-ink hover:bg-panel-2'
-                        )}
-                      >
-                        <span className="truncate">{author.label}</span>
-                        <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-ink-soft">
-                          <span>{author.count}</span>
-                          {(isSaved || isDetected) && <LuCheck className="size-3 text-accent" aria-hidden="true" />}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            {filteredSuggestions.length > 0 && (
+              <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto border-t border-line/60 pt-1.5 pr-0.5">
+                {filteredSuggestions.map((author) => {
+                  const isSaved = savedAliases.some((a) => a.toLowerCase() === author.key.toLowerCase() || a.toLowerCase() === author.label.toLowerCase())
+                  const isDetected = evaluation.detectedSelfIdentities.some((d) => d.toLowerCase() === author.key.toLowerCase() || d.toLowerCase() === author.label.toLowerCase())
+                  return (
+                    <button
+                      key={`id-opt:${author.key}`}
+                      type="button"
+                      disabled={isDetected}
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        toggleAlias(author.label)
+                      }}
+                      className={cn(
+                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left transition-colors disabled:cursor-default disabled:opacity-60',
+                        isSaved || isDetected ? 'bg-accent/12 text-accent font-medium' : 'text-ink hover:bg-panel-2'
+                      )}
+                    >
+                      <span className="truncate">{author.label}</span>
+                      <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-ink-soft">
+                        <span>{author.count}</span>
+                        {(isSaved || isDetected) && <LuCheck className="size-3 text-accent" aria-hidden="true" />}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
             {evaluation.detectedSelfIdentities.length === 0 && savedAliases.length === 0 && (
               <p className="px-0.5 text-[10px] leading-relaxed text-ink-soft">

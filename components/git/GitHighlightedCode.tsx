@@ -12,7 +12,7 @@ import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { useThemeMode } from '@/components/theme/ThemeProvider'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
-import { splitTokenWithRanges } from '@/lib/git/intra-diff'
+import { buildLineDiffSegments } from '@/lib/git/intra-diff'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -82,72 +82,68 @@ export function GitTokenSpans({
 }) {
   const highlightClass =
     diffKind === 'add'
-      ? cn(
-          'inline-block rounded-[3px] px-1 py-0.5 font-medium leading-tight select-text align-baseline',
-          'bg-[#6ee7b7] text-[#022c22] border border-[#34d399]/70 shadow-xs dark:bg-[#047857] dark:text-[#a7f3d0] dark:border-[#059669]/60'
-        )
+      ? 'rounded-[2px] bg-emerald-500/28 dark:bg-emerald-400/28 shadow-[0_0_0_1px_rgba(16,185,129,0.28)] [box-decoration-break:clone]'
       : diffKind === 'del'
-        ? cn(
-            'inline-block rounded-[3px] px-1 py-0.5 font-medium leading-tight select-text align-baseline',
-            'bg-[#fda4af] text-[#4c0519] border border-[#fb7185]/70 shadow-xs dark:bg-[#9f1239] dark:text-[#ffe4e6] dark:border-[#be123c]/60'
-          )
-        : 'bg-accent/30 rounded-[3px] px-0.5'
+        ? 'rounded-[2px] bg-rose-500/28 dark:bg-rose-400/28 shadow-[0_0_0_1px_rgba(244,63,94,0.28)] [box-decoration-break:clone]'
+        : 'rounded-[2px] bg-accent/25 [box-decoration-break:clone]'
 
   if (!tokens || tokens.length === 0) {
     if (!diffRanges || diffRanges.length === 0) {
       return <>{searchNeedle ? highlightMatch(text || ' ', searchNeedle, isActiveLine) : text || ' '}</>
     }
-    const parts = splitTokenWithRanges(text, 0, diffRanges)
+    const segments = buildLineDiffSegments(text, undefined, diffRanges)
     return (
       <>
-        {parts.map((part, pIdx) => {
-          const content = searchNeedle ? highlightMatch(part.text, searchNeedle, isActiveLine) : part.text
-          if (part.isHighlight) {
-            return (
-              <span key={pIdx} className={highlightClass}>
-                {content}
-              </span>
-            )
-          }
-          return <span key={pIdx}>{content}</span>
+        {segments.map((seg, sIdx) => {
+          const raw = seg.slices[0]?.text ?? ''
+          const content = searchNeedle ? highlightMatch(raw, searchNeedle, isActiveLine) : raw
+          return seg.isHighlight ? (
+            <span key={sIdx} data-intra-diff={diffKind ?? 'change'} className={highlightClass}>
+              {content}
+            </span>
+          ) : (
+            <span key={sIdx}>{content}</span>
+          )
         })}
       </>
     )
   }
 
-  const tokensWithOffsets: Array<{ token: ThemedToken; start: number }> = []
-  let offset = 0
-  for (const token of tokens) {
-    tokensWithOffsets.push({ token, start: offset })
-    offset += token.content.length
-  }
-
-  return (
-    <>
-      {tokensWithOffsets.map(({ token, start }, index) => {
-        if (diffRanges && diffRanges.length > 0) {
-          const parts = splitTokenWithRanges(token.content, start, diffRanges)
+  if (!diffRanges || diffRanges.length === 0) {
+    return (
+      <>
+        {tokens.map((token, index) => {
+          const content = searchNeedle ? highlightMatch(token.content, searchNeedle, isActiveLine) : token.content
           return (
             <span key={index} style={token.color ? { color: token.color } : undefined}>
-              {parts.map((part, pIdx) => {
-                const content = searchNeedle ? highlightMatch(part.text, searchNeedle, isActiveLine) : part.text
-                if (part.isHighlight) {
-                  return (
-                    <span key={pIdx} className={highlightClass}>
-                      {content}
-                    </span>
-                  )
-                }
-                return <span key={pIdx}>{content}</span>
-              })}
+              {content}
             </span>
           )
-        }
-        const content = searchNeedle ? highlightMatch(token.content, searchNeedle, isActiveLine) : token.content
-        return (
-          <span key={index} style={token.color ? { color: token.color } : undefined}>
-            {content}
+        })}
+      </>
+    )
+  }
+
+  const segments = buildLineDiffSegments(text, tokens, diffRanges)
+  return (
+    <>
+      {segments.map((seg, sIdx) => {
+        const inner = seg.slices.map((slice, tIdx) => {
+          const content = searchNeedle ? highlightMatch(slice.text, searchNeedle, isActiveLine) : slice.text
+          return slice.token?.color ? (
+            <span key={tIdx} style={{ color: slice.token.color }}>
+              {content}
+            </span>
+          ) : (
+            <span key={tIdx}>{content}</span>
+          )
+        })
+        return seg.isHighlight ? (
+          <span key={sIdx} data-intra-diff={diffKind ?? 'change'} className={highlightClass}>
+            {inner}
           </span>
+        ) : (
+          <span key={sIdx}>{inner}</span>
         )
       })}
     </>
@@ -489,8 +485,6 @@ export function GitHighlightedCode({ content, path, searchNeedle, activeIndex, b
 export function gitDiffLineClass(kind: string, highlighted: boolean, wrap = false): string {
   return cn(
     wrap ? 'min-w-0 flex-1 whitespace-pre-wrap break-all' : 'shrink-0 whitespace-pre',
-    kind === 'add' && 'bg-[color-mix(in_oklab,var(--ok)_16%,transparent)]',
-    kind === 'del' && 'bg-[color-mix(in_oklab,var(--fail)_16%,transparent)]',
     kind === 'meta' && 'text-ink-soft',
     !highlighted && kind === 'add' && 'text-ok',
     !highlighted && kind === 'del' && 'text-fail',

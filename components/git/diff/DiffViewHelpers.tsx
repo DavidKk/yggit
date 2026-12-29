@@ -15,7 +15,7 @@ import { Button } from '@/components/sk'
 import { countContentLines } from '@/lib/git/content-segments'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
-import { computeIntraDiff } from '@/lib/git/intra-diff'
+import { computeBlockIntraDiff } from '@/lib/git/intra-diff'
 import { cn } from '@/lib/utils'
 
 export { HunkBlock } from '@/components/git/diff/DiffHunkBlock'
@@ -320,16 +320,12 @@ export function PlainRows({
         adds.push(rows[i])
         i++
       }
-      const pairCount = Math.min(dels.length, adds.length)
-      const delRangesMap = new Map<number, Array<[number, number]>>()
-      const addRangesMap = new Map<number, Array<[number, number]>>()
-      for (let k = 0; k < pairCount; k++) {
-        const { oldRanges, newRanges } = computeIntraDiff(dels[k].text, adds[k].text)
-        delRangesMap.set(k, oldRanges)
-        addRangesMap.set(k, newRanges)
-      }
-      dels.forEach((del, idx) => result.push({ ...del, diffRanges: delRangesMap.get(idx) }))
-      adds.forEach((add, idx) => result.push({ ...add, diffRanges: addRangesMap.get(idx) }))
+      const { oldLineRanges, newLineRanges } = computeBlockIntraDiff(
+        dels.map((d) => d.text),
+        adds.map((a) => a.text)
+      )
+      dels.forEach((del, idx) => result.push({ ...del, diffRanges: oldLineRanges[idx] }))
+      adds.forEach((add, idx) => result.push({ ...add, diffRanges: newLineRanges[idx] }))
     }
     return result
   }, [rows])
@@ -487,23 +483,19 @@ export function splitPairs(rows: AlignedRow[]): SplitPair[] {
       index++
     }
 
-    const maxLen = Math.max(dels.length, adds.length)
-    for (let k = 0; k < maxLen; k++) {
-      const del = dels[k]
-      const add = adds[k]
-      if (del && add) {
-        const { oldRanges, newRanges } = computeIntraDiff(del.row.text, add.row.text)
-        pairs.push({
-          left: { ...del.row, diffRanges: oldRanges },
-          right: { ...add.row, diffRanges: newRanges },
-          leftIndex: del.sourceIndex,
-          rightIndex: add.sourceIndex,
-        })
-      } else if (del) {
-        pairs.push({ left: del.row, leftIndex: del.sourceIndex })
-      } else if (add) {
-        pairs.push({ right: add.row, rightIndex: add.sourceIndex })
-      }
+    const { oldLineRanges, newLineRanges, linePairs } = computeBlockIntraDiff(
+      dels.map((d) => d.row.text),
+      adds.map((a) => a.row.text)
+    )
+    for (const lp of linePairs) {
+      const del = lp.delIndex !== undefined ? dels[lp.delIndex] : undefined
+      const add = lp.addIndex !== undefined ? adds[lp.addIndex] : undefined
+      const oldRanges = lp.delIndex !== undefined ? oldLineRanges[lp.delIndex] : undefined
+      const newRanges = lp.addIndex !== undefined ? newLineRanges[lp.addIndex] : undefined
+      pairs.push({
+        ...(del ? { left: oldRanges !== undefined ? { ...del.row, diffRanges: oldRanges } : del.row, leftIndex: del.sourceIndex } : {}),
+        ...(add ? { right: newRanges !== undefined ? { ...add.row, diffRanges: newRanges } : add.row, rightIndex: add.sourceIndex } : {}),
+      })
     }
   }
 

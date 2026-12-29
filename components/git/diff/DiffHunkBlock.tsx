@@ -11,7 +11,7 @@ import { useDiffLineReview } from '@/components/git/mr/useDiffLineReview'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import type { GitBlameLine } from '@/lib/git/driver/types'
 import { formatCommitAgo } from '@/lib/git/format-commit-ago'
-import { computeIntraDiff } from '@/lib/git/intra-diff'
+import { computeBlockIntraDiff } from '@/lib/git/intra-diff'
 import { cn } from '@/lib/utils'
 
 export function HunkBlock({
@@ -71,16 +71,12 @@ export function HunkBlock({
         adds.push(hunk.lines[i])
         i++
       }
-      const pairCount = Math.min(dels.length, adds.length)
-      const delRangesMap = new Map<number, Array<[number, number]>>()
-      const addRangesMap = new Map<number, Array<[number, number]>>()
-      for (let k = 0; k < pairCount; k++) {
-        const { oldRanges, newRanges } = computeIntraDiff(dels[k].text, adds[k].text)
-        delRangesMap.set(k, oldRanges)
-        addRangesMap.set(k, newRanges)
-      }
-      dels.forEach((del, idx) => result.push({ ...del, diffRanges: delRangesMap.get(idx) }))
-      adds.forEach((add, idx) => result.push({ ...add, diffRanges: addRangesMap.get(idx) }))
+      const { oldLineRanges, newLineRanges } = computeBlockIntraDiff(
+        dels.map((d) => d.text),
+        adds.map((a) => a.text)
+      )
+      dels.forEach((del, idx) => result.push({ ...del, diffRanges: oldLineRanges[idx] }))
+      adds.forEach((add, idx) => result.push({ ...add, diffRanges: newLineRanges[idx] }))
     }
     return result
   }, [hunk])

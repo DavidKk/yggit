@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { ThemedToken } from 'shiki'
 
 import { highlightGitLines } from '@/components/git/gitHighlight'
-import { useGitLineTokens } from '@/components/git/GitHighlightedCode'
+import { GitDiffCodeText, gitDiffLineClass, GitTokenSpans, useGitLineTokens } from '@/components/git/GitHighlightedCode'
 
 jest.mock('@/components/git/gitHighlight', () => ({
   highlightGitLines: jest.fn(),
@@ -63,4 +63,32 @@ it('keeps the initial batch when background highlighting rejects', async () => {
   })
   expect(highlight).toHaveBeenCalledTimes(2)
   expect(host.textContent).toBe(initial)
+})
+
+it('wraps multi-token intra-line diff ranges in one continuous inline span without per-token padding or inner line bg', async () => {
+  const line = '  sessionId: z.string().min(1),'
+  const tokens: ThemedToken[] = [
+    { content: '  ', offset: 0 },
+    { content: 'sessionId', color: '#0550ae', offset: 2 },
+    { content: ':', color: '#24292f', offset: 11 },
+    { content: ' ', offset: 12 },
+    { content: 'z', color: '#953800', offset: 13 },
+    { content: '.', color: '#24292f', offset: 14 },
+    { content: 'string', color: '#8250df', offset: 15 },
+    { content: '().min(1),', color: '#24292f', offset: 21 },
+  ]
+  await act(async () =>
+    root.render(
+      <div>
+        <GitDiffCodeText kind="add" text={line} tokens={tokens} diffRanges={[[2, line.length]]} />
+        <GitTokenSpans text={line} diffRanges={[[2, 11]]} diffKind="del" />
+      </div>
+    )
+  )
+  const highlightSpans = host.querySelectorAll('[data-intra-diff="add"]')
+  expect(highlightSpans).toHaveLength(1)
+  expect(highlightSpans[0]?.textContent).toBe('sessionId: z.string().min(1),')
+  expect(highlightSpans[0]?.className).not.toContain('px-1')
+  expect(highlightSpans[0]?.className).not.toContain('inline-block')
+  expect(gitDiffLineClass('add', true)).not.toContain('bg-[color-mix')
 })
