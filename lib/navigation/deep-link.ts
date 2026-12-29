@@ -1,3 +1,4 @@
+import { parseLineMarks, serializeLineMarks } from '@/lib/git/line-marks'
 import { type GitShareViewMode, parseGitShareViewMode } from '@/lib/git/resolver'
 
 export interface YggitDeepLinkTarget {
@@ -8,6 +9,7 @@ export interface YggitDeepLinkTarget {
   commit?: string
   file?: string
   view?: GitShareViewMode
+  lines?: string
 }
 
 export interface BuildYggitWebDeepLinkOptions {
@@ -41,6 +43,7 @@ function buildDeepLinkSearchParams(target: YggitDeepLinkTarget): URLSearchParams
   const commit = cleanSafeParam(target.commit, 80)
   const file = cleanSafeRelativeFile(target.file)
   const view = parseGitShareViewMode(target.view)
+  const lines = serializeLineMarks(parseLineMarks(cleanSafeParam(target.lines, 200)))
 
   if (repo) sp.set('repo', repo)
   if (url) sp.set('url', url)
@@ -49,6 +52,7 @@ function buildDeepLinkSearchParams(target: YggitDeepLinkTarget): URLSearchParams
   if (commit) sp.set('commit', commit)
   if (file) sp.set('file', file)
   if (view) sp.set('view', view)
+  if (file && lines) sp.set('lines', lines)
   return sp
 }
 
@@ -109,6 +113,7 @@ export function parseYggitDeepLink(input: string | URLSearchParams | null | unde
   const commit = cleanSafeParam(sp.get('commit'), 80)
   const file = cleanSafeRelativeFile(sp.get('file'))
   const view = parseGitShareViewMode(sp.get('view'))
+  const lines = serializeLineMarks(parseLineMarks(cleanSafeParam(sp.get('lines'), 200))) || undefined
 
   if (!repo && !url && !branch && !compareBase && !commit && !file && !view) {
     return null
@@ -122,5 +127,6 @@ export function parseYggitDeepLink(input: string | URLSearchParams | null | unde
     ...(commit ? { commit } : {}),
     ...(file ? { file } : {}),
     ...(view ? { view } : {}),
+    ...(file && lines ? { lines } : {}),
   }
 }

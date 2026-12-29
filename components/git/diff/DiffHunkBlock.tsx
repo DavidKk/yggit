@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { ThemedToken } from 'shiki'
 
 import { type Hunk } from '@/components/git/diff/DiffViewHelpers'
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { type DiffPartialActions, WorktreeHunkActionButtons, WorktreeLineActionButtons } from '@/components/git/diff/WorktreeDiffActions'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
 import { CodeLineGutterReviewTrigger, GitRowReviewSlot, type MrCodeReviewBridge, SharedCodeContextMenu } from '@/components/git/mr/GitPaneReviewSlot'
@@ -40,6 +41,7 @@ export function HunkBlock({
   mrReview?: MrCodeReviewBridge | null
 }) {
   const t = useT()
+  const lineMarks = useOptionalMarkedLines()
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const locale = useLocaleCode()
@@ -131,7 +133,9 @@ export function HunkBlock({
         const isHovered = hoveredIdx === index
         const isMatch = Boolean(searchNeedle && line.text.toLowerCase().includes(searchNeedle.toLowerCase()))
         const lineSide = line.kind === 'del' ? ('target' as const) : ('source' as const)
+        const markSide = line.kind === 'del' ? ('L' as const) : ('R' as const)
         const lineNo = lineSide === 'target' ? line.oldNo : (line.newNo ?? line.oldNo)
+        const isMarked = Boolean(lineMarks?.isMarked(markSide, lineNo))
         const blame = (line.newNo ?? line.oldNo) ? blameMap?.[line.newNo ?? line.oldNo!] : undefined
         const lineThreads = lineNo ? (lineSide === 'target' ? mrReview?.targetThreadsByLine.get(lineNo) : mrReview?.sourceThreadsByLine.get(lineNo)) : undefined
         const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
@@ -142,8 +146,13 @@ export function HunkBlock({
             <div
               data-diff-line-idx={lineIdx}
               data-code-line-no={lineNo}
+              data-code-line-side={markSide}
               data-code-line-text={line.text}
-              onMouseEnter={() => setHoveredIdx(index)}
+              data-line-marked={isMarked ? 'true' : undefined}
+              onMouseEnter={() => {
+                setHoveredIdx(index)
+                lineMarks?.handleGutterMouseEnter(markSide, lineNo)
+              }}
               onContextMenu={(event) => {
                 openContextMenu(event, {
                   lineNo,
@@ -158,8 +167,9 @@ export function HunkBlock({
                 wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max',
                 line.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#064e3b]/22 dark:text-ink border-l-2 border-emerald-500/70',
                 line.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#881337]/22 dark:text-ink border-l-2 border-rose-500/70',
+                isMarked && 'bg-amber-400/14 dark:bg-amber-400/16 shadow-[inset_3px_0_0_0_#f59e0b]',
                 isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
-                !isActive && isMatch && 'bg-accent/5',
+                !isActive && !isMarked && isMatch && 'bg-accent/5',
                 isHovered && !isActive && (line.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
               )}
             >
@@ -173,8 +183,24 @@ export function HunkBlock({
                   if (lineNo) openComposer(lineNo, lineSide)
                 }}
               />
-              <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{line.oldNo ?? ''}</span>
-              <span className="w-10 shrink-0 border-r border-line pr-2 text-right text-ink-soft select-none font-mono">{line.newNo ?? ''}</span>
+              <span
+                onMouseDown={(e) => lineMarks?.handleGutterMouseDown(e, markSide, lineNo)}
+                className={cn(
+                  'w-10 shrink-0 pr-2 text-right select-none font-mono cursor-pointer transition-colors hover:text-amber-600 dark:hover:text-amber-300',
+                  isMarked ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 font-semibold' : 'text-ink-soft'
+                )}
+              >
+                {line.oldNo ?? ''}
+              </span>
+              <span
+                onMouseDown={(e) => lineMarks?.handleGutterMouseDown(e, markSide, lineNo)}
+                className={cn(
+                  'w-10 shrink-0 border-r border-line pr-2 text-right select-none font-mono cursor-pointer transition-colors hover:text-amber-600 dark:hover:text-amber-300',
+                  isMarked ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 font-semibold' : 'text-ink-soft'
+                )}
+              >
+                {line.newNo ?? ''}
+              </span>
               <GitDiffCodeText kind={line.kind} text={line.text} tokens={tokens} searchNeedle={searchNeedle} isActiveLine={isActive} wrap={wordWrap} diffRanges={line.diffRanges} />
               {blame && (
                 <span

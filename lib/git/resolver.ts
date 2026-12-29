@@ -32,6 +32,7 @@ export interface MakeShareUrlOptions {
   scope?: 'unstaged' | 'staged'
   branch?: string
   lines?: string
+  markedLines?: string
   remoteUrl?: string
   mode?: RouteDriverMode
   worktree?: string
@@ -177,6 +178,9 @@ export function makeShareUrl(repoPathOrUrl: string, optionsOrHash?: string | Mak
   }
   if (options.view && (options.file || options.view === 'conflict' || options.view === 'remerge')) {
     url.searchParams.set('view', options.view)
+  }
+  if (options.markedLines?.trim() && options.file) {
+    url.searchParams.set('lines', options.markedLines.trim())
   }
   if (options.scope && options.file && options.hash === 'WORKTREE') {
     url.searchParams.set('scope', options.scope)

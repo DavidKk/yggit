@@ -52,7 +52,17 @@ import { type GitHistoryBranch, gitSelectionHash } from '@/lib/git/scope'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitRemoteCheck, type GitSelection } from '@/lib/git/types'
 import { isPositiveNumber, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
 
-export function GitLogPage({ initial, initialCommitHash, initialFilePath, initialFileView, initialSoloBranch, initialPersistence: _initialPersistence }: GitLogPageProps) {
+export function GitLogPage({
+  initial,
+  initialPendingLoad,
+  initialSharedTarget,
+  initialCommitHash,
+  initialFilePath,
+  initialFileView,
+  initialMarkedLines,
+  initialSoloBranch,
+  initialPersistence: _initialPersistence,
+}: GitLogPageProps) {
   const t = useT()
   const router = useRouter()
   const notification = useNotification()
@@ -62,7 +72,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const selectionRepo = failed ? '' : view?.repo || ('repo' in initial ? initial.repo : '')
   const selectionFallback: GitSelection = view ? selectionFor(view) : failed ? { kind: 'all' } : selectionFor(initial)
   const [selection, setSelection] = useGitUiPref(selectionRepo ? repoPrefKey(selectionRepo, 'selection') : 'git.selection.none', selectionFallback, isGitSelection)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(() => Boolean(initialPendingLoad && !failed && !initial.repo))
   const [progressStage, setProgressStage] = useState('')
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -90,7 +100,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   commitsRef.current = baseHistory.commits
   const startIndexRef = useRef<number>(baseHistory.startIndex)
   startIndexRef.current = baseHistory.startIndex
-  const fileView = useGitFileViewState({ initialCommitHash, initialFilePath, initialFileView })
+  const fileView = useGitFileViewState({ initialCommitHash, initialFilePath, initialFileView, initialMarkedLines })
   const {
     focusRequest,
     setFocusRequest,
@@ -102,17 +112,12 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setSelectedStatus,
     selectedWorktreeScope,
     setSelectedWorktreeScope,
-    setCommitFiles,
     conflictViewActive,
     setConflictViewActive,
     filePanel,
     setFilePanel,
-    selectCommitFile,
-    stepFile,
     closeFileDiff,
-    toggleConflictView,
     openConflictView,
-    mrViewActive,
     openMrView,
     shareView,
   } = fileView
@@ -133,11 +138,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   useGitFindShortcut(worldRef)
   const inWorkspace = useInWorkspaceHeader()
 
+  const isSelectedMerge = useMemo(() => (commits.find((c) => c.hash === selectedHash)?.parents?.length ?? 0) >= 2, [commits, selectedHash])
   const { conflicts } = useMergeConflicts({
     repo: view?.repo,
     commits,
     selectedHash,
     loading: busy,
+    enabled: (!selectedFile && !filePanel) || conflictViewActive || isSelectedMerge,
     scrollRef: historyScrollRef,
   })
 
@@ -244,6 +251,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   selectedHashRef.current = selectedHash
   const selectedFileRef = useRef(selectedFile)
   selectedFileRef.current = selectedFile
+  const markedLinesRef = useRef(fileView.markedLines)
+  markedLinesRef.current = fileView.markedLines
   const selectedWorktreeScopeRef = useRef(selectedWorktreeScope)
   selectedWorktreeScopeRef.current = selectedWorktreeScope
   const shareViewRef = useRef(shareView)
@@ -294,13 +303,14 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
 
   function applyView(next: GitLogView, options?: { locate?: string }) {
     onViewLoaded()
-    const { isRepoSwitch, nextSelection, locatedHash } = prepareAppliedGitLogView({
+    const { isRepoSwitch, shouldResetFileState, nextSelection, locatedHash } = prepareAppliedGitLogView({
       next,
       prevRepo: viewRef.current?.repo,
       rawLocate: options?.locate,
       projects,
       selectedHash: selectedHashRef.current,
       selectedFile: selectedFileRef.current,
+      markedLines: markedLinesRef.current,
       shareView: shareViewRef.current,
       worktreeScope: selectedWorktreeScopeRef.current,
       branch: activeBranchQueryRef.current,
@@ -314,10 +324,13 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
       historyFilter.clear()
       setSelectedWorktreeScope(undefined)
     }
-    if (isRepoSwitch || locatedHash) {
+    if (shouldResetFileState) {
       setConflictViewActive(false)
       setSelectedFile('')
       setSelectedStatus('')
+      setFilePanel(null)
+    }
+    if (isRepoSwitch || locatedHash) {
       setSelectedHash(locatedHash || '')
       setFocusRequest(locatedHash ? { hash: locatedHash } : null)
     }
@@ -344,6 +357,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
   const { handleLocateCommit: rawLocateCommit, handleCommitFilesLoaded } = useGitCommitSelection({
     view,
     viewRef,
+    selectedHashRef,
     scope,
     isCurrentHistory: historyFilter.isCurrent,
     commits,
@@ -361,7 +375,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setHasPrev,
     setStartIndex,
     onMergeSegment: mergeSegment,
-    setCommitFiles,
+    setCommitFiles: fileView.setCommitFiles,
     setSelection,
     setView,
   })
@@ -410,6 +424,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     initialCommitHash,
     selectedHash,
     selectedFile,
+    markedLines: fileView.markedLines,
     shareView,
     worktreeScope: selectedWorktreeScope,
     branchQuery: activeBranchQuery,
@@ -445,19 +460,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     edgeErrorHandler: { notify: notification, t, onReload: (repo) => loadRef.current(repo) },
   })
 
-  const {
-    handleAddWorktree,
-    handleCheckoutBranch,
-    handleMergeBranch,
-    handleRebaseBranch,
-    handlePushBranch,
-    handlePullBranch,
-    handleDeleteBranch,
-    handleRenameBranch,
-    executeRenameBranch,
-    handleCreateBranch,
-    executeCreateBranch,
-  } = useGitBranchActions({
+  const branchActions = useGitBranchActions({
     view,
     loadRef,
     onRefresh: forceRefresh,
@@ -488,10 +491,10 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     setMenuOpen,
     setProjectSearchRequest,
     refreshProjects,
-    handleCreateBranch,
+    handleCreateBranch: branchActions.handleCreateBranch,
   })
 
-  const { chooseFolder, addRemote, createFolder, moveProject, deleteFolder, renameFolder, clearFolder, setProjectLabel, removeProject, cloneProject } = useGitProjectActions({
+  const projectActions = useGitProjectActions({
     view,
     scope,
     t,
@@ -585,29 +588,23 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           projectSearchRequest={projectSearchRequest}
           load={load}
           routerPush={(href) => router.push(href)}
-          chooseFolder={chooseFolder}
-          addRemote={addRemote}
-          cloneProject={cloneProject}
-          createFolder={createFolder}
-          deleteFolder={deleteFolder}
-          renameFolder={renameFolder}
-          clearFolder={clearFolder}
-          setProjectLabel={setProjectLabel}
-          removeProject={removeProject}
-          moveProject={moveProject}
+          {...projectActions}
           refreshProjects={refreshProjects}
           silentRefresh={forceRefresh}
-          onCreateBranch={executeCreateBranch}
+          onCreateBranch={branchActions.executeCreateBranch}
           t={t}
         />
 
-        {!view || folderGuidePreview !== 'off' ? (
+        {!view && busy && !error && folderGuidePreview === 'off' ? (
+          <div className="flex min-h-0 flex-1" aria-hidden="true" />
+        ) : !view || folderGuidePreview !== 'off' ? (
           <GitLogNoRepoState
             {...resolveFolderGuidePreviewProps(folderGuidePreview, error)}
+            initialSharedTarget={initialSharedTarget}
             hasProjects={projects.length > 0}
             onChooseFolder={() => {
               if (folderGuidePreview !== 'off') return setGitUiDebugPreviewFolderGuide('off')
-              void reauthorizeFailedRepo().then((handled) => (!handled ? void chooseFolder() : undefined))
+              void reauthorizeFailedRepo().then((handled) => (!handled ? void projectActions.chooseFolder() : undefined))
             }}
             onOpenMenu={() => setMenuOpen(true)}
             t={t}
@@ -615,17 +612,20 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
         ) : (
           <div ref={frameRef} className="relative flex min-h-0 flex-1 overflow-hidden" style={frameStyle}>
             {filePanel ||
-            (selected && (selectedFile || (mrViewActive && mr.mrDetail) || (conflictViewActive && (conflicts[selected.hash] || mr.mrDetail?.previewConflictFiles?.length)))) ? (
+            (selected &&
+              (selectedFile || (fileView.mrViewActive && mr.mrDetail) || (conflictViewActive && (conflicts[selected.hash] || mr.mrDetail?.previewConflictFiles?.length)))) ? (
               selected ? (
                 <GitLogActiveFileViewer
                   repo={view.repo}
+                  remoteUrl={view.remoteUrl}
+                  branchQuery={activeBranchQuery}
                   selected={selected}
                   commits={displayCommits}
                   conflicts={conflicts}
                   fileView={fileView}
-                  stepFile={stepFile}
+                  stepFile={fileView.stepFile}
                   closeFileDiff={closeFileDiff}
-                  toggleConflictView={toggleConflictView}
+                  toggleConflictView={fileView.toggleConflictView}
                   onOpenConflictView={handleOpenConflictView}
                   onLocateCommit={handleLocateCommit}
                   bothTouchedFiles={mr.bothTouchedFiles}
@@ -680,15 +680,15 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                     closeRightFileTree()
                     setSelectedHash(GIT_WORKTREE_HASH)
                   }}
-                  onAddWorktree={handleAddWorktree}
-                  onCheckoutBranch={handleCheckoutBranch}
-                  onMergeBranch={handleMergeBranch}
-                  onRebaseBranch={handleRebaseBranch}
-                  onCreateBranch={handleCreateBranch}
-                  onDeleteBranch={handleDeleteBranch}
-                  onRenameBranch={handleRenameBranch}
-                  onPushBranch={handlePushBranch}
-                  onPullBranch={handlePullBranch}
+                  onAddWorktree={branchActions.handleAddWorktree}
+                  onCheckoutBranch={branchActions.handleCheckoutBranch}
+                  onMergeBranch={branchActions.handleMergeBranch}
+                  onRebaseBranch={branchActions.handleRebaseBranch}
+                  onCreateBranch={branchActions.handleCreateBranch}
+                  onDeleteBranch={branchActions.handleDeleteBranch}
+                  onRenameBranch={branchActions.handleRenameBranch}
+                  onPushBranch={branchActions.handlePushBranch}
+                  onPullBranch={branchActions.handlePullBranch}
                   onBranchHoverStart={handleBranchHoverStart}
                   onBranchHoverEnd={handleBranchHoverEnd}
                   onRefresh={forceRefresh}
@@ -749,14 +749,14 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                   onBranchHoverEnd={handleBranchHoverEnd}
                   onOpenConflictView={handleOpenConflictView}
                   onSoloBranch={setSoloBranch}
-                  onCheckoutBranch={handleCheckoutBranch}
-                  onMergeBranch={handleMergeBranch}
-                  onRebaseBranch={handleRebaseBranch}
-                  onCreateBranch={handleCreateBranch}
-                  onDeleteBranch={handleDeleteBranch}
-                  onRenameBranch={handleRenameBranch}
-                  onPushBranch={handlePushBranch}
-                  onPullBranch={handlePullBranch}
+                  onCheckoutBranch={branchActions.handleCheckoutBranch}
+                  onMergeBranch={branchActions.handleMergeBranch}
+                  onRebaseBranch={branchActions.handleRebaseBranch}
+                  onCreateBranch={branchActions.handleCreateBranch}
+                  onDeleteBranch={branchActions.handleDeleteBranch}
+                  onRenameBranch={branchActions.handleRenameBranch}
+                  onPushBranch={branchActions.handlePushBranch}
+                  onPullBranch={branchActions.handlePullBranch}
                   onPage={onPage}
                   onPagePrepend={handlePagePrepend}
                   onAppendSegment={(...args) => {
@@ -802,7 +802,7 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
                 handleCommitSuccess={handleCommitSuccess}
                 forceRefresh={forceRefresh}
                 openMrView={openMrView}
-                selectCommitFile={selectCommitFile}
+                selectCommitFile={fileView.selectCommitFile}
                 setSelectedFile={setSelectedFile}
                 setFilePanel={setFilePanel}
                 closeRightFileTree={closeRightFileTree}
@@ -821,8 +821,8 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
           currentBranch={view && !isError(view) ? view.branch : undefined}
           onRollbackCompleted={forceRefresh}
           existingBranches={view && !isError(view) ? view.branches.map((b) => b.name) : undefined}
-          rename={{ modal: renameModal, setModal: setRenameModal, execute: executeRenameBranch }}
-          createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: executeCreateBranch }}
+          rename={{ modal: renameModal, setModal: setRenameModal, execute: branchActions.executeRenameBranch }}
+          createBranch={{ modal: createBranchModal, setModal: setCreateBranchModal, execute: branchActions.executeCreateBranch }}
         />
       </div>
     </div>

@@ -5,6 +5,7 @@ import type { ThemedToken } from 'shiki'
 
 import { isEditableTarget, isSelectAllShortcut, selectAllInsideCodeElement } from '@/components/dev/logs/code-scope-selection'
 import type { FileChangeKind, FileChangeMarkers } from '@/components/git/diff/DiffViewHelpers'
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { getCachedGitCodeTokens, highlightGitCode, highlightGitLines } from '@/components/git/gitHighlight'
 import { CodeLineGutterReviewTrigger, GitRowReviewSlot, type MrCodeReviewBridge, SharedCodeContextMenu } from '@/components/git/mr/GitPaneReviewSlot'
 import { useDiffLineReview } from '@/components/git/mr/useDiffLineReview'
@@ -272,6 +273,8 @@ function HighlightedCodeRow({
   onMouseEnter: () => void
   children: ReactNode
 }) {
+  const lineMarks = useOptionalMarkedLines()
+  const isMarked = Boolean(lineMarks?.isMarked('R', lineNum))
   const lineThreads = mrReview?.sourceThreadsByLine.get(lineNum)
   const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
   return (
@@ -279,18 +282,24 @@ function HighlightedCodeRow({
       <div
         data-diff-line-idx={index}
         data-code-line-no={lineNum}
+        data-code-line-side="R"
         data-code-line-text={lineText}
+        data-line-marked={isMarked ? 'true' : undefined}
         data-change-kind={changeKind}
         data-deleted-before={deletedBeforeCount || undefined}
-        onMouseEnter={onMouseEnter}
+        onMouseEnter={() => {
+          onMouseEnter()
+          lineMarks?.handleGutterMouseEnter('R', lineNum)
+        }}
         onContextMenu={onContextMenu}
         className={cn(
           'group/coderow relative flex min-w-full w-max items-center transition-colors',
           deletedBeforeCount && 'border-t-2 border-rose-500/75',
           changeKind === 'add' && 'border-l-2 border-emerald-500/80 bg-[#ecfdf5]/85 dark:bg-[#064e3b]/22',
           changeKind === 'modify' && 'border-l-2 border-amber-500/85 bg-[#fffbeb]/85 dark:bg-amber-500/15',
+          isMarked && 'bg-amber-400/14 dark:bg-amber-400/16 shadow-[inset_3px_0_0_0_#f59e0b]',
           isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
-          !isActive && isMatch && 'bg-accent/5',
+          !isActive && !isMarked && isMatch && 'bg-accent/5',
           isHovered && !isActive && (changeKind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
         )}
       >
@@ -302,7 +311,13 @@ function HighlightedCodeRow({
           isHovered={isHovered}
           onOpenComposer={onOpenComposer}
         />
-        <span className="inline-flex w-14 shrink-0 items-center justify-end gap-1 pr-2 text-right font-mono text-ink-soft select-none">
+        <span
+          onMouseDown={(e) => lineMarks?.handleGutterMouseDown(e, 'R', lineNum)}
+          className={cn(
+            'inline-flex w-14 shrink-0 items-center justify-end gap-1 pr-2 text-right font-mono select-none cursor-pointer transition-colors hover:text-amber-600 dark:hover:text-amber-300',
+            isMarked ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 font-semibold' : 'text-ink-soft'
+          )}
+        >
           {deletedBeforeCount ? <span className="rounded bg-rose-500/15 px-1 text-[10px] leading-tight text-rose-600 dark:text-rose-400">-{deletedBeforeCount}</span> : null}
           {changeKind ? (
             <span className={cn('text-[10px] font-semibold', changeKind === 'add' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>

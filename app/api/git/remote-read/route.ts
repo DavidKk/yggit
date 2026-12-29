@@ -17,6 +17,7 @@ interface RemoteReadBody {
   repoUrl?: string
   action?: 'log' | 'commit' | 'blob'
   branch?: string
+  locate?: string
   skip?: number
   take?: number
   hash?: string
@@ -49,7 +50,8 @@ export async function POST(req: NextRequest) {
 
     if (provider === 'github' && parseGitHubRepo(repoUrl) && !token) {
       if (action === 'log') {
-        const view = await readRemoteGitLog(repoUrl, body.branch, body.skip, body.take)
+        const cleanBranch = body.branch?.trim() && body.branch.trim() !== '*' ? body.branch.trim() : undefined
+        const view = await readRemoteGitLog(repoUrl, cleanBranch, body.skip, body.take)
         return NextResponse.json({ ...view, readOnlyRemote: true }, { headers: { 'Cache-Control': 'private, no-store' } })
       }
       if (action === 'commit') {
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
       const view = await readGitLabRemoteLog({
         repoUrl,
         branch: body.branch,
+        locate: body.locate,
         skip: body.skip,
         take: body.take,
         token,

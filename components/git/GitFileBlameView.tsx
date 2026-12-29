@@ -1,8 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { LuCrosshair, LuUser } from 'react-icons/lu'
 
+import { CodeSelectionMarkBar } from '@/components/git/diff/CodeSelectionMarkBar'
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { Spinner, Tooltip } from '@/components/sk'
@@ -30,6 +32,8 @@ export function GitFileBlameView({
 }) {
   const t = useT()
   const locale = useLocaleCode()
+  const lineMarks = useOptionalMarkedLines()
+  const rootRef = useRef<HTMLDivElement>(null)
 
   const [content, setContent] = useState<string>('')
   const [blameMap, setBlameMap] = useState<Record<number, GitBlameLine>>({})
@@ -76,8 +80,15 @@ export function GitFileBlameView({
 
   const tokens = useGitLineTokens(lines, path)
 
+  useEffect(() => {
+    if (!loading && lines.length > 0) {
+      lineMarks?.notifyContentReady(rootRef.current)
+    }
+  }, [lineMarks, lines.length, loading])
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-panel select-text font-mono text-xs">
+    <div ref={rootRef} className="relative flex min-h-0 flex-1 flex-col overflow-auto bg-panel select-text font-mono text-xs">
+      <CodeSelectionMarkBar containerRef={rootRef} repoId={repo} commitHash={hash} />
       {loading ? (
         <div className="flex flex-1 items-center justify-center p-12 text-ink-soft">
           <Spinner className="mr-2 size-4" />
@@ -96,22 +107,39 @@ export function GitFileBlameView({
             const isSameAsPrevCommit = prevBlame && blame && prevBlame.hash === blame.hash
             const isHovered = hoveredLine === lineNo
             const isLineMatch = searchNeedle && lineText.toLowerCase().includes(searchNeedle.toLowerCase())
+            const isMarked = Boolean(lineMarks?.isMarked('R', lineNo))
 
             return (
               <div
                 key={lineNo}
-                onMouseEnter={() => setHoveredLine(lineNo)}
+                data-code-line-no={lineNo}
+                data-code-line-side="R"
+                data-code-line-text={lineText}
+                data-line-marked={isMarked ? 'true' : undefined}
+                onMouseEnter={() => {
+                  setHoveredLine(lineNo)
+                  lineMarks?.handleGutterMouseEnter('R', lineNo)
+                }}
                 onMouseLeave={() => setHoveredLine(null)}
                 className={cn(
                   'group/blamerow flex leading-5 transition-colors items-start',
-                  isHovered ? 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]' : 'hover:bg-panel-2/50',
-                  isLineMatch && 'bg-accent/15'
+                  isMarked && 'bg-amber-400/14 dark:bg-amber-400/16 shadow-[inset_3px_0_0_0_#f59e0b]',
+                  isHovered ? 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]' : !isMarked && 'hover:bg-panel-2/50',
+                  !isMarked && isLineMatch && 'bg-accent/15'
                 )}
               >
                 {/* Blame Gutter Column */}
                 <div className="flex shrink-0 items-center border-r border-line bg-panel/40 text-[11px] select-none font-sans">
                   {/* Line Number */}
-                  <span className="w-12 shrink-0 pr-2.5 text-right font-mono text-ink-soft/75">{lineNo}</span>
+                  <span
+                    onMouseDown={(e) => lineMarks?.handleGutterMouseDown(e, 'R', lineNo)}
+                    className={cn(
+                      'w-12 shrink-0 pr-2.5 text-right font-mono cursor-pointer transition-colors hover:text-amber-600 dark:hover:text-amber-300',
+                      isMarked ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 font-semibold' : 'text-ink-soft/75'
+                    )}
+                  >
+                    {lineNo}
+                  </span>
 
                   {/* Blame Metadata Gutter */}
                   <div

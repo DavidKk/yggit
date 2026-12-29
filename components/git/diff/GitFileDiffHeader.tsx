@@ -3,6 +3,7 @@
 import { type ReactNode, type RefObject, useMemo } from 'react'
 import { LuAlignLeft, LuChevronDown, LuChevronUp, LuColumns2, LuFileCode, LuGitMerge, LuRows3, LuSearch, LuUser, LuWrapText, LuX } from 'react-icons/lu'
 
+import { MarkedLinesToolbarPill } from '@/components/git/diff/CodeSelectionMarkBar'
 import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
 import { type ChangeCounts, CountMarks, type Viewport } from '@/components/git/diff/DiffViewHelpers'
 import { WorktreeScopeControl } from '@/components/git/diff/WorktreeDiffActions'
@@ -249,6 +250,9 @@ export function GitFileDiffHeader({
       </div>
 
       <div className="flex items-center justify-end gap-1">
+        {!showConflictHeader && currentView !== 'mr' && currentView !== 'history' ? (
+          <MarkedLinesToolbarPill singleFileView={currentView === 'file' || currentView === 'blame'} />
+        ) : null}
         {showConflictHeader && currentView !== 'mr' ? (
           <ConflictDiagnosticBanner
             regions={regions}

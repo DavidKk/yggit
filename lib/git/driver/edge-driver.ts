@@ -227,15 +227,24 @@ export class EdgeGitDriver implements IGitDriver {
 
     const resolvedRepo = await this.resolveRepo(options.repo)
 
+    const rawBranch = options.branch || options.ref
+    const remoteBranch = rawBranch && rawBranch !== '*' ? rawBranch : undefined
+
     // 1. Check if it's a public GitHub remote repo
     const gh = parseGitHubRepo(resolvedRepo)
     if (gh && !resolvedRepo.startsWith('edge_')) {
       options.onProgress?.('Fetching remote Git repository history...')
-      return await readRemoteGitLog(resolvedRepo, options.branch || options.ref, options.skip, options.take)
+      return await readRemoteGitLog(resolvedRepo, remoteBranch, options.skip, options.take)
     }
 
     // 2. Allowlisted self-hosted remote read-only API (zero local checkout required when user holds platform token)
-    const remoteLog = await tryFetchAllowlistedRemoteLog(resolvedRepo, { branch: options.branch || options.ref, skip: options.skip, take: options.take, signal: options.signal })
+    const remoteLog = await tryFetchAllowlistedRemoteLog(resolvedRepo, {
+      branch: remoteBranch,
+      locate: options.locate,
+      skip: options.skip,
+      take: options.take,
+      signal: options.signal,
+    })
     if (remoteLog) {
       options.onProgress?.('Fetching remote Git repository history...')
       return remoteLog

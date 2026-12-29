@@ -181,4 +181,72 @@ describe('Allowlisted remote Git host & GitLab REST v4 read-only provider', () =
     expect(cancelMock).toHaveBeenCalled()
     expect(pulls).toBeLessThan(10)
   })
+
+  it('sanitizes wildcard branch="*" and fetches target commit window when locate is on a non-default branch', async () => {
+    const seenUrls: string[] = []
+    const sharedHash = 'b94d86a1e2ede65035f3e7e10d832075ce61c9fe'
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      seenUrls.push(url)
+      if (url.endsWith('/repository/branches?per_page=100')) {
+        return new Response(JSON.stringify([{ name: 'master', commit: { id: 'aaa111' }, default: true }]), { status: 200 })
+      }
+      if (url.endsWith('/repository/tags?per_page=100')) {
+        return new Response(JSON.stringify([]), { status: 200 })
+      }
+      if (url.includes(`ref_name=${sharedHash}`)) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: sharedHash,
+              parent_ids: ['aaa111'],
+              message: 'feat(domain): add udb grpc client to boot.go',
+              author_name: 'huangji',
+              author_email: 'huangji@example.com',
+              authored_date: '2026-12-29T08:00:00Z',
+            },
+          ]),
+          { status: 200 }
+        )
+      }
+      if (url.includes('/repository/commits?')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'aaa111',
+              parent_ids: [],
+              message: 'chore: default branch head',
+              author_name: 'Alice',
+              author_email: 'alice@example.com',
+              authored_date: '2026-12-28T10:00:00Z',
+            },
+          ]),
+          { status: 200 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          id: 42,
+          name: 'admin',
+          path_with_namespace: 'shopline/center-1/website/backend/admin',
+          default_branch: 'master',
+          http_url_to_repo: 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git',
+        }),
+        { status: 200 }
+      )
+    }) as jest.Mock
+
+    const view = await readGitLabRemoteLog({
+      repoUrl: 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git',
+      branch: '*',
+      locate: sharedHash,
+      token: 'user-pat-123',
+      authType: 'pat',
+    })
+
+    expect(seenUrls.some((u) => u.includes('ref_name=*'))).toBe(false)
+    expect(seenUrls.some((u) => u.includes('ref_name=master'))).toBe(true)
+    expect(seenUrls.some((u) => u.includes(`ref_name=${sharedHash}`))).toBe(true)
+    expect(view.commits.map((c) => c.hash)).toEqual(['aaa111', sharedHash])
+  })
 })

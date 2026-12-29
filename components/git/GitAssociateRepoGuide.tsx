@@ -10,7 +10,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
 import { getDirectoryHandle, isFileSystemAccessSupported, saveDirectoryHandle, saveRepoAlias } from '@/lib/git/indexeddb-handles'
-import { makeShareUrl } from '@/lib/git/resolver'
+import { makeShareUrl, parseGitShareViewMode } from '@/lib/git/resolver'
 import type { GitProjectView } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -20,6 +20,21 @@ interface Props {
     remoteUrl?: string
     name: string
     commitHash?: string
+  }
+}
+
+function readCurrentLocationShareOptions(hash?: string, remoteUrl?: string) {
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+  const scopeRaw = params?.get('scope')
+  const scope: 'unstaged' | 'staged' | undefined = scopeRaw === 'staged' || scopeRaw === 'unstaged' ? scopeRaw : undefined
+  return {
+    hash: hash || params?.get('commit') || params?.get('hash') || undefined,
+    remoteUrl: remoteUrl || params?.get('remote') || undefined,
+    file: params?.get('file') || undefined,
+    view: parseGitShareViewMode(params?.get('view')),
+    markedLines: params?.get('lines') || undefined,
+    scope,
+    branch: params?.get('branch') || undefined,
   }
 }
 
@@ -57,7 +72,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
       try {
         const handle = await getDirectoryHandle(identity.key)
         if (handle && active) {
-          window.location.replace(`/git?repo=${encodeURIComponent(handle.name)}`)
+          window.location.replace(makeShareUrl(handle.name, readCurrentLocationShareOptions(identity.commitHash, identity.remoteUrl)))
           return
         }
       } catch {
@@ -68,7 +83,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
     return () => {
       active = false
     }
-  }, [identity.key])
+  }, [identity.commitHash, identity.key, identity.remoteUrl])
 
   // Load registered projects on mount
   useEffect(() => {
@@ -162,8 +177,8 @@ export function GitAssociateRepoGuide({ identity }: Props) {
         }
       }
 
-      // Redirect directly to the requested commit under the matched project
-      const url = makeShareUrl(targetPath, identity.commitHash, target?.httpsUrl)
+      // Redirect directly to the requested commit/file under the matched project
+      const url = makeShareUrl(targetPath, readCurrentLocationShareOptions(identity.commitHash, target?.httpsUrl || identity.remoteUrl))
       window.location.href = url
     } catch (err) {
       setError(err instanceof Error ? err.message : t('git.errors.readGit'))
@@ -201,7 +216,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
         }
       }
 
-      const url = makeShareUrl(path, identity.commitHash, identity.remoteUrl)
+      const url = makeShareUrl(path, readCurrentLocationShareOptions(identity.commitHash, identity.remoteUrl))
       window.location.href = url
     } catch (err) {
       setError(err instanceof Error ? err.message : t('git.errors.readGit'))

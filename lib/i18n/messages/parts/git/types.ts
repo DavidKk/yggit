@@ -260,6 +260,19 @@ export type GitMessages = {
     fileHistoryTitle: string
     fileBlameTitle: string
     commitsCount: string
+    lineMarkToolbarAria?: string
+    markSingleLine?: string
+    markSelection?: string
+    appendMarkSelection?: string
+    unmarkSelection?: string
+    markAndCopyLink?: string
+    askYggiSelection?: string
+    markedLinesCount?: string
+    prevMarkedRange?: string
+    nextMarkedRange?: string
+    copyMarkedShareLink?: string
+    clearMarkedLines?: string
+    lineMarkLinkCopied?: string
   }
   commit: {
     conflictsOnly: string

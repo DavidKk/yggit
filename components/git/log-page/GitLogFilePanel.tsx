@@ -2,11 +2,26 @@
 
 import Link from 'next/link'
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react'
-import { LuFileClock, LuFileCode, LuFingerprint, LuFolderGit2, LuFolderSync, LuGitCommitHorizontal, LuGlobe, LuListTree, LuRows3, LuShieldAlert, LuX } from 'react-icons/lu'
+import {
+  LuBookmark,
+  LuFileClock,
+  LuFileCode,
+  LuFingerprint,
+  LuFolderGit2,
+  LuFolderSync,
+  LuGitCommitHorizontal,
+  LuGlobe,
+  LuListTree,
+  LuRows3,
+  LuShieldAlert,
+  LuX,
+} from 'react-icons/lu'
 
 import { BrandMark } from '@/components/BrandLogo'
 import { BranchCompareHeader } from '@/components/git/commit-panel/BranchCompareHeader'
 import { BranchDecisionCard } from '@/components/git/commit-panel/BranchDecisionCard'
+import { MarkedLinesToolbarPill } from '@/components/git/diff/CodeSelectionMarkBar'
+import { MarkedLinesProvider } from '@/components/git/diff/MarkedLinesContext'
 import { EdgeFolderPickerDemo, extractSharedLinkTargetFromLocation, type SharedLinkTargetInfo } from '@/components/git/EdgeFolderPickerDemo'
 import { CreateBranchModal, RenameBranchModal } from '@/components/git/GitBranchModal'
 import { GitCommitPanel } from '@/components/git/GitCommitPanel'
@@ -88,6 +103,7 @@ export function GitLogFilePanel({
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-1">
+          {filePanel.type === 'blame' ? <MarkedLinesToolbarPill singleFileView /> : null}
           <Tooltip content={filePanel.type === 'history' ? t('git.operations.fileBlame') || '文件追溯' : t('git.operations.fileHistory') || '文件历史'}>
             <Button
               variant="plain"
@@ -117,6 +133,8 @@ export function GitLogFilePanel({
 
 export function GitLogActiveFileViewer({
   repo,
+  remoteUrl,
+  branchQuery,
   selected,
   commits,
   conflicts,
@@ -134,6 +152,8 @@ export function GitLogActiveFileViewer({
   t,
 }: {
   repo: string
+  remoteUrl?: string
+  branchQuery?: string
   selected: GitCommit
   commits: GitCommit[]
   conflicts: Record<string, MergeConflictRecord>
@@ -175,15 +195,27 @@ export function GitLogActiveFileViewer({
 
   if (filePanel) {
     return (
-      <GitLogFilePanel
+      <MarkedLinesProvider
         repo={repo}
-        filePanel={filePanel}
-        selectedHash={selected.hash}
-        onToggleType={() => setFilePanel((prev) => (prev ? { ...prev, type: prev.type === 'history' ? 'blame' : 'history' } : null))}
-        onClose={() => setFilePanel(null)}
-        onLocateCommit={onLocateCommit}
-        t={t}
-      />
+        remoteUrl={remoteUrl}
+        hash={filePanel.hash || selected.hash}
+        filePath={filePanel.path}
+        shareView={fileView.shareView}
+        worktreeScope={selectedWorktreeScope}
+        branchQuery={branchQuery}
+        value={fileView.markedLines}
+        onChange={fileView.setMarkedLines}
+      >
+        <GitLogFilePanel
+          repo={repo}
+          filePanel={filePanel}
+          selectedHash={selected.hash}
+          onToggleType={() => setFilePanel((prev) => (prev ? { ...prev, type: prev.type === 'history' ? 'blame' : 'history' } : null))}
+          onClose={() => setFilePanel(null)}
+          onLocateCommit={onLocateCommit}
+          t={t}
+        />
+      </MarkedLinesProvider>
     )
   }
 
@@ -248,58 +280,72 @@ export function GitLogActiveFileViewer({
     )
   }
 
+  const activePath = selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || mrDetail?.previewConflictFiles?.[0] || ''
+
   return (
-    <GitFileDiff
+    <MarkedLinesProvider
       repo={repo}
+      remoteUrl={remoteUrl}
       hash={selected.hash}
-      path={selectedFile || conflicts[selected.hash]?.conflictFiles?.[0] || mrDetail?.previewConflictFiles?.[0] || ''}
-      status={selectedStatus}
+      filePath={activePath}
+      shareView={fileView.shareView}
       worktreeScope={selectedWorktreeScope}
-      onWorktreeScopeChange={setSelectedWorktreeScope}
-      commit={selected}
-      commits={commits}
-      conflict={effectiveConflict}
-      isConflictActive={conflictViewActive}
-      onToggleConflict={toggleConflictView}
-      conflictViewMode={conflictViewMode}
-      onConflictViewModeChange={setConflictViewMode}
-      initialFileMode={fileViewMode}
-      onFileModeChange={setFileViewMode}
-      suppressAutoConflict={Boolean(fileViewMode || fileDetailTab !== 'diff')}
-      stickyConflictCheck={stickyConflictCheck}
-      onStickyConflictResolved={resolveStickyConflict}
-      fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
-      fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
-      onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, effectiveConflict) : undefined}
-      onNextFile={commitFiles.length > 1 ? () => stepFile(1, effectiveConflict) : undefined}
-      hasConflict={Boolean(
-        (conflicts[selected.hash]?.hasConflict &&
-          (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))) ||
-        mrDetail?.previewConflictFiles?.includes(selectedFile)
-      )}
-      onOpenConflictView={() => onOpenConflictView(selected.hash, selectedFile)}
-      initialTab={fileDetailTab}
-      onTabChange={setFileDetailTab}
-      onOpenFileHistory={(path) => {
-        setSelectedFile(path)
-        setFilePanel({ type: 'history', path, hash: selected.hash })
-      }}
-      onOpenFileBlame={(path) => {
-        setSelectedFile(path)
-        setFilePanel({ type: 'blame', path, hash: selected.hash })
-      }}
-      onLocateCommit={onLocateCommit}
-      bothTouchedFiles={bothTouchedFiles}
-      mrDetail={mrDetail}
-      mrReviewState={mrReviewState}
-      onOpenMrView={mrDetail ? () => setMrViewActive(true) : undefined}
-      onSelectConflictFile={(nextPath) => {
-        setMrViewActive(false)
-        onOpenConflictView(selected.hash, nextPath)
-      }}
-      diffRequest={diffRequest}
-      onClose={closeFileDiff}
-    />
+      branchQuery={branchQuery}
+      value={fileView.markedLines}
+      onChange={fileView.setMarkedLines}
+    >
+      <GitFileDiff
+        repo={repo}
+        hash={selected.hash}
+        path={activePath}
+        status={selectedStatus}
+        worktreeScope={selectedWorktreeScope}
+        onWorktreeScopeChange={setSelectedWorktreeScope}
+        commit={selected}
+        commits={commits}
+        conflict={effectiveConflict}
+        isConflictActive={conflictViewActive}
+        onToggleConflict={toggleConflictView}
+        conflictViewMode={conflictViewMode}
+        onConflictViewModeChange={setConflictViewMode}
+        initialFileMode={fileViewMode}
+        onFileModeChange={setFileViewMode}
+        suppressAutoConflict={Boolean(fileViewMode || fileDetailTab !== 'diff')}
+        stickyConflictCheck={stickyConflictCheck}
+        onStickyConflictResolved={resolveStickyConflict}
+        fileIndex={currentFileIndex >= 0 ? currentFileIndex : undefined}
+        fileCount={commitFiles.length > 0 ? commitFiles.length : undefined}
+        onPrevFile={commitFiles.length > 1 ? () => stepFile(-1, effectiveConflict) : undefined}
+        onNextFile={commitFiles.length > 1 ? () => stepFile(1, effectiveConflict) : undefined}
+        hasConflict={Boolean(
+          (conflicts[selected.hash]?.hasConflict &&
+            (conflicts[selected.hash]?.conflictFiles?.includes(selectedFile) || conflicts[selected.hash]?.unresolvedConflictFiles?.includes(selectedFile))) ||
+          mrDetail?.previewConflictFiles?.includes(selectedFile)
+        )}
+        onOpenConflictView={() => onOpenConflictView(selected.hash, selectedFile)}
+        initialTab={fileDetailTab}
+        onTabChange={setFileDetailTab}
+        onOpenFileHistory={(path) => {
+          setSelectedFile(path)
+          setFilePanel({ type: 'history', path, hash: selected.hash })
+        }}
+        onOpenFileBlame={(path) => {
+          setSelectedFile(path)
+          setFilePanel({ type: 'blame', path, hash: selected.hash })
+        }}
+        onLocateCommit={onLocateCommit}
+        bothTouchedFiles={bothTouchedFiles}
+        mrDetail={mrDetail}
+        mrReviewState={mrReviewState}
+        onOpenMrView={mrDetail ? () => setMrViewActive(true) : undefined}
+        onSelectConflictFile={(nextPath) => {
+          setMrViewActive(false)
+          onOpenConflictView(selected.hash, nextPath)
+        }}
+        diffRequest={diffRequest}
+        onClose={closeFileDiff}
+      />
+    </MarkedLinesProvider>
   )
 }
 
@@ -456,6 +502,7 @@ export function GitSettingsLink({ className, label, onBeforeNavigate }: { classN
 
 export function GitLogNoRepoState({
   error,
+  initialSharedTarget,
   sharedTargetOverride,
   hasProjects = true,
   onChooseFolder,
@@ -463,6 +510,7 @@ export function GitLogNoRepoState({
   t,
 }: {
   error: string
+  initialSharedTarget?: SharedLinkTargetInfo | null
   sharedTargetOverride?: SharedLinkTargetInfo | null
   hasProjects?: boolean
   onChooseFolder: () => void
@@ -473,10 +521,12 @@ export function GitLogNoRepoState({
   const isPermExpired = Boolean(error && !isHandleMissing && error.includes('PERMISSION_REQUIRED'))
   const isReauth = isPermExpired
   const modeHref = useModeHref()
-  const [urlTarget, setUrlTarget] = useState<SharedLinkTargetInfo | null>(null)
+  const [urlTarget, setUrlTarget] = useState<SharedLinkTargetInfo | null>(() => initialSharedTarget ?? null)
   useEffect(() => {
-    setUrlTarget(extractSharedLinkTargetFromLocation())
-  }, [])
+    if (initialSharedTarget === undefined) {
+      setUrlTarget(extractSharedLinkTargetFromLocation())
+    }
+  }, [initialSharedTarget])
   const sharedTarget = sharedTargetOverride === undefined ? urlTarget : sharedTargetOverride
   const hasSharedTarget = Boolean(sharedTarget?.repoName)
   const [onlineCap, setOnlineCap] = useState<{ allowed: boolean; hasToken: boolean; host: string } | null>(null)
@@ -510,7 +560,7 @@ export function GitLogNoRepoState({
   const primaryLabel = isReauth
     ? t('git.project.reauthorizeLocal')
     : hasSharedTarget
-      ? t('git.page.guidePickWorkspaceOrRepo', { repo: sharedTarget!.repoName }) || `Select workspace or ${sharedTarget!.repoName}`
+      ? t('git.page.guidePickWorkspaceOrRepo', { repo: sharedTarget!.repoName }) || 'Select Folder'
       : t('git.project.addLocal')
 
   const heading = isHandleMissing
@@ -604,9 +654,15 @@ export function GitLogNoRepoState({
                   )
                 })()}
               {sharedTarget!.filePath && (
-                <div className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-ink-muted" title={sharedTarget!.filePath}>
+                <div className="inline-flex min-w-0 flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink-muted" title={sharedTarget!.filePath}>
                   <LuFileCode className="size-3 shrink-0 text-accent" aria-hidden="true" />
                   <span className="truncate">{sharedTarget!.filePath}</span>
+                  {sharedTarget!.markedLines ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                      <LuBookmark className="size-2.5 fill-current" aria-hidden="true" />
+                      <span>{sharedTarget!.markedLines}</span>
+                    </span>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -614,35 +670,37 @@ export function GitLogNoRepoState({
             <p className="m-0 text-xs leading-relaxed text-ink-soft">{error ? t('git.page.repoUnreadableHint') : t('git.page.noProjectHint')}</p>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 lg:justify-start">
+          <div className="flex flex-nowrap items-center justify-center gap-2.5 pt-2 whitespace-nowrap lg:justify-start">
             <Button
               variant="accent"
               size="md"
-              className="yggit-cta-focus-ring h-10 rounded-lg border-accent bg-accent/18 px-5 text-sm font-semibold hover:bg-accent/24"
+              className="yggit-cta-focus-ring h-9 shrink-0 rounded-lg border-accent bg-accent/18 px-3.5 text-[13px] font-semibold hover:bg-accent/24"
               onClick={onChooseFolder}
             >
-              {isReauth ? <LuFolderSync className="size-4" aria-hidden /> : <LuFolderGit2 className="size-4" aria-hidden />}
+              {isReauth ? <LuFolderSync className="size-3.5" aria-hidden /> : <LuFolderGit2 className="size-3.5" aria-hidden />}
               {primaryLabel}
             </Button>
             {onlineCap?.allowed ? (
-              <Link
-                href={modeHref('/settings/auth')}
-                onClick={() => {
-                  if (typeof window !== 'undefined') saveLastGitUrl(window.location.pathname + window.location.search)
-                }}
-                data-testid="allowlisted-remote-auth-link"
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-panel px-4 text-sm font-medium text-ink transition-colors hover:border-accent/45 hover:bg-accent/8 hover:text-accent"
-              >
-                <LuGlobe className="size-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>
-                  {onlineCap.hasToken
-                    ? t('git.page.remoteReauthOnlineBtn', { host: onlineCap.host }) || `Re-authorize ${onlineCap.host}`
-                    : t('git.page.remoteAuthOnlineBtn', { host: onlineCap.host }) || `Authorize ${onlineCap.host}`}
-                </span>
-              </Link>
+              <Tooltip content={onlineCap.host} placement="bottom">
+                <Link
+                  href={modeHref('/settings/auth')}
+                  onClick={() => {
+                    if (typeof window !== 'undefined') saveLastGitUrl(window.location.pathname + window.location.search)
+                  }}
+                  data-testid="allowlisted-remote-auth-link"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-panel px-3.5 text-[13px] font-medium text-ink transition-colors hover:border-accent/45 hover:bg-accent/8 hover:text-accent"
+                >
+                  <LuGlobe className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                  <span>
+                    {onlineCap.hasToken
+                      ? t('git.page.remoteReauthOnlineBtn', { host: onlineCap.host }) || 'Re-auth Online'
+                      : t('git.page.remoteAuthOnlineBtn', { host: onlineCap.host }) || 'Authorize Online'}
+                  </span>
+                </Link>
+              </Tooltip>
             ) : null}
             {hasProjects ? (
-              <Button variant="default" size="md" className="h-10 rounded-lg px-4 text-sm" onClick={onOpenMenu}>
+              <Button variant="default" size="md" className="h-9 shrink-0 rounded-lg px-3.5 text-[13px]" onClick={onOpenMenu}>
                 {t('git.project.switcher')}
               </Button>
             ) : null}

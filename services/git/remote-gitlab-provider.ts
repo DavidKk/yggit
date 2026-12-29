@@ -242,7 +242,7 @@ export interface GitLabRemoteReadParams {
 }
 
 /** Read a read-only `GitLogView` directly from a self-hosted allowlisted GitLab instance using the caller's token. */
-export async function readGitLabRemoteLog(params: GitLabRemoteReadParams & { branch?: string; skip?: number; take?: number }): Promise<GitLogView> {
+export async function readGitLabRemoteLog(params: GitLabRemoteReadParams & { branch?: string; locate?: string; skip?: number; take?: number }): Promise<GitLogView> {
   const parsed = parseGitLabRepoUrl(params.repoUrl)
   if (!parsed) throw new GitProxyValidationError('Invalid GitLab repository URL', 400)
   const apiBase = `${parsed.origin}/api/v4/projects/${encodeURIComponent(parsed.projectPath)}`
@@ -252,7 +252,9 @@ export async function readGitLabRemoteLog(params: GitLabRemoteReadParams & { bra
 
   const reqOpts = { token: params.token, authType: params.authType, incomingHost: params.incomingHost, signal: params.signal }
   const project = await fetchGitLabJson<GitLabProjectDto>(apiBase, reqOpts)
-  const activeBranch = params.branch?.trim() || project.default_branch || 'main'
+  const rawBranch = params.branch?.trim()
+  const cleanBranch = rawBranch && rawBranch !== '*' ? rawBranch : undefined
+  const activeBranch = cleanBranch || project.default_branch || 'main'
 
   const [branchesDto, tagsDto, commitsDto] = await Promise.all([
     fetchGitLabJson<GitLabBranchDto[]>(`${apiBase}/repository/branches?per_page=100`, reqOpts).catch(() => []),
@@ -280,6 +282,24 @@ export async function readGitLabRemoteLog(params: GitLabRemoteReadParams & { bra
   }))
 
   const commits = commitsDto.map(mapGitLabCommit)
+  const locateNeedle = params.locate?.trim()
+  if (locateNeedle) {
+    const locateLower = locateNeedle.toLowerCase()
+    const hasLocated = commits.some(
+      (c) => c.hash.toLowerCase() === locateLower || c.short.toLowerCase() === locateLower || (locateLower.length >= 6 && c.hash.toLowerCase().startsWith(locateLower))
+    )
+    if (!hasLocated) {
+      const locatedDto = await fetchGitLabJson<GitLabCommitDto[]>(`${apiBase}/repository/commits?ref_name=${encodeURIComponent(locateNeedle)}&per_page=${take}`, reqOpts).catch(
+        () => []
+      )
+      const seenHashes = new Set(commits.map((c) => c.hash))
+      for (const dto of locatedDto) {
+        if (!dto?.id || seenHashes.has(dto.id)) continue
+        seenHashes.add(dto.id)
+        commits.push(mapGitLabCommit(dto))
+      }
+    }
+  }
   const refsByHash = new Map<string, string[]>()
   const pushRef = (hash: string, label: string) => {
     if (!hash) return

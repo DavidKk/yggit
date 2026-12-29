@@ -25,6 +25,7 @@ export function useGitLogRepoLoader({
   initialCommitHash,
   selectedHash,
   selectedFile,
+  markedLines,
   shareView,
   worktreeScope,
   branchQuery,
@@ -50,6 +51,7 @@ export function useGitLogRepoLoader({
   initialCommitHash?: string
   selectedHash: string
   selectedFile: string
+  markedLines?: string
   shareView?: GitShareViewMode
   worktreeScope?: 'unstaged' | 'staged'
   branchQuery?: string
@@ -76,6 +78,13 @@ export function useGitLogRepoLoader({
   const lastFailedOptionsRef = useRef<{ locate?: string; worktreeSwitch?: boolean; spotlight?: boolean } | undefined>(undefined)
   const viewRef = useRef(view)
   viewRef.current = view
+  const selectedFileRef = useRef(selectedFile)
+  selectedFileRef.current = selectedFile
+  const maybePrefetchTopDiff = (nextView: GitLogView, locate?: string) => {
+    if (selectedFileRef.current) return
+    if (locate && nextView.commits[0]?.hash && !nextView.commits[0].hash.toLowerCase().startsWith(locate.toLowerCase())) return
+    prefetchTopCommitDiff(nextView)
+  }
   const spotlight = useOptionalSpotlight()
   const setSpotlightTargetsRef = useRef(spotlight?.setSpotlightTargets)
   setSpotlightTargetsRef.current = spotlight?.setSpotlightTargets
@@ -226,7 +235,7 @@ export function useGitLogRepoLoader({
       setProgressStage('')
       applyView(cached.view, locateHash ? { locate: locateHash } : undefined)
       maybeActivateSpotlightForLocate(cached.view, locateHash, loadOptions?.spotlight)
-      prefetchTopCommitDiff(cached.view)
+      maybePrefetchTopDiff(cached.view, locateHash)
       // Silently revalidate in the background so switching feels instant
       void fetchRepoLogDeduplicated(repo, { mode, locate: locateHash, signal: controller.signal })
         .then((fresh) => {
@@ -234,7 +243,7 @@ export function useGitLogRepoLoader({
           if (hasGitLogViewChanged(cached.view, fresh)) {
             applyView(fresh, locateHash ? { locate: locateHash } : undefined)
           }
-          prefetchTopCommitDiff(fresh)
+          maybePrefetchTopDiff(fresh, locateHash)
         })
         .catch(() => {
           // Keep cached view when background refresh is aborted or transiently fails
@@ -264,7 +273,7 @@ export function useGitLogRepoLoader({
       maybeActivateSpotlightForLocate(body, locateHash, loadOptions?.spotlight)
       setBusy(false)
       setProgressStage('')
-      prefetchTopCommitDiff(body)
+      maybePrefetchTopDiff(body, locateHash)
       loadLog.info(`Loaded repository ${body.displayPath || body.repo}`, {
         mode: getDriverMode(),
         branch: body.branch,
@@ -379,6 +388,7 @@ export function useGitLogRepoLoader({
       const parsed = parseRemoteUrl(targetUrl)
       if (!parsed && getDriverMode() === 'local' && view?.repo && repoLogCacheKey(view.repo) === repoLogCacheKey(targetUrl)) {
         setCachedRepoLog(targetUrl, view)
+        setBusy(false)
         return
       }
       const locateOpts = initialLocate ? { locate: initialLocate } : undefined
@@ -396,6 +406,7 @@ export function useGitLogRepoLoader({
     } else if (view?.repo && !view.repo.startsWith('/') && getDriverMode() !== 'edge') {
       // Remote repository already resolved on SSR; keep it and warm the in-memory cache.
       setCachedRepoLog(view.repo, view)
+      setBusy(false)
     } else if (getDriverMode() === 'edge') {
       const pathParts = stripLocalPrefix(window.location.pathname).split('/').filter(Boolean)
       if (pathParts[0] === 'repo' && pathParts[1]) {
@@ -411,7 +422,12 @@ export function useGitLogRepoLoader({
       } else if (view?.repo && view.repo.startsWith('/')) {
         const name = view.displayPath || repoName(view.repo)
         if (name) void loadRef.current(name)
+        else setBusy(false)
+      } else {
+        setBusy(false)
       }
+    } else {
+      setBusy(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -426,6 +442,7 @@ export function useGitLogRepoLoader({
       remoteUrl: view.remoteUrl,
       file: selectedFile || undefined,
       view: shareView,
+      markedLines: selectedFile ? markedLines || undefined : undefined,
       scope: worktreeScope,
       branch: branchQuery || undefined,
     })
@@ -434,7 +451,7 @@ export function useGitLogRepoLoader({
     if (current !== canonicalUrl) {
       window.history.replaceState(window.history.state, '', canonicalUrl)
     }
-  }, [branchQuery, selectedHash, selectedFile, shareView, worktreeScope, view?.repo, view?.remoteUrl, view?.remoteSources, view?.worktrees])
+  }, [branchQuery, markedLines, selectedHash, selectedFile, shareView, worktreeScope, view?.repo, view?.remoteUrl, view?.remoteSources, view?.worktrees])
 
   useEffect(() => {
     function onOpenProject(e: Event) {

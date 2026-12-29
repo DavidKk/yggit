@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { LuPencil } from 'react-icons/lu'
 import { TiMinusOutline, TiPlusOutline } from 'react-icons/ti'
 
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { type DiffPartialActions, WorktreeLineActionButtons } from '@/components/git/diff/WorktreeDiffActions'
 import { GitCodePane } from '@/components/git/GitCodePane'
 import type { GitFilePane } from '@/components/git/GitFilePreview'
@@ -274,6 +275,7 @@ export function PlainRows({
   mrReview?: MrCodeReviewBridge | null
 }) {
   const t = useT()
+  const lineMarks = useOptionalMarkedLines()
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const locale = useLocaleCode()
@@ -344,7 +346,9 @@ export function PlainRows({
         const isHovered = hoveredIdx === index
         const isMatch = Boolean(searchNeedle && row.text.toLowerCase().includes(searchNeedle.toLowerCase()))
         const lineSide = row.kind === 'del' ? ('target' as const) : ('source' as const)
+        const markSide = row.kind === 'del' ? ('L' as const) : ('R' as const)
         const lineNo = lineSide === 'target' ? row.oldNo : (row.newNo ?? row.oldNo)
+        const isMarked = Boolean(lineMarks?.isMarked(markSide, lineNo))
         const blame = (row.newNo ?? row.oldNo) ? blameMap?.[row.newNo ?? row.oldNo!] : undefined
         const lineThreads = lineNo ? (lineSide === 'target' ? mrReview?.targetThreadsByLine.get(lineNo) : mrReview?.sourceThreadsByLine.get(lineNo)) : undefined
         const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
@@ -363,8 +367,13 @@ export function PlainRows({
             <div
               data-diff-line-idx={index}
               data-code-line-no={lineNo}
+              data-code-line-side={markSide}
               data-code-line-text={row.text}
-              onMouseEnter={() => setHoveredIdx(index)}
+              data-line-marked={isMarked ? 'true' : undefined}
+              onMouseEnter={() => {
+                setHoveredIdx(index)
+                lineMarks?.handleGutterMouseEnter(markSide, lineNo)
+              }}
               onContextMenu={(event) => {
                 openContextMenu(event, {
                   lineNo,
@@ -379,8 +388,9 @@ export function PlainRows({
                 wordWrap ? 'min-w-0 w-full' : 'min-w-full w-max',
                 row.kind === 'add' && 'bg-[#ecfdf5]/85 text-[#064e3b] dark:bg-[#064e3b]/22 dark:text-ink border-l-2 border-emerald-500/70',
                 row.kind === 'del' && 'bg-[#fff1f2]/85 text-[#881337] dark:bg-[#881337]/22 dark:text-ink border-l-2 border-rose-500/70',
+                isMarked && 'bg-amber-400/14 dark:bg-amber-400/16 shadow-[inset_3px_0_0_0_#f59e0b]',
                 isActive && 'bg-accent/25 ring-1 ring-inset ring-accent',
-                !isActive && isMatch && 'bg-accent/5',
+                !isActive && !isMarked && isMatch && 'bg-accent/5',
                 isHovered && !isActive && (row.kind ? 'brightness-95' : 'bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]')
               )}
             >
@@ -394,7 +404,15 @@ export function PlainRows({
                   if (lineNo) openComposer(lineNo, lineSide)
                 }}
               />
-              <span className="w-12 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.newNo ?? row.oldNo ?? ''}</span>
+              <span
+                onMouseDown={(e) => lineMarks?.handleGutterMouseDown(e, markSide, lineNo)}
+                className={cn(
+                  'w-12 shrink-0 pr-2 text-right select-none font-mono cursor-pointer transition-colors hover:text-amber-600 dark:hover:text-amber-300',
+                  isMarked ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 font-semibold' : 'text-ink-soft'
+                )}
+              >
+                {row.newNo ?? row.oldNo ?? ''}
+              </span>
               <GitDiffCodeText kind={row.kind} text={row.text} tokens={tokens} searchNeedle={searchNeedle} isActiveLine={isActive} wrap={wordWrap} diffRanges={row.diffRanges} />
               {blame && (
                 <span

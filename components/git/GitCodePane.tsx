@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuBot, LuCircleAlert, LuInfo, LuOctagonAlert, LuSearch, LuTriangleAlert, LuX } from 'react-icons/lu'
 
 import { isEditableTarget, isSelectAllShortcut, selectAllInsideCodeElement } from '@/components/dev/logs/code-scope-selection'
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { useGitFindPanel } from '@/components/git/gitFind'
 import { GitFindBox } from '@/components/git/GitFindBox'
 import { GitDiffCodeText, useGitLineTokens } from '@/components/git/GitHighlightedCode'
@@ -142,7 +143,7 @@ function AgentCodeLineBadge({
   )
 }
 
-function rowToneClass(row: CodePaneRow, active: boolean, isHovered: boolean, isTarget: boolean, isAgentLine: boolean, wrapped: boolean): string {
+function rowToneClass(row: CodePaneRow, active: boolean, isHovered: boolean, isTarget: boolean, isAgentLine: boolean, isMarked: boolean, wrapped: boolean): string {
   return cn(
     wrapped
       ? 'group/coderow relative flex w-full min-w-full transition-colors leading-5 items-start'
@@ -152,6 +153,7 @@ function rowToneClass(row: CodePaneRow, active: boolean, isHovered: boolean, isT
     row.kind === 'meta' && 'bg-panel-2/90 text-ink-soft font-semibold border-y border-line/60',
     row.rowAccent && row.kind !== 'add' && row.kind !== 'del' && ACCENT_ROW_CLASS[row.rowAccent],
     row.rowAccent === 'critical' && row.kind === 'del' && 'border-l-2 border-l-fail bg-fail/20',
+    isMarked && 'bg-amber-400/14 dark:bg-amber-400/16 shadow-[inset_3px_0_0_0_#f59e0b]',
     active && 'bg-accent/20 ring-1 ring-inset ring-accent',
     isTarget && 'bg-warn/15 ring-1 ring-inset ring-warn',
     isAgentLine && 'bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] ring-1 ring-inset ring-accent/50 border-l-2 border-accent text-ink',
@@ -198,6 +200,8 @@ export function GitCodePane({
 }) {
   const t = useT()
   const locale = useLocaleCode()
+  const lineMarks = useOptionalMarkedLines()
+  const paneMarkSide = reviewSide === 'target' ? ('L' as const) : ('R' as const)
   const spotlight = useOptionalSpotlight()
   const codeAnnotation = spotlight?.codeAnnotation
   const annotationFile = codeAnnotation?.file
@@ -299,6 +303,13 @@ export function GitCodePane({
     if (!loading && targetLine !== undefined) jump(targetLine)
   }, [path, loading, targetLine, targetSequence]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    const req = lineMarks?.focusRequest
+    if (!loading && req && req.side === paneMarkSide) {
+      const idx = rows.findIndex((r) => r.number === req.lineNo)
+      if (idx >= 0) jump(idx)
+    }
+  }, [lineMarks?.focusRequest, loading, paneMarkSide, rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     const el = scroller.current
     if (!el) return
     const measure = () => setHeight(el.clientHeight || 400)
@@ -351,14 +362,20 @@ export function GitCodePane({
     const unresolvedCount = lineThreads ? lineThreads.filter((th) => !th.resolved).length : 0
     const canCommentLine = allowCommentForRow(row)
     const showComposerHere = Boolean(composer && row.number && composer.lineNo === row.number)
+    const isMarked = Boolean(row.number && row.kind !== 'meta' && lineMarks?.isMarked(paneMarkSide, row.number))
 
     const rowEl = (
       <div
         key={wrapped ? undefined : index}
         data-code-line={index}
         data-code-line-no={row.number}
+        data-code-line-side={paneMarkSide}
         data-code-line-text={row.text}
-        onMouseEnter={() => setHoveredLineIndex(index)}
+        data-line-marked={isMarked ? 'true' : undefined}
+        onMouseEnter={() => {
+          setHoveredLineIndex(index)
+          if (row.number && row.kind !== 'meta') lineMarks?.handleGutterMouseEnter(paneMarkSide, row.number)
+        }}
         onContextMenu={(event) => {
           openContextMenu(event, {
             lineNo: row.number,
@@ -367,7 +384,7 @@ export function GitCodePane({
             canCommentLine,
           })
         }}
-        className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, wrapped)}
+        className={rowToneClass(row, active, isHovered, targetLine === index && targetSequence !== undefined, isAgentLine, isMarked, wrapped)}
       >
         <CodeLineGutterReviewTrigger
           lineNo={row.number}
@@ -379,7 +396,18 @@ export function GitCodePane({
             if (row.number && reviewSide) openComposer(row.number, reviewSide)
           }}
         />
-        <span className="w-10 shrink-0 pr-2 text-right text-ink-soft select-none font-mono">{row.number}</span>
+        <span
+          onMouseDown={(e) => {
+            if (row.number && row.kind !== 'meta') lineMarks?.handleGutterMouseDown(e, paneMarkSide, row.number)
+          }}
+          className={cn(
+            'w-10 shrink-0 pr-2 text-right select-none font-mono',
+            row.number && row.kind !== 'meta' && lineMarks && 'cursor-pointer transition-colors hover:text-amber-600 dark:hover:text-amber-300',
+            isMarked ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 font-semibold' : 'text-ink-soft'
+          )}
+        >
+          {row.number}
+        </span>
         <GitDiffCodeText
           kind={row.kind ?? 'context'}
           text={row.text}

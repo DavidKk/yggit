@@ -1,14 +1,16 @@
 'use client'
 
 import { useMemo } from 'react'
-import { LuCopy, LuFileCode, LuHash, LuMessageSquarePlus, LuQuote } from 'react-icons/lu'
+import { LuBookmarkMinus, LuBookmarkPlus, LuCopy, LuFileCode, LuHash, LuLink, LuMessageSquarePlus, LuQuote } from 'react-icons/lu'
 
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { type FloatingAnchor, FloatingMenu, type FloatingMenuItem } from '@/components/git/FloatingMenu'
 import { buildSuggestionTemplate, formatCodeLocationLabel, type ResolvedCodeSelection } from '@/components/git/mr/codeLineSelection'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { quoteCodeLinesToAgent } from '@/lib/agent/agent-quote'
 import { copyToClipboard } from '@/lib/clipboard'
+import type { ReviewCommentSide } from '@/lib/git/platform-mr-types'
 
 export interface CodeLineContextState {
   anchor: FloatingAnchor
@@ -17,6 +19,7 @@ export interface CodeLineContextState {
   sideLabel?: string
   canComment?: boolean
   commentLineNo?: number
+  targetSide?: ReviewCommentSide
 }
 
 interface Props {
@@ -36,10 +39,12 @@ interface Props {
 export function CodeLineContextMenu({ context, repoId, branch, commitHash, mrNumber, onClose, onStartComment }: Props) {
   const t = useT()
   const notify = useNotification()
+  const lineMarks = useOptionalMarkedLines()
 
   const items = useMemo<FloatingMenuItem[]>(() => {
     if (!context) return []
-    const { filePath, selection, sideLabel, canComment, commentLineNo } = context
+    const { filePath, selection, sideLabel, canComment, commentLineNo, targetSide } = context
+    const markSide = targetSide === 'target' ? ('L' as const) : ('R' as const)
     const locationLabel = formatCodeLocationLabel(filePath, selection.startLine, selection.endLine)
     const result: FloatingMenuItem[] = []
 
@@ -61,6 +66,32 @@ export function CodeLineContextMenu({ context, repoId, branch, commitHash, mrNum
             lineNo: selection.isMultiLine ? selection.endLine : commentLineNo,
             initialBody: buildSuggestionTemplate(selection.code),
           })
+        },
+      })
+    }
+
+    if (lineMarks) {
+      const alreadyMarked = lineMarks.isRangeMarked(markSide, selection.startLine, selection.endLine)
+      result.push({
+        key: 'toggle-line-mark',
+        label: alreadyMarked
+          ? t('git.diff.unmarkSelection') || 'Unmark lines'
+          : selection.isMultiLine
+            ? t('git.diff.markSelection') || 'Mark selected lines'
+            : t('git.diff.markSingleLine') || 'Mark line',
+        icon: alreadyMarked ? <LuBookmarkMinus className="size-3.5" aria-hidden="true" /> : <LuBookmarkPlus className="size-3.5" aria-hidden="true" />,
+        dividerBefore: result.length > 0,
+        onSelect: () => {
+          lineMarks.markRange(markSide, selection.startLine, selection.endLine, 'toggle')
+        },
+      })
+      result.push({
+        key: 'mark-and-copy-share-link',
+        label: t('git.diff.markAndCopyLink') || 'Mark & copy share link',
+        icon: <LuLink className="size-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          const serialized = lineMarks.markRange(markSide, selection.startLine, selection.endLine, 'add')
+          void lineMarks.copyShareLink(serialized)
         },
       })
     }
@@ -109,7 +140,7 @@ export function CodeLineContextMenu({ context, repoId, branch, commitHash, mrNum
     })
 
     return result
-  }, [branch, commitHash, context, mrNumber, notify, onStartComment, repoId, t])
+  }, [branch, commitHash, context, lineMarks, mrNumber, notify, onStartComment, repoId, t])
 
   if (!context || items.length === 0) return null
 

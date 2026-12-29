@@ -25,6 +25,14 @@ import { stripLocalPrefix } from '@/lib/git/route-mode'
 import type { GitCommit, GitLogView, GitProjectCatalog, GitProjectView, GitSelection } from '@/lib/git/types'
 import { logError, logInfo } from '@/lib/logger'
 
+function readCurrentUrlCommitTarget(): string | undefined {
+  if (typeof window === 'undefined') return undefined
+  const params = new URLSearchParams(window.location.search)
+  const parts = stripLocalPrefix(window.location.pathname).split('/').filter(Boolean)
+  const parsed = parts[0] === 'git' && parts.length > 1 ? parseRepoSlug(parts.slice(1), params.get('remote') || undefined) : null
+  return (parsed?.resourceType === 'commit' ? parsed.resourceId : undefined) || params.get('commit') || params.get('hash') || undefined
+}
+
 export function useGitProjectActions({
   view,
   scope,
@@ -236,7 +244,9 @@ export function useGitProjectActions({
                 })
               : undefined
             const targetProject = matchedProject || firstProject
-            const locateCommit = parsedDeepLink?.resourceType === 'commit' ? parsedDeepLink.resourceId : undefined
+            const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+            const locateCommit =
+              (parsedDeepLink?.resourceType === 'commit' ? parsedDeepLink.resourceId : undefined) || searchParams?.get('commit') || searchParams?.get('hash') || undefined
             await load(targetProject.id || targetProject.name, locateCommit ? { locate: locateCommit } : undefined)
             return
           }
@@ -271,7 +281,8 @@ export function useGitProjectActions({
           }
           applyCatalog(body)
           closeMenu()
-          await load(body.openPath)
+          const locateCommit = readCurrentUrlCommitTarget()
+          await load(body.openPath, locateCommit ? { locate: locateCommit } : undefined)
         } catch {
           reportError(t('git.errors.unsupportedFileSystemAccess'))
         } finally {

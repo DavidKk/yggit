@@ -93,11 +93,15 @@ async function callRemoteReadApi<T>(payload: Record<string, unknown>, repoUrl: s
   return data
 }
 
-export function fetchAllowlistedRemoteLog(repoUrl: string, options?: { branch?: string; skip?: number; take?: number; signal?: AbortSignal }): Promise<GitLogView> {
+export function fetchAllowlistedRemoteLog(
+  repoUrl: string,
+  options?: { branch?: string; locate?: string; skip?: number; take?: number; signal?: AbortSignal }
+): Promise<GitLogView> {
   return callRemoteReadApi<GitLogView>(
     {
       action: 'log',
       branch: options?.branch,
+      locate: options?.locate,
       skip: options?.skip,
       take: options?.take,
     },
@@ -140,7 +144,7 @@ async function canUseAllowlistedRemote(resolvedRepo: string): Promise<boolean> {
 
 export async function tryFetchAllowlistedRemoteLog(
   resolvedRepo: string,
-  options: { branch?: string; skip?: number; take?: number; signal?: AbortSignal }
+  options: { branch?: string; locate?: string; skip?: number; take?: number; signal?: AbortSignal }
 ): Promise<GitLogView | null> {
   return (await canUseAllowlistedRemote(resolvedRepo)) ? fetchAllowlistedRemoteLog(resolvedRepo, options) : null
 }

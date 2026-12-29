@@ -2,9 +2,10 @@
 
 import { useCallback, useMemo, useState } from 'react'
 
-import { readInitialUrlFileView, resolveGitShareView } from '@/components/git/log-page/gitLogUtils'
+import { matchesFileStateKey, readInitialUrlFileView, resolveGitShareView } from '@/components/git/log-page/gitLogUtils'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { pickHighestRiskConflictFile } from '@/lib/git/conflict-severity-ui'
+import { parseLineMarks, serializeLineMarks } from '@/lib/git/line-marks'
 import type { GitShareViewMode } from '@/lib/git/resolver'
 import type { GitFileChange } from '@/lib/git/types'
 import { parseYggitDeepLink } from '@/lib/navigation/deep-link'
@@ -17,22 +18,38 @@ export function useGitFileViewState({
   initialCommitHash,
   initialFilePath,
   initialFileView,
+  initialMarkedLines,
 }: {
   initialCommitHash?: string
   initialFilePath?: string
   initialFileView?: GitShareViewMode
+  initialMarkedLines?: string
 }) {
   const initialDeepLink = useMemo(() => (typeof window !== 'undefined' ? parseYggitDeepLink(window.location.search) : null), [])
   const initialCommit = initialCommitHash || initialDeepLink?.commit || ''
   const initialView = useMemo(() => readInitialUrlFileView(initialFileView), [initialFileView])
   const initialFile = initialFilePath || initialDeepLink?.file || ''
+  const initialLines = useMemo(() => {
+    if (initialMarkedLines) return serializeLineMarks(parseLineMarks(initialMarkedLines))
+    if (typeof window === 'undefined') return ''
+    const sp = new URLSearchParams(window.location.search)
+    return serializeLineMarks(parseLineMarks(sp.get('lines') || initialDeepLink?.lines, window.location.hash))
+  }, [initialDeepLink?.lines, initialMarkedLines])
   const initialScopeParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('scope') : null
   const initialWorktreeScope: 'unstaged' | 'staged' | undefined = initialScopeParam === 'staged' || initialScopeParam === 'unstaged' ? initialScopeParam : undefined
   const initialKey = `${initialCommit}:${initialFile}`
 
   const [focusRequest, setFocusRequest] = useState<{ hash: string } | null>(initialCommit ? { hash: initialCommit } : null)
   const [selectedHash, setSelectedHash] = useState(initialCommit)
-  const [selectedFile, setSelectedFile] = useState(initialFile)
+  const [selectedFile, rawSetSelectedFile] = useState(initialFile)
+  const [markedLines, setMarkedLines] = useState(initialFile ? initialLines : '')
+  const setSelectedFile: typeof rawSetSelectedFile = useCallback((action) => {
+    rawSetSelectedFile((prev) => {
+      const next = typeof action === 'function' ? action(prev) : action
+      if (next !== prev) setMarkedLines('')
+      return next
+    })
+  }, [])
   const [selectedStatus, setSelectedStatus] = useState('')
   const [selectedWorktreeScope, setSelectedWorktreeScope] = useState<'unstaged' | 'staged' | undefined>(initialWorktreeScope)
   const [fileDetailTab, setFileDetailTab] = useState<'diff' | 'history' | 'blame'>(() => (initialView === 'history' ? 'history' : initialView === 'blame' ? 'blame' : 'diff'))
@@ -54,8 +71,8 @@ export function useGitFileViewState({
   const [mrViewActive, setMrViewActive] = useState(false)
 
   const fileStateKey = `${selectedHash}:${selectedFile}`
-  const conflictViewMode = conflictModeState.key === fileStateKey ? conflictModeState.mode : '3way'
-  const fileViewMode = fileViewState.key === fileStateKey ? fileViewState.mode : undefined
+  const conflictViewMode = matchesFileStateKey(conflictModeState.key, selectedHash, selectedFile) ? conflictModeState.mode : '3way'
+  const fileViewMode = matchesFileStateKey(fileViewState.key, selectedHash, selectedFile) ? fileViewState.mode : undefined
 
   const currentFileIndex = useMemo(() => {
     if (!commitFiles.length || !selectedFile) return -1
@@ -65,6 +82,7 @@ export function useGitFileViewState({
   const selectCommitFile = useCallback(
     (nextPath: string, nextStatus: string, conflictRecord?: MergeConflictRecord, nextScope?: 'unstaged' | 'staged') => {
       const nextKey = `${selectedHash}:${nextPath}`
+      if (nextPath !== selectedFile) setMarkedLines('')
       setSelectedFile(nextPath)
       setSelectedStatus(nextStatus)
       setSelectedWorktreeScope(nextScope)
@@ -98,7 +116,7 @@ export function useGitFileViewState({
       setConflictModeState({ key: nextKey, mode: conflictViewMode })
       setPendingStickyConflictKey(nextKey)
     },
-    [conflictViewActive, conflictViewMode, filePanel, preferredFileMode, selectedFile, selectedHash]
+    [conflictViewActive, conflictViewMode, filePanel, preferredFileMode, selectedFile, selectedHash, setSelectedFile]
   )
 
   const stepFile = useCallback(
@@ -115,10 +133,11 @@ export function useGitFileViewState({
     setPendingStickyConflictKey(null)
     setMrViewActive(false)
     setSelectedFile('')
+    setMarkedLines('')
     setSelectedStatus('')
     setSelectedWorktreeScope(undefined)
     setFileDetailTab('diff')
-  }, [])
+  }, [setSelectedFile])
 
   const toggleConflictView = useCallback(
     (active: boolean) => {
@@ -146,21 +165,24 @@ export function useGitFileViewState({
     [fileStateKey, preferredFileMode]
   )
 
-  const openConflictView = useCallback((hash?: string, file?: string, fallback?: string[] | MergeConflictRecord) => {
-    if (hash) {
-      setSelectedHash(hash)
-      setFocusRequest({ hash })
-    }
-    const fallbackFile = Array.isArray(fallback) ? fallback[0] : pickHighestRiskConflictFile(fallback)
-    const targetFile = file || fallbackFile || ''
-    if (targetFile) {
-      setSelectedFile(targetFile)
-      setSelectedStatus('M')
-    }
-    setMrViewActive(false)
-    setFileDetailTab('diff')
-    setConflictViewActive(true)
-  }, [])
+  const openConflictView = useCallback(
+    (hash?: string, file?: string, fallback?: string[] | MergeConflictRecord) => {
+      if (hash) {
+        setSelectedHash(hash)
+        setFocusRequest({ hash })
+      }
+      const fallbackFile = Array.isArray(fallback) ? fallback[0] : pickHighestRiskConflictFile(fallback)
+      const targetFile = file || fallbackFile || ''
+      if (targetFile) {
+        setSelectedFile(targetFile)
+        setSelectedStatus('M')
+      }
+      setMrViewActive(false)
+      setFileDetailTab('diff')
+      setConflictViewActive(true)
+    },
+    [setSelectedFile]
+  )
 
   const openMrView = useCallback((hash?: string) => {
     if (hash) {
@@ -194,6 +216,8 @@ export function useGitFileViewState({
     setSelectedHash,
     selectedFile,
     setSelectedFile,
+    markedLines,
+    setMarkedLines,
     selectedStatus,
     setSelectedStatus,
     selectedWorktreeScope,
@@ -226,7 +250,7 @@ export function useGitFileViewState({
     closeFileDiff,
     toggleConflictView,
     openConflictView,
-    stickyConflictCheck: pendingStickyConflictKey === fileStateKey,
+    stickyConflictCheck: Boolean(pendingStickyConflictKey && matchesFileStateKey(pendingStickyConflictKey, selectedHash, selectedFile)),
     resolveStickyConflict,
     shareView,
   }

@@ -26,6 +26,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Tooltip } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
+import { parseLineMarks, serializeLineMarks } from '@/lib/git/line-marks'
 import { type GitShareViewMode, parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 import { cn } from '@/lib/utils'
@@ -37,6 +38,7 @@ export interface SharedLinkTargetInfo {
   commitHash?: string
   filePath?: string
   viewMode?: GitShareViewMode
+  markedLines?: string
 }
 
 /** Parse the active browser URL into concise target context for onboarding guides. */
@@ -49,6 +51,7 @@ export function extractSharedLinkTargetFromLocation(): SharedLinkTargetInfo | nu
   if (!parsed) return null
   const repoName = parsed.repo || parsed.repoKey.split('/').filter(Boolean).pop() || ''
   if (!repoName || repoName.startsWith('l_')) return null
+  const markedLines = serializeLineMarks(parseLineMarks(params.get('lines'), window.location.hash)) || undefined
   return {
     repoName,
     repoKey: parsed.repoKey,
@@ -56,6 +59,7 @@ export function extractSharedLinkTargetFromLocation(): SharedLinkTargetInfo | nu
     commitHash: parsed.resourceType === 'commit' ? parsed.resourceId : undefined,
     filePath: params.get('file')?.trim() || undefined,
     viewMode: parseGitShareViewMode(params.get('view')),
+    markedLines,
   }
 }
 

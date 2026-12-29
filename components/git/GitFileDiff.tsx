@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuCodeXml, LuColumns2, LuEye, LuFileClock, LuFileText, LuFingerprint, LuGitCompareArrows, LuListTree, LuRows3 } from 'react-icons/lu'
 
+import { CodeSelectionMarkBar } from '@/components/git/diff/CodeSelectionMarkBar'
 import {
   alignFile,
   buildFileChangeMarkers,
@@ -21,6 +22,7 @@ import {
 } from '@/components/git/diff/DiffViewHelpers'
 import { type DiffHeaderViewMode, GitFileDiffHeader } from '@/components/git/diff/GitFileDiffHeader'
 import { GitMergeConflictBody } from '@/components/git/diff/GitMergeConflictBody'
+import { useOptionalMarkedLines } from '@/components/git/diff/MarkedLinesContext'
 import { MergePerspectiveBar } from '@/components/git/diff/MergePerspectiveBar'
 import { useGitConflictComparison } from '@/components/git/diff/useGitConflictComparison'
 import { useGitDiffFind } from '@/components/git/diff/useGitDiffFind'
@@ -347,6 +349,31 @@ export function GitFileDiff({
   const diffContainerRef = useRef<HTMLDivElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const findShortcut = useGitFindShortcutLabel()
+  const lineMarks = useOptionalMarkedLines()
+  const autoExpandedKeyRef = useRef('')
+
+  useEffect(() => {
+    if (loading || !lineMarks || lineMarks.ranges.length === 0) return
+    const checkKey = `${hash}:${path}`
+    if (mode === 'diff' && viewport === 'group' && activeHunks.length > 0 && aligned.length > 0 && autoExpandedKeyRef.current !== checkKey) {
+      const hasAllInHunks = lineMarks.ranges.every((r) =>
+        activeHunks.some((h) =>
+          h.lines.some((line) => {
+            const side = line.kind === 'del' ? 'L' : 'R'
+            const no = side === 'L' ? line.oldNo : (line.newNo ?? line.oldNo)
+            return side === r.side && no !== undefined && no >= r.start && no <= r.end
+          })
+        )
+      )
+      if (!hasAllInHunks) {
+        autoExpandedKeyRef.current = checkKey
+        setViewport('full')
+        return
+      }
+    }
+    autoExpandedKeyRef.current = checkKey
+    lineMarks.notifyContentReady(sectionRef.current)
+  }, [activeHunks, aligned.length, hash, lineMarks, loading, mode, path, setViewport, viewport])
 
   const { showFind, setShowFind, findQuery, setFindQuery, matchIndex, needle, matches, stepMatch } = useGitDiffFind({
     repo,
@@ -450,6 +477,7 @@ export function GitFileDiff({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-panel outline-none"
       aria-label={t('git.diff.aria')}
     >
+      <CodeSelectionMarkBar containerRef={sectionRef} repoId={repo} branch={mrDetail?.sourceBranch} commitHash={hash} />
       <GitFileDiffHeader
         path={path}
         statusIcon={<StatusIcon className={cn('size-4 shrink-0', mark.className)} aria-label={mark.label} />}

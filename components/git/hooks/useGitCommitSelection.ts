@@ -3,6 +3,7 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react'
 
 import { seedTopologyCache } from '@/components/git/hooks/useSegmentTopologySeeds'
+import { isSameCommitHash } from '@/components/git/log-page/gitLogUtils'
 import { getGitDriver } from '@/lib/git/driver'
 import type { GraphTopologyNode } from '@/lib/git/graph'
 import type { GitCommit, GitFileChange, GitLogView, GitSelection } from '@/lib/git/types'
@@ -10,6 +11,7 @@ import type { GitCommit, GitFileChange, GitLogView, GitSelection } from '@/lib/g
 export function useGitCommitSelection({
   view,
   viewRef,
+  selectedHashRef,
   scope,
   isCurrentHistory,
   commits,
@@ -17,6 +19,7 @@ export function useGitCommitSelection({
   selectedFile,
   setFilePanel,
   setSelectedFile,
+  setMarkedLines,
   setSelectedStatus,
   setConflictViewActive,
   setLineageHashes,
@@ -33,6 +36,7 @@ export function useGitCommitSelection({
 }: {
   view: GitLogView | null
   viewRef: MutableRefObject<GitLogView | null>
+  selectedHashRef?: MutableRefObject<string>
   scope: string
   isCurrentHistory: () => boolean
   commits: GitCommit[]
@@ -40,6 +44,7 @@ export function useGitCommitSelection({
   selectedFile: string
   setFilePanel: Dispatch<SetStateAction<{ type: 'history' | 'blame'; path: string; hash?: string } | null>>
   setSelectedFile: Dispatch<SetStateAction<string>>
+  setMarkedLines?: Dispatch<SetStateAction<string>>
   setSelectedStatus: Dispatch<SetStateAction<string>>
   setConflictViewActive: Dispatch<SetStateAction<boolean>>
   setLineageHashes: Dispatch<SetStateAction<string[] | null>>
@@ -57,24 +62,30 @@ export function useGitCommitSelection({
   const handleLocateCommit = useCallback(
     async (commitHash: string) => {
       if (!commitHash) return
-      if (!view?.repo) {
-        setFilePanel(null)
-        setSelectedFile('')
-        setSelectedStatus('')
-        setConflictViewActive(false)
+      const resetFileIfChanged = (targetHash: string) => {
+        if (!isSameCommitHash(selectedHashRef?.current, targetHash)) {
+          setFilePanel(null)
+          setSelectedFile('')
+          setMarkedLines?.('')
+          setSelectedStatus('')
+          setConflictViewActive(false)
+        }
+      }
+      const activeView = viewRef.current ?? view
+      const activeRepo = activeView?.repo
+      if (!activeRepo) {
+        resetFileIfChanged(commitHash)
         setLineageHashes(null)
         setSelectedHash(commitHash)
         setFocusRequest({ hash: commitHash })
         return
       }
       const clean = commitHash.trim().toLowerCase()
-      const matchedInWindow = commits.find((c) => c.hash.toLowerCase() === clean || c.short.toLowerCase() === clean || c.hash.toLowerCase().startsWith(clean))
+      const windowCommits = commits.length > 0 ? commits : (activeView?.commits ?? [])
+      const matchedInWindow = windowCommits.find((c) => c.hash.toLowerCase() === clean || c.short.toLowerCase() === clean || c.hash.toLowerCase().startsWith(clean))
 
       if (matchedInWindow) {
-        setFilePanel(null)
-        setSelectedFile('')
-        setSelectedStatus('')
-        setConflictViewActive(false)
+        resetFileIfChanged(matchedInWindow.hash)
         setLineageHashes(null)
         setSelectedHash(matchedInWindow.hash)
         setFocusRequest({ hash: matchedInWindow.hash })
@@ -84,25 +95,26 @@ export function useGitCommitSelection({
       // Fetch only the target commit window without firing setFocusRequest or setSelectedHash first:
       // a stale/cross-repo commit hash must never poison selectedHash or trigger a failing /api/git/commit call.
       try {
+        const effectiveScope = scope || '*'
         const driver = getGitDriver()
         const res = await driver
           .readLog({
-            repo: view.repo,
-            ref: scope,
+            repo: activeRepo,
+            ref: effectiveScope,
             locate: commitHash,
             take: 50,
             includeTopology: true,
           })
           .catch(() => null)
 
-        if (!isCurrentHistory() || viewRef.current?.repo !== view.repo) return
+        if (!isCurrentHistory() || (viewRef.current?.repo ?? view?.repo) !== activeRepo) return
         const matchedFetched = res?.commits.find(
           (commit) => commit.hash.toLowerCase() === clean || commit.short.toLowerCase() === clean || commit.hash.toLowerCase().startsWith(clean)
         )
         if (res && matchedFetched) {
           const topology = (res as { topology?: GraphTopologyNode[] }).topology
           if (topology?.length) {
-            seedTopologyCache(view.repo, scope, topology)
+            seedTopologyCache(activeRepo, effectiveScope, topology)
           }
           if (onMergeSegment) {
             onMergeSegment(res.commits, Boolean(res.hasMore), res.startIndex ?? 0)
@@ -112,10 +124,7 @@ export function useGitCommitSelection({
             setHasPrev(Boolean(res.hasPrev))
             setStartIndex(res.startIndex ?? 0)
           }
-          setFilePanel(null)
-          setSelectedFile('')
-          setSelectedStatus('')
-          setConflictViewActive(false)
+          resetFileIfChanged(matchedFetched.hash)
           setLineageHashes(null)
           setSelectedHash(matchedFetched.hash)
           setFocusRequest({ hash: matchedFetched.hash })
@@ -126,6 +135,7 @@ export function useGitCommitSelection({
       commits,
       isCurrentHistory,
       scope,
+      selectedHashRef,
       setCommits,
       setConflictViewActive,
       setFilePanel,
@@ -134,6 +144,7 @@ export function useGitCommitSelection({
       setHasPrev,
       setLineageHashes,
       onMergeSegment,
+      setMarkedLines,
       setSelectedFile,
       setSelectedHash,
       setSelectedStatus,
