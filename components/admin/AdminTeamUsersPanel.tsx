@@ -12,6 +12,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Button, SwitchToggle } from '@/components/sk'
 import { dropdownItemClass, dropdownPopupClass, dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import type { AuthRole } from '@/lib/auth/types'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary, TeamUserSummary } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
@@ -34,7 +35,7 @@ export function AdminTeamUsersPanel({ currentUserId }: Props) {
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [usersRes, groupsRes] = await Promise.all([fetch('/api/team/proxy/admin/users'), fetch('/api/team/proxy/admin/groups').catch(() => null)])
+      const [usersRes, groupsRes] = await Promise.all([fetchTeamProxy('/api/team/proxy/admin/users'), fetchTeamProxy('/api/team/proxy/admin/groups').catch(() => null)])
       const usersBody = (await usersRes.json().catch(() => null)) as { ok?: boolean; data?: { users?: TeamUserSummary[] } } | null
       if (usersBody?.ok && Array.isArray(usersBody.data?.users)) {
         setUsers(usersBody.data.users)
@@ -55,7 +56,7 @@ export function AdminTeamUsersPanel({ currentUserId }: Props) {
   }, [loadData])
 
   const handlePatchUser = async (id: string, patch: { role?: AuthRole; disabled?: boolean; groupIds?: string[] }) => {
-    const res = await fetch('/api/team/proxy/admin/users', {
+    const res = await fetchTeamProxy('/api/team/proxy/admin/users', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, ...patch }),

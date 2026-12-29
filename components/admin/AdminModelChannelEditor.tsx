@@ -24,6 +24,7 @@ import {
 } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { AGENT_PRESETS, type AgentProviderType, OPENAPI_ENDPOINT_SUGGESTIONS } from '@/lib/agent/types'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamLlmGatewayModelEntry } from '@/lib/team/types'
 
 /**
@@ -100,7 +101,7 @@ export function AdminModelChannelEditor({ modelId }: Props) {
     setNotFound(false)
     setLoading(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/models')
+      const res = await fetchTeamProxy('/api/team/proxy/admin/models')
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { models?: TeamLlmGatewayModelEntry[] } } | null
       const found = body?.data?.models?.find((m) => m.id === modelId)
       if (!found) {
@@ -130,11 +131,7 @@ export function AdminModelChannelEditor({ modelId }: Props) {
   }, [loadExisting])
 
   const syncLocalClientSnapshot = async () => {
-    await fetch('/api/team/client', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync' }),
-    }).catch(() => null)
+    await syncActiveTeamClientSnapshot().catch(() => null)
     dispatchTeamBindingUpdated()
   }
 
@@ -170,7 +167,7 @@ export function AdminModelChannelEditor({ modelId }: Props) {
     setSaving(true)
     try {
       const keyAction = resolveApiKeySaveAction({ unlocked: keyUnlocked, value: keyDraft })
-      const res = await fetch('/api/team/proxy/admin/models', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -201,7 +198,7 @@ export function AdminModelChannelEditor({ modelId }: Props) {
   const handleDelete = () => {
     if (isNew) return
     const performDelete = async () => {
-      const res = await fetch(`/api/team/proxy/admin/models?id=${encodeURIComponent(modelId)}`, { method: 'DELETE' })
+      const res = await fetchTeamProxy(`/api/team/proxy/admin/models?id=${encodeURIComponent(modelId)}`, { method: 'DELETE' })
       if (!res.ok) {
         notify.error(`HTTP ${res.status}`)
         return

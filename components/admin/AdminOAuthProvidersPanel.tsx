@@ -10,6 +10,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamOAuthProviderAdminEntry } from '@/lib/team/types'
 
 export function AdminOAuthProvidersPanel() {
@@ -22,7 +23,7 @@ export function AdminOAuthProvidersPanel() {
   const loadProviders = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/oauth-providers')
+      const res = await fetchTeamProxy('/api/team/proxy/admin/oauth-providers')
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { providers?: TeamOAuthProviderAdminEntry[] } } | null
       if (body?.ok && Array.isArray(body.data?.providers)) {
         setProviders(body.data.providers)
@@ -37,17 +38,13 @@ export function AdminOAuthProvidersPanel() {
   }, [loadProviders])
 
   const syncLocalClientSnapshot = async () => {
-    await fetch('/api/team/client', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync' }),
-    }).catch(() => null)
+    await syncActiveTeamClientSnapshot().catch(() => null)
     dispatchTeamBindingUpdated()
   }
 
   const handleToggleEnabled = async (entry: TeamOAuthProviderAdminEntry, nextEnabled: boolean) => {
     try {
-      const res = await fetch('/api/team/proxy/admin/oauth-providers', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/oauth-providers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

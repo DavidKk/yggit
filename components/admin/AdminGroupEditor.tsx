@@ -9,6 +9,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, Form, FormActions, FormField, FormSection, TextInput } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary } from '@/lib/team/types'
 
 interface Props {
@@ -35,7 +36,7 @@ export function AdminGroupEditor({ groupId }: Props) {
     setNotFound(false)
     setLoading(true)
     try {
-      const groupsRes = await fetch('/api/team/proxy/admin/groups')
+      const groupsRes = await fetchTeamProxy('/api/team/proxy/admin/groups')
       const groupsBody = (await groupsRes.json().catch(() => null)) as { ok?: boolean; data?: { groups?: TeamGroupSummary[] } } | null
       const found = (groupsBody?.data?.groups || []).find((g) => g.id === groupId)
       if (!found) {
@@ -64,7 +65,7 @@ export function AdminGroupEditor({ groupId }: Props) {
 
     setSaving(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/groups', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/groups', {
         method: isNew ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -96,7 +97,7 @@ export function AdminGroupEditor({ groupId }: Props) {
   const handleDelete = () => {
     if (isNew) return
     const performDelete = async () => {
-      const res = await fetch(`/api/team/proxy/admin/groups?id=${encodeURIComponent(groupId)}`, { method: 'DELETE' })
+      const res = await fetchTeamProxy(`/api/team/proxy/admin/groups?id=${encodeURIComponent(groupId)}`, { method: 'DELETE' })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
       if (!res.ok || !body?.ok) {
         notify.error(body?.error || `HTTP ${res.status}`)

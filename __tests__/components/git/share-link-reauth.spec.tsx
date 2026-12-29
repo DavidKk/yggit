@@ -19,6 +19,7 @@ const mockReauthorizeHandle = jest.fn<Promise<boolean>, unknown[]>(async () => t
 
 jest.mock('@/lib/git/driver', () => ({
   getDriverMode: () => 'edge',
+  useGitDriver: () => ({ mode: 'edge', isEdge: true, isLocal: false }),
   useModeHref: () => (href: string) => href,
   getGitDriver: () => ({
     readLog: (...args: unknown[]) => mockDriverReadLog(...args),

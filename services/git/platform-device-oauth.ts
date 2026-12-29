@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 
+import { isGitProxyPrivateAllowed } from '@/lib/git/cors-proxy'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import { classifyCredentialSource, findManagedOAuthProvider, normalizePlatformOriginInput, type PersonalPlatformCredentialSummary } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
@@ -112,7 +113,7 @@ export async function verifyPlatformTokenUser(params: { provider: PlatformProvid
 
   const probeEndpoint = params.provider === 'gitlab' ? `${origin}/api/v4/user` : origin === 'https://github.com' ? 'https://api.github.com/user' : `${origin}/api/v3/user`
 
-  const safeUrl = await assertSafeOutboundUrl(probeEndpoint)
+  const safeUrl = await assertSafeOutboundUrl(probeEndpoint, { allowLan: isGitProxyPrivateAllowed() })
   const headers: Record<string, string> =
     params.provider === 'gitlab'
       ? {
@@ -148,7 +149,13 @@ export async function verifyPlatformTokenUser(params: { provider: PlatformProvid
   return { origin, host, username }
 }
 
-function resolveEffectiveClientId(params: { provider: PlatformProvider; origin: string; mode: 'local' | 'edge'; explicitClientId?: string }): {
+function resolveEffectiveClientId(params: {
+  provider: PlatformProvider
+  origin: string
+  mode: 'local' | 'edge'
+  explicitClientId?: string
+  explicitOAuthFlow?: 'device' | 'pkce' | 'auto'
+}): {
   clientId: string
   oauthFlow: 'device' | 'pkce' | 'auto'
 } {
@@ -161,11 +168,17 @@ function resolveEffectiveClientId(params: { provider: PlatformProvider; origin: 
   if (!clientId) {
     throw new Error(`OAuth Client ID is not configured for ${params.origin}`)
   }
-  return { clientId, oauthFlow: managed?.oauthFlow ?? 'device' }
+  return { clientId, oauthFlow: params.explicitOAuthFlow || managed?.oauthFlow || 'device' }
 }
 
 /** Initiate an RFC 8628 OAuth 2.0 Device Authorization flow for GitHub or GitLab (auto-falling back to PKCE on GitLab <17.2). */
-export async function startPlatformDeviceFlow(params: { provider: PlatformProvider; origin: string; mode: 'local' | 'edge'; clientId?: string }): Promise<StartDeviceFlowResult> {
+export async function startPlatformDeviceFlow(params: {
+  provider: PlatformProvider
+  origin: string
+  mode: 'local' | 'edge'
+  clientId?: string
+  oauthFlow?: 'device' | 'pkce' | 'auto'
+}): Promise<StartDeviceFlowResult> {
   cleanupExpiredDeviceSessions()
   const { origin, host } = normalizePlatformOriginInput(params.origin, params.provider)
   const { clientId, oauthFlow } = resolveEffectiveClientId({
@@ -173,6 +186,7 @@ export async function startPlatformDeviceFlow(params: { provider: PlatformProvid
     origin,
     mode: params.mode,
     explicitClientId: params.clientId,
+    explicitOAuthFlow: params.oauthFlow,
   })
 
   if (oauthFlow === 'pkce') {
@@ -183,7 +197,7 @@ export async function startPlatformDeviceFlow(params: { provider: PlatformProvid
     params.provider === 'gitlab' ? `${origin}/oauth/authorize_device` : origin === 'https://github.com' ? 'https://github.com/login/device/code' : `${origin}/login/device/code`
 
   const scope = params.provider === 'gitlab' ? 'api write_repository' : 'repo read:user'
-  const safeEndpoint = await assertSafeOutboundUrl(endpoint)
+  const safeEndpoint = await assertSafeOutboundUrl(endpoint, { allowLan: isGitProxyPrivateAllowed() })
   const form = new URLSearchParams({ client_id: clientId, scope })
 
   const res = await fetch(safeEndpoint.toString(), {

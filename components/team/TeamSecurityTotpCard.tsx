@@ -7,6 +7,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, CopyField, Modal, PasswordInput, TextInput } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamTotpSetupPayload, TeamTotpStatus } from '@/lib/team/types'
 
 import { BrandedQrCode } from './BrandedQrCode'
@@ -35,7 +36,7 @@ export function TeamSecurityTotpCard({ totp, isBuiltinUser, onRefresh }: Props) 
     if (busy) return
     setBusy(true)
     try {
-      const res = await fetch('/api/team/proxy/team/security/totp/setup', { method: 'POST' })
+      const res = await fetchTeamProxy('/api/team/proxy/team/security/totp/setup', { method: 'POST' })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; data?: TeamTotpSetupPayload } | null
       if (!res.ok || !body?.ok || !body.data) {
         throw new Error(body?.error || `HTTP ${res.status}`)
@@ -55,7 +56,7 @@ export function TeamSecurityTotpCard({ totp, isBuiltinUser, onRefresh }: Props) 
     if (busy || verifyCode.trim().length < 6) return
     setBusy(true)
     try {
-      const res = await fetch('/api/team/proxy/team/security/totp/verify', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/security/totp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: verifyCode.trim() }),
@@ -81,7 +82,7 @@ export function TeamSecurityTotpCard({ totp, isBuiltinUser, onRefresh }: Props) 
     if (busy || regenCode.trim().length < 6) return
     setBusy(true)
     try {
-      const res = await fetch('/api/team/proxy/team/security/totp/recovery-codes', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/security/totp/recovery-codes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: regenCode.trim() }),
@@ -109,7 +110,7 @@ export function TeamSecurityTotpCard({ totp, isBuiltinUser, onRefresh }: Props) 
     try {
       const trimmed = disableCredential.trim()
       const looksLikeOtp = /^\d{6}$/.test(trimmed)
-      const res = await fetch('/api/team/proxy/team/security/totp/disable', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/security/totp/disable', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(looksLikeOtp ? { code: trimmed } : { password: disableCredential }),

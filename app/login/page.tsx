@@ -13,12 +13,25 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ next?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ next?: string; mode?: string; teamOrigin?: string }> }) {
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
+  const isExplicitEdgeTeam = sp.mode === 'edge'
+  const isEdgeNextPath = Boolean(sp.next && driverModeFromPathname(sp.next) === 'edge' && !stripLocalPrefix(sp.next).startsWith('/admin'))
+
+  if (isExplicitEdgeTeam || (isEdgeNextPath && sp.teamOrigin)) {
+    return <AuthCredentialsForm mode="login" nextPath={sp.next || '/git'} teamServerOrigin={sp.teamOrigin} edgeTeamMode passwordLoginAvailable />
+  }
+
   const isLocalTarget = !sp.next || driverModeFromPathname(sp.next) === 'local' || stripLocalPrefix(sp.next || '').startsWith('/admin')
+  const allowSetup = isLocalTarget || process.env.YGGIT_AUTH_REQUIRED === '1'
   const candidateBinding = getClientTeamBindingStatus()
-  const teamBinding = candidateBinding.serverOrigin && !candidateBinding.paused ? candidateBinding : isLocalTarget ? candidateBinding : null
+  const teamBinding =
+    candidateBinding.serverOrigin && !candidateBinding.paused && !isEdgeNextPath
+      ? candidateBinding
+      : process.env.YGGIT_AUTH_REQUIRED !== '1' && isLocalTarget
+        ? candidateBinding
+        : null
 
   if (teamBinding?.serverOrigin) {
     if (teamBinding.connected) {
@@ -28,7 +41,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     return <AuthCredentialsForm mode="login" nextPath={sp.next || '/local/git'} teamServerOrigin={teamBinding.serverOrigin} passwordLoginAvailable />
   }
 
-  if (status.needsSetup && isLocalTarget) {
+  if (status.needsSetup && allowSetup) {
     const nextSuffix = sp.next ? `?next=${encodeURIComponent(sp.next)}` : ''
     redirect(`/setup${nextSuffix}`)
   }
@@ -41,6 +54,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     <AuthCredentialsForm
       mode="login"
       nextPath={sp.next}
+      edgeTeamMode={isEdgeNextPath && process.env.YGGIT_AUTH_REQUIRED !== '1'}
       signetEnabled={status.signetEnabled}
       authEnabled={status.authEnabled}
       passwordLoginAvailable={status.passwordLoginAvailable}

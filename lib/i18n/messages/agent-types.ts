@@ -523,6 +523,10 @@ export type GitAgentMessages = TeamCollabMessages &
     authShowPassword?: string
     authHidePassword?: string
     authLoginWaiting?: string
+    authLoginSuccessToast?: string
+    authSetupSuccessToast?: string
+    authInvalidCredentialsToast?: string
+    authCredentialsRequiredToast?: string
     authRateLimitedError?: string
     authSignetLoginBtn?: string
     authOrContinueWith?: string

@@ -1,3 +1,4 @@
+import { fetchTeamProxy } from './client-fetch'
 import { type ClientTeamBindingStatus, SYNCABLE_USER_CONFIG_KEYS, type UserConfigEntry, type UserConfigKey } from './types'
 
 const ACTIVE_SCOPE_STORAGE_KEY = 'yggit.workspace.active_scope.v1'
@@ -278,7 +279,7 @@ export function writeScopedUserConfig<T>(
     .catch(() => null)
     .then(async (): Promise<UserConfigEntry<T> | null> => {
       try {
-        const res = await fetch(`/api/team/proxy/team/user-configs/${encodeURIComponent(key)}`, {
+        const res = await fetchTeamProxy(`/api/team/proxy/team/user-configs/${encodeURIComponent(key)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -315,7 +316,7 @@ export async function refreshScopedUserConfigFromRemote<T>(key: UserConfigKey, s
     return readScopedUserConfig<T>(key, scope)
   }
   try {
-    const res = await fetch(`/api/team/proxy/team/user-configs/${encodeURIComponent(key)}`)
+    const res = await fetchTeamProxy(`/api/team/proxy/team/user-configs/${encodeURIComponent(key)}`)
     const json = (await res.json().catch(() => null)) as {
       ok?: boolean
       data?: { entry?: UserConfigEntry<T> | null }

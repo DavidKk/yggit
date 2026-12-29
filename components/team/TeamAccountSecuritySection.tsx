@@ -11,6 +11,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Form, FormActions, FormField, FormSection, PasswordInput } from '@/components/sk'
 import { dispatchTeamBindingUpdated, useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { useModeHref } from '@/lib/git/driver'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamSecurityOverview } from '@/lib/team/types'
 
 import { TeamSecurityDevicesCard } from './TeamSecurityDevicesCard'
@@ -38,7 +39,7 @@ export function TeamAccountSecuritySection() {
       setOverview(null)
       return
     }
-    const res = await fetch('/api/team/proxy/team/security/overview').catch(() => null)
+    const res = await fetchTeamProxy('/api/team/proxy/team/security/overview').catch(() => null)
     if (res?.status === 401) {
       dispatchTeamBindingUpdated()
       return
@@ -95,7 +96,7 @@ export function TeamAccountSecuritySection() {
 
     setSaving(true)
     try {
-      const res = await fetch('/api/team/proxy/team/auth/change-password', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentPassword, newPassword }),

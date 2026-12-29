@@ -20,6 +20,23 @@ export interface TeamProfileEditorProps {
   showBackToList?: boolean
 }
 
+function formatTeamConnectError(raw: string, t: ReturnType<typeof useT>, serverOrigin?: string): string {
+  if (/invalid username or password|invalid credentials|authentication failed/i.test(raw)) {
+    return t('gitAgent.authInvalidCredentialsToast') || 'Invalid username or password'
+  }
+  if (/account has been disabled|user_disabled/i.test(raw)) {
+    return t('gitAgent.authUserDisabledError') || 'Your user account has been disabled by an administrator.'
+  }
+  if (/too many login attempts/i.test(raw)) {
+    return t('gitAgent.authRateLimitedError') || 'Too many login attempts. Please wait a moment and try again.'
+  }
+  if (/fetch failed|econnrefused|enotfound|ehostunreach|failed to fetch|networkerror|network error|cannot reach team server/i.test(raw)) {
+    const origin = serverOrigin?.trim() || 'localhost'
+    return (t('gitAgent.teamServerUnreachableToast') || 'Cannot reach Team Server at {origin}. Ensure it is running and try again.').replace('{origin}', origin)
+  }
+  return raw
+}
+
 export function TeamProfileEditor({ mode, profileId, showBackToList = false }: TeamProfileEditorProps) {
   const t = useT()
   const notify = useNotification()
@@ -120,11 +137,12 @@ export function TeamProfileEditor({ mode, profileId, showBackToList = false }: T
       setProbeState('success')
       setProbeTooltip((t('gitAgent.modelTestConnectedLatencyTooltip') || 'Connected ({ms}ms)').replace('{ms}', String(latencyMs)))
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      const rawMsg = err instanceof Error ? err.message : String(err)
+      const localizedMsg = formatTeamConnectError(rawMsg, t, serverUrl)
       setNeedsSetup(null)
       setProbeState('failure')
-      setProbeTooltip(msg || t('gitAgent.modelTestFailedTooltip') || 'Connection test failed')
-      notify.error(msg)
+      setProbeTooltip(localizedMsg || t('gitAgent.modelTestFailedTooltip') || 'Connection test failed')
+      notify.error(localizedMsg)
     } finally {
       probeResetTimerRef.current = window.setTimeout(() => {
         setProbeState('idle')
@@ -226,7 +244,8 @@ export function TeamProfileEditor({ mode, profileId, showBackToList = false }: T
         setNeedsTotp(true)
         notify.info(t('gitAgent.team2faCodeRequiredPrompt') || 'Please enter your 6-digit 2FA authenticator or recovery code.')
       } else {
-        notify.error(err instanceof Error ? err.message : String(err))
+        const rawMsg = err instanceof Error ? err.message : String(err)
+        notify.error(formatTeamConnectError(rawMsg, t, targetOrigin))
       }
     } finally {
       setSubmitting(false)

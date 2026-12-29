@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { useNotification } from '@/components/notification/useNotification'
 import { AiAssistedTextInput, Button, Checkbox, Modal, TextInput } from '@/components/sk'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { suggestBranchNamesWithAi } from '@/lib/agent/branch-namer'
@@ -21,16 +22,15 @@ interface CreateBranchModalProps {
 
 export function CreateBranchModal({ open, repo, startPoint, currentBranch, existingBranches, changedFiles, busy = false, onClose, onSubmit }: CreateBranchModalProps) {
   const t = useT()
+  const notify = useNotification()
   const agent = useOptionalAgent()
   const [branchName, setBranchName] = useState('')
   const [checkout, setCheckout] = useState(true)
-  const [error, setError] = useState('')
   const [aiModeActive, setAiModeActive] = useState(false)
 
   useEffect(() => {
     if (open) {
       setBranchName('')
-      setError('')
       setCheckout(true)
       setAiModeActive(false)
     }
@@ -75,14 +75,13 @@ export function CreateBranchModal({ open, repo, startPoint, currentBranch, exist
     if (aiModeActive) return
     const trimmed = branchName.trim()
     if (!trimmed) {
-      setError(t('git.operations.branchNameRequired') || '分支名称不能为空')
+      notify.error(t('git.operations.branchNameRequired') || 'Branch name is required')
       return
     }
     if (/\s/.test(trimmed) || trimmed.startsWith('-')) {
-      setError(t('git.operations.branchNameInvalid') || '无效的分支名称格式')
+      notify.error(t('git.operations.branchNameInvalid') || 'Invalid branch name format')
       return
     }
-    setError('')
     await onSubmit(trimmed, startPoint, checkout)
     onClose()
   }
@@ -112,14 +111,10 @@ export function CreateBranchModal({ open, repo, startPoint, currentBranch, exist
             resetKey={open}
             value={branchName}
             placeholder="feature/your-branch-name"
-            error={error || undefined}
             warn={duplicateWarn || undefined}
             allowEmptyPrompt={Boolean(changedFiles && changedFiles.length > 0)}
             onAiModeChange={setAiModeActive}
-            onValueChange={(next) => {
-              setBranchName(next)
-              if (error) setError('')
-            }}
+            onValueChange={setBranchName}
             onGenerate={handleGenerateBranchName}
             labels={{
               aiToggleTooltip: t('git.operations.branchAiToggleTip') || 'Let Agent name branch from description',
@@ -155,13 +150,12 @@ interface RenameBranchModalProps {
 
 export function RenameBranchModal({ open, oldName, busy = false, onClose, onSubmit }: RenameBranchModalProps) {
   const t = useT()
+  const notify = useNotification()
   const [newName, setNewName] = useState(oldName)
-  const [error, setError] = useState('')
 
   useEffect(() => {
     if (open) {
       setNewName(oldName)
-      setError('')
     }
   }, [open, oldName])
 
@@ -169,7 +163,7 @@ export function RenameBranchModal({ open, oldName, busy = false, onClose, onSubm
     e.preventDefault()
     const trimmed = newName.trim()
     if (!trimmed) {
-      setError(t('git.operations.branchNameRequired') || '分支名称不能为空')
+      notify.error(t('git.operations.branchNameRequired') || 'Branch name is required')
       return
     }
     if (trimmed === oldName) {
@@ -177,10 +171,9 @@ export function RenameBranchModal({ open, oldName, busy = false, onClose, onSubm
       return
     }
     if (/\s/.test(trimmed) || trimmed.startsWith('-')) {
-      setError(t('git.operations.branchNameInvalid') || '无效的分支名称格式')
+      notify.error(t('git.operations.branchNameInvalid') || 'Invalid branch name format')
       return
     }
-    setError('')
     await onSubmit(oldName, trimmed)
     onClose()
   }
@@ -198,16 +191,7 @@ export function RenameBranchModal({ open, oldName, busy = false, onClose, onSubm
           <label className="text-xs font-medium text-ink" htmlFor="rename-branch-name-input">
             {t('git.operations.newBranchName') || '新分支名称'}
           </label>
-          <TextInput
-            id="rename-branch-name-input"
-            autoFocus
-            value={newName}
-            onChange={(e) => {
-              setNewName(e.target.value)
-              if (error) setError('')
-            }}
-          />
-          {error ? <span className="text-xs text-fail">{error}</span> : null}
+          <TextInput id="rename-branch-name-input" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} />
         </div>
 
         <div className="mt-2 flex justify-end gap-2">

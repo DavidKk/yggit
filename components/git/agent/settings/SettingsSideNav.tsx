@@ -25,7 +25,6 @@ import { SecondarySideNav, type SecondarySideNavGroup } from '@/components/layou
 import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
-import { isCloudBuild } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 
 export type SettingsSectionKey =
@@ -46,7 +45,7 @@ export function SettingsSideNav({ activeSection, onSelectSection }: Props) {
   const { status: teamStatus, isTeamAdmin, isPersonalModelControlledByTeam, isPersonalRuleControlledByTeam } = useTeamClientBinding()
   const showAccountSecurityItem = Boolean(teamStatus.connected && teamStatus.user)
   const canViewStandaloneUsers = !isLocal && !isTeamAdmin && Boolean(session.authEnabled) && canAccessAdminUsersSettings(session)
-  const showTeamConnectionItem = isLocal && !isCloudBuild()
+  const showTeamConnectionItem = true
 
   const showModelsItem = !isPersonalModelControlledByTeam
   const showRuleControlledItems = !isPersonalRuleControlledByTeam

@@ -22,10 +22,12 @@ export function proxy(request: NextRequest) {
     const hasSessionCookie = Boolean(request.cookies.get(AUTH_COOKIE_NAME)?.value)
     const hasTrustedHeader = authMode === 'external-headers' && Boolean(request.headers.get(process.env.YGGIT_AUTH_HEADER_USER?.trim() || 'x-auth-user'))
     if (!hasSessionCookie && !hasTrustedHeader && authMode !== 'external-webhook') {
+      const originalSearch = request.nextUrl.search
       const loginUrl = request.nextUrl.clone()
       loginUrl.pathname = '/login'
+      loginUrl.search = ''
       if (pathname !== '/' && pathname !== '/login') {
-        loginUrl.searchParams.set('next', pathname + request.nextUrl.search)
+        loginUrl.searchParams.set('next', pathname + originalSearch)
       }
       return NextResponse.redirect(loginUrl)
     }
@@ -49,6 +51,9 @@ export function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-yggit-pathname', pathname)
+  if (request.nextUrl.search) {
+    requestHeaders.set('x-yggit-search', request.nextUrl.search)
+  }
   const response = NextResponse.next({
     request: {
       headers: requestHeaders,

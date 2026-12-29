@@ -56,6 +56,11 @@ export interface TeamGroupMessages {
   teamAdminOAuthFieldOriginDesc?: string
   teamAdminOAuthFieldDisplayNameDesc?: string
   teamAdminOAuthFieldFlowDesc?: string
+  teamAdminOAuthFieldCallback?: string
+  teamAdminOAuthFieldCallbackDesc?: string
+  teamOAuthMissingForHostAdminToast?: string
+  teamOAuthMissingForHostMismatchToast?: string
+  teamOAuthMissingForHostMemberToast?: string
   teamAdminOAuthFieldClientIdDesc?: string
   teamAdminOAuthFieldClientSecretDesc?: string
   teamAdminOAuthFieldEnabledDesc?: string
@@ -127,6 +132,11 @@ export const teamGroupsEn: Required<TeamGroupMessages> = {
   teamAdminOAuthFieldOriginDesc: 'Root URL of the platform, e.g. https://github.com or internal GitLab.',
   teamAdminOAuthFieldDisplayNameDesc: 'Label shown to members in platform auth settings (defaults to host).',
   teamAdminOAuthFieldFlowDesc: 'Auto-negotiate Device Flow or Authorization Code + PKCE.',
+  teamAdminOAuthFieldCallback: 'Redirect URI',
+  teamAdminOAuthFieldCallbackDesc: 'Register this callback URL in your Git platform OAuth Application (add one line per Web client domain if needed).',
+  teamOAuthMissingForHostAdminToast: 'Team Server has no OAuth Application configured for {host} yet.',
+  teamOAuthMissingForHostMismatchToast: 'Team Server has no OAuth Application for {host} (currently configured: {configured}). Check the platform domain in Team Admin → OAuth.',
+  teamOAuthMissingForHostMemberToast: 'Team OAuth is not configured for {host} yet. Ask a Team Administrator to configure {host} in Team Admin → OAuth.',
   teamAdminOAuthFieldClientIdDesc: 'Public OAuth Application Client ID registered on the platform.',
   teamAdminOAuthFieldClientSecretDesc: 'Optional confidential secret, AES-256-GCM sealed on Team Server.',
   teamAdminOAuthFieldEnabledDesc: 'When disabled, hides this one-click OAuth entry on member clients.',
@@ -198,6 +208,11 @@ export const teamGroupsZh: Required<TeamGroupMessages> = {
   teamAdminOAuthFieldOriginDesc: '平台根地址，如 https://github.com 或内网 GitLab 域名。',
   teamAdminOAuthFieldDisplayNameDesc: '在成员端授权列表中展示的名称，留空默认使用域名。',
   teamAdminOAuthFieldFlowDesc: '推荐使用自动协商，兼容设备码与 PKCE 免密回调。',
+  teamAdminOAuthFieldCallback: '回调地址 (Redirect URI)',
+  teamAdminOAuthFieldCallbackDesc: '在 Git 平台创建 OAuth 应用时填入此回调地址（若有多个客户端访问域名可分行填写）。',
+  teamOAuthMissingForHostAdminToast: '团队服务尚未配置 {host} 的 OAuth 应用。',
+  teamOAuthMissingForHostMismatchToast: '团队服务尚未配置 {host} 的 OAuth 应用（当前仅配置了：{configured}，请检查团队后台 OAuth 的平台域名地址）。',
+  teamOAuthMissingForHostMemberToast: '团队服务尚未配置 {host} 的免配 OAuth 应用，请联系管理员配置。',
   teamAdminOAuthFieldClientIdDesc: '在平台 OAuth Applications 中注册获取的公开应用 ID。',
   teamAdminOAuthFieldClientSecretDesc: '机密客户端密钥（可选），服务端加密密封，永不下发客户端。',
   teamAdminOAuthFieldEnabledDesc: '停用后将暂停向团队成员客户端下发该免配授权入口。',
@@ -269,6 +284,11 @@ export const teamGroupsCht: Required<TeamGroupMessages> = {
   teamAdminOAuthFieldOriginDesc: '平台根位址，如 https://github.com 或內網 GitLab 網域。',
   teamAdminOAuthFieldDisplayNameDesc: '在成員端授權清單中展示的名稱，留空預設使用網域。',
   teamAdminOAuthFieldFlowDesc: '建議使用自動協商，相容裝置碼與 PKCE 免密回呼。',
+  teamAdminOAuthFieldCallback: '回呼位址 (Redirect URI)',
+  teamAdminOAuthFieldCallbackDesc: '在 Git 平台建立 OAuth 應用時填入此回呼位址（若有多個用戶端存取網域可分行填寫）。',
+  teamOAuthMissingForHostAdminToast: '團隊服務尚未設定 {host} 的 OAuth 應用。',
+  teamOAuthMissingForHostMismatchToast: '團隊服務尚未設定 {host} 的 OAuth 應用（目前僅設定了：{configured}，請檢查團隊後台 OAuth 的平台網域位址）。',
+  teamOAuthMissingForHostMemberToast: '團隊服務尚未設定 {host} 的免配 OAuth 應用，請聯絡管理員設定。',
   teamAdminOAuthFieldClientIdDesc: '在平台 OAuth Applications 中註冊取得的公開應用 ID。',
   teamAdminOAuthFieldClientSecretDesc: '機密用戶端金鑰（選填），伺服端加密密封，永不下發用戶端。',
   teamAdminOAuthFieldEnabledDesc: '停用後將暫停向團隊成員用戶端下發該免配授權入口。',

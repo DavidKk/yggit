@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { LuCheck, LuCopy, LuFolder, LuFolderPlus, LuHash, LuLayers } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { useNotification } from '@/components/notification/useNotification'
 import { Button, Select, type SelectOption } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { maskUserHomePath } from '@/lib/format-home-path'
@@ -40,6 +41,7 @@ function readCurrentLocationShareOptions(hash?: string, remoteUrl?: string) {
 
 export function GitAssociateRepoGuide({ identity }: Props) {
   const t = useT()
+  const notify = useNotification()
   const router = useRouter()
   const [activeTab, setActiveTab] = useState<'existing' | 'new'>('existing')
   const [projects, setProjects] = useState<GitProjectView[]>([])
@@ -47,7 +49,6 @@ export function GitAssociateRepoGuide({ identity }: Props) {
   const [localPath, setLocalPath] = useState('')
   const [loading, setLoading] = useState(false)
   const [picking, setPicking] = useState(false)
-  const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
 
   const projectOptions: SelectOption[] = useMemo(
@@ -104,7 +105,6 @@ export function GitAssociateRepoGuide({ identity }: Props) {
 
   const handlePickFolder = async () => {
     setPicking(true)
-    setError('')
     try {
       // 1. Edge mode strictly uses browser File System Access API; LOCAL mode stays on native server/Electron picker
       if (getDriverMode() === 'edge') {
@@ -125,7 +125,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
             }
           }
         }
-        setError(t('git.errors.unsupportedFileSystemAccess'))
+        notify.error(t('git.errors.unsupportedFileSystemAccess'))
         setPicking(false)
         return
       }
@@ -143,7 +143,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
         setLocalPath(chosen)
       }
     } catch {
-      setError(t('git.errors.openFolder'))
+      notify.error(t('git.errors.openFolder'))
     } finally {
       setPicking(false)
     }
@@ -151,12 +151,11 @@ export function GitAssociateRepoGuide({ identity }: Props) {
 
   const handleAssociateExisting = async () => {
     if (!selectedProjectId) {
-      setError(t('git.associate.selectPlaceholder'))
+      notify.error(t('git.associate.selectPlaceholder'))
       return
     }
 
     setLoading(true)
-    setError('')
     try {
       // Save alias in IndexedDB
       await saveRepoAlias(identity.key, selectedProjectId)
@@ -181,7 +180,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
       const url = makeShareUrl(targetPath, readCurrentLocationShareOptions(identity.commitHash, target?.httpsUrl || identity.remoteUrl))
       window.location.href = url
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('git.errors.readGit'))
+      notify.error(err instanceof Error ? err.message : t('git.errors.readGit'))
       setLoading(false)
     }
   }
@@ -190,12 +189,11 @@ export function GitAssociateRepoGuide({ identity }: Props) {
     if (e) e.preventDefault()
     const path = localPath.trim()
     if (!path) {
-      setError(t('git.associate.specifyPath'))
+      notify.error(t('git.associate.specifyPath'))
       return
     }
 
     setLoading(true)
-    setError('')
     try {
       await saveRepoAlias(identity.key, path)
 
@@ -219,7 +217,7 @@ export function GitAssociateRepoGuide({ identity }: Props) {
       const url = makeShareUrl(path, readCurrentLocationShareOptions(identity.commitHash, identity.remoteUrl))
       window.location.href = url
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('git.errors.readGit'))
+      notify.error(err instanceof Error ? err.message : t('git.errors.readGit'))
       setLoading(false)
     }
   }
@@ -281,7 +279,6 @@ export function GitAssociateRepoGuide({ identity }: Props) {
             )}
             onClick={() => {
               setActiveTab('existing')
-              setError('')
             }}
           >
             <LuLayers className="size-3.5" />
@@ -295,7 +292,6 @@ export function GitAssociateRepoGuide({ identity }: Props) {
             )}
             onClick={() => {
               setActiveTab('new')
-              setError('')
             }}
           >
             <LuFolder className="size-3.5" />
@@ -309,8 +305,6 @@ export function GitAssociateRepoGuide({ identity }: Props) {
               <label className="block text-xs font-medium text-ink-soft mb-1.5">{t('git.associate.selectProject')}：</label>
               <Select aria-label={t('git.associate.selectProject')} className="w-full" value={selectedProjectId} options={projectOptions} onChange={setSelectedProjectId} />
             </div>
-
-            {error ? <div className="text-xs text-fail bg-fail/10 p-2.5 rounded-md border border-fail/20">{error}</div> : null}
 
             <div className="flex items-center justify-between pt-2">
               <Button
@@ -347,8 +341,6 @@ export function GitAssociateRepoGuide({ identity }: Props) {
                 </Button>
               </div>
             </div>
-
-            {error ? <div className="text-xs text-fail bg-fail/10 p-2.5 rounded-md border border-fail/20">{error}</div> : null}
 
             <div className="flex items-center justify-between pt-2">
               <Button

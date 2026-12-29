@@ -596,6 +596,23 @@ export class TeamAuthAndConfigStore {
     }))
   }
 
+  async resolveUnsealedOAuthProvider(originUrl: string): Promise<(TeamOAuthProviderAdminEntry & { clientSecret?: string }) | null> {
+    const normalized = normalizePlatformOriginInput(originUrl)
+    const { payload } = await this.readKv<{ providers: StoredOAuthProviderRecord[] }>('oauth_providers', { providers: [] })
+    const found = (payload.providers || []).find((p) => p.enabled && p.clientId && p.origin.toLowerCase() === normalized.origin.toLowerCase())
+    if (!found) return null
+    let clientSecret: string | undefined
+    if (found.sealedClientSecret) {
+      clientSecret = unsealTeamSecret(found.sealedClientSecret, `yggit:team-oauth:${found.origin}`)
+    }
+    const { sealedClientSecret, ...rest } = found
+    return {
+      ...rest,
+      hasClientSecret: Boolean(sealedClientSecret),
+      ...(clientSecret ? { clientSecret } : {}),
+    }
+  }
+
   async upsertAdminOAuthProvider(
     input: {
       id?: string
@@ -616,17 +633,31 @@ export class TeamAuthAndConfigStore {
     const existingIdx = providers.findIndex((p) => p.id === id || p.origin === normalized.origin)
     const prev = existingIdx >= 0 ? providers[existingIdx] : undefined
 
-    const sealedClientSecret =
-      typeof input.clientSecret === 'string' && input.clientSecret.trim()
-        ? sealTeamSecret(input.clientSecret.trim(), `yggit:team-oauth:${normalized.origin}`)
-        : (prev?.sealedClientSecret ?? null)
+    let prevUnsealedSecret: string | undefined
+    if (prev?.sealedClientSecret && prev.origin !== normalized.origin) {
+      try {
+        prevUnsealedSecret = unsealTeamSecret(prev.sealedClientSecret, `yggit:team-oauth:${prev.origin}`)
+      } catch {
+        prevUnsealedSecret = undefined
+      }
+    }
+
+    const rawSecretToSeal = typeof input.clientSecret === 'string' && input.clientSecret.trim() ? input.clientSecret.trim() : prevUnsealedSecret
+    const sealedClientSecret = rawSecretToSeal
+      ? sealTeamSecret(rawSecretToSeal, `yggit:team-oauth:${normalized.origin}`)
+      : prev?.origin === normalized.origin
+        ? (prev?.sealedClientSecret ?? null)
+        : null
+
+    const rawDisplayName = input.displayName?.trim()
+    const effectiveDisplayName = rawDisplayName && rawDisplayName !== prev?.host ? rawDisplayName : normalized.host
 
     const record: StoredOAuthProviderRecord = {
       id: prev?.id || id,
       provider: input.provider,
       origin: normalized.origin,
       host: normalized.host,
-      displayName: input.displayName?.trim() || `${input.provider === 'github' ? 'GitHub' : 'GitLab'} (${normalized.host})`,
+      displayName: effectiveDisplayName,
       clientId: input.clientId.trim(),
       oauthFlow: input.oauthFlow || 'auto',
       enabled: input.enabled !== false,

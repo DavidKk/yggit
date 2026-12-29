@@ -23,6 +23,8 @@ export const GET = defineApiRoute('get:/api/git/mr/oauth/callback', async ({ req
     host: result.host,
     origin: result.origin,
     ...(result.mode === 'edge' && result.accessToken ? { accessToken: result.accessToken } : {}),
+    ...(result.username ? { username: result.username } : {}),
+    ...(result.teamDelegated ? { teamDelegated: true, code: result.code, redirectUri: result.redirectUri, codeVerifier: result.codeVerifier } : {}),
     ...(result.error ? { error: result.error } : {}),
   }
 

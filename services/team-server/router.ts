@@ -9,6 +9,7 @@ import { type SealedTeamSecret, sealTeamSecret, unsealTeamSecret } from './crypt
 import { ensureVectorDimension, normalizeEmbeddingDimension, type TeamDbClient } from './db'
 import { computeTeamEmbedding, proxyTeamChatCompletion } from './llm-gateway'
 import { handleTeamMcpJsonRpc } from './mcp-handler'
+import { handleTeamOAuthExchangeRoute } from './oauth-exchange'
 import { TwoFactorRequiredError } from './security-factors'
 import { handleAuthenticatedSecurityRoutes, handlePublicSecurityAuthRoutes } from './security-routes'
 import { deleteUserConfig, getUserConfig, isValidUserConfigKey, listUserConfigs, upsertUserConfig } from './user-configs'
@@ -55,13 +56,34 @@ function buildStaticSsoCallbackHtml(redirectUrl: string, exchangeCode: string): 
   ].join('')
 }
 
+function withTeamCorsHeaders(request: Request, response: Response): Response {
+  const origin = request.headers.get('origin') || '*'
+  const headers = new Headers(response.headers)
+  headers.set('Access-Control-Allow-Origin', origin)
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+  headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Team-Profile-Id')
+  if (origin !== '*') {
+    const existingVary = headers.get('Vary')
+    if (!existingVary) {
+      headers.set('Vary', 'Origin')
+    } else if (!existingVary.toLowerCase().includes('origin')) {
+      headers.set('Vary', `${existingVary}, Origin`)
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 /**
  * Pure Fetch-standard request router for the Headless Team Server (~0 frontend dependencies).
  */
 export function createTeamFetchHandler(ctx: TeamServerContext): (request: Request) => Promise<Response> {
   const ssoExchangeCodes = new Map<string, { userId: string; expiresAt: number }>()
 
-  return async function handleRequest(request: Request): Promise<Response> {
+  async function routeRequest(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const pathname = url.pathname.replace(/\/+$/, '') || '/'
     const method = request.method.toUpperCase()
@@ -70,9 +92,7 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
       return new Response(null, {
         status: 204,
         headers: {
-          'Access-Control-Allow-Origin': request.headers.get('origin') || '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+          'Access-Control-Max-Age': '86400',
         },
       })
     }
@@ -337,6 +357,10 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
         await ctx.db.query('DELETE FROM user_agent_threads WHERE user_id = $1 AND project_key = $2 AND thread_id = $3', [caller.id, projectKey, threadId])
         return jsonRes(200, { ok: true, data: { deleted: true } })
       }
+    }
+
+    if (method === 'POST' && pathname === '/api/team/oauth/exchange') {
+      return handleTeamOAuthExchangeRoute({ request, caller, db: ctx.db, authStore: ctx.authStore, jsonRes })
     }
 
     // Strict user_id-isolated encrypted personal Git platform credentials
@@ -749,5 +773,9 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
     }
 
     return jsonRes(404, { ok: false, error: `Route not found on Headless Team Server: ${method} ${pathname}` })
+  }
+
+  return async function handleRequest(request: Request): Promise<Response> {
+    return withTeamCorsHeaders(request, await routeRequest(request))
   }
 }

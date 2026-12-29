@@ -9,7 +9,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Tooltip } from '@/components/sk'
-import { useGitDriver, useModeHref } from '@/lib/git/driver'
+import { useModeHref } from '@/lib/git/driver'
 import { setTeamDebugOverride } from '@/lib/team/team-debug'
 import type { TeamProfileListItem } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
@@ -22,13 +22,10 @@ export function TeamConnectionSettingsCard() {
   const t = useT()
   const notify = useNotification()
   const router = useRouter()
-  const { isEdge } = useGitDriver()
   const modeHref = useModeHref()
   const { status, debugMode, isTeamAdmin, switchProfile, removeProfile } = useTeamClientBinding()
 
   const [busyProfileId, setBusyProfileId] = useState<string | null>(null)
-
-  if (isEdge) return null
 
   const profiles = status.profiles || []
   const forceInlineSetup = debugMode === 'needs-setup' || debugMode === 'login'
@@ -49,12 +46,19 @@ export function TeamConnectionSettingsCard() {
         notify.success((t('gitAgent.teamSwitchedWorkspaceToast') || 'Switched to {name}').replace('{name}', labelForToast))
       }
     } catch (err) {
-      const typedErr = err as Error & { code?: string; profileId?: string }
+      const typedErr = err as Error & { code?: string; profileId?: string; serverOrigin?: string }
       if (typedErr?.code === 'TEAM_AUTH_REQUIRED') {
         notify.info(t('gitAgent.teamAuthRequiredToast') || 'Session expired. Please sign in again.')
         router.push(modeHref(`/settings/team/${encodeURIComponent(typedErr.profileId || targetId)}`))
       } else {
-        notify.error(typedErr?.message || String(err))
+        const rawMsg = typedErr?.message || String(err)
+        const unreachableMatch = /Cannot reach Team Server at ([^\s(]+)/i.exec(rawMsg)
+        if (typedErr?.code === 'TEAM_SERVER_UNREACHABLE' || unreachableMatch) {
+          const origin = typedErr?.serverOrigin || unreachableMatch?.[1] || ''
+          notify.error((t('gitAgent.teamServerUnreachableToast') || rawMsg).replace('{origin}', origin))
+        } else {
+          notify.error(rawMsg)
+        }
       }
     } finally {
       setBusyProfileId(null)

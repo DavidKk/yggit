@@ -16,6 +16,7 @@ export const POST = defineApiRoute('post:/api/git/mr/oauth/start', async ({ requ
     clientSecret?: unknown
     clearSavedSecret?: unknown
     writeAccess?: unknown
+    teamDelegated?: unknown
   } | null
 
   const provider: PlatformProvider | null = body?.provider === 'github' || body?.provider === 'gitlab' ? body.provider : null
@@ -36,6 +37,7 @@ export const POST = defineApiRoute('post:/api/git/mr/oauth/start', async ({ requ
       clientSecret: typeof body?.clientSecret === 'string' ? body.clientSecret : undefined,
       clearSavedSecret: body?.clearSavedSecret === true,
       writeAccess: body?.writeAccess === true,
+      teamDelegated: body?.teamDelegated === true,
     })
     return apiOk({ ...started })
   } catch (error) {

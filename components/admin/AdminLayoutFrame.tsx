@@ -11,6 +11,7 @@ import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { getLastWorkspaceUrl } from '@/lib/git/last-git-url'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { shouldUseBrowserEdgeTeamBinding } from '@/lib/team/client-fetch'
 
 import { type AdminSectionKey, AdminSideNav } from './AdminSideNav'
 
@@ -39,10 +40,10 @@ export function AdminLayoutFrame({ children }: { children: React.ReactNode }) {
   const inWorkspace = useInWorkspaceHeader()
   const { status: teamStatus } = useTeamClientBinding()
   const activeSection = resolveActiveAdminSection(pathname)
-  const [workspaceHomeHref, setWorkspaceHomeHref] = useState(() => withDriverModePath('/git', 'local'))
+  const [workspaceHomeHref, setWorkspaceHomeHref] = useState(() => withDriverModePath('/git', shouldUseBrowserEdgeTeamBinding() ? 'edge' : 'local'))
 
   useEffect(() => {
-    setWorkspaceHomeHref(getLastWorkspaceUrl('local'))
+    setWorkspaceHomeHref(getLastWorkspaceUrl(shouldUseBrowserEdgeTeamBinding() ? 'edge' : 'local'))
   }, [])
 
   const activeTeamName = teamStatus.governance?.teamName?.trim() || teamStatus.activeProfileLabel || teamStatus.teamName || ''

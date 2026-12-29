@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
 import { isAllowedAgentPath } from '@/lib/security/agent-paths'
 import { deleteEdgeSecret, isWebCryptoVaultSupported, listEdgeSecretIds, sealEdgeSecret } from '@/lib/security/edge-vault'
+import { getEdgeTeamBindingStatus } from '@/lib/team/edge-client-binding'
 
 import { getBrowserAiAvailability } from './browser-ai'
 import { DEFAULT_MODEL_FILTER, type ModelFilterOptions } from './model-filter'
@@ -69,7 +70,7 @@ export function useAgentProfiles(pathname: string | null) {
     let cancelled = false
     const useLocalServerStore = driverMode === 'local' && typeof fetch === 'function'
     const allowed = isAllowedAgentPath(pathname || '')
-    const scopeKey = `${driverMode}:${allowed ? '1' : '0'}:${driverMode === 'local' ? teamBindingTick : 0}`
+    const scopeKey = `${driverMode}:${allowed ? '1' : '0'}:${teamBindingTick}`
     if (loadedProfileScopeRef.current === scopeKey) {
       return
     }
@@ -148,12 +149,38 @@ export function useAgentProfiles(pathname: string | null) {
     loadPromiseRef.current = null
     profilesLoadedRef.current = true
 
-    // Edge mode (or test environment without fetch): strictly isolated browser storage + Edge IndexedDB vault
+    // Edge mode (or test environment without fetch): strictly isolated browser storage + Edge IndexedDB vault (+ Edge Team LLM Gateway virtual models when bound)
+    const edgeTeamStatus = typeof window !== 'undefined' ? getEdgeTeamBindingStatus() : { connected: false }
+    const edgeTeamChatModels =
+      edgeTeamStatus.connected && edgeTeamStatus.llmGateway?.models?.length ? edgeTeamStatus.llmGateway.models.filter((m) => m.enabled && m.purpose !== 'embedding') : []
+    const edgeTeamProfiles: AgentModelProfile[] = edgeTeamChatModels.map((m) => ({
+      id: `team:${m.id}`,
+      name: `[Team] ${m.name}`,
+      config: {
+        provider: 'openai',
+        baseUrl: edgeTeamStatus.serverOrigin ? `${edgeTeamStatus.serverOrigin}/api/team/llm` : 'https://ai-gateway.vercel.sh/v1',
+        model: m.model,
+        hasApiKey: true,
+        temperature: 0.2,
+        stream: false,
+      },
+    }))
+    const edgeTeamDefaultId = edgeTeamChatModels.length > 0 ? `team:${(edgeTeamChatModels.find((m) => m.isDefault) || edgeTeamChatModels[0]!).id}` : ''
+    const edgeTeamLocksModels = Boolean(edgeTeamStatus.connected && edgeTeamStatus.governance?.lockPersonalModels !== false)
+
     try {
       const stored = parseModelProfiles(localStorage.getItem(MODEL_PROFILES_STORAGE_KEY))
-      if (stored) {
-        setProfiles(stored.profiles)
-        setActiveProfileId(stored.activeId)
+      if (edgeTeamProfiles.length > 0 && (edgeTeamLocksModels || !stored)) {
+        const nextSnap = buildProfileSnapshot(edgeTeamProfiles, edgeTeamDefaultId)
+        snapshotRef.current = nextSnap
+        setProfiles(edgeTeamProfiles)
+        setActiveProfileId(nextSnap.activeProfileId)
+      } else if (stored) {
+        const merged = edgeTeamProfiles.length > 0 ? [...edgeTeamProfiles, ...stored.profiles] : stored.profiles
+        const nextSnap = buildProfileSnapshot(merged, stored.activeId)
+        snapshotRef.current = nextSnap
+        setProfiles(merged)
+        setActiveProfileId(nextSnap.activeProfileId)
       } else {
         setProfiles([])
         setActiveProfileId('')

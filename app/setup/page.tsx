@@ -17,7 +17,8 @@ export default async function SetupPage({ searchParams }: { searchParams?: Promi
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
   const isDebugPreview = process.env.NODE_ENV === 'development' && sp.debug === '1'
-  const isLocalTarget = isDebugPreview || driverModeFromPathname(sp.next) === 'local' || stripLocalPrefix(sp.next || '').startsWith('/admin')
+  const isLocalTarget =
+    process.env.YGGIT_AUTH_REQUIRED === '1' || isDebugPreview || !sp.next || driverModeFromPathname(sp.next) === 'local' || stripLocalPrefix(sp.next || '').startsWith('/admin')
   const teamBinding = getClientTeamBindingStatus()
 
   if ((!status.needsSetup && !isDebugPreview) || !isLocalTarget) {
@@ -28,8 +29,8 @@ export default async function SetupPage({ searchParams }: { searchParams?: Promi
   return (
     <AuthCredentialsForm
       mode="setup"
-      nextPath={sp.next || '/local/git'}
-      teamServerOrigin={teamBinding.serverOrigin || (isDebugPreview ? 'http://localhost:9010' : undefined)}
+      nextPath={sp.next || (process.env.YGGIT_AUTH_REQUIRED === '1' ? '/git' : '/local/git')}
+      teamServerOrigin={(!teamBinding.paused && teamBinding.serverOrigin) || (isDebugPreview ? 'http://localhost:9010' : undefined)}
       signetEnabled={status.signetEnabled}
       authEnabled={status.authEnabled}
       passwordLoginAvailable={status.passwordLoginAvailable || isDebugPreview}

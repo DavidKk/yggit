@@ -12,6 +12,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Tooltip } from '@/components/sk'
 import { useModeHref } from '@/lib/git/driver'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamPersonalAccessTokenSummary } from '@/lib/team/types'
 
 import { dispatchTeamBindingUpdated, useTeamClientBinding } from './useTeamClientBinding'
@@ -52,7 +53,7 @@ export function TeamTokensPanel({ profileId }: TeamTokensPanelProps) {
     }
     setLoadingTokens(true)
     try {
-      const res = await fetch('/api/team/proxy/team/tokens', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/tokens', {
         headers: { 'x-team-profile-id': effectiveProfileId },
       }).catch(() => null)
       if (res?.status === 401) {
@@ -110,7 +111,7 @@ export function TeamTokensPanel({ profileId }: TeamTokensPanelProps) {
 
   const handleRevoke = (tok: TeamPersonalAccessTokenSummary) => {
     const performRevoke = async () => {
-      const res = await fetch(`/api/team/proxy/team/tokens?id=${encodeURIComponent(tok.id)}`, {
+      const res = await fetchTeamProxy(`/api/team/proxy/team/tokens?id=${encodeURIComponent(tok.id)}`, {
         method: 'DELETE',
         headers: { 'x-team-profile-id': effectiveProfileId },
       }).catch(() => null)

@@ -10,7 +10,6 @@ import { Button } from '@/components/sk'
 import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { canAccessAdminUsersSettings } from '@/lib/auth/types'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
-import { withDriverModePath } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 import { WORKDESK_PROGRAM_TASKS } from '@/lib/workdesk/program-tasks'
 
@@ -154,13 +153,7 @@ export function AgentSettingsPageContent({
     >
       {section === 'team' && (
         <div className="max-w-4xl">
-          {!isLocal ? (
-            <SettingsSectionCard title={t('gitAgent.tabTeam') || t('gitAgent.teamConnTitle')} description={t('gitAgent.generalRuntimeLocal') || ''}>
-              <Button variant="accent" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/team', 'local'))}>
-                <span>{t('gitAgent.generalRuntimeLocal') || 'Switch to Local Mode'}</span>
-              </Button>
-            </SettingsSectionCard>
-          ) : itemId === 'new' ? (
+          {itemId === 'new' ? (
             <TeamProfileEditor mode="new" showBackToList />
           ) : itemId && subView === 'tokens' && detailId ? (
             <TeamTokenEditor profileId={itemId} tokenId={detailId} />
@@ -220,21 +213,7 @@ export function AgentSettingsPageContent({
           <TeamAccountSecuritySection />
         </div>
       )}
-      {section === 'tokens' && (
-        <div className="max-w-4xl">
-          {!isLocal ? (
-            <SettingsSectionCard title={t('gitAgent.teamTokensListTitle') || 'Access Tokens'} description={t('gitAgent.generalRuntimeLocal') || ''}>
-              <Button variant="accent" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/tokens', 'local'))}>
-                <span>{t('gitAgent.generalRuntimeLocal') || 'Switch to Local Mode'}</span>
-              </Button>
-            </SettingsSectionCard>
-          ) : itemId ? (
-            <TeamTokenEditor tokenId={itemId} />
-          ) : (
-            <TeamTokensPanel />
-          )}
-        </div>
-      )}
+      {section === 'tokens' && <div className="max-w-4xl">{itemId ? <TeamTokenEditor tokenId={itemId} /> : <TeamTokensPanel />}</div>}
       {section === 'storage' && (
         <div className="max-w-4xl">
           <StorageSettingsSection />

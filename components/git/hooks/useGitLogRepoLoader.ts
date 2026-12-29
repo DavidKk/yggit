@@ -11,8 +11,10 @@ import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { hasLocalPermissionHandler, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
+import { YGGIT_PLATFORM_AUTH_UPDATED_EVENT } from '@/lib/git/platform-auth-registry'
 import { LocalActionRecoveryError } from '@/lib/git/recovery-types'
 import { areCommitListsEquivalent, reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
+import { clearRemoteCapabilityCache } from '@/lib/git/remote-readonly-client'
 import { type GitShareViewMode, makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
 import { stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
 import { addTemporaryRepo, parseRemoteUrl } from '@/lib/git/temporary-store'
@@ -484,6 +486,17 @@ export function useGitLogRepoLoader({
     window.addEventListener('yggit:ui_navigate', onUiNavigate)
     return () => window.removeEventListener('yggit:ui_navigate', onUiNavigate)
   }, [setConflictViewActive, setLineageHashes, setSelectedFile, setSelectedHash, setSelectedStatus])
+
+  useEffect(() => {
+    function onPlatformAuthUpdated() {
+      if (!view && lastFailedRepoRef.current) {
+        clearRemoteCapabilityCache()
+        void loadRef.current(lastFailedRepoRef.current, lastFailedOptionsRef.current)
+      }
+    }
+    window.addEventListener(YGGIT_PLATFORM_AUTH_UPDATED_EVENT, onPlatformAuthUpdated)
+    return () => window.removeEventListener(YGGIT_PLATFORM_AUTH_UPDATED_EVENT, onPlatformAuthUpdated)
+  }, [view])
 
   async function reauthorizeFailedRepo(): Promise<boolean> {
     const failedRepo = lastFailedRepoRef.current

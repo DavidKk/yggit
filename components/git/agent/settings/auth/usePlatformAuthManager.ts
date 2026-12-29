@@ -16,6 +16,7 @@ import {
   YGGIT_PLATFORM_AUTH_UPDATED_EVENT,
 } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
+import { getEdgeTeamBindingStatus } from '@/lib/team/edge-client-binding'
 
 export function usePlatformAuthManager() {
   const { mode } = useGitDriver()
@@ -35,7 +36,13 @@ export function usePlatformAuthManager() {
           } | null)
         : null
 
-      const resolvedDefs = Array.isArray(body?.definitions) && body.definitions.length > 0 ? body.definitions : resolveManagedOAuthProviders()
+      const edgeTeamStatus = mode === 'edge' ? getEdgeTeamBindingStatus() : null
+      const resolvedDefs =
+        mode === 'edge' && edgeTeamStatus?.connected && edgeTeamStatus.oauthProviders?.length
+          ? resolveManagedOAuthProviders(JSON.stringify(edgeTeamStatus.oauthProviders))
+          : Array.isArray(body?.definitions) && body.definitions.length > 0
+            ? body.definitions
+            : resolveManagedOAuthProviders()
       setDefinitions(resolvedDefs)
 
       if (mode === 'edge') {

@@ -9,6 +9,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Modal, TextInput, Tooltip } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamWebAuthnCredentialSummary } from '@/lib/team/types'
 
 interface Props {
@@ -49,7 +50,7 @@ export function TeamSecurityPasskeysCard({ passkeys, onRefresh }: Props) {
     setAdding(true)
     try {
       const rpId = window.location.hostname
-      const optRes = await fetch('/api/team/proxy/team/security/webauthn/register/options', {
+      const optRes = await fetchTeamProxy('/api/team/proxy/team/security/webauthn/register/options', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rpId }),
@@ -65,7 +66,7 @@ export function TeamSecurityPasskeysCard({ passkeys, onRefresh }: Props) {
 
       const attestation = await startRegistration({ optionsJSON: optBody.data.options })
 
-      const verifyRes = await fetch('/api/team/proxy/team/security/webauthn/register/verify', {
+      const verifyRes = await fetchTeamProxy('/api/team/proxy/team/security/webauthn/register/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -98,7 +99,7 @@ export function TeamSecurityPasskeysCard({ passkeys, onRefresh }: Props) {
       confirmLabel: t('gitAgent.teamPasskeyDeleteBtn') || 'Remove',
       confirmVariant: 'fail',
       onConfirm: async () => {
-        const res = await fetch(`/api/team/proxy/team/security/webauthn?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+        const res = await fetchTeamProxy(`/api/team/proxy/team/security/webauthn?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
         if (!res.ok) {
           notify.error(`HTTP ${res.status}`)
           return

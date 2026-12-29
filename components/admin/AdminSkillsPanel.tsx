@@ -9,6 +9,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary, TeamSkillEntry } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
@@ -23,7 +24,7 @@ export function AdminSkillsPanel() {
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [skillsRes, groupsRes] = await Promise.all([fetch('/api/team/proxy/admin/skills'), fetch('/api/team/proxy/admin/groups').catch(() => null)])
+      const [skillsRes, groupsRes] = await Promise.all([fetchTeamProxy('/api/team/proxy/admin/skills'), fetchTeamProxy('/api/team/proxy/admin/groups').catch(() => null)])
       const skillsBody = (await skillsRes.json().catch(() => null)) as { ok?: boolean; data?: { skills?: TeamSkillEntry[] } } | null
       if (skillsBody?.ok && Array.isArray(skillsBody.data?.skills)) {
         setSkills(skillsBody.data.skills)
@@ -46,17 +47,13 @@ export function AdminSkillsPanel() {
   const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups])
 
   const syncLocalClientSnapshot = async () => {
-    await fetch('/api/team/client', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync' }),
-    }).catch(() => null)
+    await syncActiveTeamClientSnapshot().catch(() => null)
     dispatchTeamBindingUpdated()
   }
 
   const handleToggle = async (skill: TeamSkillEntry, nextEnabled: boolean) => {
     try {
-      const res = await fetch('/api/team/proxy/admin/skills', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/skills', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...skill, enabled: nextEnabled }),

@@ -125,6 +125,8 @@ export function PlatformAuthSettingsSection() {
                   host: def.host,
                   displayName: def.displayName,
                   clientId: def.clientId,
+                  source: def.source,
+                  oauthFlow: def.oauthFlow,
                 })
               }
             >

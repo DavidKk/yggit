@@ -8,6 +8,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Tooltip } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamDeviceSessionSummary } from '@/lib/team/types'
 
 interface Props {
@@ -34,7 +35,7 @@ export function TeamSecurityDevicesCard({ devices, onRefresh }: Props) {
       confirmLabel: t('gitAgent.teamLogoutProfileTooltip') || 'Sign out',
       confirmVariant: 'fail',
       onConfirm: async () => {
-        const res = await fetch(`/api/team/proxy/team/security/devices?id=${encodeURIComponent(dev.id)}`, { method: 'DELETE' })
+        const res = await fetchTeamProxy(`/api/team/proxy/team/security/devices?id=${encodeURIComponent(dev.id)}`, { method: 'DELETE' })
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null
           notify.error(body?.error || `HTTP ${res.status}`)

@@ -15,6 +15,8 @@ import {
   resolveManagedOAuthProviders,
 } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
+import { clearRemoteCapabilityCache } from '@/lib/git/remote-readonly-client'
+import { forwardEdgeAuthenticatedTeamRequest, getEdgeTeamBindingStatus } from '@/lib/team/edge-client-binding'
 
 export const EDGE_AUTH_INDEX_STORAGE_KEY = 'yggit.edge.auth.index.v1'
 
@@ -157,7 +159,7 @@ export async function listEdgePlatformCredentials(
     writeEdgeAuthIndex(activeEntries)
   }
 
-  return activeEntries.map((entry): PersonalPlatformCredentialSummary => ({
+  const summaries: PersonalPlatformCredentialSummary[] = activeEntries.map((entry): PersonalPlatformCredentialSummary => ({
     provider: entry.provider,
     origin: entry.origin,
     host: entry.host,
@@ -166,6 +168,66 @@ export async function listEdgePlatformCredentials(
     source: classifyCredentialSource(entry.origin, definitions),
     updatedAt: entry.updatedAt,
   }))
+
+  // Merge any Team-roamed user credentials when signed into a Team Server (browser Edge Team binding) or self-hosted Team Web session
+  if (typeof fetch === 'function') {
+    const edgeTeamStatus = getEdgeTeamBindingStatus()
+    if (edgeTeamStatus.connected) {
+      try {
+        const teamRes = await forwardEdgeAuthenticatedTeamRequest('/api/team/credentials')
+        const teamBody = (await teamRes.json().catch(() => null)) as {
+          ok?: boolean
+          data?: {
+            credentials?: Array<{
+              origin?: string
+              provider?: string
+              username?: string
+              auth_method?: string
+              updated_at?: string
+            }>
+          }
+        } | null
+        if (teamRes.ok && teamBody?.ok && Array.isArray(teamBody.data?.credentials)) {
+          const seenOrigins = new Set(summaries.map((s) => s.origin.toLowerCase()))
+          for (const row of teamBody.data.credentials) {
+            if (!row?.origin) continue
+            const norm = normalizePlatformOriginInput(row.origin, row.provider === 'github' ? 'github' : 'gitlab')
+            if (seenOrigins.has(norm.origin.toLowerCase())) continue
+            seenOrigins.add(norm.origin.toLowerCase())
+            summaries.push({
+              provider: row.provider === 'github' ? 'github' : 'gitlab',
+              origin: norm.origin,
+              host: norm.host,
+              username: row.username || norm.host,
+              authMethod: row.auth_method === 'oauth' ? 'oauth' : 'pat',
+              source: classifyCredentialSource(norm.origin, definitions),
+              updatedAt: row.updated_at ? Date.parse(row.updated_at) || Date.now() : Date.now(),
+            })
+          }
+        }
+      } catch {
+        // Ignore offline Team Server errors
+      }
+    }
+
+    try {
+      const res = await fetch('/api/git/auth/user-credentials', { cache: 'no-store' })
+      const data = (await res.json().catch(() => null)) as { credentials?: PersonalPlatformCredentialSummary[] } | null
+      if (res.ok && Array.isArray(data?.credentials)) {
+        const seenOrigins = new Set(summaries.map((s) => s.origin.toLowerCase()))
+        for (const remoteEntry of data.credentials) {
+          if (remoteEntry?.origin && !seenOrigins.has(remoteEntry.origin.toLowerCase())) {
+            seenOrigins.add(remoteEntry.origin.toLowerCase())
+            summaries.push(remoteEntry)
+          }
+        }
+      }
+    } catch {
+      // Ignore offline/unauthenticated probe errors
+    }
+  }
+
+  return summaries
 }
 
 /** Verify a Personal Access Token online and seal it inside the browser's WebCrypto Vault (zero server disk persistence). */
@@ -198,6 +260,30 @@ export async function verifyAndSaveEdgePlatformPat(params: {
     username: body.username,
     authMethod: 'pat',
   })
+  if (getEdgeTeamBindingStatus().connected) {
+    await forwardEdgeAuthenticatedTeamRequest('/api/team/credentials', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider: params.provider,
+        origin: verifiedOrigin,
+        username: body.username,
+        authMethod: 'pat',
+        token: cleanToken,
+      }),
+    }).catch(() => undefined)
+  }
+  await fetch('/api/git/auth/user-credentials', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      provider: params.provider,
+      origin: verifiedOrigin,
+      username: body.username,
+      authMethod: 'pat',
+      token: cleanToken,
+    }),
+  }).catch(() => undefined)
+  clearRemoteCapabilityCache()
   clearPlatformApiCache(`${verifiedOrigin}::`)
   clearMrClientCache()
   dispatchPlatformAuthUpdated(verifiedOrigin)
@@ -215,6 +301,30 @@ export async function saveEdgePlatformOAuthCredential(params: { provider: Platfo
     username: params.username || host,
     authMethod: 'oauth',
   })
+  if (getEdgeTeamBindingStatus().connected) {
+    await forwardEdgeAuthenticatedTeamRequest('/api/team/credentials', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider: params.provider,
+        origin,
+        username: params.username || host,
+        authMethod: 'oauth',
+        token: params.accessToken.trim(),
+      }),
+    }).catch(() => undefined)
+  }
+  await fetch('/api/git/auth/user-credentials', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      provider: params.provider,
+      origin,
+      username: params.username || host,
+      authMethod: 'oauth',
+      token: params.accessToken.trim(),
+    }),
+  }).catch(() => undefined)
+  clearRemoteCapabilityCache()
   clearPlatformApiCache(`${origin}::`)
   clearMrClientCache()
   dispatchPlatformAuthUpdated(origin)
@@ -226,6 +336,15 @@ export async function revokeEdgePlatformAuthorization(originUrl: string): Promis
   await clearEdgeGitCredential(origin)
   await clearEdgeOAuthAppConfig(origin).catch(() => undefined)
   removeEdgeAuthIndexEntry(origin)
+  if (getEdgeTeamBindingStatus().connected) {
+    await forwardEdgeAuthenticatedTeamRequest(`/api/team/credentials?origin=${encodeURIComponent(origin)}`, {
+      method: 'DELETE',
+    }).catch(() => undefined)
+  }
+  await fetch(`/api/git/auth/user-credentials?origin=${encodeURIComponent(origin)}`, {
+    method: 'DELETE',
+  }).catch(() => undefined)
+  clearRemoteCapabilityCache()
   clearPlatformApiCache(`${origin}::`)
   clearMrClientCache()
   dispatchPlatformAuthUpdated(origin)

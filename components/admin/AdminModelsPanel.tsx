@@ -10,6 +10,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, SwitchToggle } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { AGENT_PRESETS, type AgentProviderType } from '@/lib/agent/types'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamLlmGatewayModelEntry } from '@/lib/team/types'
 
 export function AdminModelsPanel() {
@@ -22,7 +23,7 @@ export function AdminModelsPanel() {
   const loadModels = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/models')
+      const res = await fetchTeamProxy('/api/team/proxy/admin/models')
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { models?: TeamLlmGatewayModelEntry[] } } | null
       if (body?.ok && Array.isArray(body.data?.models)) {
         setModels(body.data.models)
@@ -37,17 +38,13 @@ export function AdminModelsPanel() {
   }, [loadModels])
 
   const syncLocalClientSnapshot = async () => {
-    await fetch('/api/team/client', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync' }),
-    }).catch(() => null)
+    await syncActiveTeamClientSnapshot().catch(() => null)
     dispatchTeamBindingUpdated()
   }
 
   const handleToggleEnabled = async (entry: TeamLlmGatewayModelEntry, nextEnabled: boolean) => {
     try {
-      const res = await fetch('/api/team/proxy/admin/models', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

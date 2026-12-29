@@ -11,6 +11,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Checkbox, Form, FormActions, FormField, FormSection, Select, TextInput, Tooltip } from '@/components/sk'
 import { useModeHref } from '@/lib/git/driver'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamPersonalAccessTokenSummary, TeamTokenScope } from '@/lib/team/types'
 
 import { dispatchTeamBindingUpdated, useTeamClientBinding } from './useTeamClientBinding'
@@ -57,7 +58,7 @@ export function TeamTokenEditor({ profileId, tokenId }: TeamTokenEditorProps) {
     setNotFound(false)
     setLoading(true)
     try {
-      const res = await fetch('/api/team/proxy/team/tokens', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/tokens', {
         headers: { 'x-team-profile-id': effectiveProfileId },
       }).catch(() => null)
       if (res?.status === 401) {
@@ -108,7 +109,7 @@ export function TeamTokenEditor({ profileId, tokenId }: TeamTokenEditorProps) {
     const expiresInDays = resolveExpiresInDays()
     setSaving(true)
     try {
-      const res = await fetch('/api/team/proxy/team/tokens', {
+      const res = await fetchTeamProxy('/api/team/proxy/team/tokens', {
         method: isNew ? 'POST' : 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -158,7 +159,7 @@ export function TeamTokenEditor({ profileId, tokenId }: TeamTokenEditorProps) {
 
   const handleRevoke = () => {
     const performRevoke = async () => {
-      await fetch(`/api/team/proxy/team/tokens?id=${encodeURIComponent(tokenId)}`, {
+      await fetchTeamProxy(`/api/team/proxy/team/tokens?id=${encodeURIComponent(tokenId)}`, {
         method: 'DELETE',
         headers: { 'x-team-profile-id': effectiveProfileId },
       })

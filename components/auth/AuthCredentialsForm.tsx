@@ -10,11 +10,22 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { LocaleSwitcher } from '@/components/i18n/LocaleSwitcher'
 import { WORKSPACE_HEADER_BAR_CLASS, WORKSPACE_HEADER_DIVIDER_CLASS } from '@/components/layout/header-chrome'
+import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Checkbox, PasswordInput, TextInput } from '@/components/sk'
 import { dropdownTriggerClass } from '@/components/sk/dropdownMenu'
 import { TeamDebug } from '@/components/team/TeamDebug'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
+import { isCloudBuild } from '@/lib/git/route-mode'
+import {
+  bootstrapAndConnectEdgeTeamServer,
+  doesEdgeRequireTeamLogin,
+  EdgeTeamTwoFactorRequiredError,
+  getEdgeTeamBindingStatus,
+  loginAndConnectEdgeTeamServer,
+  loginEdgeTeamWithWebAuthn,
+  requestEdgeTeamWebAuthnOptions,
+} from '@/lib/team/edge-client-binding'
 
 const LOGIN_DELAY_MIN_MS = 800
 const LOGIN_DELAY_MAX_MS = 1800
@@ -33,6 +44,7 @@ interface AuthCredentialsFormProps {
   mode: 'login' | 'setup'
   nextPath?: string
   teamServerOrigin?: string
+  edgeTeamMode?: boolean
   signetEnabled?: boolean
   authEnabled?: boolean
   passwordLoginAvailable?: boolean
@@ -44,12 +56,38 @@ function resolveSafeNextPath(raw?: string, fallback = '/git'): string {
   return raw
 }
 
+function formatAuthFailureToast(raw: string, t: ReturnType<typeof useT>, teamServerOrigin?: string, code?: string): string {
+  if (code === 'INVALID_CREDENTIALS' || /invalid username or password|invalid credentials|authentication failed/i.test(raw)) {
+    return t('gitAgent.authInvalidCredentialsToast') || 'Invalid username or password'
+  }
+  if (code === 'USER_DISABLED' || /account has been disabled|user_disabled/i.test(raw)) {
+    return t('gitAgent.authUserDisabledError') || 'Your user account has been disabled by an administrator.'
+  }
+  if (code === 'RATE_LIMITED' || /too many login attempts/i.test(raw)) {
+    return t('gitAgent.authRateLimitedError') || 'Too many login attempts. Please wait a moment and try again.'
+  }
+  if (/fetch failed|econnrefused|enotfound|ehostunreach|failed to fetch|networkerror|network error/i.test(raw)) {
+    const origin = teamServerOrigin || (typeof window !== 'undefined' ? window.location.origin : 'localhost')
+    return (t('gitAgent.teamServerUnreachableToast') || 'Cannot reach server at {origin}. Ensure it is running and try again.').replace('{origin}', origin)
+  }
+  return raw
+}
+
 /**
  * Compact Calm Ops login / initial-admin setup card aligned with Yggit 12px/32px control chrome.
  * When `teamServerOrigin` is present, authenticates directly against the Client's configured Team Server.
  */
-export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEnabled = false, authEnabled = false, passwordLoginAvailable = true }: AuthCredentialsFormProps) {
+export function AuthCredentialsForm({
+  mode,
+  nextPath,
+  teamServerOrigin,
+  edgeTeamMode = false,
+  signetEnabled = false,
+  authEnabled = false,
+  passwordLoginAvailable = true,
+}: AuthCredentialsFormProps) {
   const t = useT()
+  const notify = useNotification()
   const router = useRouter()
   const passwordInputRef = useRef<HTMLInputElement | null>(null)
   const [setupToken, setSetupToken] = useState('')
@@ -63,11 +101,31 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
   const [submitting, setSubmitting] = useState(false)
   const [passkeyPending, setPasskeyPending] = useState(false)
   const [signetPending, setSignetPending] = useState(false)
-  const [error, setError] = useState('')
 
+  const useEdgeTeamStorage = edgeTeamMode || isCloudBuild()
+  const [edgeDetectedOrigin, setEdgeDetectedOrigin] = useState<string | undefined>(() => {
+    if (!useEdgeTeamStorage || teamServerOrigin || typeof window === 'undefined') return undefined
+    const check = doesEdgeRequireTeamLogin()
+    return check.required ? check.serverOrigin : getEdgeTeamBindingStatus().serverOrigin
+  })
+
+  useEffect(() => {
+    if (!useEdgeTeamStorage || typeof window === 'undefined') return
+    const edgeStatus = getEdgeTeamBindingStatus()
+    if (edgeStatus.connected && (!teamServerOrigin || edgeStatus.serverOrigin === teamServerOrigin)) {
+      router.replace(resolveSafeNextPath(nextPath, '/git'))
+      return
+    }
+    if (!teamServerOrigin) {
+      const check = doesEdgeRequireTeamLogin()
+      setEdgeDetectedOrigin(check.required ? check.serverOrigin : edgeStatus.serverOrigin)
+    }
+  }, [nextPath, router, teamServerOrigin, useEdgeTeamStorage])
+
+  const effectiveTeamOrigin = teamServerOrigin || edgeDetectedOrigin
   const isBusy = submitting || signetPending || passkeyPending
-  const isTeamTarget = Boolean(teamServerOrigin)
-  const fallbackNext = isTeamTarget ? '/local/git' : '/git'
+  const isTeamTarget = Boolean(effectiveTeamOrigin)
+  const fallbackNext = isTeamTarget ? (useEdgeTeamStorage ? '/git' : '/local/git') : '/git'
   const [webAuthnSupported, setWebAuthnSupported] = useState(false)
 
   useEffect(() => {
@@ -93,10 +151,10 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                 ? t('gitAgent.authRateLimitedError') || 'Too many login attempts. Please wait a moment and try again.'
                 : `Authentication failed (${err})`
 
-    setError(mapped)
+    notify.error(mapped)
     url.searchParams.delete('error')
     window.history.replaceState(window.history.state, '', url.pathname + url.search)
-  }, [mode, t])
+  }, [mode, notify, t])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -106,18 +164,57 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
     }
     const trimmedUser = username.trim()
     if (!trimmedUser || !password) {
-      setError(t('gitAgent.authUsernameLabel') ? `${t('gitAgent.authUsernameLabel')} / ${t('gitAgent.authPasswordLabel')}` : 'Username and password are required')
+      notify.error(t('gitAgent.authCredentialsRequiredToast') || 'Please enter your username and password')
       return
     }
     if (isTeamTarget && mode === 'setup' && !setupToken.trim()) {
-      setError(t('gitAgent.teamSetupTokenLabel') || 'Setup Token is required')
+      notify.error(t('gitAgent.teamSetupTokenLabel') || 'Setup Token is required')
       return
     }
 
     setSubmitting(true)
-    setError('')
     try {
-      if (isTeamTarget && teamServerOrigin) {
+      if (isTeamTarget && effectiveTeamOrigin) {
+        if (useEdgeTeamStorage) {
+          try {
+            if (mode === 'setup') {
+              await bootstrapAndConnectEdgeTeamServer({
+                serverOrigin: effectiveTeamOrigin,
+                setupToken: setupToken.trim(),
+                username: trimmedUser,
+                displayName: displayName.trim() || trimmedUser,
+                password,
+              })
+            } else {
+              await loginAndConnectEdgeTeamServer({
+                serverOrigin: effectiveTeamOrigin,
+                username: trimmedUser,
+                password,
+                ...(needsTotp && totpCode.trim() ? { totpCode: totpCode.trim() } : {}),
+              })
+            }
+          } catch (edgeErr) {
+            if (edgeErr instanceof EdgeTeamTwoFactorRequiredError || (edgeErr as { code?: string })?.code === 'TOTP_REQUIRED') {
+              setNeedsTotp(true)
+              notify.info(t('gitAgent.team2faCodeRequiredPrompt') || 'Please enter your 6-digit 2FA authenticator or recovery code.')
+              return
+            }
+            const msg = edgeErr instanceof Error ? edgeErr.message : 'Authentication failed'
+            notify.error(formatAuthFailureToast(msg, t, effectiveTeamOrigin))
+            return
+          }
+          dispatchTeamBindingUpdated()
+          notify.success(
+            mode === 'setup'
+              ? t('gitAgent.authSetupSuccessToast') || 'Administrator created and signed in'
+              : t('gitAgent.teamConnectedSuccess') || t('gitAgent.authLoginSuccessToast') || 'Signed in successfully'
+          )
+          const target = resolveSafeNextPath(nextPath, fallbackNext)
+          router.replace(target)
+          router.refresh()
+          return
+        }
+
         const res = await fetch('/api/team/client', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -125,7 +222,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
             mode === 'setup'
               ? {
                   action: 'bootstrap',
-                  serverOrigin: teamServerOrigin,
+                  serverOrigin: effectiveTeamOrigin,
                   setupToken: setupToken.trim(),
                   username: trimmedUser,
                   displayName: displayName.trim() || trimmedUser,
@@ -133,7 +230,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                 }
               : {
                   action: 'login',
-                  serverOrigin: teamServerOrigin,
+                  serverOrigin: effectiveTeamOrigin,
                   username: trimmedUser,
                   password,
                   ...(needsTotp && totpCode.trim() ? { totpCode: totpCode.trim() } : {}),
@@ -145,14 +242,19 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
           const code = typeof data?.error === 'object' ? data.error?.code : undefined
           if (code === 'TOTP_REQUIRED') {
             setNeedsTotp(true)
-            setError(t('gitAgent.team2faCodeRequiredPrompt') || 'Please enter your 6-digit 2FA authenticator or recovery code.')
+            notify.info(t('gitAgent.team2faCodeRequiredPrompt') || 'Please enter your 6-digit 2FA authenticator or recovery code.')
             return
           }
           const msg = typeof data?.error === 'string' ? data.error : data?.error?.message || 'Authentication failed'
-          setError(msg)
+          notify.error(formatAuthFailureToast(msg, t, effectiveTeamOrigin, code))
           return
         }
         dispatchTeamBindingUpdated()
+        notify.success(
+          mode === 'setup'
+            ? t('gitAgent.authSetupSuccessToast') || 'Administrator created and signed in'
+            : t('gitAgent.teamConnectedSuccess') || t('gitAgent.authLoginSuccessToast') || 'Signed in successfully'
+        )
         const target = resolveSafeNextPath(nextPath, fallbackNext)
         router.replace(target)
         router.refresh()
@@ -175,18 +277,23 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
         await waitMs(minDelay - elapsed)
       }
 
-      const data = (await res.json()) as { ok?: boolean; error?: { message?: string } | string }
-      if (!res.ok || !data.ok) {
-        const msg = typeof data.error === 'string' ? data.error : data.error?.message || 'Authentication failed'
-        setError(msg)
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: { code?: string; message?: string } | string } | null
+      if (!res.ok || !data?.ok) {
+        const code = typeof data?.error === 'object' ? data.error?.code : undefined
+        const msg = typeof data?.error === 'string' ? data.error : data?.error?.message || 'Authentication failed'
+        notify.error(formatAuthFailureToast(msg, t, undefined, code))
         return
       }
 
+      notify.success(
+        mode === 'setup' ? t('gitAgent.authSetupSuccessToast') || 'Administrator created and signed in' : t('gitAgent.authLoginSuccessToast') || 'Signed in successfully'
+      )
       const target = resolveSafeNextPath(nextPath, fallbackNext)
       router.replace(target)
       router.refresh()
-    } catch {
-      setError('Network error while contacting server')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network error'
+      notify.error(formatAuthFailureToast(msg, t, effectiveTeamOrigin))
     } finally {
       setSubmitting(false)
     }
@@ -201,17 +308,40 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
   }
 
   const handleTeamPasskeyLogin = async () => {
-    if (isBusy || !teamServerOrigin || !webAuthnSupported) return
+    if (isBusy || !effectiveTeamOrigin || !webAuthnSupported) return
     setPasskeyPending(true)
-    setError('')
     try {
       const rpId = window.location.hostname
+      if (useEdgeTeamStorage) {
+        const optData = await requestEdgeTeamWebAuthnOptions({
+          serverOrigin: effectiveTeamOrigin,
+          rpId,
+          ...(username.trim() ? { username: username.trim() } : {}),
+        })
+        const assertion = await startAuthentication({
+          optionsJSON: optData.options as unknown as Parameters<typeof startAuthentication>[0]['optionsJSON'],
+        })
+        await loginEdgeTeamWithWebAuthn({
+          serverOrigin: effectiveTeamOrigin,
+          challengeId: optData.challengeId,
+          response: assertion,
+          expectedOrigin: window.location.origin,
+          expectedRPID: rpId,
+        })
+        dispatchTeamBindingUpdated()
+        notify.success(t('gitAgent.teamConnectedSuccess') || t('gitAgent.authLoginSuccessToast') || 'Signed in successfully')
+        const target = resolveSafeNextPath(nextPath, fallbackNext)
+        router.replace(target)
+        router.refresh()
+        return
+      }
+
       const optRes = await fetch('/api/team/client', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           action: 'webauthn-options',
-          serverOrigin: teamServerOrigin,
+          serverOrigin: effectiveTeamOrigin,
           rpId,
           ...(username.trim() ? { username: username.trim() } : {}),
         }),
@@ -231,7 +361,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           action: 'webauthn-login',
-          serverOrigin: teamServerOrigin,
+          serverOrigin: effectiveTeamOrigin,
           challengeId: optData.challengeId,
           response: assertion,
           expectedOrigin: window.location.origin,
@@ -243,17 +373,19 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
         throw new Error(typeof loginData?.error === 'string' ? loginData.error : loginData?.error?.message || 'Device passkey login failed')
       }
       dispatchTeamBindingUpdated()
+      notify.success(t('gitAgent.teamConnectedSuccess') || t('gitAgent.authLoginSuccessToast') || 'Signed in successfully')
       const target = resolveSafeNextPath(nextPath, fallbackNext)
       router.replace(target)
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Device passkey login failed')
+      const msg = err instanceof Error ? err.message : 'Device passkey login failed'
+      notify.error(formatAuthFailureToast(msg, t, effectiveTeamOrigin))
     } finally {
       setPasskeyPending(false)
     }
   }
 
-  const backHref = isTeamTarget ? '/local/git' : !authEnabled ? resolveSafeNextPath(nextPath, fallbackNext) : null
+  const backHref = isTeamTarget ? (useEdgeTeamStorage ? '/settings/team' : '/local/git') : !authEnabled ? resolveSafeNextPath(nextPath, fallbackNext) : null
 
   return (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-paper text-ink">
@@ -284,9 +416,9 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h1 className="m-0 text-xs font-bold text-ink">{mode === 'setup' ? t('gitAgent.teamSetupTitle') || t('gitAgent.authSetupTitle') : t('gitAgent.authLoginTitle')}</h1>
-                {teamServerOrigin ? (
+                {effectiveTeamOrigin ? (
                   <Badge tone="accent" size="mini" dot={false}>
-                    {teamServerOrigin.replace(/^https?:\/\//, '')}
+                    {effectiveTeamOrigin.replace(/^https?:\/\//, '')}
                   </Badge>
                 ) : null}
               </div>
@@ -315,10 +447,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                         value={setupToken}
                         placeholder="yggit_setup_..."
                         className="font-mono"
-                        onChange={(e) => {
-                          setSetupToken(e.target.value)
-                          if (error) setError('')
-                        }}
+                        onChange={(e) => setSetupToken(e.target.value)}
                       />
                     </div>
                   ) : null}
@@ -328,17 +457,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                       <LuUser className="size-3.5 text-ink-soft" aria-hidden="true" />
                       <span>{t('gitAgent.authUsernameLabel')}</span>
                     </label>
-                    <TextInput
-                      id="yggit-auth-username"
-                      autoFocus
-                      disabled={isBusy}
-                      autoComplete="username"
-                      value={username}
-                      onChange={(e) => {
-                        setUsername(e.target.value)
-                        if (error) setError('')
-                      }}
-                    />
+                    <TextInput id="yggit-auth-username" autoFocus disabled={isBusy} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
                   </div>
 
                   {mode === 'setup' ? (
@@ -361,10 +480,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                       disabled={isBusy}
                       autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
                       value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value)
-                        if (error) setError('')
-                      }}
+                      onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
 
@@ -383,10 +499,7 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                         maxLength={12}
                         className="font-mono"
                         value={totpCode}
-                        onChange={(e) => {
-                          setTotpCode(e.target.value)
-                          if (error) setError('')
-                        }}
+                        onChange={(e) => setTotpCode(e.target.value)}
                       />
                     </div>
                   ) : null}
@@ -401,14 +514,6 @@ export function AuthCredentialsForm({ mode, nextPath, teamServerOrigin, signetEn
                 ) : (
                   <Checkbox size="sm" checked={rememberMe} onCheckedChange={setRememberMe} label={t('gitAgent.authRememberMe')} />
                 )
-              ) : null}
-
-              {error ? <p className="m-0 text-[11px] font-medium text-fail">{error}</p> : null}
-
-              {isBusy && mode === 'login' && !isTeamTarget ? (
-                <p className="m-0 text-[11px] text-ink-soft" role="status">
-                  {t('gitAgent.authLoginWaiting')}
-                </p>
               ) : null}
 
               {passwordLoginAvailable ? (

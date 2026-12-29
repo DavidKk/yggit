@@ -24,7 +24,8 @@ import { ThemeSwitcher } from '@/components/theme/ThemeSwitcher'
 import { useAgent } from '@/lib/agent/agent-context'
 import { useGitDriver, useModeHref } from '@/lib/git/driver'
 import { getLastWorkspaceUrl, saveLastWorkspaceUrl } from '@/lib/git/last-git-url'
-import { isCloudBuild, isWebDualModeBuild, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { isWebDualModeBuild, stripLocalPrefix, withDriverModePath } from '@/lib/git/route-mode'
+import { shouldUseBrowserEdgeTeamBinding } from '@/lib/team/client-fetch'
 import { cn } from '@/lib/utils'
 
 export function WorkspaceHeader() {
@@ -52,26 +53,17 @@ export function WorkspaceHeader() {
   const isSettings = logicalPath.startsWith('/settings')
   const isAdmin = logicalPath.startsWith('/admin')
   const isDev = logicalPath.startsWith('/dev')
-  const effectiveMode = isAdmin ? 'local' : mode
+  const effectiveMode = isAdmin ? (shouldUseBrowserEdgeTeamBinding() ? 'edge' : 'local') : mode
 
   const activeUser =
-    effectiveMode === 'local'
-      ? teamStatus.connected && teamStatus.user
-        ? {
-            username: teamStatus.user.username,
-            displayName: teamStatus.user.displayName || teamStatus.user.username,
-            role: teamStatus.user.role,
-            source: 'team' as const,
-          }
-        : isAdmin && session.user
-          ? {
-              username: session.user.username,
-              displayName: session.user.displayName || session.user.username,
-              role: session.user.role,
-              source: session.user.source,
-            }
-          : null
-      : session.user
+    teamStatus.connected && teamStatus.user
+      ? {
+          username: teamStatus.user.username,
+          displayName: teamStatus.user.displayName || teamStatus.user.username,
+          role: teamStatus.user.role,
+          source: 'team' as const,
+        }
+      : (effectiveMode === 'edge' || isAdmin) && session.user
         ? {
             username: session.user.username,
             displayName: session.user.displayName || session.user.username,
@@ -102,10 +94,9 @@ export function WorkspaceHeader() {
         ? lastWorkspaceHomeHref
         : '/'
 
-  const isPausedTeamSession = effectiveMode === 'local' && !teamStatus.connected && Boolean(teamStatus.paused && teamStatus.serverOrigin)
-  const needsLoginAction =
-    !activeUser && !isPausedTeamSession && ((effectiveMode === 'local' && Boolean(teamStatus.serverOrigin)) || (effectiveMode === 'edge' && Boolean(session.authEnabled)))
-  const showConnectTeamEntry = effectiveMode === 'local' && !teamStatus.connected && !isPausedTeamSession && !teamStatus.serverOrigin && !isCloudBuild()
+  const isPausedTeamSession = !teamStatus.connected && Boolean(teamStatus.paused && teamStatus.serverOrigin)
+  const needsLoginAction = !activeUser && !isPausedTeamSession && (Boolean(teamStatus.serverOrigin) || (effectiveMode === 'edge' && Boolean(session.authEnabled)))
+  const showConnectTeamEntry = !teamStatus.connected && !isPausedTeamSession && !teamStatus.serverOrigin
 
   const profileLabel = activeUser
     ? activeUser.displayName
@@ -121,14 +112,14 @@ export function WorkspaceHeader() {
   }
 
   const handleUserSignOut = async () => {
-    if (effectiveMode === 'local' && (teamStatus.connected || isPausedTeamSession)) {
+    if (teamStatus.connected || isPausedTeamSession) {
       if (teamStatus.activeProfileId && typeof logoutProfile === 'function') {
         await logoutProfile(teamStatus.activeProfileId)
       } else {
         await logoutTeam()
       }
       if (isAdmin) {
-        router.replace('/login?next=%2Fadmin%2Fusers')
+        router.replace(effectiveMode === 'edge' ? '/login?mode=edge&next=%2Fadmin%2Fusers' : '/login?next=%2Fadmin%2Fusers')
       }
       return
     }
@@ -199,7 +190,7 @@ export function WorkspaceHeader() {
   const probeReqRef = React.useRef(0)
 
   const handleMenuOpenChange = (open: boolean) => {
-    if (!open || effectiveMode !== 'local' || typeof probeProfiles !== 'function') return
+    if (!open || typeof probeProfiles !== 'function') return
     if (teamProfiles.length === 0 && !(isPausedTeamSession && teamStatus.serverOrigin)) return
     const reqId = ++probeReqRef.current
     setProbingTeams(true)
@@ -286,7 +277,7 @@ export function WorkspaceHeader() {
                   </>
                 ) : null}
 
-                {effectiveMode === 'local' && teamProfiles.length > 0 ? (
+                {teamProfiles.length > 0 ? (
                   <>
                     <Menu.Item
                       data-testid="header-switch-personal-item"
@@ -349,7 +340,7 @@ export function WorkspaceHeader() {
                     })}
                     <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
                   </>
-                ) : effectiveMode === 'local' && activeUser?.source === 'team' ? (
+                ) : activeUser?.source === 'team' ? (
                   <Menu.Item data-testid="header-switch-personal-item" onClick={() => void handleSwitchToPersonal()} className={dropdownItemClass}>
                     <span className="inline-flex items-center gap-2">
                       <LuLaptop className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
@@ -389,7 +380,7 @@ export function WorkspaceHeader() {
                   })()
                 ) : null}
 
-                {effectiveMode === 'local' && isTeamAdmin ? (
+                {isTeamAdmin ? (
                   <Menu.Item data-testid="header-admin-console-item" onClick={() => router.push('/admin/users')} className={dropdownItemClass}>
                     <span className="inline-flex items-center gap-2 text-accent">
                       <LuShield className="size-3.5 shrink-0" aria-hidden="true" />
@@ -405,7 +396,7 @@ export function WorkspaceHeader() {
                   </span>
                 </Menu.Item>
 
-                {effectiveMode === 'local' && teamStatus.connected && teamStatus.user ? (
+                {teamStatus.connected && teamStatus.user ? (
                   <Menu.Item data-testid="header-account-security-item" onClick={() => handleOpenSettings('/settings/security')} className={dropdownItemClass}>
                     <span className="inline-flex items-center gap-2">
                       <LuLockKeyhole className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
@@ -414,7 +405,7 @@ export function WorkspaceHeader() {
                   </Menu.Item>
                 ) : null}
 
-                {effectiveMode === 'local' && teamProfiles.length > 0 ? (
+                {teamProfiles.length > 0 ? (
                   <Menu.Item data-testid="header-manage-teams-item" onClick={() => handleOpenSettings('/settings/team')} className={dropdownItemClass}>
                     <span className="inline-flex items-center gap-2">
                       <LuServer className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
@@ -447,7 +438,14 @@ export function WorkspaceHeader() {
                     <Menu.Separator className="mx-2 my-1 h-px bg-[var(--overlay-08)]" />
                     <Menu.Item
                       data-testid="header-login-item"
-                      onClick={() => router.push(`/login?next=${encodeURIComponent(pathname || withDriverModePath('/git', effectiveMode))}`)}
+                      onClick={() => {
+                        const targetNext = encodeURIComponent(pathname || withDriverModePath('/git', effectiveMode))
+                        const loginUrl =
+                          effectiveMode === 'edge' && teamStatus.serverOrigin
+                            ? `/login?mode=edge&teamOrigin=${encodeURIComponent(teamStatus.serverOrigin)}&next=${targetNext}`
+                            : `/login?next=${targetNext}`
+                        router.push(loginUrl)
+                      }}
                       className={dropdownItemClass}
                     >
                       <span className="inline-flex items-center gap-2 font-medium text-accent">

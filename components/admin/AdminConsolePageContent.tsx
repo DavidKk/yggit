@@ -10,6 +10,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { Button } from '@/components/sk'
 import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
 import { withDriverModePath } from '@/lib/git/route-mode'
+import { shouldUseBrowserEdgeTeamBinding } from '@/lib/team/client-fetch'
 
 import { AdminConsoleShell } from './AdminConsoleShell'
 import type { AdminSectionKey } from './AdminSideNav'
@@ -41,13 +42,15 @@ export function AdminConsolePageContent({ section, itemId, subView }: Props) {
   const router = useRouter()
   const { status: teamStatus, loading: teamLoading, isTeamAdmin } = useTeamClientBinding()
 
+  const targetSettingsMode = shouldUseBrowserEdgeTeamBinding() ? 'edge' : 'local'
+
   const renderSection = () => {
     if (teamLoading) return <SettingsSectionSkeleton />
 
     if (!teamStatus.connected) {
       return (
         <SettingsSectionCard title={t('gitAgent.teamAdminConsoleTitle') || 'Team Admin'} description={t('gitAgent.teamAdminNotBoundHint') || ''}>
-          <Button variant="accent" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/team', 'local'))}>
+          <Button variant="accent" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/team', targetSettingsMode))}>
             <span>{t('gitAgent.teamManageServersMenu') || 'Manage Team Servers'}</span>
           </Button>
         </SettingsSectionCard>
@@ -57,7 +60,7 @@ export function AdminConsolePageContent({ section, itemId, subView }: Props) {
     if (!isTeamAdmin) {
       return (
         <SettingsSectionCard title={t('gitAgent.adminOnlyTitle') || 'Admin Access Required'} description={t('gitAgent.adminOnlyDesc')}>
-          <Button variant="default" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/general', 'local'))}>
+          <Button variant="default" size="sm" type="button" onClick={() => router.push(withDriverModePath('/settings/general', targetSettingsMode))}>
             <span>{t('gitAgent.adminSwitchToPersonalBtn') || 'Personal Settings'}</span>
           </Button>
         </SettingsSectionCard>

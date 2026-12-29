@@ -12,6 +12,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Button, Form, FormActions, FormField, FormSection, PasswordInput, Select, type SelectOption, SwitchToggle, TextInput } from '@/components/sk'
 import type { AuthRole, AuthUser } from '@/lib/auth/types'
 import { useModeHref } from '@/lib/git/driver'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary, TeamUserSummary } from '@/lib/team/types'
 
 interface Props {
@@ -61,7 +62,7 @@ export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId, basePat
     setLoading(!isNew)
     try {
       if (isTeamMode) {
-        const groupsRes = await fetch('/api/team/proxy/admin/groups').catch(() => null)
+        const groupsRes = await fetchTeamProxy('/api/team/proxy/admin/groups').catch(() => null)
         const groupsBody = (await groupsRes?.json().catch(() => null)) as { ok?: boolean; data?: { groups?: TeamGroupSummary[] } } | null
         if (groupsBody?.ok && Array.isArray(groupsBody.data?.groups)) {
           setAvailableGroups(groupsBody.data.groups)
@@ -69,7 +70,7 @@ export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId, basePat
       }
       if (isNew) return
 
-      const res = await fetch(endpoint)
+      const res = isTeamMode ? await fetchTeamProxy(endpoint) : await fetch(endpoint)
       const body = (await res.json().catch(() => null)) as {
         ok?: boolean
         users?: AuthUser[]
@@ -118,7 +119,8 @@ export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId, basePat
 
     setSaving(true)
     try {
-      const res = await fetch(endpoint, {
+      const doFetch = isTeamMode ? fetchTeamProxy : fetch
+      const res = await doFetch(endpoint, {
         method: isNew ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -159,7 +161,8 @@ export function AdminTeamUserEditor({ userId, isTeamMode, currentUserId, basePat
   const handleDelete = () => {
     if (isNew || isSelf) return
     const performDelete = async () => {
-      const res = await fetch(`${endpoint}?id=${encodeURIComponent(userId)}`, { method: 'DELETE' })
+      const doFetch = isTeamMode ? fetchTeamProxy : fetch
+      const res = await doFetch(`${endpoint}?id=${encodeURIComponent(userId)}`, { method: 'DELETE' })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: { message?: string } | string } | null
       if (!res.ok || !body?.ok) {
         notify.error(extractErr(body, `HTTP ${res.status}`))

@@ -82,8 +82,9 @@ export function parseGitHubRepo(urlOrPath: string): { owner: string; repo: strin
   return null
 }
 
-async function fetchGitHubApi<T>(endpoint: string): Promise<T> {
-  const cacheKey = `gh:${endpoint}`
+async function fetchGitHubApi<T>(endpoint: string, userToken?: string): Promise<T> {
+  const tokenHashSuffix = userToken ? `:tok:${userToken.slice(-8)}` : ':anon'
+  const cacheKey = `gh:${endpoint}${tokenHashSuffix}`
   const cached = getCached<T>(cacheKey)
   if (cached) return cached
 
@@ -91,7 +92,7 @@ async function fetchGitHubApi<T>(endpoint: string): Promise<T> {
     Accept: 'application/vnd.github.v3+json',
     'User-Agent': 'Yggit-Client',
   }
-  const token = process.env.GITHUB_TOKEN
+  const token = userToken?.trim() || process.env.GITHUB_TOKEN
   if (token) headers.Authorization = `Bearer ${token}`
 
   const res = await fetch(`https://api.github.com${endpoint}`, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
@@ -108,7 +109,13 @@ async function fetchGitHubApi<T>(endpoint: string): Promise<T> {
   return json
 }
 
-export async function readRemoteGitLog(urlOrPath: string, branchName?: string, skip = 0, take = GIT_LOG_PAGE_SIZE): Promise<GitLogView> {
+export async function readRemoteGitLog(
+  urlOrPath: string,
+  branchName?: string,
+  skip = 0,
+  take = GIT_LOG_PAGE_SIZE,
+  options?: { token?: string; locate?: string }
+): Promise<GitLogView> {
   const gh = parseGitHubRepo(urlOrPath)
   if (!gh) {
     throw new Error(`Unsupported remote repository URL: ${urlOrPath}`)
@@ -116,16 +123,18 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
 
   const { owner, repo } = gh
   const repoFullName = `${owner}/${repo}`
+  const userToken = options?.token
 
   // Fetch branches and repo info in parallel
   const [branchesData, repoInfo] = await Promise.all([
-    fetchGitHubApi<GitHubBranchItem[]>(`/repos/${owner}/${repo}/branches?per_page=100`),
-    fetchGitHubApi<{ default_branch?: string }>(`/repos/${owner}/${repo}`),
+    fetchGitHubApi<GitHubBranchItem[]>(`/repos/${owner}/${repo}/branches?per_page=100`, userToken),
+    fetchGitHubApi<{ default_branch?: string }>(`/repos/${owner}/${repo}`, userToken),
   ])
 
   const requestedRef = branchName?.trim()
+  const locateSha = options?.locate?.trim()
   const defaultBranch = repoInfo.default_branch || 'main'
-  const historyRef = requestedRef && requestedRef !== '*' ? requestedRef : defaultBranch
+  const historyRef = locateSha || (requestedRef && requestedRef !== '*' ? requestedRef : defaultBranch)
 
   // Read a window with one lookahead commit, including windows crossing API pages.
   const offset = Number.isFinite(skip) ? Math.max(0, Math.floor(skip)) : 0
@@ -134,7 +143,7 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
   let pageOffset = offset % 100
   const window: GitHubCommitItem[] = []
   while (window.length <= limit) {
-    const batch = await fetchGitHubApi<GitHubCommitItem[]>(`/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(historyRef)}&per_page=100&page=${page}`)
+    const batch = await fetchGitHubApi<GitHubCommitItem[]>(`/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(historyRef)}&per_page=100&page=${page}`, userToken)
     window.push(...batch.slice(pageOffset))
     if (batch.length < 100) break
     pageOffset = 0
@@ -217,13 +226,20 @@ export async function readRemoteGitLog(urlOrPath: string, branchName?: string, s
   }
 }
 
-export async function readRemoteCommitChanges(urlOrPath: string, ref: string, options: { tree?: boolean; file?: string; all?: boolean } = {}): Promise<GitCommitChanges> {
+export async function readRemoteCommitChanges(
+  urlOrPath: string,
+  ref: string,
+  options: { tree?: boolean; file?: string; all?: boolean; token?: string } = {}
+): Promise<GitCommitChanges> {
   const gh = parseGitHubRepo(urlOrPath)
   if (!gh) throw new Error(`Unsupported remote URL: ${urlOrPath}`)
 
   const base = `/repos/${gh.owner}/${gh.repo}`
   if (options.all) {
-    const tree = await fetchGitHubApi<{ tree: Array<{ path: string; type: string }>; truncated: boolean }>(`${base}/git/trees/${encodeURIComponent(ref)}?recursive=1`)
+    const tree = await fetchGitHubApi<{ tree: Array<{ path: string; type: string }>; truncated: boolean }>(
+      `${base}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+      options.token
+    )
     return {
       hash: ref,
       files: tree.tree.filter((entry) => entry.type === 'blob').map((entry) => ({ path: entry.path, oldPath: '', status: 'M' })),
@@ -237,11 +253,11 @@ export async function readRemoteCommitChanges(urlOrPath: string, ref: string, op
   }
   // Commit file lists are paginated independently of the history API.
   const isShaRef = /^[0-9a-f]{40}$/i.test(ref)
-  const prefetchedBlobPromise = options.file && !options.tree && isShaRef ? readRemoteBlobData(urlOrPath, ref, options.file).catch((error) => ({ error })) : null
+  const prefetchedBlobPromise = options.file && !options.tree && isShaRef ? readRemoteBlobData(urlOrPath, ref, options.file, options.token).catch((error) => ({ error })) : null
   const changed: NonNullable<GHCommitDetail['files']> = []
   let page = 1
   while (true) {
-    const detail = await fetchGitHubApi<GHCommitDetail>(`${base}/commits/${encodeURIComponent(ref)}?per_page=100&page=${page}`)
+    const detail = await fetchGitHubApi<GHCommitDetail>(`${base}/commits/${encodeURIComponent(ref)}?per_page=100&page=${page}`, options.token)
     const batch = detail.files || []
     changed.push(...batch)
     if (batch.length < 100 || page >= 30) break
@@ -275,7 +291,7 @@ export async function readRemoteCommitChanges(urlOrPath: string, ref: string, op
       } else if (prefetched && 'error' in prefetched) {
         throw prefetched.error
       } else {
-        blob = await readRemoteBlobData(urlOrPath, ref, options.file)
+        blob = await readRemoteBlobData(urlOrPath, ref, options.file, options.token)
       }
       result.contentBinary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
       result.content = result.contentBinary ? '' : new TextDecoder().decode(blob.bytes)
@@ -284,18 +300,32 @@ export async function readRemoteCommitChanges(urlOrPath: string, ref: string, op
   return result
 }
 
-export async function readRemoteBlobData(urlOrPath: string, ref: string, filePath: string): Promise<{ bytes: Uint8Array; contentType: string }> {
+export async function readRemoteBlobData(urlOrPath: string, ref: string, filePath: string, userToken?: string): Promise<{ bytes: Uint8Array; contentType: string }> {
   const gh = parseGitHubRepo(urlOrPath)
   if (!gh) throw new Error(`Unsupported remote URL: ${urlOrPath}`)
   const isShaRef = /^[0-9a-f]{40}$/i.test(ref)
-  const blobCacheKey = isShaRef ? `gh-blob:${gh.owner}/${gh.repo}:${ref}:${filePath}`.toLowerCase() : null
+  const tokenSuffix = userToken ? `:tok:${userToken.slice(-8)}` : ''
+  const blobCacheKey = isShaRef ? `gh-blob:${gh.owner}/${gh.repo}:${ref}:${filePath}${tokenSuffix}`.toLowerCase() : null
   if (blobCacheKey) {
     const cached = getCached<{ bytes: Uint8Array; contentType: string }>(blobCacheKey)
     if (cached) return cached
   }
   const path = filePath.split('/').map(encodeURIComponent).join('/')
-  const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(ref)}/${path}`
-  const res = await fetch(rawUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) })
+  const cleanToken = userToken?.trim()
+  const res = cleanToken
+    ? await fetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
+        headers: {
+          Accept: 'application/vnd.github.v3.raw',
+          Authorization: `Bearer ${cleanToken}`,
+          'User-Agent': 'Yggit-Client',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      })
+    : await fetch(`https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(ref)}/${path}`, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      })
   if (!res.ok) throw new Error(`Failed to load blob (${res.status}): ${filePath}`)
   const data = { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') || 'application/octet-stream' }
   if (blobCacheKey) setCached(blobCacheKey, data)

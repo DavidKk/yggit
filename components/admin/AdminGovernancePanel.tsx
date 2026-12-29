@@ -9,6 +9,7 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, FormField, FormSection, Select, SwitchToggle, TextInput } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import type { MrCheckSeverity, MrCheckStage, MrCustomCheckRule } from '@/lib/git/mr-check-events'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamGovernanceBundle, TeamGroupSummary } from '@/lib/team/types'
 
 export function AdminGovernancePanel() {
@@ -27,7 +28,7 @@ export function AdminGovernancePanel() {
   const [savingGov, setSavingGov] = useState(false)
 
   const loadGovernance = useCallback(async () => {
-    const [govRes, grpRes] = await Promise.all([fetch('/api/team/proxy/admin/governance'), fetch('/api/team/proxy/admin/groups').catch(() => null)])
+    const [govRes, grpRes] = await Promise.all([fetchTeamProxy('/api/team/proxy/admin/governance'), fetchTeamProxy('/api/team/proxy/admin/groups').catch(() => null)])
     const body = (await govRes.json().catch(() => null)) as { ok?: boolean; data?: TeamGovernanceBundle } | null
     if (body?.ok && body.data) {
       setBundle(body.data)
@@ -46,7 +47,7 @@ export function AdminGovernancePanel() {
     if (savingGov) return
     setSavingGov(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/governance', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/governance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextBundle),
@@ -54,11 +55,7 @@ export function AdminGovernancePanel() {
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; data?: TeamGovernanceBundle } | null
       if (!res.ok || !body?.ok || !body.data) throw new Error(body?.error || `HTTP ${res.status}`)
       setBundle(body.data)
-      await fetch('/api/team/client', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'sync' }),
-      }).catch(() => null)
+      await syncActiveTeamClientSnapshot().catch(() => null)
       dispatchTeamBindingUpdated()
       notify.success(t('gitAgent.teamAdminSavedGovernanceToast'))
     } catch (err) {

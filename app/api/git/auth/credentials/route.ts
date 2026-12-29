@@ -4,6 +4,7 @@ import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import { normalizePlatformOriginInput, resolveManagedOAuthProviders } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import { canUseDisk } from '@/lib/service-mode'
+import { deleteRequestUserPlatformCredential, upsertRequestUserPlatformCredential } from '@/services/auth/user-platform-credentials'
 import { listLocalPlatformCredentials, revokeLocalPlatformAuthorization } from '@/services/git/platform-device-oauth'
 import { authorizeGitHostCredentialOnly } from '@/services/git/projects'
 import { resolveEffectiveManagedOAuthProviders } from '@/services/team/client-binding'
@@ -45,6 +46,13 @@ export const POST = defineApiRoute('post:/api/git/auth/credentials', async ({ re
       token,
       authMethod: 'pat',
     })
+    await upsertRequestUserPlatformCredential(request, {
+      origin,
+      provider,
+      username: saved.label,
+      authMethod: 'pat',
+      token,
+    }).catch(() => false)
     clearPlatformApiCache(`${origin}::`)
     return apiOk({
       provider,
@@ -73,6 +81,7 @@ export const DELETE = defineApiRoute('delete:/api/git/auth/credentials', async (
   try {
     const res = revokeLocalPlatformAuthorization({ provider, origin: rawOrigin })
     await syncTeamCredentialDelete(rawOrigin)
+    await deleteRequestUserPlatformCredential(request, rawOrigin).catch(() => false)
     return apiOk({
       removed: res.removed,
       credentials: listLocalPlatformCredentials(),

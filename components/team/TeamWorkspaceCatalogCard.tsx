@@ -8,6 +8,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button } from '@/components/sk'
 import { useGitDriver } from '@/lib/git/driver'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamWorkspaceCatalog } from '@/lib/team/types'
 
 import { useTeamClientBinding } from './useTeamClientBinding'
@@ -19,18 +20,18 @@ import { useTeamClientBinding } from './useTeamClientBinding'
 export function TeamWorkspaceCatalogCard() {
   const t = useT()
   const notify = useNotification()
-  const { isEdge } = useGitDriver()
+  const { driver, isEdge } = useGitDriver()
   const { status } = useTeamClientBinding()
   const [workspaces, setWorkspaces] = useState<TeamWorkspaceCatalog[]>([])
   const [importingId, setImportingId] = useState<string | null>(null)
 
   const loadWorkspaces = useCallback(async () => {
-    if (isEdge || !status.connected || typeof fetch !== 'function') {
+    if (!status.connected || typeof fetch !== 'function') {
       setWorkspaces([])
       return
     }
     try {
-      const res = await fetch('/api/team/proxy/team/workspaces')
+      const res = await fetchTeamProxy('/api/team/proxy/team/workspaces')
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { workspaces?: TeamWorkspaceCatalog[] } } | null
       if (body?.ok && Array.isArray(body.data?.workspaces)) {
         setWorkspaces(body.data.workspaces)
@@ -38,32 +39,40 @@ export function TeamWorkspaceCatalogCard() {
     } catch {
       setWorkspaces([])
     }
-  }, [isEdge, status.connected])
+  }, [status.connected])
 
   useEffect(() => {
     void loadWorkspaces()
   }, [loadWorkspaces, status.activeProfileId])
 
-  if (isEdge || !status.connected || workspaces.length === 0) return null
+  if (!status.connected || workspaces.length === 0) return null
 
   const handleImportCatalog = async (ws: TeamWorkspaceCatalog) => {
     if (importingId || ws.repos.length === 0) return
     setImportingId(ws.id)
     let importedCount = 0
     try {
-      await fetch('/api/git/projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'createFolder', folder: ws.name }),
-      }).catch(() => null)
-
-      for (const repo of ws.repos) {
-        const res = await fetch('/api/git/projects', {
+      if (isEdge) {
+        await driver.createFolder(ws.name).catch(() => null)
+        for (const repo of ws.repos) {
+          await driver.addRemoteProject({ url: repo.remoteUrl, group: ws.name })
+          importedCount += 1
+        }
+      } else {
+        await fetch('/api/git/projects', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: repo.remoteUrl, group: ws.name }),
-        })
-        if (res.ok) importedCount += 1
+          body: JSON.stringify({ action: 'createFolder', folder: ws.name }),
+        }).catch(() => null)
+
+        for (const repo of ws.repos) {
+          const res = await fetch('/api/git/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: repo.remoteUrl, group: ws.name }),
+          })
+          if (res.ok) importedCount += 1
+        }
       }
 
       notify.success(

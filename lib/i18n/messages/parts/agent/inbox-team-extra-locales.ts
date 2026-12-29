@@ -3,6 +3,10 @@ import type { GitAgentMessages } from '@/lib/i18n/messages/agent-types'
 type InboxTeamExtraLocale = Pick<
   GitAgentMessages,
   | 'teamServerUnreachableToast'
+  | 'authLoginSuccessToast'
+  | 'authSetupSuccessToast'
+  | 'authInvalidCredentialsToast'
+  | 'authCredentialsRequiredToast'
   | 'branchDecisionTitle'
   | 'branchDecisionDeterministicNote'
   | 'branchInboxWorkdeskTag'
@@ -39,6 +43,10 @@ type InboxTeamExtraLocale = Pick<
 
 export const inboxTeamExtraJa: InboxTeamExtraLocale = {
   teamServerUnreachableToast: 'チームサーバー {origin} に接続できません。起動していることを確認して再試行してください。',
+  authLoginSuccessToast: 'サインインしました',
+  authSetupSuccessToast: '管理者を作成してサインインしました',
+  authInvalidCredentialsToast: 'ユーザー名またはパスワードが正しくありません',
+  authCredentialsRequiredToast: 'ユーザー名とパスワードを入力してください',
   branchDecisionTitle: '意思決定サマリー',
   branchDecisionDeterministicNote: '設定・API/認証・競合リスクは検出されませんでした。このままレビューまたは AI 要約を実行できます。',
   branchInboxWorkdeskTag: 'ワークデスク',
@@ -75,6 +83,10 @@ export const inboxTeamExtraJa: InboxTeamExtraLocale = {
 
 export const inboxTeamExtraKo: InboxTeamExtraLocale = {
   teamServerUnreachableToast: '팀 서버 {origin}에 연결할 수 없습니다. 서버가 실행 중인지 확인한 후 다시 시도하세요.',
+  authLoginSuccessToast: '로그인되었습니다',
+  authSetupSuccessToast: '관리자 계정이 생성되어 로그인되었습니다',
+  authInvalidCredentialsToast: '사용자 이름 또는 비밀번호가 올바르지 않습니다',
+  authCredentialsRequiredToast: '사용자 이름과 비밀번호를 입력하세요',
   branchDecisionTitle: '의사결정 요약',
   branchDecisionDeterministicNote: '설정, API/인증 또는 협업 충돌 위험이 감지되지 않았습니다. 바로 리뷰하거나 AI 요약을 생성할 수 있습니다.',
   branchInboxWorkdeskTag: '워크데스크',
@@ -111,6 +123,10 @@ export const inboxTeamExtraKo: InboxTeamExtraLocale = {
 
 export const inboxTeamExtraFr: InboxTeamExtraLocale = {
   teamServerUnreachableToast: 'Impossible de joindre le serveur d’équipe à {origin}. Vérifiez qu’il est démarré puis réessayez.',
+  authLoginSuccessToast: 'Connexion réussie',
+  authSetupSuccessToast: 'Administrateur créé et connecté',
+  authInvalidCredentialsToast: 'Nom d’utilisateur ou mot de passe incorrect',
+  authCredentialsRequiredToast: 'Veuillez saisir votre nom d’utilisateur et votre mot de passe',
   branchDecisionTitle: 'Synthèse de décision',
   branchDecisionDeterministicNote: 'Aucun risque de configuration, d’API/auth ou de collision détecté. Prêt pour la revue ou un résumé IA.',
   branchInboxWorkdeskTag: 'Workdesk',
@@ -147,6 +163,10 @@ export const inboxTeamExtraFr: InboxTeamExtraLocale = {
 
 export const inboxTeamExtraDe: InboxTeamExtraLocale = {
   teamServerUnreachableToast: 'Team-Server unter {origin} nicht erreichbar. Prüfen Sie, ob der Server läuft, und versuchen Sie es erneut.',
+  authLoginSuccessToast: 'Erfolgreich angemeldet',
+  authSetupSuccessToast: 'Administrator erstellt und angemeldet',
+  authInvalidCredentialsToast: 'Benutzername oder Passwort ungültig',
+  authCredentialsRequiredToast: 'Bitte Benutzername und Passwort eingeben',
   branchDecisionTitle: 'Entscheidungsübersicht',
   branchDecisionDeterministicNote: 'Keine Konfigurations-, API/Auth- oder Kollisionsrisiken erkannt. Bereit für Review oder KI-Zusammenfassung.',
   branchInboxWorkdeskTag: 'Workdesk',
@@ -183,6 +203,10 @@ export const inboxTeamExtraDe: InboxTeamExtraLocale = {
 
 export const inboxTeamExtraEs: InboxTeamExtraLocale = {
   teamServerUnreachableToast: 'No se puede conectar al servidor de equipo en {origin}. Asegúrate de que esté en ejecución e inténtalo de nuevo.',
+  authLoginSuccessToast: 'Sesión iniciada correctamente',
+  authSetupSuccessToast: 'Administrador creado y sesión iniciada',
+  authInvalidCredentialsToast: 'Usuario o contraseña incorrectos',
+  authCredentialsRequiredToast: 'Introduce tu usuario y contraseña',
   branchDecisionTitle: 'Resumen de decisión',
   branchDecisionDeterministicNote: 'No se detectaron riesgos de configuración, API/auth ni colisiones. Listo para revisar o generar un resumen IA.',
   branchInboxWorkdeskTag: 'Workdesk',
@@ -219,6 +243,10 @@ export const inboxTeamExtraEs: InboxTeamExtraLocale = {
 
 export const inboxTeamExtraRu: InboxTeamExtraLocale = {
   teamServerUnreachableToast: 'Не удалось подключиться к командному серверу {origin}. Убедитесь, что он запущен, и повторите попытку.',
+  authLoginSuccessToast: 'Вход выполнен',
+  authSetupSuccessToast: 'Администратор создан, вход выполнен',
+  authInvalidCredentialsToast: 'Неверное имя пользователя или пароль',
+  authCredentialsRequiredToast: 'Введите имя пользователя и пароль',
   branchDecisionTitle: 'Сводка для решения',
   branchDecisionDeterministicNote: 'Рисков конфигурации, API/авторизации или коллизий не обнаружено. Можно приступать к ревью или создать ИИ-сводку.',
   branchInboxWorkdeskTag: 'Workdesk',
@@ -255,6 +283,10 @@ export const inboxTeamExtraRu: InboxTeamExtraLocale = {
 
 export const inboxTeamExtraPtBr: InboxTeamExtraLocale = {
   teamServerUnreachableToast: 'Não foi possível conectar ao servidor da equipe em {origin}. Verifique se ele está em execução e tente novamente.',
+  authLoginSuccessToast: 'Sessão iniciada com sucesso',
+  authSetupSuccessToast: 'Administrador criado e sessão iniciada',
+  authInvalidCredentialsToast: 'Usuário ou senha incorretos',
+  authCredentialsRequiredToast: 'Informe o usuário e a senha',
   branchDecisionTitle: 'Resumo de decisão',
   branchDecisionDeterministicNote: 'Nenhum risco de configuração, API/auth ou colisão detectado. Pronto para revisão ou gerar resumo com IA.',
   branchInboxWorkdeskTag: 'Workdesk',

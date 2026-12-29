@@ -3,14 +3,22 @@
 import { getStoredEdgeGitCredential } from '@/lib/git/edge-auth'
 import { readEdgeAuthIndex } from '@/lib/git/edge-platform-auth'
 import type { GitCommitChanges, GitLogView } from '@/lib/git/types'
+import { forwardEdgeAuthenticatedTeamRequest, getEdgeTeamBindingStatus } from '@/lib/team/edge-client-binding'
 
 export interface RemoteHostCapability {
   allowed: boolean
   provider: 'github' | 'gitlab'
+  hasSessionToken?: boolean
 }
 
 const CAPABILITY_CACHE = new Map<string, { value: RemoteHostCapability; expiresAt: number }>()
+const TEAM_CREDENTIAL_CACHE = new Map<string, { token?: string; authType: 'pat' | 'oauth'; expiresAt: number }>()
 const CAPABILITY_TTL_MS = 60_000
+
+export function clearRemoteCapabilityCache(): void {
+  CAPABILITY_CACHE.clear()
+  TEAM_CREDENTIAL_CACHE.clear()
+}
 
 function normalizeHost(raw: string): string {
   return (
@@ -45,11 +53,12 @@ export async function probeRemoteHostCapability(hostOrUrl: string): Promise<Remo
     const value: RemoteHostCapability = {
       allowed: Boolean(res.ok && data.allowed),
       provider: data.provider === 'github' ? 'github' : 'gitlab',
+      hasSessionToken: Boolean(res.ok && data.hasSessionToken),
     }
     CAPABILITY_CACHE.set(host, { value, expiresAt: Date.now() + CAPABILITY_TTL_MS })
     return value
   } catch {
-    return { allowed: false, provider: 'gitlab' }
+    return { allowed: false, provider: 'gitlab', hasSessionToken: false }
   }
 }
 
@@ -59,19 +68,52 @@ async function resolveUserPlatformToken(repoUrl: string): Promise<{ token?: stri
   try {
     const indexEntry = readEdgeAuthIndex().find((entry) => entry.origin.toLowerCase() === origin.toLowerCase())
     const cred = await getStoredEdgeGitCredential(origin)
-    return {
-      token: cred?.password || undefined,
-      authType: indexEntry?.authMethod === 'oauth' ? 'oauth' : 'pat',
+    if (cred?.password) {
+      return {
+        token: cred.password,
+        authType: indexEntry?.authMethod === 'oauth' ? 'oauth' : 'pat',
+      }
     }
   } catch {
-    return { authType: 'pat' }
+    // Fall through to Team Server credential lookup
   }
+
+  // When connected to a Headless Team Server in Edge mode, resolve the signed-in user's roamed Git credential directly over CORS
+  const edgeTeamStatus = getEdgeTeamBindingStatus()
+  if (edgeTeamStatus.connected && edgeTeamStatus.activeProfileId) {
+    const cacheKey = `${edgeTeamStatus.activeProfileId}::${origin.toLowerCase()}`
+    const cached = TEAM_CREDENTIAL_CACHE.get(cacheKey)
+    if (cached && cached.expiresAt > Date.now()) {
+      return { token: cached.token, authType: cached.authType }
+    }
+    try {
+      const res = await forwardEdgeAuthenticatedTeamRequest(`/api/team/credentials?origin=${encodeURIComponent(origin)}`)
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        data?: { credential?: { token?: string; authMethod?: string } | null }
+      } | null
+      const remoteCred = res.ok && body?.ok ? body.data?.credential : null
+      const resolved: { token?: string; authType: 'pat' | 'oauth'; expiresAt: number } = {
+        token: remoteCred?.token || undefined,
+        authType: remoteCred?.authMethod === 'oauth' ? 'oauth' : 'pat',
+        expiresAt: Date.now() + CAPABILITY_TTL_MS,
+      }
+      TEAM_CREDENTIAL_CACHE.set(cacheKey, resolved)
+      return { token: resolved.token, authType: resolved.authType }
+    } catch {
+      // Ignore transient Team Server errors
+    }
+  }
+
+  return { authType: 'pat' }
 }
 
-/** Return true if the browser already has a stored platform token for the given remote origin. */
+/** Return true if the browser Vault or the signed-in Team user's account already holds a platform token for the remote origin. */
 export async function hasUserPlatformTokenForRepo(repoUrl: string): Promise<boolean> {
   const { token } = await resolveUserPlatformToken(repoUrl)
-  return Boolean(token)
+  if (token) return true
+  const cap = await probeRemoteHostCapability(repoUrl)
+  return Boolean(cap.hasSessionToken)
 }
 
 async function callRemoteReadApi<T>(payload: Record<string, unknown>, repoUrl: string, signal?: AbortSignal): Promise<T> {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { assertRemoteApiHostAllowed, assertSameOriginProxyRequest, GitProxyValidationError } from '@/lib/git/cors-proxy'
+import { resolveRequestUserPlatformCredential } from '@/services/auth/user-platform-credentials'
 import {
   inferRemoteGitProvider,
   parseGitLabRepoUrl,
@@ -44,25 +45,34 @@ export async function POST(req: NextRequest) {
 
     const incomingHost = req.headers.get('x-forwarded-host') || req.headers.get('host')
     const validatedUrl = assertRemoteApiHostAllowed(repoUrl, incomingHost)
-    const token = (req.headers.get('x-yggit-platform-token') || '').trim() || undefined
-    const authType: 'pat' | 'oauth' = body.authType === 'oauth' ? 'oauth' : 'pat'
+    let token = (req.headers.get('x-yggit-platform-token') || '').trim() || undefined
+    let authType: 'pat' | 'oauth' = body.authType === 'oauth' ? 'oauth' : 'pat'
+    if (!token) {
+      const sessionCred = await resolveRequestUserPlatformCredential(req, validatedUrl.origin)
+      if (sessionCred?.token) {
+        token = sessionCred.token
+        authType = sessionCred.authMethod
+      }
+    }
     const provider = inferRemoteGitProvider(validatedUrl.hostname)
 
-    if (provider === 'github' && parseGitHubRepo(repoUrl) && !token) {
+    if (provider === 'github' && parseGitHubRepo(repoUrl)) {
       if (action === 'log') {
         const cleanBranch = body.branch?.trim() && body.branch.trim() !== '*' ? body.branch.trim() : undefined
-        const view = await readRemoteGitLog(repoUrl, cleanBranch, body.skip, body.take)
+        const view = await readRemoteGitLog(repoUrl, cleanBranch, body.skip, body.take, { token, locate: body.locate })
         return NextResponse.json({ ...view, readOnlyRemote: true }, { headers: { 'Cache-Control': 'private, no-store' } })
       }
       if (action === 'commit') {
         if (!body.hash) return NextResponse.json({ error: 'hash is required' }, { status: 400 })
-        const changes = await readRemoteCommitChanges(repoUrl, body.hash, { file: body.file, tree: body.tree })
+        const changes = await readRemoteCommitChanges(repoUrl, body.hash, { file: body.file, tree: body.tree, token })
         return NextResponse.json(changes, { headers: { 'Cache-Control': 'private, no-store' } })
       }
       if (action === 'blob') {
         if (!body.hash || !body.path) return NextResponse.json({ error: 'hash and path are required' }, { status: 400 })
-        const blob = await readRemoteBlobData(repoUrl, body.hash, body.path)
-        return NextResponse.json(blob, { headers: { 'Cache-Control': 'private, no-store' } })
+        const blob = await readRemoteBlobData(repoUrl, body.hash, body.path, token)
+        const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
+        const content = binary ? '' : new TextDecoder().decode(blob.bytes)
+        return NextResponse.json({ content, binary }, { headers: { 'Cache-Control': 'private, no-store' } })
       }
     }
 

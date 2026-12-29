@@ -14,6 +14,8 @@ import { clearMrClientCache } from '@/lib/git/mr-client-cache'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import { dispatchPlatformAuthUpdated } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
+import { clearRemoteCapabilityCache } from '@/lib/git/remote-readonly-client'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 
 export interface DeviceFlowTarget {
   provider: PlatformProvider
@@ -21,6 +23,8 @@ export interface DeviceFlowTarget {
   host: string
   displayName: string
   clientId?: string
+  source?: 'builtin' | 'team'
+  oauthFlow?: 'auto' | 'device' | 'pkce'
 }
 
 interface Props {
@@ -38,9 +42,9 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
   const [sessionId, setSessionId] = useState('')
   const [userCode, setUserCode] = useState('')
   const [verificationUrl, setVerificationUrl] = useState('')
+  const [pkceAuthorizeUrl, setPkceAuthorizeUrl] = useState('')
   const [pollIntervalSec, setPollIntervalSec] = useState(5)
   const [copied, setCopied] = useState(false)
-  const [errorMessage, setErrorMessage] = useState('')
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearPollTimer = useCallback(() => {
@@ -54,13 +58,45 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
     if (!target) return
     clearPollTimer()
     setPhase('loading')
-    setErrorMessage('')
     setUserCode('')
     setSessionId('')
+    setPkceAuthorizeUrl('')
     setCopied(false)
     const mode = getDriverMode()
+    const isTeamSource = target.source === 'team'
+
+    const launchPkcePopup = async (resolvedClientId: string) => {
+      const pkceRes = await fetch('/api/git/mr/oauth/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: target.provider,
+          origin: target.origin,
+          host: target.host,
+          mode,
+          clientId: resolvedClientId,
+          writeAccess: true,
+          teamDelegated: isTeamSource,
+        }),
+      })
+      const pkceBody = (await pkceRes.json().catch(() => null)) as { ok?: boolean; authorizeUrl?: string; data?: { authorizeUrl?: string }; error?: string } | null
+      const authorizeUrl = pkceBody?.authorizeUrl || pkceBody?.data?.authorizeUrl
+      if (!pkceRes.ok || !pkceBody?.ok || !authorizeUrl) {
+        throw new Error(readApiErrorMessage(pkceBody, 'Failed to launch PKCE authorization window'))
+      }
+      setPkceAuthorizeUrl(authorizeUrl)
+      window.open(authorizeUrl, 'yggit_oauth_popup', 'width=640,height=740,noopener=no')
+      setPhase('pkce_popup')
+    }
 
     try {
+      // In Web/Edge Team OAuth (`auto` or `pkce`), go straight to browser OAuth Application authorization popup
+      // rather than copying an 8-digit CLI device code; only use Device Flow when explicitly set to `'device'`.
+      if ((target.oauthFlow === 'pkce' || (isTeamSource && target.oauthFlow !== 'device')) && target.clientId) {
+        await launchPkcePopup(target.clientId)
+        return
+      }
+
       const res = await fetch('/api/git/mr/oauth/device/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -69,6 +105,7 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
           origin: target.origin,
           mode,
           clientId: target.clientId,
+          oauthFlow: target.oauthFlow,
         }),
       })
       const body = (await res.json().catch(() => null)) as {
@@ -88,24 +125,7 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
       }
 
       if (body.kind === 'fallback_pkce' && body.clientId) {
-        const pkceRes = await fetch('/api/git/mr/oauth/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: target.provider,
-            origin: target.origin,
-            host: target.host,
-            mode,
-            clientId: body.clientId,
-            writeAccess: true,
-          }),
-        })
-        const pkceBody = (await pkceRes.json().catch(() => null)) as { ok?: boolean; authorizeUrl?: string; error?: string } | null
-        if (!pkceRes.ok || !pkceBody?.ok || !pkceBody.authorizeUrl) {
-          throw new Error(readApiErrorMessage(pkceBody, 'Failed to launch PKCE authorization window'))
-        }
-        window.open(pkceBody.authorizeUrl, 'yggit_oauth_popup', 'width=640,height=740,noopener=no')
-        setPhase('pkce_popup')
+        await launchPkcePopup(body.clientId)
         return
       }
 
@@ -122,10 +142,10 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
         })
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to start Device Flow')
+      notify.error(err instanceof Error ? err.message : 'Failed to start Device Flow')
       setPhase('error')
     }
-  }, [target, clearPollTimer])
+  }, [target, clearPollTimer, notify])
 
   useEffect(() => {
     if (!open || !target) {
@@ -148,31 +168,69 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
         origin?: string
         username?: string
         accessToken?: string
+        teamDelegated?: boolean
+        code?: string
+        redirectUri?: string
+        codeVerifier?: string
         error?: string
       } | null
       if (!data || data.type !== 'yggit:mr_oauth_done') return
       if (!data.ok) {
-        setErrorMessage(data.error || 'OAuth authorization failed')
+        notify.error(data.error || 'OAuth authorization failed')
         setPhase('error')
         return
       }
       const finish = async () => {
-        const username = data.username || target.host
-        if (data.mode === 'edge' && data.accessToken) {
-          await saveEdgePlatformOAuthCredential({
-            provider: target.provider,
-            origin: target.origin,
-            username,
-            accessToken: data.accessToken,
-          })
-        } else {
-          clearPlatformApiCache(`${target.origin}::`)
-          clearMrClientCache()
-          dispatchPlatformAuthUpdated(target.origin)
+        try {
+          let username = data.username || target.host
+          let accessToken = data.accessToken
+
+          if (data.teamDelegated && data.code && data.redirectUri) {
+            const exRes = await fetchTeamProxy('/api/team/proxy/team/oauth/exchange', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                origin: target.origin,
+                code: data.code,
+                redirectUri: data.redirectUri,
+                codeVerifier: data.codeVerifier,
+              }),
+            })
+            const exBody = (await exRes.json().catch(() => null)) as {
+              ok?: boolean
+              error?: string
+              data?: { username?: string; accessToken?: string }
+            } | null
+            if (!exRes.ok || !exBody?.ok || !exBody.data?.accessToken) {
+              throw new Error(exBody?.error || `Team OAuth token exchange failed (${exRes.status})`)
+            }
+            username = exBody.data.username || username
+            accessToken = exBody.data.accessToken
+          }
+
+          if (data.mode === 'edge' && accessToken) {
+            await saveEdgePlatformOAuthCredential({
+              provider: target.provider,
+              origin: target.origin,
+              username,
+              accessToken,
+            })
+          } else {
+            if (data.teamDelegated) {
+              await fetch('/api/git/auth/credentials', { cache: 'no-store' }).catch(() => undefined)
+            }
+            clearRemoteCapabilityCache()
+            clearPlatformApiCache(`${target.origin}::`)
+            clearMrClientCache()
+            dispatchPlatformAuthUpdated(target.origin)
+          }
+          notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', target.origin).replace('{username}', username))
+          onSuccess?.({ origin: target.origin, username })
+          onClose()
+        } catch (err) {
+          notify.error(err instanceof Error ? err.message : 'OAuth authorization failed')
+          setPhase('error')
         }
-        notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', target.origin).replace('{username}', username))
-        onSuccess?.({ origin: target.origin, username })
-        onClose()
       }
       void finish()
     }
@@ -206,7 +264,7 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
           } | null
           if (!active) return
           if (!res.ok || !body?.ok) {
-            setErrorMessage(readApiErrorMessage(body, 'Device token polling failed'))
+            notify.error(readApiErrorMessage(body, 'Device token polling failed'))
             setPhase('error')
             return
           }
@@ -215,10 +273,12 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
             return
           }
           if (body.status === 'expired') {
+            notify.error(t('gitAgent.authDeviceExpiredError') || 'Authorization code expired')
             setPhase('expired')
             return
           }
           if (body.status === 'denied') {
+            notify.error(t('gitAgent.authDeviceDeniedError') || 'Authorization denied')
             setPhase('denied')
             return
           }
@@ -317,35 +377,48 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
         ) : null}
 
         {phase === 'pkce_popup' ? (
-          <div className="flex items-center justify-center gap-2 py-6 text-ink-soft">
-            <Spinner className="size-4 text-accent" />
-            <span>{t('gitAgent.authDevicePollingHint')}</span>
+          <div className="flex flex-col items-center gap-3 py-5 text-ink-soft">
+            <div className="flex items-center justify-center gap-2">
+              <Spinner className="size-4 text-accent" />
+              <span>{t('gitAgent.authDevicePollingHint')}</span>
+            </div>
+            {pkceAuthorizeUrl ? (
+              <Button
+                type="button"
+                variant="accent"
+                size="sm"
+                onClick={() => {
+                  window.open(pkceAuthorizeUrl, 'yggit_oauth_popup', 'width=640,height=740,noopener=no')
+                }}
+              >
+                <ProviderIcon className="size-3.5 shrink-0" aria-hidden />
+                <span>{(t('gitAgent.authDeviceOpenBrowserBtn') || 'Open {platform} Authorization Page').replace('{platform}', target.displayName)}</span>
+                <LuExternalLink className="size-3 shrink-0" aria-hidden />
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
         {phase === 'expired' || phase === 'denied' || phase === 'error' ? (
-          <div className="flex flex-col gap-3 rounded-lg border border-fail/30 bg-fail/8 p-3 text-xs">
-            <p className="m-0 text-fail">{phase === 'expired' ? t('gitAgent.authDeviceExpiredError') : phase === 'denied' ? t('gitAgent.authDeviceDeniedError') : errorMessage}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="default" size="sm" onClick={() => void startFlow()}>
-                <LuRefreshCw className="size-3.5" aria-hidden />
-                <span>{t('gitAgent.authDeviceRetryBtn')}</span>
+          <div className="flex flex-wrap items-center justify-center gap-2 py-3">
+            <Button type="button" variant="default" size="sm" onClick={() => void startFlow()}>
+              <LuRefreshCw className="size-3.5" aria-hidden />
+              <span>{t('gitAgent.authDeviceRetryBtn')}</span>
+            </Button>
+            {onSwitchToPat ? (
+              <Button
+                type="button"
+                variant="outline-accent"
+                size="sm"
+                onClick={() => {
+                  onClose()
+                  onSwitchToPat(target)
+                }}
+              >
+                <LuKeyRound className="size-3.5" aria-hidden />
+                <span>{t('gitAgent.authUsePatInsteadBtn')}</span>
               </Button>
-              {onSwitchToPat ? (
-                <Button
-                  type="button"
-                  variant="outline-accent"
-                  size="sm"
-                  onClick={() => {
-                    onClose()
-                    onSwitchToPat(target)
-                  }}
-                >
-                  <LuKeyRound className="size-3.5" aria-hidden />
-                  <span>{t('gitAgent.authUsePatInsteadBtn')}</span>
-                </Button>
-              ) : null}
-            </div>
+            ) : null}
           </div>
         ) : null}
       </div>

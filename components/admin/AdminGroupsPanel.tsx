@@ -9,6 +9,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary } from '@/lib/team/types'
 
 export function AdminGroupsPanel() {
@@ -22,7 +23,7 @@ export function AdminGroupsPanel() {
   const loadGroups = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/groups')
+      const res = await fetchTeamProxy('/api/team/proxy/admin/groups')
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { groups?: TeamGroupSummary[] } } | null
       if (body?.ok && Array.isArray(body.data?.groups)) {
         setGroups(body.data.groups)
@@ -38,7 +39,7 @@ export function AdminGroupsPanel() {
 
   const handleDeleteGroup = (group: TeamGroupSummary) => {
     const performDelete = async () => {
-      const res = await fetch(`/api/team/proxy/admin/groups?id=${encodeURIComponent(group.id)}`, { method: 'DELETE' })
+      const res = await fetchTeamProxy(`/api/team/proxy/admin/groups?id=${encodeURIComponent(group.id)}`, { method: 'DELETE' })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
       if (!res.ok || !body?.ok) {
         notify.error(body?.error || `HTTP ${res.status}`)

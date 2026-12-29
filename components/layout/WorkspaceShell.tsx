@@ -10,6 +10,7 @@ import { EdgeGitAuthModal } from '@/components/git/EdgeGitAuthModal'
 import { EdgeHandleReauthModal } from '@/components/git/EdgeHandleReauthModal'
 import { LocalPermissionModal } from '@/components/git/LocalPermissionModal'
 import { useWorkspaceLogsWebMcp } from '@/components/layout/useWorkspaceLogsWebMcp'
+import { EdgeTeamAuthGate } from '@/components/team/EdgeTeamAuthGate'
 import { UndoToastViewport } from '@/components/undo-toast/UndoToastProvider'
 import { stripLocalPrefix } from '@/lib/git/route-mode'
 
@@ -20,22 +21,24 @@ export function WorkspaceShell({ header, children }: { header?: ReactNode; child
   const hideAgent = logicalPath.startsWith('/dev')
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden">
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {header}
-        {children}
-        {!hideAgent && (
-          <>
-            <AgentSpotlightNavigator />
-            <GitAgentBar />
-          </>
-        )}
-        <UndoToastViewport />
+    <EdgeTeamAuthGate>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {header}
+          {children}
+          {!hideAgent && (
+            <>
+              <AgentSpotlightNavigator />
+              <GitAgentBar />
+            </>
+          )}
+          <UndoToastViewport />
+        </div>
+        {!hideAgent && <AgentWorkspace />}
+        <EdgeGitAuthModal />
+        <LocalPermissionModal />
+        <EdgeHandleReauthModal />
       </div>
-      {!hideAgent && <AgentWorkspace />}
-      <EdgeGitAuthModal />
-      <LocalPermissionModal />
-      <EdgeHandleReauthModal />
-    </div>
+    </EdgeTeamAuthGate>
   )
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
-import { useGitDriver } from '@/lib/git/driver'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamDirectoryPayload } from '@/lib/team/types'
 
 import { useTeamClientBinding } from './useTeamClientBinding'
@@ -28,7 +28,7 @@ async function fetchTeamDirectory(cacheKey: string): Promise<TeamDirectoryPayloa
 
   const req = (async (): Promise<TeamDirectoryPayload> => {
     try {
-      const res = await fetch('/api/team/proxy/team/directory', { cache: 'no-store' })
+      const res = await fetchTeamProxy('/api/team/proxy/team/directory', { cache: 'no-store' })
       if (!res.ok) return EMPTY_DIRECTORY
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: TeamDirectoryPayload } | null
       if (!body?.ok || !body.data) return EMPTY_DIRECTORY
@@ -56,9 +56,8 @@ async function fetchTeamDirectory(cacheKey: string): Promise<TeamDirectoryPayloa
  * when the Local client is connected to a Team Server.
  */
 export function useTeamDirectory(): { connected: boolean; directory: TeamDirectoryPayload } {
-  const { isLocal } = useGitDriver()
   const { status: teamStatus } = useTeamClientBinding()
-  const active = isLocal && Boolean(teamStatus.connected)
+  const active = Boolean(teamStatus.connected)
   const cacheKey = active ? teamStatus.activeProfileId || teamStatus.serverOrigin || 'team' : ''
 
   const [directory, setDirectory] = useState<TeamDirectoryPayload>(() => {

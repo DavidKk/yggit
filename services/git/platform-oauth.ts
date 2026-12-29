@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 
+import { isGitProxyPrivateAllowed } from '@/lib/git/cors-proxy'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
@@ -15,6 +16,7 @@ interface PendingOAuthSession {
   mode: 'local' | 'edge'
   clientId: string
   clientSecret?: string
+  teamDelegated?: boolean
   codeVerifier: string
   redirectUri: string
   createdAt: number
@@ -35,6 +37,10 @@ export interface PlatformOAuthCallbackResult {
   /** Populated only for `mode === 'edge'` so browser stores PAT in WebCrypto Vault (zero server persistence). */
   accessToken?: string
   username?: string
+  teamDelegated?: boolean
+  code?: string
+  redirectUri?: string
+  codeVerifier?: string
   error?: string
 }
 
@@ -127,6 +133,7 @@ export function startPlatformOAuth(params: {
   clientSecret?: string
   clearSavedSecret?: boolean
   writeAccess?: boolean
+  teamDelegated?: boolean
 }): PlatformOAuthStartResult {
   cleanupExpiredSessions()
   const safeTarget = assertSafeOAuthOrigin(params.origin)
@@ -167,6 +174,7 @@ export function startPlatformOAuth(params: {
     mode: params.mode,
     clientId,
     clientSecret,
+    teamDelegated: Boolean(params.teamDelegated),
     codeVerifier,
     redirectUri: callbackUrl,
     createdAt: Date.now(),
@@ -212,6 +220,20 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
     return { ok: false, mode: session.mode, provider: session.provider, host: session.host, origin: session.origin, error: 'Missing authorization code' }
   }
 
+  if (session.teamDelegated) {
+    return {
+      ok: true,
+      teamDelegated: true,
+      mode: session.mode,
+      provider: session.provider,
+      host: session.host,
+      origin: session.origin,
+      code,
+      redirectUri: session.redirectUri,
+      codeVerifier: session.codeVerifier,
+    }
+  }
+
   const tokenEndpoint =
     session.provider === 'gitlab'
       ? `${session.origin}/oauth/token`
@@ -234,7 +256,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
 
   let tokenRes: Response
   try {
-    const safeTokenUrl = await assertSafeOutboundUrl(tokenEndpoint)
+    const safeTokenUrl = await assertSafeOutboundUrl(tokenEndpoint, { allowLan: isGitProxyPrivateAllowed() })
     tokenRes = await fetch(safeTokenUrl.toString(), {
       method: 'POST',
       headers: {
@@ -333,7 +355,7 @@ export async function refreshGitLabOAuthCredential(originUrl: string): Promise<s
     }
 
     try {
-      const safeTokenUrl = await assertSafeOutboundUrl(`${origin}/oauth/token`)
+      const safeTokenUrl = await assertSafeOutboundUrl(`${origin}/oauth/token`, { allowLan: isGitProxyPrivateAllowed() })
       const res = await fetch(safeTokenUrl.toString(), {
         method: 'POST',
         headers: {

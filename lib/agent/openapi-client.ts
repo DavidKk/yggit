@@ -1,4 +1,5 @@
 import { getDriverMode, type GitDriverMode } from '@/lib/git/driver'
+import { forwardEdgeAuthenticatedTeamRequest, getEdgeTeamBindingStatus } from '@/lib/team/edge-client-binding'
 
 import { ensureBrowserAiSession, runBrowserAiCompletion } from './browser-ai'
 import { ensureBrowserLocalModel, runBrowserLocalCompletion } from './browser-local'
@@ -114,6 +115,21 @@ async function requestModel(mode: GitDriverMode, config: EphemeralAgentConfig, p
       signal,
     })
   }
+
+  const edgeTeamStatus = getEdgeTeamBindingStatus()
+  const isTeamProfile = typeof profileId === 'string' && profileId.startsWith('team:')
+  if (edgeTeamStatus.connected && (isTeamProfile || edgeTeamStatus.governance?.lockPersonalModels !== false)) {
+    const teamModelId = isTeamProfile ? profileId.slice('team:'.length) : undefined
+    return forwardEdgeAuthenticatedTeamRequest('/api/team/llm/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        ...(teamModelId ? { model: teamModelId } : {}),
+      }),
+      signal,
+    })
+  }
+
   const url = new URL(endpoint)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Use an HTTP(S) model endpoint without URL credentials.')
   try {

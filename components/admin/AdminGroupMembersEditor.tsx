@@ -8,6 +8,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, Form, FormActions, Select, type SelectOption } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary, TeamUserSummary } from '@/lib/team/types'
 
 interface Props {
@@ -31,7 +32,7 @@ export function AdminGroupMembersEditor({ groupId }: Props) {
     setNotFound(false)
     setLoading(true)
     try {
-      const [usersRes, groupsRes] = await Promise.all([fetch('/api/team/proxy/admin/users'), fetch('/api/team/proxy/admin/groups')])
+      const [usersRes, groupsRes] = await Promise.all([fetchTeamProxy('/api/team/proxy/admin/users'), fetchTeamProxy('/api/team/proxy/admin/groups')])
       const usersBody = (await usersRes.json().catch(() => null)) as { ok?: boolean; data?: { users?: TeamUserSummary[] } } | null
       if (usersBody?.ok && Array.isArray(usersBody.data?.users)) {
         setAllUsers(usersBody.data.users)
@@ -77,7 +78,7 @@ export function AdminGroupMembersEditor({ groupId }: Props) {
     if (saving || !group) return
     setSaving(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/groups', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/groups', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

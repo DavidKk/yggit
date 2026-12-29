@@ -7,6 +7,7 @@ import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSec
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, FormField, FormSection, Select, TextInput, Tooltip } from '@/components/sk'
+import { fetchTeamProxy } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary, TeamWorkspaceCatalog, TeamWorkspaceRepoEntry } from '@/lib/team/types'
 
 interface DraftWorkspace {
@@ -31,7 +32,7 @@ export function AdminWorkspacesPanel() {
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [wsRes, grpRes] = await Promise.all([fetch('/api/team/proxy/admin/workspaces'), fetch('/api/team/proxy/admin/groups').catch(() => null)])
+      const [wsRes, grpRes] = await Promise.all([fetchTeamProxy('/api/team/proxy/admin/workspaces'), fetchTeamProxy('/api/team/proxy/admin/groups').catch(() => null)])
       const wsBody = (await wsRes.json().catch(() => null)) as { ok?: boolean; data?: { workspaces?: TeamWorkspaceCatalog[] } } | null
       if (wsBody?.ok && Array.isArray(wsBody.data?.workspaces)) {
         setWorkspaces(wsBody.data.workspaces)
@@ -77,7 +78,7 @@ export function AdminWorkspacesPanel() {
       .filter((r) => r.remoteUrl.length > 0)
     setSaving(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/workspaces', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/workspaces', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -104,7 +105,7 @@ export function AdminWorkspacesPanel() {
     if (saving) return
     setSaving(true)
     try {
-      const res = await fetch(`/api/team/proxy/admin/workspaces?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+      const res = await fetchTeamProxy(`/api/team/proxy/admin/workspaces?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; data?: { workspaces?: TeamWorkspaceCatalog[] } } | null
       if (!res.ok || !body?.ok) throw new Error(body?.error || `HTTP ${res.status}`)
       if (Array.isArray(body.data?.workspaces)) setWorkspaces(body.data.workspaces)

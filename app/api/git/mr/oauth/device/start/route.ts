@@ -11,6 +11,7 @@ export const POST = defineApiRoute('post:/api/git/mr/oauth/device/start', async 
     origin?: unknown
     mode?: unknown
     clientId?: unknown
+    oauthFlow?: unknown
   } | null
 
   const provider: PlatformProvider | null = body?.provider === 'github' || body?.provider === 'gitlab' ? body.provider : null
@@ -18,6 +19,7 @@ export const POST = defineApiRoute('post:/api/git/mr/oauth/device/start', async 
   const origin = typeof body?.origin === 'string' ? body.origin.trim() : ''
   const mode = body?.mode === 'edge' ? 'edge' : 'local'
   const clientId = typeof body?.clientId === 'string' ? body.clientId.trim() : undefined
+  const oauthFlow = body?.oauthFlow === 'device' || body?.oauthFlow === 'pkce' || body?.oauthFlow === 'auto' ? body.oauthFlow : undefined
 
   try {
     const result = await startPlatformDeviceFlow({
@@ -25,6 +27,7 @@ export const POST = defineApiRoute('post:/api/git/mr/oauth/device/start', async 
       origin,
       mode,
       clientId,
+      oauthFlow,
     })
     return apiOk({ ...result })
   } catch (error) {

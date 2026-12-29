@@ -2,16 +2,18 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useState } from 'react'
-import { LuArrowLeft, LuGithub, LuGitlab, LuSave, LuTrash2 } from 'react-icons/lu'
+import { LuArrowLeft, LuCheck, LuCopy, LuGithub, LuGitlab, LuSave, LuTrash2 } from 'react-icons/lu'
 
 import { useConfirm } from '@/components/confirm/ConfirmProvider'
 import { SettingsSectionCard } from '@/components/git/agent/settings/SettingsSectionCard'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { ApiKeyInput, Button, Form, FormActions, FormField, FormSection, resolveApiKeySaveAction, Select, SwitchToggle, TextInput } from '@/components/sk'
+import { ApiKeyInput, Button, Form, FormActions, FormField, FormSection, resolveApiKeySaveAction, Select, SwitchToggle, TextInput, Tooltip } from '@/components/sk'
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
+import { copyToClipboard } from '@/lib/clipboard'
 import { normalizePlatformOriginInput } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamOAuthProviderAdminEntry } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
@@ -31,7 +33,7 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
   const [saving, setSaving] = useState(false)
 
   const [provider, setProvider] = useState<PlatformProvider>('gitlab')
-  const [origin, setOrigin] = useState('https://gitlab.com')
+  const [origin, setOrigin] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [clientId, setClientId] = useState('')
   const [oauthFlow, setOauthFlow] = useState<'auto' | 'device' | 'pkce'>('auto')
@@ -40,13 +42,42 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
   const [hasSavedSecret, setHasSavedSecret] = useState(false)
   const [secretUnlocked, setSecretUnlocked] = useState(isNew)
   const [secretDraft, setSecretDraft] = useState('')
+  const [callbackUrl, setCallbackUrl] = useState(() => (typeof window !== 'undefined' ? `${window.location.origin}/api/git/mr/oauth/callback` : '/api/git/mr/oauth/callback'))
+  const [copiedCallback, setCopiedCallback] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    setCallbackUrl(`${window.location.origin}/api/git/mr/oauth/callback`)
+    let cancelled = false
+    void fetch(`/api/git/mr/oauth/config?provider=${encodeURIComponent(provider)}&origin=${encodeURIComponent(origin || 'https://gitlab.com')}&mode=edge`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { ok?: boolean; callbackUrl?: string; data?: { callbackUrl?: string } } | null) => {
+        const resolved = body?.callbackUrl || body?.data?.callbackUrl
+        if (!cancelled && resolved) {
+          setCallbackUrl(resolved)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [origin, provider])
+
+  const handleCopyCallbackUrl = () => {
+    void copyToClipboard(callbackUrl).then((ok) => {
+      if (!ok) return
+      setCopiedCallback(true)
+      notify.success(t('git.mr.oauthCallbackCopied'))
+      window.setTimeout(() => setCopiedCallback(false), 1800)
+    })
+  }
 
   const loadExisting = useCallback(async () => {
     if (isNew) return
     setNotFound(false)
     setLoading(true)
     try {
-      const res = await fetch('/api/team/proxy/admin/oauth-providers')
+      const res = await fetchTeamProxy('/api/team/proxy/admin/oauth-providers')
       const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { providers?: TeamOAuthProviderAdminEntry[] } } | null
       const found = body?.data?.providers?.find((p) => p.id === providerId)
       if (!found) {
@@ -68,15 +99,26 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
   }, [isNew, providerId])
 
   useEffect(() => {
+    if (!isNew || typeof window === 'undefined') return
+    const prefill = new URLSearchParams(window.location.search).get('origin')?.trim()
+    if (!prefill) return
+    try {
+      const inferredProvider: PlatformProvider = prefill.toLowerCase().includes('github') ? 'github' : 'gitlab'
+      const normalized = normalizePlatformOriginInput(prefill, inferredProvider)
+      setProvider(inferredProvider)
+      setOrigin(normalized.origin)
+      setDisplayName((prev) => prev || normalized.host)
+    } catch {
+      // Ignore malformed prefill parameter
+    }
+  }, [isNew])
+
+  useEffect(() => {
     void loadExisting()
   }, [loadExisting])
 
   const syncLocalClientSnapshot = async () => {
-    await fetch('/api/team/client', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync' }),
-    }).catch(() => null)
+    await syncActiveTeamClientSnapshot().catch(() => null)
     dispatchTeamBindingUpdated()
   }
 
@@ -86,8 +128,10 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
 
   const handleSelectProvider = (next: PlatformProvider) => {
     setProvider(next)
-    if (origin === 'https://gitlab.com' || origin === 'https://github.com') {
-      setOrigin(next === 'github' ? 'https://github.com' : 'https://gitlab.com')
+    if (next === 'github' && (!origin.trim() || origin === 'https://gitlab.com')) {
+      setOrigin('https://github.com')
+    } else if (next === 'gitlab' && origin === 'https://github.com') {
+      setOrigin('')
     }
   }
 
@@ -109,7 +153,7 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
     try {
       const normalized = normalizePlatformOriginInput(origin.trim(), provider)
       const secretAction = resolveApiKeySaveAction({ unlocked: secretUnlocked, value: secretDraft })
-      const res = await fetch('/api/team/proxy/admin/oauth-providers', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/oauth-providers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -138,7 +182,7 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
   const handleDelete = () => {
     if (isNew) return
     const performDelete = async () => {
-      const res = await fetch(`/api/team/proxy/admin/oauth-providers?id=${encodeURIComponent(providerId)}`, { method: 'DELETE' })
+      const res = await fetchTeamProxy(`/api/team/proxy/admin/oauth-providers?id=${encodeURIComponent(providerId)}`, { method: 'DELETE' })
       if (!res.ok) {
         notify.error(`HTTP ${res.status}`)
         return
@@ -232,6 +276,31 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
               ]}
               onChange={(v) => setOauthFlow(v as 'auto' | 'device' | 'pkce')}
             />
+          </FormField>
+
+          <FormField
+            layout="horizontal"
+            label={t('gitAgent.teamAdminOAuthFieldCallback') || t('git.mr.oauthCallbackLabel')}
+            description={t('gitAgent.teamAdminOAuthFieldCallbackDesc')}
+          >
+            <div className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-panel-2/70 pr-1 pl-2.5">
+              <code data-testid="admin-oauth-redirect-uri" className="min-w-0 flex-1 truncate font-mono text-xs text-ink-soft select-all">
+                {callbackUrl}
+              </code>
+              <Tooltip content={t('git.mr.copyUrl')} placement="top">
+                <Button
+                  variant="plain"
+                  size="mini"
+                  type="button"
+                  data-testid="admin-oauth-copy-redirect-uri-btn"
+                  aria-label={t('git.mr.copyUrl')}
+                  onClick={handleCopyCallbackUrl}
+                  className="size-6 shrink-0 justify-center px-0 text-ink-soft hover:text-ink"
+                >
+                  {copiedCallback ? <LuCheck className="size-3.5 text-ok" aria-hidden="true" /> : <LuCopy className="size-3.5" aria-hidden="true" />}
+                </Button>
+              </Tooltip>
+            </div>
           </FormField>
 
           <FormField layout="horizontal" required label={t('gitAgent.teamAdminOAuthFieldClientId')} description={t('gitAgent.teamAdminOAuthFieldClientIdDesc')}>

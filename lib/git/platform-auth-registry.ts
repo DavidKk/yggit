@@ -191,9 +191,41 @@ export function parseTeamOAuthProvidersJson(rawJson?: string | null): ManagedOAu
 /** Resolve all managed OAuth provider definitions (`builtin` + `team`), deduplicated by normalized origin. */
 export function resolveManagedOAuthProviders(teamJson?: string | null): ManagedOAuthProviderDefinition[] {
   const builtins = getBuiltinOAuthProviders()
+  const sourceJson = (teamJson ?? process.env.NEXT_PUBLIC_YGGIT_TEAM_OAUTH_PROVIDERS_JSON ?? process.env.YGGIT_TEAM_OAUTH_PROVIDERS_JSON ?? '').trim()
+  const publicTeamOverrides = new Map<string, { clientId?: string; oauthFlow: 'device' | 'pkce' | 'auto' }>()
+  if (sourceJson) {
+    try {
+      const parsed = JSON.parse(sourceJson) as unknown
+      if (Array.isArray(parsed)) {
+        for (const raw of parsed) {
+          if (!raw || typeof raw !== 'object') continue
+          const entry = raw as Record<string, unknown>
+          const provider = entry.provider === 'github' || entry.provider === 'gitlab' ? entry.provider : null
+          const rawOrigin = typeof entry.origin === 'string' ? entry.origin : ''
+          if (!provider || !rawOrigin) continue
+          const norm = normalizePlatformOriginInput(rawOrigin, provider)
+          if (norm.origin === 'https://github.com' || norm.origin === 'https://gitlab.com') {
+            const cid = typeof entry.clientId === 'string' && entry.clientId.trim() ? entry.clientId.trim() : undefined
+            const flow = entry.oauthFlow === 'device' || entry.oauthFlow === 'pkce' ? entry.oauthFlow : 'auto'
+            if (cid) publicTeamOverrides.set(norm.origin, { clientId: cid, oauthFlow: flow })
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+
+  const enrichedBuiltins = builtins.map((b) => {
+    if (b.clientId) return b
+    const teamPublic = publicTeamOverrides.get(b.origin)
+    if (!teamPublic?.clientId) return b
+    return { ...b, clientId: teamPublic.clientId, oauthFlow: teamPublic.oauthFlow }
+  })
+
   const team = parseTeamOAuthProvidersJson(teamJson)
-  const seen = new Set(builtins.map((item) => item.origin.toLowerCase()))
-  const merged = [...builtins]
+  const seen = new Set(enrichedBuiltins.map((item) => item.origin.toLowerCase()))
+  const merged = [...enrichedBuiltins]
   for (const item of team) {
     const key = item.origin.toLowerCase()
     if (seen.has(key)) continue

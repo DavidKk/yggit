@@ -28,7 +28,6 @@ export function PersonalPatModal({ open, mode = 'add', initialProvider = 'github
   const [originTouched, setOriginTouched] = useState(Boolean(initialOrigin))
   const [token, setToken] = useState('')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -36,7 +35,6 @@ export function PersonalPatModal({ open, mode = 'add', initialProvider = 'github
     setOriginInput(initialOrigin || (initialProvider === 'gitlab' ? 'https://gitlab.com' : 'https://github.com'))
     setOriginTouched(Boolean(initialOrigin))
     setToken('')
-    setError('')
     setSaving(false)
   }, [open, initialProvider, initialOrigin])
 
@@ -69,17 +67,16 @@ export function PersonalPatModal({ open, mode = 'add', initialProvider = 'github
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
-    setError('')
     let normalizedOrigin = ''
     try {
       normalizedOrigin = normalizePlatformOriginInput(originInput, provider).origin
       setOriginInput(normalizedOrigin)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid platform URL')
+      notify.error(err instanceof Error ? err.message : t('gitAgent.authPatFieldOriginHint') || 'Invalid platform URL')
       return
     }
     if (!token.trim()) {
-      setError('Personal Access Token is required')
+      notify.error(t('gitAgent.authPatFieldTokenPlaceholder') || 'Personal Access Token is required')
       return
     }
 
@@ -93,7 +90,7 @@ export function PersonalPatModal({ open, mode = 'add', initialProvider = 'github
       notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', result.origin).replace('{username}', result.username))
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to verify token')
+      notify.error(err instanceof Error ? err.message : 'Failed to verify token')
     } finally {
       setSaving(false)
     }
@@ -179,12 +176,6 @@ export function PersonalPatModal({ open, mode = 'add', initialProvider = 'github
             onChange={(e) => setToken(e.target.value)}
           />
         </div>
-
-        {error ? (
-          <p data-testid="pat-form-error" className="m-0 rounded-md border border-fail/30 bg-fail/8 px-2.5 py-2 text-xs text-fail">
-            {error}
-          </p>
-        ) : null}
 
         <div className="mt-1 flex items-center justify-end gap-2">
           <Button type="button" variant="default" size="sm" disabled={saving} onClick={onClose}>

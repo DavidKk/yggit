@@ -13,6 +13,7 @@ import { Badge, Button, Form, FormActions, FormField, FormSection, PasswordInput
 import { dispatchTeamBindingUpdated } from '@/components/team/useTeamClientBinding'
 import { parseSkillMarkdown } from '@/lib/skills/parser'
 import { discoverSkillsFromGitHub, fetchSkillFromGitHub } from '@/lib/skills/providers/github-provider'
+import { fetchTeamProxy, syncActiveTeamClientSnapshot } from '@/lib/team/client-fetch'
 import type { TeamGroupSummary, TeamSkillEntry } from '@/lib/team/types'
 import { cn } from '@/lib/utils'
 
@@ -54,8 +55,8 @@ export function AdminSkillEditor({ skillId }: Props) {
     setLoading(true)
     try {
       const [groupsRes, skillsRes] = await Promise.all([
-        fetch('/api/team/proxy/admin/groups').catch(() => null),
-        isNew ? Promise.resolve(null) : fetch('/api/team/proxy/admin/skills'),
+        fetchTeamProxy('/api/team/proxy/admin/groups').catch(() => null),
+        isNew ? Promise.resolve(null) : fetchTeamProxy('/api/team/proxy/admin/skills'),
       ])
       const groupsBody = (await groupsRes?.json().catch(() => null)) as { ok?: boolean; data?: { groups?: TeamGroupSummary[] } } | null
       if (groupsBody?.ok && Array.isArray(groupsBody.data?.groups)) {
@@ -90,11 +91,7 @@ export function AdminSkillEditor({ skillId }: Props) {
   const selectedGroups = useMemo(() => groupIds.map((gid) => groupById.get(gid)).filter((g): g is TeamGroupSummary => Boolean(g)), [groupById, groupIds])
 
   const syncLocalClientSnapshot = async () => {
-    await fetch('/api/team/client', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'sync' }),
-    }).catch(() => null)
+    await syncActiveTeamClientSnapshot().catch(() => null)
     dispatchTeamBindingUpdated()
   }
 
@@ -144,7 +141,7 @@ export function AdminSkillEditor({ skillId }: Props) {
             sourceDirectory: skill?.sourceDirectory,
           }
 
-      const res = await fetch('/api/team/proxy/admin/skills', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/skills', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -176,7 +173,7 @@ export function AdminSkillEditor({ skillId }: Props) {
         notify.warning(t('gitAgent.skillNoneFound') || 'No SKILL.md found')
         return
       }
-      const res = await fetch('/api/team/proxy/admin/skills', {
+      const res = await fetchTeamProxy('/api/team/proxy/admin/skills', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -233,7 +230,7 @@ export function AdminSkillEditor({ skillId }: Props) {
   const handleDelete = () => {
     if (isNew || !skill) return
     const performDelete = async () => {
-      const res = await fetch(`/api/team/proxy/admin/skills?id=${encodeURIComponent(skillId)}`, { method: 'DELETE' })
+      const res = await fetchTeamProxy(`/api/team/proxy/admin/skills?id=${encodeURIComponent(skillId)}`, { method: 'DELETE' })
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
       if (!res.ok || !body?.ok) {
         notify.error(body?.error || `HTTP ${res.status}`)
