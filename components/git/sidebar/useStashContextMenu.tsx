@@ -54,7 +54,7 @@ export function useStashContextMenu({
   const confirmModal = useOptionalConfirm()
   const [contextConfig] = useContextMenuConfig()
   const disabledStashActions = new Set(contextConfig.disabledStashActions || [])
-  const isReadOnlyEdge = contextConfig.hideUnavailableCapabilities && getGitDriver().mode === 'edge'
+  const isReadOnlyEdge = contextConfig.hideUnavailableCapabilities && getGitDriver().mode === 'edge' && Boolean(view.readOnlyRemote || /^https?:\/\//i.test(view.repo))
 
   const executeStashAction = async (action: 'apply' | 'pop' | 'drop' | 'edit', index: number, message?: string, stashMeta?: { name: string; subject?: string }) => {
     if (action === 'drop') {

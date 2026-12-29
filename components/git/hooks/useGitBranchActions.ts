@@ -14,6 +14,24 @@ import { invalidateCachedRepoLog } from '@/lib/git/log-view-cache'
 import { applyOptimisticBranchCreate, applyOptimisticBranchDelete } from '@/lib/git/optimistic-updates'
 import type { GitLogView } from '@/lib/git/types'
 
+/**
+ * Extract conflicting file paths from isomorphic-git or native Git checkout conflict errors
+ * (English, Simplified Chinese, and Traditional Chinese CLI locales, including untracked overwrites).
+ */
+export function parseCheckoutConflictFiles(error: unknown): string[] | null {
+  const msg = error instanceof Error ? error.message : String(error || '')
+  const match =
+    /(?:Your local changes to the following files would be overwritten by checkout:|The following untracked working tree files would be overwritten by checkout:|您对下列文件的本地修改将被检出操作覆盖[：:]|工作区中下列未跟踪的文件将会因为检出操作而被覆盖[：:]|您對下列檔案的本機修改將被檢出操作覆蓋[：:]|工作區中下列未追蹤的檔案將會因為檢出操作而被覆蓋[：:])\s*([\s\S]+?)(?:\n\s*(?:Please commit|Please move or remove|Aborting|请在切换分支前|请移动或删除|正在终止|請在切換分支前|請移動或刪除|正在終止)|$)/i.exec(
+      msg
+    )
+  if (!match?.[1]) return null
+  const files = match[1]
+    .split(/[,\n\r]+/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+  return files.length > 0 ? files : null
+}
+
 export function useGitBranchActions({
   view,
   loadRef,
@@ -129,18 +147,71 @@ export function useGitBranchActions({
         return
       }
       const repoId = view.repo
-      await runBranchWrite(
-        repoId,
-        isRemote ? t('git.operations.checkingOutBranch') || 'Checking out branch...' : t('git.operations.switchingBranch') || 'Switching branch...',
-        t('git.errors.operationFailed') || 'Operation failed',
-        () => getGitDriver().checkoutBranch(repoId, branchName, { track: isRemote }),
-        () =>
-          isRemote
-            ? t('git.operations.checkoutRemoteSuccess') || 'Checked out branch'
-            : t('git.operations.checkoutSuccess', { branch: branchName }) || `Switched to branch ${branchName}`
-      )
+      const stageText = isRemote ? t('git.operations.checkingOutBranch') || 'Checking out branch...' : t('git.operations.switchingBranch') || 'Switching branch...'
+      const fallbackMessage = t('git.errors.operationFailed') || 'Operation failed'
+      const successText = isRemote
+        ? t('git.operations.checkoutRemoteSuccess') || 'Checked out branch'
+        : t('git.operations.checkoutSuccess', { branch: branchName }) || `Switched to branch ${branchName}`
+
+      const executeCheckout = async (): Promise<void> => {
+        let conflictFiles: string[] | null = null
+        let originalErr: unknown = null
+
+        setBusy(true)
+        setProgressStage(stageText)
+        try {
+          const res = await getGitDriver().checkoutBranch(repoId, branchName, { track: isRemote })
+          if (res.ok) {
+            notification.success(successText)
+            await refreshRepoAfterWrite(repoId)
+            return
+          }
+          conflictFiles = parseCheckoutConflictFiles(res.message)
+          originalErr = new Error(res.message || fallbackMessage)
+        } catch (err) {
+          conflictFiles = parseCheckoutConflictFiles(err)
+          originalErr = err
+        } finally {
+          setBusy(false)
+          setProgressStage('')
+        }
+
+        if (conflictFiles && confirmModal) {
+          const previewList = conflictFiles.slice(0, 10).map((f) => `• ${f}`)
+          if (conflictFiles.length > 10) previewList.push(`• ... (+${conflictFiles.length - 10})`)
+          const confirmed = await confirmModal({
+            title: t('git.operations.checkoutConflictTitle') || 'Uncommitted Changes Conflict',
+            description:
+              t('git.operations.checkoutConflictDesc', { branch: targetBranchName, files: previewList.join('\n') }) ||
+              `Switching to "${targetBranchName}" would overwrite local changes in:\n${previewList.join('\n')}\n\nStash your current changes and switch now?`,
+            confirmLabel: t('git.operations.checkoutConflictStashSwitchBtn') || 'Stash & Switch',
+            confirmVariant: 'accent',
+          })
+          if (!confirmed) {
+            return
+          }
+          const stashLabel = currentBranchName ? `auto-stash on ${currentBranchName}` : 'auto-stash before checkout'
+          await runBranchWrite(
+            repoId,
+            stageText,
+            fallbackMessage,
+            async () => {
+              const driver = getGitDriver()
+              const stashRes = await driver.stash(repoId, { action: 'save', message: stashLabel })
+              if (!stashRes.ok) return stashRes
+              return await driver.checkoutBranch(repoId, branchName, { track: isRemote })
+            },
+            () => t('git.operations.checkoutConflictStashedSuccess', { branch: targetBranchName }) || `Stashed local changes and switched to ${targetBranchName}`
+          )
+          return
+        }
+
+        reportBranchError(repoId, originalErr, fallbackMessage, executeCheckout)
+      }
+
+      await executeCheckout()
     },
-    [view, runBranchWrite, t]
+    [view, confirmModal, notification, refreshRepoAfterWrite, reportBranchError, runBranchWrite, setBusy, setProgressStage, t]
   )
 
   const handleMergeBranch = useCallback(

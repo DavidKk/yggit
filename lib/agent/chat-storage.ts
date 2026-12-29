@@ -342,6 +342,8 @@ export function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentC
     if (msg.sessionId) clean.sessionId = msg.sessionId
     if (msg.runId) clean.runId = msg.runId
     if (msg.traceId) clean.traceId = msg.traceId
+    if (msg.scopeKey) clean.scopeKey = msg.scopeKey
+    if (msg.scopeLabel) clean.scopeLabel = msg.scopeLabel
     if (msg.executionMode) clean.executionMode = msg.executionMode
     if (msg.messageSource) clean.messageSource = msg.messageSource
     if (msg.parentTaskRunId) clean.parentTaskRunId = msg.parentTaskRunId
@@ -355,7 +357,7 @@ export function sanitizeMessagesForStorage(messages: AgentChatMessage[]): AgentC
     if (spotlightTargets) clean.spotlightTargets = spotlightTargets
     const sidebarSpotlightTargets = sanitizeSidebarSpotlightTargets(msg.sidebarSpotlightTargets)
     if (sidebarSpotlightTargets) clean.sidebarSpotlightTargets = sidebarSpotlightTargets
-    if ((spotlightTargets || sidebarSpotlightTargets) && msg.spotlightRepo) {
+    if (msg.spotlightRepo) {
       clean.spotlightRepo = msg.spotlightRepo
     }
     if (msg.quotedMessage) {

@@ -232,7 +232,15 @@ export function GitToolbar({ repo, currentBranch, hasStashes: _hasStashes = fals
 
       {/* Pull Split Button */}
       <div ref={pullMenuAnchorRef} className="relative inline-flex shrink-0 items-center rounded bg-transparent">
-        <Tooltip content={pulling ? t('git.toolbar.pulling') || 'Pulling…' : pullOptions.find((o) => o.key === defaultPullOp)?.label || t('git.toolbar.pull') || 'Pull'}>
+        <Tooltip
+          content={
+            pulling
+              ? t('git.toolbar.pulling') || 'Pulling…'
+              : `${pullOptions.find((o) => o.key === defaultPullOp)?.label || t('git.toolbar.pull') || 'Pull'}${
+                  currentBranch && defaultPullOp !== 'fetch-all' ? ` · ${currentBranch}` : ''
+                }`
+          }
+        >
           <button
             type="button"
             disabled={anyBusy}

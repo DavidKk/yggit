@@ -92,6 +92,10 @@ describe('Agent permissions, 18 per-operation Local/Remote rules, batch assessme
     expect(classifyLocalGitArgs(['push', 'origin', 'feature/x'])).toMatchObject({ ok: true, risk: 'write', scope: 'remote', category: 'remote_push' })
     expect(classifyLocalGitArgs(['push', '--force', 'origin', 'feat'])).toMatchObject({ ok: true, risk: 'destructive', scope: 'remote', category: 'remote_force_delete' })
     expect(classifyLocalGitArgs(['push', 'origin', ':old-branch'])).toMatchObject({ ok: true, risk: 'destructive', scope: 'remote', category: 'remote_force_delete' })
+    expect(classifyLocalGitArgs(['remote', '-v'])).toMatchObject({ ok: true, risk: 'readonly', scope: 'local', category: 'read_status_log' })
+    expect(classifyLocalGitArgs(['remote', 'get-url', 'origin'])).toMatchObject({ ok: true, risk: 'readonly', scope: 'local', category: 'read_status_log' })
+    expect(classifyLocalGitArgs(['remote', 'show', '-n', 'origin'])).toMatchObject({ ok: true, risk: 'readonly', scope: 'local', category: 'read_status_log' })
+    expect(classifyLocalGitArgs(['remote', 'show', 'origin'])).toMatchObject({ ok: true, risk: 'readonly', scope: 'remote', category: 'remote_fetch_pull' })
     expect(classifyLocalGitArgs(['remote', 'remove', 'upstream'])).toMatchObject({ ok: true, risk: 'destructive', scope: 'remote', category: 'remote_force_delete' })
   })
 

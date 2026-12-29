@@ -1,12 +1,28 @@
 # Technical Design: Auth, RBAC, External Auth Adapters & Proxy Isolation
 
-## 1. Security Model & Deployment Posture
+## 1. Security Model, Login Policy & Deployment Posture
+
+### 1.1 Team-Only Login Policy (Authoritative Rule)
+
+Authentication is **required ONLY when operating in Team mode / connected to a Team Server**:
+
+| Client Mode / Scenario                                  | Connected to Team Server? | Login Required? | Notes                                                                                     |
+| ------------------------------------------------------- | ------------------------- | --------------- | ----------------------------------------------------------------------------------------- |
+| Pure Personal Local / Desktop (`local` / `app`)         | No                        | **No**          | Zero-login local experience; never gate local repo picking, Git reads, or writes on auth. |
+| Pure Browser Edge (`edge` / hosted public demo)         | No                        | **No**          | Zero-login browser experience using local directory handles or read-only remote browsing. |
+| Edge Client connecting to Team Server                   | **Yes**                   | **Yes**         | Authenticate against the bound Team Server to access team memory, sync, and governance.   |
+| Local / Desktop Client connecting to Team Server        | **Yes**                   | **Yes**         | Authenticate against the bound Team Server (e.g. session / `yggit_pat_*` Bearer token).   |
+| Explicit Self-Hosted Override (`YGGIT_AUTH_REQUIRED=1`) | Any                       | **Yes**         | Opt-in operator override only; never enabled by default for personal/local clients.       |
+
+> **Implementation Behavior:** When no Team Server is actively bound (and `YGGIT_AUTH_REQUIRED !== '1'`), both Personal Local/Desktop (`/local/*`) and unconnected Edge (`/git`) routes bypass the local SQLite login wall in `lib/auth/service.ts` while still resolving signed-in user identity (so logged-in sessions continue showing the username, and unauthenticated users seamlessly use local mode). `/api/auth/*` management routes and `/admin` remain strictly protected.
+
+### 1.2 Hosted Demo vs Private / Self-Hosted Posture
 
 Yggit applies separate defaults for the **hosted public Demo** vs **self-hosted / private deployments**:
 
 | Dimension                                                    | Hosted Public Demo (`remote` / Vercel)                                                                                                               | Private / Self-Hosted (`server` / `local`)                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Login Gate (`YGGIT_AUTH_REQUIRED`)                           | **OFF by default** so visitors can explore immediately                                                                                               | **Toggleable ON/OFF** (recommended **ON** via `/setup` or `/settings/users`)                                                                                                                                                                                                              |
+| Login Gate (`YGGIT_AUTH_REQUIRED`)                           | **OFF by default** so visitors can explore immediately                                                                                               | **OFF by default for Personal Local/Desktop**; **ON only for Team Server connections** (or explicit `YGGIT_AUTH_REQUIRED=1` self-hosted override)                                                                                                                                         |
 | Git Smart HTTP Proxy Hosts (`YGGIT_GIT_PROXY_ALLOWED_HOSTS`) | **Default open-source allowlist** (`github.com`, `gitlab.com`, `bitbucket.org`, `codeberg.org`, `gitee.com`)                                         | Same default allowlist; private/LAN targets allowed **only** for hosts explicitly listed in `YGGIT_GIT_PROXY_ALLOWED_HOSTS`                                                                                                                                                               |
 | Private Repositories via `/api/git-proxy`                    | **Blocked by default** (`YGGIT_GIT_PROXY_ALLOW_PRIVATE` unset): probes unauthenticated `git-upload-pack` and rejects `401`/`403`/`404` private repos | **Allowed** (or gated by `YGGIT_GIT_PROXY_ALLOW_PRIVATE=0`)                                                                                                                                                                                                                               |
 | SSRF / Socket Pinning                                        | Blocks private/loopback/metadata IPs + non-`443` ports + pins validated DNS IPs onto socket `lookup`                                                 | Blocks loopback (`127.0.0.0/8`, `::1`, `localhost`) and unlisted LAN IPs by default in **both** `local` and desktop `app` modes (opt in via `YGGIT_OUTBOUND_ALLOWED_HOSTS` / `YGGIT_ALLOW_PRIVATE_NETWORK=1`; local Ollama `:11434` remains scoped-open unless `YGGIT_ALLOW_LOCAL_LLM=0`) |
@@ -35,7 +51,7 @@ All session & RBAC logic lives cleanly under `lib/auth/`:
 
 1. **Page SSR & Edge Route Gates**:
    - `proxy.ts` redirects unauthenticated requests when `YGGIT_AUTH_REQUIRED=1`.
-   - `app/(workspace)/layout.tsx` calls `getServerAuthSession()` on every workspace render and redirects unauthenticated users to `/setup` (when uninitialized) or `/login?next=...`.
+   - `app/(workspace)/layout.tsx` calls `getServerAuthSession()` and `getClientTeamBindingStatus()` on every workspace render. When a Team Server is actively bound and unauthenticated (or `YGGIT_AUTH_REQUIRED=1` and unauthenticated), it redirects immediately to `/login?next=...` before rendering any GitLog/Workdesk content.
 2. **Backend API Gate**:
    - `initializer/controller.ts` runs `assertSameOriginApiRequest(request)` (blocks cross-site CSRF mutations and pins loopback `Host` in desktop `app` mode against DNS rebinding) and `assertAuthorizedRequest(request, policyId)` before every route handler.
 3. **Git Smart HTTP CORS Proxy Gate**:

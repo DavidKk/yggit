@@ -582,6 +582,7 @@ export function GitAgentBar({ repoPath, className }: Props) {
           }
         }}
         aria-label={t('gitAgent.barAria')}
+        data-git-bottom-overlay="bar"
         className={cn(
           'fixed z-floating flex h-10 items-center overflow-hidden rounded-full border border-accent bg-panel/90 shadow-lg backdrop-blur-md select-none',
           isDragging || isClosing

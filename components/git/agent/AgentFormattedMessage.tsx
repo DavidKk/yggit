@@ -7,12 +7,17 @@ import { LuCircleCheck, LuCircleX, LuFolderGit2, LuTriangleAlert } from 'react-i
 import { StashTooltipContent } from '@/components/git/sidebar/StashTooltipContent'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
-import { mergeProjectLookups, resolveProjectToken, type SpotlightProjectTarget } from '@/lib/agent/project-route-resolver'
+import { useOptionalAgent } from '@/lib/agent/agent-context'
+import { mergeProjectLookups, resolveProjectNavigationHref, resolveProjectToken, type SpotlightProjectTarget } from '@/lib/agent/project-route-resolver'
 import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { useModeHref } from '@/lib/git/driver'
-import { stripLocalPrefix } from '@/lib/git/route-mode'
+import { doesRepoMatchActive, resolveSourceRepoProject } from '@/lib/git/message-source-repo'
+import { makeShareUrl } from '@/lib/git/resolver'
+import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
 
-import { ProjectLocateChip } from './ProjectLocateChip'
+import { hasTextSelectionInside, ProjectLocateChip } from './ProjectLocateChip'
+
+const MessageRepoContext = createContext<string | undefined>(undefined)
 
 const ProjectHintsContext = createContext<{
   explicit?: Map<string, SpotlightProjectTarget>
@@ -71,6 +76,7 @@ function renderBatchItemStatusIcon(statusIcon: BatchItemStatusIcon): React.React
 const STASH_REF_EXACT_RE = /^stash@\{\d+\}$/
 const COMMIT_HASH_EXACT_RE = /^[0-9a-f]{7,40}$/i
 const COMMIT_HASH_WITH_ALPHA_RE = /^(?=.*[a-f])[0-9a-f]{7,40}$/i
+const COMMIT_CODE_LEADING_HASH_RE = /^((?=.*[a-f])[0-9a-f]{7,40})(\s+.+)$/i
 const MARKDOWN_LINK_EXACT_RE = /^\[([^\]]+)\]\(([^)\s]+)\)$/
 const INLINE_TOKEN_RE = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\)|\bstash@\{\d+\})/g
 const STASH_TEXT_RE = /(\bstash@\{\d+\})/g
@@ -100,10 +106,35 @@ function triggerSidebarLocate(spotlight: ReturnType<typeof useOptionalSpotlight>
 }
 
 function triggerCommitLocate(spotlight: ReturnType<typeof useOptionalSpotlight>, hash: string) {
+  const cleanHash = hash.trim()
+  if (!cleanHash) return
+  const needle = cleanHash.toLowerCase()
+  const existing = spotlight?.targets?.find((target) => {
+    const th = target.hash.toLowerCase()
+    const ts = target.shortHash.toLowerCase()
+    return th === needle || ts === needle || (needle.length >= 6 && (th.startsWith(needle) || needle.startsWith(th)))
+  })
+  if (existing && spotlight?.focusTarget) {
+    spotlight.focusTarget(existing.hash)
+    return
+  }
+  if (spotlight?.setSpotlightTargets) {
+    const shortHash = cleanHash.slice(0, 7)
+    spotlight.setSpotlightTargets([
+      {
+        hash: cleanHash,
+        shortHash,
+        role: 'primary',
+        evidenceGrade: 'Fact',
+        reason: shortHash,
+      },
+    ])
+    return
+  }
   if (spotlight?.focusTarget) {
-    spotlight.focusTarget(hash)
+    spotlight.focusTarget(cleanHash)
   } else if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('yggit:locate_commit', { detail: { hash } }))
+    window.dispatchEvent(new CustomEvent('yggit:locate_commit', { detail: { hash: cleanHash } }))
   }
 }
 
@@ -158,10 +189,9 @@ function StashLocateChip({ stashId, bold = false, inlineCode = false }: { stashI
   const ariaLabel = isDeleted ? `${stashId} (${deletedLabel})` : t('gitAgent.locateStashTooltip', { stash: stashId }) || `Locate ${stashId} in Stash panel`
   const tooltipNode = isDeleted ? deletedTooltip : resolvedStash ? <StashTooltipContent stash={resolvedStash} /> : ariaLabel
 
-  const handleClick = (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (isDeleted) return
-    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
-    if (sel) return
+    if (hasTextSelectionInside(e.currentTarget)) return
     e.stopPropagation()
     triggerSidebarLocate(spotlight, 'stash', stashId)
   }
@@ -202,10 +232,9 @@ function BranchLocateChip({ branchName, section, bold = false, inlineCode = fals
   const deletedTooltip = t('gitAgent.sidebarSpotlightDeletedTooltip') || 'Target has been deleted and cannot be located'
   const ariaLabel = isDeleted ? `${branchName} (${deletedLabel})` : t('gitAgent.locateBranchTooltip', { branch: branchName }) || `Focus branch ${branchName} in sidebar`
 
-  const handleClick = (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (isDeleted) return
-    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
-    if (sel) return
+    if (hasTextSelectionInside(e.currentTarget)) return
     e.stopPropagation()
     triggerSidebarLocate(spotlight, section, branchName)
   }
@@ -278,9 +307,8 @@ function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
   const resolvedHref = shouldScopeToMode ? modeHref(safe.href) : safe.href
   const isProjectLink = /^\/git(?:\/|$|\?)/.test(stripped)
 
-  const handleInternalClick = (e: React.MouseEvent) => {
-    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
-    if (sel) return
+  const handleInternalClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (hasTextSelectionInside(e.currentTarget)) return
     e.preventDefault()
     e.stopPropagation()
     if (router) {
@@ -308,14 +336,52 @@ function MarkdownSafeLink({ label, href }: { label: string; href: string }) {
 
 function CommitLocateChip({ hash, bold = false, inlineCode = false }: { hash: string; bold?: boolean; inlineCode?: boolean }) {
   const t = useT()
+  const router = useOptionalRouter()
+  const agent = useOptionalAgent()
   const spotlight = useOptionalSpotlight()
+  const projectCtx = useContext(ProjectHintsContext)
+  const sourceRepo = useContext(MessageRepoContext)
+  const activeRepo = agent?.activeRepo
+  const projectLookup = projectCtx.combined ?? spotlight?.sidebarProjectLookup
+  const matchedProject = useMemo(() => resolveSourceRepoProject(sourceRepo, projectLookup), [sourceRepo, projectLookup])
+  const sameRepo = !sourceRepo || (Boolean(activeRepo) && doesRepoMatchActive(sourceRepo, activeRepo, projectLookup))
+  const projectDisplayName = matchedProject?.name || sourceRepo?.split(/[/\\]/).filter(Boolean).pop() || sourceRepo || ''
   const shortLabel = hash.length > 10 ? hash.slice(0, 7) : hash
-  const ariaLabel = t('gitAgent.locateCommitTooltip', { commit: shortLabel }) || `Jump to commit ${shortLabel}`
+  const ariaLabel =
+    sourceRepo && !sameRepo && projectDisplayName
+      ? (t('gitAgent.locateCommitInProjectTooltip', { project: projectDisplayName, commit: shortLabel }) || `Switch to ${projectDisplayName} and jump to commit ${shortLabel}`)
+          .replace('{project}', projectDisplayName)
+          .replace('{commit}', shortLabel)
+      : t('gitAgent.locateCommitTooltip', { commit: shortLabel }) || `Jump to commit ${shortLabel}`
 
-  const handleClick = (e: React.MouseEvent) => {
-    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
-    if (sel) return
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (hasTextSelectionInside(e.currentTarget)) return
     e.stopPropagation()
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : ''
+    const onGitPage = stripLocalPrefix(pathname).startsWith('/git')
+    if (onGitPage && sameRepo) {
+      triggerCommitLocate(spotlight, hash)
+      return
+    }
+    if (sourceRepo) {
+      const mode = driverModeFromPathname(pathname)
+      const targetRepoRef = mode === 'local' ? matchedProject?.localPath || sourceRepo : matchedProject?.httpsUrl || matchedProject?.localPath || sourceRepo
+      if (onGitPage && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('yggit:open_project', {
+            detail: { target: targetRepoRef, locate: hash, spotlight: true },
+          })
+        )
+        return
+      }
+      const targetHref = matchedProject ? resolveProjectNavigationHref(matchedProject, mode, { hash }) : makeShareUrl(sourceRepo, { mode, hash })
+      if (router) {
+        router.push(targetHref)
+      } else if (typeof window !== 'undefined') {
+        window.location.assign(targetHref)
+      }
+      return
+    }
     triggerCommitLocate(spotlight, hash)
   }
 
@@ -421,6 +487,17 @@ function InlineFormatted({ text }: { text: string }) {
           if (COMMIT_HASH_EXACT_RE.test(trimmedInner) && !/^20\d{6}$/.test(trimmedInner)) {
             return <CommitLocateChip key={idx} hash={trimmedInner} inlineCode />
           }
+          const leadingCommitMatch = COMMIT_CODE_LEADING_HASH_RE.exec(trimmedInner)
+          if (leadingCommitMatch && !/^20\d{6}$/i.test(leadingCommitMatch[1])) {
+            return (
+              <span key={idx} className="inline">
+                <CommitLocateChip hash={leadingCommitMatch[1]} inlineCode />
+                <code className={`rounded bg-[var(--overlay-10)] px-1 py-0.5 font-mono text-[11px] font-medium mx-0.5 ${lineTone !== 'default' ? 'text-ink' : 'text-accent'}`}>
+                  {leadingCommitMatch[2].trimStart()}
+                </code>
+              </span>
+            )
+          }
           return (
             <code
               key={idx}
@@ -515,7 +592,7 @@ function tryParseMarkdownTable(lines: string[], startIndex: number): { headers: 
 }
 
 /** Formats LLM responses with markdown parsing (including GFM tables) and clickable stash / branch / project / commit references. */
-export function AgentFormattedMessage({ content, projectHints }: { content: string; projectHints?: ReadonlyArray<SpotlightProjectTarget> }) {
+export function AgentFormattedMessage({ content, projectHints, sourceRepo }: { content: string; projectHints?: ReadonlyArray<SpotlightProjectTarget>; sourceRepo?: string }) {
   const spotlight = useOptionalSpotlight()
   const projectCtxValue = useMemo(() => {
     const explicit = projectHints?.length ? mergeProjectLookups(undefined, projectHints) : undefined
@@ -638,8 +715,10 @@ export function AgentFormattedMessage({ content, projectHints }: { content: stri
   }, [content, projectCtxValue.explicit])
 
   return (
-    <ProjectHintsContext.Provider value={projectCtxValue}>
-      <div className="min-w-0 space-y-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">{parts}</div>
-    </ProjectHintsContext.Provider>
+    <MessageRepoContext.Provider value={sourceRepo}>
+      <ProjectHintsContext.Provider value={projectCtxValue}>
+        <div className="min-w-0 space-y-0.5 leading-relaxed break-words [overflow-wrap:anywhere]">{parts}</div>
+      </ProjectHintsContext.Provider>
+    </MessageRepoContext.Provider>
   )
 }

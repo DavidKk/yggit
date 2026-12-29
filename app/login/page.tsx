@@ -17,7 +17,8 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
   const { status } = await getServerAuthSession()
   const sp = (await searchParams) || {}
   const isLocalTarget = !sp.next || driverModeFromPathname(sp.next) === 'local' || stripLocalPrefix(sp.next || '').startsWith('/admin')
-  const teamBinding = isLocalTarget ? getClientTeamBindingStatus() : null
+  const candidateBinding = getClientTeamBindingStatus()
+  const teamBinding = candidateBinding.serverOrigin && !candidateBinding.paused ? candidateBinding : isLocalTarget ? candidateBinding : null
 
   if (teamBinding?.serverOrigin) {
     if (teamBinding.connected) {

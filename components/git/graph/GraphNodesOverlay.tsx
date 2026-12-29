@@ -12,6 +12,7 @@ import { type RefChip, refChips } from '@/components/git/RefChipsCell'
 const EMPTY_CHIPS: RefChip[] = []
 const NODE_HOVER_DELAY_MS = 200
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
+import { findSpotlightTargetForHash } from '@/lib/agent/spotlight-types'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { resolveRecordSeverity, styleForConflictSeverity } from '@/lib/git/conflict-severity-ui'
 import { type graphScene, laneColor, ROW } from '@/lib/git/graph-scene'
@@ -128,7 +129,7 @@ const GraphCommitNodesLayer = memo(function GraphCommitNodesLayer({
         const conflictSeverity = resolveRecordSeverity(conflictRecord)
         const mergeBorderColor = isConflictedMerge ? styleForConflictSeverity(conflictSeverity).borderColorCss : tint
         const isLineageHit = lineageHashes?.has(commit.hash)
-        const isSpotlightHit = Boolean(spotlightMap?.get(commit.hash.toLowerCase()))
+        const isSpotlightHit = Boolean(findSpotlightTargetForHash(spotlightMap, commit.hash))
         const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
         const isHead = index === headIndex || commit.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))
         const isTagged = commit.refs.some((r) => r.startsWith('tag: '))
@@ -497,6 +498,8 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
               const isContextActive = contextMenu?.type === 'commit' && contextMenu.commit.hash === commit.hash
               const isHovered = isContextActive || hoveredHash === commit.hash
               const isHoverBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(commit.hash)
+              const isSpotlightHit = Boolean(findSpotlightTargetForHash(spotlightMap, commit.hash))
+              const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
 
               const showBadgeLine = chips.length > 0
               const isCommitCurrent = showBadgeLine ? isCommitCurrentBranch(commit, chips, checkedOut, headIndex, index, currentBranch) : false
@@ -514,7 +517,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
                     stroke={color}
                     strokeWidth={isCommitCurrent ? 2 : 1}
                     strokeDasharray={isCommitCurrent ? undefined : '3 3'}
-                    strokeOpacity={isHoverBranchDimmed && !isHovered ? 0.18 : isCommitCurrent ? 1 : 0.7}
+                    strokeOpacity={(isHoverBranchDimmed || isSpotlightDimmed) && !isHovered ? 0.18 : isCommitCurrent ? 1 : 0.7}
                     strokeLinecap="round"
                   />
                 )
@@ -522,8 +525,6 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
 
               if (!nodeLayout.tether) return null
 
-              const isSpotlightHit = Boolean(spotlightMap?.get(commit.hash.toLowerCase()))
-              const isSpotlightDimmed = isSpotlightActive && !isSpotlightHit
               const isLineageHit = lineageHashes?.has(commit.hash)
               const isHead = index === headIndex || commit.refs.some((r) => r === 'HEAD' || r.startsWith('HEAD -> '))
               const isRemoteSoloDimmed = Boolean(soloRemote && !commit.refs.some((r) => r.startsWith(`${soloRemote}/`) || r === 'HEAD' || r.startsWith('HEAD -> ')))
@@ -549,7 +550,7 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
             })}
             {visibleWipDots.map((dot) => {
               const isSelected = selectedHash === GIT_WORKTREE_HASH
-              const isWipBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(GIT_WORKTREE_HASH)
+              const isWipBranchDimmed = (isHoverBranchActive && isBranchActive && !branchHashes?.has(GIT_WORKTREE_HASH)) || isSpotlightActive
               const r = isSelected ? dot.radius + 1 : dot.radius
               const wipLayout = resolveGraphPointPosition(dot.x, r, graphViewport)
               return (
@@ -573,7 +574,8 @@ export const GraphNodesOverlay = memo(function GraphNodesOverlay({
             if (!stash) return null
             const tint = mark.color || 'var(--accent)'
             const isSelected = selectedHash === stash.hash
-            const isStashBranchDimmed = isHoverBranchActive && isBranchActive && !branchHashes?.has(stash.hash)
+            const isStashSpotlightHit = Boolean(findSpotlightTargetForHash(spotlightMap, stash.hash))
+            const isStashBranchDimmed = (isHoverBranchActive && isBranchActive && !branchHashes?.has(stash.hash)) || (isSpotlightActive && !isStashSpotlightHit)
             const stashLayout = resolveGraphPointPosition(mark.x, NODE_DOT / 2, graphViewport)
             const markX = stashLayout.displayX
             return (

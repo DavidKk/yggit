@@ -637,7 +637,7 @@ function GitGraphComponent({
         scrollRef={setScrollViewportRef}
         scrollProps={{ 'aria-label': t('git.graph.historyAria'), onScroll: handleListScroll }}
       >
-        <div className="relative min-w-0" style={{ overflowAnchor: 'none' }}>
+        <div className="relative min-w-0 pb-[var(--yggit-agent-bottom-inset,4rem)]" style={{ overflowAnchor: 'none' }}>
           {header}
           {firstSegment && firstSegment.startIndex > 0 ? (
             <div ref={(el) => registerGapSentinel?.(firstSegment.id, el)} data-git-gap-segment={firstSegment.id}>

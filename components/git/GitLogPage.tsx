@@ -35,10 +35,10 @@ import {
   highlightOf,
   isError,
   isGitSelection,
+  prepareAppliedGitLogView,
   resolveBaseSelectedCommit,
   selectionFor,
   SIDEBAR_MIN,
-  syncApplyViewUrl,
 } from '@/components/git/log-page/gitLogUtils'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useGitSidebarWebMcp } from '@/components/git/sidebar/useGitSidebarWebMcp'
@@ -50,7 +50,7 @@ import { getDriverMode } from '@/lib/git/driver'
 import { dispatchWorktreeSwitch } from '@/lib/git/edge-worktree-switch'
 import { type GitHistoryBranch, gitSelectionHash } from '@/lib/git/scope'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitRemoteCheck, type GitSelection } from '@/lib/git/types'
-import { isPositiveNumber, readGitUiPref, repoPrefKey, useGitUiPref, writeGitUiPref } from '@/lib/git/ui-prefs'
+import { isPositiveNumber, repoPrefKey, useGitUiPref } from '@/lib/git/ui-prefs'
 
 export function GitLogPage({ initial, initialCommitHash, initialFilePath, initialFileView, initialSoloBranch, initialPersistence: _initialPersistence }: GitLogPageProps) {
   const t = useT()
@@ -292,36 +292,37 @@ export function GitLogPage({ initial, initialCommitHash, initialFilePath, initia
     refreshAfterStash: refreshAfterMutation,
   })
 
-  function applyView(next: GitLogView) {
+  function applyView(next: GitLogView, options?: { locate?: string }) {
     onViewLoaded()
-    const prevRepo = viewRef.current?.repo
-    const isRepoSwitch = Boolean(prevRepo && prevRepo !== next.repo && !prevRepo.includes(next.repo) && !next.repo.includes(prevRepo))
-    const nextSelection = readGitUiPref(repoPrefKey(next.repo, 'selection'), isGitSelection) || selectionFor(next)
-    setView(next)
-    if (!historyFilter.applied.current) setSelection(nextSelection)
-    resetHistory(next.commits, next.hasMore, next.startIndex ?? 0)
-    if (isRepoSwitch) {
-      clearPendingBranch()
-      historyFilter.clear()
-      setConflictViewActive(false)
-      setSelectedHash('')
-      setSelectedFile('')
-      setSelectedStatus('')
-      setSelectedWorktreeScope(undefined)
-      setFocusRequest(null)
-    }
-    setSoloRemote(null)
-    writeGitUiPref(repoPrefKey(next.repo, 'sectionQueries'), {})
-    syncApplyViewUrl({
+    const { isRepoSwitch, nextSelection, locatedHash } = prepareAppliedGitLogView({
       next,
+      prevRepo: viewRef.current?.repo,
+      rawLocate: options?.locate,
       projects,
-      isRepoSwitch,
       selectedHash: selectedHashRef.current,
       selectedFile: selectedFileRef.current,
       shareView: shareViewRef.current,
       worktreeScope: selectedWorktreeScopeRef.current,
       branch: activeBranchQueryRef.current,
     })
+    viewRef.current = next
+    setView(next)
+    if (!historyFilter.applied.current) setSelection(nextSelection)
+    resetHistory(next.commits, next.hasMore, next.startIndex ?? 0)
+    if (isRepoSwitch) {
+      clearPendingBranch()
+      historyFilter.clear()
+      setSelectedWorktreeScope(undefined)
+    }
+    if (isRepoSwitch || locatedHash) {
+      setConflictViewActive(false)
+      setSelectedFile('')
+      setSelectedStatus('')
+      setSelectedHash(locatedHash || '')
+      setFocusRequest(locatedHash ? { hash: locatedHash } : null)
+    }
+    setSoloRemote(null)
+    if (options?.locate && !locatedHash) queueMicrotask(() => locateCommitRef.current(options.locate!))
   }
 
   const branchComparison = useBranchComparison({

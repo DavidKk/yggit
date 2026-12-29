@@ -15,6 +15,7 @@ import { getGitDriver } from '@/lib/git/driver'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import type { MrLogFindRequest } from '@/lib/git/mr-links'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitRemoteSource, type GitStash, gitStashAsCommit, type GitWorktree } from '@/lib/git/types'
+import { measureUnobscuredScrollViewport } from '@/lib/git/unobscured-viewport'
 import { markEscapeHandled } from '@/lib/ui/escape-guard'
 
 type Props = {
@@ -417,7 +418,9 @@ export function GitHistory({
       const bounds = root.getBoundingClientRect()
       const target = row.getBoundingClientRect()
       if (bounds.height > 0 && target.height > 0) {
-        root.scrollTop += target.top - bounds.top - (root.clientHeight - target.height) / 2
+        const { topOffset, visibleHeight } = measureUnobscuredScrollViewport(root, bounds.height)
+        const desiredOffsetFromTop = topOffset + Math.max(0, (visibleHeight - target.height) / 2)
+        root.scrollTop = Math.max(0, root.scrollTop + (target.top - bounds.top) - desiredOffsetFromTop)
         prevScrollTopRef.current = root.scrollTop
       }
       const segmentEl = row.closest<HTMLElement>('[data-git-segment-id]') || root

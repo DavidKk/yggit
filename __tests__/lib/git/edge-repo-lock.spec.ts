@@ -7,14 +7,14 @@ function delay(ms: number) {
 
 describe('Edge repository Web Lock and cross-tab sync', () => {
   it('acquires navigator.locks exclusive lock when available', async () => {
-    const requested: Array<{ name: string; mode: string }> = []
+    const requested: Array<{ name: string; mode: string; hasSignal: boolean }> = []
     const originalLocks = navigator.locks
 
     Object.defineProperty(navigator, 'locks', {
       configurable: true,
       value: {
-        request: jest.fn(async (name: string, options: { mode: string }, callback: () => Promise<unknown>) => {
-          requested.push({ name, mode: options.mode })
+        request: jest.fn(async (name: string, options: { mode: string; signal?: AbortSignal }, callback: () => Promise<unknown>) => {
+          requested.push({ name, mode: options.mode, hasSignal: Boolean(options.signal) })
           return await callback()
         }),
       },
@@ -23,7 +23,36 @@ describe('Edge repository Web Lock and cross-tab sync', () => {
     try {
       const result = await withEdgeRepoWriteLock('edge_demo_1', async () => 'ok')
       expect(result).toBe('ok')
-      expect(requested).toEqual([{ name: resolveEdgeRepoLockKey('edge_demo_1'), mode: 'exclusive' }])
+      expect(requested).toEqual([{ name: resolveEdgeRepoLockKey('edge_demo_1'), mode: 'exclusive', hasSignal: true }])
+    } finally {
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: originalLocks })
+    }
+  })
+
+  it('fails fast with LOCK_TIMEOUT when acquiring the Web Lock exceeds lockWaitTimeoutMs', async () => {
+    const originalLocks = navigator.locks
+    let aborted = false
+    const fn = jest.fn(async () => 'never-called')
+
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: jest.fn(
+          (_name: string, options: { mode: string; signal?: AbortSignal }, _callback: () => Promise<unknown>) =>
+            new Promise((_resolve, reject) => {
+              options.signal?.addEventListener('abort', () => {
+                aborted = true
+                reject(options.signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+              })
+            })
+        ),
+      },
+    })
+
+    try {
+      await expect(withEdgeRepoWriteLock('edge_stalled', fn, { lockWaitTimeoutMs: 25 })).rejects.toThrow(/LOCK_TIMEOUT/)
+      expect(aborted).toBe(true)
+      expect(fn).not.toHaveBeenCalled()
     } finally {
       Object.defineProperty(navigator, 'locks', { configurable: true, value: originalLocks })
     }

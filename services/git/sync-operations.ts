@@ -94,21 +94,25 @@ export async function gitPush(
   })
 }
 
-async function getBranchPullRemoteConfig(repo: string, targetBranch?: string, explicitRemote?: string): Promise<{ targetRemote: string; remoteBranch?: string }> {
+async function getBranchPullRemoteConfig(
+  repo: string,
+  targetBranch?: string,
+  explicitRemote?: string
+): Promise<{ targetRemote: string; remoteBranch?: string; hasConfiguredMerge: boolean }> {
   const targetRemote = await getTargetRemote(repo, targetBranch, explicitRemote)
   if (!targetBranch) {
-    return { targetRemote }
+    return { targetRemote, hasConfiguredMerge: false }
   }
   try {
     const mergeRes = await runLocalGit(repo, ['config', `branch.${targetBranch}.merge`])
     const cleaned = mergeRes.stdout.trim().replace(/^refs\/heads\//, '')
     if (cleaned) {
-      return { targetRemote, remoteBranch: cleaned }
+      return { targetRemote, remoteBranch: cleaned, hasConfiguredMerge: true }
     }
   } catch {
     // Fallback to matching remote branch name when no upstream merge config exists
   }
-  return { targetRemote, remoteBranch: targetBranch }
+  return { targetRemote, remoteBranch: targetBranch, hasConfiguredMerge: false }
 }
 
 export async function gitPull(
@@ -130,9 +134,9 @@ export async function gitPull(
     const candidateBranch =
       preliminaryRemote && normalizedWithoutPrefix.startsWith(`${preliminaryRemote}/`) ? normalizedWithoutPrefix.slice(preliminaryRemote.length + 1) : normalizedWithoutPrefix
 
-    const { targetRemote, remoteBranch: configuredRemoteBranch } = await getBranchPullRemoteConfig(repo, candidateBranch || currentBranch, preliminaryRemote)
+    const { targetRemote, remoteBranch: configuredRemoteBranch, hasConfiguredMerge } = await getBranchPullRemoteConfig(repo, candidateBranch || currentBranch, preliminaryRemote)
     const targetBranch = !preliminaryRemote && candidateBranch.startsWith(`${targetRemote}/`) ? candidateBranch.slice(targetRemote.length + 1) : candidateBranch
-    const remoteBranch = configuredRemoteBranch || targetBranch
+    const remoteBranch = hasConfiguredMerge ? configuredRemoteBranch || targetBranch : targetBranch
 
     // Updating a non-current local branch directly via `git pull <remote> <branch>` would wrongly merge into HEAD.
     if (targetBranch && targetBranch !== currentBranch) {
@@ -202,6 +206,21 @@ export async function gitPull(
       return {
         ok: true,
         message: cleanGitMessage(stdout || stderr, `分支 ${targetBranch} 已快进更新至 ${targetRemote}/${remoteBranch}`),
+      }
+    }
+
+    if (!targetBranch && currentBranch) {
+      let hasUpstream = false
+      try {
+        await runLocalGit(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${currentBranch}@{u}`])
+        hasUpstream = true
+      } catch {
+        hasUpstream = false
+      }
+      if (!hasUpstream) {
+        throw new Error(
+          `当前分支 "${currentBranch}" 没有关联远程跟踪分支，无法直接拉取。如需拉取其他分支（如 master），请在左侧分支列表右键该分支并选择「拉取分支」；如需关联当前分支，请先设置上游跟踪分支。`
+        )
       }
     }
 

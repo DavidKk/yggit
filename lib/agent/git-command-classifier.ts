@@ -214,7 +214,13 @@ export function classifyLocalGitArgs(rawArgs: unknown): ClassifiedGitCommand {
 
   if (subcommand === 'remote') {
     const action = positionals[0]?.toLowerCase() || ''
-    if (!action || action === 'show' || action === 'get-url') return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'remote_fetch_pull')
+    if (!action || action === 'get-url' || (action === 'show' && rest.includes('-n'))) {
+      return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'read_status_log')
+    }
+    if (action === 'show') {
+      // `git remote show <remote>` without `-n` queries the remote server over the network.
+      return okGit(subcommand, normalizedArgs, commandPreview, 'readonly', 'remote_fetch_pull')
+    }
     if (action === 'remove' || action === 'rm' || action === 'prune') return okGit(subcommand, normalizedArgs, commandPreview, 'destructive', 'remote_force_delete')
     return okGit(subcommand, normalizedArgs, commandPreview, 'write', 'remote_push')
   }

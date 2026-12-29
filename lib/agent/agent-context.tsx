@@ -556,6 +556,7 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         runId,
         scopeKey: turnOriginScopeKey,
         scopeLabel: turnOriginScopeLabel,
+        repo: repo || undefined,
         quotedMessage: options?.quotedMessage,
       })
 

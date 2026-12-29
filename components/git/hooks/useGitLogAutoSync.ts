@@ -228,7 +228,9 @@ export function useGitLogAutoSync({
       lastFetchTimeRef.current = now
       try {
         const driver = getGitDriver()
-        await driver.fetch(currentRepo, { all: true, prune: true })
+        // In Edge mode, avoid background-fetching all remote branches/tags on every open (large repos hold the exclusive Web Lock).
+        const fetchAll = getDriverMode() !== 'edge'
+        await driver.fetch(currentRepo, { all: fetchAll, prune: true })
         fetchFailuresRef.current = 0
         nextFetchAllowedAtRef.current = 0
         lastSyncCompletedAtRef.current = Date.now()

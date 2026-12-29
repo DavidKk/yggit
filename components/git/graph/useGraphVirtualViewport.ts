@@ -5,6 +5,7 @@ import { type Ref, useCallback, useLayoutEffect, useMemo, useRef, useState } fro
 import { type graphScene, ROW } from '@/lib/git/graph-scene'
 import type { GitHistorySegment } from '@/lib/git/history-segments'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitStash, type GitWorktree } from '@/lib/git/types'
+import { measureUnobscuredScrollViewport } from '@/lib/git/unobscured-viewport'
 
 const BUCKET_ROWS = 4
 const OVERSCAN_ROWS = 16
@@ -179,12 +180,14 @@ export function useGraphVirtualViewport({
         if (rowIndex >= 0) {
           const rowTop = segTop + rowIndex * ROW
           const viewHeight = el.clientHeight > 0 ? el.clientHeight : ROW * FALLBACK_VIEWPORT_ROWS
+          const { topOffset, bottomInset, visibleHeight } = measureUnobscuredScrollViewport(el, viewHeight)
           if (align === 'center') {
-            el.scrollTop = Math.max(0, rowTop - Math.max(0, (viewHeight - ROW) / 2))
-          } else if (rowTop < el.scrollTop) {
-            el.scrollTop = rowTop
-          } else if (rowTop + ROW > el.scrollTop + viewHeight) {
-            el.scrollTop = rowTop + ROW - viewHeight
+            const desiredTopInView = topOffset + Math.max(0, (visibleHeight - ROW) / 2)
+            el.scrollTop = Math.max(0, rowTop - desiredTopInView)
+          } else if (rowTop < el.scrollTop + topOffset) {
+            el.scrollTop = Math.max(0, rowTop - topOffset)
+          } else if (rowTop + ROW > el.scrollTop + viewHeight - bottomInset) {
+            el.scrollTop = Math.max(0, rowTop + ROW - (viewHeight - bottomInset))
           }
           measureViewport()
           return true

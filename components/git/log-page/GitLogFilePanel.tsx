@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { type Dispatch, type SetStateAction, useMemo, useState } from 'react'
-import { LuFileClock, LuFileCode, LuFingerprint, LuFolderGit2, LuFolderSync, LuGitCommitHorizontal, LuListTree, LuRows3, LuShieldAlert, LuX } from 'react-icons/lu'
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react'
+import { LuFileClock, LuFileCode, LuFingerprint, LuFolderGit2, LuFolderSync, LuGitCommitHorizontal, LuGlobe, LuListTree, LuRows3, LuShieldAlert, LuX } from 'react-icons/lu'
 
 import { BrandMark } from '@/components/BrandLogo'
 import { BranchCompareHeader } from '@/components/git/commit-panel/BranchCompareHeader'
@@ -27,8 +27,10 @@ import { Button, SegmentedNav, Spinner, Tooltip } from '@/components/sk'
 import type { BranchComparisonDiffRequest } from '@/lib/git/branch-compare'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { useModeHref } from '@/lib/git/driver'
+import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import type { MrDetailLogNavigation } from '@/lib/git/mr-links'
 import type { PlatformMergeRequestDetail } from '@/lib/git/platform-mr-types'
+import { hasUserPlatformTokenForRepo, probeRemoteHostCapability } from '@/lib/git/remote-readonly-client'
 import type { GitCommit, GitFileChange, GitLogView } from '@/lib/git/types'
 
 export function GitLogFilePanel({
@@ -470,9 +472,40 @@ export function GitLogNoRepoState({
   const isHandleMissing = Boolean(error && error.includes('RESOURCE_UNRESOLVED'))
   const isPermExpired = Boolean(error && !isHandleMissing && error.includes('PERMISSION_REQUIRED'))
   const isReauth = isPermExpired
-  const urlTarget = useMemo(() => extractSharedLinkTargetFromLocation(), [])
+  const modeHref = useModeHref()
+  const [urlTarget, setUrlTarget] = useState<SharedLinkTargetInfo | null>(null)
+  useEffect(() => {
+    setUrlTarget(extractSharedLinkTargetFromLocation())
+  }, [])
   const sharedTarget = sharedTargetOverride === undefined ? urlTarget : sharedTargetOverride
   const hasSharedTarget = Boolean(sharedTarget?.repoName)
+  const [onlineCap, setOnlineCap] = useState<{ allowed: boolean; hasToken: boolean; host: string } | null>(null)
+
+  useEffect(() => {
+    const remoteUrl = sharedTarget?.remoteUrl
+    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) {
+      setOnlineCap(null)
+      return
+    }
+    let cancelled = false
+    let host = ''
+    try {
+      host = new URL(remoteUrl).hostname.toLowerCase()
+    } catch {
+      return
+    }
+    void Promise.all([probeRemoteHostCapability(remoteUrl), hasUserPlatformTokenForRepo(remoteUrl)])
+      .then(([cap, hasToken]) => {
+        if (!cancelled) setOnlineCap({ allowed: cap.allowed, hasToken, host })
+      })
+      .catch(() => {
+        if (!cancelled) setOnlineCap(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sharedTarget?.remoteUrl])
+
   const shortCommit = sharedTarget?.commitHash ? sharedTarget.commitHash.slice(0, 7) : ''
   const primaryLabel = isReauth
     ? t('git.project.reauthorizeLocal')
@@ -591,6 +624,23 @@ export function GitLogNoRepoState({
               {isReauth ? <LuFolderSync className="size-4" aria-hidden /> : <LuFolderGit2 className="size-4" aria-hidden />}
               {primaryLabel}
             </Button>
+            {onlineCap?.allowed ? (
+              <Link
+                href={modeHref('/settings/auth')}
+                onClick={() => {
+                  if (typeof window !== 'undefined') saveLastGitUrl(window.location.pathname + window.location.search)
+                }}
+                data-testid="allowlisted-remote-auth-link"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-panel px-4 text-sm font-medium text-ink transition-colors hover:border-accent/45 hover:bg-accent/8 hover:text-accent"
+              >
+                <LuGlobe className="size-4 shrink-0 text-accent" aria-hidden="true" />
+                <span>
+                  {onlineCap.hasToken
+                    ? t('git.page.remoteViewOnlineBtn') || 'View online (read-only)'
+                    : t('git.page.remoteAuthOnlineBtn', { host: onlineCap.host }) || `Authorize ${onlineCap.host}`}
+                </span>
+              </Link>
+            ) : null}
             {hasProjects ? (
               <Button variant="default" size="md" className="h-10 rounded-lg px-4 text-sm" onClick={onOpenMenu}>
                 {t('git.project.switcher')}

@@ -19,7 +19,7 @@ export interface SpotlightContextValue {
   currentTarget: SpotlightTarget | null
   focusedHash: string | null
   codeAnnotation: AgentCodeAnnotation | null
-  setSpotlightTargets: (targets: SpotlightTarget[]) => void
+  setSpotlightTargets: (targets: SpotlightTarget[], options?: { notify?: boolean }) => void
   clearSpotlight: () => void
   nextTarget: () => void
   prevTarget: () => void
@@ -208,7 +208,7 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
   }, [targets, currentIndex])
 
   const setSpotlightTargets = useCallback(
-    (newTargets: SpotlightTarget[]) => {
+    (newTargets: SpotlightTarget[], options?: { notify?: boolean }) => {
       const sanitized = (Array.isArray(newTargets) ? newTargets : []).filter((t): t is SpotlightTarget =>
         Boolean(t && typeof t === 'object' && typeof t.hash === 'string' && t.hash.trim())
       )
@@ -216,7 +216,9 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
       setCurrentIndex(0)
       if (sanitized.length > 0) {
         setFocusedHash(sanitized[0].hash)
-        notifyNavigate(sanitized[0].hash)
+        if (options?.notify !== false) {
+          notifyNavigate(sanitized[0].hash)
+        }
       } else {
         setFocusedHash(null)
       }
@@ -389,7 +391,12 @@ export function SpotlightProvider({ children, onNavigateCommit }: { children: Re
 
   const focusTarget = useCallback(
     (hash: string) => {
-      const idx = targets.findIndex((t) => t.hash.toLowerCase() === hash.toLowerCase() || t.shortHash.toLowerCase() === hash.toLowerCase())
+      const needle = hash.trim().toLowerCase()
+      const idx = targets.findIndex((t) => {
+        const th = t.hash.toLowerCase()
+        const ts = t.shortHash.toLowerCase()
+        return th === needle || ts === needle || (needle.length >= 6 && (th.startsWith(needle) || needle.startsWith(th)))
+      })
       if (idx >= 0) {
         setCurrentIndex(idx)
         setFocusedHash(targets[idx].hash)

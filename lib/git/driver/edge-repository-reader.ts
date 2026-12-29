@@ -403,7 +403,11 @@ export class EdgeRepositoryReader {
               continue
             }
             const isInternalIndexOrObjectWrite =
-              (relPath === '.git/index' || relPath.startsWith('.git/index.') || relPath.startsWith('.git/objects')) &&
+              (relPath === '.git/index' ||
+                relPath.startsWith('.git/index.') ||
+                relPath.startsWith('.git/objects') ||
+                relPath.startsWith('.git/refs/remotes') ||
+                relPath === '.git/packed-refs') &&
               (this.internalIndexWriteDepth > 0 || Date.now() <= this.internalIndexGraceUntil)
             if (isInternalIndexOrObjectWrite) {
               continue

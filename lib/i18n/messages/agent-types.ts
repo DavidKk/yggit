@@ -510,6 +510,10 @@ export type GitAgentMessages = TeamCollabMessages &
     authRoleViewer?: string
     authStatusActive?: string
     authStatusDisabled?: string
+    authLoginRequiredToast?: string
+    authPermissionDeniedToast?: string
+    authPermissionDeniedDetailToast?: string
+    authAccountDisabledToast?: string
     authEdgeAdminLabel?: string
     authStatusConfigured?: string
     authStatusNotConfigured?: string
@@ -981,6 +985,7 @@ export type GitAgentMessages = TeamCollabMessages &
     locateBranchTooltip: string
     locateProjectTooltip?: string
     locateCommitTooltip?: string
+    locateCommitInProjectTooltip?: string
     projectStatusSucceeded?: string
     projectStatusUpToDate?: string
     projectStatusSkipped?: string

@@ -115,6 +115,11 @@ export function GitLogHeader({
         >
           {busy ? <Spinner className="size-3.5 shrink-0 text-accent" /> : <LuFolderGit2 className="size-3.5 shrink-0 text-ink-soft" aria-hidden />}
           <span className="min-w-0 truncate text-[0.8125rem] font-semibold">{busy ? t('common.loading') : activeRepoLabel}</span>
+          {view?.readOnlyRemote ? (
+            <span className="shrink-0 rounded border border-accent/35 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+              {t('git.page.readOnlyRemoteBadge') || 'Read-only'}
+            </span>
+          ) : null}
           <LuChevronsUpDown className="size-3.5 shrink-0 text-ink-soft" aria-hidden />
         </Button>
       </Tooltip>

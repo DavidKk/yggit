@@ -24,6 +24,7 @@ import {
 } from '@/lib/git/indexeddb-handles'
 import { remoteIdentity, uniqueLocalProject } from '@/lib/git/project-access'
 import { listRemoteGroup } from '@/lib/git/remote-groups'
+import { tryFetchAllowlistedRemoteBlob, tryFetchAllowlistedRemoteCommit, tryFetchAllowlistedRemoteLog } from '@/lib/git/remote-readonly-client'
 import { parseRemoteUrl } from '@/lib/git/temporary-store'
 import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
 import { logWarn } from '@/lib/logger'
@@ -47,6 +48,7 @@ import {
   renameEdgeRemote,
   setEdgeRemoteUrl,
 } from './edge-git-refs'
+import { runEdgeStash } from './edge-git-stash'
 import { commitEdgeChanges, fetchEdgeRepo, fixEdgeCaseIssues, pullEdgeRepo, pushEdgeRepo, readEdgeLastCommit, stageEdgeFiles, unstageEdgeFiles } from './edge-git-write'
 import { broadcastEdgeRepoMutation, subscribeEdgeRepoMutations, withEdgeRepoWriteLock } from './edge-repo-lock'
 import { EdgeRepositoryReader } from './edge-repository-reader'
@@ -232,7 +234,14 @@ export class EdgeGitDriver implements IGitDriver {
       return await readRemoteGitLog(resolvedRepo, options.branch || options.ref, options.skip, options.take)
     }
 
-    // 2. Pure-browser directory handle reader
+    // 2. Allowlisted self-hosted remote read-only API (zero local checkout required when user holds platform token)
+    const remoteLog = await tryFetchAllowlistedRemoteLog(resolvedRepo, { branch: options.branch || options.ref, skip: options.skip, take: options.take, signal: options.signal })
+    if (remoteLog) {
+      options.onProgress?.('Fetching remote Git repository history...')
+      return remoteLog
+    }
+
+    // 3. Pure-browser directory handle reader
     const reader = await this.repository(resolvedRepo)
     return await readClientLogFallback(reader, options, resolvedRepo)
   }
@@ -249,6 +258,8 @@ export class EdgeGitDriver implements IGitDriver {
       if (gh && !resolvedRepo.startsWith('edge_')) {
         return await readRemoteCommitChanges(resolvedRepo, hash, options)
       }
+      const remoteCommit = await tryFetchAllowlistedRemoteCommit(resolvedRepo, { hash, file: options.file, tree: options.tree })
+      if (remoteCommit) return remoteCommit
 
       const reader = await this.repository(resolvedRepo)
       return await reader.readChanges(options)
@@ -265,6 +276,8 @@ export class EdgeGitDriver implements IGitDriver {
         const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
         return { content: binary ? '' : new TextDecoder().decode(blob.bytes), binary }
       }
+      const remoteBlob = await tryFetchAllowlistedRemoteBlob(resolvedRepo, { hash, path })
+      if (remoteBlob) return remoteBlob
 
       return (await this.repository(resolvedRepo)).readBlob(hash, path)
     })
@@ -581,8 +594,8 @@ export class EdgeGitDriver implements IGitDriver {
     })
   }
 
-  async stash(_repo: string, _options: GitStashOptions): Promise<{ ok: boolean; message: string }> {
-    this.unsupportedInEdge('Stash')
+  async stash(repo: string, options: GitStashOptions): Promise<{ ok: boolean; message: string }> {
+    return this.withLockedRepo(repo, (reader) => runEdgeStash(reader, options), { requireLocalAction: 'Stash', invalidateLogs: true })
   }
 
   async addWorktree(_repo: string, _path: string, _branch?: string): Promise<{ ok: boolean; message: string }> {

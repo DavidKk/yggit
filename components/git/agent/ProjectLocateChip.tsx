@@ -28,6 +28,13 @@ function useOptionalRouter(): ReturnType<typeof useRouter> | null {
   }
 }
 
+export function hasTextSelectionInside(element: HTMLElement | null): boolean {
+  if (!element || typeof window === 'undefined') return false
+  const sel = window.getSelection()
+  if (!sel || sel.isCollapsed || !sel.toString().trim()) return false
+  return Boolean((sel.anchorNode && element.contains(sel.anchorNode)) || (sel.focusNode && element.contains(sel.focusNode)))
+}
+
 /**
  * Clickable project marker chip that identifies a repository with a folder-git icon
  * and switches the active view directly to that project on click.
@@ -43,9 +50,8 @@ export function ProjectLocateChip({ project, inlineCode = false, bold = false, t
   const ariaLabel = t('gitAgent.locateProjectTooltip', { project: displayName }) || `Switch to project ${displayName}`
   const tooltipText = resolved.localPath || resolved.httpsUrl ? `${ariaLabel} · ${resolved.localPath || resolved.httpsUrl}` : ariaLabel
 
-  const handleClick = (e: React.MouseEvent) => {
-    const sel = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() : ''
-    if (sel) return
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (hasTextSelectionInside(e.currentTarget)) return
     e.preventDefault()
     e.stopPropagation()
     const pathname = typeof window !== 'undefined' ? window.location.pathname : ''

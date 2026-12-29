@@ -167,6 +167,8 @@ function sanitizeMessages(messages: AgentChatMessage[]): AgentChatMessage[] {
     if (msg.sessionId) clean.sessionId = msg.sessionId
     if (msg.runId) clean.runId = msg.runId
     if (msg.traceId) clean.traceId = msg.traceId
+    if (msg.scopeKey) clean.scopeKey = msg.scopeKey
+    if (msg.scopeLabel) clean.scopeLabel = msg.scopeLabel
     if (msg.executionMode) clean.executionMode = msg.executionMode
     if (msg.parentTaskRunId) clean.parentTaskRunId = msg.parentTaskRunId
     if (typeof msg.durationMs === 'number') clean.durationMs = msg.durationMs

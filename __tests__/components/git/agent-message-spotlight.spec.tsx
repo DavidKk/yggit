@@ -62,12 +62,13 @@ describe('Agent message spotlight persistence and replay button', () => {
     expect(compacted[0].sidebarSpotlightTargets).toBeUndefined()
   })
 
-  it('toggles message spotlight highlights on/off and disables when activeRepo differs', async () => {
+  it('toggles message spotlight highlights on/off and switches project when activeRepo differs', async () => {
     const message: AgentChatMessage = {
       id: 'msg-2',
       role: 'assistant',
       content: 'Listed branches.',
       spotlightRepo: '/tmp/repo-a',
+      spotlightTargets: [{ hash: 'f4f37308abcdef', shortHash: 'f4f37308', role: 'primary', evidenceGrade: 'Fact', reason: 'HEAD' }],
       sidebarSpotlightTargets: [
         { section: 'remote', id: 'origin/hotfix/r1', role: 'related', evidenceGrade: 'Fact', reason: 'Hotfix' },
         { section: 'local', id: 'hotfix/l1', role: 'primary', evidenceGrade: 'Fact', reason: 'Hotfix' },
@@ -83,6 +84,8 @@ describe('Agent message spotlight persistence and replay button', () => {
       React.useEffect(() => ctx.registerSidebarLocateHandler?.(onLocate), [ctx])
       return <AgentMessageSpotlightButton message={message} activeRepo={activeRepo} variant="action" />
     }
+
+    window.history.replaceState(null, '', '/local/git')
 
     await act(async () => {
       root.render(
@@ -114,6 +117,10 @@ describe('Agent message spotlight persistence and replay button', () => {
     expect(sidebarCount).toBe(0)
     expect(btn?.getAttribute('aria-pressed')).toBe('false')
 
+    const openEvents: Array<{ target: string; locate?: string }> = []
+    const onOpenProject = (e: Event) => openEvents.push((e as CustomEvent<{ target: string; locate?: string }>).detail)
+    window.addEventListener('yggit:open_project', onOpenProject)
+
     await act(async () => {
       root.render(
         <SpotlightProvider>
@@ -122,7 +129,13 @@ describe('Agent message spotlight persistence and replay button', () => {
       )
     })
 
-    const disabledBtn = host.querySelector('button')
-    expect(disabledBtn?.disabled).toBe(true)
+    const switchBtn = host.querySelector('button')
+    expect(switchBtn?.disabled).toBe(false)
+    expect(switchBtn?.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => {
+      switchBtn?.click()
+    })
+    window.removeEventListener('yggit:open_project', onOpenProject)
+    expect(openEvents).toEqual([{ target: '/tmp/repo-a', locate: 'f4f37308abcdef', spotlight: true }])
   })
 })

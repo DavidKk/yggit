@@ -7,7 +7,7 @@ import { WorkspaceHeader } from '@/components/layout/WorkspaceHeader'
 import { WorkspaceHeaderProvider } from '@/components/layout/WorkspaceHeaderContext'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
 import { getServerAuthSession } from '@/lib/auth/server-session'
-import { driverModeFromPathname, stripLocalPrefix } from '@/lib/git/route-mode'
+import { stripLocalPrefix } from '@/lib/git/route-mode'
 import { getClientTeamBindingStatus } from '@/services/team/client-binding'
 
 export const metadata: Metadata = {
@@ -17,11 +17,12 @@ export const metadata: Metadata = {
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { status, pathname } = await getServerAuthSession()
+  const teamBinding = getClientTeamBindingStatus()
+  const isTeamBound = Boolean(teamBinding.serverOrigin && !teamBinding.paused)
   const isAdminTarget = stripLocalPrefix(pathname || '').startsWith('/admin')
 
   if (isAdminTarget) {
     // In Personal/Desktop Client mode, /admin requires an active Team Server session (or explicit env-locked auth).
-    const teamBinding = getClientTeamBindingStatus()
     if (teamBinding.serverOrigin && !teamBinding.connected) {
       const targetNext = pathname && pathname !== '/admin' ? pathname : '/admin/users'
       redirect(`/login?next=${encodeURIComponent(targetNext)}`)
@@ -30,7 +31,11 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
       const targetNext = pathname && pathname !== '/admin' ? pathname : '/admin/users'
       redirect(`/login?next=${encodeURIComponent(targetNext)}`)
     }
-  } else if (process.env.YGGIT_AUTH_REQUIRED === '1' && driverModeFromPathname(pathname) === 'edge' && status.authEnabled && !status.user) {
+  } else if (isTeamBound && !teamBinding.connected) {
+    // In Team mode, unauthenticated users must not see Git log, workdesk, or any workspace content.
+    const nextParam = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : ''
+    redirect(`/login${nextParam}`)
+  } else if (process.env.YGGIT_AUTH_REQUIRED === '1' && status.authEnabled && !status.user) {
     const nextParam = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : ''
     redirect(`/login${nextParam}`)
   }

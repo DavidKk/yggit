@@ -125,9 +125,8 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
   }
 
   if (toolName === 'open_project') {
-    const needle = String(args.nameOrPath || '')
-      .trim()
-      .toLowerCase()
+    const rawQuery = String(args.nameOrPath || '').trim()
+    const needle = rawQuery.toLowerCase()
     if (!needle) {
       return { ok: false, result: { error: '请提供要打开的项目名称或路径' } }
     }
@@ -136,6 +135,28 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
       let matched = projects.find((p) => p.name.toLowerCase() === needle || p.id.toLowerCase() === needle || (p.localPath && p.localPath.toLowerCase() === needle))
       if (!matched) {
         matched = projects.find((p) => p.name.toLowerCase().includes(needle) || (p.localPath && p.localPath.toLowerCase().includes(needle)))
+      }
+      let resolvedWorktreePath: string | undefined
+      if (!matched && /[/\\]/.test(rawQuery)) {
+        const normalizedQuery = rawQuery.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+        const baseName = normalizedQuery.split('/').pop() || ''
+        if (baseName) {
+          const candidates = projects.filter((p) => p.localPath && p.name.toLowerCase() === baseName)
+          const driver = getGitDriver()
+          for (const candidate of candidates) {
+            try {
+              const log = await driver.readLog({ repo: candidate.localPath!, fast: true })
+              const wtMatch = log.worktrees.find((wt) => wt.path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === normalizedQuery)
+              if (wtMatch) {
+                matched = candidate
+                resolvedWorktreePath = wtMatch.path
+                break
+              }
+            } catch {
+              // Skip unreadable candidate repos during linked worktree lookup
+            }
+          }
+        }
       }
       if (!matched) {
         return {
@@ -147,12 +168,20 @@ export async function executeClientOrMcpTool(toolName: string, args: Record<stri
         }
       }
       const target = projectOpenTarget(matched) || matched.localPath || matched.httpsUrl || ''
-      const url = `/git/l_${matched.id}`
+      const url = resolvedWorktreePath ? `/git/l_${matched.id}?wt=${encodeURIComponent(resolvedWorktreePath)}` : `/git/l_${matched.id}`
       return {
         ok: true,
         result: {
-          message: `已为您打开项目 "${matched.name}"`,
-          project: { id: matched.id, name: matched.name, group: matched.group, localPath: matched.localPath, target, url },
+          message: resolvedWorktreePath ? `已为您打开项目 "${matched.name}" 的工作区` : `已为您打开项目 "${matched.name}"`,
+          project: {
+            id: matched.id,
+            name: matched.name,
+            group: matched.group,
+            localPath: matched.localPath,
+            target,
+            url,
+            ...(resolvedWorktreePath ? { worktreePath: resolvedWorktreePath } : {}),
+          },
         },
         projectNavigation: { project: matched, target, url },
       }

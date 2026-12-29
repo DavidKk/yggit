@@ -95,11 +95,31 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
     const viewer = createBuiltinUser({ username: 'alice', displayName: 'Alice', password: 'alice-password', role: 'viewer' })
     const dev = createBuiltinUser({ username: 'bob', displayName: 'Bob', password: 'bob-password', role: 'developer' })
 
-    const unauthReq = new Request('http://localhost/api/git/log')
-    await expect(assertAuthorizedRequest(unauthReq, 'get:/api/git/log')).rejects.toThrow(/Authentication required/)
+    // Personal Local and unconnected Edge never require login when YGGIT_AUTH_REQUIRED is unset and no Team Server is bound,
+    // while still resolving signed-in user identity and protecting /api/auth/* management routes.
+    const localUnauthReq = new Request('http://localhost/api/pick', { headers: { referer: 'http://localhost:9009/local/git' } })
+    await expect(assertAuthorizedRequest(localUnauthReq, 'post:/api/pick')).resolves.toBeNull()
+    const edgeProxyReq = new Request('http://localhost/api/git-proxy/github.com/org/repo.git/info/refs', {
+      headers: { referer: 'http://localhost:9009/git' },
+    })
+    await expect(assertAuthorizedRequest(edgeProxyReq, 'proxy:git')).resolves.toBeNull()
+    const localStatus = await getAuthSessionStatus(localUnauthReq)
+    expect(localStatus.authEnabled).toBe(false)
+    expect(localStatus.user).toBeNull()
 
     const aliceLogin = await loginWithBuiltinCredentials('alice', 'alice-password')
     const aliceCookie = aliceLogin.cookieHeader.split(';')[0]
+    const aliceLocalReq = new Request('http://localhost/api/git/log', {
+      headers: { cookie: aliceCookie, referer: 'http://localhost:9009/local/git' },
+    })
+    await expect(assertAuthorizedRequest(aliceLocalReq, 'get:/api/git/log')).resolves.toMatchObject({ username: 'alice' })
+    await expect(assertAuthorizedRequest(new Request('http://localhost/api/auth/users'), 'post:/api/auth/users')).rejects.toThrow(/Authentication required/)
+
+    // Explicit YGGIT_AUTH_REQUIRED=1 enforces full RBAC across all routes.
+    process.env.YGGIT_AUTH_REQUIRED = '1'
+    const unauthReq = new Request('http://localhost/api/git/log')
+    await expect(assertAuthorizedRequest(unauthReq, 'get:/api/git/log')).rejects.toThrow(/Authentication required/)
+
     const aliceReq = new Request('http://localhost/api/git/log', { headers: { cookie: aliceCookie } })
 
     await expect(assertAuthorizedRequest(aliceReq, 'get:/api/git/log')).resolves.toMatchObject({ username: 'alice' })
@@ -123,10 +143,8 @@ describe('Toggleable Auth, Built-in SQLite RBAC, and External Adapters', () => {
     await logoutFromRequest(bobReq)
     await expect(assertAuthorizedRequest(bobReq, 'get:/api/git/log')).rejects.toThrow(/Authentication required/)
 
-    // Pure browser Edge routes (e.g. /git) bypass local SQLite auth.db unless YGGIT_AUTH_REQUIRED=1 is explicitly set
-    const edgeProxyReq = new Request('http://localhost/api/git-proxy/github.com/org/repo.git/info/refs', {
-      headers: { referer: 'http://localhost:9009/git' },
-    })
+    // Unsetting YGGIT_AUTH_REQUIRED restores zero-login bypass for Edge routes
+    delete process.env.YGGIT_AUTH_REQUIRED
     await expect(assertAuthorizedRequest(edgeProxyReq, 'proxy:git')).resolves.toBeNull()
 
     // Protect last active admin

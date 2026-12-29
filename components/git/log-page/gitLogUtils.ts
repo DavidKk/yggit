@@ -3,6 +3,7 @@ import { buildPendingCommitPlaceholder } from '@/lib/git/history-segments'
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
 import { GIT_WORKTREE_COMMIT, GIT_WORKTREE_HASH, type GitCommit, type GitLogView, type GitProjectView, type GitSelection, gitStashAsCommit } from '@/lib/git/types'
+import { readGitUiPref, repoPrefKey, writeGitUiPref } from '@/lib/git/ui-prefs'
 
 export type GitLogPageProps = {
   initial: GitLogView | { error: string; repo: string }
@@ -80,10 +81,18 @@ export function highlightOf(view: GitLogView, selection: GitSelection): string {
   return ''
 }
 
+export function findMatchingCommitHash(commits: ReadonlyArray<GitCommit>, rawHash?: string): string | undefined {
+  const needle = rawHash?.trim().toLowerCase()
+  if (!needle) return undefined
+  const hit = commits.find((c) => c.hash.toLowerCase() === needle || c.short.toLowerCase() === needle || c.hash.toLowerCase().startsWith(needle))
+  return hit?.hash
+}
+
 export function syncApplyViewUrl({
   next,
   projects,
   isRepoSwitch,
+  locatedHash,
   selectedHash,
   selectedFile,
   shareView,
@@ -93,6 +102,7 @@ export function syncApplyViewUrl({
   next: GitLogView
   projects: GitProjectView[]
   isRepoSwitch: boolean
+  locatedHash?: string
   selectedHash?: string
   selectedFile?: string
   shareView?: GitShareViewMode
@@ -104,9 +114,10 @@ export function syncApplyViewUrl({
   window.dispatchEvent(new CustomEvent('yggit:clear_searches', { detail: { repo: next.repo } }))
   const matchProject = projects.find((p) => p.localPath === next.repo || p.id === next.repo || (next.repo && p.localPath && next.repo.endsWith(p.localPath)))
   const remoteUrl = matchProject?.httpsUrl || next.remoteUrl || next.remoteSources?.find((r) => r.name === 'origin')?.url || next.remoteSources?.[0]?.url
+  const effectiveHash = locatedHash || (isRepoSwitch ? undefined : selectedHash || undefined)
   const canonical = makeShareUrl(remoteUrl || next.repo, {
     remoteUrl,
-    hash: isRepoSwitch ? undefined : selectedHash || undefined,
+    hash: effectiveHash,
     file: isRepoSwitch ? undefined : selectedFile || undefined,
     view: isRepoSwitch ? undefined : shareView,
     scope: isRepoSwitch ? undefined : worktreeScope,
@@ -116,6 +127,35 @@ export function syncApplyViewUrl({
   if (canonical && currentTarget !== canonical) {
     window.history.replaceState(window.history.state, '', canonical)
   }
+}
+
+export function prepareAppliedGitLogView({
+  next,
+  prevRepo,
+  rawLocate,
+  projects,
+  selectedHash,
+  selectedFile,
+  shareView,
+  worktreeScope,
+  branch,
+}: {
+  next: GitLogView
+  prevRepo?: string
+  rawLocate?: string
+  projects: GitProjectView[]
+  selectedHash?: string
+  selectedFile?: string
+  shareView?: GitShareViewMode
+  worktreeScope?: 'unstaged' | 'staged'
+  branch?: string
+}) {
+  const isRepoSwitch = Boolean(prevRepo && prevRepo !== next.repo && !prevRepo.includes(next.repo) && !next.repo.includes(prevRepo))
+  const nextSelection = readGitUiPref(repoPrefKey(next.repo, 'selection'), isGitSelection) || selectionFor(next)
+  const locatedHash = findMatchingCommitHash(next.commits, rawLocate)
+  writeGitUiPref(repoPrefKey(next.repo, 'sectionQueries'), {})
+  syncApplyViewUrl({ next, projects, isRepoSwitch, locatedHash, selectedHash, selectedFile, shareView, worktreeScope, branch })
+  return { isRepoSwitch, nextSelection, locatedHash }
 }
 
 export function resolveBaseSelectedCommit(view: GitLogView | null, commits: GitCommit[], selectedHash: string, selection: GitSelection): GitCommit | null {

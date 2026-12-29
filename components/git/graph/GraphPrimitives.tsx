@@ -3,6 +3,7 @@
 import { Fragment, memo, type ReactNode, type Ref, useMemo } from 'react'
 
 import { type FloatingAnchor, type refChips } from '@/components/git/RefChipsCell'
+import { hasSpotlightHashMatch } from '@/lib/agent/spotlight-types'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import type { GraphLayoutState } from '@/lib/git/graph'
 import { DOT, type graphScene, isHighlightedStroke, laneColor, type Stroke } from '@/lib/git/graph-scene'
@@ -279,7 +280,7 @@ function coalesceStrokes(strokes: Stroke[], lineageHashes?: Set<string> | null, 
 
     const isLineage = isHighlightedStroke(stroke, lineageHashes)
     const isSpotlight = Boolean(
-      hasSpotlight && strokeMatchesEdge(stroke, (edge) => Boolean(spotlightHashes?.has(edge.childHash.toLowerCase()) && spotlightHashes?.has(edge.parentHash.toLowerCase())))
+      hasSpotlight && strokeMatchesEdge(stroke, (edge) => hasSpotlightHashMatch(spotlightHashes, edge.childHash) && hasSpotlightHashMatch(spotlightHashes, edge.parentHash))
     )
     const isBranch = Boolean(hasBranch && strokeMatchesEdge(stroke, (edge) => Boolean(branchHashes?.has(edge.childHash) && branchHashes?.has(edge.parentHash))))
     const isHighlighted = hasBranch ? isBranch : isLineage || isSpotlight

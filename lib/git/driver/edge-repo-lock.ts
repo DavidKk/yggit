@@ -6,6 +6,12 @@ interface EdgeLockStore {
 
 const EDGE_LOCK_STORE_SYMBOL = Symbol.for('yggit.edgeRepoWriteLockStore')
 const EDGE_SYNC_CHANNEL = 'yggit:edge:repo-sync'
+export const DEFAULT_EDGE_LOCK_WAIT_TIMEOUT_MS = 15_000
+
+export interface EdgeRepoLockOptions {
+  /** Maximum milliseconds to wait to acquire the exclusive Web Lock before failing fast. */
+  lockWaitTimeoutMs?: number
+}
 
 function getEdgeLockStore(): EdgeLockStore {
   const globalRecord = globalThis as Record<symbol, EdgeLockStore | undefined>
@@ -67,12 +73,44 @@ async function withInProcessQueue<T>(lockKey: string, fn: () => Promise<T>): Pro
 /**
  * Serialize mutating EdgeGitDriver repository writes both within the current tab (FIFO queue)
  * and across browser tabs sharing the same IndexedDB directory handle via Web Locks API (`navigator.locks`).
+ * Fails fast with `LOCK_TIMEOUT` if acquiring the Web Lock exceeds `lockWaitTimeoutMs` (default 15s)
+ * so stalled background syncs or peer tabs never freeze the UI indefinitely.
  */
-export async function withEdgeRepoWriteLock<T>(repoId: string, fn: () => Promise<T>): Promise<T> {
+export async function withEdgeRepoWriteLock<T>(repoId: string, fn: () => Promise<T>, options?: EdgeRepoLockOptions): Promise<T> {
   const lockKey = resolveEdgeRepoLockKey(repoId)
+  const waitTimeoutMs = options?.lockWaitTimeoutMs ?? DEFAULT_EDGE_LOCK_WAIT_TIMEOUT_MS
   return withInProcessQueue(lockKey, async () => {
     const locks = typeof globalThis.navigator !== 'undefined' ? globalThis.navigator?.locks : undefined
     if (locks && typeof locks.request === 'function') {
+      if (waitTimeoutMs > 0 && typeof AbortController !== 'undefined') {
+        const controller = new AbortController()
+        let lockAcquired = false
+        let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+          if (!lockAcquired) {
+            controller.abort(new Error(`LOCK_TIMEOUT: Timed out waiting for repository lock "${lockKey}". Another tab or background sync may still be running; please retry.`))
+          }
+        }, waitTimeoutMs)
+        const clearWaitTimer = () => {
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+        }
+        try {
+          return await locks.request(lockKey, { mode: 'exclusive', signal: controller.signal }, async () => {
+            lockAcquired = true
+            clearWaitTimer()
+            return await fn()
+          })
+        } catch (err) {
+          if (!lockAcquired && controller.signal.aborted && controller.signal.reason instanceof Error) {
+            throw controller.signal.reason
+          }
+          throw err
+        } finally {
+          clearWaitTimer()
+        }
+      }
       return await locks.request(lockKey, { mode: 'exclusive' }, fn)
     }
     return await fn()

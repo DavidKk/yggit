@@ -40,12 +40,14 @@ import {
 export class AuthHttpError extends Error {
   readonly status: number
   readonly code: string
+  readonly details?: Record<string, unknown>
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
     super(message)
     this.name = 'AuthHttpError'
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -205,11 +207,32 @@ export async function resolveRequestAuthUser(request: Request): Promise<AuthUser
   return getValidSessionUser(payload.sid)
 }
 
+function isTeamServerBound(): boolean {
+  try {
+    const status = getClientTeamBindingStatus()
+    return Boolean(status.serverOrigin && !status.paused)
+  } catch {
+    return false
+  }
+}
+
+function shouldBypassLocalAuthForPersonalClient(request: Request, policyId: string): boolean {
+  if (process.env.YGGIT_AUTH_REQUIRED === '1') return false
+  if (policyId.includes('/api/auth/')) return false
+  if (isUnprotectedEdgeClientRequest(request)) return true
+  return !isTeamServerBound()
+}
+
+/**
+ * Determine whether the current request is a standalone personal/Edge request that
+ * should not be blocked by a local login wall (still resolving `user` when signed in).
+ */
 export async function getAuthSessionStatus(request?: Request): Promise<AuthSessionStatus> {
   const config = getAuthRuntimeConfig()
-  const bypassSqliteForEdge = process.env.YGGIT_AUTH_REQUIRED !== '1' && Boolean(request && isUnprotectedEdgeClientRequest(request))
-  const authEnabled = bypassSqliteForEdge ? false : config.authEnabled
-  const needsSetup = !bypassSqliteForEdge && config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers() && !isEnvAdminConfigured()
+  const isEdgeBypass = process.env.YGGIT_AUTH_REQUIRED !== '1' && Boolean(request && isUnprotectedEdgeClientRequest(request))
+  const isPersonalBypass = process.env.YGGIT_AUTH_REQUIRED !== '1' && !isTeamServerBound()
+  const authEnabled = isEdgeBypass || isPersonalBypass ? false : config.authEnabled
+  const needsSetup = !isEdgeBypass && config.storageAvailable && config.authMode === 'builtin' && !hasAnyBuiltinUsers() && !isEnvAdminConfigured()
   const user = request ? await resolveRequestAuthUser(request) : null
 
   return {
@@ -247,13 +270,13 @@ function isUnprotectedEdgeClientRequest(request: Request): boolean {
   }
 }
 
-/** Enforce login and RBAC permission check when authentication is enabled. */
+/** Enforce login and RBAC permission check when authentication is enabled (Team / explicit override). */
 export async function assertAuthorizedRequest(request: Request, policyId: string): Promise<AuthUser | null> {
   const config = getAuthRuntimeConfig()
   if (!config.authEnabled) return null
-  // Pure browser Edge routes never require login unless explicitly locked by YGGIT_AUTH_REQUIRED=1
-  if (process.env.YGGIT_AUTH_REQUIRED !== '1' && !policyId.includes('/api/auth/') && isUnprotectedEdgeClientRequest(request)) {
-    return null
+  // Pure personal local and unconnected Edge routes never require login; keep resolving signed-in user identity.
+  if (shouldBypassLocalAuthForPersonalClient(request, policyId)) {
+    return await resolveRequestAuthUser(request)
   }
 
   const requiredPerm = resolveRequiredPermissionForPolicy(policyId)
@@ -261,10 +284,13 @@ export async function assertAuthorizedRequest(request: Request, policyId: string
 
   const user = await resolveRequestAuthUser(request)
   if (!user) {
-    throw new AuthHttpError(401, 'UNAUTHORIZED', 'Authentication required')
+    throw new AuthHttpError(401, 'UNAUTHORIZED', 'Authentication required', { reason: 'login_required' })
   }
   if (!user.permissions.includes(requiredPerm)) {
-    throw new AuthHttpError(403, 'FORBIDDEN', `Permission "${requiredPerm}" is required`)
+    throw new AuthHttpError(403, 'FORBIDDEN', `Permission "${requiredPerm}" is required`, {
+      reason: 'permission_denied',
+      requiredPermission: requiredPerm,
+    })
   }
   return user
 }

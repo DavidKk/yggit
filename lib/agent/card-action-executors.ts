@@ -191,9 +191,22 @@ export async function runResolveApprovalCard(params: {
     if (resObj && Array.isArray(resObj.droppedNames)) {
       const names = (resObj.droppedNames as string[]).filter(Boolean)
       summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
-    } else if (resObj && Array.isArray(resObj.deletedNames)) {
+    } else if (resObj && Array.isArray(resObj.deletedNames) && resObj.deletedNames.length > 0) {
       const names = (resObj.deletedNames as string[]).filter(Boolean)
-      summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')
+      if (names.length > 0) summaries.push(`${names.length}: ${names.join(' · ')}`)
+    } else if (resObj && Array.isArray(resObj.failed) && resObj.failed.length > 0 && !r.ok) {
+      const failLines = (resObj.failed as Array<string | { name?: unknown; branch?: unknown; error?: unknown; message?: unknown }>)
+        .map((item) => {
+          if (typeof item === 'string') return item.trim()
+          if (item && typeof item === 'object') {
+            const label = typeof item.name === 'string' ? item.name : typeof item.branch === 'string' ? item.branch : ''
+            const reason = typeof item.error === 'string' ? item.error : typeof item.message === 'string' ? item.message : ''
+            return [label, reason].filter(Boolean).join(': ')
+          }
+          return ''
+        })
+        .filter(Boolean)
+      if (failLines.length > 0) summaries.push(failLines.join('\n'))
     } else if (resObj && Array.isArray(resObj.droppedIds)) {
       const names = (resObj.droppedIds as string[]).map((id) => candidateLabels.get(id) ?? id)
       summaries.push(names.length > 0 ? `${names.length}: ${names.join(' · ')}` : '')

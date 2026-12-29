@@ -344,7 +344,7 @@ export function DevEmbeddingPlayground() {
                     clearable
                     value={presetFilter}
                     onChange={(e) => setPresetFilter(e.target.value)}
-                    placeholder={`搜索用例 (${EMBEDDING_EVAL_PRESET_CASES.length})...`}
+                    placeholder={`Filter cases (${EMBEDDING_EVAL_PRESET_CASES.length})...`}
                   />
                 </div>
                 <Button
@@ -362,7 +362,7 @@ export function DevEmbeddingPlayground() {
 
               <ScrollArea className="min-h-0 flex-1">
                 {filteredPresets.length === 0 ? (
-                  <EmptyState className="py-10" title="无匹配用例" message="调整搜索词或清空筛选条件" />
+                  <EmptyState className="py-10" title="No matching cases" message="Adjust the filter query or clear the search box." />
                 ) : (
                   <div className="divide-y divide-line/60">
                     {filteredPresets.map((preset) => {
@@ -501,7 +501,7 @@ export function DevEmbeddingPlayground() {
                     )}
                     {batchSummary && (
                       <Badge size="mini" dot={false} tone={batchSummary.bm25Hits === batchSummary.total ? 'ok' : 'warn'} className="px-1.5">
-                        批量 {batchSummary.bm25Hits}/{batchSummary.total}
+                        Batch {batchSummary.bm25Hits}/{batchSummary.total}
                       </Badge>
                     )}
                     <span className="text-ink-soft">
@@ -591,7 +591,12 @@ export function DevEmbeddingPlayground() {
                     </tbody>
                   </table>
                 ) : (
-                  <EmptyState className="py-12" icon={<LuX className="size-6 opacity-40" />} title="暂无检索结果" message="选择左侧测试用例或输入查询运行对比" />
+                  <EmptyState
+                    className="py-12"
+                    icon={<LuX className="size-6 opacity-40" />}
+                    title="No results yet"
+                    message="Pick a test case on the left or enter a query to compare retrieval."
+                  />
                 )}
               </ScrollArea>
             </section>

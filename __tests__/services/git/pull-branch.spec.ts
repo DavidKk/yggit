@@ -87,6 +87,22 @@ describe('gitPull for non-current branches', () => {
       await expect(gitPull(localRepo, { branch: 'test', ffOnly: true })).rejects.toThrow()
       expect(runGit(localRepo, 'rev-parse', 'refs/heads/test')).toBe(divergedTestTip)
       expect(fs.readFileSync(path.join(localRepo, 'untracked-during-fail.txt'), 'utf8')).toBe('keep me\n')
+
+      // Pulling using a remote-prefixed branch name (e.g. origin/test) strips the remote prefix instead of requesting refs/heads/origin/test
+      runGit(localRepo, 'checkout', '-q', 'test')
+      runGit(localRepo, 'reset', '--hard', remoteTestTip)
+      runGit(localRepo, 'checkout', '-q', 'feature/work')
+      fs.writeFileSync(path.join(upstreamWork, 'app.txt'), 'v4\n')
+      runGit(upstreamWork, 'add', '.')
+      runGit(upstreamWork, 'commit', '-qm', 'v4 on test')
+      runGit(upstreamWork, 'push', '-q', 'origin', 'test')
+      const v4Tip = runGit(upstreamWork, 'rev-parse', 'test')
+      const remotePrefixedRes = await gitPull(localRepo, { branch: 'origin/test', ffOnly: true })
+      expect(remotePrefixedRes.ok).toBe(true)
+      expect(runGit(localRepo, 'rev-parse', 'refs/heads/test')).toBe(v4Tip)
+
+      // Pulling current branch without upstream gives a clear actionable error instead of raw git-pull(1) usage
+      await expect(gitPull(localRepo)).rejects.toThrow(/没有关联远程跟踪分支/)
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }

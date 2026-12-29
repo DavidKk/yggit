@@ -57,27 +57,32 @@ export function useGitCommitSelection({
   const handleLocateCommit = useCallback(
     async (commitHash: string) => {
       if (!commitHash) return
-      setFilePanel(null)
-      setSelectedFile('')
-      setSelectedStatus('')
-      setConflictViewActive(false)
-      setLineageHashes(null)
-      setSelectedHash(commitHash)
-
       if (!view?.repo) {
+        setFilePanel(null)
+        setSelectedFile('')
+        setSelectedStatus('')
+        setConflictViewActive(false)
+        setLineageHashes(null)
+        setSelectedHash(commitHash)
         setFocusRequest({ hash: commitHash })
         return
       }
       const clean = commitHash.trim().toLowerCase()
-      const inWindow = commits.some((c) => c.hash.toLowerCase() === clean || c.short.toLowerCase() === clean || c.hash.toLowerCase().startsWith(clean))
+      const matchedInWindow = commits.find((c) => c.hash.toLowerCase() === clean || c.short.toLowerCase() === clean || c.hash.toLowerCase().startsWith(clean))
 
-      if (inWindow) {
-        setFocusRequest({ hash: commitHash })
+      if (matchedInWindow) {
+        setFilePanel(null)
+        setSelectedFile('')
+        setSelectedStatus('')
+        setConflictViewActive(false)
+        setLineageHashes(null)
+        setSelectedHash(matchedInWindow.hash)
+        setFocusRequest({ hash: matchedInWindow.hash })
         return
       }
 
-      // Fetch only the target commit window without firing setFocusRequest first,
-      // which would trigger a redundant loadMore() in GitHistory and stall jumping.
+      // Fetch only the target commit window without firing setFocusRequest or setSelectedHash first:
+      // a stale/cross-repo commit hash must never poison selectedHash or trigger a failing /api/git/commit call.
       try {
         const driver = getGitDriver()
         const res = await driver
@@ -91,7 +96,10 @@ export function useGitCommitSelection({
           .catch(() => null)
 
         if (!isCurrentHistory() || viewRef.current?.repo !== view.repo) return
-        if (res?.commits.some((commit) => commit.hash.toLowerCase().startsWith(clean))) {
+        const matchedFetched = res?.commits.find(
+          (commit) => commit.hash.toLowerCase() === clean || commit.short.toLowerCase() === clean || commit.hash.toLowerCase().startsWith(clean)
+        )
+        if (res && matchedFetched) {
           const topology = (res as { topology?: GraphTopologyNode[] }).topology
           if (topology?.length) {
             seedTopologyCache(view.repo, scope, topology)
@@ -104,8 +112,13 @@ export function useGitCommitSelection({
             setHasPrev(Boolean(res.hasPrev))
             setStartIndex(res.startIndex ?? 0)
           }
-          setSelectedHash(commitHash)
-          setFocusRequest({ hash: commitHash })
+          setFilePanel(null)
+          setSelectedFile('')
+          setSelectedStatus('')
+          setConflictViewActive(false)
+          setLineageHashes(null)
+          setSelectedHash(matchedFetched.hash)
+          setFocusRequest({ hash: matchedFetched.hash })
         }
       } catch {}
     },

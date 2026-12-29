@@ -138,7 +138,7 @@ export function applyRunCompletedThread(
     ...(params.latestSuggestionCard ? { suggestionCard: params.latestSuggestionCard } : {}),
     ...(spotlightSnapshot.spotlightTargets ? { spotlightTargets: spotlightSnapshot.spotlightTargets } : {}),
     ...(spotlightSnapshot.sidebarSpotlightTargets ? { sidebarSpotlightTargets: spotlightSnapshot.sidebarSpotlightTargets } : {}),
-    ...((spotlightSnapshot.spotlightTargets || spotlightSnapshot.sidebarSpotlightTargets) && params.repo ? { spotlightRepo: params.repo } : {}),
+    ...(params.repo ? { spotlightRepo: params.repo } : {}),
     sessionId: params.sessionId,
     runId: params.runId,
     isFallback: params.isFallbackReply || undefined,

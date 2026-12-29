@@ -275,7 +275,7 @@ export async function unstageEdgeFiles(reader: EdgeRepositoryReader, files?: str
   }
 }
 
-async function readEdgeAuthor(reader: EdgeRepositoryReader): Promise<{ name: string; email: string }> {
+export async function readEdgeAuthor(reader: EdgeRepositoryReader): Promise<{ name: string; email: string }> {
   const [name, email] = await Promise.all([
     git.getConfig({ fs: reader.fs, dir: '/', path: 'user.name' }).catch(() => undefined),
     git.getConfig({ fs: reader.fs, dir: '/', path: 'user.email' }).catch(() => undefined),

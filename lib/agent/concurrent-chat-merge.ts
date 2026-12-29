@@ -137,12 +137,14 @@ export function buildConcurrentTurnMessages(params: {
   quotedMessage?: AgentChatMessage['quotedMessage']
   scopeKey?: string
   scopeLabel?: string
+  repo?: string
   now?: number
 }): {
   userMessage: AgentChatMessage
   assistantMessage: AgentChatMessage
 } {
   const ts = params.now ?? Date.now()
+  const cleanRepo = params.repo?.trim()
   return {
     userMessage: {
       id: `${params.runId}_u`,
@@ -152,6 +154,7 @@ export function buildConcurrentTurnMessages(params: {
       runId: params.runId,
       ...(params.scopeKey ? { scopeKey: params.scopeKey } : {}),
       ...(params.scopeLabel ? { scopeLabel: params.scopeLabel } : {}),
+      ...(cleanRepo ? { spotlightRepo: cleanRepo } : {}),
       ...(params.quotedMessage ? { quotedMessage: params.quotedMessage } : {}),
       createdAt: ts,
     },
@@ -163,6 +166,7 @@ export function buildConcurrentTurnMessages(params: {
       runId: params.runId,
       ...(params.scopeKey ? { scopeKey: params.scopeKey } : {}),
       ...(params.scopeLabel ? { scopeLabel: params.scopeLabel } : {}),
+      ...(cleanRepo ? { spotlightRepo: cleanRepo } : {}),
       isStreaming: true,
       createdAt: ts + 1,
     },

@@ -44,10 +44,7 @@ export function AgentSpotlightNavigator() {
       if (typeof document !== 'undefined') {
         const safeHash = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(hash) : hash.replace(/"/g, '\\"')
         const row = document.querySelector<HTMLElement>(`[data-git-commit-hash="${safeHash}"]`)
-        if (row) {
-          row.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
-          row.focus?.({ preventScroll: true })
-        }
+        row?.focus?.({ preventScroll: true })
       }
     },
     [focusTarget]
@@ -135,6 +132,7 @@ export function AgentSpotlightNavigator() {
       `}</style>
       <div
         role="region"
+        data-git-top-overlay={!isClosing ? 'spotlight-nav' : undefined}
         aria-label="Agent Spotlight Stepper"
         style={
           isClosing

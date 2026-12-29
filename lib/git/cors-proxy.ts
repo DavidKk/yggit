@@ -123,6 +123,68 @@ export function buildGitProxyTargetUrl(targetSegments: string[], search = ''): s
   return `${protocol}://${rest.join('/')}${search}`
 }
 
+function normalizeAllowlistHost(rawHost: string): string {
+  return rawHost.trim().toLowerCase().replace(/\.+$/, '').replace(/:\d+$/, '')
+}
+
+/** Return true when `host` is permitted by `YGGIT_GIT_PROXY_ALLOWED_HOSTS` (or default public hosts). */
+export function isGitHostAllowed(host: string): boolean {
+  if (!isGitProxyEnabled()) return false
+  const clean = normalizeAllowlistHost(host)
+  if (!clean) return false
+  return getGitProxyAllowlistConfig().hosts.has(clean)
+}
+
+/** Throw a 403 `GitProxyValidationError` when `host` is not permitted by `YGGIT_GIT_PROXY_ALLOWED_HOSTS`. */
+export function assertGitHostAllowed(host: string): void {
+  if (!isGitProxyEnabled()) {
+    throw new GitProxyValidationError('Git Smart HTTP proxy is disabled on this server', 403)
+  }
+  const clean = normalizeAllowlistHost(host)
+  if (!clean || !getGitProxyAllowlistConfig().hosts.has(clean)) {
+    throw new GitProxyValidationError(`Host "${clean || host}" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS`, 403)
+  }
+}
+
+/** Validate a remote Git REST API URL against proxy enablement, protocol, port, self-SSRF, and host allowlists. */
+export function assertRemoteApiHostAllowed(rawUrl: string, incomingHost?: string | null): URL {
+  if (!isGitProxyEnabled()) {
+    throw new GitProxyValidationError('Git remote proxy is disabled on this server', 403)
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new GitProxyValidationError('Invalid remote target URL', 400)
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new GitProxyValidationError('Only HTTP(S) remote URLs are allowed', 400)
+  }
+  if (parsed.username || parsed.password) {
+    throw new GitProxyValidationError('Remote URL must not embed credentials', 400)
+  }
+  if (parsed.hash) {
+    throw new GitProxyValidationError('URL fragments are not allowed', 400)
+  }
+  const isRemote = getServiceMode() === 'remote'
+  if (isRemote && parsed.protocol !== 'https:') {
+    throw new GitProxyValidationError('Plaintext HTTP remotes are disabled in remote mode; use HTTPS', 403)
+  }
+  const port = parsed.port
+  const isDefaultPort = port === '' || (parsed.protocol === 'https:' && port === '443') || (parsed.protocol === 'http:' && port === '80')
+  if (!isDefaultPort) {
+    throw new GitProxyValidationError(`Non-standard port ${port} is not allowed`, 403)
+  }
+  if (incomingHost) {
+    const cleanIncoming = incomingHost.split(',')[0]?.trim().toLowerCase()
+    if (cleanIncoming && parsed.host.toLowerCase() === cleanIncoming) {
+      throw new GitProxyValidationError('Proxy cannot target the application server itself', 403)
+    }
+  }
+  assertGitHostAllowed(parsed.hostname)
+  return parsed
+}
+
 /** Enforce strict Git Smart HTTP protocol rules, port restrictions, self-SSRF prevention, and host allowlists. */
 export function assertValidGitSmartHttpTarget(parsed: URL, method: string, requestContentType?: string | null, incomingHost?: string | null): void {
   if (!isGitProxyEnabled()) {
@@ -156,11 +218,7 @@ export function assertValidGitSmartHttpTarget(parsed: URL, method: string, reque
     }
   }
 
-  const { hosts } = getGitProxyAllowlistConfig()
-  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '')
-  if (!hosts.has(host)) {
-    throw new GitProxyValidationError(`Host "${host}" is not allowed in YGGIT_GIT_PROXY_ALLOWED_HOSTS`, 403)
-  }
+  assertGitHostAllowed(parsed.hostname)
 
   if (upperMethod === 'GET') {
     if (!parsed.pathname.endsWith('/info/refs')) {

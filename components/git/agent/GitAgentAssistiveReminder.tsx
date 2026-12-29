@@ -43,6 +43,7 @@ export function GitAgentAssistiveReminder({ variant = 'floating', className, pro
     return (
       <aside
         role="complementary"
+        data-git-bottom-overlay="reminder"
         aria-label={reminder.title}
         style={floatingStyle}
         className={cn(

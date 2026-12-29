@@ -207,6 +207,8 @@ export type GitLogView = {
   gitUser?: { name?: string; email?: string }
   /** True when returned from a fast-first-paint query before background worktree/hygiene enrichment completes. */
   dehydrated?: boolean
+  /** True when viewing a remote repository directly via allowlisted REST API (no local checkout attached). */
+  readOnlyRemote?: boolean
   sensitiveFindings?: RepoSensitiveFinding[]
   caseIssues?: GitCaseIssue[]
 }

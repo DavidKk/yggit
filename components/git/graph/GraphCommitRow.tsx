@@ -166,7 +166,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
         data-pinned={pinnedSide ?? undefined}
         data-selected={selected ? 'true' : 'false'}
         data-branch-hit={isBranchHit ? 'true' : 'false'}
-        data-branch-dimmed={isHoverBranchActive && isBranchActive && !isHoverBranchMember && !selected && !isHovered ? 'true' : undefined}
+        data-branch-dimmed={((isHoverBranchActive && isBranchActive && !isHoverBranchMember) || isSpotlightDimmed) && !selected && !isHovered ? 'true' : undefined}
         style={
           {
             '--row-tint': color,
@@ -249,7 +249,7 @@ export const GraphCommitRow = memo(function GraphCommitRow({
               <span
                 className={cn('min-w-2 flex-1 transition-opacity duration-150', isCommitCurrent ? 'h-0.5' : 'h-px')}
                 style={{
-                  background: isCommitCurrent ? color : undefined,
+                  backgroundColor: isCommitCurrent ? color : undefined,
                   backgroundImage: isCommitCurrent ? undefined : `repeating-linear-gradient(to right, ${color} 0, ${color} 3px, transparent 3px, transparent 6px)`,
                   opacity: isCommitCurrent ? 1 : 0.7,
                 }}

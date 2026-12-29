@@ -37,7 +37,7 @@ async function handleProxy(req: NextRequest, context: { params: Promise<{ target
     })
   } catch (err) {
     if (err instanceof AuthHttpError) {
-      return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status })
+      return NextResponse.json({ ok: false, error: err.message, code: err.code, ...(err.details ? { details: err.details } : {}) }, { status: err.status })
     }
     if (err instanceof GitProxyValidationError) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status })

@@ -101,8 +101,8 @@ export function createSpotlightSnapshotCollector(resolveRepo: () => string | und
       if (next.sidebarSpotlightTargets) sidebarSpotlightTargets = next.sidebarSpotlightTargets
     },
     toMessageFields(): Partial<Pick<AgentChatMessage, 'spotlightTargets' | 'sidebarSpotlightTargets' | 'spotlightRepo'>> {
-      if (!spotlightTargets && !sidebarSpotlightTargets) return {}
-      const repo = resolveRepo()
+      const repo = resolveRepo()?.trim()
+      if (!spotlightTargets && !sidebarSpotlightTargets && !repo) return {}
       return {
         ...(spotlightTargets ? { spotlightTargets } : {}),
         ...(sidebarSpotlightTargets ? { sidebarSpotlightTargets } : {}),

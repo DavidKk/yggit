@@ -235,6 +235,13 @@ export function RefChipsCell({
     return Boolean(normalizedCurrent ? normalizedLabel === normalizedCurrent || normalizedName === normalizedCurrent : checkedOut.has(chip.label) || checkedOut.has(chip.name))
   }
 
+  const checkoutChip = (chip: RefChip) => {
+    if ((chip.kind === 'head' || chip.kind === 'local' || chip.kind === 'remote') && !isChipCurrent(chip)) {
+      const targetBranch = chip.label || chip.name
+      if (targetBranch) void onCheckoutBranch?.(targetBranch, chip.kind === 'remote')
+    }
+  }
+
   function contextItems(chip: RefChip): FloatingMenuItem[] {
     const isRemote = chip.kind === 'remote'
     const isCurrentBranch = isChipCurrent(chip)
@@ -311,9 +318,7 @@ export function RefChipsCell({
         }}
         onDoubleClick={(event) => {
           event.stopPropagation()
-          if (first && (first.kind === 'head' || first.kind === 'remote') && !isChipCurrent(first)) {
-            void onCheckoutBranch?.(first.name, first.kind === 'remote')
-          }
+          if (first) checkoutChip(first)
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return
@@ -382,9 +387,7 @@ export function RefChipsCell({
                   }}
                   onDoubleClick={(e) => {
                     e.stopPropagation()
-                    if ((chip.kind === 'head' || chip.kind === 'remote') && !isChipCurrent(chip)) {
-                      void onCheckoutBranch?.(chip.name, chip.kind === 'remote')
-                    }
+                    checkoutChip(chip)
                   }}
                   onMouseEnter={() => {
                     if (chip?.name) onBranchHoverStart?.(chip.name)

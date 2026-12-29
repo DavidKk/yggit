@@ -6,6 +6,8 @@
 
 ## 1. Architecture Overview (Plan A: 100% Headless Team Server + Client `/admin`)
 
+> **Login Policy:** Only **Team Edition / Team Server connections** require login (whether from an **Edge** client or a **Local / Desktop** client connected to a Team Server). Standalone Personal Local/Desktop and unconnected Edge clients never require login (see [Auth, RBAC & Proxy Isolation §1.1](auth-rbac-and-proxy-isolation.md#11-team-only-login-policy-authoritative-rule)).
+
 By hosting `/admin` inside the Yggit Client (unlocked dynamically when the authenticated team user has `role === 'admin'`) and stripping **100% of frontend/Next.js/React assets** from the Team Server, the system achieves clean physical separation from a single TypeScript monorepo/codebase:
 
 ```mermaid

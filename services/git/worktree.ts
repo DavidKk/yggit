@@ -1,11 +1,17 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 import { parseGitWorktrees } from '@/lib/git/parse'
 
 import { canonicalRepoPathKey, resolveMainWorktreePath } from './discover'
 import { git, gitOptional, resolveGitRepo } from './read'
 import { withLocalRepoWriteLock } from './repo-lock'
+
+const execFileAsync = promisify(execFile)
+/** Worktree deletion can remove large `node_modules` or build artifacts; avoid the 15s read timeout killing it mid-delete. */
+const WORKTREE_REMOVE_TIMEOUT_MS = 120_000
 
 async function resolveCommonGitTarget(repoInput: string): Promise<string> {
   const repo = await resolveGitRepo(repoInput)
@@ -113,7 +119,22 @@ export async function gitRemoveWorktree(
 
     const shouldForce = Boolean(entry.prunable || options?.force)
     const args = ['worktree', 'remove', ...(shouldForce ? ['--force'] : []), ...(entry.locked && shouldForce ? ['--force'] : []), '--', entry.path]
-    await git(repo, args)
+    try {
+      await execFileAsync('git', ['-C', repo, ...args], {
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: WORKTREE_REMOVE_TIMEOUT_MS,
+      })
+    } catch (err) {
+      const execErr = err as { killed?: boolean; signal?: string; stderr?: string; stdout?: string; message?: string }
+      if (execErr.killed || execErr.signal === 'SIGTERM') {
+        throw new Error(
+          `Timed out removing worktree "${entry.path}" after ${Math.round(WORKTREE_REMOVE_TIMEOUT_MS / 1000)}s. Close processes locking node_modules/build and retry.`
+        )
+      }
+      const detail = execErr.stderr?.trim() || execErr.stdout?.trim() || execErr.message || `Failed to remove worktree: ${entry.path}`
+      throw new Error(detail)
+    }
     return { ok: true, message: `Removed ${entry.prunable ? 'missing ' : ''}worktree: ${entry.path}` }
   })
 }

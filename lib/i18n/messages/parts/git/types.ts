@@ -49,6 +49,9 @@ export type GitMessages = {
     handleMissingTitle: string
     handleMissingHint: string
     handleMissingTargetLabel: string
+    remoteAuthOnlineBtn: string
+    remoteViewOnlineBtn: string
+    readOnlyRemoteBadge: string
     repoUnreadable: string
     repoUnreadableHint: string
     noProject: string
@@ -870,6 +873,10 @@ export type GitMessages = {
     forceDeleteUnmergedBranchTitle: string
     forceDeleteUnmergedBranchDesc: string
     forceDeleteBranchBtn: string
+    checkoutConflictTitle: string
+    checkoutConflictDesc: string
+    checkoutConflictStashSwitchBtn: string
+    checkoutConflictStashedSuccess: string
     remotePullUrlRequired: string
     remotePullUrlLabel: string
     remotePushUrlLabel: string

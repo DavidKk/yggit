@@ -1,15 +1,17 @@
 'use client'
 
-import React, { forwardRef } from 'react'
+import React, { forwardRef, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { LuCircleAlert, LuMinus, LuPanelRight, LuSparkles, LuX, LuZap } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Spinner, Tooltip } from '@/components/sk'
+import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
 import { isAutomatedWorkdeskMessage } from '@/lib/agent/automated-message'
 import { deriveGroupingCardDataFromCard } from '@/lib/agent/project-grouping-card'
 import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/status-helper'
 import type { AgentChatMessage } from '@/lib/agent/types'
+import { resolveMessageSourceRepo } from '@/lib/git/message-source-repo'
 import { cn } from '@/lib/utils'
 
 import { AgentApprovalBanner } from './AgentApprovalBanner'
@@ -38,6 +40,39 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
   ref
 ) {
   const t = useT()
+  const agent = useOptionalAgent()
+  const cardElRef = useRef<HTMLDivElement | null>(null)
+  const setMergedRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      cardElRef.current = el
+      if (!ref) return
+      if (typeof ref === 'function') ref(el)
+      else (ref as React.MutableRefObject<HTMLDivElement | null>).current = el
+    },
+    [ref]
+  )
+  const assistantSourceRepo = useMemo(() => resolveMessageSourceRepo(lastAssistantMessage, agent?.messages), [lastAssistantMessage, agent?.messages])
+
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined' || !isOpen || isCollapsing) return
+    const rootStyle = document.documentElement.style
+    const updateInset = () => {
+      const el = cardElRef.current
+      if (!el) return
+      const height = el.getBoundingClientRect().height
+      if (height > 0) {
+        rootStyle.setProperty('--yggit-agent-bottom-inset', `${Math.ceil(height + 84)}px`)
+      }
+    }
+    updateInset()
+    const el = cardElRef.current
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateInset) : null
+    if (el && ro) ro.observe(el)
+    return () => {
+      ro?.disconnect()
+      rootStyle.removeProperty('--yggit-agent-bottom-inset')
+    }
+  }, [isOpen, isCollapsing, lastAssistantMessage?.id, lastAssistantMessage?.content])
 
   const hasGroupingBoard = Boolean(lastAssistantMessage?.suggestionCard && deriveGroupingCardDataFromCard(lastAssistantMessage.suggestionCard))
 
@@ -45,8 +80,9 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
 
   return (
     <div
-      ref={ref}
+      ref={setMergedRef}
       role="dialog"
+      data-git-bottom-overlay={!isCollapsing ? 'quick-card' : undefined}
       aria-label={t('gitAgent.quickAnswer')}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -145,7 +181,7 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
               text={lastAssistantMessage.content?.trim() || t('gitAgent.agentFallbackEmptyResponse')}
               disabled={isProcessing}
               onRetry={() => onRetry(lastAssistantMessage.id)}
-              renderMultiline={(content) => <FormattedMessage content={content} />}
+              renderMultiline={(content) => <FormattedMessage content={content} sourceRepo={assistantSourceRepo} />}
             />
           ) : isAutomatedWorkdeskMessage(lastAssistantMessage) ? (
             <div data-automated-task="true" className="flex flex-col gap-1.5 rounded-lg border border-info/30 border-l-[3px] border-l-info bg-info/[0.05] px-3 py-2 text-ink">
@@ -155,10 +191,10 @@ export const GitAgentQuickCard = forwardRef<HTMLDivElement, GitAgentQuickCardPro
                 </span>
                 <span>{t('gitAgent.automatedTaskBadge') || 'Workdesk Auto-Task'}</span>
               </div>
-              <FormattedMessage content={lastAssistantMessage.content || ''} />
+              <FormattedMessage content={lastAssistantMessage.content || ''} sourceRepo={assistantSourceRepo} />
             </div>
           ) : (
-            <FormattedMessage content={lastAssistantMessage.content || ''} />
+            <FormattedMessage content={lastAssistantMessage.content || ''} sourceRepo={assistantSourceRepo} />
           )
         ) : isProcessing ? (
           <div className="flex items-center gap-1.5 text-ink-soft py-1">

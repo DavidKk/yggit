@@ -41,6 +41,7 @@ import { getAgentProcessingStatus, getToolExecutionStatus } from '@/lib/agent/st
 import { AGENT_MAX_CONCURRENT_RUNS } from '@/lib/agent/types'
 import { copyToClipboard } from '@/lib/clipboard'
 import { getDriverMode } from '@/lib/git/driver'
+import { resolveMessageSourceRepo } from '@/lib/git/message-source-repo'
 import { hasOpenUiOverlay, isEditableEscapeTarget, markEscapeHandled, wasEscapeHandled } from '@/lib/ui/escape-guard'
 import { cn } from '@/lib/utils'
 
@@ -510,6 +511,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                     ? (m.tokenUsage?.promptTokens || 0) + (m.tokenUsage?.completionTokens || 0)
                     : undefined)
 
+                const msgSourceRepo = !isUser ? resolveMessageSourceRepo(m, messages) : undefined
                 return (
                   <div key={m.id} id={`agent-msg-${m.id}`} className={cn('group flex min-w-0 max-w-full flex-col gap-1', isUser ? 'items-end' : 'items-start')}>
                     {shouldShowQuotedCard && effectiveTopQuote && (
@@ -560,7 +562,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                           text={renderedAssistantText}
                           disabled={isAtConcurrentCap}
                           onRetry={() => void retryMessage(m.id)}
-                          renderMultiline={(content) => <FormattedMessage content={content} />}
+                          renderMultiline={(content) => <FormattedMessage content={content} sourceRepo={msgSourceRepo} />}
                         />
                       ) : renderedAssistantText ? (
                         <div className="flex flex-col gap-1.5">
@@ -575,7 +577,7 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                           {m.parentTaskRunId && !m.isStreaming && (
                             <span className="text-[10px] font-medium text-accent">{t('gitAgent.taskPushbackTag') || 'Background result'}</span>
                           )}
-                          <FormattedMessage content={renderedAssistantText} />
+                          <FormattedMessage content={renderedAssistantText} sourceRepo={msgSourceRepo} />
                           {inlineRunBar}
                         </div>
                       ) : m.isStreaming ? (
@@ -598,14 +600,27 @@ export function AgentWorkspace({ repoPath, className }: Props) {
                         const card = m.suggestionCard
                         let effectiveCard = card
                         if (card.status === 'active') {
-                          const matchedAction = card.actions.find(
-                            (action) =>
-                              action.kind === 'send_prompt' &&
-                              Boolean(action.prompt?.trim()) &&
-                              renderedMessages.slice(index + 1).some((later) => later.role === 'user' && later.content.trim() === action.prompt!.trim())
-                          )
-                          if (matchedAction) {
-                            effectiveCard = { ...card, status: 'triggered', triggeredActionId: matchedAction.id }
+                          const laterMessages = renderedMessages.slice(index + 1)
+                          const referencingQuote = laterMessages
+                            .map((later) => later.approvalCard?.sourceQuote ?? later.suggestionCard?.sourceQuote ?? later.quotedMessage)
+                            .find((quote) => quote && quote.cardId === card.id)
+                          if (referencingQuote) {
+                            const matchedByLabel = referencingQuote.actionLabel ? card.actions.find((action) => action.label === referencingQuote.actionLabel) : undefined
+                            effectiveCard = {
+                              ...card,
+                              status: 'triggered',
+                              ...(matchedByLabel ? { triggeredActionId: matchedByLabel.id } : {}),
+                            }
+                          } else {
+                            const matchedAction = card.actions.find(
+                              (action) =>
+                                action.kind === 'send_prompt' &&
+                                Boolean(action.prompt?.trim()) &&
+                                laterMessages.some((later) => later.role === 'user' && later.content.trim() === action.prompt!.trim())
+                            )
+                            if (matchedAction) {
+                              effectiveCard = { ...card, status: 'triggered', triggeredActionId: matchedAction.id }
+                            }
                           }
                         }
                         return (

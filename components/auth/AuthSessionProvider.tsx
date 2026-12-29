@@ -1,8 +1,11 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { useT } from '@/components/i18n/LocaleProvider'
+import { useNotification } from '@/components/notification/useNotification'
+import { installAuthFetchInterceptor } from '@/lib/auth/client-guard'
 import type { AuthSessionStatus } from '@/lib/auth/types'
 
 interface AuthSessionContextValue {
@@ -33,6 +36,8 @@ const AuthSessionContext = createContext<AuthSessionContextValue>({
 
 export function AuthSessionProvider({ initialSession, children }: { initialSession: AuthSessionStatus; children: React.ReactNode }) {
   const router = useRouter()
+  const notify = useNotification()
+  const t = useT()
   const [session, setSession] = useState<AuthSessionStatus>(initialSession)
 
   const refreshSession = useCallback(async (): Promise<AuthSessionStatus | null> => {
@@ -49,6 +54,25 @@ export function AuthSessionProvider({ initialSession, children }: { initialSessi
     }
     return null
   }, [])
+
+  useEffect(() => {
+    return installAuthFetchInterceptor({
+      onLoginRequired: ({ nextPath }) => {
+        notify.warning(t('gitAgent.authLoginRequiredToast') || 'Not signed in or session expired. Redirecting to sign in...')
+        const safeNext = nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') ? `?next=${encodeURIComponent(nextPath)}` : ''
+        router.replace(`/login${safeNext}`)
+      },
+      onPermissionDenied: ({ requiredPermission }) => {
+        const msg = requiredPermission
+          ? t('gitAgent.authPermissionDeniedDetailToast', { permission: requiredPermission }) || `Insufficient permission (${requiredPermission})`
+          : t('gitAgent.authPermissionDeniedToast') || 'You do not have permission to perform this action'
+        notify.error(msg)
+      },
+      onAccountDisabled: () => {
+        notify.error(t('gitAgent.authAccountDisabledToast') || 'This account has been disabled')
+      },
+    })
+  }, [notify, router, t])
 
   const logout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)

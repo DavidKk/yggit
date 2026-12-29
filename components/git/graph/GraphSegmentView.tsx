@@ -9,6 +9,7 @@ import { DateBoundaryDividers, StashRow, WorktreeRow } from '@/components/git/gr
 import type { GraphRowRange } from '@/components/git/graph/useGraphVirtualViewport'
 import { branchAtCommits, type RefChip, refChips } from '@/components/git/RefChipsCell'
 import type { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
+import { findSpotlightTargetForHash } from '@/lib/agent/spotlight-types'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { graphScene, ROW } from '@/lib/git/graph-scene'
 import { buildGraphViewportLayout, GRAPH_MIN_WIDTH, type GraphViewportLayout, resolveGraphNodePosition, resolveGraphPointPosition } from '@/lib/git/graph-viewport'
@@ -238,7 +239,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
                 scene={scene}
                 nodeX={wipPos.displayX}
                 pinnedSide={wipPos.pinnedSide}
-                isBranchDimmed={isHoverBranchActive && isBranchActive && !branchHashes?.has(GIT_WORKTREE_HASH)}
+                isBranchDimmed={(isHoverBranchActive && isBranchActive && !branchHashes?.has(GIT_WORKTREE_HASH)) || isSpotlightActive}
                 headIndex={headIndex}
                 selectedHash={selectedHash}
                 contextMenu={contextMenu}
@@ -252,6 +253,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
           if (row.kind === 'stash') {
             const stashPoint = scene.stashPoints.get(row.stash.hash)
             const stashPos = resolveGraphNodePosition(stashPoint?.lane ?? 0, NODE_DOT / 2, graphViewport)
+            const isStashSpotlightHit = Boolean(findSpotlightTargetForHash(spotlightMap, row.stash.hash))
             return (
               <StashRow
                 key={row.stash.name}
@@ -259,7 +261,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
                 scene={scene}
                 nodeX={stashPos.displayX}
                 pinnedSide={stashPos.pinnedSide}
-                isBranchDimmed={isHoverBranchActive && isBranchActive && !branchHashes?.has(row.stash.hash)}
+                isBranchDimmed={(isHoverBranchActive && isBranchActive && !branchHashes?.has(row.stash.hash)) || (isSpotlightActive && !isStashSpotlightHit)}
                 selectedHash={selectedHash}
                 findNeedle={findNeedle}
                 contextMenu={contextMenu}
@@ -276,7 +278,7 @@ export const GraphSegmentView = memo(function GraphSegmentView({
           const selected = selectedHash === commit.hash
           const isLineageHit = isLineageActive && Boolean(lineageHashes?.has(commit.hash))
           const isContextActive = contextMenu?.type === 'commit' && contextMenu.commit.hash === commit.hash
-          const spotlightTarget = spotlightMap?.get(commit.hash.toLowerCase())
+          const spotlightTarget = findSpotlightTargetForHash(spotlightMap, commit.hash)
           const isSpotlightDimmed = isSpotlightActive && !spotlightTarget
           const isHovered = isContextActive || hoveredHash === commit.hash
           const isHoverBranchMember = Boolean(branchHashes?.has(commit.hash))

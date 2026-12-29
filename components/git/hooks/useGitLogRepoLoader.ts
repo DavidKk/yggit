@@ -4,6 +4,7 @@ import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef 
 
 import { repoName } from '@/components/git/log-page/gitLogUtils'
 import type { useT } from '@/components/i18n/LocaleProvider'
+import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { getDriverMode } from '@/lib/git/driver'
 import { isEdgePermissionError, reauthorizeEdgeDirectoryHandle } from '@/lib/git/edge-permission'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
@@ -52,7 +53,7 @@ export function useGitLogRepoLoader({
   shareView?: GitShareViewMode
   worktreeScope?: 'unstaged' | 'staged'
   branchQuery?: string
-  applyView: (next: GitLogView) => void
+  applyView: (next: GitLogView, options?: { locate?: string }) => void
   onLoadStart: (repo: string) => void
   setView: Dispatch<SetStateAction<GitLogView | null>>
   setCommits: Dispatch<SetStateAction<GitCommit[]>>
@@ -72,9 +73,35 @@ export function useGitLogRepoLoader({
   const loadGenRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const lastFailedRepoRef = useRef('')
-  const lastFailedOptionsRef = useRef<{ locate?: string; worktreeSwitch?: boolean } | undefined>(undefined)
+  const lastFailedOptionsRef = useRef<{ locate?: string; worktreeSwitch?: boolean; spotlight?: boolean } | undefined>(undefined)
   const viewRef = useRef(view)
   viewRef.current = view
+  const spotlight = useOptionalSpotlight()
+  const setSpotlightTargetsRef = useRef(spotlight?.setSpotlightTargets)
+  setSpotlightTargetsRef.current = spotlight?.setSpotlightTargets
+
+  const maybeActivateSpotlightForLocate = (nextView: GitLogView, rawLocate?: string, shouldSpotlight?: boolean) => {
+    if (!shouldSpotlight || !rawLocate || !setSpotlightTargetsRef.current) return
+    const needle = rawLocate.trim().toLowerCase()
+    const matched = nextView.commits.find((c) => c.hash.toLowerCase() === needle || c.short.toLowerCase() === needle || c.hash.toLowerCase().startsWith(needle))
+    const targetHash = matched?.hash || rawLocate.trim()
+    const shortHash = matched?.short || targetHash.slice(0, 7)
+    setSpotlightTargetsRef.current(
+      [
+        {
+          hash: targetHash,
+          shortHash,
+          role: 'primary',
+          evidenceGrade: 'Fact',
+          reason: matched?.subject || shortHash,
+          ...(matched?.subject ? { subject: matched.subject } : {}),
+          ...(matched?.author ? { author: matched.author } : {}),
+          ...(matched?.date ? { date: matched.date } : {}),
+        },
+      ],
+      { notify: false }
+    )
+  }
 
   useLayoutEffect(
     () => () => {
@@ -85,7 +112,7 @@ export function useGitLogRepoLoader({
     []
   )
 
-  async function load(repo: string, loadOptions?: { locate?: string; worktreeSwitch?: boolean }) {
+  async function load(repo: string, loadOptions?: { locate?: string; worktreeSwitch?: boolean; spotlight?: boolean }) {
     const mode = getDriverMode()
     lastFailedRepoRef.current = ''
     lastFailedOptionsRef.current = undefined
@@ -197,14 +224,15 @@ export function useGitLogRepoLoader({
       setError('')
       setBusy(false)
       setProgressStage('')
-      applyView(cached.view)
+      applyView(cached.view, locateHash ? { locate: locateHash } : undefined)
+      maybeActivateSpotlightForLocate(cached.view, locateHash, loadOptions?.spotlight)
       prefetchTopCommitDiff(cached.view)
       // Silently revalidate in the background so switching feels instant
-      void fetchRepoLogDeduplicated(repo, { mode, signal: controller.signal })
+      void fetchRepoLogDeduplicated(repo, { mode, locate: locateHash, signal: controller.signal })
         .then((fresh) => {
           if (gen !== loadGenRef.current || mode !== getDriverMode()) return
           if (hasGitLogViewChanged(cached.view, fresh)) {
-            applyView(fresh)
+            applyView(fresh, locateHash ? { locate: locateHash } : undefined)
           }
           prefetchTopCommitDiff(fresh)
         })
@@ -232,7 +260,8 @@ export function useGitLogRepoLoader({
         },
       })
       if (gen !== loadGenRef.current || mode !== getDriverMode()) return
-      applyView(body)
+      applyView(body, locateHash ? { locate: locateHash } : undefined)
+      maybeActivateSpotlightForLocate(body, locateHash, loadOptions?.spotlight)
       setBusy(false)
       setProgressStage('')
       prefetchTopCommitDiff(body)
@@ -270,7 +299,7 @@ export function useGitLogRepoLoader({
                   : curr
               )
             } else if (hasGitLogViewChanged(body, fresh)) {
-              applyView(fresh)
+              applyView(fresh, locateHash ? { locate: locateHash } : undefined)
             }
           })
           .catch(() => {
@@ -345,22 +374,24 @@ export function useGitLogRepoLoader({
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
     const targetUrl = params.get('url') || params.get('repo')
+    const initialLocate = initialCommitHash || params.get('commit') || params.get('hash') || undefined
     if (targetUrl) {
       const parsed = parseRemoteUrl(targetUrl)
       if (!parsed && getDriverMode() === 'local' && view?.repo && repoLogCacheKey(view.repo) === repoLogCacheKey(targetUrl)) {
         setCachedRepoLog(targetUrl, view)
         return
       }
+      const locateOpts = initialLocate ? { locate: initialLocate } : undefined
       if (parsed) {
         const existing = projects.find((p) => (p.httpsUrl && p.httpsUrl === parsed.remoteUrl) || p.name === parsed.name)
         if (existing?.localPath) {
-          void loadRef.current(existing.localPath)
+          void loadRef.current(existing.localPath, locateOpts)
         } else {
           addTemporaryRepo(parsed)
-          void loadRef.current(parsed.remoteUrl)
+          void loadRef.current(parsed.remoteUrl, locateOpts)
         }
       } else {
-        void loadRef.current(targetUrl)
+        void loadRef.current(targetUrl, locateOpts)
       }
     } else if (view?.repo && !view.repo.startsWith('/') && getDriverMode() !== 'edge') {
       // Remote repository already resolved on SSR; keep it and warm the in-memory cache.
@@ -407,10 +438,12 @@ export function useGitLogRepoLoader({
 
   useEffect(() => {
     function onOpenProject(e: Event) {
-      const customEvent = e as CustomEvent<{ target: string; url: string }>
+      const customEvent = e as CustomEvent<{ target: string; url?: string; locate?: string; spotlight?: boolean }>
       const target = customEvent.detail?.target
+      const locate = customEvent.detail?.locate?.trim() || undefined
+      const shouldSpotlight = Boolean(customEvent.detail?.spotlight)
       if (target) {
-        void loadRef.current(target)
+        void loadRef.current(target, locate ? { locate, spotlight: shouldSpotlight } : undefined)
       }
     }
     window.addEventListener('yggit:open_project', onOpenProject)

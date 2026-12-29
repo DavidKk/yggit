@@ -125,7 +125,11 @@ export function resolveProjectToken(
 }
 
 /** Resolve a canonical Git workspace URL for direct project switching in the active driver mode. */
-export function resolveProjectNavigationHref(target: Partial<SpotlightProjectTarget> & { repoId?: string }, mode: RouteDriverMode): string {
+export function resolveProjectNavigationHref(
+  target: Partial<SpotlightProjectTarget> & { repoId?: string },
+  mode: RouteDriverMode,
+  options?: { hash?: string; branch?: string }
+): string {
   const remoteUrl = target.httpsUrl?.trim()
   const localPath = target.localPath?.trim()
   const ref = remoteUrl || localPath || target.remoteKey?.trim() || ''
@@ -133,10 +137,13 @@ export function resolveProjectNavigationHref(target: Partial<SpotlightProjectTar
     const shareUrl = makeShareUrl(ref, {
       mode,
       ...(remoteUrl ? { remoteUrl } : {}),
+      ...(options?.hash ? { hash: options.hash } : {}),
+      ...(options?.branch ? { branch: options.branch } : {}),
     })
     return shareUrl
   }
   const fallbackId = (target.id || target.repoId || target.name || '').trim()
   if (!fallbackId) return withDriverModePath('/git', mode)
-  return withDriverModePath(`/git/${encodeURIComponent(fallbackId)}`, mode)
+  const basePath = withDriverModePath(`/git/${encodeURIComponent(fallbackId)}`, mode)
+  return options?.hash ? `${basePath}?commit=${encodeURIComponent(options.hash)}` : basePath
 }

@@ -39,6 +39,7 @@ import {
   TargetBranchNotFoundError,
 } from '@/services/git/agent-impact'
 import { readBranchAuditRefs } from '@/services/git/branch-audit'
+import { resolveMainWorktreePath } from '@/services/git/discover'
 import { gitSyncBranch } from '@/services/git/operations'
 import {
   approveLocalMergeRequest,
@@ -686,9 +687,8 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
   }
 
   if (tool === 'open_project') {
-    const needle = String(args.nameOrPath || '')
-      .trim()
-      .toLowerCase()
+    const rawQuery = String(args.nameOrPath || '').trim()
+    const needle = rawQuery.toLowerCase()
     if (!needle) {
       return { ok: false, error: '请提供要打开的项目名称或路径' }
     }
@@ -697,6 +697,15 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
     if (!matched) {
       matched = projects.find((p) => p.name.toLowerCase().includes(needle) || (p.localPath && p.localPath.toLowerCase().includes(needle)))
     }
+    let resolvedWorktreePath: string | undefined
+    if (!matched && /[/\\]/.test(rawQuery)) {
+      const mainRepoPath = resolveMainWorktreePath(rawQuery)
+      if (mainRepoPath) {
+        const mainLower = mainRepoPath.toLowerCase()
+        matched = projects.find((p) => p.localPath && p.localPath.toLowerCase() === mainLower)
+        if (matched) resolvedWorktreePath = rawQuery
+      }
+    }
     if (!matched) {
       return {
         ok: false,
@@ -704,10 +713,16 @@ export async function executeBackgroundRunTool(tool: string, args: Record<string
       }
     }
     const target = projectOpenTarget(matched) || matched.localPath || matched.httpsUrl || ''
-    const url = `/git/l_${matched.id}`
+    const url = resolvedWorktreePath ? `/git/l_${matched.id}?wt=${encodeURIComponent(resolvedWorktreePath)}` : `/git/l_${matched.id}`
     return {
       ok: true,
-      data: { message: `已为您打开项目 "${matched.name}"`, project: matched, target, url },
+      data: {
+        message: resolvedWorktreePath ? `已为您打开项目 "${matched.name}" 的工作区` : `已为您打开项目 "${matched.name}"`,
+        project: matched,
+        target,
+        url,
+        ...(resolvedWorktreePath ? { worktreePath: resolvedWorktreePath } : {}),
+      },
       uiEffect: { tool: 'open_project', args: { project: matched, target, url } },
     }
   }

@@ -56,6 +56,9 @@ export const gitEn: GitMessages = {
     handleMissingTitle: 'Select local repository folder',
     handleMissingHint: 'This browser has not linked this repository yet. Select your local workspace root or the matching repository folder below.',
     handleMissingTargetLabel: 'Target repo',
+    remoteAuthOnlineBtn: 'Authorize {host} (online)',
+    remoteViewOnlineBtn: 'View online (read-only)',
+    readOnlyRemoteBadge: 'Read-only',
     repoUnreadable: 'Repository unavailable',
     repoUnreadableHint: 'Open one from the project list, or add a local folder.',
     noProject: 'No project selected',
@@ -891,6 +894,11 @@ export const gitEn: GitMessages = {
     forceDeleteUnmergedBranchDesc:
       'git branch -d refused to delete "{branch}" because Git requires it to be merged into both HEAD and its upstream remote-tracking branch (e.g. origin/{branch}). Force delete with git branch -D?',
     forceDeleteBranchBtn: 'Force Delete (-D)',
+    checkoutConflictTitle: 'Uncommitted Changes Conflict',
+    checkoutConflictDesc:
+      'Switching to "{branch}" would overwrite local changes in:\n{files}\n\nStash your current changes and switch now? You can apply or pop them later from Stashes.',
+    checkoutConflictStashSwitchBtn: 'Stash & Switch',
+    checkoutConflictStashedSuccess: 'Stashed local changes and switched to {branch}',
     remotePullUrlRequired: 'Pull URL cannot be empty',
     remotePullUrlLabel: 'PULL URL (Fetch)',
     remotePushUrlLabel: 'PUSH URL (Push)',
