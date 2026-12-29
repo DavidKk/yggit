@@ -36,6 +36,8 @@ export const gitEs: GitMessages = {
     operationFailed: 'Error en la operación',
     pushFailed: 'Error al hacer push',
     pullFailed: 'Error al hacer pull',
+    noUpstreamBranch:
+      'La rama actual "{branch}" no tiene una rama remota de seguimiento configurada. Haz clic derecho en otra rama para hacer pull o configura primero la rama remota.',
     proxyHostNotAllowed: 'El host remoto "{host}" no está en la lista permitida del proxy. Configura YGGIT_GIT_PROXY_ALLOWED_HOSTS en el servidor.',
     proxyPublicRepoOnly: 'La demo alojada solo proxifica repositorios públicos. Usa el modo Local o autoalojamiento para repositorios privados.',
     proxyDisabled: 'El proxy Git Smart HTTP está deshabilitado en este servidor.',
@@ -59,6 +61,7 @@ export const gitEs: GitMessages = {
     handleMissingHint: 'Este navegador aún no vinculó este repositorio. Elige tu workspace o la carpeta del repositorio indicado abajo.',
     handleMissingTargetLabel: 'Repositorio',
     remoteAuthOnlineBtn: 'Autorizar {host} online',
+    remoteReauthOnlineBtn: 'Reautorizar {host}',
     remoteViewOnlineBtn: 'Ver online (solo lectura)',
     readOnlyRemoteBadge: 'Solo lectura',
     repoUnreadable: 'Repositorio no disponible',

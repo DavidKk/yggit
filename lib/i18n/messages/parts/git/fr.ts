@@ -36,6 +36,8 @@ export const gitFr: GitMessages = {
     operationFailed: "Échec de l'opération",
     pushFailed: 'Échec du push',
     pullFailed: 'Échec du pull',
+    noUpstreamBranch:
+      'La branche actuelle « {branch} » n’a pas de branche amont configurée. Faites un clic droit sur une autre branche pour la récupérer ou configurez d’abord un amont.',
     proxyHostNotAllowed: 'L’hôte distant « {host} » n’est pas dans la liste blanche du proxy. Configurez YGGIT_GIT_PROXY_ALLOWED_HOSTS sur le serveur.',
     proxyPublicRepoOnly: 'La démo hébergée ne proxifie que les dépôts publics. Utilisez le mode Local ou l’auto-hébergement pour les dépôts privés.',
     proxyDisabled: 'Le proxy Git Smart HTTP est désactivé sur ce serveur.',
@@ -60,6 +62,7 @@ export const gitFr: GitMessages = {
     handleMissingHint: 'Ce navigateur n’est pas encore lié à ce dépôt. Choisissez le dossier workspace ou le dépôt indiqué ci-dessous.',
     handleMissingTargetLabel: 'Dépôt cible',
     remoteAuthOnlineBtn: 'Autoriser {host} en ligne',
+    remoteReauthOnlineBtn: 'Réautoriser {host}',
     remoteViewOnlineBtn: 'Voir en ligne (lecture seule)',
     readOnlyRemoteBadge: 'Lecture seule',
     repoUnreadable: 'Dépôt indisponible',

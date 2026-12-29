@@ -37,6 +37,8 @@ export const gitDe: GitMessages = {
     operationFailed: 'Vorgang fehlgeschlagen',
     pushFailed: 'Push fehlgeschlagen',
     pullFailed: 'Pull fehlgeschlagen',
+    noUpstreamBranch:
+      'Für den aktuellen Zweig „{branch}“ ist kein Upstream-Zweig konfiguriert. Klicken Sie rechts auf einen anderen Zweig, um ihn abzurufen, oder legen Sie zuerst einen Upstream-Zweig fest.',
     proxyHostNotAllowed: 'Der Remote-Host „{host}“ steht nicht in der Proxy-Allowlist. Konfigurieren Sie YGGIT_GIT_PROXY_ALLOWED_HOSTS auf dem Server.',
     proxyPublicRepoOnly: 'Die gehostete Demo leitet nur öffentliche Repositories weiter. Nutzen Sie für private Repositories den Local-Modus oder Self-Hosting.',
     proxyDisabled: 'Der Git Smart HTTP-Proxy ist auf diesem Server deaktiviert.',
@@ -60,6 +62,7 @@ export const gitDe: GitMessages = {
     handleMissingHint: 'Dieser Browser ist noch nicht mit dem Repository verbunden. Wähle deinen Workspace-Ordner oder das passende Repository.',
     handleMissingTargetLabel: 'Ziel-Repository',
     remoteAuthOnlineBtn: '{host} online autorisieren',
+    remoteReauthOnlineBtn: '{host} erneut autorisieren',
     remoteViewOnlineBtn: 'Online ansehen (nur lesen)',
     readOnlyRemoteBadge: 'Schreibgeschützt',
     repoUnreadable: 'Repository nicht verfügbar',

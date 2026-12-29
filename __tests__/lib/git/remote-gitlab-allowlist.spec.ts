@@ -154,4 +154,31 @@ describe('Allowlisted remote Git host & GitLab REST v4 read-only provider', () =
     ).rejects.toThrow(/YGGIT_GIT_PROXY_ALLOWED_HOSTS/)
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('caps streamed remote blob reads at 2MB and cancels the upstream stream', async () => {
+    const cancelMock = jest.fn()
+    let pulls = 0
+    const chunkSize = 512 * 1024
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1
+        controller.enqueue(new Uint8Array(chunkSize).fill(65))
+        if (pulls >= 10) controller.close()
+      },
+      cancel: cancelMock,
+    })
+    global.fetch = jest.fn(async () => new Response(stream, { status: 200 })) as unknown as jest.Mock
+
+    const blob = await readGitLabRemoteBlobData({
+      repoUrl: 'https://git.inshopline.com/shopline/center-1/website/backend/admin.git',
+      hash: 'aaa111',
+      path: 'large.txt',
+      token: 'user-pat-123',
+    })
+
+    expect(blob.binary).toBe(false)
+    expect(blob.content.length).toBe(2 * 1024 * 1024)
+    expect(cancelMock).toHaveBeenCalled()
+    expect(pulls).toBeLessThan(10)
+  })
 })

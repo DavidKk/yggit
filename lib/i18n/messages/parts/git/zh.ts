@@ -34,6 +34,8 @@ export const gitZh: GitMessages = {
     operationFailed: '操作失败',
     pushFailed: '推送失败',
     pullFailed: '拉取失败',
+    noUpstreamBranch:
+      '当前分支 "{branch}" 没有关联远程跟踪分支，无法直接拉取。如需拉取其他分支（如 master），请在左侧分支列表右键该分支并选择「拉取分支」；如需关联当前分支，请先设置上游跟踪分支。',
     proxyHostNotAllowed: '目标源 "{host}" 不在代理白名单内，请在服务端配置 YGGIT_GIT_PROXY_ALLOWED_HOSTS。',
     proxyPublicRepoOnly: '当前演示环境仅代理公开仓库，私有仓库请使用 Local 模式或自建部署。',
     proxyDisabled: '服务端已禁用 Git Smart HTTP 代理。',
@@ -57,6 +59,7 @@ export const gitZh: GitMessages = {
     handleMissingHint: '当前浏览器尚未关联此仓库，请选择包含下方路径的工作区或项目目录。',
     handleMissingTargetLabel: '目标仓库',
     remoteAuthOnlineBtn: '授权 {host} 在线查看',
+    remoteReauthOnlineBtn: '重新授权 {host}',
     remoteViewOnlineBtn: '在线只读查看',
     readOnlyRemoteBadge: '只读 · 远程',
     repoUnreadable: '读不到仓库',

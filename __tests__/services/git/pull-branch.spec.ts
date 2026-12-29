@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { formatGitWriteErrorMessage } from '@/lib/git/edge-permission-ui'
 import { gitCheckout, gitCreateBranch, gitPull, gitPush } from '@/services/git/operations'
 import { gitSetUpstream, gitUnsetUpstream } from '@/services/git/remotes'
 
@@ -101,8 +102,12 @@ describe('gitPull for non-current branches', () => {
       expect(remotePrefixedRes.ok).toBe(true)
       expect(runGit(localRepo, 'rev-parse', 'refs/heads/test')).toBe(v4Tip)
 
-      // Pulling current branch without upstream gives a clear actionable error instead of raw git-pull(1) usage
-      await expect(gitPull(localRepo)).rejects.toThrow(/没有关联远程跟踪分支/)
+      // Pulling current branch without upstream gives a structured NO_UPSTREAM_BRANCH error instead of raw git-pull(1) usage
+      await expect(gitPull(localRepo)).rejects.toMatchObject({
+        code: 'NO_UPSTREAM_BRANCH',
+        status: 400,
+        message: expect.stringContaining('NO_UPSTREAM_BRANCH'),
+      })
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
@@ -159,5 +164,13 @@ describe('gitPull for non-current branches', () => {
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+  })
+
+  it('translates NO_UPSTREAM_BRANCH error messages via i18n helper', () => {
+    const localized = formatGitWriteErrorMessage(
+      'NO_UPSTREAM_BRANCH: Current branch "temp/demo" has no upstream tracking branch configured.',
+      (key, params) => `${key}:${String(params?.branch ?? '')}`
+    )
+    expect(localized).toBe('git.errors.noUpstreamBranch:temp/demo')
   })
 })

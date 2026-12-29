@@ -218,9 +218,13 @@ export async function gitPull(
         hasUpstream = false
       }
       if (!hasUpstream) {
-        throw new Error(
-          `当前分支 "${currentBranch}" 没有关联远程跟踪分支，无法直接拉取。如需拉取其他分支（如 master），请在左侧分支列表右键该分支并选择「拉取分支」；如需关联当前分支，请先设置上游跟踪分支。`
-        )
+        const err = new Error(
+          `NO_UPSTREAM_BRANCH: Current branch "${currentBranch}" has no upstream tracking branch configured. Right-click another branch (e.g. master) to pull it, or set an upstream branch first.`
+        ) as Error & { status: number; code: string; details: Record<string, unknown> }
+        err.status = 400
+        err.code = 'NO_UPSTREAM_BRANCH'
+        err.details = { branch: currentBranch }
+        throw err
       }
     }
 

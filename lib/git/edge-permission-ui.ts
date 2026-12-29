@@ -72,6 +72,10 @@ export function formatGitWriteErrorMessage(message: string, t?: GitTranslateFn):
   if (/Plaintext HTTP remotes are disabled in remote mode/i.test(message)) {
     return t('git.errors.proxyHttpDisabled') || message
   }
+  const noUpstreamMatch = message.match(/NO_UPSTREAM_BRANCH:\s*Current branch "([^"]+)" has no upstream tracking branch/i)
+  if (noUpstreamMatch?.[1]) {
+    return t('git.errors.noUpstreamBranch', { branch: noUpstreamMatch[1] }) || message
+  }
   const portMatch = message.match(/Non-standard port (\d+) is not allowed/i)
   if (portMatch?.[1]) {
     return t('git.errors.proxyPortNotAllowed', { port: portMatch[1] }) || message

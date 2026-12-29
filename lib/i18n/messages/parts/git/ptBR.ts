@@ -36,6 +36,8 @@ export const gitPtBR: GitMessages = {
     operationFailed: 'Falha na operação',
     pushFailed: 'Falha ao enviar (push)',
     pullFailed: 'Falha ao puxar (pull)',
+    noUpstreamBranch:
+      'A branch atual "{branch}" não possui branch remota (upstream) configurada. Clique com o botão direito em outra branch para fazer pull ou configure o upstream primeiro.',
     proxyHostNotAllowed: 'O host remoto "{host}" não está na lista de permissões do proxy. Configure YGGIT_GIT_PROXY_ALLOWED_HOSTS no servidor.',
     proxyPublicRepoOnly: 'A demo hospedada faz proxy apenas de repositórios públicos. Use o modo Local ou auto-hospedagem para repositórios privados.',
     proxyDisabled: 'O proxy Git Smart HTTP está desativado neste servidor.',
@@ -59,6 +61,7 @@ export const gitPtBR: GitMessages = {
     handleMissingHint: 'Este navegador ainda não vinculou este repositório. Selecione o workspace ou a pasta do repositório indicado abaixo.',
     handleMissingTargetLabel: 'Repositório',
     remoteAuthOnlineBtn: 'Autorizar {host} online',
+    remoteReauthOnlineBtn: 'Reautorizar {host}',
     remoteViewOnlineBtn: 'Ver online (somente leitura)',
     readOnlyRemoteBadge: 'Somente leitura',
     repoUnreadable: 'Repositório indisponível',

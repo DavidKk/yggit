@@ -357,6 +357,42 @@ export async function readGitLabRemoteCommitChanges(params: GitLabRemoteReadPara
   return { hash: params.hash, files, patch, truncated }
 }
 
+async function readResponseBytesWithLimit(res: Response, maxBytes: number): Promise<Uint8Array> {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (total < maxBytes) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value || value.byteLength === 0) continue
+        const remaining = maxBytes - total
+        if (value.byteLength >= remaining) {
+          chunks.push(value.subarray(0, remaining))
+          total += remaining
+          void reader.cancel().catch(() => undefined)
+          break
+        }
+        chunks.push(value)
+        total += value.byteLength
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return merged
+  }
+
+  const arrayBuffer = await res.arrayBuffer()
+  return new Uint8Array(arrayBuffer.byteLength > maxBytes ? arrayBuffer.slice(0, maxBytes) : arrayBuffer)
+}
+
 /** Read a raw file blob at a specific commit/ref from an allowlisted GitLab instance. */
 export async function readGitLabRemoteBlobData(params: GitLabRemoteReadParams & { hash: string; path: string }): Promise<{ content: string; binary: boolean }> {
   const parsed = parseGitLabRepoUrl(params.repoUrl)
@@ -374,8 +410,7 @@ export async function readGitLabRemoteBlobData(params: GitLabRemoteReadParams & 
     signal: params.signal,
   })
 
-  const arrayBuffer = await res.arrayBuffer()
-  const bytes = new Uint8Array(arrayBuffer.byteLength > MAX_BLOB_BYTES ? arrayBuffer.slice(0, MAX_BLOB_BYTES) : arrayBuffer)
+  const bytes = await readResponseBytesWithLimit(res, MAX_BLOB_BYTES)
   const probeLen = Math.min(bytes.length, 8192)
   let binary = false
   for (let i = 0; i < probeLen; i++) {

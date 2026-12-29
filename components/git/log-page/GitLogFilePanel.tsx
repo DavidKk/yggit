@@ -636,7 +636,7 @@ export function GitLogNoRepoState({
                 <LuGlobe className="size-4 shrink-0 text-accent" aria-hidden="true" />
                 <span>
                   {onlineCap.hasToken
-                    ? t('git.page.remoteViewOnlineBtn') || 'View online (read-only)'
+                    ? t('git.page.remoteReauthOnlineBtn', { host: onlineCap.host }) || `Re-authorize ${onlineCap.host}`
                     : t('git.page.remoteAuthOnlineBtn', { host: onlineCap.host }) || `Authorize ${onlineCap.host}`}
                 </span>
               </Link>

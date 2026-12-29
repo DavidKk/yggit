@@ -35,6 +35,8 @@ export const gitCht: GitMessages = {
     operationFailed: '操作失敗',
     pushFailed: '推送失敗',
     pullFailed: '拉取失敗',
+    noUpstreamBranch:
+      '目前分支 "{branch}" 沒有關聯遠端追蹤分支，無法直接拉取。如需拉取其他分支（如 master），請在左側分支清單右鍵該分支並選擇「拉取分支」；如需關聯目前分支，請先設定上游追蹤分支。',
     proxyHostNotAllowed: '目標來源 "{host}" 不在代理白名單內，請在伺服端設定 YGGIT_GIT_PROXY_ALLOWED_HOSTS。',
     proxyPublicRepoOnly: '目前展示環境僅代理公開倉庫，私有倉庫請使用 Local 模式或自建部署。',
     proxyDisabled: '伺服端已停用 Git Smart HTTP 代理。',
@@ -58,6 +60,7 @@ export const gitCht: GitMessages = {
     handleMissingHint: '目前瀏覽器尚未關聯此倉庫，請選擇包含下方路徑的工作區或專案目錄。',
     handleMissingTargetLabel: '目標倉庫',
     remoteAuthOnlineBtn: '授權 {host} 線上檢視',
+    remoteReauthOnlineBtn: '重新授權 {host}',
     remoteViewOnlineBtn: '線上唯讀檢視',
     readOnlyRemoteBadge: '唯讀 · 遠端',
     repoUnreadable: '讀不到倉庫',

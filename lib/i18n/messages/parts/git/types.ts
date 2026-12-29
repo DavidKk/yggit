@@ -30,6 +30,7 @@ export type GitMessages = {
     operationFailed: string
     pushFailed: string
     pullFailed: string
+    noUpstreamBranch: string
     proxyHostNotAllowed: string
     proxyPublicRepoOnly: string
     proxyDisabled: string
@@ -50,6 +51,7 @@ export type GitMessages = {
     handleMissingHint: string
     handleMissingTargetLabel: string
     remoteAuthOnlineBtn: string
+    remoteReauthOnlineBtn: string
     remoteViewOnlineBtn: string
     readOnlyRemoteBadge: string
     repoUnreadable: string
