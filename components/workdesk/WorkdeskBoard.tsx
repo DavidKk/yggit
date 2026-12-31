@@ -411,6 +411,8 @@ export function WorkdeskBoard({
   const { filter: taskFilter, patchFilter: patchTaskFilter, evaluation: filterEvaluation } = useWorkdeskTaskFilter(unfilteredVisibleCards, allItemsMap, scopedRepos)
   const visibleCards = useMemo(() => (previewEmptyTasks ? [] : filterEvaluation.filteredCards), [filterEvaluation.filteredCards, previewEmptyTasks])
   const [showFoldedNoise, setShowFoldedNoise] = useState(false)
+  const [mobileActiveLaneIndex, setMobileActiveLaneIndex] = useState(0)
+  const lanesCarouselRef = useRef<HTMLDivElement>(null)
 
   const renderDraggableCard = (card: WorkCard, noWrapperMargin = false) => {
     const isTransitioning = transition?.cardId === card.id
@@ -541,47 +543,49 @@ export function WorkdeskBoard({
               transition?.phase === 'moving' && 'pointer-events-none opacity-0',
               transition?.phase === 'collapsing' && 'opacity-100'
             )}
-            scrollClassName="flex flex-col px-4 pt-5 pb-14 sm:px-6 lg:px-7"
+            scrollClassName="flex flex-col px-0 pt-3 pb-16 lg:px-7 lg:pt-5 lg:pb-14"
           >
-            <div className="mx-auto flex min-h-0 w-full min-w-[980px] max-w-[1240px] flex-1 flex-col gap-3.5">
-              {headerSlot}
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-3 lg:mx-auto lg:min-w-[980px] lg:max-w-[1240px] lg:gap-3.5">
+              {headerSlot ? <div className="px-3 lg:px-0">{headerSlot}</div> : null}
 
               {/* Shared top full-width row: filter & identity toolbar when idle, replaced by drag-drop Trash zone at the exact same height while dragging */}
               {draggingCardId ? (
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = 'move'
-                    if (!isOverTrash) setIsOverTrash(true)
-                  }}
-                  onDragLeave={(e) => {
-                    if (e.currentTarget.contains(e.relatedTarget as Node)) return
-                    setIsOverTrash(false)
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    const cardId = e.dataTransfer.getData('text/plain') || draggingCardId
-                    if (cardId) {
-                      handleDismissCard(cardId)
-                    }
-                    setIsOverTrash(false)
-                    setDraggingCardId(null)
-                  }}
-                  className={cn(
-                    'flex h-8 w-full shrink-0 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all duration-150 select-none animate-in fade-in',
-                    isOverTrash
-                      ? 'border-solid border-red-500 bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] text-red-600 shadow-sm dark:border-red-400 dark:bg-[color-mix(in_oklab,#ef4444_24%,var(--panel))] dark:text-red-300'
-                      : 'border-dashed border-red-400/80 bg-[color-mix(in_oklab,#ef4444_7%,var(--panel))] text-red-600 dark:border-red-500/65 dark:bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] dark:text-red-400'
-                  )}
-                  data-testid="workdesk-trash-dropzone"
-                >
-                  <LuTrash2
-                    className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-115 text-red-500 dark:text-red-400' : 'text-red-500/85 dark:text-red-400/90')}
-                  />
-                  <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
+                <div className="px-3 lg:px-0">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      if (!isOverTrash) setIsOverTrash(true)
+                    }}
+                    onDragLeave={(e) => {
+                      if (e.currentTarget.contains(e.relatedTarget as Node)) return
+                      setIsOverTrash(false)
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      const cardId = e.dataTransfer.getData('text/plain') || draggingCardId
+                      if (cardId) {
+                        handleDismissCard(cardId)
+                      }
+                      setIsOverTrash(false)
+                      setDraggingCardId(null)
+                    }}
+                    className={cn(
+                      'flex h-8 w-full shrink-0 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all duration-150 select-none animate-in fade-in',
+                      isOverTrash
+                        ? 'border-solid border-red-500 bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] text-red-600 shadow-sm dark:border-red-400 dark:bg-[color-mix(in_oklab,#ef4444_24%,var(--panel))] dark:text-red-300'
+                        : 'border-dashed border-red-400/80 bg-[color-mix(in_oklab,#ef4444_7%,var(--panel))] text-red-600 dark:border-red-500/65 dark:bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] dark:text-red-400'
+                    )}
+                    data-testid="workdesk-trash-dropzone"
+                  >
+                    <LuTrash2
+                      className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-115 text-red-500 dark:text-red-400' : 'text-red-500/85 dark:text-red-400/90')}
+                    />
+                    <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
+                  </div>
                 </div>
               ) : (
-                <div data-testid="workdesk-top-actions-row" className="flex min-h-8 w-full shrink-0 flex-wrap items-center justify-between gap-2">
+                <div data-testid="workdesk-top-actions-row" className="flex min-h-8 w-full shrink-0 flex-wrap items-center justify-between gap-2 px-3 lg:px-0">
                   <WorkdeskFilterBar filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} hideScopeFilter={hideScopeFilter} />
                   <div className="flex shrink-0 items-center gap-1.5">
                     <WorkdeskIdentityConfigButton filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} />
@@ -590,8 +594,22 @@ export function WorkdeskBoard({
                 </div>
               )}
 
-              {/* 4 Side-by-Side Non-Wrapping Kanban Lanes (original soft translucent lane surface, fixed lane header, independent vertical scroll per lane) */}
-              <div data-testid="workdesk-lanes-grid" className="grid min-h-0 w-full flex-1 grid-cols-4 gap-3.5">
+              {/* Mobile (`< lg`): horizontal snap-scroll carousel with symmetric left/right neighbor peeks (~18px each side);
+                  Desktop (`lg:`): 4 side-by-side equal-width columns */}
+              <div
+                ref={lanesCarouselRef}
+                data-testid="workdesk-lanes-grid"
+                onScroll={(e) => {
+                  if (typeof window !== 'undefined' && window.innerWidth >= 1024) return
+                  const el = e.currentTarget
+                  const laneWidth = el.firstElementChild instanceof HTMLElement ? el.firstElementChild.offsetWidth + 10 : el.clientWidth
+                  if (laneWidth <= 0) return
+                  const idx = Math.round(el.scrollLeft / laneWidth)
+                  const clamped = Math.max(0, Math.min(lanes.length - 1, idx))
+                  if (clamped !== mobileActiveLaneIndex) setMobileActiveLaneIndex(clamped)
+                }}
+                className="flex min-h-0 w-full flex-1 snap-x snap-mandatory gap-2.5 overflow-x-auto overflow-y-hidden px-7 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-4 lg:gap-3.5 lg:overflow-visible lg:px-0 lg:pb-0"
+              >
                 {lanes.map((lane) => {
                   const laneCards = visibleCards.filter((c) => c.categoryId === lane.id)
                   const programCards = laneCards.filter((c) => c.categorySource !== 'agent')
@@ -608,7 +626,7 @@ export function WorkdeskBoard({
                       onDragLeave={handleLaneDragLeave}
                       onDrop={(e) => handleLaneDrop(e, lane.id)}
                       className={cn(
-                        'flex min-h-0 min-w-0 flex-col rounded-xl border border-line/60 bg-panel-2/40 pt-2.5 transition-colors duration-150 dark:bg-panel-2/20',
+                        'flex min-h-0 w-full max-w-[460px] shrink-0 snap-center snap-always flex-col rounded-xl border border-line/60 bg-panel-2/40 pt-2.5 transition-colors duration-150 dark:bg-panel-2/20 lg:w-auto lg:max-w-none lg:min-w-0 lg:shrink lg:snap-align-none',
                         dragOverLaneId === lane.id && 'border-accent/60 bg-accent/5 ring-2 ring-accent/40'
                       )}
                     >
@@ -661,17 +679,37 @@ export function WorkdeskBoard({
                 })}
               </div>
 
+              {/* Mobile subtle carousel lane indicator */}
+              <div data-testid="workdesk-lanes-mobile-dots" className="flex shrink-0 items-center justify-center gap-1.5 py-0.5 lg:hidden">
+                {lanes.map((lane, idx) => (
+                  <button
+                    key={lane.id}
+                    type="button"
+                    aria-label={t(`workdesk.lane.${lane.titleKey}`)}
+                    aria-current={mobileActiveLaneIndex === idx ? 'true' : undefined}
+                    onClick={() => {
+                      const target = lanesCarouselRef.current?.children[idx] as HTMLElement | undefined
+                      target?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+                      setMobileActiveLaneIndex(idx)
+                    }}
+                    className={cn('h-1.5 rounded-full transition-all duration-200', mobileActiveLaneIndex === idx ? 'w-4 bg-accent' : 'w-1.5 bg-line hover:bg-ink-soft/60')}
+                  />
+                ))}
+              </div>
+
               {!previewEmptyTasks && filterEvaluation.isActive && filterEvaluation.foldedItemCount > 0 && (
-                <WorkdeskFoldedBoardSection
-                  foldedCards={filterEvaluation.foldedCards}
-                  foldedItemCount={filterEvaluation.foldedItemCount}
-                  expanded={showFoldedNoise}
-                  onToggleExpanded={() => setShowFoldedNoise((prev) => !prev)}
-                  onSelectFoldedCard={(cardId, firstItemId) => {
-                    if (firstItemId) setSelectedItemId(firstItemId)
-                    handleSelectCard(cardId)
-                  }}
-                />
+                <div className="px-3 lg:px-0">
+                  <WorkdeskFoldedBoardSection
+                    foldedCards={filterEvaluation.foldedCards}
+                    foldedItemCount={filterEvaluation.foldedItemCount}
+                    expanded={showFoldedNoise}
+                    onToggleExpanded={() => setShowFoldedNoise((prev) => !prev)}
+                    onSelectFoldedCard={(cardId, firstItemId) => {
+                      if (firstItemId) setSelectedItemId(firstItemId)
+                      handleSelectCard(cardId)
+                    }}
+                  />
+                </div>
               )}
             </div>
 

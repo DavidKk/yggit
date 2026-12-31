@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import React, { useMemo, useState } from 'react'
-import { LuArrowRight, LuChevronLeft, LuChevronRight, LuCircleAlert, LuCircleCheck, LuGitBranch, LuGitGraph, LuGithub, LuGitlab, LuSparkles, LuTriangleAlert } from 'react-icons/lu'
+import { LuArrowRight, LuChevronRight, LuCircleAlert, LuCircleCheck, LuGitBranch, LuGitGraph, LuGithub, LuGitlab, LuSparkles, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, ScrollArea, SegmentedNav, Tooltip } from '@/components/sk'
@@ -13,7 +13,6 @@ import { formatRepoSourceTooltip } from '@/lib/workdesk/pulse-snapshots'
 import { getCachedRepoDescription } from '@/lib/workdesk/repo-brief-store'
 
 import { type CapabilityFileInspectTarget, WorkdeskCapabilityPanel } from './WorkdeskCapabilityPanel'
-import { useWorkdeskPulseContext } from './WorkdeskPulseShell'
 
 export interface WorkdeskOverviewDetailProps {
   displayPath?: string
@@ -48,7 +47,6 @@ export function WorkdeskOverviewDetail({
   onInspectFile,
 }: WorkdeskOverviewDetailProps) {
   const t = useT()
-  const { openMobileDrawer } = useWorkdeskPulseContext()
   const [riskFilter, setRiskFilter] = useState<RiskFilterMode>('all')
   const [showAllRisks, setShowAllRisks] = useState(false)
 
@@ -84,25 +82,6 @@ export function WorkdeskOverviewDetail({
 
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper', hiddenOnDesktop && 'lg:hidden')}>
-      {/* Mobile single-row drill-back header (`‹ admin`) — exact `12px` edge parity with Branches */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel px-3 lg:hidden">
-        <button
-          type="button"
-          onClick={() => openMobileDrawer('repos')}
-          data-testid="workdesk-overview-open-repos-btn"
-          aria-label={t('gitAgent.workdeskMobileOpenRepos') || 'Switch repository'}
-          className="-ml-1 flex min-w-0 items-center gap-0.5 rounded py-1 pr-1 text-left transition-colors hover:bg-panel-2/70"
-        >
-          <LuChevronLeft className="size-4 shrink-0 text-ink-soft" aria-hidden="true" />
-          <span className="truncate font-mono text-xs font-bold text-ink">{pulse.repoName}</span>
-        </button>
-
-        <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-panel-2/50 px-1.5 font-mono text-[10px] font-medium text-ink-muted">
-          <LuGitBranch className="size-2.5 shrink-0 text-accent" aria-hidden="true" />
-          <span>{pulse.primaryBranch}</span>
-        </span>
-      </div>
-
       <ScrollArea className="min-h-0 min-w-0 flex-1 bg-paper" scrollClassName="w-full min-w-0 px-3 py-4 pb-28 lg:px-6 lg:py-5 lg:pb-28">
         <div className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-4">
           {/* Header: Repo title + branch chip + path + single primary commit graph CTA */}

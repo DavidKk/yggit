@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import React, { Suspense, useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { LuActivity, LuClipboardCheck, LuGitBranch } from 'react-icons/lu'
+import { LuActivity, LuClipboardCheck, LuGitBranch, LuPanelLeft, LuPanelLeftClose } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useInWorkspaceHeader, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
@@ -19,6 +19,8 @@ export interface WorkdeskTabNavProps {
   remoteUrl?: string
   branch?: string
   riskCount?: number
+  mobileReposOpen?: boolean
+  onToggleMobileRepos?: () => void
   className?: string
 }
 
@@ -30,7 +32,7 @@ export interface WorkdeskTabNavProps {
  * - Single animated bottom bar glides smoothly to the hovered tab and returns to the active tab on mouse leave.
  * - Optional `All Projects` link sits outside the centered 3-tab group so entering/leaving a repo never shifts tabs.
  */
-export function WorkdeskTabNav({ activeTab, repoSlug, remoteUrl, branch, className }: WorkdeskTabNavProps) {
+export function WorkdeskTabNav({ activeTab, repoSlug, remoteUrl, branch, mobileReposOpen = false, onToggleMobileRepos, className }: WorkdeskTabNavProps) {
   const t = useT()
   const { mode } = useGitDriver()
   const inWorkspaceHeader = useInWorkspaceHeader()
@@ -130,6 +132,21 @@ export function WorkdeskTabNav({ activeTab, repoSlug, remoteUrl, branch, classNa
       {inWorkspaceHeader ? (
         <WorkspaceHeaderSlot>
           <div className="flex min-w-0 flex-1 items-center gap-2">
+            {onToggleMobileRepos ? (
+              <button
+                type="button"
+                onClick={onToggleMobileRepos}
+                data-testid="workdesk-tablet-repos-toggle-btn"
+                aria-label={t('gitAgent.workdeskMobileOpenRepos') || 'Switch repository'}
+                aria-pressed={mobileReposOpen}
+                className={cn(
+                  'hidden size-7 shrink-0 items-center justify-center rounded-md border transition-colors md:inline-flex lg:hidden',
+                  mobileReposOpen ? 'border-accent/40 bg-accent/12 text-accent' : 'border-line bg-panel text-ink-soft hover:bg-panel-2 hover:text-ink'
+                )}
+              >
+                {mobileReposOpen ? <LuPanelLeftClose className="size-3.5" aria-hidden="true" /> : <LuPanelLeft className="size-3.5" aria-hidden="true" />}
+              </button>
+            ) : null}
             <div className="hidden min-w-0 shrink-0 items-center justify-start lg:flex">
               <WorkdeskHeaderSwitcher />
             </div>
@@ -157,19 +174,37 @@ export function WorkdeskTabNav({ activeTab, repoSlug, remoteUrl, branch, classNa
         </WorkspaceHeaderSlot>
       ) : null}
 
-      {/* Mobile (`< md`): Full-width 3-column underline tabs */}
+      {/* Mobile (`< md`): Left repo sidebar toggle + 3-column underline tabs (replaces redundant drill-back bar) */}
       <nav
         aria-label="Workdesk views"
         data-testid="workdesk-tab-nav-mobile"
-        className={cn('flex shrink-0 items-center border-b border-line bg-panel-2/50 px-2 backdrop-blur-xs', inWorkspaceHeader && 'md:hidden', className)}
+        className={cn('flex shrink-0 items-center gap-1 border-b border-line bg-panel-2/50 px-2 backdrop-blur-xs', inWorkspaceHeader && 'md:hidden', className)}
       >
-        {renderTabLinks(true)}
+        {onToggleMobileRepos ? (
+          <>
+            <button
+              type="button"
+              onClick={onToggleMobileRepos}
+              data-testid="workdesk-mobile-repos-toggle-btn"
+              aria-label={t('gitAgent.workdeskMobileOpenRepos') || 'Switch repository'}
+              aria-pressed={mobileReposOpen}
+              className={cn(
+                'inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors',
+                mobileReposOpen ? 'bg-accent/15 text-accent' : 'text-ink-soft hover:bg-panel-2 hover:text-ink'
+              )}
+            >
+              {mobileReposOpen ? <LuPanelLeftClose className="size-4" aria-hidden="true" /> : <LuPanelLeft className="size-4" aria-hidden="true" />}
+            </button>
+            <span className="h-4 w-px shrink-0 bg-line/80" aria-hidden="true" />
+          </>
+        ) : null}
+        <div className="flex min-w-0 flex-1 items-center">{renderTabLinks(true)}</div>
       </nav>
     </>
   )
 }
 
-function WorkdeskPersistentTabNavInner() {
+function WorkdeskPersistentTabNavInner({ mobileReposOpen, onToggleMobileRepos }: { mobileReposOpen?: boolean; onToggleMobileRepos?: () => void }) {
   const pathname = usePathname() || ''
   const searchParams = useSearchParams()
   const activeTab = parseWorkdeskTabFromPath(pathname) || 'overview'
@@ -182,23 +217,32 @@ function WorkdeskPersistentTabNavInner() {
   const branchParam = searchParams.get('branch') || undefined
   const parsed = slugParts.length > 0 ? parseWorkdeskSlug(activeTab, slugParts, remoteParam) : null
 
-  return <WorkdeskTabNav activeTab={activeTab} repoSlug={parsed?.repoSlug} remoteUrl={parsed?.remoteUrl || remoteParam} branch={branchParam} />
+  return (
+    <WorkdeskTabNav
+      activeTab={activeTab}
+      repoSlug={parsed?.repoSlug}
+      remoteUrl={parsed?.remoteUrl || remoteParam}
+      branch={branchParam}
+      mobileReposOpen={mobileReposOpen}
+      onToggleMobileRepos={onToggleMobileRepos}
+    />
+  )
 }
 
-function WorkdeskPersistentTabNavFallback() {
+function WorkdeskPersistentTabNavFallback({ mobileReposOpen, onToggleMobileRepos }: { mobileReposOpen?: boolean; onToggleMobileRepos?: () => void }) {
   const pathname = usePathname() || ''
   const activeTab = parseWorkdeskTabFromPath(pathname) || 'overview'
-  return <WorkdeskTabNav activeTab={activeTab} />
+  return <WorkdeskTabNav activeTab={activeTab} mobileReposOpen={mobileReposOpen} onToggleMobileRepos={onToggleMobileRepos} />
 }
 
 /**
  * Route-aware wrapper mounted in `/workdesk/layout.tsx` and `/local/workdesk/layout.tsx`
  * so the navigation bar stays mounted across all Workdesk route transitions with zero reflow.
  */
-export function WorkdeskPersistentTabNav() {
+export function WorkdeskPersistentTabNav({ mobileReposOpen, onToggleMobileRepos }: { mobileReposOpen?: boolean; onToggleMobileRepos?: () => void } = {}) {
   return (
-    <Suspense fallback={<WorkdeskPersistentTabNavFallback />}>
-      <WorkdeskPersistentTabNavInner />
+    <Suspense fallback={<WorkdeskPersistentTabNavFallback mobileReposOpen={mobileReposOpen} onToggleMobileRepos={onToggleMobileRepos} />}>
+      <WorkdeskPersistentTabNavInner mobileReposOpen={mobileReposOpen} onToggleMobileRepos={onToggleMobileRepos} />
     </Suspense>
   )
 }

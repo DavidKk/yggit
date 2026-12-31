@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import React, { useMemo } from 'react'
-import { LuChevronLeft, LuClipboardCheck, LuGitBranch, LuGitGraph, LuGithub, LuGitlab } from 'react-icons/lu'
+import { LuClipboardCheck, LuGitBranch, LuGitGraph, LuGithub, LuGitlab } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Tooltip } from '@/components/sk'
@@ -32,7 +32,7 @@ function formatTemplate(template: string, vars: Record<string, string | number>)
 export function WorkdeskRisksTab({ repoSlug, repoKey, remoteUrl, repoName }: WorkdeskRisksTabProps) {
   const t = useT()
   const { mode } = useGitDriver()
-  const { repos, snapshots, openMobileDrawer } = useWorkdeskPulseContext()
+  const { repos, snapshots } = useWorkdeskPulseContext()
 
   const isRepoScope = Boolean(repoSlug || remoteUrl)
 
@@ -69,11 +69,10 @@ export function WorkdeskRisksTab({ repoSlug, repoKey, remoteUrl, repoName }: Wor
   }, [isRepoScope, matchedRepo, remoteUrl, repoKey, resolvedRepoName])
 
   const boardBaseHref = useMemo(() => buildWorkdeskTabHref('risks', { repoSlug, remoteUrl, mode }), [mode, remoteUrl, repoSlug])
-  const mobileTitle = isRepoScope ? resolvedRepoName : t('gitAgent.workdeskGlobalInspectionsLabel') || 'All Inspections'
   const ProviderIcon = resolvedProvider === 'github' ? LuGithub : LuGitlab
 
   const headerSlot = isRepoScope ? (
-    <div className="hidden shrink-0 flex-wrap items-center justify-between gap-3 lg:flex">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 lg:gap-3">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Tooltip content={formatRepoSourceTooltip(resolvedProvider, resolvedDisplayPath)} placement="top">
@@ -106,7 +105,7 @@ export function WorkdeskRisksTab({ repoSlug, repoKey, remoteUrl, repoName }: Wor
             className="hidden h-8 shrink-0 items-center gap-1.5 rounded-md border border-[color-mix(in_oklab,var(--accent)_45%,transparent)] bg-[color-mix(in_oklab,var(--accent)_11%,var(--panel))] px-3 text-xs font-medium text-accent transition-colors hover:border-[color-mix(in_oklab,var(--accent)_68%,transparent)] hover:bg-[color-mix(in_oklab,var(--accent)_18%,var(--panel))] lg:inline-flex"
           >
             <LuGitGraph className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{t('gitAgent.workdeskOpenInGitBtn') || 'Open Commit Graph'}</span>
+            <span>{t('gitAgent.workdeskOpenInGitBtn') || 'Graph'}</span>
           </Link>
         </Tooltip>
       ) : null}
@@ -127,30 +126,7 @@ export function WorkdeskRisksTab({ repoSlug, repoKey, remoteUrl, repoName }: Wor
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
-      {/* Mobile single-row project drill-back header (`‹ All Inspections` or `‹ admin`) — exact `12px` edge parity */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel px-3 lg:hidden">
-        <button
-          type="button"
-          onClick={() => openMobileDrawer('repos')}
-          data-testid="workdesk-inspections-open-repos-btn"
-          aria-label={t('gitAgent.workdeskMobileOpenRepos') || 'Switch repository'}
-          className="-ml-1 flex min-w-0 items-center gap-0.5 rounded py-1 pr-1 text-left transition-colors hover:bg-panel-2/70"
-        >
-          <LuChevronLeft className="size-4 shrink-0 text-ink-soft" aria-hidden="true" />
-          <span className="truncate font-mono text-xs font-bold text-ink">{mobileTitle}</span>
-        </button>
-
-        {isRepoScope && resolvedPrimaryBranch ? (
-          <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-panel-2/50 px-1.5 font-mono text-[10px] font-medium text-ink-muted">
-            <LuGitBranch className="size-2.5 shrink-0 text-accent" aria-hidden="true" />
-            <span>{resolvedPrimaryBranch}</span>
-          </span>
-        ) : null}
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <WorkdeskBoard scopedRepos={scopedRepos} hideScopeFilter hideTaskSettings boardBaseHref={boardBaseHref} headerSlot={headerSlot} />
-      </div>
+      <WorkdeskBoard scopedRepos={scopedRepos} hideScopeFilter hideTaskSettings boardBaseHref={boardBaseHref} headerSlot={headerSlot} />
     </div>
   )
 }

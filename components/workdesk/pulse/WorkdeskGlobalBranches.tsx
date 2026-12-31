@@ -65,7 +65,7 @@ export function WorkdeskGlobalBranches({ snapshots, onInspectBranch, onInspectMe
   }
 
   return (
-    <ScrollArea className="min-h-0 min-w-0 flex-1" scrollClassName="min-w-0 px-4 pt-5 pb-28 sm:px-6 lg:px-7">
+    <ScrollArea className="min-h-0 min-w-0 flex-1" scrollClassName="min-w-0 px-3 pt-4 pb-28 sm:px-6 lg:px-7 lg:pt-5">
       <div className="mx-auto flex w-full max-w-[1160px] shrink-0 flex-col gap-4">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">

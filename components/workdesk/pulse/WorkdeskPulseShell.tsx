@@ -42,26 +42,23 @@ export function useWorkdeskPulseContext(): WorkdeskPulseContextValue {
   return ctx
 }
 
-function SidebarSlot({ children }: { children: React.ReactNode }) {
+function SidebarSlot({
+  children,
+  mobileLeftDrawer,
+  openMobileDrawer,
+  closeMobileDrawer,
+}: {
+  children: React.ReactNode
+  mobileLeftDrawer: MobileDrawerLayer
+  openMobileDrawer: (layer: 'repos' | 'branches') => void
+  closeMobileDrawer: () => void
+}) {
   const t = useT()
   const router = useRouter()
   const pathname = usePathname() || ''
   const searchParams = useSearchParams()
   const { mode } = useGitDriver()
   const { globalActiveRuns = [], setDockMode } = useAgent()
-  const [mobileLeftDrawer, setMobileLeftDrawer] = useState<MobileDrawerLayer>('closed')
-
-  const openMobileDrawer = useCallback((layer: 'repos' | 'branches') => setMobileLeftDrawer(layer), [])
-  const closeMobileDrawer = useCallback(() => setMobileLeftDrawer('closed'), [])
-
-  useEffect(() => {
-    if (mobileLeftDrawer === 'closed') return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileLeftDrawer('closed')
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [mobileLeftDrawer])
 
   const activeTab = parseWorkdeskTabFromPath(pathname) || 'overview'
   const showSidebar = activeTab === 'overview' || activeTab === 'risks' || activeTab === 'branches'
@@ -73,14 +70,14 @@ function SidebarSlot({ children }: { children: React.ReactNode }) {
   const remoteParam = searchParams.get('remote') || undefined
   const parsed = slugParts.length > 0 ? parseWorkdeskSlug(activeTab, slugParts, remoteParam) : null
   const isRepoScope = Boolean(parsed?.repoSlug || remoteParam)
-  const useMobileReposOverlay = isRepoScope || activeTab === 'risks'
+  // Keep global overview, branches, and inspections immediately accessible on mobile;
+  // repo selector always slides in cleanly as an overlay layer below the header.
+  const useMobileReposOverlay = true
 
-  // Close mobile drawer when navigating back to a root mobile repo list (`overview` / `branches` root).
+  // Close mobile drawer whenever switching tabs or leaving pulse sidebar routes so the target view is immediately visible.
   useEffect(() => {
-    if (!useMobileReposOverlay || !showSidebar) {
-      setMobileLeftDrawer('closed')
-    }
-  }, [useMobileReposOverlay, showSidebar])
+    closeMobileDrawer()
+  }, [showSidebar, activeTab, closeMobileDrawer])
 
   const { repos, projectFolders, projectGroupByKey, recentRepos, recentKeySet, catalogLoading, authorizingId, unauthedProvidersWithClient, connectOAuth } =
     useWorkdeskProjectCatalog(showSidebar)
@@ -184,7 +181,7 @@ function SidebarSlot({ children }: { children: React.ReactNode }) {
           className={cn(
             'min-h-0',
             useMobileReposOverlay
-              ? 'workdesk-mobile-layer absolute inset-0 z-30 flex flex-col bg-panel lg:static lg:inset-auto lg:z-auto lg:h-full lg:flex-none lg:flex-row lg:visible lg:pointer-events-auto lg:opacity-100 lg:transform-none'
+              ? 'workdesk-mobile-layer absolute inset-0 z-40 flex flex-col bg-panel lg:static lg:inset-auto lg:z-auto lg:h-full lg:flex-none lg:flex-row lg:visible lg:pointer-events-auto lg:opacity-100 lg:transform-none'
               : 'flex flex-1 lg:h-full lg:flex-none'
           )}
         >
@@ -225,14 +222,8 @@ function SidebarSlot({ children }: { children: React.ReactNode }) {
           />
         </div>
 
-        {/* Subpage Content Pane (on Mobile shown immediately on Inspection Board and all repo detail views) */}
-        <div
-          className={
-            useMobileReposOverlay ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper' : 'hidden min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper lg:flex'
-          }
-        >
-          {children}
-        </div>
+        {/* Subpage Content Pane (always mounted & visible on mobile across all 3 tabs; repo list slides over as Layer 1) */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-paper">{children}</div>
       </div>
     </WorkdeskPulseContext.Provider>
   )
@@ -255,11 +246,27 @@ const EMPTY_CONTEXT: WorkdeskPulseContextValue = {
  * so expanded folders, search filters, scroll position, and snapshot state never reset.
  */
 export function WorkdeskPulseShell({ children }: { children: React.ReactNode }) {
+  const [mobileLeftDrawer, setMobileLeftDrawer] = useState<MobileDrawerLayer>('closed')
+  const openMobileDrawer = useCallback((layer: 'repos' | 'branches') => setMobileLeftDrawer(layer), [])
+  const closeMobileDrawer = useCallback(() => setMobileLeftDrawer('closed'), [])
+  const toggleMobileRepos = useCallback(() => setMobileLeftDrawer((prev) => (prev === 'repos' ? 'closed' : 'repos')), [])
+
+  useEffect(() => {
+    if (mobileLeftDrawer === 'closed') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileLeftDrawer('closed')
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mobileLeftDrawer])
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
-      <WorkdeskPersistentTabNav />
+      <WorkdeskPersistentTabNav mobileReposOpen={mobileLeftDrawer === 'repos'} onToggleMobileRepos={toggleMobileRepos} />
       <Suspense fallback={<WorkdeskPulseContext.Provider value={EMPTY_CONTEXT}>{children}</WorkdeskPulseContext.Provider>}>
-        <SidebarSlot>{children}</SidebarSlot>
+        <SidebarSlot mobileLeftDrawer={mobileLeftDrawer} openMobileDrawer={openMobileDrawer} closeMobileDrawer={closeMobileDrawer}>
+          {children}
+        </SidebarSlot>
       </Suspense>
     </div>
   )
