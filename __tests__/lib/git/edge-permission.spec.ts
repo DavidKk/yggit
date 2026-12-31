@@ -257,7 +257,7 @@ describe('Edge write permission & SecurityError handling', () => {
     const ok = await reauthorizeEdgeDirectoryHandle('repo_1', 'readwrite')
     expect(ok).toBe(true)
     expect(showDirectoryPicker).toHaveBeenCalledWith({ mode: 'readwrite', startIn: staleHandle })
-    expect(saveDirectoryHandle).toHaveBeenCalledWith('repo_1', freshHandle, 'demo-repo')
+    expect(saveDirectoryHandle).toHaveBeenCalledWith('repo_1', freshHandle, 'demo-repo', undefined, undefined)
     expect(clearSpy).toHaveBeenCalledTimes(1)
   })
 

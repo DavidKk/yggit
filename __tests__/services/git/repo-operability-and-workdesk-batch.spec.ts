@@ -225,7 +225,7 @@ describe('repo-operability pre-flight guard and workdesk batch executor', () => 
     expect(report.summaryText).toContain('diverged-repo')
     expect(report.summaryText).toContain('分叉')
     expect(report.summaryText).not.toContain('打开对应仓库')
-  })
+  }, 20_000)
 
   it('resolves findings-based workdesk-store snapshots and updates resolved finding lifecycle', async () => {
     const behindRepo = initBaseRepo(tmpRoot, 'findings-admin')

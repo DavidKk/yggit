@@ -75,6 +75,7 @@ export function useMobileShellActive(): boolean {
       setActive(true)
       return
     }
+    if (typeof window.matchMedia !== 'function') return
     const mql = window.matchMedia(MOBILE_VIEWPORT_QUERY)
     const sync = () => {
       const next = mql.matches

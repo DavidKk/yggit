@@ -144,7 +144,10 @@ it('supports searching and filtering files with data-git-find attribute', async 
   await act(async () => root.render(panel(commit)))
   const aside = container.querySelector('aside')
   expect(aside?.getAttribute('data-git-find')).toBe('files')
-  const searchButton = container.querySelector('button[aria-label="git.project.searchProjects"]') || container.querySelector('button[aria-label="搜索文件"]')
+  const searchButton =
+    container.querySelector('button[aria-label="git.commit.changedFiles"]') ||
+    container.querySelector('button[aria-label="git.commit.allFiles"]') ||
+    container.querySelector('button[aria-label="搜索文件"]')
   expect(searchButton).not.toBeNull()
 })
 

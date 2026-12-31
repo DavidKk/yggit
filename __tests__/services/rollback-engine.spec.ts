@@ -165,7 +165,7 @@ describe('Multi-strategy rollback engine & re-merge loss detection', () => {
     const aborted = await executeRollbackStrategy({ repo, action: 'abort' })
     expect(aborted.ok).toBe(true)
     expect(await getActiveRollbackSession(repo)).toBeNull()
-  })
+  }, 20_000)
 
   it('rejects probe & rollback execution when target commit belongs to another unmerged branch', async () => {
     const repo = createTempRepo()

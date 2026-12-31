@@ -1,9 +1,10 @@
-import { discoverEdgeGitRepos } from '@/lib/git/driver/edge-discover'
+import { discoverEdgeGitRepos, discoverEdgeGitWorkspace } from '@/lib/git/driver/edge-discover'
 
 interface MockDirOptions {
   name: string
   hasGitDir?: boolean
   hasGitFile?: boolean
+  gitFileContent?: string
   children?: MockDirOptions[]
 }
 
@@ -26,7 +27,12 @@ function createMockDirHandle(opts: MockDirOptions): FileSystemDirectoryHandle {
     },
     getFileHandle: async (name: string) => {
       if (name === '.git' && opts.hasGitFile) {
-        return { kind: 'file', name: '.git' } as FileSystemFileHandle
+        const content = opts.gitFileContent ?? 'gitdir: /workspace/main-repo/.git/worktrees/wt-feature\n'
+        return {
+          kind: 'file',
+          name: '.git',
+          getFile: async () => ({ size: content.length, text: async () => content }),
+        } as unknown as FileSystemFileHandle
       }
       throw new DOMException('NotFoundError', 'NotFoundError')
     },
@@ -54,16 +60,18 @@ describe('discoverEdgeGitRepos', () => {
     expect(repos[0].relativePath).toBe('my-app')
   })
 
-  it('supports git worktrees/submodules with a .git file', async () => {
+  it('classifies linked git worktrees with a .git file separately from main repos', async () => {
     const root = createMockDirHandle({
       name: 'workspace',
       children: [{ name: 'wt-feature', hasGitFile: true }],
     })
 
-    const repos = await discoverEdgeGitRepos(root)
-    expect(repos).toHaveLength(1)
-    expect(repos[0].name).toBe('wt-feature')
-    expect(repos[0].relativePath).toBe('workspace/wt-feature')
+    const result = await discoverEdgeGitWorkspace(root)
+    expect(result.repos).toHaveLength(0)
+    expect(result.orphanedWorktrees).toHaveLength(1)
+    expect(result.orphanedWorktrees[0].name).toBe('wt-feature')
+    expect(result.orphanedWorktrees[0].relativePath).toBe('workspace/wt-feature')
+    expect(result.orphanedWorktrees[0].mainRepoName).toBe('main-repo')
   })
 
   it('recursively discovers all git repos inside a parent workspace while skipping ignored directories', async () => {

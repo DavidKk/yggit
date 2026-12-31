@@ -129,6 +129,7 @@ describe('EdgeFolderPickerDemo', () => {
     })
 
     expect(host.querySelector('[data-testid="edge-guide-scene-0"]')).not.toBeNull()
-    expect(host.textContent).toContain('Select folder to re-authorize')
+    expect(host.textContent).toContain('Re-authorize')
+    expect(host.textContent).toContain('Click "Re-authorize"')
   })
 })
