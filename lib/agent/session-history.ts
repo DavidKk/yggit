@@ -1,5 +1,6 @@
 'use client'
 
+import { isWorkdeskAutomationSessionId } from './automated-message'
 import type { AgentChatMessage } from './types'
 
 export interface AgentSessionSnapshot {
@@ -95,9 +96,10 @@ export function upsertStoredAgentSession(
   const summary = snapshot.activeResultSummary ?? null
   const unchanged = Boolean(snapshot.preserveTimestampIfUnchanged && previous?.updatedAt && isSessionSnapshotUnchanged(previous, cleanMsgs, summary))
   const resolvedUpdatedAt = unchanged ? previous!.updatedAt : snapshot.updatedAt || Date.now()
+  const defaultTitle = isWorkdeskAutomationSessionId(snapshot.sessionId) ? 'Workdesk Automation' : ''
   const nextEntry: AgentSessionSnapshot = {
     sessionId: snapshot.sessionId,
-    title: customTitle || snapshot.title || deriveAgentSessionTitle(cleanMsgs),
+    title: customTitle || snapshot.title || deriveAgentSessionTitle(cleanMsgs, defaultTitle),
     ...(customTitle ? { customTitle } : {}),
     ...(typeof archivedAt === 'number' && archivedAt > 0 ? { archivedAt } : {}),
     updatedAt: resolvedUpdatedAt,

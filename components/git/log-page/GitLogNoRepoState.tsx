@@ -11,9 +11,11 @@ import type { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Button, Tooltip } from '@/components/sk'
 import { useTeamClientBinding } from '@/components/team/useTeamClientBinding'
+import { launchDirectTabOAuth, shouldUseDirectTabOAuth } from '@/lib/git/client-pkce-oauth'
 import { useModeHref } from '@/lib/git/driver'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
 import { findManagedOAuthProvider, resolveManagedOAuthProviders } from '@/lib/git/platform-auth-registry'
+import { extractMissingLocalRepoPath } from '@/lib/git/recovery-types'
 import { hasUserPlatformTokenForRepo, probeRemoteHostCapability } from '@/lib/git/remote-readonly-client'
 
 export function GitLogNoRepoState({
@@ -39,7 +41,8 @@ export function GitLogNoRepoState({
 
   const isHandleMissing = Boolean(error && error.includes('RESOURCE_UNRESOLVED'))
   const isPermExpired = Boolean(error && !isHandleMissing && error.includes('PERMISSION_REQUIRED'))
-  const isReauth = isPermExpired
+  const isLocalMissingRepo = Boolean(error && extractMissingLocalRepoPath(error))
+  const isReauth = isPermExpired || isLocalMissingRepo
 
   const [urlTarget, setUrlTarget] = useState<SharedLinkTargetInfo | null>(() => initialSharedTarget ?? null)
   useEffect(() => {
@@ -96,29 +99,55 @@ export function GitLogNoRepoState({
   const handleAuthorizeOnlineClick = async () => {
     if (!onlineCap || syncingTeamOAuth) return
 
-    const openOAuthForProvider = (def: NonNullable<ReturnType<typeof findManagedOAuthProvider>>, fromTeam: boolean, preOpenedPopup?: Window | null) => {
-      if ((def.oauthFlow === 'pkce' || (fromTeam && def.oauthFlow !== 'device')) && !preOpenedPopup && typeof window !== 'undefined') {
-        window.open('about:blank', 'yggit_oauth_popup', 'width=640,height=740,noopener=no')
+    const openOAuthForProvider = async (def: NonNullable<ReturnType<typeof findManagedOAuthProvider>>, fromTeam: boolean, preOpenedTab?: Window | null) => {
+      const effectiveSource = fromTeam ? ('team' as const) : def.source
+      if (def.clientId && shouldUseDirectTabOAuth({ ...def, source: effectiveSource })) {
+        setSyncingTeamOAuth(true)
+        try {
+          const authInfo = await launchDirectTabOAuth(
+            {
+              provider: def.provider,
+              origin: def.origin,
+              host: def.host,
+              displayName: def.displayName,
+              clientId: def.clientId,
+              source: effectiveSource,
+              oauthFlow: def.oauthFlow,
+            },
+            preOpenedTab !== undefined ? { preOpenedTab } : undefined
+          )
+          notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', authInfo.origin).replace('{username}', authInfo.username))
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (msg !== 'OAUTH_TAB_CLOSED') {
+            notify.error(msg)
+          }
+        } finally {
+          setSyncingTeamOAuth(false)
+        }
+        return
       }
+
       setOauthTarget({
         provider: def.provider,
         origin: def.origin,
         host: def.host,
         displayName: def.displayName,
         clientId: def.clientId,
-        source: fromTeam ? 'team' : def.source,
+        source: effectiveSource,
         oauthFlow: def.oauthFlow,
       })
     }
 
-    // 1. Cached Team OAuth (or Built-in OAuth with Client ID) matches this host -> launch OAuth login popup immediately
+    // 1. Cached Team OAuth (or Built-in OAuth with Client ID) matches this host -> open a single new browser tab directly (no second modal!)
     if (managedOAuth?.clientId) {
-      openOAuthForProvider(managedOAuth, isTeamProvisionedOrigin)
+      await openOAuthForProvider(managedOAuth, isTeamProvisionedOrigin)
       return
     }
 
     // 2. Active Team mode: live-sync Team Server snapshot first (in case Admin just added/edited the OAuth app), never jump to /admin
     if (teamStatus.connected) {
+      const candidateTab = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null
       setSyncingTeamOAuth(true)
       try {
         const refreshed = await syncPolicy().catch(() => teamStatus)
@@ -127,8 +156,21 @@ export function GitLogNoRepoState({
         const freshMatch = findManagedOAuthProvider(onlineCap.origin, freshDefs)
         const freshFromTeam = freshProviders.some((p) => p.origin.toLowerCase() === onlineCap.origin.toLowerCase() && p.clientId)
         if (freshMatch?.clientId) {
-          openOAuthForProvider(freshMatch, freshFromTeam)
+          if (!shouldUseDirectTabOAuth({ ...freshMatch, source: freshFromTeam ? 'team' : freshMatch.source })) {
+            try {
+              candidateTab?.close()
+            } catch {
+              // Ignore
+            }
+          }
+          await openOAuthForProvider(freshMatch, freshFromTeam, candidateTab)
           return
+        }
+
+        try {
+          candidateTab?.close()
+        } catch {
+          // Ignore
         }
 
         const configuredHosts = freshProviders.map((p) => p.host).filter(Boolean)

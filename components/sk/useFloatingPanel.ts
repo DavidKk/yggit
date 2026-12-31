@@ -6,6 +6,7 @@ const VIEWPORT_PADDING = 8
 const DEFAULT_PANEL_MAX_HEIGHT = 224
 
 export type FloatingPanelWidthMode = 'anchor' | 'content'
+export type FloatingPanelAlign = 'start' | 'end'
 
 interface UseFloatingPanelOptions {
   open: boolean
@@ -13,10 +14,11 @@ interface UseFloatingPanelOptions {
   panelRef: RefObject<HTMLElement | null>
   maxHeight?: number
   widthMode?: FloatingPanelWidthMode
+  align?: FloatingPanelAlign
 }
 
 /** 对齐 ticket-janitor：面板 portal 到 body 后，按锚点定位；默认下方，空间不足则翻到上方。 */
-export function useFloatingPanel({ open, anchorRef, panelRef, maxHeight = DEFAULT_PANEL_MAX_HEIGHT, widthMode = 'anchor' }: UseFloatingPanelOptions) {
+export function useFloatingPanel({ open, anchorRef, panelRef, maxHeight = DEFAULT_PANEL_MAX_HEIGHT, widthMode = 'anchor', align = 'start' }: UseFloatingPanelOptions) {
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
 
   useLayoutEffect(() => {
@@ -42,6 +44,9 @@ export function useFloatingPanel({ open, anchorRef, panelRef, maxHeight = DEFAUL
 
       if (widthMode === 'content') {
         const measured = panelRef.current?.offsetWidth ?? rect.width
+        if (align === 'end') {
+          left = rect.right - measured
+        }
         if (left + measured > maxRight) {
           left = Math.max(VIEWPORT_PADDING, rect.right - measured)
         }
@@ -102,7 +107,7 @@ export function useFloatingPanel({ open, anchorRef, panelRef, maxHeight = DEFAUL
       window.removeEventListener('scroll', updatePosition, true)
       window.removeEventListener('resize', updatePosition)
     }
-  }, [anchorRef, maxHeight, open, panelRef, widthMode])
+  }, [align, anchorRef, maxHeight, open, panelRef, widthMode])
 
   return style
 }

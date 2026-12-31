@@ -26,7 +26,7 @@ export interface UseWorkdeskTaskFilterResult {
   evaluation: WorkdeskBoardFilterEvaluation
 }
 
-export function useWorkdeskTaskFilter(cards: readonly WorkCard[], itemsMap: Record<string, WorkItem>): UseWorkdeskTaskFilterResult {
+export function useWorkdeskTaskFilter(cards: readonly WorkCard[], itemsMap: Record<string, WorkItem>, scopedRepos?: readonly string[]): UseWorkdeskTaskFilterResult {
   const [filter, setFilterState] = useState<WorkdeskTaskFilterState>(() => DEFAULT_WORKDESK_TASK_FILTER)
   const [projects, setProjects] = useState<GitProjectView[]>([])
   const [teamStatus, setTeamStatus] = useState<ClientTeamBindingStatus | null>(() => getCachedTeamClientBindingStatus())
@@ -90,16 +90,22 @@ export function useWorkdeskTaskFilter(cards: readonly WorkCard[], itemsMap: Reco
 
   const selfIdentityHints = useMemo(() => (teamStatus?.user ? [{ username: teamStatus.user.username, name: teamStatus.user.displayName }] : []), [teamStatus])
 
+  const effectiveFilter = useMemo<WorkdeskTaskFilterState>(
+    () => (scopedRepos && scopedRepos.length > 0 ? { ...filter, groups: [], repos: [], repoQuery: '' } : filter),
+    [filter, scopedRepos]
+  )
+
   const evaluation = useMemo(
     () =>
       evaluateWorkdeskBoardFilter({
         cards,
         itemsMap,
         projects,
-        filter,
+        filter: effectiveFilter,
+        scopedRepos,
         selfIdentityHints,
       }),
-    [cards, filter, itemsMap, projects, selfIdentityHints]
+    [cards, effectiveFilter, itemsMap, projects, scopedRepos, selfIdentityHints]
   )
 
   return {

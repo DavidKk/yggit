@@ -8,11 +8,11 @@ import { useOptionalSpotlight } from '@/lib/agent/spotlight-context'
 import { getDriverMode } from '@/lib/git/driver'
 import { isEdgePermissionError, reauthorizeEdgeDirectoryHandle } from '@/lib/git/edge-permission'
 import { saveLastGitUrl } from '@/lib/git/last-git-url'
-import { hasLocalPermissionHandler, openWorkspaceProjectMenu, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
+import { hasLocalPermissionHandler, openWorkspaceProjectMenu, promptMissingLocalRepoRecovery, requestLocalPermissionResolution } from '@/lib/git/local-action-recovery'
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { fetchRepoLogDeduplicated, getCachedRepoLog, hasGitLogViewChanged, isAbortError, prefetchTopCommitDiff, repoLogCacheKey, setCachedRepoLog } from '@/lib/git/log-view-cache'
 import { YGGIT_PLATFORM_AUTH_UPDATED_EVENT } from '@/lib/git/platform-auth-registry'
-import { LocalActionRecoveryError } from '@/lib/git/recovery-types'
+import { extractMissingLocalRepoPath, LocalActionRecoveryError, looksLikeLocalFilesystemPath } from '@/lib/git/recovery-types'
 import { areCommitListsEquivalent, reconcileCommitsPreservingRefs } from '@/lib/git/refresh-diff'
 import { clearRemoteCapabilityCache } from '@/lib/git/remote-readonly-client'
 import { type GitShareViewMode, makeShareUrl, parseRepoSlug } from '@/lib/git/resolver'
@@ -189,7 +189,18 @@ export function useGitLogRepoLoader({
       } catch (switchError) {
         if (gen !== loadGenRef.current || mode !== getDriverMode() || isAbortError(switchError)) return
         const msg = switchError instanceof Error ? switchError.message : t('git.errors.readGit')
-        onError?.(msg)
+        const missingWtPath = mode === 'local' ? extractMissingLocalRepoPath(switchError) : null
+        if (missingWtPath && looksLikeLocalFilesystemPath(missingWtPath) && hasLocalPermissionHandler()) {
+          void promptMissingLocalRepoRecovery({
+            targetPath: missingWtPath,
+            message: msg,
+          }).then((res) => {
+            if (res.action === 'manual_path') void loadRef.current(res.manualPath, loadOptions)
+            else if (res.action === 'retry') void loadRef.current(repo, loadOptions)
+          })
+        } else {
+          onError?.(msg)
+        }
       } finally {
         if (abortRef.current === controller) abortRef.current = null
       }
@@ -326,7 +337,21 @@ export function useGitLogRepoLoader({
       const isEdgePermErr = mode === 'edge' && isEdgePermissionError(loadError)
       const isLocalPermErr =
         mode === 'local' && loadError instanceof LocalActionRecoveryError && loadError.code === 'LOCAL_PERMISSION_REQUIRED' && loadError.details.kind === 'local_permission'
-      const isRecoverablePermErr = isEdgePermErr || isLocalPermErr
+      const missingRepoTarget = mode === 'local' ? extractMissingLocalRepoPath(loadError) : null
+      const matchedMissingProject = missingRepoTarget
+        ? projects.find(
+            (p) =>
+              Boolean(p.localPath) &&
+              (p.localPath === repo ||
+                p.localPath === missingRepoTarget ||
+                p.id === repo ||
+                p.id === missingRepoTarget ||
+                p.name.toLowerCase() === repo.toLowerCase() ||
+                (p.httpsUrl && p.httpsUrl.replace(/\.git$/i, '').toLowerCase() === repo.replace(/\.git$/i, '').toLowerCase()))
+          )
+        : undefined
+      const isMissingLocalRepoErr = Boolean(missingRepoTarget && (matchedMissingProject?.localPath || looksLikeLocalFilesystemPath(missingRepoTarget)))
+      const isRecoverablePermErr = isEdgePermErr || isLocalPermErr || isMissingLocalRepoErr
       setView(null)
       setCommits([])
       setHasMore(false)
@@ -348,8 +373,35 @@ export function useGitLogRepoLoader({
         if (hasLocalPermissionHandler()) {
           void requestLocalPermissionResolution(loadError.details, msg).then((res) => {
             if (res.action === 'retry') void loadRef.current(repo, loadOptions)
-            else if (res.action === 'manual_path') void loadRef.current(res.manualPath)
+            else if (res.action === 'manual_path') void loadRef.current(res.manualPath, loadOptions)
             else if (res.action === 'switch_project') openWorkspaceProjectMenu()
+          })
+        } else {
+          onError?.(msg)
+        }
+      } else if (isMissingLocalRepoErr && missingRepoTarget) {
+        if (hasLocalPermissionHandler()) {
+          void promptMissingLocalRepoRecovery({
+            targetPath: matchedMissingProject?.localPath || missingRepoTarget,
+            message: msg,
+            projectId: matchedMissingProject?.id,
+            projectName: matchedMissingProject?.label || matchedMissingProject?.name,
+            remoteUrl: matchedMissingProject?.httpsUrl || undefined,
+          }).then((res) => {
+            if (res.action === 'manual_path') {
+              void loadRef.current(res.manualPath, loadOptions)
+            } else if (res.action === 'retry') {
+              void loadRef.current(repo, loadOptions)
+            } else if (res.action === 'unlink_local') {
+              if (matchedMissingProject?.httpsUrl) {
+                void loadRef.current(matchedMissingProject.httpsUrl, loadOptions)
+              } else {
+                void loadRef.current('')
+                openWorkspaceProjectMenu()
+              }
+            } else if (res.action === 'switch_project') {
+              openWorkspaceProjectMenu()
+            }
           })
         } else {
           onError?.(msg)
@@ -501,7 +553,46 @@ export function useGitLogRepoLoader({
   async function reauthorizeFailedRepo(): Promise<boolean> {
     const failedRepo = lastFailedRepoRef.current
     const failedOptions = lastFailedOptionsRef.current
-    if (getDriverMode() !== 'edge' || !failedRepo) return false
+    if (!failedRepo) return false
+    const currentMode = getDriverMode()
+    if (currentMode === 'local') {
+      if (!hasLocalPermissionHandler()) return false
+      const matched = projects.find(
+        (p) =>
+          Boolean(p.localPath) &&
+          (p.localPath === failedRepo ||
+            p.id === failedRepo ||
+            p.name.toLowerCase() === failedRepo.toLowerCase() ||
+            (p.httpsUrl && p.httpsUrl.replace(/\.git$/i, '').toLowerCase() === failedRepo.replace(/\.git$/i, '').toLowerCase()))
+      )
+      const targetPath = matched?.localPath || (looksLikeLocalFilesystemPath(failedRepo) ? failedRepo : '')
+      if (!targetPath) return false
+      const res = await promptMissingLocalRepoRecovery({
+        targetPath,
+        projectId: matched?.id,
+        projectName: matched?.label || matched?.name,
+        remoteUrl: matched?.httpsUrl || undefined,
+      })
+      if (res.action === 'manual_path') {
+        await loadRef.current(res.manualPath, failedOptions)
+        return true
+      }
+      if (res.action === 'retry') {
+        await loadRef.current(failedRepo, failedOptions)
+        return true
+      }
+      if (res.action === 'unlink_local') {
+        if (matched?.httpsUrl) {
+          await loadRef.current(matched.httpsUrl, failedOptions)
+        } else {
+          await loadRef.current('')
+          openWorkspaceProjectMenu()
+        }
+        return true
+      }
+      return true
+    }
+    if (currentMode !== 'edge') return false
     const granted = await reauthorizeEdgeDirectoryHandle(failedRepo, 'readwrite')
     if (granted) {
       await loadRef.current(failedRepo, failedOptions)

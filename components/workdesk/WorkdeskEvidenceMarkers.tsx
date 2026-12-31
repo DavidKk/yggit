@@ -169,7 +169,7 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
               {idx > 0 && <LuArrowRight className="size-3 text-ink-muted" aria-hidden="true" />}
               <Link
                 href={buildWorkdeskGitHref({ repoId: item.repoId, project: matchedProject, branch: ref.name, modeHref })}
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink hover:border-accent/50 hover:text-accent transition-colors"
+                className="pointer-events-none inline-flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink transition-colors lg:pointer-events-auto lg:hover:border-accent/50 lg:hover:text-accent"
               >
                 <LuGitBranch className="size-3 text-accent" aria-hidden="true" />
                 <span>{ref.name}</span>
@@ -201,7 +201,7 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
             <Link
               key={c.oid}
               href={buildWorkdeskGitHref({ repoId: item.repoId, project: matchedProject, commit: c.oid, modeHref })}
-              className="inline-flex max-w-[18rem] items-center gap-1 truncate rounded-md border border-line bg-panel px-1.5 py-0.5 text-[11px] text-ink hover:border-accent/50 hover:text-accent transition-colors"
+              className="pointer-events-none inline-flex max-w-[18rem] items-center gap-1 truncate rounded-md border border-line bg-panel px-1.5 py-0.5 text-[11px] text-ink transition-colors lg:pointer-events-auto lg:hover:border-accent/50 lg:hover:text-accent"
               title={c.subject}
             >
               <span className="font-mono text-accent">{c.oid.slice(0, 7)}</span>
@@ -222,10 +222,10 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
             <Link
               key={filePath}
               href={buildFileDiffHref(filePath)}
-              className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink hover:border-accent/50 hover:text-accent transition-colors break-all"
+              className="pointer-events-none inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-ink transition-colors break-all lg:pointer-events-auto lg:hover:border-accent/50 lg:hover:text-accent"
             >
               <span>{filePath}</span>
-              <LuExternalLink className="size-2.5 shrink-0 opacity-60" aria-hidden="true" />
+              <LuExternalLink className="hidden size-2.5 shrink-0 opacity-60 lg:inline" aria-hidden="true" />
             </Link>
           ))}
         </div>
@@ -248,7 +248,7 @@ export function WorkdeskEvidenceMarkers({ card, item, t }: { card: WorkCard; ite
                 {block.filePath ? (
                   <div className="flex items-center justify-between gap-2 border-b border-line/70 bg-panel-2/70 px-2.5 py-1 text-[11px]">
                     <span className="truncate font-mono font-medium text-ink">{block.filePath}</span>
-                    <Link href={buildFileDiffHref(block.filePath)} className="inline-flex shrink-0 items-center gap-1 text-[11px] text-accent hover:underline">
+                    <Link href={buildFileDiffHref(block.filePath)} className="hidden shrink-0 items-center gap-1 text-[11px] text-accent hover:underline lg:inline-flex">
                       <span>{t('workdesk.evidence.openFileDiff' as MessageKey) || 'View in Diff'}</span>
                       <LuExternalLink className="size-2.5" aria-hidden="true" />
                     </Link>

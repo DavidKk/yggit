@@ -17,6 +17,7 @@ import {
   selectAutoAgentFallbackTargets,
   selectAutoRunnableTargets,
   WORKDESK_AUTO_EXECUTED_EVENT,
+  WORKDESK_AUTOMATION_MIN_INTERVAL_MS,
   type WorkdeskAutoLevel,
 } from './automation-policy'
 
@@ -28,25 +29,110 @@ export interface WorkdeskAutoExecutionEventDetail {
   executedAt: number
 }
 
+const AUTOMATION_RUNTIME_STORAGE_KEY = 'yggit.workdesk.automation_runtime.v1'
+
+interface PersistedAutomationRuntimeLedger {
+  version: 1
+  lastEvaluatedScanAt: number
+  lastTaskRunAt: Record<string, number>
+  ruleSignatures: Record<string, string>
+  watchSignatures: Record<string, string>
+  failureCooldowns: Record<string, number>
+}
+
 const failureCooldownByKey = new Map<string, number>()
 const dispatchedWatchSignatureByTaskId = new Map<string, string>()
 const dispatchedRuleSignatureByTaskId = new Map<string, string>()
+const lastTaskRunAtByTaskId = new Map<string, number>()
+let lastEvaluatedScanAt = 0
+let runtimeLedgerHydrated = false
+
 let activeSweepPromise: Promise<WorkdeskAutoExecutionEventDetail[]> | null = null
 let activeSweepExecuting = false
 
+function hydrateAutomationRuntimeLedger(): void {
+  if (runtimeLedgerHydrated) return
+  runtimeLedgerHydrated = true
+  if (typeof window === 'undefined') return
+  try {
+    const raw = window.localStorage.getItem(AUTOMATION_RUNTIME_STORAGE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Partial<PersistedAutomationRuntimeLedger> | null
+    if (!parsed || typeof parsed !== 'object') return
+    if (typeof parsed.lastEvaluatedScanAt === 'number' && Number.isFinite(parsed.lastEvaluatedScanAt)) {
+      lastEvaluatedScanAt = parsed.lastEvaluatedScanAt
+    }
+    for (const [k, v] of Object.entries(parsed.lastTaskRunAt ?? {})) {
+      if (typeof v === 'number' && Number.isFinite(v)) lastTaskRunAtByTaskId.set(k, v)
+    }
+    for (const [k, v] of Object.entries(parsed.ruleSignatures ?? {})) {
+      if (typeof v === 'string' && v) dispatchedRuleSignatureByTaskId.set(k, v)
+    }
+    for (const [k, v] of Object.entries(parsed.watchSignatures ?? {})) {
+      if (typeof v === 'string' && v) dispatchedWatchSignatureByTaskId.set(k, v)
+    }
+    for (const [k, v] of Object.entries(parsed.failureCooldowns ?? {})) {
+      if (typeof v === 'number' && Number.isFinite(v)) failureCooldownByKey.set(k, v)
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+function persistAutomationRuntimeLedger(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const payload: PersistedAutomationRuntimeLedger = {
+      version: 1,
+      lastEvaluatedScanAt,
+      lastTaskRunAt: Object.fromEntries(lastTaskRunAtByTaskId.entries()),
+      ruleSignatures: Object.fromEntries(dispatchedRuleSignatureByTaskId.entries()),
+      watchSignatures: Object.fromEntries(dispatchedWatchSignatureByTaskId.entries()),
+      failureCooldowns: Object.fromEntries(failureCooldownByKey.entries()),
+    }
+    window.localStorage.setItem(AUTOMATION_RUNTIME_STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/** Force re-reading runtime ledger from localStorage (used in cross-reload persistence tests). */
+export function reloadWorkdeskAutomationRuntimeForTests(): void {
+  failureCooldownByKey.clear()
+  dispatchedWatchSignatureByTaskId.clear()
+  dispatchedRuleSignatureByTaskId.clear()
+  lastTaskRunAtByTaskId.clear()
+  lastEvaluatedScanAt = 0
+  runtimeLedgerHydrated = false
+  hydrateAutomationRuntimeLedger()
+}
+
 export function clearWorkdeskAutomationCooldowns(taskId?: string): void {
+  hydrateAutomationRuntimeLedger()
   if (!taskId) {
     failureCooldownByKey.clear()
     dispatchedWatchSignatureByTaskId.clear()
     dispatchedRuleSignatureByTaskId.clear()
+    lastTaskRunAtByTaskId.clear()
+    lastEvaluatedScanAt = 0
+    runtimeLedgerHydrated = true
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(AUTOMATION_RUNTIME_STORAGE_KEY)
+      } catch {
+        // Ignore storage delete errors
+      }
+    }
     return
   }
   dispatchedWatchSignatureByTaskId.delete(taskId)
   dispatchedRuleSignatureByTaskId.delete(taskId)
+  lastTaskRunAtByTaskId.delete(taskId)
   const prefix = `${taskId}::`
   for (const key of Array.from(failureCooldownByKey.keys())) {
     if (key.startsWith(prefix)) failureCooldownByKey.delete(key)
   }
+  persistAutomationRuntimeLedger()
 }
 
 export function isWorkdeskAutomationRunning(): boolean {
@@ -78,6 +164,7 @@ export async function runWorkdeskAutomationSweep(
   result: ScanResult,
   options?: {
     force?: boolean
+    now?: number
     locale?: string
     fetchImpl?: typeof fetch
     isAgentBusy?: boolean
@@ -92,6 +179,12 @@ export async function runWorkdeskAutomationSweep(
   if (!options?.force && isForegroundBusy()) return []
   if (activeSweepPromise) return activeSweepPromise
 
+  hydrateAutomationRuntimeLedger()
+  const now = options?.now ?? Date.now()
+  if (!options?.force && result.lastChecked > 0 && lastEvaluatedScanAt > 0 && result.lastChecked <= lastEvaluatedScanAt) {
+    return []
+  }
+
   const fetchFn = options?.fetchImpl ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : undefined)
 
   const policies = getWorkdeskAutomationPolicies()
@@ -104,6 +197,10 @@ export async function runWorkdeskAutomationSweep(
     activeSweepExecuting = true
     const executed: WorkdeskAutoExecutionEventDetail[] = []
     let agentTurnUsed = Boolean(options?.isAgentBusy)
+    if (result.lastChecked > lastEvaluatedScanAt) {
+      lastEvaluatedScanAt = result.lastChecked
+      persistAutomationRuntimeLedger()
+    }
     try {
       for (const taskId of enabledTaskIds) {
         if (!options?.force && isForegroundBusy()) break
@@ -111,12 +208,19 @@ export async function runWorkdeskAutomationSweep(
         const spec = getWorkdeskAutomationSpec(taskId)
         if (level === 'off') continue
 
+        const prevTaskRunAt = lastTaskRunAtByTaskId.get(taskId) ?? 0
+        if (!options?.force && prevTaskRunAt > 0 && now - prevTaskRunAt < WORKDESK_AUTOMATION_MIN_INTERVAL_MS) {
+          continue
+        }
+
+        let didRunForTask = false
         const selection = spec
           ? selectAutoRunnableTargets({
               taskId,
               result,
               level,
               cooldownByKey: failureCooldownByKey,
+              now,
             })
           : { itemIds: [], cooldownKeyByItemId: {}, skippedAboveTier: 0, skippedCooldown: 0 }
 
@@ -133,11 +237,12 @@ export async function runWorkdeskAutomationSweep(
               }),
             })
             if (res.ok) {
+              didRunForTask = true
               const report = (await res.json()) as WorkdeskBatchExecutionReport
-              const now = Date.now()
+              const execNow = options?.now ?? Date.now()
               for (const unresolved of report.unresolvedItems ?? []) {
                 const key = (unresolved.itemId && selection.cooldownKeyByItemId[unresolved.itemId]) || `${taskId}::${unresolved.repoId}::${unresolved.branch || ''}`
-                failureCooldownByKey.set(key, now)
+                failureCooldownByKey.set(key, execNow)
               }
 
               const resolvedItems = (report.succeededItems ?? []).filter((it) => Boolean(it.repoId)).map((it) => ({ repoId: it.repoId, branch: it.branch }))
@@ -156,7 +261,7 @@ export async function runWorkdeskAutomationSweep(
                     markedBy: 'program' as const,
                     reason: it.reasonMessage,
                     auto: true,
-                    ignoredAt: now,
+                    ignoredAt: execNow,
                   }))
                 )
                 options?.markIgnored?.(
@@ -170,7 +275,7 @@ export async function runWorkdeskAutomationSweep(
                 level,
                 itemIds: selection.itemIds,
                 report,
-                executedAt: now,
+                executedAt: execNow,
               }
               executed.push(detail)
               options?.onExecuted?.(detail)
@@ -180,7 +285,7 @@ export async function runWorkdeskAutomationSweep(
             }
           } catch {
             for (const key of Object.values(selection.cooldownKeyByItemId)) {
-              failureCooldownByKey.set(key, Date.now())
+              failureCooldownByKey.set(key, options?.now ?? Date.now())
             }
           }
         }
@@ -193,12 +298,14 @@ export async function runWorkdeskAutomationSweep(
             level,
             excludeItemIds: new Set(selection.itemIds),
             cooldownByKey: failureCooldownByKey,
+            now,
           })
           if (agentItems.length > 0) {
             const sig = `${taskId}::${agentItems.map((it) => `${it.id}:${it.state}`).join('|')}`
-            if (dispatchedRuleSignatureByTaskId.get(taskId) !== sig) {
+            if (options?.force || dispatchedRuleSignatureByTaskId.get(taskId) !== sig) {
               dispatchedRuleSignatureByTaskId.set(taskId, sig)
               agentTurnUsed = true
+              didRunForTask = true
               const cardTitle = cardById.get(taskId)?.title || taskId
               const prompt = buildProgramAgentAutomationPrompt(taskId, cardTitle, agentItems, options?.locale)
               try {
@@ -210,16 +317,26 @@ export async function runWorkdeskAutomationSweep(
             }
           }
         }
+
+        if (didRunForTask) {
+          lastTaskRunAtByTaskId.set(taskId, options?.now ?? Date.now())
+        }
+        persistAutomationRuntimeLedger()
       }
       return executed
     } finally {
       activeSweepExecuting = false
-      activeSweepPromise = null
     }
   }
 
-  activeSweepPromise = run()
-  return activeSweepPromise
+  const promise = run().finally(() => {
+    activeSweepExecuting = false
+    if (activeSweepPromise === promise) {
+      activeSweepPromise = null
+    }
+  })
+  activeSweepPromise = promise
+  return promise
 }
 
 /** Build a scoped Yggi Agent prompt for automatically handling newly matched Watch rule items. */
@@ -254,11 +371,13 @@ function computeWatchDispatchSignature(task: WorkdeskAgentTask): string {
 
 /**
  * Dispatch an Agent handling turn when an opt-in Watch task finishes with open matches.
- * Guarded by local mode, foreground idle status, per-runId deduplication, and active turn check.
+ * Guarded by local mode, foreground idle status, 15-minute minimum interval, per-runId deduplication, and active turn check.
  */
 export async function dispatchWatchTaskAutomation(
   task: WorkdeskAgentTask,
   options: {
+    force?: boolean
+    now?: number
     isAgentBusy?: boolean
     locale?: string
     sendMessage: (prompt: string) => Promise<void> | void
@@ -266,18 +385,27 @@ export async function dispatchWatchTaskAutomation(
   }
 ): Promise<boolean> {
   if (getDriverMode() !== 'local') return false
-  if (options.isAgentBusy || isForegroundBusy()) return false
+  if (options.isAgentBusy || (!options.force && isForegroundBusy())) return false
   if (!task.enabled || !isWatchTaskAutomationEnabled(task.id)) return false
   if (task.lastRunStatus !== 'ok' || !task.lastResults || task.lastResults.length === 0) return false
+
+  hydrateAutomationRuntimeLedger()
+  const now = options.now ?? Date.now()
+  const prevTaskRunAt = lastTaskRunAtByTaskId.get(task.id) ?? 0
+  if (!options.force && prevTaskRunAt > 0 && now - prevTaskRunAt < WORKDESK_AUTOMATION_MIN_INTERVAL_MS) {
+    return false
+  }
 
   const activeMatches = task.lastResults.filter((m) => !isWorkdeskTargetIgnored(task.id, m.repoKey, m.repoAlias))
   if (activeMatches.length === 0) return false
   const filteredTask: WorkdeskAgentTask = activeMatches.length === task.lastResults.length ? task : { ...task, lastResults: activeMatches }
 
   const signature = computeWatchDispatchSignature(filteredTask)
-  if (dispatchedWatchSignatureByTaskId.get(task.id) === signature) return false
+  if (!options.force && dispatchedWatchSignatureByTaskId.get(task.id) === signature) return false
 
   dispatchedWatchSignatureByTaskId.set(task.id, signature)
+  lastTaskRunAtByTaskId.set(task.id, now)
+  persistAutomationRuntimeLedger()
   try {
     const prompt = buildWatchAutomationPrompt(filteredTask, options.locale)
     options.onTriggered?.(filteredTask, activeMatches.length)
@@ -285,6 +413,9 @@ export async function dispatchWatchTaskAutomation(
     return true
   } catch {
     dispatchedWatchSignatureByTaskId.delete(task.id)
+    if (prevTaskRunAt > 0) lastTaskRunAtByTaskId.set(task.id, prevTaskRunAt)
+    else lastTaskRunAtByTaskId.delete(task.id)
+    persistAutomationRuntimeLedger()
     return false
   }
 }

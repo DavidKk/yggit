@@ -42,6 +42,7 @@ interface WorkdeskTaskDetailViewProps {
   initialCard?: WorkCard
   initialItems?: WorkItem[]
   initialWatchTask?: WorkdeskAgentTask
+  scopedRepos?: readonly string[]
   enableWebMcp?: boolean
   onCollapse?: () => void
   cardWidth?: number
@@ -53,6 +54,7 @@ export function WorkdeskTaskDetailView({
   initialCard,
   initialItems = [],
   initialWatchTask,
+  scopedRepos,
   enableWebMcp = true,
   onCollapse,
   cardWidth,
@@ -180,7 +182,7 @@ export function WorkdeskTaskDetailView({
 
   // Get list of work items for this card (filtered when Workdesk task filters are active)
   const singleCardList = useMemo(() => (effectiveCard ? [effectiveCard] : []), [effectiveCard])
-  const { resetFilter: resetTaskFilter, evaluation: detailFilterEval } = useWorkdeskTaskFilter(singleCardList, effectiveItemsMap)
+  const { resetFilter: resetTaskFilter, evaluation: detailFilterEval } = useWorkdeskTaskFilter(singleCardList, effectiveItemsMap, scopedRepos)
   const unfilteredItemCount = useMemo(() => (effectiveCard ? effectiveCard.itemIds.filter((id) => Boolean(effectiveItemsMap[id])).length : 0), [effectiveCard, effectiveItemsMap])
   const taskItems = useMemo(() => {
     if (!effectiveCard) return []
@@ -580,8 +582,8 @@ export function WorkdeskTaskDetailView({
       return (
         <div className="flex min-h-0 flex-1 divide-x divide-line">
           <div
-            style={{ width: cardWidth ? Math.min(cardWidth, 300) + 24 : undefined }}
-            className={cn('flex shrink-0 flex-col border-r border-line bg-panel-2/30 p-2.5', !cardWidth && 'w-64 sm:w-72 lg:w-80')}
+            style={{ width: cardWidth ? Math.min(Math.round(cardWidth), 300) + 25 : undefined }}
+            className={cn('flex shrink-0 flex-col border-r border-line bg-panel-2/30 p-3', !cardWidth && 'w-64 sm:w-72 lg:w-80')}
           >
             <div className="h-[62px] w-full animate-pulse rounded-xl bg-panel/70 border border-line/40" />
             <div className="mt-3 flex flex-col gap-2.5">
@@ -638,7 +640,7 @@ export function WorkdeskTaskDetailView({
         {/* Left Column: Task Navigation List */}
         <div
           ref={leftColumnRef}
-          style={{ width: cardWidth ? Math.min(cardWidth, 300) + 24 : undefined }}
+          style={{ width: cardWidth ? Math.min(Math.round(cardWidth), 300) + 25 : undefined }}
           className={cn('relative flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel-2/30', !cardWidth && 'w-64 sm:w-72 lg:w-80')}
         >
           {/* Top-Left Task Set Bar (Clean non-card header so first task item is the real card) */}
@@ -674,6 +676,7 @@ export function WorkdeskTaskDetailView({
             scrollRef={listContainerRef}
             scrollProps={{ onScroll: handleListScroll }}
             indicator="vertical"
+            reserveGutter={false}
           >
             {renderedItems.map((item, itemIndex) => {
               const isFocused = item.id === activeItem?.id

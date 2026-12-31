@@ -164,7 +164,23 @@ function historyRevisions(ref: string): string[] {
 function historyArgs(ref: string, skip: number, take: number = GIT_LOG_PAGE_SIZE): string[] {
   const offset = Number.isFinite(skip) && skip > 0 ? Math.floor(skip) : 0
   const limit = Number.isFinite(take) && take > 0 ? Math.floor(take) : GIT_LOG_PAGE_SIZE
-  return ['log', ...historyRevisions(ref), '--date-order', '-n', String(limit + 1), '--skip', String(offset), '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`]
+  return ['log', ...historyRevisions(ref), '--date-order', '-n', String(limit + 1), '--skip', String(offset), '--date=iso-strict', `--pretty=format:${LOG_FORMAT}`, '--']
+}
+
+const UNKNOWN_REVISION_RE = /does not have any commits|bad revision|unknown revision|ambiguous argument|没有任何提交|有歧义的参数|未知的版本|错误的版本/i
+
+async function resolveRemoteTrackingFallback(repo: string, ref: string): Promise<string | null> {
+  const clean = (ref || '').trim()
+  if (!clean || clean === '*' || clean.startsWith('-') || /^(?:stash(?:@\{\d+\})?|refs\/)/.test(clean) || decodeHistoryTips(clean)) {
+    return null
+  }
+  const out = await gitOptional(repo, ['for-each-ref', `refs/remotes/origin/${clean}`, `refs/remotes/*/${clean}`, '--format=%(refname:short)'])
+  const candidates = out
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.endsWith('/HEAD'))
+  if (candidates.length === 0) return null
+  return candidates.find((c) => c === `origin/${clean}`) || candidates[0] || null
 }
 
 export async function readLogPage(repo: string, ref: string, skip: number, take: number = GIT_LOG_PAGE_SIZE): Promise<{ commits: GitCommit[]; hasMore: boolean }> {
@@ -174,7 +190,19 @@ export async function readLogPage(repo: string, ref: string, skip: number, take:
     return { commits: commits.slice(0, take), hasMore: commits.length > take }
   } catch (error) {
     const message = gitFailure(error)
-    if (message.includes('does not have any commits') || /bad revision|unknown revision|ambiguous argument/i.test(message)) return { commits: [], hasMore: false }
+    if (UNKNOWN_REVISION_RE.test(message)) {
+      const remoteRef = await resolveRemoteTrackingFallback(repo, ref)
+      if (remoteRef) {
+        try {
+          const text = await git(repo, historyArgs(remoteRef, skip, take))
+          const commits = parseGitLog(text)
+          return { commits: commits.slice(0, take), hasMore: commits.length > take }
+        } catch {
+          return { commits: [], hasMore: false }
+        }
+      }
+      return { commits: [], hasMore: false }
+    }
     throw new Error(message)
   }
 }
@@ -289,8 +317,7 @@ export async function readWorktree(repo: string): Promise<GitWorktree | null> {
 }
 
 export async function locateCommitOffset(repo: string, ref: string, hash: string): Promise<number> {
-  try {
-    const text = await git(repo, ['log', ...historyRevisions(ref), '--date-order', '--format=%H'])
+  const findInText = (text: string): number => {
     const clean = hash.trim().toLowerCase()
     const lines = text.split('\n')
     for (let i = 0; i < lines.length; i++) {
@@ -300,8 +327,20 @@ export async function locateCommitOffset(repo: string, ref: string, hash: string
       }
     }
     return -1
+  }
+
+  try {
+    const text = await git(repo, ['log', ...historyRevisions(ref), '--date-order', '--format=%H', '--'])
+    return findInText(text)
   } catch {
-    return -1
+    const remoteRef = await resolveRemoteTrackingFallback(repo, ref)
+    if (!remoteRef) return -1
+    try {
+      const text = await git(repo, ['log', ...historyRevisions(remoteRef), '--date-order', '--format=%H', '--'])
+      return findInText(text)
+    } catch {
+      return -1
+    }
   }
 }
 

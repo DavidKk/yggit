@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuEye } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge } from '@/components/sk'
+import { Badge, ScrollArea } from '@/components/sk'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { WorkCard, WorkItem } from '@/lib/workdesk/types'
@@ -29,13 +29,13 @@ export function WorkdeskFoldedBoardSection({
   if (foldedCards.length === 0 || foldedItemCount <= 0) return null
 
   return (
-    <div data-testid="workdesk-folded-board-section" className="mt-4 w-full max-w-[1260px] shrink-0">
+    <div data-testid="workdesk-folded-board-section" className="w-full shrink-0">
       <button
         type="button"
         data-testid="workdesk-folded-board-toggle"
         aria-expanded={expanded}
         onClick={onToggleExpanded}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-line/80 bg-panel-2/35 px-3 py-2 text-left text-xs text-ink-muted transition-colors hover:border-accent/40 hover:bg-panel-2/65 hover:text-ink"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-line/80 bg-panel-2/35 px-3.5 py-2 text-left text-xs text-ink-muted transition-colors hover:border-accent/40 hover:bg-panel-2/65 hover:text-ink"
       >
         <span className="inline-flex min-w-0 items-center gap-1.5">
           {expanded ? <LuChevronDown className="size-3.5 shrink-0" aria-hidden="true" /> : <LuChevronRight className="size-3.5 shrink-0" aria-hidden="true" />}
@@ -53,23 +53,22 @@ export function WorkdeskFoldedBoardSection({
       </button>
 
       {expanded && (
-        <div
-          data-testid="workdesk-folded-board-grid"
-          className="mt-2.5 grid grid-cols-1 gap-2.5 rounded-xl border border-dashed border-line/60 bg-panel-2/20 p-3 sm:grid-cols-2 lg:grid-cols-4"
-        >
-          {foldedCards.map((card) => (
-            <div key={`folded:${card.id}`} className="opacity-75 transition-opacity duration-150 hover:opacity-100">
-              <WorkdeskCard
-                card={card}
-                noWrapperMargin
-                onSelect={(id, rect) => {
-                  void rect
-                  onSelectFoldedCard(id, card.itemIds?.[0])
-                }}
-              />
-            </div>
-          ))}
-        </div>
+        <ScrollArea indicator="vertical" reserveGutter={false} className="mt-2 max-h-40 rounded-xl border border-dashed border-line/60 bg-panel-2/20" scrollClassName="p-2.5">
+          <div data-testid="workdesk-folded-board-grid" className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {foldedCards.map((card) => (
+              <div key={`folded:${card.id}`} className="opacity-80 transition-opacity duration-150 hover:opacity-100">
+                <WorkdeskCard
+                  card={card}
+                  noWrapperMargin
+                  onSelect={(id, rect) => {
+                    void rect
+                    onSelectFoldedCard(id, card.itemIds?.[0])
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        </ScrollArea>
       )}
     </div>
   )

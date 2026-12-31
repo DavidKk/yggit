@@ -3,13 +3,14 @@
 import { Popover } from '@base-ui/react/popover'
 import Link from 'next/link'
 import React, { useEffect, useRef, useState } from 'react'
-import { LuArchive, LuBot, LuFingerprint, LuPencil, LuPlus } from 'react-icons/lu'
+import { LuArchive, LuBot, LuFingerprint, LuPencil, LuPlus, LuZap } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { Badge, Button, Modal, Spinner, Tooltip } from '@/components/sk'
 import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
 import { useUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useAgent } from '@/lib/agent/agent-context'
+import { isWorkdeskAutomationSessionId } from '@/lib/agent/automated-message'
 import { deriveAgentSessionTitle } from '@/lib/agent/session-history'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useModeHref } from '@/lib/git/driver'
@@ -67,13 +68,15 @@ export function AgentSessionPopover() {
         activeResultSummary: null,
       })
     }
-    return [...map.values()].sort((a, b) => {
-      const diff = (b.updatedAt || 0) - (a.updatedAt || 0)
-      if (diff !== 0) return diff
-      if (a.sessionId === sessionId) return -1
-      if (b.sessionId === sessionId) return 1
-      return b.sessionId.localeCompare(a.sessionId)
-    })
+    return [...map.values()]
+      .filter((item) => !isWorkdeskAutomationSessionId(item.sessionId) || item.sessionId === sessionId || item.messages.length > 0)
+      .sort((a, b) => {
+        const diff = (b.updatedAt || 0) - (a.updatedAt || 0)
+        if (diff !== 0) return diff
+        if (a.sessionId === sessionId) return -1
+        if (b.sessionId === sessionId) return 1
+        return b.sessionId.localeCompare(a.sessionId)
+      })
   }, [sessions, sessionId, messages])
 
   useEffect(() => {
@@ -190,7 +193,11 @@ export function AgentSessionPopover() {
                   const sessionMessages = canUseLiveMessages ? messages : item.messages
                   const isRunning =
                     runningSessionIds.includes(item.sessionId) || (isActive && isProcessing) || sessionMessages.some((m) => m.role === 'assistant' && Boolean(m.isStreaming))
-                  const preview = item.customTitle || item.title || deriveAgentSessionTitle(sessionMessages) || t('gitAgent.emptySession') || 'New conversation'
+                  const isAutomationSession = isWorkdeskAutomationSessionId(item.sessionId)
+                  const automationTitle = t('gitAgent.workdeskAutomationSessionTitle') || 'Workdesk Automation'
+                  const preview =
+                    item.customTitle ||
+                    (isAutomationSession ? automationTitle : item.title || deriveAgentSessionTitle(sessionMessages) || t('gitAgent.emptySession') || 'New conversation')
                   return (
                     <div
                       key={item.sessionId}
@@ -215,7 +222,11 @@ export function AgentSessionPopover() {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className={cn('size-1.5 shrink-0 rounded-full', isActive ? 'bg-accent' : 'bg-transparent')} />
+                          {isAutomationSession ? (
+                            <LuZap className={cn('size-3 shrink-0', isActive ? 'text-accent' : 'text-ink-soft')} aria-hidden="true" />
+                          ) : (
+                            <span className={cn('size-1.5 shrink-0 rounded-full', isActive ? 'bg-accent' : 'bg-transparent')} />
+                          )}
                           <span className={cn('truncate text-[11px] font-medium', isActive ? 'text-accent' : 'text-ink')}>{preview}</span>
                         </div>
                       </div>

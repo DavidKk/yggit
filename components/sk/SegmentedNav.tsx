@@ -2,6 +2,7 @@
 
 import { Fragment, type ReactNode, type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { Badge, type BadgeTone } from '@/components/sk/Badge'
 import { FORM_CONTROL_H } from '@/components/sk/control'
 import { Tooltip } from '@/components/sk/Tooltip/Tooltip'
 import { cn } from '@/lib/utils'
@@ -9,6 +10,10 @@ import { cn } from '@/lib/utils'
 export type SegmentedNavItem<T extends string> = {
   id: T
   label: string
+  /** Optional count or short status rendered inside a dedicated `<Badge size="mini" dot={false}>`. */
+  badge?: number | string
+  /** Optional active badge tone (defaults to `'accent'` when active, `'neutral'` when inactive). */
+  badgeTone?: BadgeTone
   /** Optional icon; when provided without `showLabel`, renders icon-only with label as aria/tooltip. */
   icon?: ReactNode
   /** Keep text label visible alongside `icon`. */
@@ -74,7 +79,7 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
     setIndicator((prev) => (prev.left === next.left && prev.width === next.width && prev.opacity === next.opacity ? prev : next))
   }, [value])
 
-  const itemSignature = items.map((item) => `${item.id}:${item.label}:${item.showLabel ? 1 : 0}:${item.trailingIcon ? 1 : 0}`).join('\0')
+  const itemSignature = items.map((item) => `${item.id}:${item.label}:${item.badge ?? ''}:${item.showLabel ? 1 : 0}:${item.trailingIcon ? 1 : 0}`).join('\0')
 
   useLayoutEffect(() => {
     syncToActive()
@@ -175,6 +180,7 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
       {items.map((item) => {
         const active = item.id === value
         const iconOnly = !!item.icon && !item.showLabel
+        const hasBadge = !iconOnly && item.badge !== undefined && item.badge !== null && item.badge !== ''
         const btn = (
           <button
             ref={item.buttonRef}
@@ -183,7 +189,7 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
             data-header-nav-link=""
             data-nav-id={item.id}
             data-testid={item.testId}
-            aria-label={item.label}
+            aria-label={hasBadge ? `${item.label} ${item.badge}` : item.label}
             aria-selected={active}
             aria-expanded={item.ariaExpanded}
             aria-controls={item.ariaControls ?? item.panelId}
@@ -237,6 +243,11 @@ export function SegmentedNav<T extends string>({ items, value, onChange, 'aria-l
                   </span>
                 )}
                 <span className="truncate">{item.label}</span>
+                {hasBadge && (
+                  <Badge tone={active ? (item.badgeTone ?? 'accent') : 'neutral'} size="mini" dot={false} className="shrink-0 px-1.5 font-mono font-semibold tabular-nums">
+                    {item.badge}
+                  </Badge>
+                )}
                 {item.trailingIcon && <span className="inline-flex shrink-0 items-center justify-center">{item.trailingIcon}</span>}
               </>
             )}

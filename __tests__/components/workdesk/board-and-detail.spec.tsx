@@ -203,7 +203,7 @@ describe('Workdesk Components', () => {
     expect(host.textContent).toContain('workdesk.lane.review')
 
     // 4 equal-width horizontal columns
-    expect(host.querySelector('.lg\\:grid-cols-4')).not.toBeNull()
+    expect(host.querySelector('.grid-cols-4')).not.toBeNull()
 
     // 99+ badge for large tasks
     expect(host.textContent).toContain('99+')
@@ -473,9 +473,9 @@ describe('Workdesk Components', () => {
       root.render(<WorkdeskBoard initialCards={[sampleCard]} />)
     })
 
-    // Initially no trash dropzone; idle top toolbar row uses aligned h-9 height
+    // Initially no trash dropzone; idle top toolbar row uses aligned min-h-8 height
     const topActionsRow = host.querySelector('[data-testid="workdesk-top-actions-row"]') as HTMLElement | null
-    expect(topActionsRow?.className).toContain('h-9')
+    expect(topActionsRow?.className).toContain('min-h-8')
     expect(host.querySelector('[data-testid="workdesk-trash-dropzone"]')).toBeNull()
 
     // Start drag on card
@@ -500,7 +500,7 @@ describe('Workdesk Components', () => {
     // Trash dropzone appears at the exact same h-9 row height with visible red dashed styling before hover
     const trashZone = host.querySelector('[data-testid="workdesk-trash-dropzone"]') as HTMLElement | null
     expect(trashZone).not.toBeNull()
-    expect(trashZone?.className).toContain('h-9')
+    expect(trashZone?.className).toContain('h-8')
     expect(trashZone?.className).toContain('border-dashed')
     expect(trashZone?.className).toContain('border-red-')
     expect(trashZone?.className).toContain('text-red-')

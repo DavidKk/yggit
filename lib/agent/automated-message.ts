@@ -1,5 +1,12 @@
 import type { AgentChatMessage } from './types'
 
+/** Fixed dedicated Session ID isolating all Workdesk background automation from user conversations. */
+export const WORKDESK_AUTOMATION_SESSION_ID = 'sess_workdesk_auto'
+
+export function isWorkdeskAutomationSessionId(sessionId?: string | null): boolean {
+  return (sessionId || '').trim() === WORKDESK_AUTOMATION_SESSION_ID
+}
+
 export type AutomatedMessageCandidate = Pick<AgentChatMessage, 'id'> & Partial<Pick<AgentChatMessage, 'messageSource' | 'approvalCard'>>
 
 /**

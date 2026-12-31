@@ -32,7 +32,7 @@ export function WorkdeskTopActions() {
         )}
       >
         <LuSlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span>{triggerLabel}</span>
+        <span className="hidden sm:inline">{triggerLabel}</span>
       </Link>
     </Tooltip>
   )

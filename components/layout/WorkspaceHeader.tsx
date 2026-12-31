@@ -228,7 +228,7 @@ export function WorkspaceHeader() {
         }}
       />
 
-      <span className={WORKSPACE_HEADER_DIVIDER_CLASS} aria-hidden="true" />
+      <span className={cn(WORKSPACE_HEADER_DIVIDER_CLASS, logicalPath.startsWith('/workdesk') && 'hidden lg:block')} aria-hidden="true" />
 
       {/* Page contextual slot (e.g. Git Project Switcher / Settings Title) */}
       <div ref={ctx?.setSlotNode} className="flex min-w-0 flex-1 items-center gap-1.5 @min-[960px]/header:gap-2" />
@@ -237,12 +237,20 @@ export function WorkspaceHeader() {
       <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1 @min-[960px]/header:gap-1.5">
         <div ref={ctx?.setActionsNode} className="flex items-center gap-1 @min-[960px]/header:gap-1.5" />
 
-        {/* Git Mode Switcher (Edge / Local) shown on all Web dual-mode runs (`pnpm dev` & local `pnpm start`), hidden in Desktop App, Cloud-only builds, /dev, and /admin */}
-        {!isDev && !isAdmin && isWebDualModeBuild() ? <GitModeSwitcher compact withTrailingDivider /> : null}
+        {/* Git Mode Switcher (Edge / Local) shown on PC Web dual-mode runs (`pnpm dev` & local `pnpm start`), hidden on mobile, Desktop App, Cloud-only builds, /dev, and /admin */}
+        {!isDev && !isAdmin && isWebDualModeBuild() ? (
+          <div className="hidden items-center gap-1 lg:flex @min-[960px]/header:gap-1.5">
+            <GitModeSwitcher compact withTrailingDivider />
+          </div>
+        ) : null}
 
         <DesktopUpdateReadyBadge />
         <DownloadCenter />
-        {effectiveMode === 'edge' && !isDev ? <CanIUseBadge compact /> : null}
+        {effectiveMode === 'edge' && !isDev ? (
+          <div className="hidden items-center lg:flex">
+            <CanIUseBadge compact />
+          </div>
+        ) : null}
         <ThemeSwitcher compact />
         <LocaleSwitcher compact />
 

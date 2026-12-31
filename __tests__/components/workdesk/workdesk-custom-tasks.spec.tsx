@@ -942,6 +942,9 @@ describe('Integrated Skills <-> Workdesk Settings, Delete Guard, and Board Separ
 
   it('toggles deterministic program tasks via WorkdeskSettingsSection and updates WorkdeskBoard reactively', async () => {
     window.localStorage.clear()
+    mockGetProjects.mockResolvedValueOnce({
+      projects: [{ id: 'proj_1', name: 'demo', local: true, localPath: '/tmp/demo', httpsUrl: 'https://github.com/org/demo.git' }],
+    })
     await act(async () => {
       root.render(
         <>

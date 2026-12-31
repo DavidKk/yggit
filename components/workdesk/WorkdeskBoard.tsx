@@ -2,10 +2,10 @@
 
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LuCircleCheck, LuFlag, LuFolderGit2, LuGitBranch, LuGitFork, LuGitMerge, LuSparkles, LuTrash2 } from 'react-icons/lu'
+import { LuCircleCheck, LuFlag, LuGitBranch, LuGitMerge, LuSparkles, LuTrash2 } from 'react-icons/lu'
 
 import { useLocale, useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Tooltip } from '@/components/sk'
+import { Badge, ScrollArea, Tooltip } from '@/components/sk'
 import { UndoToastBar } from '@/components/undo-toast/UndoToastBar'
 import { useOptionalUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useWorkdeskWebMcp } from '@/components/workdesk/useWorkdeskWebMcp'
@@ -14,7 +14,7 @@ import { stripLocalPrefix } from '@/lib/git/route-mode'
 import type { MessageKey } from '@/lib/i18n'
 import { withReturnTo } from '@/lib/navigation/detail-return'
 import { cn } from '@/lib/utils'
-import { type AgentTaskCategory, WORKDESK_PRESET_I18N_KEYS } from '@/lib/workdesk/agent-tasks'
+import type { AgentTaskCategory } from '@/lib/workdesk/agent-tasks'
 import { runAllWorkdeskAgentTasksUi } from '@/lib/workdesk/agent-tasks-client'
 import { WORKDESK_SCAN_INTERVAL_MS, workdeskEngine } from '@/lib/workdesk/engine'
 import { dismissCard, undoDismissCard } from '@/lib/workdesk/storage'
@@ -24,10 +24,11 @@ import { projectAgentTasksToCards, useWorkdeskAgentTasks } from './useWorkdeskAg
 import { useWorkdeskProgramTasks } from './useWorkdeskProgramTasks'
 import { useWorkdeskTaskFilter } from './useWorkdeskTaskFilter'
 import { setWorkdeskDebugPreviewOnboarding, useWorkdeskDebugPreviewEmptyTasks, useWorkdeskDebugPreviewOnboarding } from './workdesk-ui-debug'
-import { CARD_I18N_MAP, getAgentWatchCardClasses, WorkdeskCard } from './WorkdeskCard'
+import { WorkdeskCard } from './WorkdeskCard'
 import { WorkdeskDebug } from './WorkdeskDebug'
 import { WorkdeskFilterBar } from './WorkdeskFilterBar'
 import { WorkdeskFoldedBoardSection } from './WorkdeskFoldedNoiseSection'
+import { type WorkdeskCardRect, WorkdeskHeroProxyCard, type WorkdeskTransitionState } from './WorkdeskHeroProxyCard'
 import { WorkdeskOnboardingState } from './WorkdeskOnboardingState'
 import { WorkdeskIdentityConfigButton } from './WorkdeskOwnerFilterMenu'
 import { WorkdeskTaskDetailView } from './WorkdeskTaskDetailView'
@@ -37,6 +38,11 @@ interface WorkdeskBoardProps {
   initialCards?: WorkCard[]
   initialLastChecked?: number
   initialActiveTaskId?: string
+  scopedRepos?: readonly string[]
+  hideScopeFilter?: boolean
+  hideTaskSettings?: boolean
+  boardBaseHref?: string
+  headerSlot?: React.ReactNode
 }
 
 interface LaneConfig {
@@ -46,27 +52,22 @@ interface LaneConfig {
   badgeColor: string
 }
 
-interface CardRect {
-  left: number
-  top: number
-  width: number
-  height: number
-}
-
-interface TransitionState {
-  cardId: string
-  startRect: CardRect
-  phase: 'lifting' | 'moving' | 'collapsing-start' | 'collapsing'
-}
-
-export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: WorkdeskBoardProps) {
+export function WorkdeskBoard({
+  initialCards = [],
+  initialActiveTaskId,
+  scopedRepos,
+  hideScopeFilter = false,
+  hideTaskSettings = false,
+  boardBaseHref,
+  headerSlot,
+}: WorkdeskBoardProps) {
   const t = useT()
   const undoToastCtx = useOptionalUndoToast()
   const { locale } = useLocale()
   const router = useRouter()
   const modeHref = useModeHref()
   const containerRef = useRef<HTMLDivElement>(null)
-  const cardOriginMapRef = useRef<Record<string, CardRect>>({})
+  const cardOriginMapRef = useRef<Record<string, WorkdeskCardRect>>({})
 
   const [cards, setCards] = useState<WorkCard[]>(initialCards)
   const [itemsMap, setItemsMap] = useState<Record<string, WorkItem>>({})
@@ -74,7 +75,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   const [activeTaskId, setActiveTaskId] = useState<string | null>(initialActiveTaskId || null)
   const [selectedItemId, setSelectedItemId] = useState<string | undefined>(undefined)
   const [boardCardWidth, setBoardCardWidth] = useState<number | null>(null)
-  const [transition, setTransition] = useState<TransitionState | null>(null)
+  const [transition, setTransition] = useState<WorkdeskTransitionState | null>(null)
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null)
   const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null)
   const [isOverTrash, setIsOverTrash] = useState(false)
@@ -102,7 +103,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       setBoardCardWidth(element.offsetWidth)
       const containerRect = containerRef.current.getBoundingClientRect()
       const cardRect = element.getBoundingClientRect()
-      const startRect: CardRect = {
+      const startRect: WorkdeskCardRect = {
         left: cardRect.left - containerRect.left,
         top: cardRect.top - containerRect.top,
         width: cardRect.width,
@@ -110,21 +111,21 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
       }
       cardOriginMapRef.current[cardId] = startRect
 
-      // Step 1: Lift state (hide other cards)
+      // Step 1: Lift state on the GPU layer
       setTransition({
         cardId,
         startRect,
         phase: 'lifting',
       })
 
-      // Step 2: Next frame animate card moving up to top-left
+      // Step 2: Next frame glide card via translate3d to exact detail card coordinates
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           setTransition((prev) => (prev ? { ...prev, phase: 'moving' } : null))
         })
       })
 
-      // Step 3: When animation completes (350ms): switch page & reveal detail contents
+      // Step 3: Reveal detail view smoothly right as the 240ms GPU glide lands
       setTimeout(() => {
         setActiveTaskId(cardId)
         requestAnimationFrame(() => {
@@ -133,7 +134,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
         if (typeof window !== 'undefined') {
           window.history.pushState(null, '', modeHref(`/workdesk/tasks/${encodeURIComponent(cardId)}`))
         }
-      }, 350)
+      }, 240)
       return
     }
 
@@ -145,19 +146,26 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
   }
 
   const handleCollapseCard = useCallback(() => {
-    let originRect = activeTaskId ? cardOriginMapRef.current[activeTaskId] : null
-    if (!originRect && activeTaskId && containerRef.current) {
-      const cardEl = containerRef.current.querySelector<HTMLElement>(`[data-testid="workdesk-card-wrapper-${activeTaskId}"]`)
+    let originRect: WorkdeskCardRect | null = null
+    if (activeTaskId && containerRef.current) {
+      const cardEl =
+        containerRef.current.querySelector<HTMLElement>(`[data-testid="workdesk-card-wrapper-${activeTaskId}"] > a`) ||
+        containerRef.current.querySelector<HTMLElement>(`[data-testid="workdesk-card-wrapper-${activeTaskId}"]`)
       if (cardEl) {
         const cRect = containerRef.current.getBoundingClientRect()
         const elRect = cardEl.getBoundingClientRect()
-        originRect = {
-          left: elRect.left - cRect.left,
-          top: elRect.top - cRect.top,
-          width: elRect.width,
-          height: elRect.height,
+        if (elRect.width > 0) {
+          originRect = {
+            left: elRect.left - cRect.left,
+            top: elRect.top - cRect.top,
+            width: elRect.width,
+            height: 62,
+          }
         }
       }
+    }
+    if (!originRect && activeTaskId) {
+      originRect = cardOriginMapRef.current[activeTaskId] || null
     }
 
     if (originRect && activeTaskId) {
@@ -180,27 +188,23 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
           setTransition(null)
         })
         if (typeof window !== 'undefined') {
-          const targetWorkdesk = modeHref('/workdesk')
-          if (stripLocalPrefix(window.location.pathname).startsWith('/workdesk')) {
-            router.replace(targetWorkdesk)
-          } else {
-            window.history.pushState(null, '', targetWorkdesk)
-          }
+          const targetWorkdesk = boardBaseHref || modeHref('/workdesk/risks')
+          window.history.pushState(null, '', targetWorkdesk)
         }
-      }, 350)
+      }, 240)
       return
     }
 
     setActiveTaskId(null)
     if (typeof window !== 'undefined') {
-      const targetWorkdesk = modeHref('/workdesk')
+      const targetWorkdesk = boardBaseHref || modeHref('/workdesk/risks')
       if (stripLocalPrefix(window.location.pathname).startsWith('/workdesk')) {
-        router.replace(targetWorkdesk)
-      } else {
         window.history.pushState(null, '', targetWorkdesk)
+      } else {
+        router.replace(targetWorkdesk)
       }
     }
-  }, [activeTaskId, modeHref, router])
+  }, [activeTaskId, boardBaseHref, modeHref, router])
 
   // Listen to popstate for browser back/forward navigation
   useEffect(() => {
@@ -288,17 +292,24 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
 
   // Listen to engine updates and start background timer
   useEffect(() => {
+    let cancelled = false
+    let deferredScanTimer: ReturnType<typeof setTimeout> | null = null
+    let deferredAgentTimer: ReturnType<typeof setTimeout> | null = null
+
     void workdeskEngine
       .loadInitial()
       .then((cached) => {
+        if (cancelled) return
         if (cached && (cached.cards.length > 0 || initialCards.length === 0)) {
           setCards(cached.cards)
           setItemsMap(cached.items)
         }
-        // Only scan if no cache exists or cache is older than the 30-minute refresh window
+        // Defer background scan slightly so initial catalog & UI chrome paint without contention
         const isStale = !cached || Date.now() - (cached.lastChecked || 0) > WORKDESK_SCAN_INTERVAL_MS
         if (isStale && process.env.NODE_ENV !== 'test') {
-          workdeskEngine.scan().catch(() => {})
+          deferredScanTimer = setTimeout(() => {
+            if (!cancelled) workdeskEngine.scan().catch(() => {})
+          }, 500)
         }
       })
       .catch(() => {})
@@ -312,12 +323,13 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     })
 
     if (process.env.NODE_ENV !== 'test') {
-      void runAllWorkdeskAgentTasksUi().catch(() => {})
+      deferredAgentTimer = setTimeout(() => {
+        if (!cancelled) void runAllWorkdeskAgentTasksUi().catch(() => {})
+      }, 650)
     }
 
     workdeskEngine.startTimer()
 
-    let cancelled = false
     void getGitDriver()
       .getProjects()
       .then((catalog) => {
@@ -329,6 +341,8 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
 
     return () => {
       cancelled = true
+      if (deferredScanTimer) clearTimeout(deferredScanTimer)
+      if (deferredAgentTimer) clearTimeout(deferredAgentTimer)
       unsubscribe()
       workdeskEngine.stopTimer()
     }
@@ -394,7 +408,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
     return { ...itemsMap, ...agentItemsMap }
   }, [agentItemsMap, itemsMap])
 
-  const { filter: taskFilter, patchFilter: patchTaskFilter, evaluation: filterEvaluation } = useWorkdeskTaskFilter(unfilteredVisibleCards, allItemsMap)
+  const { filter: taskFilter, patchFilter: patchTaskFilter, evaluation: filterEvaluation } = useWorkdeskTaskFilter(unfilteredVisibleCards, allItemsMap, scopedRepos)
   const visibleCards = useMemo(() => (previewEmptyTasks ? [] : filterEvaluation.filteredCards), [filterEvaluation.filteredCards, previewEmptyTasks])
   const [showFoldedNoise, setShowFoldedNoise] = useState(false)
 
@@ -507,195 +521,117 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
         />
       ) : (
         <>
-          {/* Hero Proxy Floating Card during transition */}
+          {/* Hero Proxy Floating Card during transition (accounts for active filter banner height 28px in detail view) */}
           {transition &&
             (() => {
               const c = visibleCards.find((item) => item.id === transition.cardId) || filterEvaluation.foldedCards.find((item) => item.id === transition.cardId)
               if (!c) return null
-              const i18nKey = CARD_I18N_MAP[c.id]
-              const rawTitle = i18nKey ? t(`workdesk.cards.${i18nKey}.title` as MessageKey) : undefined
-              const presetKeyEntry = c.groupKey.startsWith('agent:') ? WORKDESK_PRESET_I18N_KEYS[c.groupKey.slice('agent:'.length)] : undefined
-              const presetTitle = presetKeyEntry ? t(presetKeyEntry.titleKey as MessageKey) : undefined
-              const title = rawTitle && !rawTitle.startsWith('workdesk.cards.') ? rawTitle : presetTitle && !presetTitle.startsWith('workdesk.customTasks.') ? presetTitle : c.title
-              const isAtDetail = transition.phase === 'moving' || transition.phase === 'collapsing-start'
-              const targetWidth = Math.min(boardCardWidth ?? transition.startRect.width, 300)
-              const isMultiple = Boolean(c.itemIds && c.itemIds.length > 1)
-
-              const parsedCount = parseInt(c.scope.match(/(\d+)\s*个项目/)?.[1] || c.scope.match(/(\d+)/)?.[1] || '1', 10)
-              const projectCount = c.projectCount !== undefined ? c.projectCount : parsedCount
-              const displayProjectCount = projectCount > 99 ? '99+' : projectCount
-
-              const worktreeMatch = c.scope.match(/(\d+)\s*Worktrees/i)
-              const branchMatch = c.scope.match(/(\d+)\s*个分支/i) || c.scope.match(/(\d+)\s*分支/i)
-              const extraCount = worktreeMatch
-                ? parseInt(worktreeMatch[1], 10)
-                : branchMatch
-                  ? parseInt(branchMatch[1], 10)
-                  : c.itemIds && c.itemIds.length > 0 && c.id.includes('branch')
-                    ? c.itemIds.length
-                    : null
-              const isWorktree = Boolean(worktreeMatch)
-
-              return (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: isAtDetail ? 12 : transition.startRect.left,
-                    top: isAtDetail ? 56 : transition.startRect.top,
-                    width: isAtDetail ? targetWidth : transition.startRect.width,
-                    height: 62,
-                    zIndex: 50,
-                    transition: transition.phase === 'moving' || transition.phase === 'collapsing' ? 'all 350ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none',
-                  }}
-                  className="pointer-events-none relative select-none"
-                >
-                  {isMultiple && (
-                    <>
-                      <div
-                        data-testid="card-stack-layer-bottom"
-                        style={{
-                          transform: 'translate(6px, 6px) rotate(1.2deg)',
-                          opacity: 0.8,
-                        }}
-                        className="absolute inset-0 rounded-xl border border-line/60 bg-panel shadow-2xs pointer-events-none origin-top-left dark:border-line/40 dark:bg-panel"
-                        aria-hidden="true"
-                      />
-                      <div
-                        data-testid="card-stack-layer-middle"
-                        style={{
-                          transform: 'translate(4px, 4px) rotate(0.6deg)',
-                          opacity: 0.9,
-                        }}
-                        className="absolute inset-0 rounded-xl border border-line/80 bg-panel shadow-2xs pointer-events-none origin-top-left dark:border-line/60 dark:bg-panel"
-                        aria-hidden="true"
-                      />
-                    </>
-                  )}
-
-                  <div
-                    className={cn(
-                      'relative z-10 flex h-[62px] min-h-[62px] flex-col justify-center rounded-xl border p-2.5 shadow-xs',
-                      c.categorySource === 'agent' ? getAgentWatchCardClasses((c.itemIds?.length ?? 0) > 0, 'main') : 'border-line bg-panel dark:border-line dark:bg-panel'
-                    )}
-                  >
-                    <div className="flex w-full items-start justify-between gap-2">
-                      <span className="line-clamp-1 text-xs font-semibold leading-tight text-ink">{title}</span>
-                      <div className="size-5 shrink-0" aria-hidden="true" />
-                    </div>
-                    <div className="mt-1 flex items-center gap-3 text-[11px] font-medium leading-tight text-ink-muted">
-                      <span className="inline-flex items-center gap-1">
-                        <LuFolderGit2 className="size-3 text-ink-muted" aria-hidden="true" />
-                        <span>{c.allProjects && projectCount <= 0 ? t('workdesk.customTasks.allReposShort' as MessageKey) || 'All' : displayProjectCount}</span>
-                      </span>
-                      {extraCount !== null && (
-                        <span className="inline-flex items-center gap-1">
-                          {isWorktree ? <LuGitFork className="size-3 text-ink-muted" aria-hidden="true" /> : <LuGitBranch className="size-3 text-ink-muted" aria-hidden="true" />}
-                          <span>{extraCount > 99 ? '99+' : extraCount}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )
+              const detailTargetTop = filterEvaluation.isActive ? 84 : 56
+              return <WorkdeskHeroProxyCard card={c} transition={transition} boardCardWidth={boardCardWidth} targetTop={detailTargetTop} />
             })()}
 
-          {/* 4 Equal-Width Horizontal Lanes Board (Positioned as absolute inset-0 underneath so layout never jumps) */}
-          <div
+          {/* Full-middle-pane horizontal ScrollArea (indicator anchored flush at bottom-0 of the viewport; 4 soft-tinted non-wrapping lanes) */}
+          <ScrollArea
+            indicator="horizontal"
+            reserveGutter={false}
             className={cn(
-              'absolute inset-0 flex flex-col overflow-y-auto px-4 pt-4 pb-20 sm:px-6 sm:pb-24 lg:px-8 lg:pb-24 transition-all duration-300 ease-out',
-              activeTaskId && (!transition || transition.phase === 'collapsing-start')
-                ? 'pointer-events-none opacity-0 translate-y-3 invisible'
-                : 'opacity-100 translate-y-0 visible',
-              transition?.phase === 'lifting' && 'pointer-events-none opacity-40 translate-y-1 transition-all duration-150',
-              transition?.phase === 'moving' && 'pointer-events-none opacity-0 translate-y-3 transition-all duration-200 ease-out',
-              transition?.phase === 'collapsing' && 'opacity-100 translate-y-0 transition-all duration-300 ease-out',
-              !activeTaskId && !transition && 'opacity-100 translate-y-0'
+              'absolute inset-0 transition-opacity duration-150 ease-out',
+              activeTaskId && (!transition || transition.phase === 'collapsing-start') ? 'pointer-events-none invisible opacity-0' : 'visible opacity-100',
+              transition?.phase === 'lifting' && 'pointer-events-none opacity-45',
+              transition?.phase === 'moving' && 'pointer-events-none opacity-0',
+              transition?.phase === 'collapsing' && 'opacity-100'
             )}
+            scrollClassName="flex flex-col px-4 pt-5 pb-14 sm:px-6 lg:px-7"
           >
-            {/* Shared top full-width row: borderless toolbar buttons when idle, replaced by drag-drop Trash zone at the exact same height while dragging */}
-            {draggingCardId ? (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  e.dataTransfer.dropEffect = 'move'
-                  if (!isOverTrash) setIsOverTrash(true)
-                }}
-                onDragLeave={(e) => {
-                  if (e.currentTarget.contains(e.relatedTarget as Node)) return
-                  setIsOverTrash(false)
-                }}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  const cardId = e.dataTransfer.getData('text/plain') || draggingCardId
-                  if (cardId) {
-                    handleDismissCard(cardId)
-                  }
-                  setIsOverTrash(false)
-                  setDraggingCardId(null)
-                }}
-                className={cn(
-                  'mb-3 flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all duration-150 select-none animate-in fade-in',
-                  isOverTrash
-                    ? 'border-solid border-red-500 bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] text-red-600 shadow-sm dark:border-red-400 dark:bg-[color-mix(in_oklab,#ef4444_24%,var(--panel))] dark:text-red-300'
-                    : 'border-dashed border-red-400/80 bg-[color-mix(in_oklab,#ef4444_7%,var(--panel))] text-red-600 dark:border-red-500/65 dark:bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] dark:text-red-400'
-                )}
-                data-testid="workdesk-trash-dropzone"
-              >
-                <LuTrash2
-                  className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-115 text-red-500 dark:text-red-400' : 'text-red-500/85 dark:text-red-400/90')}
-                />
-                <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
-              </div>
-            ) : (
-              <div data-testid="workdesk-top-actions-row" className="mb-3 flex min-h-9 w-full shrink-0 flex-wrap items-center justify-between gap-2">
-                <WorkdeskFilterBar filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} />
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <WorkdeskIdentityConfigButton filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} />
-                  <WorkdeskTopActions />
+            <div className="mx-auto flex min-h-0 w-full min-w-[980px] max-w-[1240px] flex-1 flex-col gap-3.5">
+              {headerSlot}
+
+              {/* Shared top full-width row: filter & identity toolbar when idle, replaced by drag-drop Trash zone at the exact same height while dragging */}
+              {draggingCardId ? (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    if (!isOverTrash) setIsOverTrash(true)
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget.contains(e.relatedTarget as Node)) return
+                    setIsOverTrash(false)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    const cardId = e.dataTransfer.getData('text/plain') || draggingCardId
+                    if (cardId) {
+                      handleDismissCard(cardId)
+                    }
+                    setIsOverTrash(false)
+                    setDraggingCardId(null)
+                  }}
+                  className={cn(
+                    'flex h-8 w-full shrink-0 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all duration-150 select-none animate-in fade-in',
+                    isOverTrash
+                      ? 'border-solid border-red-500 bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] text-red-600 shadow-sm dark:border-red-400 dark:bg-[color-mix(in_oklab,#ef4444_24%,var(--panel))] dark:text-red-300'
+                      : 'border-dashed border-red-400/80 bg-[color-mix(in_oklab,#ef4444_7%,var(--panel))] text-red-600 dark:border-red-500/65 dark:bg-[color-mix(in_oklab,#ef4444_14%,var(--panel))] dark:text-red-400'
+                  )}
+                  data-testid="workdesk-trash-dropzone"
+                >
+                  <LuTrash2
+                    className={cn('size-4 transition-transform duration-150', isOverTrash ? 'scale-115 text-red-500 dark:text-red-400' : 'text-red-500/85 dark:text-red-400/90')}
+                  />
+                  <span>{isOverTrash ? t('workdesk.trashRelease') || 'Release to dismiss this card' : t('workdesk.trashDrop') || 'Drag here to dismiss task'}</span>
                 </div>
-              </div>
-            )}
+              ) : (
+                <div data-testid="workdesk-top-actions-row" className="flex min-h-8 w-full shrink-0 flex-wrap items-center justify-between gap-2">
+                  <WorkdeskFilterBar filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} hideScopeFilter={hideScopeFilter} />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <WorkdeskIdentityConfigButton filter={taskFilter} evaluation={filterEvaluation} onPatchFilter={patchTaskFilter} />
+                    {!hideTaskSettings ? <WorkdeskTopActions /> : null}
+                  </div>
+                </div>
+              )}
 
-            {/* 4 Equal-Width Horizontal Columns */}
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-3.5 max-w-[1260px] w-full">
-              {lanes.map((lane) => {
-                const laneCards = visibleCards.filter((c) => c.categoryId === lane.id)
-                const programCards = laneCards.filter((c) => c.categorySource !== 'agent')
-                const laneAgentWatchCards = laneCards.filter((c) => c.categorySource === 'agent')
-                const laneTitle = t(`workdesk.lane.${lane.titleKey}`)
-                const totalTasks = laneCards.reduce((acc, c) => acc + (c.itemIds?.length ?? 1), 0)
-                const displayBadge = totalTasks > 99 ? '99+' : totalTasks
+              {/* 4 Side-by-Side Non-Wrapping Kanban Lanes (original soft translucent lane surface, fixed lane header, independent vertical scroll per lane) */}
+              <div data-testid="workdesk-lanes-grid" className="grid min-h-0 w-full flex-1 grid-cols-4 gap-3.5">
+                {lanes.map((lane) => {
+                  const laneCards = visibleCards.filter((c) => c.categoryId === lane.id)
+                  const programCards = laneCards.filter((c) => c.categorySource !== 'agent')
+                  const laneAgentWatchCards = laneCards.filter((c) => c.categorySource === 'agent')
+                  const laneTitle = t(`workdesk.lane.${lane.titleKey}`)
+                  const totalTasks = laneCards.reduce((acc, c) => acc + (c.itemIds?.length ?? 1), 0)
+                  const displayBadge = totalTasks > 99 ? '99+' : totalTasks
 
-                return (
-                  <div
-                    key={lane.id}
-                    onDragOver={(e) => handleLaneDragOver(e, lane.id)}
-                    onDragLeave={handleLaneDragLeave}
-                    onDrop={(e) => handleLaneDrop(e, lane.id)}
-                    className={cn(
-                      'flex min-h-[160px] flex-col rounded-xl border border-line/60 bg-panel-2/40 p-2.5 transition-all duration-150 dark:bg-panel-2/20',
-                      dragOverLaneId === lane.id && 'ring-2 ring-accent/40 bg-accent/5 border-accent/60'
-                    )}
-                  >
-                    {/* Lane Header */}
-                    <div className="mb-2.5 flex items-center justify-between px-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Tooltip content={laneTitle} placement="top">
-                          <span className="flex items-center text-ink-muted">{lane.icon}</span>
-                        </Tooltip>
-                        <span className="text-xs font-semibold text-ink">{laneTitle}</span>
-                        <Tooltip content={t('workdesk.ui.pendingTasksCount' as MessageKey, { count: totalTasks })} placement="top">
-                          <Badge tone="neutral" size="mini" dot={false} className="shrink-0 font-medium">
-                            {displayBadge}
-                          </Badge>
-                        </Tooltip>
+                  return (
+                    <div
+                      key={lane.id}
+                      data-testid={`workdesk-lane-${lane.id}`}
+                      onDragOver={(e) => handleLaneDragOver(e, lane.id)}
+                      onDragLeave={handleLaneDragLeave}
+                      onDrop={(e) => handleLaneDrop(e, lane.id)}
+                      className={cn(
+                        'flex min-h-0 min-w-0 flex-col rounded-xl border border-line/60 bg-panel-2/40 pt-2.5 transition-colors duration-150 dark:bg-panel-2/20',
+                        dragOverLaneId === lane.id && 'border-accent/60 bg-accent/5 ring-2 ring-accent/40'
+                      )}
+                    >
+                      {/* Fixed Lane Header (original borderless soft header style) */}
+                      <div className="mb-2 flex shrink-0 items-center justify-between px-3.5">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Tooltip content={laneTitle} placement="top">
+                            <span className="flex shrink-0 items-center text-ink-muted">{lane.icon}</span>
+                          </Tooltip>
+                          <span className="truncate text-xs leading-none font-semibold text-ink">{laneTitle}</span>
+                          <Tooltip content={t('workdesk.ui.pendingTasksCount' as MessageKey, { count: totalTasks })} placement="top">
+                            <span className="inline-flex shrink-0 items-center">
+                              <Badge tone="neutral" size="mini" dot={false} className="shrink-0 font-medium tabular-nums">
+                                {displayBadge}
+                              </Badge>
+                            </span>
+                          </Tooltip>
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Cards List in Lane: deterministic program checks separated visually from Skill/Agent watch tasks */}
-                    <div className="flex flex-col gap-2">
+                      {/* Independent Vertical Scroll Body per Lane */}
                       {laneCards.length > 0 ? (
-                        <>
+                        <ScrollArea indicator="vertical" reserveGutter={false} className="min-h-0 flex-1" scrollClassName="flex flex-col gap-2 px-2.5 pb-2.5">
                           {programCards.map((card) => renderDraggableCard(card))}
                           {laneAgentWatchCards.length > 0 && (
                             <>
@@ -714,30 +650,30 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
                               </div>
                             </>
                           )}
-                        </>
+                        </ScrollArea>
                       ) : (
-                        <div className="flex items-center justify-center rounded-lg border border-dashed border-line/40 py-4 text-center">
+                        <div className="mx-2.5 mb-2.5 flex items-center justify-center rounded-lg border border-dashed border-line/40 py-4 text-center">
                           <span className="text-[11px] text-ink-soft">{t('workdesk.ui.noPendingTasks' as MessageKey)}</span>
                         </div>
                       )}
                     </div>
-                  </div>
-                )
-              })}
-            </div>
+                  )
+                })}
+              </div>
 
-            {!previewEmptyTasks && filterEvaluation.isActive && filterEvaluation.foldedItemCount > 0 && (
-              <WorkdeskFoldedBoardSection
-                foldedCards={filterEvaluation.foldedCards}
-                foldedItemCount={filterEvaluation.foldedItemCount}
-                expanded={showFoldedNoise}
-                onToggleExpanded={() => setShowFoldedNoise((prev) => !prev)}
-                onSelectFoldedCard={(cardId, firstItemId) => {
-                  if (firstItemId) setSelectedItemId(firstItemId)
-                  handleSelectCard(cardId)
-                }}
-              />
-            )}
+              {!previewEmptyTasks && filterEvaluation.isActive && filterEvaluation.foldedItemCount > 0 && (
+                <WorkdeskFoldedBoardSection
+                  foldedCards={filterEvaluation.foldedCards}
+                  foldedItemCount={filterEvaluation.foldedItemCount}
+                  expanded={showFoldedNoise}
+                  onToggleExpanded={() => setShowFoldedNoise((prev) => !prev)}
+                  onSelectFoldedCard={(cardId, firstItemId) => {
+                    if (firstItemId) setSelectedItemId(firstItemId)
+                    handleSelectCard(cardId)
+                  }}
+                />
+              )}
+            </div>
 
             {/* Fallback centered single-line Undo Toast when rendered outside WorkspaceShell */}
             {undoToast && (
@@ -751,13 +687,13 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
                 />
               </div>
             )}
-          </div>
+          </ScrollArea>
 
           {/* Expanded Detail View (Absolute inset-0 on top of the board) */}
           {activeTaskId && (
             <div
               className={cn(
-                'absolute inset-0 flex flex-col overflow-hidden bg-paper z-20 transition-opacity duration-200',
+                'absolute inset-0 z-20 flex flex-col overflow-hidden bg-paper transition-opacity duration-150',
                 transition && (transition.phase === 'collapsing-start' || transition.phase === 'collapsing') ? 'pointer-events-none opacity-0' : 'opacity-100'
               )}
             >
@@ -767,6 +703,7 @@ export function WorkdeskBoard({ initialCards = [], initialActiveTaskId }: Workde
                 initialCard={unfilteredActiveCard}
                 initialItems={unfilteredActiveCard ? unfilteredActiveCard.itemIds.map((id) => allItemsMap[id]).filter(Boolean) : []}
                 initialWatchTask={agentTasks.find((tItem) => tItem.id === activeTaskId)}
+                scopedRepos={scopedRepos}
                 enableWebMcp={false}
                 onCollapse={handleCollapseCard}
                 cardWidth={boardCardWidth ?? undefined}

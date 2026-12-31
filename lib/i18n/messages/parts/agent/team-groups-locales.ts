@@ -1,4 +1,6 @@
-export interface TeamGroupMessages {
+import { mobilePulseCht, mobilePulseEn, type MobilePulseMessages, mobilePulseZh } from './mobile-pulse-locales'
+
+export interface TeamGroupMessages extends MobilePulseMessages {
   teamAdminBackToList?: string
   teamAdminNavGroups?: string
   teamAdminGroupsDesc?: string
@@ -61,6 +63,11 @@ export interface TeamGroupMessages {
   teamOAuthMissingForHostAdminToast?: string
   teamOAuthMissingForHostMismatchToast?: string
   teamOAuthMissingForHostMemberToast?: string
+  mobileOnlineAuthTitle?: string
+  mobileOnlineAuthHint?: string
+  mobileBranchesDrawerBtn?: string
+  mobileFilesDrawerBtn?: string
+  mobileBackToCommitBtn?: string
   teamAdminOAuthFieldClientIdDesc?: string
   teamAdminOAuthFieldClientSecretDesc?: string
   teamAdminOAuthFieldEnabledDesc?: string
@@ -75,6 +82,7 @@ export interface TeamGroupMessages {
 }
 
 export const teamGroupsEn: Required<TeamGroupMessages> = {
+  ...mobilePulseEn,
   teamAdminBackToList: 'Back to List',
   teamAdminNavGroups: 'Group Management',
   teamAdminGroupsDesc: 'Organize team members into squads or functional groups.',
@@ -137,6 +145,11 @@ export const teamGroupsEn: Required<TeamGroupMessages> = {
   teamOAuthMissingForHostAdminToast: 'Team Server has no OAuth Application configured for {host} yet.',
   teamOAuthMissingForHostMismatchToast: 'Team Server has no OAuth Application for {host} (currently configured: {configured}). Check the platform domain in Team Admin → OAuth.',
   teamOAuthMissingForHostMemberToast: 'Team OAuth is not configured for {host} yet. Ask a Team Administrator to configure {host} in Team Admin → OAuth.',
+  mobileOnlineAuthTitle: 'Authorize online to view repository',
+  mobileOnlineAuthHint: 'Mobile browsers do not mount local Git folders. Authorize online below to inspect commits, file diffs, and marked lines.',
+  mobileBranchesDrawerBtn: 'Branches & Refs',
+  mobileFilesDrawerBtn: 'Changed Files',
+  mobileBackToCommitBtn: 'Back to Commit Files',
   teamAdminOAuthFieldClientIdDesc: 'Public OAuth Application Client ID registered on the platform.',
   teamAdminOAuthFieldClientSecretDesc: 'Optional confidential secret, AES-256-GCM sealed on Team Server.',
   teamAdminOAuthFieldEnabledDesc: 'When disabled, hides this one-click OAuth entry on member clients.',
@@ -151,6 +164,7 @@ export const teamGroupsEn: Required<TeamGroupMessages> = {
 }
 
 export const teamGroupsZh: Required<TeamGroupMessages> = {
+  ...mobilePulseZh,
   teamAdminBackToList: '返回列表',
   teamAdminNavGroups: '分组管理',
   teamAdminGroupsDesc: '按职能或业务线管理团队人员分组。',
@@ -213,6 +227,11 @@ export const teamGroupsZh: Required<TeamGroupMessages> = {
   teamOAuthMissingForHostAdminToast: '团队服务尚未配置 {host} 的 OAuth 应用。',
   teamOAuthMissingForHostMismatchToast: '团队服务尚未配置 {host} 的 OAuth 应用（当前仅配置了：{configured}，请检查团队后台 OAuth 的平台域名地址）。',
   teamOAuthMissingForHostMemberToast: '团队服务尚未配置 {host} 的免配 OAuth 应用，请联系管理员配置。',
+  mobileOnlineAuthTitle: '在线授权查看代码仓库',
+  mobileOnlineAuthHint: '当前设备浏览器不支持挂载本地目录，请点击下方在线授权直接查看提交记录、代码改动与标记行。',
+  mobileBranchesDrawerBtn: '分支与引用',
+  mobileFilesDrawerBtn: '改动文件',
+  mobileBackToCommitBtn: '返回提交文件列表',
   teamAdminOAuthFieldClientIdDesc: '在平台 OAuth Applications 中注册获取的公开应用 ID。',
   teamAdminOAuthFieldClientSecretDesc: '机密客户端密钥（可选），服务端加密密封，永不下发客户端。',
   teamAdminOAuthFieldEnabledDesc: '停用后将暂停向团队成员客户端下发该免配授权入口。',
@@ -227,6 +246,7 @@ export const teamGroupsZh: Required<TeamGroupMessages> = {
 }
 
 export const teamGroupsCht: Required<TeamGroupMessages> = {
+  ...mobilePulseCht,
   teamAdminBackToList: '返回列表',
   teamAdminNavGroups: '分組管理',
   teamAdminGroupsDesc: '按職能或業務線管理團隊人員分組。',
@@ -289,6 +309,11 @@ export const teamGroupsCht: Required<TeamGroupMessages> = {
   teamOAuthMissingForHostAdminToast: '團隊服務尚未設定 {host} 的 OAuth 應用。',
   teamOAuthMissingForHostMismatchToast: '團隊服務尚未設定 {host} 的 OAuth 應用（目前僅設定了：{configured}，請檢查團隊後台 OAuth 的平台網域位址）。',
   teamOAuthMissingForHostMemberToast: '團隊服務尚未設定 {host} 的免配 OAuth 應用，請聯絡管理員設定。',
+  mobileOnlineAuthTitle: '線上授權檢視程式碼儲存庫',
+  mobileOnlineAuthHint: '目前裝置瀏覽器不支援掛載本機目錄，請點擊下方線上授權直接檢視提交紀錄、程式碼變動與標記行。',
+  mobileBranchesDrawerBtn: '分支與參照',
+  mobileFilesDrawerBtn: '變動檔案',
+  mobileBackToCommitBtn: '返回提交檔案清單',
   teamAdminOAuthFieldClientIdDesc: '在平台 OAuth Applications 中註冊取得的公開應用 ID。',
   teamAdminOAuthFieldClientSecretDesc: '機密用戶端金鑰（選填），伺服端加密密封，永不下發用戶端。',
   teamAdminOAuthFieldEnabledDesc: '停用後將暫停向團隊成員用戶端下發該免配授權入口。',

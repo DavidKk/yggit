@@ -8,14 +8,13 @@ import { useNotification } from '@/components/notification/useNotification'
 import { Button, Modal, Spinner } from '@/components/sk'
 import { readApiErrorMessage } from '@/lib/api-error'
 import { copyToClipboard } from '@/lib/clipboard'
+import { finalizeOAuthCallbackPayload, subscribeOAuthCallbackMessage } from '@/lib/git/client-pkce-oauth'
 import { getDriverMode } from '@/lib/git/driver'
 import { saveEdgePlatformOAuthCredential } from '@/lib/git/edge-platform-auth'
 import { clearMrClientCache } from '@/lib/git/mr-client-cache'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
 import { dispatchPlatformAuthUpdated } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
-import { clearRemoteCapabilityCache } from '@/lib/git/remote-readonly-client'
-import { fetchTeamProxy } from '@/lib/team/client-fetch'
 
 export interface DeviceFlowTarget {
   provider: PlatformProvider
@@ -85,7 +84,7 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
         throw new Error(readApiErrorMessage(pkceBody, 'Failed to launch PKCE authorization window'))
       }
       setPkceAuthorizeUrl(authorizeUrl)
-      window.open(authorizeUrl, 'yggit_oauth_popup', 'width=640,height=740,noopener=no')
+      window.open(authorizeUrl, '_blank')
       setPhase('pkce_popup')
     }
 
@@ -156,86 +155,26 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
     return () => clearPollTimer()
   }, [open, target, startFlow, clearPollTimer])
 
-  // Listen for PKCE popup completion fallback on self-hosted GitLab < 17.2
+  // Listen for PKCE tab completion fallback on self-hosted GitLab < 17.2
   useEffect(() => {
     if (!open || phase !== 'pkce_popup' || !target || typeof window === 'undefined') return
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return
-      const data = event.data as {
-        type?: string
-        ok?: boolean
-        mode?: 'local' | 'edge'
-        origin?: string
-        username?: string
-        accessToken?: string
-        teamDelegated?: boolean
-        code?: string
-        redirectUri?: string
-        codeVerifier?: string
-        error?: string
-      } | null
-      if (!data || data.type !== 'yggit:mr_oauth_done') return
+    return subscribeOAuthCallbackMessage((data) => {
       if (!data.ok) {
         notify.error(data.error || 'OAuth authorization failed')
         setPhase('error')
         return
       }
-      const finish = async () => {
-        try {
-          let username = data.username || target.host
-          let accessToken = data.accessToken
-
-          if (data.teamDelegated && data.code && data.redirectUri) {
-            const exRes = await fetchTeamProxy('/api/team/proxy/team/oauth/exchange', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                origin: target.origin,
-                code: data.code,
-                redirectUri: data.redirectUri,
-                codeVerifier: data.codeVerifier,
-              }),
-            })
-            const exBody = (await exRes.json().catch(() => null)) as {
-              ok?: boolean
-              error?: string
-              data?: { username?: string; accessToken?: string }
-            } | null
-            if (!exRes.ok || !exBody?.ok || !exBody.data?.accessToken) {
-              throw new Error(exBody?.error || `Team OAuth token exchange failed (${exRes.status})`)
-            }
-            username = exBody.data.username || username
-            accessToken = exBody.data.accessToken
-          }
-
-          if (data.mode === 'edge' && accessToken) {
-            await saveEdgePlatformOAuthCredential({
-              provider: target.provider,
-              origin: target.origin,
-              username,
-              accessToken,
-            })
-          } else {
-            if (data.teamDelegated) {
-              await fetch('/api/git/auth/credentials', { cache: 'no-store' }).catch(() => undefined)
-            }
-            clearRemoteCapabilityCache()
-            clearPlatformApiCache(`${target.origin}::`)
-            clearMrClientCache()
-            dispatchPlatformAuthUpdated(target.origin)
-          }
-          notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', target.origin).replace('{username}', username))
-          onSuccess?.({ origin: target.origin, username })
+      void finalizeOAuthCallbackPayload(target, data)
+        .then((info) => {
+          notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', info.origin).replace('{username}', info.username))
+          onSuccess?.(info)
           onClose()
-        } catch (err) {
+        })
+        .catch((err) => {
           notify.error(err instanceof Error ? err.message : 'OAuth authorization failed')
           setPhase('error')
-        }
-      }
-      void finish()
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
+        })
+    })
   }, [open, phase, target, notify, t, onSuccess, onClose])
 
   // Device Flow background polling loop
@@ -388,7 +327,7 @@ export function DeviceFlowOAuthModal({ open, target, onClose, onSuccess, onSwitc
                 variant="accent"
                 size="sm"
                 onClick={() => {
-                  window.open(pkceAuthorizeUrl, 'yggit_oauth_popup', 'width=640,height=740,noopener=no')
+                  window.open(pkceAuthorizeUrl, '_blank')
                 }}
               >
                 <ProviderIcon className="size-3.5 shrink-0" aria-hidden />

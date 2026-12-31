@@ -301,7 +301,7 @@ export function WorkdeskEvidencePanel({
                   <Link
                     href={buildWorkdeskGitHref({ repoId: activeItem.repoId, project: matchedProject, modeHref })}
                     onClick={() => recordWorkdeskHandoffEpisode({ cardId: card.id, cardTitle: card.title, item: activeItem })}
-                    className="truncate font-semibold text-ink hover:text-accent hover:underline transition-colors"
+                    className="pointer-events-none truncate font-semibold text-ink transition-colors lg:pointer-events-auto lg:hover:text-accent lg:hover:underline"
                     title={activeItem.repoAlias}
                   >
                     {activeItem.repoAlias}
@@ -318,7 +318,7 @@ export function WorkdeskEvidencePanel({
                   <Link
                     href={buildWorkdeskGitHref({ repoId: activeItem.repoId, project: matchedProject, branch: activeItem.name, modeHref })}
                     onClick={() => recordWorkdeskHandoffEpisode({ cardId: card.id, cardTitle: card.title, item: activeItem })}
-                    className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink hover:text-accent hover:underline transition-colors break-all select-all"
+                    className="pointer-events-none inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ink transition-colors break-all select-all lg:pointer-events-auto lg:hover:text-accent lg:hover:underline"
                     title={activeItem.name}
                   >
                     <LuGitBranch className="size-3.5 shrink-0 text-accent" aria-hidden="true" />

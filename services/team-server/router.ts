@@ -10,6 +10,7 @@ import { ensureVectorDimension, normalizeEmbeddingDimension, type TeamDbClient }
 import { computeTeamEmbedding, proxyTeamChatCompletion } from './llm-gateway'
 import { handleTeamMcpJsonRpc } from './mcp-handler'
 import { handleTeamOAuthExchangeRoute } from './oauth-exchange'
+import { handleTeamPulseSnapshotsRoute } from './pulse-snapshot-routes'
 import { TwoFactorRequiredError } from './security-factors'
 import { handleAuthenticatedSecurityRoutes, handlePublicSecurityAuthRoutes } from './security-routes'
 import { deleteUserConfig, getUserConfig, isValidUserConfigKey, listUserConfigs, upsertUserConfig } from './user-configs'
@@ -518,6 +519,10 @@ export function createTeamFetchHandler(ctx: TeamServerContext): (request: Reques
 
     if (pathname === '/api/team/branch-activity') {
       return handleTeamBranchActivityRoute({ method, url, request, caller, vectorStore: ctx.vectorStore })
+    }
+
+    if (pathname === '/api/team/pulse-snapshots') {
+      return handleTeamPulseSnapshotsRoute({ method, url, request, caller, db: ctx.db })
     }
 
     if (pathname === '/api/team/directory') {

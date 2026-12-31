@@ -17,6 +17,7 @@ interface PendingOAuthSession {
   clientId: string
   clientSecret?: string
   teamDelegated?: boolean
+  returnTo?: string
   codeVerifier: string
   redirectUri: string
   createdAt: number
@@ -41,6 +42,7 @@ export interface PlatformOAuthCallbackResult {
   code?: string
   redirectUri?: string
   codeVerifier?: string
+  returnTo?: string
   error?: string
 }
 
@@ -134,6 +136,7 @@ export function startPlatformOAuth(params: {
   clearSavedSecret?: boolean
   writeAccess?: boolean
   teamDelegated?: boolean
+  returnTo?: string
 }): PlatformOAuthStartResult {
   cleanupExpiredSessions()
   const safeTarget = assertSafeOAuthOrigin(params.origin)
@@ -166,6 +169,8 @@ export function startPlatformOAuth(params: {
     if (oldest) pendingSessions.delete(oldest)
   }
 
+  const safeReturnTo = typeof params.returnTo === 'string' && params.returnTo.startsWith('/') && !params.returnTo.startsWith('//') ? params.returnTo : undefined
+
   pendingSessions.set(state, {
     state,
     provider: params.provider,
@@ -175,6 +180,7 @@ export function startPlatformOAuth(params: {
     clientId,
     clientSecret,
     teamDelegated: Boolean(params.teamDelegated),
+    ...(safeReturnTo ? { returnTo: safeReturnTo } : {}),
     codeVerifier,
     redirectUri: callbackUrl,
     createdAt: Date.now(),
@@ -213,11 +219,27 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
     return { ok: false, mode: 'local', error: 'OAuth session expired or invalid state' }
   }
   if (params.error) {
-    return { ok: false, mode: session.mode, provider: session.provider, host: session.host, origin: session.origin, error: params.error }
+    return {
+      ok: false,
+      mode: session.mode,
+      provider: session.provider,
+      host: session.host,
+      origin: session.origin,
+      returnTo: session.returnTo,
+      error: params.error,
+    }
   }
   const code = (params.code || '').trim()
   if (!code) {
-    return { ok: false, mode: session.mode, provider: session.provider, host: session.host, origin: session.origin, error: 'Missing authorization code' }
+    return {
+      ok: false,
+      mode: session.mode,
+      provider: session.provider,
+      host: session.host,
+      origin: session.origin,
+      returnTo: session.returnTo,
+      error: 'Missing authorization code',
+    }
   }
 
   if (session.teamDelegated) {
@@ -231,6 +253,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
       code,
       redirectUri: session.redirectUri,
       codeVerifier: session.codeVerifier,
+      returnTo: session.returnTo,
     }
   }
 
@@ -274,6 +297,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
       provider: session.provider,
       host: session.host,
       origin: session.origin,
+      returnTo: session.returnTo,
       error: err instanceof Error ? err.message : 'Token exchange request failed',
     }
   }
@@ -294,6 +318,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
       provider: session.provider,
       host: session.host,
       origin: session.origin,
+      returnTo: session.returnTo,
       error: tokenJson?.error_description || tokenJson?.error || `Token exchange failed (${tokenRes.status})`,
     }
   }
@@ -315,6 +340,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
       host: session.host,
       origin: session.origin,
       username: saved.label,
+      returnTo: session.returnTo,
     }
   }
 
@@ -325,6 +351,7 @@ export async function completePlatformOAuthCallback(params: { code?: string; sta
     host: session.host,
     origin: session.origin,
     accessToken,
+    returnTo: session.returnTo,
   }
 }
 

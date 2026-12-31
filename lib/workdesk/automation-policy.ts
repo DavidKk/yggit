@@ -19,6 +19,8 @@ export const WORKDESK_AUTOMATION_CHANGED_EVENT = 'yggit:workdesk_automation_chan
 export const WORKDESK_AUTO_EXECUTED_EVENT = 'yggit:workdesk_auto_executed'
 export const WORKDESK_WATCH_RUN_FINISHED_EVENT = 'yggit:workdesk_watch_run_finished'
 export const AUTO_RETRY_COOLDOWN_MS = 10 * 60 * 1000
+/** Minimum interval between automatic background sweeps/dispatches for the same task (15 minutes). */
+export const WORKDESK_AUTOMATION_MIN_INTERVAL_MS = 15 * 60 * 1000
 
 const WORKDESK_AUTOMATION_SPECS: readonly WorkdeskAutomationSpec[] = [
   {
@@ -118,7 +120,11 @@ export function setTaskAutomationLevel(taskId: string, requestedLevel: WorkdeskA
     } catch {
       // Ignore storage write errors
     }
-    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: next } }))
+    window.dispatchEvent(
+      new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, {
+        detail: { policies: next, taskId, enabled: normalized !== 'off' },
+      })
+    )
   }
   return next
 }
@@ -165,7 +171,11 @@ export function setWatchTaskAutomationEnabled(taskId: string, enabled: boolean):
     } catch {
       // Ignore storage write errors
     }
-    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { watchPolicies: next } }))
+    window.dispatchEvent(
+      new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, {
+        detail: { watchPolicies: next, taskId: clean, enabled: Boolean(clean && enabled) },
+      })
+    )
   }
   return next
 }
@@ -257,7 +267,11 @@ export function applyWorkdeskAutomationPreset(
     } catch {
       // Ignore storage write errors
     }
-    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: nextPolicies, watchPolicies: nextWatch } }))
+    window.dispatchEvent(
+      new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, {
+        detail: { policies: nextPolicies, watchPolicies: nextWatch, enabled: presetId !== 'manual' },
+      })
+    )
   }
 
   return { policies: nextPolicies, watchPolicies: nextWatch }
@@ -304,7 +318,11 @@ export function applyRecommendedAutomationPreset(): Record<string, Exclude<Workd
     } catch {
       // Ignore storage write errors
     }
-    window.dispatchEvent(new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, { detail: { policies: next } }))
+    window.dispatchEvent(
+      new CustomEvent(WORKDESK_AUTOMATION_CHANGED_EVENT, {
+        detail: { policies: next, enabled: true },
+      })
+    )
   }
   return next
 }

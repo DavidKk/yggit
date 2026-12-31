@@ -26,6 +26,10 @@ export function createTeamPgPool(databaseUrl: string, extra?: Omit<PoolConfig, '
     connectionTimeoutMillis: 10_000,
     ...extra,
   })
+  // Prevent unhandled EventEmitter errors when PostgreSQL terminates idle connections (e.g., 57P01 / restarts).
+  pool.on('error', (err) => {
+    logTeamServer('warn', `Idle PostgreSQL client error: ${err instanceof Error ? err.message : String(err)}`)
+  })
   return {
     async query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<TeamDbQueryResult<T>> {
       const res = await pool.query(sql, params)
@@ -264,6 +268,24 @@ export async function runTeamMigrations(db: TeamDbClient, requestedDim?: number)
       )
     `)
     await db.query('CREATE INDEX IF NOT EXISTS idx_team_chunks_fts ON team_knowledge_chunks USING GIN (fts)')
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS team_pulse_snapshots (
+        repo_key TEXT PRIMARY KEY,
+        repo_name TEXT NOT NULL,
+        remote_url TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT 'gitlab',
+        default_branch TEXT NOT NULL DEFAULT 'main',
+        head_hash TEXT NOT NULL DEFAULT '',
+        error_count INTEGER NOT NULL DEFAULT 0,
+        warn_count INTEGER NOT NULL DEFAULT 0,
+        active_branch_count INTEGER NOT NULL DEFAULT 0,
+        payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+        scanned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by TEXT NOT NULL DEFAULT ''
+      )
+    `)
+    await db.query('CREATE INDEX IF NOT EXISTS idx_team_pulse_snapshots_scanned ON team_pulse_snapshots (scanned_at DESC)')
 
     if (pgvectorAvailable) {
       await ensureVectorDimension(db, dim)

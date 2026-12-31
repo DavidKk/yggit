@@ -1050,6 +1050,15 @@ export type GitMessages = {
     localPermRevealFinder: string
     localPermSwitchProject: string
     localPermClose: string
+    missingRepoTitle?: string
+    missingRepoDesc?: string
+    missingRepoPathLabel?: string
+    missingRepoPickBtn?: string
+    missingRepoPickingPrompt?: string
+    missingRepoUseRemoteBtn?: string
+    missingRepoRemoveBtn?: string
+    missingRepoRelinkedToast?: string
+    missingRepoUnlinkedToast?: string
     edgeHandleTitle: string
     edgeHandleDesc: string
     edgeHandleReauthBtn: string

@@ -1010,6 +1010,7 @@ export const gitAgentEn: { gitAgent: GitAgentMessages } = {
     sessionArchivedNotice: 'Archived session "{name}"',
     undoArchiveSession: 'Undo',
     emptySession: 'New conversation',
+    workdeskAutomationSessionTitle: 'Workdesk Automation',
     copyIdTooltip: 'Copy ID',
     traceIdLabel: 'Trace ID',
     runInfoMenuTooltip: 'Session / Run / Trace IDs',

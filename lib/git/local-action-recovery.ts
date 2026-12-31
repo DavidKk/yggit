@@ -2,7 +2,8 @@ import { requestEdgeGitAuth } from '@/lib/git/edge-auth'
 import { consumeGitRecoveryFault } from '@/lib/git/git-recovery-debug'
 import { buildLocalDriverError, LocalActionRecoveryError, type LocalAuthRequiredDetails, type LocalPermissionRequiredDetails } from '@/lib/git/recovery-types'
 
-export type LocalPermissionResolutionResult = { action: 'retry' } | { action: 'manual_path'; manualPath: string } | { action: 'switch_project' } | { action: 'cancel' }
+export type LocalPermissionResolutionResult =
+  { action: 'retry' } | { action: 'manual_path'; manualPath: string } | { action: 'unlink_local' } | { action: 'switch_project' } | { action: 'cancel' }
 
 export interface LocalPermissionPromptRequest {
   id: string
@@ -14,6 +15,13 @@ export type LocalPermissionPromptHandler = (request: LocalPermissionPromptReques
 
 let localPermHandler: LocalPermissionPromptHandler | null = null
 let localPermQueue: Promise<unknown> = Promise.resolve()
+const inFlightPermByKey = new Map<string, Promise<LocalPermissionResolutionResult>>()
+
+function buildPermDedupKey(details: LocalPermissionRequiredDetails): string {
+  const target = (details.targetPath || details.projectId || '').trim().replace(/\/+$/, '')
+  if (!target) return ''
+  return `${details.reason || 'permission_denied'}:${target}`
+}
 
 /** Register the active UI modal handler for LOCAL OS/Finder permission errors. */
 export function registerLocalPermissionHandler(handler: LocalPermissionPromptHandler): () => void {
@@ -29,11 +37,21 @@ export function hasLocalPermissionHandler(): boolean {
   return localPermHandler !== null
 }
 
-/** Open the LOCAL permission resolution modal (serialized so concurrent requests do not collide). */
+/**
+ * Open the LOCAL permission / path re-authorization modal.
+ * Concurrent calls for the same `targetPath` share a single in-flight modal Promise
+ * so React StrictMode or parallel hooks never stack duplicate prompts or toasts.
+ */
 export async function requestLocalPermissionResolution(details: LocalPermissionRequiredDetails, message: string): Promise<LocalPermissionResolutionResult> {
   if (!localPermHandler) {
     return { action: 'cancel' }
   }
+  const dedupKey = buildPermDedupKey(details)
+  if (dedupKey) {
+    const existing = inFlightPermByKey.get(dedupKey)
+    if (existing) return existing
+  }
+
   const run = localPermQueue.then(() => {
     if (!localPermHandler) return { action: 'cancel' } as LocalPermissionResolutionResult
     return localPermHandler({
@@ -42,8 +60,45 @@ export async function requestLocalPermissionResolution(details: LocalPermissionR
       message,
     })
   })
-  localPermQueue = run.catch(() => undefined)
-  return run
+  const tracked = run.finally(() => {
+    if (dedupKey && inFlightPermByKey.get(dedupKey) === tracked) {
+      inFlightPermByKey.delete(dedupKey)
+    }
+  })
+  if (dedupKey) {
+    inFlightPermByKey.set(dedupKey, tracked)
+  }
+  localPermQueue = tracked.catch(() => undefined)
+  return tracked
+}
+
+/**
+ * Prompt the user to re-pick / re-authorize a local repository directory when its stored `localPath`
+ * can no longer be found on disk (moved, renamed, deleted, or lacking OS folder permission).
+ */
+export async function promptMissingLocalRepoRecovery(params: {
+  targetPath: string
+  message?: string
+  projectId?: string
+  projectName?: string
+  remoteUrl?: string
+}): Promise<LocalPermissionResolutionResult> {
+  const cleanPath = params.targetPath.trim()
+  return requestLocalPermissionResolution(
+    {
+      kind: 'local_permission',
+      reason: 'missing_repo',
+      permissionScope: 'files_and_folders',
+      targetPath: cleanPath,
+      projectId: params.projectId,
+      projectName: params.projectName,
+      remoteUrl: params.remoteUrl,
+      hostProcessHint: 'Yggit',
+      canRevealTarget: false,
+      allowManualPathInput: true,
+    },
+    params.message || `无法找到指定的 Git 仓库: ${cleanPath}`
+  )
 }
 
 /** Dispatch the global event to open the top-left project switcher menu. */

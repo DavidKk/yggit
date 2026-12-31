@@ -1,6 +1,7 @@
 import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
 import { extractMergeRequestRef } from '@/lib/git/parse'
 import type { GitBranch, GitCommit, GitCommitChanges, GitFileChange, GitLogView, GitRemoteBranch } from '@/lib/git/types'
+import { cleanRepoDescriptionText } from '@/lib/workdesk/repo-brief-store'
 
 interface GitHubCommitItem {
   sha: string
@@ -128,8 +129,9 @@ export async function readRemoteGitLog(
   // Fetch branches and repo info in parallel
   const [branchesData, repoInfo] = await Promise.all([
     fetchGitHubApi<GitHubBranchItem[]>(`/repos/${owner}/${repo}/branches?per_page=100`, userToken),
-    fetchGitHubApi<{ default_branch?: string }>(`/repos/${owner}/${repo}`, userToken),
+    fetchGitHubApi<{ default_branch?: string; description?: string | null }>(`/repos/${owner}/${repo}`, userToken),
   ])
+  const repoDescription = cleanRepoDescriptionText(repoInfo.description, repo)
 
   const requestedRef = branchName?.trim()
   const locateSha = options?.locate?.trim()
@@ -223,6 +225,7 @@ export async function readRemoteGitLog(
     hasPrev: offset > 0,
     marks: {},
     worktree: null,
+    ...(repoDescription ? { repoDescription } : {}),
   }
 }
 

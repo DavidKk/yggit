@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuChevronsUpDown, LuLayoutDashboard } from 'react-icons/lu'
@@ -13,8 +14,11 @@ import { Button, Spinner } from '@/components/sk'
 import { getGitDriver, useModeHref } from '@/lib/git/driver'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { GitProjectView, GitSelection } from '@/lib/git/types'
+import { useMobileShellActive } from '@/lib/mobile-app/runtime-config'
 import { cn } from '@/lib/utils'
 import { buildWorkdeskGitHref } from '@/lib/workdesk/git-links'
+
+const LazyMobileProjectSwitcherSheet = dynamic(() => import('@/components/mobile-app/home/MobileProjectSwitcherSheet').then((m) => m.MobileProjectSwitcherSheet), { ssr: false })
 
 const NOOP = () => {}
 const NOOP_SELECTION = (_next: GitSelection) => {}
@@ -24,6 +28,7 @@ export function WorkdeskHeaderSwitcher() {
   const router = useRouter()
   const modeHref = useModeHref()
   const notification = useNotification()
+  const isMobileShell = useMobileShellActive()
   const [menuOpen, setMenuOpen] = useState(false)
   const [projects, setProjects] = useState<GitProjectView[]>([])
   const [folders, setFolders] = useState<string[]>([])
@@ -140,33 +145,47 @@ export function WorkdeskHeaderSwitcher() {
         <LuChevronsUpDown className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
       </Button>
 
-      <GitProjectMenu
-        open={menuOpen}
-        anchorRef={anchorRef}
-        currentPath=""
-        activeWorkdesk
-        projects={projects}
-        folders={folders}
-        busy={busy || picking}
-        searchRequest={searchRequest}
-        onClose={closeMenu}
-        onShow={() => setMenuOpen(true)}
-        onOpen={(path) => {
-          closeMenu()
-          void navigateToProject(path)
-        }}
-        onAddLocal={() => void chooseFolder()}
-        onAddRemote={addRemote}
-        onClone={cloneProject}
-        onCreateFolder={createFolder}
-        onDeleteFolder={deleteFolder}
-        onRenameFolder={renameFolder}
-        onClearFolder={clearFolder}
-        onSetProjectLabel={setProjectLabel}
-        onRemoveProject={removeProject}
-        onMoveProject={moveProject}
-        onRefreshProjects={refreshProjects}
-      />
+      {isMobileShell ? (
+        <LazyMobileProjectSwitcherSheet
+          open={menuOpen}
+          activeWorkdesk
+          catalogProjects={projects}
+          folders={folders}
+          onClose={closeMenu}
+          onOpenCatalogPath={(path) => {
+            closeMenu()
+            void navigateToProject(path)
+          }}
+        />
+      ) : (
+        <GitProjectMenu
+          open={menuOpen}
+          anchorRef={anchorRef}
+          currentPath=""
+          activeWorkdesk
+          projects={projects}
+          folders={folders}
+          busy={busy || picking}
+          searchRequest={searchRequest}
+          onClose={closeMenu}
+          onShow={() => setMenuOpen(true)}
+          onOpen={(path) => {
+            closeMenu()
+            void navigateToProject(path)
+          }}
+          onAddLocal={() => void chooseFolder()}
+          onAddRemote={addRemote}
+          onClone={cloneProject}
+          onCreateFolder={createFolder}
+          onDeleteFolder={deleteFolder}
+          onRenameFolder={renameFolder}
+          onClearFolder={clearFolder}
+          onSetProjectLabel={setProjectLabel}
+          onRemoveProject={removeProject}
+          onMoveProject={moveProject}
+          onRefreshProjects={refreshProjects}
+        />
+      )}
     </div>
   )
 }

@@ -2,9 +2,8 @@
 
 import React from 'react'
 
-import { WorkspaceHeaderActionsSlot, WorkspaceHeaderSlot } from '@/components/layout/WorkspaceHeaderContext'
+import { WorkspaceHeaderActionsSlot } from '@/components/layout/WorkspaceHeaderContext'
 import { WorkdeskBoard } from '@/components/workdesk/WorkdeskBoard'
-import { WorkdeskHeaderSwitcher } from '@/components/workdesk/WorkdeskHeaderSwitcher'
 import { WorkdeskTopActions } from '@/components/workdesk/WorkdeskTopActions'
 
 interface Props {
@@ -16,9 +15,6 @@ export default function WorkdeskTaskPage({ params }: Props) {
 
   return (
     <>
-      <WorkspaceHeaderSlot>
-        <WorkdeskHeaderSwitcher />
-      </WorkspaceHeaderSlot>
       <WorkspaceHeaderActionsSlot>
         <WorkdeskTopActions />
       </WorkspaceHeaderActionsSlot>

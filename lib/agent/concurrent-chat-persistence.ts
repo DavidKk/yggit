@@ -1,3 +1,4 @@
+import { isWorkdeskAutomationSessionId } from './automated-message'
 import { type AgentChatRunState, loadAgentChatSnapshot, publishAgentChatThread } from './chat-storage'
 import type { ClientActiveServerRunEntry } from './concurrent-chat-merge'
 import { type AgentSessionSnapshot, deriveAgentSessionTitle, listStoredAgentSessions, upsertStoredAgentSession } from './session-history'
@@ -169,9 +170,11 @@ export function updateIdleInactiveSessionMessages(params: {
   const nextMessages = typeof params.updater === 'function' ? params.updater(previous) : params.updater
   if (!previous.length && !nextMessages.length) return {}
   const summary = isSnapshotSession ? snapshot.activeResultSummary : (stored?.activeResultSummary ?? null)
+  const unarchiveAutomation = isWorkdeskAutomationSessionId(params.targetSess) && nextMessages.length > previous.length
   const nextSessions = upsertStoredAgentSession(params.targetProj, {
     sessionId: params.targetSess,
     title: deriveAgentSessionTitle(nextMessages),
+    ...(unarchiveAutomation ? { archivedAt: 0 } : {}),
     messages: nextMessages,
     activeResultSummary: summary,
     preserveTimestampIfUnchanged: true,

@@ -17,6 +17,7 @@ interface WorkdeskFilterBarProps {
   filter: WorkdeskTaskFilterState
   evaluation: WorkdeskBoardFilterEvaluation
   onPatchFilter: (patch: Partial<WorkdeskTaskFilterState>) => void
+  hideScopeFilter?: boolean
 }
 
 type OpenPopover = 'author' | 'scope' | 'severity' | null
@@ -26,7 +27,7 @@ const pillBtnBase =
 const pillIdleClass = 'border-line bg-panel text-ink-muted hover:border-accent/40 hover:bg-panel-2/80 hover:text-ink'
 const pillActiveClass = 'border-accent/55 bg-accent/10 text-accent hover:border-accent/70 hover:bg-accent/15'
 
-export function WorkdeskFilterBar({ filter, evaluation, onPatchFilter }: WorkdeskFilterBarProps) {
+export function WorkdeskFilterBar({ filter, evaluation, onPatchFilter, hideScopeFilter = false }: WorkdeskFilterBarProps) {
   const t = useT()
   const [openMenu, setOpenMenu] = useState<OpenPopover>(null)
   const [mounted, setMounted] = useState(false)
@@ -133,25 +134,27 @@ export function WorkdeskFilterBar({ filter, evaluation, onPatchFilter }: Workdes
         onPatchFilter={onPatchFilter}
       />
 
-      {/* 2. Project Group & Repository Scope Filter */}
-      <button
-        ref={scopeAnchorRef}
-        type="button"
-        aria-expanded={openMenu === 'scope'}
-        aria-controls={scopeMenuId}
-        data-testid="workdesk-filter-scope-trigger"
-        onClick={() => setOpenMenu((prev) => (prev === 'scope' ? null : 'scope'))}
-        className={cn(pillBtnBase, scopeActiveCount > 0 ? pillActiveClass : pillIdleClass)}
-      >
-        <LuFolderGit2 className="size-3 shrink-0" aria-hidden="true" />
-        <span className="max-w-28 truncate">{scopeLabel}</span>
-        {scopeActiveCount > 0 && (
-          <Badge tone="accent" size="mini" dot={false} className="ml-0.5 font-mono text-[10px]">
-            {scopeActiveCount}
-          </Badge>
-        )}
-        <LuChevronDown className="size-3 shrink-0 opacity-75" aria-hidden="true" />
-      </button>
+      {/* 2. Project Group & Repository Scope Filter (hidden when persistent left repo sidebar drives selection) */}
+      {!hideScopeFilter ? (
+        <button
+          ref={scopeAnchorRef}
+          type="button"
+          aria-expanded={openMenu === 'scope'}
+          aria-controls={scopeMenuId}
+          data-testid="workdesk-filter-scope-trigger"
+          onClick={() => setOpenMenu((prev) => (prev === 'scope' ? null : 'scope'))}
+          className={cn(pillBtnBase, scopeActiveCount > 0 ? pillActiveClass : pillIdleClass)}
+        >
+          <LuFolderGit2 className="size-3 shrink-0" aria-hidden="true" />
+          <span className="max-w-28 truncate">{scopeLabel}</span>
+          {scopeActiveCount > 0 && (
+            <Badge tone="accent" size="mini" dot={false} className="ml-0.5 font-mono text-[10px]">
+              {scopeActiveCount}
+            </Badge>
+          )}
+          <LuChevronDown className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+        </button>
+      ) : null}
 
       {/* 3. Severity Filter */}
       <button
@@ -306,7 +309,7 @@ export function WorkdeskDetailFilterBanner({ shownCount, unfilteredCount, onRese
   return (
     <div
       data-testid="workdesk-detail-filter-banner"
-      className="flex shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-accent/[0.06] px-3 py-1.5 text-[11px] text-ink-muted"
+      className="box-border flex h-7 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-accent/[0.06] px-3 text-[11px] text-ink-muted"
     >
       <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
         <LuListFilter className="size-3 shrink-0 text-accent" aria-hidden="true" />

@@ -4,6 +4,7 @@ import type { SharedLinkTargetInfo } from '@/components/git/EdgeFolderPickerDemo
 import { GitAssociateRepoGuide } from '@/components/git/GitAssociateRepoGuide'
 import { GitLogPage } from '@/components/git/GitLogPage'
 import { GitUiBootScript } from '@/components/git/GitUiBootScript'
+import { GitShellBoundary } from '@/components/mobile-app/GitShellBoundary'
 import { parseLineMarks, serializeLineMarks } from '@/lib/git/line-marks'
 import { LOCAL_WORKTREE_COOKIE_NAME, readLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { type GitShareViewMode, parseGitShareViewMode, parseRepoSlug } from '@/lib/git/resolver'
@@ -41,12 +42,13 @@ export async function renderGitWorkspacePage({
   const fileView = parseGitShareViewMode(resolved.view)
   const markedLines = serializeLineMarks(parseLineMarks(resolved.lines)) || undefined
 
-  // Edge mode runs strictly client-side via IndexedDB/GitHub; never invoke local git CLI during SSR.
+  // Edge mode runs strictly client-side via IndexedDB/GitHub (or Mobile Pure-OAuth Shell); never invoke local git CLI during SSR.
   if (mode !== 'local' || !explicit) {
+    const ShellComponent = mode !== 'local' ? GitShellBoundary : GitLogPage
     return (
       <>
         <GitUiBootScript />
-        <GitLogPage
+        <ShellComponent
           key={explicit || `${mode}-workspace`}
           initial={{ error: '', repo: '' }}
           initialPendingLoad={Boolean(explicit)}
@@ -102,7 +104,7 @@ export async function renderGitSlugPage({
     return (
       <>
         <GitUiBootScript />
-        <GitLogPage
+        <GitShellBoundary
           key={`edge:${slug.join('/')}`}
           initial={{ error: '', repo: '' }}
           initialPendingLoad={Boolean(slug.length > 0)}

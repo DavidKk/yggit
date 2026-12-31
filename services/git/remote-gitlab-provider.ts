@@ -4,6 +4,7 @@ import { GIT_LOG_PAGE_SIZE } from '@/lib/git/identity'
 import type { GitBranch, GitCommit, GitCommitChanges, GitFileChange, GitLogView, GitRemoteBranch, GitTag } from '@/lib/git/types'
 import { assertSafeOutboundUrl } from '@/lib/security/ssrf'
 import { getServiceMode } from '@/lib/service-mode'
+import { cleanRepoDescriptionText, extractFirstReadmeSummary } from '@/lib/workdesk/repo-brief-store'
 
 const MAX_REDIRECTS = 3
 const UPSTREAM_TIMEOUT_MS = 15_000
@@ -19,6 +20,7 @@ export interface ParsedGitLabRepoUrl {
 interface GitLabProjectDto {
   id: number
   name: string
+  description?: string | null
   path_with_namespace: string
   default_branch?: string
   http_url_to_repo?: string
@@ -256,11 +258,18 @@ export async function readGitLabRemoteLog(params: GitLabRemoteReadParams & { bra
   const cleanBranch = rawBranch && rawBranch !== '*' ? rawBranch : undefined
   const activeBranch = cleanBranch || project.default_branch || 'main'
 
-  const [branchesDto, tagsDto, commitsDto] = await Promise.all([
+  const [branchesDto, tagsDto, commitsDto, readmeRaw] = await Promise.all([
     fetchGitLabJson<GitLabBranchDto[]>(`${apiBase}/repository/branches?per_page=100`, reqOpts).catch(() => []),
     fetchGitLabJson<GitLabTagDto[]>(`${apiBase}/repository/tags?per_page=100`, reqOpts).catch(() => []),
     fetchGitLabJson<GitLabCommitDto[]>(`${apiBase}/repository/commits?ref_name=${encodeURIComponent(activeBranch)}&per_page=${take}&page=${page}`, reqOpts),
+    !project.description?.trim()
+      ? fetchGitLabSafely(`${apiBase}/repository/files/${encodeURIComponent('README.md')}/raw?ref=${encodeURIComponent(activeBranch)}`, reqOpts)
+          .then((r) => r.text())
+          .then((txt) => txt.slice(0, 2800))
+          .catch(() => '')
+      : Promise.resolve(''),
   ])
+  const repoDescription = cleanRepoDescriptionText(project.description, project.name) || (readmeRaw ? extractFirstReadmeSummary(readmeRaw, project.name) : '')
 
   const branches: GitBranch[] = branchesDto.map((b) => ({
     name: b.name,
@@ -333,6 +342,7 @@ export async function readGitLabRemoteLog(params: GitLabRemoteReadParams & { bra
     marks: {},
     worktree: null,
     readOnlyRemote: true,
+    ...(repoDescription ? { repoDescription } : {}),
   }
 }
 

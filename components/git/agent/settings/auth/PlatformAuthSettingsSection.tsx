@@ -7,6 +7,7 @@ import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { Badge, Button, EmptyState } from '@/components/sk'
+import { launchDirectTabOAuth, shouldUseDirectTabOAuth } from '@/lib/git/client-pkce-oauth'
 import type { ManagedOAuthProviderDefinition, PersonalPlatformCredentialSummary } from '@/lib/git/platform-auth-registry'
 import type { PlatformProvider } from '@/lib/git/platform-mr-types'
 
@@ -30,6 +31,31 @@ export function PlatformAuthSettingsSection() {
     lockTarget?: boolean
   }>({ open: false, mode: 'add', provider: 'github' })
   const [revokingOrigin, setRevokingOrigin] = useState<string | null>(null)
+  const [authorizingOrigin, setAuthorizingOrigin] = useState<string | null>(null)
+
+  const handleDirectTabOAuth = async (def: ManagedOAuthProviderDefinition) => {
+    if (!def.clientId || authorizingOrigin) return
+    setAuthorizingOrigin(def.origin)
+    try {
+      const info = await launchDirectTabOAuth({
+        provider: def.provider,
+        origin: def.origin,
+        host: def.host,
+        displayName: def.displayName,
+        clientId: def.clientId,
+        source: def.source,
+        oauthFlow: def.oauthFlow,
+      })
+      notify.success((t('gitAgent.authConnectedSuccess') || 'Authorized {origin} (@{username})').replace('{origin}', info.origin).replace('{username}', info.username))
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg !== 'OAUTH_TAB_CLOSED') {
+        notify.error(msg)
+      }
+    } finally {
+      setAuthorizingOrigin(null)
+    }
+  }
 
   const credentialByOrigin = useMemo(() => {
     const map = new Map<string, PersonalPlatformCredentialSummary>()
@@ -117,8 +143,13 @@ export function PlatformAuthSettingsSection() {
               type="button"
               variant={connected ? 'default' : 'accent'}
               size="sm"
+              loading={authorizingOrigin === def.origin}
               data-testid={`oauth-btn-${def.host}`}
-              onClick={() =>
+              onClick={() => {
+                if (shouldUseDirectTabOAuth(def)) {
+                  void handleDirectTabOAuth(def)
+                  return
+                }
                 setDeviceTarget({
                   provider: def.provider,
                   origin: def.origin,
@@ -128,7 +159,7 @@ export function PlatformAuthSettingsSection() {
                   source: def.source,
                   oauthFlow: def.oauthFlow,
                 })
-              }
+              }}
             >
               {connected ? <LuRefreshCw className="size-3.5" aria-hidden /> : <LuShieldCheck className="size-3.5" aria-hidden />}
               <span>{connected ? t('gitAgent.authReauthorizeOAuthBtn') : t('gitAgent.authConnectOAuthBtn')}</span>

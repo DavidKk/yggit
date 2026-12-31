@@ -33,7 +33,7 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
   const [saving, setSaving] = useState(false)
 
   const [provider, setProvider] = useState<PlatformProvider>('gitlab')
-  const [origin, setOrigin] = useState('')
+  const [origin, setOrigin] = useState('https://gitlab.com')
   const [displayName, setDisplayName] = useState('')
   const [clientId, setClientId] = useState('')
   const [oauthFlow, setOauthFlow] = useState<'auto' | 'device' | 'pkce'>('auto')
@@ -128,10 +128,8 @@ export function AdminOAuthProviderEditor({ providerId }: Props) {
 
   const handleSelectProvider = (next: PlatformProvider) => {
     setProvider(next)
-    if (next === 'github' && (!origin.trim() || origin === 'https://gitlab.com')) {
-      setOrigin('https://github.com')
-    } else if (next === 'gitlab' && origin === 'https://github.com') {
-      setOrigin('')
+    if (!origin.trim() || origin === 'https://gitlab.com' || origin === 'https://github.com') {
+      setOrigin(next === 'github' ? 'https://github.com' : 'https://gitlab.com')
     }
   }
 

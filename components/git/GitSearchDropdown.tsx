@@ -28,13 +28,15 @@ type Props = {
    * Project switcher passes false: ACTIVE only while the dropdown is open.
    */
   activeWhenQuery?: boolean
+  /** Horizontal alignment relative to the search trigger button (default `'start'`). */
+  align?: 'start' | 'end'
 }
 
 /**
  * Search icon → dropdown SearchInput (clearable).
  * Trigger ACTIVE while open; optionally also while a filter query is set.
  */
-export function GitSearchDropdown({ value, onChange, placeholder, label, description: _description, className, onOpenChange, activeWhenQuery = true }: Props) {
+export function GitSearchDropdown({ value, onChange, placeholder, label, description: _description, className, onOpenChange, activeWhenQuery = true, align = 'start' }: Props) {
   const [open, setOpen] = useState(false)
   const openRef = useRef(false)
   const valueRef = useRef(value)
@@ -77,6 +79,7 @@ export function GitSearchDropdown({ value, onChange, placeholder, label, descrip
     panelRef,
     maxHeight: 72,
     widthMode: 'content',
+    align,
   })
 
   useEffect(() => {

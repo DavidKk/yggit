@@ -29,9 +29,9 @@ export function Badge({ tone = 'neutral', size = 'md', dot = true, loading = fal
   return (
     <span
       className={cn(
-        'pointer-events-none inline-flex h-[1.35rem] cursor-default select-none items-center gap-1 whitespace-nowrap rounded-full border-none px-2 pl-2 text-[0.68rem] font-medium leading-none tracking-[0.02em]',
+        'pointer-events-none inline-flex h-[1.35rem] cursor-default select-none items-center justify-center gap-1 whitespace-nowrap rounded-full border-none px-2 text-[0.68rem] font-medium leading-none tracking-[0.02em]',
         TONE[loading ? 'neutral' : tone],
-        size === 'mini' && 'h-4 px-1 text-[0.625rem]',
+        size === 'mini' && 'h-4 min-w-4 px-1 text-[0.625rem]',
         className
       )}
       role="status"

@@ -6,6 +6,7 @@ import { remoteIdentity } from '@/lib/git/project-access'
 import { driverModeFromPathname } from '@/lib/git/route-mode'
 
 import { sanitizeSidebarSpotlightTargets, sanitizeSpotlightTargets } from './agent-message-spotlight'
+import { isWorkdeskAutomationSessionId } from './automated-message'
 import { MAX_AGENT_REFERENCE_CHARS } from './message-reference'
 import { AGENT_CHAT_MAX_MESSAGES, type AgentChatMessage } from './types'
 
@@ -101,7 +102,7 @@ export function getOrCreateAgentSessionId(projectKey: string): string {
   if (typeof window === 'undefined') return createAgentSessionId()
   try {
     const existing = window.localStorage.getItem(storageKey)
-    if (existing && existing.trim()) return existing.trim()
+    if (existing && existing.trim() && !isWorkdeskAutomationSessionId(existing)) return existing.trim()
     const created = createAgentSessionId()
     window.localStorage.setItem(storageKey, created)
     return created

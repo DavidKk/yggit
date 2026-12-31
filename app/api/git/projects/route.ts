@@ -1,5 +1,6 @@
 import { defineApiRoute } from '@/initializer/controller'
 import { apiErrorFromThrown } from '@/initializer/response'
+import type { GitProjectCatalog } from '@/lib/git/types'
 import {
   addRemoteProject,
   clearGitFolder,
@@ -8,17 +9,31 @@ import {
   importLocalProjects,
   listGitCatalog,
   moveGitProject,
+  relinkGitProject,
   rememberLocalProject,
   removeGitProject,
   renameGitFolder,
   setProjectLabel,
+  unlinkGitProjectLocalPath,
 } from '@/services/git/projects'
 import { resolveGitRepo } from '@/services/git/read'
+import { extractLocalRepoDescription } from '@/services/git/repo-description'
 
 export const runtime = 'nodejs'
 
+function enrichCatalogDescriptions(catalog: GitProjectCatalog): GitProjectCatalog {
+  return {
+    ...catalog,
+    projects: catalog.projects.map((p) => {
+      if (p.description || !p.localPath) return p
+      const desc = extractLocalRepoDescription(p.localPath, p.name)
+      return desc ? { ...p, description: desc } : p
+    }),
+  }
+}
+
 export const GET = defineApiRoute('get:/api/git/projects', async () => {
-  return listGitCatalog()
+  return enrichCatalogDescriptions(listGitCatalog())
 })
 
 export const POST = defineApiRoute('post:/api/git/projects', async ({ request }) => {
@@ -30,6 +45,8 @@ export const POST = defineApiRoute('post:/api/git/projects', async ({ request })
     name?: unknown
     label?: unknown
     beforeId?: unknown
+    oldPath?: unknown
+    newPath?: unknown
     path?: unknown
     paths?: unknown
     discover?: unknown
@@ -60,6 +77,27 @@ export const POST = defineApiRoute('post:/api/git/projects', async ({ request })
     }
     if (body?.action === 'removeProject') {
       return removeGitProject(String(body.id || ''))
+    }
+    if (body?.action === 'relinkProject') {
+      const result = await relinkGitProject({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        oldPath: typeof body.oldPath === 'string' ? body.oldPath : undefined,
+        newPath: String(body.newPath || body.path || ''),
+      })
+      const enriched = enrichCatalogDescriptions(result.catalog)
+      return {
+        project: result.project,
+        projects: enriched.projects,
+        folders: enriched.folders,
+        openPath: result.project.localPath,
+      }
+    }
+    if (body?.action === 'unlinkLocalPath') {
+      const catalog = unlinkGitProjectLocalPath({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        oldPath: typeof body.oldPath === 'string' ? body.oldPath : undefined,
+      })
+      return enrichCatalogDescriptions(catalog)
     }
     if (typeof body?.url === 'string' && body.url.trim()) {
       const result = await addRemoteProject({

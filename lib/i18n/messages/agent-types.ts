@@ -1096,6 +1096,7 @@ export type GitAgentMessages = TeamCollabMessages &
     sessionArchivedNotice: string
     undoArchiveSession: string
     emptySession: string
+    workdeskAutomationSessionTitle?: string
     copyIdTooltip: string
     traceIdLabel: string
     runInfoMenuTooltip: string

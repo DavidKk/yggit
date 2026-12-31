@@ -209,6 +209,8 @@ export type GitLogView = {
   dehydrated?: boolean
   /** True when viewing a remote repository directly via allowlisted REST API (no local checkout attached). */
   readOnlyRemote?: boolean
+  /** Optional concise repository description extracted from platform metadata, manifest, or README. */
+  repoDescription?: string
   sensitiveFindings?: RepoSensitiveFinding[]
   caseIssues?: GitCaseIssue[]
 }
@@ -265,6 +267,7 @@ export type GitProjectView = {
   id: string
   name: string
   label?: string
+  description?: string
   group: GitProjectGroup
   host: GitProjectHost
   localPath: string

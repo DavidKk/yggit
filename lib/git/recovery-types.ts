@@ -29,7 +29,11 @@ export type LocalPermissionScope = 'files_and_folders' | 'automation' | 'filesys
 export interface LocalPermissionRequiredDetails {
   kind: 'local_permission'
   permissionScope: LocalPermissionScope
+  reason?: 'permission_denied' | 'missing_repo'
   targetPath?: string
+  projectId?: string
+  projectName?: string
+  remoteUrl?: string
   hostProcessHint: string
   canRevealTarget: boolean
   allowManualPathInput?: boolean
@@ -52,6 +56,29 @@ export class LocalActionRecoveryError extends Error {
 
 export function isLocalRecoveryCode(code: unknown): code is LocalRecoveryErrorCode {
   return code === 'AUTH_REQUIRED' || code === 'SSH_AUTH_FAILED' || code === 'LOCAL_PERMISSION_REQUIRED'
+}
+
+export function looksLikeLocalFilesystemPath(candidate: string): boolean {
+  const trimmed = candidate.trim()
+  return trimmed.startsWith('/') || trimmed.startsWith('~/') || /^[A-Za-z]:[\\/]/.test(trimmed)
+}
+
+/**
+ * Extract the missing repository target when a local Git read fails with
+ * `无法找到指定的 Git 仓库: <path>` or `Repository not found: <path>`.
+ */
+export function extractMissingLocalRepoPath(errorOrMessage: unknown): string | null {
+  const raw =
+    errorOrMessage instanceof Error
+      ? errorOrMessage.message
+      : typeof errorOrMessage === 'string'
+        ? errorOrMessage
+        : errorOrMessage && typeof errorOrMessage === 'object' && 'message' in errorOrMessage
+          ? String((errorOrMessage as { message?: unknown }).message || '')
+          : ''
+  const match = /(?:无法找到指定的\s*Git\s*仓库|Repository not found)\s*[:：]\s*(.+)$/i.exec(raw.trim())
+  const extracted = match?.[1]?.trim() || ''
+  return extracted || null
 }
 
 /** Build a client error preserving `code` + `details` from an API error payload when present. */

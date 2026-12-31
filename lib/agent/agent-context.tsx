@@ -20,7 +20,7 @@ import {
   useSessionLifecycleHandlers,
   writeStoredDockMode,
 } from './agent-context-types'
-import { dispatchSuggestionAction, runResolveApprovalCard } from './card-action-executors'
+import { WORKDESK_AUTOMATION_SESSION_ID } from './automated-message'
 import { createAgentRunId, extractRepoHintFromLocation, resolveAgentChatProjectKey } from './chat-storage'
 import {
   buildConcurrentTurnMessages,
@@ -34,16 +34,18 @@ import {
 import { resolveEpisodeScopeLabel } from './episode-distiller'
 import { recordRecentScopeVisit } from './episode-store'
 import { executeClientAgentTurn } from './execute-agent-turn'
-import { type AgentApprovalDecision, approveLocalServerRun, type ClientServerPendingApproval, type ClientServerUiEffect } from './local-server-sync'
+import { type AgentApprovalDecision, type ClientServerPendingApproval, type ClientServerUiEffect } from './local-server-sync'
 import { formatReferencedUserMessage } from './message-reference'
 import type { AgentRuntimeScope } from './permissions'
 import { createRedactionSession } from './redact/engine'
 import type { RedactionOptions, RedactionSession } from './redact/types'
+import { listStoredAgentSessions } from './session-history'
 import { useOptionalSpotlight } from './spotlight-context'
 import { buildSteeredConversationHistory } from './steer-history'
 import { resolveSystemPromptForConfig } from './system-prompts'
 import { type AgentWorkspaceScope, resolveScopedAgentRepoTarget, resolveWorkspaceScope } from './tool-scope'
-import { AGENT_MAX_CONCURRENT_RUNS, type AgentChatMessage, type AgentDockMode, type AgentProjectGroupingCardData, type EphemeralAgentConfig } from './types'
+import { AGENT_MAX_CONCURRENT_RUNS, type AgentChatMessage, type AgentDockMode, type EphemeralAgentConfig } from './types'
+import { useAgentApprovalAndCardActions } from './use-agent-card-actions'
 import { type AgentSessionTarget, useAgentChatSync } from './use-agent-chat-sync'
 import { useAgentPermissions } from './use-agent-permissions'
 import { type ResolvedProfileSnapshot, useAgentProfiles } from './use-agent-profiles'
@@ -500,17 +502,19 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         quotedMessage?: AgentChatMessage['quotedMessage']
         routingMode?: 'auto' | 'new' | 'steer'
         targetRunId?: string
+        targetSessionId?: string
       }
     ) => {
       const trimmed = userText.trim()
       if (!trimmed && !options?.quotedMessage?.content) return
 
       const turnProjectKey = chatProjectKey
-      const turnSessionId = sessionId
+      const turnSessionId = options?.targetSessionId?.trim() || sessionId
+      const isBackgroundTargetSession = turnSessionId !== sessionId
       const turnScopeKey = makeSessionScopeKey(turnProjectKey, turnSessionId)
       const clientInFlightCount = countClientTurnsInScope(turnScopeKey)
       const serverActiveCount = activeServerRuns.length
-      if (isRemoteRunning && clientInFlightCount === 0 && serverActiveCount === 0) {
+      if (!isBackgroundTargetSession && isRemoteRunning && clientInFlightCount === 0 && serverActiveCount === 0) {
         return
       }
       const repo = resolveRepoTarget(repoPath)
@@ -520,6 +524,9 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         projectKey: turnProjectKey,
         repo,
       })
+      const baseMessages = isBackgroundTargetSession
+        ? (listStoredAgentSessions(turnProjectKey, { includeArchived: true }).find((s) => s.sessionId === turnSessionId)?.messages ?? [])
+        : messagesRef.current
       const plan = resolveClientSendPlan({
         prompt: trimmed,
         explicitMode: options?.routingMode,
@@ -533,17 +540,21 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         repo,
         workspaceScope: effectiveWorkspaceScope,
         activeRuns: combinedActiveRuns,
-        messages: messagesRef.current,
+        messages: baseMessages,
       })
       if (!plan.allowed) {
-        notify.warning(tNow('gitAgent.concurrentLimitReached'))
+        if (!isBackgroundTargetSession) {
+          notify.warning(tNow('gitAgent.concurrentLimitReached'))
+        }
         return
       }
 
       const isExplicitSteer = plan.resolvedRoutingMode === 'steer'
       const dispatchSeq = plan.singleSlotClientOnly ? bumpScopeSeq(turnScopeKey) : getScopeSeq(turnScopeKey)
       if (isExplicitSteer) {
-        rejectPendingClientApproval(clientApprovalResolverRef, setClientPendingApproval)
+        if (!isBackgroundTargetSession) {
+          rejectPendingClientApproval(clientApprovalResolverRef, setClientPendingApproval)
+        }
         abortScopeController(turnScopeKey, plan.resolvedTargetRunId)
         setIsProcessing(false, { projectKey: turnProjectKey, sessionId: turnSessionId }, plan.resolvedTargetRunId)
       }
@@ -560,8 +571,12 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
         quotedMessage: options?.quotedMessage,
       })
 
-      const updatedHistory = isExplicitSteer ? buildSteeredConversationHistory(messagesRef.current, userMessage) : [...messagesRef.current, userMessage]
-      messagesRef.current = updatedHistory
+      const updatedHistory = isExplicitSteer ? buildSteeredConversationHistory(baseMessages, userMessage) : [...baseMessages, userMessage]
+      if (isBackgroundTargetSession) {
+        setMessages(() => updatedHistory, { projectKey: turnProjectKey, sessionId: turnSessionId })
+      } else {
+        messagesRef.current = updatedHistory
+      }
       clientTurnsInFlightRef.current.set(runId, turnScopeKey)
       const promptForLlm = formatReferencedUserMessage(trimmed, userMessage.quotedMessage)
       await dispatchAgentTurn(updatedHistory, assistantMessage, promptForLlm, repo, {
@@ -594,9 +609,28 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
       resolveRepoTarget,
       sessionId,
       setIsProcessing,
+      setMessages,
     ]
   )
-  useWorkdeskAutomationSync({ sessionId, setMessages, notify, isProcessing, sendMessage })
+
+  const dispatchAutomationTurn = useCallback(
+    (prompt: string) => sendMessage(prompt, undefined, { routingMode: 'new', targetSessionId: WORKDESK_AUTOMATION_SESSION_ID }),
+    [sendMessage]
+  )
+  const inspectAutomationSession = useCallback(() => {
+    handleSwitchSession(WORKDESK_AUTOMATION_SESSION_ID)
+  }, [handleSwitchSession])
+  const isAutomationSessionBusy = runningSessionIds.includes(WORKDESK_AUTOMATION_SESSION_ID) || (sessionId === WORKDESK_AUTOMATION_SESSION_ID && isProcessing)
+
+  useWorkdeskAutomationSync({
+    sessionId,
+    projectKey: chatProjectKey,
+    setMessages,
+    notify,
+    isProcessing: isAutomationSessionBusy,
+    sendMessage: dispatchAutomationTurn,
+    onInspectAutomationSession: inspectAutomationSession,
+  })
 
   const retryMessage = useCallback(
     async (assistantMsgId?: string) => {
@@ -609,117 +643,23 @@ export function AgentProvider({ children, currentRepo }: { children: React.React
     [isProcessing, sessionId, messagesRef, resolveRepoTarget, dispatchAgentTurn]
   )
 
-  const pendingApproval = useMemo<AgentContextValue['pendingApproval']>(() => {
-    if (serverPendingApproval) {
-      return {
-        ...serverPendingApproval,
-        source: 'server',
-      }
+  const { pendingApproval, resolvePendingApproval, resolveApprovalCard, dismissSuggestionCard, updateSuggestionCardPlan, triggerSuggestionAction } = useAgentApprovalAndCardActions(
+    {
+      serverPendingApproval,
+      clientPendingApproval,
+      setClientPendingApproval,
+      clientApprovalResolverRef,
+      messagesRef,
+      activeRepo,
+      chatProjectKey,
+      sessionId,
+      permissionConfigRef,
+      router,
+      spotlightCtx,
+      notify,
+      setMessages,
+      sendMessage,
     }
-    if (clientPendingApproval) {
-      return {
-        ...clientPendingApproval,
-        source: 'client',
-      }
-    }
-    return null
-  }, [serverPendingApproval, clientPendingApproval])
-
-  const resolvePendingApproval = useCallback(
-    async (approved: boolean, options?: { selectedIds?: string[] }) => {
-      if (serverPendingApproval) {
-        await approveLocalServerRun(serverPendingApproval.runId, serverPendingApproval.id, approved, options)
-        return
-      }
-      if (clientApprovalResolverRef.current) {
-        const resolve = clientApprovalResolverRef.current
-        clientApprovalResolverRef.current = null
-        setClientPendingApproval(null)
-        resolve(options?.selectedIds ? { approved, selectedIds: options.selectedIds } : approved)
-      }
-    },
-    [serverPendingApproval]
-  )
-
-  const resolveApprovalCard = useCallback(
-    async (messageId: string, approved: boolean, options?: { selectedIds?: string[]; pilotLimit?: number; resumeRepoIds?: string[]; resumeItemIds?: string[]; stop?: boolean }) => {
-      await runResolveApprovalCard({
-        messageId,
-        approved,
-        selectedIds: options?.selectedIds,
-        pilotLimit: options?.pilotLimit,
-        resumeRepoIds: options?.resumeRepoIds,
-        resumeItemIds: options?.resumeItemIds,
-        stop: options?.stop,
-        messages: messagesRef.current,
-        activeRepo,
-        permissionConfig: permissionConfigRef.current,
-        router,
-        spotlightCtx,
-        setMessages,
-      })
-    },
-    [activeRepo, messagesRef, router, setMessages, spotlightCtx]
-  )
-
-  const dismissSuggestionCard = useCallback(
-    (messageId: string) => {
-      setMessages((prev) => prev.map((m) => (m.id === messageId && m.suggestionCard ? { ...m, suggestionCard: { ...m.suggestionCard, status: 'dismissed' } } : m)))
-    },
-    [setMessages]
-  )
-
-  const updateSuggestionCardPlan = useCallback(
-    (messageId: string, projectGroupingPlan: AgentProjectGroupingCardData) => {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === messageId && m.suggestionCard && m.suggestionCard.status === 'active' ? { ...m, suggestionCard: { ...m.suggestionCard, projectGroupingPlan } } : m
-        )
-      )
-    },
-    [setMessages]
-  )
-
-  const triggerSuggestionAction = useCallback(
-    async (
-      messageId: string,
-      actionId: string,
-      projectValue?: string,
-      options?: {
-        selectedIds?: string[]
-        branchFilter?: Record<string, unknown>
-        selectedBranch?: string
-        customPrompt?: string
-        projectGroupingPlan?: AgentProjectGroupingCardData
-      }
-    ) => {
-      await dispatchSuggestionAction({
-        messageId,
-        actionId,
-        projectValue,
-        options,
-        messages: messagesRef.current,
-        activeRepo,
-        chatProjectKey,
-        sessionId,
-        permissionConfig: permissionConfigRef.current,
-        router,
-        spotlightCtx,
-        notify,
-        requestApproval: (item) =>
-          new Promise<AgentApprovalDecision>((resolve) => {
-            if (clientApprovalResolverRef.current || serverPendingApproval) {
-              resolve(false)
-              return
-            }
-            clientApprovalResolverRef.current = resolve
-            setClientPendingApproval(item)
-          }),
-        setMessages: (updater) => setMessages((messagesRef.current = typeof updater === 'function' ? updater(messagesRef.current) : updater)),
-        sendMessage,
-      })
-    },
-    [activeRepo, chatProjectKey, messagesRef, notify, router, sendMessage, serverPendingApproval, sessionId, setMessages, spotlightCtx]
   )
 
   const value = useMemo(

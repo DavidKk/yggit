@@ -392,6 +392,7 @@ export interface AgentContextValue {
       quotedMessage?: AgentChatMessage['quotedMessage']
       routingMode?: 'auto' | 'new' | 'steer'
       targetRunId?: string
+      targetSessionId?: string
     }
   ) => Promise<void>
   stopRun?: (targetRunId?: string) => void

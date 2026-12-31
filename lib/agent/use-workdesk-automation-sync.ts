@@ -3,17 +3,20 @@
 import type React from 'react'
 import { useEffect, useRef } from 'react'
 
+import { isWorkdeskAutomationSessionId, WORKDESK_AUTOMATION_SESSION_ID } from '@/lib/agent/automated-message'
 import { extractProjectCandidatesFromBatchReport, formatProjectBatchMarkdown } from '@/lib/agent/project-batch-card'
 import type { AgentChatMessage } from '@/lib/agent/types'
+import type { AgentSessionTarget } from '@/lib/agent/use-agent-chat-sync'
 import { getDriverMode } from '@/lib/git/driver'
 import { currentLocale } from '@/lib/i18n/current'
 import { MESSAGES } from '@/lib/i18n/messages'
 import { translate } from '@/lib/i18n/t'
 import { fetchWorkdeskAgentTasks } from '@/lib/workdesk/agent-tasks-client'
 import {
+  getWorkdeskAutomationPolicies,
   getWorkdeskWatchAutomationMap,
-  subscribeWorkdeskAutomationPolicies,
   WORKDESK_AUTO_EXECUTED_EVENT,
+  WORKDESK_AUTOMATION_CHANGED_EVENT,
   WORKDESK_WATCH_RUN_FINISHED_EVENT,
 } from '@/lib/workdesk/automation-policy'
 import {
@@ -28,9 +31,14 @@ import { addIgnoredWorkdeskTargets } from '@/lib/workdesk/ignored-targets'
 import { PROGRAM_CARD_I18N_MAP } from '@/lib/workdesk/program-tasks'
 import { getWorkdeskBatchTaskCapability } from '@/lib/workdesk/task-registry'
 
+interface NotifyAction {
+  label: string
+  onClick: () => void
+}
+
 interface NotifyApi {
-  success: (msg: string) => void
-  info: (msg: string) => void
+  success: (msg: string, duration?: number, action?: NotifyAction) => void
+  info: (msg: string, duration?: number, action?: NotifyAction) => void
 }
 
 function resolveLocalizedWorkdeskTaskTitle(taskId: string, locale = currentLocale()): string {
@@ -43,25 +51,51 @@ function resolveLocalizedWorkdeskTaskTitle(taskId: string, locale = currentLocal
 
 /**
  * Coordinates Workdesk background auto-execution policies with `workdeskEngine` scans
- * and opt-in Skill Watch rule completions, appending receipts / dispatching Yggi turns.
+ * and opt-in Skill Watch rule completions.
+ * - Strictly routes all automated receipts and Agent dispatches into the dedicated
+ *   `WORKDESK_AUTOMATION_SESSION_ID` (`sess_workdesk_auto`) so user chat sessions are never polluted or hijacked.
+ * - Mounts once (`[]`) and ignores synchronous cached replays, so creating or switching chat sessions never triggers runs.
  */
 export function useWorkdeskAutomationSync(params: {
   sessionId: string
-  setMessages: React.Dispatch<React.SetStateAction<AgentChatMessage[]>>
+  projectKey?: string
+  setMessages: (updater: React.SetStateAction<AgentChatMessage[]>, target?: AgentSessionTarget) => void
   notify: NotifyApi
   isProcessing?: boolean
   sendMessage?: (prompt: string) => Promise<void> | void
+  onInspectAutomationSession?: () => void
 }): void {
-  const { sessionId, setMessages, notify, isProcessing = false, sendMessage } = params
+  const { sessionId, projectKey, setMessages, notify, isProcessing = false, sendMessage, onInspectAutomationSession } = params
+  const activeSessionIdRef = useRef(sessionId)
+  activeSessionIdRef.current = sessionId
+  const projectKeyRef = useRef(projectKey)
+  projectKeyRef.current = projectKey
+  const setMessagesRef = useRef(setMessages)
+  setMessagesRef.current = setMessages
+  const notifyRef = useRef(notify)
+  notifyRef.current = notify
   const busyRef = useRef(isProcessing)
   busyRef.current = isProcessing
   const sendMessageRef = useRef(sendMessage)
   sendMessageRef.current = sendMessage
+  const onInspectRef = useRef(onInspectAutomationSession)
+  onInspectRef.current = onInspectAutomationSession
 
   useEffect(() => {
-    const runRuleSweep = (result: NonNullable<ReturnType<typeof workdeskEngine.getLatestResult>>) => {
+    const buildInspectToastAction = (locale = currentLocale()): NotifyAction | undefined => {
+      if (!onInspectRef.current || isWorkdeskAutomationSessionId(activeSessionIdRef.current)) return undefined
+      const tree = MESSAGES[locale] ?? MESSAGES.en
+      const label = translate(tree, 'gitAgent.bgRunViewResult' as never)
+      return {
+        label: label && !label.startsWith('gitAgent.') ? label : 'View',
+        onClick: () => onInspectRef.current?.(),
+      }
+    }
+
+    const runRuleSweep = (result: NonNullable<ReturnType<typeof workdeskEngine.getLatestResult>>, force = false) => {
       if (isWorkdeskAutomationRunning()) return
       void runWorkdeskAutomationSweep(result, {
+        force,
         isAgentBusy: busyRef.current,
         sendMessage: sendMessageRef.current,
         onAgentDispatched: (taskId, _cardTitle, count) => {
@@ -69,22 +103,27 @@ export function useWorkdeskAutomationSync(params: {
           const tree = MESSAGES[locale] ?? MESSAGES.en
           const title = resolveLocalizedWorkdeskTaskTitle(taskId, locale)
           const msg = translate(tree, 'workdesk.automation.programAgentTriggeredToast' as never, { title, count })
-          if (msg && !msg.startsWith('workdesk.automation.')) notify.info(msg)
+          if (msg && !msg.startsWith('workdesk.automation.')) {
+            notifyRef.current.info(msg, undefined, buildInspectToastAction(locale))
+          }
         },
         markResolved: (scenarioId, items) => workdeskEngine.markBatchItemsResolved(scenarioId, items),
         markIgnored: (scenarioId, items) => workdeskEngine.markBatchItemsIgnored(scenarioId, items),
       })
     }
 
-    const triggerRuleSweep = (clearCooldown = false) => {
+    const triggerRuleSweepOnPolicyChange = (changedTaskId?: string) => {
       if (isWorkdeskAutomationRunning()) return
-      if (clearCooldown) clearWorkdeskAutomationCooldowns()
+      const activePolicies = getWorkdeskAutomationPolicies()
+      if (Object.keys(activePolicies).length === 0) return
+      if (changedTaskId && !activePolicies[changedTaskId]) return
+      clearWorkdeskAutomationCooldowns(changedTaskId)
       const latest = workdeskEngine.getLatestResult()
       if (!latest) return
-      runRuleSweep(latest)
+      runRuleSweep(latest, true)
     }
 
-    const triggerWatchSweep = async (targetTaskId?: string) => {
+    const triggerWatchSweep = async (targetTaskId?: string, force = false) => {
       const dispatch = sendMessageRef.current
       if (!dispatch || busyRef.current || getDriverMode() !== 'local') return
       const watchMap = getWorkdeskWatchAutomationMap()
@@ -98,13 +137,16 @@ export function useWorkdeskAutomationSync(params: {
         for (const task of candidates) {
           if (busyRef.current) break
           const sent = await dispatchWatchTaskAutomation(task, {
+            force,
             isAgentBusy: busyRef.current,
             sendMessage: dispatch,
             onTriggered: (matchedTask, count) => {
               const locale = currentLocale()
               const tree = MESSAGES[locale] ?? MESSAGES.en
               const msg = translate(tree, 'workdesk.automation.watchTriggeredToast' as never, { title: matchedTask.title, count })
-              if (msg && !msg.startsWith('workdesk.automation.')) notify.info(msg)
+              if (msg && !msg.startsWith('workdesk.automation.')) {
+                notifyRef.current.info(msg, undefined, buildInspectToastAction(locale))
+              }
             },
           })
           if (sent) break
@@ -114,17 +156,37 @@ export function useWorkdeskAutomationSync(params: {
       }
     }
 
+    // Ignore synchronous `cachedResult` replay emitted inside `workdeskEngine.subscribe()`;
+    // only react to subsequent live scan completions so mount / reload / session switches never auto-fire.
+    let isInitialSyncReplay = true
     const unsubEngine = workdeskEngine.subscribe((result) => {
-      runRuleSweep(result)
+      if (isInitialSyncReplay) return
+      runRuleSweep(result, false)
     })
-    const unsubPolicy = subscribeWorkdeskAutomationPolicies(() => {
-      triggerRuleSweep(true)
-      void triggerWatchSweep()
-    })
+    isInitialSyncReplay = false
+
+    const handlePolicyChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ taskId?: string; enabled?: boolean; policies?: unknown; watchPolicies?: unknown }>).detail
+      if (detail?.enabled === false) return
+      if (detail?.watchPolicies !== undefined) {
+        if (detail.taskId) clearWorkdeskAutomationCooldowns(detail.taskId)
+        void triggerWatchSweep(detail?.taskId, true)
+        if (detail.policies === undefined) return
+      }
+      triggerRuleSweepOnPolicyChange(detail?.taskId)
+    }
+
+    const handleStoragePolicyChanged = (event: StorageEvent) => {
+      if (event.key === 'yggit.workdesk.automation_policy.v1') {
+        triggerRuleSweepOnPolicyChange()
+      } else if (event.key === 'yggit.workdesk.automation_policy.watch.v1') {
+        void triggerWatchSweep(undefined, false)
+      }
+    }
 
     const handleWatchFinished = (event: Event) => {
       const detail = (event as CustomEvent<{ taskId?: string }>).detail
-      void triggerWatchSweep(detail?.taskId)
+      void triggerWatchSweep(detail?.taskId, false)
     }
 
     const handleAutoExecuted = (event: Event) => {
@@ -158,7 +220,6 @@ export function useWorkdeskAutomationSync(params: {
         )
       }
 
-      // Omit verbose per-repository succeeded Git output in automatic receipts; highlight only counts + failed/invalid items.
       const sanitizedUnresolved = unresolvedReportItems.map((it) =>
         it.autoIgnored
           ? {
@@ -181,6 +242,7 @@ export function useWorkdeskAutomationSync(params: {
       const skippedTotal = (detail.report.skippedCount || 0) + (detail.report.failedCount || 0)
       const allFailed = detail.report.failedCount > 0 && okTotal === 0
 
+      const targetSessionId = WORKDESK_AUTOMATION_SESSION_ID
       const cardTitle = `${tFn('workdesk.automation.agentCardPrefix') || 'Auto'} · ${taskTitle}`
       const msg: AgentChatMessage = {
         id: `auto_${detail.taskId}_${detail.executedAt}`,
@@ -188,7 +250,7 @@ export function useWorkdeskAutomationSync(params: {
         messageSource: 'workdesk_auto',
         content: tFn('workdesk.automation.agentMessageLead', { title: taskTitle, ok: okTotal, skipped: skippedTotal }) || cardTitle,
         createdAt: detail.executedAt,
-        sessionId,
+        sessionId: targetSessionId,
         approvalCard: {
           approval: {
             id: `auto_app_${detail.taskId}_${detail.executedAt}`,
@@ -217,22 +279,27 @@ export function useWorkdeskAutomationSync(params: {
           },
         },
       }
-      setMessages((prev) => [...prev, msg])
+      const targetProj = projectKeyRef.current
+      setMessagesRef.current((prev) => [...prev, msg], targetProj ? { projectKey: targetProj, sessionId: targetSessionId } : undefined)
 
       const toastMsg = tFn('workdesk.automation.executedToast', { title: taskTitle, ok: okTotal, skipped: skippedTotal })
       if (toastMsg && !toastMsg.startsWith('workdesk.automation.')) {
-        if (okTotal > 0) notify.success(toastMsg)
-        else notify.info(toastMsg)
+        const inspectAction = buildInspectToastAction(locale)
+        if (okTotal > 0) notifyRef.current.success(toastMsg, undefined, inspectAction)
+        else notifyRef.current.info(toastMsg, undefined, inspectAction)
       }
     }
 
+    window.addEventListener(WORKDESK_AUTOMATION_CHANGED_EVENT, handlePolicyChanged)
+    window.addEventListener('storage', handleStoragePolicyChanged)
     window.addEventListener(WORKDESK_AUTO_EXECUTED_EVENT, handleAutoExecuted)
     window.addEventListener(WORKDESK_WATCH_RUN_FINISHED_EVENT, handleWatchFinished)
     return () => {
       unsubEngine()
-      unsubPolicy()
+      window.removeEventListener(WORKDESK_AUTOMATION_CHANGED_EVENT, handlePolicyChanged)
+      window.removeEventListener('storage', handleStoragePolicyChanged)
       window.removeEventListener(WORKDESK_AUTO_EXECUTED_EVENT, handleAutoExecuted)
       window.removeEventListener(WORKDESK_WATCH_RUN_FINISHED_EVENT, handleWatchFinished)
     }
-  }, [notify, sessionId, setMessages])
+  }, [])
 }

@@ -1004,6 +1004,7 @@ export const gitAgentZh: { gitAgent: GitAgentMessages } = {
     sessionArchivedNotice: '已归档会话「{name}」',
     undoArchiveSession: '撤销',
     emptySession: '新会话',
+    workdeskAutomationSessionTitle: '工作台自动化',
     copyIdTooltip: '复制 ID',
     traceIdLabel: 'Trace ID',
     runInfoMenuTooltip: '查看与复制 Session / Run / Trace ID',

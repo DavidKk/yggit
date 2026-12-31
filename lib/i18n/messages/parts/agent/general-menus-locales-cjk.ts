@@ -220,6 +220,7 @@ export const generalMenusCht: GeneralMenusSubset = {
   sessionArchivedNotice: '已封存工作階段「{name}」',
   undoArchiveSession: '復原',
   emptySession: '新工作階段',
+  workdeskAutomationSessionTitle: '工作台自動化',
   copyIdTooltip: '複製 ID',
   traceIdLabel: 'Trace ID',
   runInfoMenuTooltip: '檢視與複製 Session / Run / Trace ID',

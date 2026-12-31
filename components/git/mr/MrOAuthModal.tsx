@@ -9,6 +9,7 @@ import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
 import { ApiKeyInput, Button, Checkbox, Modal, resolveApiKeySaveAction, TextInput } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
+import { subscribeOAuthCallbackMessage } from '@/lib/git/client-pkce-oauth'
 import { getDriverMode } from '@/lib/git/driver'
 import { clearEdgeGitCredential, clearEdgeOAuthAppConfig, defaultGitAuthUsername, getEdgeOAuthAppConfig, saveEdgeGitCredential, saveEdgeOAuthAppConfig } from '@/lib/git/edge-auth'
 import { clearPlatformApiCache } from '@/lib/git/platform-api'
@@ -93,21 +94,18 @@ export function MrOAuthModal({ open, target, authorized = false, onClose, onSucc
     }
   }, [open, target, mode])
 
+  const openedTabRef = useRef<Window | null>(null)
+
   useEffect(() => {
     if (!open || !target || typeof window === 'undefined') return
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return
-      const data = event.data as {
-        type?: string
-        ok?: boolean
-        mode?: 'local' | 'edge'
-        host?: string
-        origin?: string
-        accessToken?: string
-        error?: string
-      } | null
-      if (!data || data.type !== 'yggit:mr_oauth_done') return
+    return subscribeOAuthCallbackMessage((data) => {
       setWaitingPopup(false)
+      try {
+        openedTabRef.current?.close()
+      } catch {
+        // Ignore cross-origin close error
+      }
+      openedTabRef.current = null
       if (!data.ok) {
         setError(data.error || 'OAuth authorization failed')
         return
@@ -128,9 +126,7 @@ export function MrOAuthModal({ open, target, authorized = false, onClose, onSucc
         onClose()
         await onSuccess()
       })()
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
+    })
   }, [open, target, notify, t, onClose, onSuccess])
 
   if (!target) return null
@@ -181,10 +177,7 @@ export function MrOAuthModal({ open, target, authorized = false, onClose, onSucc
     }
 
     setWaitingPopup(true)
-    const popup = window.open(body.authorizeUrl, 'yggit-mr-oauth', 'width=620,height=720,noopener=no,noreferrer=no')
-    if (!popup) {
-      window.open(body.authorizeUrl, '_blank', 'noopener,noreferrer')
-    }
+    openedTabRef.current = window.open(body.authorizeUrl, '_blank')
   }
 
   const handleRevoke = async () => {

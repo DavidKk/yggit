@@ -1,177 +1,42 @@
-import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { promisify } from 'node:util'
 
-import { DATA_DIR } from '@/constants/paths'
 import type { AddRemoteProjectOptions } from '@/lib/git/driver/types'
 import { normalizeRemote, projectId } from '@/lib/git/identity'
 import type { PersonalAuthMethod } from '@/lib/git/platform-auth-registry'
-import { isPrivateRemote } from '@/lib/git/project-access'
 import { listRemoteGroup, remoteGroupLocation } from '@/lib/git/remote-groups'
-import type { GitProjectCatalog, GitProjectGroup, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
+import type { GitProjectCatalog, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
 import { assertSafeGitRemoteUrl, assertSafeOutboundUrl } from '@/lib/security/ssrf'
-import { resolveScopedCredentialsFilePath, syncTeamCredentialDelete, syncTeamCredentialUpsert } from '@/services/team/scoped-credentials'
+import { syncTeamCredentialDelete, syncTeamCredentialUpsert } from '@/services/team/scoped-credentials'
 
 import { cleanupRemovedProjectsData } from './cleanup'
 import { canonicalRepoPathKey, consolidateWorktreeProjects, discoverGitRepos, resolveMainWorktreePath } from './discover'
 import { isEphemeralRepoPath } from './ephemeral'
 import { classifyRemoteAuthFailure, consumeEphemeralAskpassEnv } from './local-auth'
 import { throwIfLocalPermissionError } from './local-permission'
+import {
+  catalogWasCleared,
+  execFileAsync,
+  folderName,
+  getProjectRemotes,
+  normalizeFolderName,
+  originUrl,
+  readCatalog,
+  readCredentials,
+  readFolders,
+  readLastOpenedRepo,
+  type RemoteProject,
+  type StoredCredential,
+  type StoredProject,
+  toView,
+  UNGROUPED_FOLDER,
+  writeCatalog,
+  writeCredentials,
+  writeLastOpenedRepo,
+} from './project-catalog-store'
+import { relinkGitProject as relinkStoredGitProject, unlinkGitProjectLocalPath as unlinkStoredGitProjectLocalPath } from './project-relink'
 
-const execFileAsync = promisify(execFile)
-const DIR = path.join(DATA_DIR, 'git-projects')
-const CATALOG = path.join(DIR, 'catalog.json')
-const LAST = path.join(DIR, 'last.json')
-const DEFAULT_FOLDERS = ['工作项目', '个人项目'] as const
-/** Used when the last folder is deleted but projects still need a home. Never equals a just-deleted name. */
-const UNGROUPED_FOLDER = '未分类'
-
-type StoredProject = {
-  id: string
-  name: string
-  label?: string
-  group: GitProjectGroup
-  host: GitProjectHost
-  remoteKey: string
-  httpsUrl: string
-  localPath: string
-  credentialId: string
-  remotes?: GitRemoteSource[]
-}
-
-type CatalogFile = {
-  folders?: string[]
-  projects?: StoredProject[]
-}
-
-type StoredCredential = {
-  id: string
-  host: Exclude<GitProjectHost, 'local'>
-  baseUrl: string
-  label: string
-  username?: string
-  token: string
-  refreshToken?: string
-  expiresAt?: number
-  authMethod?: PersonalAuthMethod
-  updatedAt?: number
-}
-
-type RemoteProject = {
-  name: string
-  remoteKey: string
-  httpsUrl: string
-  group: GitProjectGroup
-  host: Exclude<GitProjectHost, 'local'>
-}
-
-function readJson<T>(file: string, fallback: T): T {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as T
-  } catch {
-    return fallback
-  }
-}
-
-function writeJson(file: string, value: unknown) {
-  fs.mkdirSync(DIR, { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(value, null, 2))
-}
-
-function normalizeFolderName(name: string): string {
-  return name.trim().replace(/\s+/g, ' ')
-}
-
-function readCatalogFile(): CatalogFile {
-  return readJson<CatalogFile>(CATALOG, {})
-}
-
-function readCatalog(): StoredProject[] {
-  const parsed = readCatalogFile()
-  return Array.isArray(parsed.projects) ? parsed.projects : []
-}
-
-function readFolders(): string[] {
-  const parsed = readCatalogFile()
-  const stored = Array.isArray(parsed.folders) ? parsed.folders.map(normalizeFolderName).filter(Boolean) : []
-  const hasStoredFolders = Array.isArray(parsed.folders)
-  const fromProjects = readCatalog()
-    .map((item) => normalizeFolderName(item.group))
-    .filter(Boolean)
-  const merged: string[] = []
-  // Seed defaults only on first run (no folders key yet). After that, respect deletions of 工作项目/个人项目.
-  const seed = hasStoredFolders ? stored : [...DEFAULT_FOLDERS]
-  for (const name of [...seed, ...fromProjects]) {
-    if (name && !merged.includes(name)) merged.push(name)
-  }
-  return merged
-}
-
-function catalogWasCleared(): boolean {
-  const parsed = readCatalogFile()
-  return Array.isArray(parsed.folders) && parsed.folders.length === 0 && readCatalog().length === 0
-}
-
-function writeCatalog(projects: StoredProject[], folders = readFolders()) {
-  const names: string[] = []
-  for (const name of folders.map(normalizeFolderName).filter(Boolean)) {
-    if (!names.includes(name)) names.push(name)
-  }
-  if (projects.length > 0 && names.length === 0) {
-    names.push(UNGROUPED_FOLDER)
-  }
-  for (const project of projects) {
-    let group = normalizeFolderName(project.group)
-    // If no group is assigned, fallback to first available folder or 未分类
-    if (!group) {
-      group = names[0] || UNGROUPED_FOLDER
-      project.group = group
-      continue
-    }
-    project.group = group
-    if (!names.includes(group)) names.push(group)
-  }
-  writeJson(CATALOG, { folders: names, projects })
-}
-
-function readCredentials(): StoredCredential[] {
-  const parsed = readJson<{ credentials?: StoredCredential[] }>(resolveScopedCredentialsFilePath(DIR), {})
-  return Array.isArray(parsed.credentials) ? parsed.credentials : []
-}
-
-function writeCredentials(credentials: StoredCredential[]) {
-  writeJson(resolveScopedCredentialsFilePath(DIR), { credentials })
-}
-
-function toView(project: StoredProject): GitProjectView {
-  return {
-    id: project.id,
-    // Local checkouts (incl. linked worktrees) show the folder name, not the shared remote repo name.
-    name: project.localPath ? folderName(project.localPath) : project.name,
-    label: project.label,
-    group: project.group,
-    host: project.host,
-    localPath: project.localPath,
-    canonicalLocalPath: project.localPath ? canonicalRepoPathKey(project.localPath) : undefined,
-    httpsUrl: project.httpsUrl,
-    local: Boolean(project.localPath),
-    remote: Boolean(project.httpsUrl) || Boolean(project.remotes && project.remotes.length > 0),
-    authorized: Boolean(project.credentialId),
-    remotes: project.remotes,
-  }
-}
-
-export function readLastOpenedRepo(): string {
-  const parsed = readJson<{ path?: string }>(LAST, {})
-  return typeof parsed.path === 'string' ? parsed.path.trim() : ''
-}
-
-export function writeLastOpenedRepo(repo: string) {
-  const pathName = repo.trim()
-  if (!pathName || isEphemeralRepoPath(pathName)) return
-  writeJson(LAST, { path: pathName })
-}
+export { getProjectRemotes, originUrl, readLastOpenedRepo, writeLastOpenedRepo }
 
 export function listGitProjects(): GitProjectView[] {
   const folders = readFolders()
@@ -336,40 +201,12 @@ export function removeGitProject(id: string): GitProjectCatalog {
   return listGitCatalog()
 }
 
-function folderName(repo: string): string {
-  const parts = repo.split('/').filter(Boolean)
-  return parts[parts.length - 1] || repo
+export function relinkGitProject(input: { id?: string; oldPath?: string; newPath: string }): Promise<{ project: GitProjectView; catalog: GitProjectCatalog }> {
+  return relinkStoredGitProject(input, listGitCatalog)
 }
 
-export async function originUrl(repo: string): Promise<string> {
-  try {
-    const { stdout } = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', 'origin'], { timeout: 8000, encoding: 'utf8' })
-    return stdout.trim()
-  } catch {
-    return ''
-  }
-}
-
-export async function getProjectRemotes(repo: string): Promise<GitRemoteSource[]> {
-  try {
-    const { stdout } = await execFileAsync('git', ['-C', repo, 'remote', '-v'], { timeout: 8000, encoding: 'utf8' })
-    const map = new Map<string, string>()
-    for (const line of stdout.split('\n')) {
-      const match = line.trim().match(/^([^\s]+)\s+([^\s]+)\s+\((?:fetch|push)\)$/)
-      if (match && match[1] && match[2]) {
-        if (!map.has(match[1])) {
-          map.set(match[1], match[2])
-        }
-      }
-    }
-    return Array.from(map.entries()).map(([name, url]) => ({
-      name,
-      url,
-      isPrivate: isPrivateRemote(url),
-    }))
-  } catch {
-    return []
-  }
+export function unlinkGitProjectLocalPath(input: { id?: string; oldPath?: string }): GitProjectCatalog {
+  return unlinkStoredGitProjectLocalPath(input, listGitCatalog)
 }
 
 function toTransientView(absolute: string, label: string, remote: ReturnType<typeof normalizeRemote>, remotesList: GitRemoteSource[]): GitProjectView {

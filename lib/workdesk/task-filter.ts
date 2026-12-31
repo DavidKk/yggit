@@ -180,6 +180,14 @@ function normalizeRepoToken(raw?: string | null): string {
     .toLowerCase()
 }
 
+function normalizeRepoRemoteSlug(raw?: string | null): string {
+  return normalizeRepoToken(raw)
+    .replace(/^[a-z]+:\/\/+/i, '')
+    .replace(/^git@([^:]+):/i, '$1/')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '')
+}
+
 export interface ProjectCatalogLookup {
   byToken: Map<string, { id: string; name: string; group: string }>
 }
@@ -196,6 +204,10 @@ export function buildProjectCatalogLookup(projects: readonly GitProjectView[] = 
       const token = normalizeRepoToken(candidate)
       if (token && !byToken.has(token)) {
         byToken.set(token, entry)
+      }
+      const slugToken = normalizeRepoRemoteSlug(candidate)
+      if (slugToken && !byToken.has(slugToken)) {
+        byToken.set(slugToken, entry)
       }
     }
   }
@@ -266,10 +278,54 @@ export function evaluateWorkdeskBoardFilter(params: {
   itemsMap: Record<string, WorkItem>
   projects?: readonly GitProjectView[]
   filter: WorkdeskTaskFilterState
+  scopedRepos?: readonly string[]
   selfIdentityHints?: ReadonlyArray<{ name?: string | null; email?: string | null; username?: string | null }>
 }): WorkdeskBoardFilterEvaluation {
-  const { cards, itemsMap, projects = [], filter, selfIdentityHints = [] } = params
+  const { cards: inputCards, itemsMap, projects = [], filter, scopedRepos, selfIdentityHints = [] } = params
   const lookup = buildProjectCatalogLookup(projects)
+
+  // Hard pre-scope to the selected sidebar repository when `scopedRepos` is active (never leaks other repos into foldedCards/authors)
+  let cards: readonly WorkCard[] = inputCards
+  if (scopedRepos && scopedRepos.length > 0) {
+    const scopedTokenSet = new Set<string>()
+    for (const raw of scopedRepos) {
+      for (const tok of [normalizeRepoToken(raw), normalizeRepoRemoteSlug(raw)]) {
+        if (!tok) continue
+        scopedTokenSet.add(tok)
+        const resolved = lookup.byToken.get(tok)
+        if (resolved) {
+          scopedTokenSet.add(normalizeRepoToken(resolved.id))
+          scopedTokenSet.add(normalizeRepoToken(resolved.name))
+        }
+      }
+    }
+
+    const matchesScopedRepo = (item: WorkItem): boolean => {
+      const projMeta = resolveItemProjectMeta(item, lookup)
+      return (
+        scopedTokenSet.has(normalizeRepoToken(projMeta.repoId)) ||
+        scopedTokenSet.has(normalizeRepoToken(projMeta.repoName)) ||
+        scopedTokenSet.has(normalizeRepoToken(item.repoId)) ||
+        scopedTokenSet.has(normalizeRepoToken(item.repoAlias)) ||
+        scopedTokenSet.has(normalizeRepoRemoteSlug(item.repoId)) ||
+        scopedTokenSet.has(normalizeRepoRemoteSlug(item.repoAlias))
+      )
+    }
+
+    const scopedCards: WorkCard[] = []
+    for (const card of inputCards) {
+      const matchedIds = (card.itemIds || []).filter((id) => Boolean(itemsMap[id]) && matchesScopedRepo(itemsMap[id]))
+      if (matchedIds.length === 0) continue
+      const distinctProjects = new Set(matchedIds.map((id) => resolveItemProjectMeta(itemsMap[id], lookup).repoId)).size
+      scopedCards.push({
+        ...card,
+        itemIds: matchedIds,
+        projectCount: distinctProjects,
+        scope: updateCardScopeCount(card.scope, distinctProjects, matchedIds.length),
+      })
+    }
+    cards = scopedCards
+  }
 
   // Collect all items referenced by visible cards
   const referencedIds = new Set<string>()
@@ -369,7 +425,17 @@ export function evaluateWorkdeskBoardFilter(params: {
   }
 
   const groupSet = new Set(filter.groups.map((g) => g.toLowerCase()))
-  const repoFilterSet = new Set(filter.repos.map((r) => normalizeRepoToken(r)))
+  const repoFilterSet = new Set<string>()
+  for (const r of filter.repos) {
+    const tok = normalizeRepoToken(r)
+    if (!tok) continue
+    repoFilterSet.add(tok)
+    const resolved = lookup.byToken.get(tok)
+    if (resolved) {
+      repoFilterSet.add(normalizeRepoToken(resolved.id))
+      repoFilterSet.add(normalizeRepoToken(resolved.name))
+    }
+  }
   const needle = filter.repoQuery.trim().toLowerCase()
 
   const selectedAuthors = getNormalizedSelectedAuthors(filter)
