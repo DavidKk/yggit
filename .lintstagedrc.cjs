@@ -26,6 +26,10 @@ module.exports = {
     if (agentFiles.length > 0) {
       cmds.push(`node scripts/check-no-keyword-intent.mjs ${agentFiles.map((file) => JSON.stringify(file)).join(' ')}`)
     }
+    const uiFiles = filtered.filter((file) => /(^|\/)(app|components)\/.*\.tsx$/.test(file.replace(/\\/g, '/')))
+    if (uiFiles.length > 0) {
+      cmds.push(`node scripts/check-native-controls.mjs ${uiFiles.map((file) => JSON.stringify(file)).join(' ')}`)
+    }
     return cmds
   },
 }

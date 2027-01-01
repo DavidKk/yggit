@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { LuArrowRight, LuDownload, LuEye, LuEyeOff, LuLayers, LuMoon, LuPlay, LuSlidersHorizontal, LuSparkles, LuStar, LuSun, LuWaves, LuWind } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
+import { Select } from '@/components/sk'
 
 import { HERO_ASSETS } from './data/heroAssets'
 import { SEASON_THEMES, SeasonThemePack, TIME_OF_DAY_PRESETS, TimeOfDayPreset } from './data/worldTreeData'
@@ -1443,23 +1444,24 @@ export const YggitOfficialPreview: React.FC<YggitOfficialPreviewProps> = ({
                   className="w-full accent-teal-400"
                 />
               </label>
-              <label className="space-y-1.5">
+              <div className="space-y-1.5">
                 <span className="block text-slate-300">季节色调</span>
-                <select
+                <Select
+                  size="mini"
+                  className="w-full"
+                  aria-label="季节色调"
                   value={seasonId}
-                  onChange={(e) => {
-                    const season = SEASON_THEMES.find(({ id }) => id === e.target.value)
+                  onChange={(nextId) => {
+                    const season = SEASON_THEMES.find(({ id }) => id === nextId)
                     if (season) onChangeSeason(season.id)
                   }}
-                  className="w-full rounded border border-teal-800/60 bg-[#061116] px-2 py-1 text-slate-100"
-                >
-                  {SEASON_THEMES.map((season) => (
-                    <option key={season.id} value={season.id}>
-                      {season.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  triggerClassName="border-teal-800/60 bg-[#061116] text-slate-100"
+                  options={SEASON_THEMES.map((season) => ({
+                    value: season.id,
+                    label: season.name,
+                  }))}
+                />
+              </div>
             </>
           )}
         </div>

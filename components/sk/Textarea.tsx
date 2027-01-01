@@ -14,10 +14,14 @@ export type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
   fullWidth?: boolean
   /** Allow browser resize handle; disabled (`resize-none`) by default to preserve layout geometry. */
   resize?: boolean
+  /** Render the native textarea without default sk border/padding chrome (for integrated composer shells). */
+  unstyled?: boolean
+  /** Stop keydown/keyup bubbling to global shortcut listeners. Defaults to true. */
+  stopKeyPropagation?: boolean
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  { className, invalid = false, error, warn, fullWidth = false, resize = false, disabled, rows = 6, ...rest },
+  { className, invalid = false, error, warn, fullWidth = false, resize = false, unstyled = false, stopKeyPropagation = true, disabled, rows = 6, ...rest },
   ref
 ) {
   const resolvedInvalid = invalid || Boolean(error)
@@ -30,24 +34,28 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       disabled={disabled}
       aria-invalid={resolvedInvalid || undefined}
       className={cn(
-        formControlChrome,
-        formControlPadX,
-        'h-auto py-2 leading-relaxed',
-        !resize && 'resize-none',
+        unstyled
+          ? cn('disabled:cursor-not-allowed', !resize && 'resize-none')
+          : cn(
+              formControlChrome,
+              formControlPadX,
+              'h-auto py-2 leading-relaxed',
+              !resize && 'resize-none',
+              'focus:border-accent',
+              controlDisabled,
+              resolvedInvalid && 'border-fail',
+              resolvedWarn && 'border-warn'
+            ),
         fullWidth && 'w-full min-w-0',
-        'focus:border-accent',
-        controlDisabled,
-        resolvedInvalid && 'border-fail',
-        resolvedWarn && 'border-warn',
         className
       )}
       {...rest}
       onKeyDown={(e) => {
-        e.stopPropagation()
+        if (stopKeyPropagation) e.stopPropagation()
         rest.onKeyDown?.(e)
       }}
       onKeyUp={(e) => {
-        e.stopPropagation()
+        if (stopKeyPropagation) e.stopPropagation()
         rest.onKeyUp?.(e)
       }}
     />

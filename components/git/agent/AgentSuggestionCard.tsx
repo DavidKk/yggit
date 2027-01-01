@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuCheck, LuExternalLink, LuFolderGit2, LuGitBranch, LuLayoutGrid, LuPlay, LuSearch, LuSlidersHorizontal, LuSparkles, LuTerminal, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Checkbox, Radio, Spinner } from '@/components/sk'
+import { Button, Checkbox, Radio, Select, Spinner, TextInput } from '@/components/sk'
 import { useOptionalAgent } from '@/lib/agent/agent-context'
 import { branchAuditProjectValue } from '@/lib/agent/page-capabilities'
 import { buildApplyProjectGroupingArgs, deriveGroupingCardDataFromCard } from '@/lib/agent/project-grouping-card'
@@ -375,20 +375,19 @@ export function AgentSuggestionCard({ messageId, suggestionCard, sourceQuote, hi
         )}
 
         {!isTriggered && selection && (
-          <select
+          <Select
+            size="mini"
+            className="w-full"
             aria-label={t('gitAgent.branchAudit.selectProject')}
-            className="w-full rounded border border-line bg-paper px-2 py-1 text-xs text-ink"
+            placeholder={t('gitAgent.branchAudit.selectProject')}
             disabled={Boolean(runningActionId)}
             value={selectedProject}
-            onChange={(event) => setSelectedProject(event.target.value)}
-          >
-            <option value="">{t('gitAgent.branchAudit.selectProject')}</option>
-            {selection.projects.map((project) => (
-              <option key={branchAuditProjectValue(project)} value={branchAuditProjectValue(project)}>
-                {project.name} · {project.checkout}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedProject}
+            options={selection.projects.map((project) => ({
+              value: branchAuditProjectValue(project),
+              label: `${project.name} · ${project.checkout}`,
+            }))}
+          />
         )}
 
         {hasActions && choiceMode ? (
@@ -468,9 +467,10 @@ export function AgentSuggestionCard({ messageId, suggestionCard, sourceQuote, hi
                 )}
                 {isCustomSelected ? (
                   <div className="px-2.5 pb-2">
-                    <input
+                    <TextInput
                       ref={customInputRef}
                       data-testid="suggestion-custom-input"
+                      unstyled
                       type="text"
                       value={isTriggered ? suggestionCard.customReply || customReplyText : customReplyText}
                       disabled={Boolean(runningActionId) || isTriggered}

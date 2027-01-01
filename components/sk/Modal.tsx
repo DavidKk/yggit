@@ -34,6 +34,7 @@ export type ModalProps = {
   scrollBody?: boolean
   /** Only the user may settle it: WebMCP page tools refuse to click inside or press Enter */
   userConfirmOnly?: boolean
+  'data-testid'?: string
 }
 
 function isImeComposing(e: KeyboardEvent) {
@@ -66,6 +67,7 @@ export function Modal({
   bodyClassName,
   scrollBody = true,
   userConfirmOnly = false,
+  'data-testid': dataTestId,
 }: ModalProps) {
   const titleId = useId()
   const descId = useId()
@@ -160,6 +162,7 @@ export function Modal({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        data-testid={dataTestId}
         data-webmcp-confirm={userConfirmOnly ? '' : undefined}
         aria-labelledby={titleId}
         aria-describedby={hasDesc ? descId : undefined}

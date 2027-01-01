@@ -5,7 +5,7 @@ import { LuFolderSearch, LuGitBranch, LuTrash2, LuTriangleAlert } from 'react-ic
 
 import { useOptionalConfirm } from '@/components/confirm/ConfirmProvider'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal } from '@/components/sk'
+import { Button, Checkbox, Modal } from '@/components/sk'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { type CleanableWorktreeItem, deleteLocalBranchWithMergedFallback, findLinkedLocalBranchForWorktree } from '@/lib/git/branch-hygiene'
 import { removeWorktreeWithDirtyConfirm } from '@/lib/git/confirm-danger'
@@ -324,34 +324,30 @@ export function WorktreeModals({
     batchLinkedBranches.mergedCount > 0 || batchLinkedBranches.unmergedCount > 0 ? (
       <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-panel-2/40 px-3 py-2 text-xs text-ink">
         {batchLinkedBranches.mergedCount > 0 ? (
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={deleteMergedBranches}
-              disabled={pruning}
-              onChange={(e) => setDeleteMergedBranches(e.target.checked)}
-              className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
-            />
-            <span>
-              {t('git.operations.worktreeAlsoDeleteMergedBranches', { count: batchLinkedBranches.mergedCount }) ||
-                `Also delete linked merged branch(es) (${batchLinkedBranches.mergedCount})`}
-            </span>
-          </label>
+          <Checkbox
+            size="sm"
+            checked={deleteMergedBranches}
+            disabled={pruning}
+            onCheckedChange={setDeleteMergedBranches}
+            labelClassName="text-ink"
+            label={
+              t('git.operations.worktreeAlsoDeleteMergedBranches', { count: batchLinkedBranches.mergedCount }) ||
+              `Also delete linked merged branch(es) (${batchLinkedBranches.mergedCount})`
+            }
+          />
         ) : null}
         {batchLinkedBranches.unmergedCount > 0 ? (
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={deleteUnmergedBranches}
-              disabled={pruning}
-              onChange={(e) => setDeleteUnmergedBranches(e.target.checked)}
-              className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
-            />
-            <span>
-              {t('git.operations.worktreeAlsoDeleteUnmergedBranches', { count: batchLinkedBranches.unmergedCount }) ||
-                `Also delete linked unmerged branch(es) (${batchLinkedBranches.unmergedCount})`}
-            </span>
-          </label>
+          <Checkbox
+            size="sm"
+            checked={deleteUnmergedBranches}
+            disabled={pruning}
+            onCheckedChange={setDeleteUnmergedBranches}
+            labelClassName="text-ink"
+            label={
+              t('git.operations.worktreeAlsoDeleteUnmergedBranches', { count: batchLinkedBranches.unmergedCount }) ||
+              `Also delete linked unmerged branch(es) (${batchLinkedBranches.unmergedCount})`
+            }
+          />
         ) : null}
       </div>
     ) : undefined
@@ -410,16 +406,16 @@ export function WorktreeModals({
               <div className="font-mono text-[11px] text-ink-soft break-all select-all">{maskedMissingPath}</div>
             </div>
             {linkedMissingBranch ? (
-              <label className="flex items-center gap-2 rounded-lg border border-line bg-panel-2/40 px-3 py-2 text-xs text-ink cursor-pointer select-none">
-                <input
-                  type="checkbox"
+              <div className="rounded-lg border border-line bg-panel-2/40 px-3 py-2">
+                <Checkbox
+                  size="sm"
                   checked={deleteMissingLinkedBranch}
                   disabled={missingBusy}
-                  onChange={(e) => setDeleteMissingLinkedBranch(e.target.checked)}
-                  className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+                  onCheckedChange={setDeleteMissingLinkedBranch}
+                  labelClassName="text-ink"
+                  label={t('git.operations.worktreeAlsoDeleteBranch', { branch: linkedMissingBranch.name }) || `Also delete linked local branch "${linkedMissingBranch.name}"`}
                 />
-                <span>{t('git.operations.worktreeAlsoDeleteBranch', { branch: linkedMissingBranch.name }) || `Also delete linked local branch "${linkedMissingBranch.name}"`}</span>
-              </label>
+              </div>
             ) : null}
             {error ? <p className="text-[11px] text-fail">{error}</p> : null}
           </div>

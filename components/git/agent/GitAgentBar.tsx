@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { LuSend, LuSparkles, LuSquare } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Tooltip } from '@/components/sk'
+import { TextInput, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import { type AgentOpenEventDetail, type AgentReference, isAgentSidebarOpen } from '@/lib/agent/agent-quote'
 import { getQuotedMessage, mergeAgentReferences } from '@/lib/agent/message-reference'
@@ -693,8 +693,10 @@ export function GitAgentBar({ repoPath, className }: Props) {
             onClearAll={() => setReferences([])}
           />
 
-          <input
+          <TextInput
             ref={inputRef}
+            unstyled
+            stopKeyPropagation={false}
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}

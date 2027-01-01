@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react'
 import { LuChevronDown, LuChevronUp, LuLoader, LuSearch, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button } from '@/components/sk'
+import { Button, TextInput } from '@/components/sk'
 import { cn } from '@/lib/utils'
 
 export type GitFindBoxSize = 'wide' | 'medium' | 'narrow' | 'auto'
@@ -155,8 +155,9 @@ export function GitFindBox({
         ) : (
           <LuSearch className="size-3.5 shrink-0 text-ink-soft pointer-events-none" aria-hidden />
         )}
-        <input
+        <TextInput
           ref={inputRef}
+          unstyled
           type="text"
           autoFocus={autoFocus}
           value={value}

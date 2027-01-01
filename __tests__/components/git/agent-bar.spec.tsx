@@ -18,11 +18,25 @@ jest.mock('@/components/i18n/LocaleProvider', () => ({ useT: () => (key: string)
 jest.mock('@/lib/agent/openapi-client', () => ({ testAgentConnection: jest.fn(), sendAgentCompletion: jest.fn() }))
 jest.mock('@/lib/agent/spotlight-context', () => ({ useOptionalSpotlight: () => null }))
 jest.mock('@/components/sk', () => ({
+  ...jest.requireActual('@/components/sk/TextInput'),
+  ...jest.requireActual('@/components/sk/Textarea'),
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Spinner: () => <span data-testid="spinner" />,
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   Button: (props: React.ComponentProps<'button'>) => <button type="button" {...props} />,
   Select: () => <select />,
+  Checkbox: ({ checked, onCheckedChange, label }: { checked?: boolean; onCheckedChange?: (next: boolean) => void; label?: React.ReactNode }) => (
+    <label>
+      <input type="checkbox" checked={Boolean(checked)} onChange={(e) => onCheckedChange?.(e.target.checked)} />
+      {label}
+    </label>
+  ),
+  Radio: ({ checked, onSelect, label }: { checked?: boolean; onSelect?: () => void; label?: React.ReactNode }) => (
+    <label>
+      <input type="radio" checked={Boolean(checked)} onChange={() => onSelect?.()} />
+      {label}
+    </label>
+  ),
 }))
 
 describe('GitAgentBar', () => {

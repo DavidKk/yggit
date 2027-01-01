@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { LuArchive, LuBot, LuFingerprint, LuPencil, LuPlus, LuZap } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Modal, Spinner, Tooltip } from '@/components/sk'
+import { Badge, Button, Modal, Spinner, TextInput, Tooltip } from '@/components/sk'
 import { dropdownPopupClass } from '@/components/sk/dropdownMenu'
 import { useUndoToast } from '@/components/undo-toast/UndoToastProvider'
 import { useAgent } from '@/lib/agent/agent-context'
@@ -310,8 +310,9 @@ export function AgentSessionPopover() {
             commitRename()
           }}
         >
-          <input
+          <TextInput
             ref={renameInputRef}
+            unstyled
             type="text"
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}

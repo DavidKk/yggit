@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LuChevronDown, LuChevronRight, LuChevronsDownUp, LuChevronsUpDown, LuEyeOff, LuFolder, LuFolderGit2, LuGripVertical, LuRotateCcw, LuSearch, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Checkbox, Tooltip } from '@/components/sk'
+import { Badge, Button, Checkbox, TextInput, Tooltip } from '@/components/sk'
 import { reorderGroupingItems } from '@/lib/agent/project-grouping-card'
 import type { AgentProjectGroupingCardData, AgentProjectGroupingItem } from '@/lib/agent/types'
 import { getGitDriver } from '@/lib/git/driver'
@@ -261,8 +261,9 @@ export function ProjectGroupingBoard({ plan, compact = false, readonly = false, 
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="relative min-w-[140px] flex-1">
           <LuSearch className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-ink-soft" aria-hidden="true" />
-          <input
+          <TextInput
             type="text"
+            unstyled
             value={searchQuery}
             disabled={disabled}
             onChange={(event) => setSearchQuery(event.target.value)}

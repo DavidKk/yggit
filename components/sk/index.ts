@@ -9,6 +9,7 @@ export type { CodeEditorInlineAssistConfig, CodeEditorInlineAssistLabels, CodeEd
 export { Combobox, type ComboboxProps } from '@/components/sk/Combobox'
 export { ConnectionTestButton, type ConnectionTestButtonProps, type ConnectionTestState } from '@/components/sk/ConnectionTestButton'
 export { CopyField, type CopyFieldProps } from '@/components/sk/CopyField'
+export { CustomScrollTextarea, type CustomScrollTextareaProps } from '@/components/sk/CustomScrollTextarea'
 export { DataList, type DataListColumn, type DataListProps, type DataListSortState } from '@/components/sk/DataList'
 export { DataTable, type DataTableColumn, type DataTableProps, type DataTableSortState } from '@/components/sk/DataTable'
 export { DurationInput, type DurationInputProps } from '@/components/sk/DurationInput'

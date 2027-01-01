@@ -31,6 +31,7 @@ export type ComboboxProps = {
   panelWidth?: FloatingPanelWidthMode
   onOpen?: () => void
   loading?: boolean
+  invalid?: boolean
 }
 
 function optionMatches(option: SelectOption, needle: string) {
@@ -66,6 +67,7 @@ export function Combobox({
   panelWidth = 'anchor',
   onOpen,
   loading = false,
+  invalid = false,
 }: ComboboxProps) {
   const t = useT()
   const resolvedPlaceholder = placeholder ?? t('common.selectPlaceholder')
@@ -253,6 +255,7 @@ export function Combobox({
             id={id}
             value={value}
             disabled={disabled}
+            invalid={invalid}
             fullWidth
             placeholder={resolvedPlaceholder}
             spellCheck={false}

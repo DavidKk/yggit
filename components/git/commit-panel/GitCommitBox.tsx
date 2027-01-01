@@ -6,7 +6,7 @@ import { LuArchive, LuChevronDown, LuChevronRight, LuGitCommitHorizontal, LuHist
 import { useWorktreeShortcutLabels } from '@/components/git/gitShortcuts'
 import { handleTreeExpandKey } from '@/components/git/treeExpandKey'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Spinner, Tooltip } from '@/components/sk'
+import { Button, Spinner, TextInput, Tooltip } from '@/components/sk'
 import type { GitFileChange } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -281,7 +281,8 @@ export function GitCommitBox({
             <div className={cn('flex flex-col gap-1.5', expandToFill && 'flex-1 min-h-0')}>
               {/* Stash Title */}
               <div className="relative flex items-center">
-                <input
+                <TextInput
+                  unstyled
                   type="text"
                   value={stashTitle}
                   placeholder={t('git.operations.stashTitlePlaceholder') || 'Stash title'}

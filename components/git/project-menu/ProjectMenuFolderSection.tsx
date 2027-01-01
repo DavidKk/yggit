@@ -6,7 +6,7 @@ import { LuChevronDown, LuChevronRight, LuFolder, LuPencil, LuTrash2 } from 'rea
 import type { RemotesMenuAnchor } from '@/components/git/project-menu/ProjectMenuDialogs'
 import { ProjectMenuItemRow } from '@/components/git/project-menu/ProjectMenuItemRow'
 import type { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, EmptyState } from '@/components/sk'
+import { Badge, Button, EmptyState, TextInput } from '@/components/sk'
 import type { GitProjectView } from '@/lib/git/types'
 import { cn } from '@/lib/utils'
 
@@ -130,8 +130,9 @@ export function ProjectMenuFolderSection({
       >
         {editingFolder === group ? (
           <div className="flex h-8 min-w-0 flex-1 items-center px-2">
-            <input
+            <TextInput
               autoFocus
+              unstyled
               type="text"
               value={renameFolderDraft}
               className="h-6 min-w-0 flex-1 rounded border border-accent bg-paper px-2 text-xs text-ink outline-none focus:outline-none focus:ring-0"

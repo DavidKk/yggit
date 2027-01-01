@@ -7,7 +7,7 @@ import { TbCloudLock } from 'react-icons/tb'
 import { AddRemoteModal } from '@/components/git/GitRemoteModal'
 import type { useT } from '@/components/i18n/LocaleProvider'
 import { formControl, formDesc, formField, formFieldInlineDense, formTitle, formTitleInline } from '@/components/layoutClasses'
-import { ApiKeyInput, Button, Modal, SwitchToggle, TextInput, Tooltip } from '@/components/sk'
+import { ApiKeyInput, Button, Combobox, Modal, Select, SwitchToggle, TextInput, Tooltip } from '@/components/sk'
 import { getGitDriver } from '@/lib/git/driver'
 import { remoteIdentity, type ResolvedRemoteSource } from '@/lib/git/project-access'
 import type { GitProjectView } from '@/lib/git/types'
@@ -314,34 +314,34 @@ export function ProjectMenuModals({
           </div>
           {importGroup && (
             <>
-              <label className="grid gap-1.5 text-xs">
-                {t('git.project.provider')}
-                <select
-                  className="h-8 rounded-md border border-line bg-panel px-2"
+              <div className="grid gap-1.5 text-xs">
+                <label htmlFor={`${urlId}-provider`}>{t('git.project.provider')}</label>
+                <Select
+                  id={`${urlId}-provider`}
+                  className="w-full"
+                  aria-label={t('git.project.provider')}
                   value={groupProvider}
-                  onChange={(event) => setGroupProvider(event.target.value as 'github' | 'gitlab')}
+                  onChange={(next) => setGroupProvider(next as 'github' | 'gitlab')}
                   disabled={busy}
-                >
-                  <option value="gitlab">GitLab</option>
-                  <option value="github">GitHub</option>
-                </select>
-              </label>
-              <label className="grid gap-1.5 text-xs">
-                {t('git.project.targetFolder')}
-                <TextInput
-                  fullWidth
-                  list={`${urlId}-folders`}
+                  options={[
+                    { value: 'gitlab', label: 'GitLab' },
+                    { value: 'github', label: 'GitHub' },
+                  ]}
+                />
+              </div>
+              <div className="grid gap-1.5 text-xs">
+                <label htmlFor={`${urlId}-folder`}>{t('git.project.targetFolder')}</label>
+                <Combobox
+                  id={`${urlId}-folder`}
+                  className="w-full"
+                  aria-label={t('git.project.targetFolder')}
                   value={targetFolder}
-                  onChange={(event) => setTargetFolder(event.target.value)}
+                  onChange={setTargetFolder}
+                  options={folders.map((folder) => ({ value: folder, label: folder }))}
                   disabled={busy}
                   invalid={fieldInvalid.folder}
                 />
-                <datalist id={`${urlId}-folders`}>
-                  {folders.map((folder) => (
-                    <option key={folder} value={folder} />
-                  ))}
-                </datalist>
-              </label>
+              </div>
             </>
           )}
           {!importGroup && (

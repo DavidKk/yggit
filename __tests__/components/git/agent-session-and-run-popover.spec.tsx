@@ -38,6 +38,7 @@ jest.mock('@/components/dev/logs/TraceMarkdownView', () => ({
   TraceJsonView: ({ code }: { code: string }) => <pre>{code}</pre>,
 }))
 jest.mock('@/components/sk', () => ({
+  ...jest.requireActual('@/components/sk/TextInput'),
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Button: ({ children, onClick, 'aria-label': ariaLabel }: { children: React.ReactNode; onClick?: () => void; 'aria-label'?: string }) => (
     <button type="button" onClick={onClick} aria-label={ariaLabel}>

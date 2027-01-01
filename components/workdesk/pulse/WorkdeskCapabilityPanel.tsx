@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react'
 import { LuCheck, LuChevronRight, LuFileCode, LuPencil, LuSlidersHorizontal, LuSparkles, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Button, Spinner, Tooltip } from '@/components/sk'
+import { Badge, Button, Spinner, TextInput, Tooltip } from '@/components/sk'
 import { quoteToAgent } from '@/lib/agent/agent-quote'
 import { cn } from '@/lib/utils'
 import { type CapabilityRepoSlice, type PerceivedCapabilityRow, projectPerceivedCapabilities } from '@/lib/workdesk/capability-map-store'
@@ -283,8 +283,9 @@ export function WorkdeskCapabilityPanel({ scope, modules, clusteringPoolModules,
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {selectedRow.groupId && editingGroupId === selectedRow.groupId ? (
                       <div className="inline-flex items-center gap-1">
-                        <input
+                        <TextInput
                           type="text"
+                          unstyled
                           autoFocus
                           value={editingDraft}
                           onChange={(e) => setEditingDraft(e.target.value)}

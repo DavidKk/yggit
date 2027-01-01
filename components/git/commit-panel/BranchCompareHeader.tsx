@@ -6,7 +6,7 @@ import { LuArrowLeftRight, LuCheck, LuChevronDown, LuCloud, LuGitBranch, LuLayer
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Tooltip, useFloatingPanel } from '@/components/sk'
+import { TextInput, Tooltip, useFloatingPanel } from '@/components/sk'
 import { FORM_CONTROL_H, formControlChrome } from '@/components/sk/control'
 import { type BranchComparisonSession, isSameHistoryBranch, listSelectableComparisonBranches } from '@/lib/git/branch-compare'
 import { getDriverMode } from '@/lib/git/driver'
@@ -216,8 +216,10 @@ export function BranchCompareHeader({ view, session, onSelectBase, onSwap, onTog
             >
               <div className="flex items-center gap-1.5 border-b border-line px-2 py-1.5">
                 <LuSearch className="size-3.5 shrink-0 text-ink-soft" aria-hidden />
-                <input
+                <TextInput
                   ref={searchInputRef}
+                  unstyled
+                  stopKeyPropagation={false}
                   type="text"
                   value={query}
                   data-testid="branch-compare-base-search"

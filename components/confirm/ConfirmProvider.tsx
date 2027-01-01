@@ -5,7 +5,9 @@ import { IoCopyOutline } from 'react-icons/io5'
 
 import { useLocaleCode, useT } from '@/components/i18n/LocaleProvider'
 import { Button, type ButtonVariant } from '@/components/sk/Button'
+import { Checkbox } from '@/components/sk/Checkbox'
 import { Modal } from '@/components/sk/Modal'
+import { TextInput } from '@/components/sk/TextInput'
 
 export type ConfirmVariant = Extract<ButtonVariant, 'fail' | 'accent' | 'ok' | 'warn' | 'default'>
 
@@ -175,20 +177,19 @@ export function ConfirmProvider({
             <div className="flex flex-col gap-3">
               {req.description ? <div className="wrap-anywhere whitespace-pre-wrap">{req.description}</div> : null}
               {req.checkbox ? (
-                <label className="flex items-center gap-2 rounded border border-line bg-panel-2/50 px-3 py-2 text-xs text-ink cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                <div className="rounded border border-line bg-panel-2/50 px-3 py-2">
+                  <Checkbox
+                    size="sm"
                     checked={checkboxChecked}
                     disabled={confirming}
-                    onChange={(e) => {
-                      const next = e.target.checked
+                    label={req.checkbox.label}
+                    labelClassName="text-ink"
+                    onCheckedChange={(next) => {
                       setCheckboxChecked(next)
                       req.checkbox?.onChange?.(next)
                     }}
-                    className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
                   />
-                  <span>{req.checkbox.label}</span>
-                </label>
+                </div>
               ) : null}
               {req.challengePhrase ? (
                 <div className="flex flex-col gap-2 rounded border border-rose-500/35 bg-rose-500/10 p-3">
@@ -207,9 +208,10 @@ export function ConfirmProvider({
                     </button>
                   </div>
                   <div className="font-mono text-xs font-bold text-rose-200 select-all tracking-wide">{req.challengePhrase}</div>
-                  <input
+                  <TextInput
                     type="text"
-                    className="mt-0.5 h-8 w-full rounded border border-line bg-panel px-2.5 font-mono text-xs text-ink outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+                    fullWidth
+                    className="mt-0.5 font-mono focus-visible:border-rose-400"
                     placeholder={req.challengePhrase}
                     value={challengeInput}
                     onChange={(e) => setChallengeInput(e.target.value)}

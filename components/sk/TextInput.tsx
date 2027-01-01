@@ -17,10 +17,29 @@ export type TextInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'>
   search?: boolean
   /** 有值时显示清除；通过受控 `onChange` 置空 */
   clearable?: boolean
+  /** Render the native input without default sk border/height/padding chrome (for composite shells and inline rename inputs). */
+  unstyled?: boolean
+  /** Stop keydown/keyup bubbling to global shortcut listeners. Defaults to true. */
+  stopKeyPropagation?: boolean
 }
 
 export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
-  { className, invalid = false, error, warn, fullWidth = false, search = false, clearable = false, type = 'text', disabled, value, onChange, ...rest },
+  {
+    className,
+    invalid = false,
+    error,
+    warn,
+    fullWidth = false,
+    search = false,
+    clearable = false,
+    unstyled = false,
+    stopKeyPropagation = true,
+    type = 'text',
+    disabled,
+    value,
+    onChange,
+    ...rest
+  },
   ref
 ) {
   const resolvedInvalid = invalid || Boolean(error)
@@ -54,20 +73,22 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
               // Hide native search clear; we render a shared clear control.
               '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none'
             )
-          : cn(formControlChrome, formControlPadX, FORM_CONTROL_H, 'min-w-[5.5rem] focus:border-accent', controlDisabled),
+          : unstyled
+            ? cn('min-w-0 disabled:cursor-not-allowed', type === 'search' && '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none')
+            : cn(formControlChrome, formControlPadX, FORM_CONTROL_H, 'min-w-[5.5rem] focus:border-accent', controlDisabled),
         !search && fullWidth && 'w-full min-w-0',
-        !search && resolvedInvalid && 'border-fail',
-        !search && resolvedWarn && 'border-warn',
+        !search && !unstyled && resolvedInvalid && 'border-fail',
+        !search && !unstyled && resolvedWarn && 'border-warn',
         !search && showClear && 'pr-7',
         !search && className
       )}
       {...rest}
       onKeyDown={(e) => {
-        e.stopPropagation()
+        if (stopKeyPropagation) e.stopPropagation()
         rest.onKeyDown?.(e)
       }}
       onKeyUp={(e) => {
-        e.stopPropagation()
+        if (stopKeyPropagation) e.stopPropagation()
         rest.onKeyUp?.(e)
       }}
     />

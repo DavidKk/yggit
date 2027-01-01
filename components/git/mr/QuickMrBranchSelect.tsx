@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { LuCheck, LuChevronDown, LuGitBranch, LuSearch } from 'react-icons/lu'
 
-import { Badge } from '@/components/sk'
+import { Badge, TextInput } from '@/components/sk'
 import { FORM_CONTROL_H, formControlChrome } from '@/components/sk/control'
 import { scoreSearchFields, sortRankedMatches } from '@/lib/git/search-rank'
 import { cn } from '@/lib/utils'
@@ -96,8 +96,9 @@ export function SearchableBranchSelect({
         <div className="absolute left-0 right-0 top-full z-50 mt-1 flex max-h-56 flex-col overflow-hidden rounded-lg border border-line bg-panel shadow-lg">
           <div className="flex items-center gap-1.5 border-b border-line px-2.5 py-1.5">
             <LuSearch className="size-3.5 shrink-0 text-ink-soft" aria-hidden="true" />
-            <input
+            <TextInput
               ref={inputRef}
+              unstyled
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}

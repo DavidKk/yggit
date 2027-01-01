@@ -28,7 +28,7 @@ import {
 } from '@/components/git/git-ui-debug'
 import { PanelSplitter } from '@/components/git/PanelSplitter'
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Spinner, Tooltip } from '@/components/sk'
+import { Button, Spinner, Textarea, Tooltip } from '@/components/sk'
 import { useAgent } from '@/lib/agent/agent-context'
 import type { AgentOpenEventDetail, AgentReference } from '@/lib/agent/agent-quote'
 import { isFallbackAssistantMessage, localizeAgentError } from '@/lib/agent/agent-reply-fallback'
@@ -738,8 +738,10 @@ export function AgentWorkspace({ repoPath, className }: Props) {
               onClearAll={() => setReferences([])}
             />
 
-            <textarea
+            <Textarea
               ref={inputRef}
+              unstyled
+              stopKeyPropagation={false}
               rows={2}
               value={input}
               disabled={isModelBlocked}

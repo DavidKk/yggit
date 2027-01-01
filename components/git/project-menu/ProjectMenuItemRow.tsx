@@ -6,7 +6,7 @@ import { TbCloudLock } from 'react-icons/tb'
 
 import type { RemotesMenuAnchor } from '@/components/git/project-menu/ProjectMenuDialogs'
 import type { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Tooltip } from '@/components/sk'
+import { Button, TextInput, Tooltip } from '@/components/sk'
 import { prefetchRepoLog } from '@/lib/git/log-view-cache'
 import { extractProjectRemotes, getRemoteCloudType, projectOpenTarget, remoteIdentity } from '@/lib/git/project-access'
 import type { GitProjectHost, GitProjectView } from '@/lib/git/types'
@@ -125,8 +125,9 @@ export function ProjectMenuItemRow({
       >
         {editingLabelProjectId === project.id ? (
           <div className="flex min-w-0 flex-1 items-center px-2 pl-7">
-            <input
+            <TextInput
               autoFocus
+              unstyled
               type="text"
               value={projectLabelDraft}
               placeholder={t('git.project.aliasPlaceholder') || 'Set project alias / notes…'}

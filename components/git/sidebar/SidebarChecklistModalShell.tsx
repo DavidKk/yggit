@@ -1,10 +1,10 @@
 'use client'
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { LuEraser } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal } from '@/components/sk'
+import { Button, Checkbox, Modal } from '@/components/sk'
 import { cn } from '@/lib/utils'
 
 export interface ChecklistModalItem {
@@ -42,7 +42,6 @@ export function SidebarChecklistModalShell<T extends ChecklistModalItem>({
 }: SidebarChecklistModalShellProps<T>) {
   const t = useT()
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
-  const selectAllRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -55,12 +54,6 @@ export function SidebarChecklistModalShell<T extends ChecklistModalItem>({
   const selectedSet = new Set(selectedKeys)
   const allSelected = items.length > 0 && selectedKeys.length === items.length
   const someSelected = selectedKeys.length > 0 && !allSelected
-
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = someSelected
-    }
-  }, [someSelected])
 
   if (!open || items.length === 0) return null
 
@@ -101,17 +94,15 @@ export function SidebarChecklistModalShell<T extends ChecklistModalItem>({
     >
       <div className="overflow-hidden rounded-lg border border-line bg-surface-panel">
         <div className="flex items-center justify-between border-b border-line bg-panel-2/60 px-3 py-2 text-xs text-ink-soft">
-          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none font-medium text-ink">
-            <input
-              ref={selectAllRef}
-              type="checkbox"
-              checked={allSelected}
-              disabled={busy}
-              onChange={toggleAll}
-              className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
-            />
-            <span>{t('git.operations.pruneWorktreesSelectAll') || 'Select all'}</span>
-          </label>
+          <Checkbox
+            size="sm"
+            checked={allSelected}
+            indeterminate={someSelected}
+            disabled={busy}
+            onCheckedChange={toggleAll}
+            labelClassName="font-medium text-ink"
+            label={t('git.operations.pruneWorktreesSelectAll') || 'Select all'}
+          />
           <span className="tabular-nums text-[11px]">
             {t('git.operations.pruneWorktreesSelectedCount', { selected: selectedKeys.length, total: items.length }) || `${selectedKeys.length} / ${items.length} selected`}
           </span>
@@ -120,19 +111,17 @@ export function SidebarChecklistModalShell<T extends ChecklistModalItem>({
           {items.map((item) => {
             const checked = selectedSet.has(item.key)
             return (
-              <label
-                key={item.key}
-                className={cn('flex items-start gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}
-              >
-                <input
-                  type="checkbox"
+              <div key={item.key} className={cn('flex items-start px-3 py-2 text-xs hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-55')}>
+                <Checkbox
+                  size="sm"
                   checked={checked}
                   disabled={busy}
-                  onChange={() => toggleKey(item.key)}
-                  className="mt-0.5 size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+                  onCheckedChange={() => toggleKey(item.key)}
+                  className="w-full items-start gap-2.5"
+                  label={<div className="min-w-0 flex-1 flex flex-col gap-0.5">{renderItemContent(item)}</div>}
+                  labelClassName="min-w-0 flex-1"
                 />
-                <div className="min-w-0 flex-1 flex flex-col gap-0.5">{renderItemContent(item)}</div>
-              </label>
+              </div>
             )
           })}
         </div>

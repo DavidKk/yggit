@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { LuCheck, LuChevronDown, LuFolderGit2, LuListFilter, LuSearch, LuTriangleAlert, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Checkbox } from '@/components/sk'
+import { Badge, Checkbox, TextInput } from '@/components/sk'
 import { useFloatingPanel } from '@/components/sk/useFloatingPanel'
 import type { MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -184,8 +184,9 @@ export function WorkdeskFilterBar({ filter, evaluation, onPatchFilter, hideScope
           >
             <div className="relative flex items-center">
               <LuSearch className="pointer-events-none absolute left-2 size-3.5 text-ink-soft" aria-hidden="true" />
-              <input
+              <TextInput
                 type="text"
+                unstyled
                 autoComplete="off"
                 value={filter.repoQuery}
                 onChange={(e) => onPatchFilter({ repoQuery: e.target.value })}

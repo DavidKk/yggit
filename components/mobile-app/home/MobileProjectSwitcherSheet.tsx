@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import { LuCheck, LuChevronRight, LuFolder, LuFolderGit2, LuGitBranch, LuGithub, LuGitlab, LuLayoutDashboard, LuSearch, LuX } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Badge, Spinner } from '@/components/sk'
+import { Badge, Spinner, TextInput } from '@/components/sk'
 import { MobileProjectSwitcherListSkeleton } from '@/components/workdesk/pulse/WorkdeskPulseSkeletons'
 import { projectOpenTarget } from '@/lib/git/project-access'
 import type { GitProjectView } from '@/lib/git/types'
@@ -309,8 +309,10 @@ export function MobileProjectSwitcherSheet({
       <div className="shrink-0 border-b border-line/70 bg-panel px-3 py-2.5 pr-5">
         <div className="relative">
           <LuSearch className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-ink-soft" aria-hidden="true" />
-          <input
+          <TextInput
             ref={inputRef}
+            unstyled
+            stopKeyPropagation={false}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

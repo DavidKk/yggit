@@ -1,10 +1,10 @@
 'use client'
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { LuEraser, LuGitMerge, LuTriangleAlert } from 'react-icons/lu'
 
 import { useT } from '@/components/i18n/LocaleProvider'
-import { Button, Modal } from '@/components/sk'
+import { Button, Checkbox, Modal } from '@/components/sk'
 import { cn } from '@/lib/utils'
 
 export interface CleanupGroupItem<TMeta = unknown> {
@@ -51,24 +51,7 @@ function GroupCheckbox({
   ariaLabel: string
   onChange: () => void
 }) {
-  const ref = useRef<HTMLInputElement | null>(null)
-  useEffect(() => {
-    if (ref.current) {
-      ref.current.indeterminate = indeterminate
-    }
-  }, [indeterminate])
-
-  return (
-    <input
-      ref={ref}
-      type="checkbox"
-      checked={checked}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      onChange={onChange}
-      className="size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
-    />
-  )
+  return <Checkbox size="sm" checked={checked} indeterminate={indeterminate} disabled={disabled} aria-label={ariaLabel} onCheckedChange={onChange} />
 }
 
 /**
@@ -202,26 +185,26 @@ export function SidebarGroupedCleanupModal<TMeta>({
                 {section.items.map((item) => {
                   const checked = selectedSet.has(item.key)
                   return (
-                    <label
-                      key={item.key}
-                      className={cn('flex items-start gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-60')}
-                    >
-                      <input
-                        type="checkbox"
+                    <div key={item.key} className={cn('flex items-start px-3 py-2 text-xs hover:bg-[var(--overlay-06)] transition-opacity', !checked && 'opacity-60')}>
+                      <Checkbox
+                        size="sm"
                         checked={checked}
                         disabled={busy}
                         aria-label={item.label}
-                        onChange={() => toggleKey(item.key)}
-                        className="mt-0.5 size-3.5 shrink-0 accent-[var(--accent)] cursor-pointer rounded"
+                        onCheckedChange={() => toggleKey(item.key)}
+                        className="w-full items-start gap-2.5"
+                        labelClassName="min-w-0 flex-1"
+                        label={
+                          <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                            <div className="flex items-center gap-1.5 font-medium text-ink">
+                              {renderItemIcon ? renderItemIcon(section.id, item) : null}
+                              <span className="min-w-0 flex-1 truncate font-mono">{item.label}</span>
+                            </div>
+                            {item.meta ? <div className="pl-[18px] text-[11px] text-ink-soft truncate">{item.meta}</div> : null}
+                          </div>
+                        }
                       />
-                      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                        <div className="flex items-center gap-1.5 font-medium text-ink">
-                          {renderItemIcon ? renderItemIcon(section.id, item) : null}
-                          <span className="min-w-0 flex-1 truncate font-mono">{item.label}</span>
-                        </div>
-                        {item.meta ? <div className="pl-[18px] text-[11px] text-ink-soft truncate">{item.meta}</div> : null}
-                      </div>
-                    </label>
+                    </div>
                   )
                 })}
               </div>

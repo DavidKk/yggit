@@ -6,7 +6,7 @@ import { LuCheck, LuCopy, LuFolder, LuFolderPlus, LuHash, LuLayers } from 'react
 
 import { useT } from '@/components/i18n/LocaleProvider'
 import { useNotification } from '@/components/notification/useNotification'
-import { Button, Select, type SelectOption } from '@/components/sk'
+import { Button, Select, type SelectOption, TextInput } from '@/components/sk'
 import { copyToClipboard } from '@/lib/clipboard'
 import { maskUserHomePath } from '@/lib/format-home-path'
 import { getDriverMode, getGitDriver } from '@/lib/git/driver'
@@ -328,7 +328,8 @@ export function GitAssociateRepoGuide({ identity }: Props) {
             <div>
               <label className="block text-xs font-medium text-ink-soft mb-1.5">{t('git.associate.specifyPath')}：</label>
               <div className="flex gap-2">
-                <input
+                <TextInput
+                  unstyled
                   type="text"
                   value={localPath}
                   onChange={(e) => setLocalPath(e.target.value)}

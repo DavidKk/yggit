@@ -3,7 +3,7 @@
 import React, { useRef } from 'react'
 import { LuSparkles } from 'react-icons/lu'
 
-import { Spinner, Tooltip } from '@/components/sk'
+import { Spinner, TextInput, Tooltip } from '@/components/sk'
 import { cn } from '@/lib/utils'
 
 import { CustomScrollTextarea } from './CustomScrollTextarea'
@@ -84,10 +84,11 @@ export function GitMessageComposerFields({
   return (
     <div className={cn('flex flex-col', flushEdge ? 'gap-0' : 'gap-1.5', expandToFill && 'flex-1 min-h-0', className)}>
       <div className={cn('relative flex items-center', flushEdge && 'px-2.5 py-2')}>
-        <input
+        <TextInput
           ref={summaryRef}
           id={summaryId}
           data-testid={summaryTestId}
+          unstyled
           type="text"
           value={summary}
           aria-keyshortcuts={summaryAriaKeyshortcuts}
