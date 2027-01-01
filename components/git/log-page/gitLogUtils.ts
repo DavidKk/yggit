@@ -1,5 +1,5 @@
 import type { SharedLinkTargetInfo } from '@/components/git/EdgeFolderPickerDemo'
-import { gitFileKind } from '@/components/git/fileKind'
+import { gitFileKind, isPreviewableFileKind } from '@/components/git/fileKind'
 import { buildPendingCommitPlaceholder } from '@/lib/git/history-segments'
 import { syncLocalWorktreePref } from '@/lib/git/local-worktree-pref'
 import { type GitShareViewMode, makeShareUrl, parseGitShareViewMode, type RepositoryPersistence } from '@/lib/git/resolver'
@@ -48,7 +48,7 @@ export function resolveGitShareView({
   if (fileDetailTab === 'history' || fileDetailTab === 'blame') return fileDetailTab
   if (fileViewMode) return fileViewMode
   const kind = gitFileKind(selectedFile)
-  return kind === 'markdown' || kind === 'svg' || kind === 'image' ? 'file' : 'diff'
+  return isPreviewableFileKind(kind) ? 'file' : 'diff'
 }
 
 export const SIDEBAR_MIN = 200

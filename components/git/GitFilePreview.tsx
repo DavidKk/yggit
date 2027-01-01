@@ -1,17 +1,18 @@
 'use client'
 
 import { marked } from 'marked'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { LuFileCode, LuFileX2, LuImageOff } from 'react-icons/lu'
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LuExternalLink, LuFileCode, LuFileText, LuFileX2, LuFilm, LuImageOff, LuLoaderCircle, LuMusic } from 'react-icons/lu'
 
 import { type FileChangeMarkers, LoadMoreSegmentBar } from '@/components/git/diff/DiffViewHelpers'
-import { gitBlobUrl, type GitFileKind } from '@/components/git/fileKind'
+import type { GitFileKind } from '@/components/git/fileKind'
 import { renderMarkdownWithHighlight } from '@/components/git/gitHighlight'
 import { GitHighlightedCode } from '@/components/git/GitHighlightedCode'
 import { markdownBody } from '@/components/git/markdown'
 import { installTableResizers } from '@/components/git/markdownTableResizer'
 import type { MrCodeReviewBridge } from '@/components/git/mr/GitPaneReviewSlot'
 import { useGitBlame } from '@/components/git/useGitBlame'
+import { formatByteSize, useGitBlobSource, useResolvedMarkdownHtml } from '@/components/git/useGitBlobSource'
 import { useT } from '@/components/i18n/LocaleProvider'
 import { EmptyState, ScrollArea } from '@/components/sk'
 import { MarkdownFrontmatterBlock } from '@/components/sk/MarkdownFrontmatterBlock'
@@ -26,6 +27,7 @@ type Props = {
   repo: string
   hash: string
   path: string
+  worktreeScope?: 'unstaged' | 'staged'
   content?: string
   missing?: boolean
   binary?: boolean
@@ -40,12 +42,63 @@ type Props = {
   mrReview?: MrCodeReviewBridge | null
 }
 
-function ImagePreview({ repo, hash, path }: { repo: string; hash: string; path: string }) {
+const CHECKERBOARD_STYLE: CSSProperties = {
+  backgroundImage:
+    'linear-gradient(45deg, color-mix(in oklab, var(--ink) 8%, transparent) 25%, transparent 25%), linear-gradient(-45deg, color-mix(in oklab, var(--ink) 8%, transparent) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, color-mix(in oklab, var(--ink) 8%, transparent) 75%), linear-gradient(-45deg, transparent 75%, color-mix(in oklab, var(--ink) 8%, transparent) 75%)',
+  backgroundSize: '16px 16px',
+  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
+}
+
+function fileBaseName(path: string): string {
+  const idx = path.lastIndexOf('/')
+  return idx >= 0 ? path.slice(idx + 1) : path
+}
+
+function MediaLoadingSpinner() {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6" aria-busy="true">
+      <LuLoaderCircle className="size-6 animate-spin text-ink-soft/60" aria-hidden="true" />
+    </div>
+  )
+}
+
+function MediaMetaBar({ src, dimensions, byteLength }: { src: string; dimensions?: { width: number; height: number } | null; byteLength?: number }) {
   const t = useT()
-  const src = gitBlobUrl(repo, hash, path)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => setFailed(false), [src])
-  if (failed) {
+  const sizeText = formatByteSize(byteLength)
+  const dimText = dimensions && dimensions.width > 0 && dimensions.height > 0 ? `${dimensions.width} × ${dimensions.height}` : null
+  const summary = [dimText, sizeText].filter(Boolean).join(' · ')
+
+  return (
+    <div className="flex items-center justify-center gap-2 text-[11px] text-ink-soft">
+      {summary ? <span className="font-mono tabular-nums">{summary}</span> : null}
+      {src ? (
+        <a
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-ink-soft transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink"
+          title={t('git.project.openInNewTab')}
+        >
+          <LuExternalLink className="size-3" aria-hidden="true" />
+          <span>{t('git.project.openInNewTab')}</span>
+        </a>
+      ) : null}
+    </div>
+  )
+}
+
+function ImagePreview({ repo, hash, path, worktreeScope }: { repo: string; hash: string; path: string; worktreeScope?: 'unstaged' | 'staged' }) {
+  const t = useT()
+  const { src, loading, failed: blobFailed, byteLength } = useGitBlobSource({ repo, hash, path, scope: worktreeScope })
+  const [decodeFailed, setDecodeFailed] = useState(false)
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
+
+  useEffect(() => {
+    setDecodeFailed(false)
+    setDimensions(null)
+  }, [src])
+
+  if (blobFailed || decodeFailed) {
     return (
       <EmptyState
         density="panel"
@@ -56,68 +109,249 @@ function ImagePreview({ repo, hash, path }: { repo: string; hash: string; path: 
       />
     )
   }
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-      <div
-        className="inline-flex max-h-full max-w-full items-center justify-center rounded-md border border-line p-2"
-        style={{
-          backgroundImage:
-            'linear-gradient(45deg, color-mix(in oklab, var(--ink) 8%, transparent) 25%, transparent 25%), linear-gradient(-45deg, color-mix(in oklab, var(--ink) 8%, transparent) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, color-mix(in oklab, var(--ink) 8%, transparent) 75%), linear-gradient(-45deg, transparent 75%, color-mix(in oklab, var(--ink) 8%, transparent) 75%)',
-          backgroundSize: '16px 16px',
-          backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
-        }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={path} className="max-h-[min(70vh,720px)] max-w-full object-contain" onError={() => setFailed(true)} />
-      </div>
-    </div>
-  )
-}
 
-function SvgPreview({ content, repo, hash, path }: { content?: string; repo: string; hash: string; path: string }) {
-  const src = useMemo(() => {
-    if (content) {
-      const blob = new Blob([content], { type: 'image/svg+xml' })
-      return URL.createObjectURL(blob)
-    }
-    return gitBlobUrl(repo, hash, path)
-  }, [content, repo, hash, path])
-  useEffect(() => {
-    if (!content) return
-    return () => URL.revokeObjectURL(src)
-  }, [content, src])
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={path} className="max-h-[min(70vh,720px)] max-w-full object-contain" />
-    </div>
-  )
-}
-
-function resolveRepoRelativePath(baseFilePath: string, relativeSrc: string): string {
-  const cleanSrc = relativeSrc.split('#')[0].split('?')[0].trim()
-  const baseParts = baseFilePath.split('/').slice(0, -1)
-  for (const seg of cleanSrc.split('/')) {
-    if (!seg || seg === '.') continue
-    if (seg === '..') baseParts.pop()
-    else baseParts.push(seg)
+  if (loading || !src) {
+    return <MediaLoadingSpinner />
   }
-  return baseParts.join('/')
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-4">
+      <div className="inline-flex max-h-full max-w-full items-center justify-center rounded-md border border-line p-2" style={CHECKERBOARD_STYLE}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={path}
+          className="max-h-[min(70vh,720px)] max-w-full object-contain"
+          onLoad={(e) => setDimensions({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+          onError={() => setDecodeFailed(true)}
+        />
+      </div>
+      <MediaMetaBar src={src} dimensions={dimensions} byteLength={byteLength} />
+    </div>
+  )
 }
 
-function rewriteRelativeMarkdownImages(html: string, repo: string, hash: string, filePath: string): string {
-  if (typeof html !== 'string' || !html || !repo || !hash) return typeof html === 'string' ? html : ''
-  return html.replace(/<img\b([^>]*?)\bsrc=(['"])([^'"]+)\2([^>]*)>/gi, (full, before, quote, src, after) => {
-    const trimmed = src.trim()
-    if (/^(https?:|data:|blob:|\/)/i.test(trimmed)) return full
-    const resolved = resolveRepoRelativePath(filePath, trimmed)
-    if (!resolved) return full
-    const blobUrl = gitBlobUrl(repo, hash, resolved)
-    return `<img${before}src=${quote}${blobUrl}${quote}${after}>`
+function SvgPreview({
+  content,
+  truncated,
+  repo,
+  hash,
+  path,
+  worktreeScope,
+}: {
+  content?: string
+  truncated?: boolean
+  repo: string
+  hash: string
+  path: string
+  worktreeScope?: 'unstaged' | 'staged'
+}) {
+  const t = useT()
+  const useFullBlobFetch = !content || Boolean(truncated)
+  const {
+    src: fetchedSrc,
+    loading,
+    failed: blobFailed,
+    byteLength: fetchedBytes,
+  } = useGitBlobSource({
+    repo,
+    hash,
+    path,
+    scope: worktreeScope,
+    enabled: useFullBlobFetch,
   })
+
+  const [inlineState, setInlineState] = useState<{ src: string; byteLength: number } | null>(null)
+  const [decodeFailed, setDecodeFailed] = useState(false)
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
+
+  useEffect(() => {
+    if (useFullBlobFetch || !content) {
+      setInlineState(null)
+      return
+    }
+    const blob = new Blob([content], { type: 'image/svg+xml;charset=utf-8' })
+    const objectUrl = URL.createObjectURL(blob)
+    setInlineState({ src: objectUrl, byteLength: blob.size })
+    return () => {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }, [content, useFullBlobFetch])
+
+  const src = useFullBlobFetch ? fetchedSrc : inlineState?.src || ''
+  const byteLength = useFullBlobFetch ? fetchedBytes : inlineState?.byteLength
+
+  useEffect(() => {
+    setDecodeFailed(false)
+    setDimensions(null)
+  }, [src])
+
+  if ((useFullBlobFetch && blobFailed) || decodeFailed) {
+    return (
+      <EmptyState
+        density="panel"
+        className="flex-1 h-full min-h-0"
+        icon={<LuImageOff className="size-8 stroke-[1.5] text-ink-soft/40" aria-hidden="true" />}
+        title={t('git.preview.imageFailed')}
+        message={t('git.preview.imageFailedMsg')}
+      />
+    )
+  }
+
+  if ((useFullBlobFetch && loading) || !src) {
+    return <MediaLoadingSpinner />
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-6">
+      <div className="inline-flex max-h-full max-w-full items-center justify-center rounded-md border border-line p-3" style={CHECKERBOARD_STYLE}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={path}
+          className="max-h-[min(70vh,720px)] max-w-full object-contain"
+          onLoad={(e) => setDimensions({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+          onError={() => setDecodeFailed(true)}
+        />
+      </div>
+      <MediaMetaBar src={src} dimensions={dimensions} byteLength={byteLength} />
+    </div>
+  )
 }
 
-function MarkdownPreview({ content, repo, hash, path }: { content: string; repo: string; hash: string; path: string }) {
+function VideoPreview({ repo, hash, path, worktreeScope }: { repo: string; hash: string; path: string; worktreeScope?: 'unstaged' | 'staged' }) {
+  const t = useT()
+  const { src, loading, failed: blobFailed, byteLength } = useGitBlobSource({ repo, hash, path, scope: worktreeScope })
+  const [mediaFailed, setMediaFailed] = useState(false)
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
+
+  useEffect(() => {
+    setMediaFailed(false)
+    setDimensions(null)
+  }, [src])
+
+  if (blobFailed || mediaFailed) {
+    return (
+      <EmptyState
+        density="panel"
+        className="flex-1 h-full min-h-0"
+        icon={<LuFilm className="size-8 stroke-[1.5] text-ink-soft/40" aria-hidden="true" />}
+        title={t('git.preview.cannotPreview')}
+        message={fileBaseName(path)}
+      />
+    )
+  }
+
+  if (loading || !src) {
+    return <MediaLoadingSpinner />
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-4">
+      <video
+        src={src}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={path}
+        className="max-h-[min(72vh,720px)] max-w-full rounded-md border border-line bg-black/90"
+        onLoadedMetadata={(e) => setDimensions({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+        onError={() => setMediaFailed(true)}
+      />
+      <MediaMetaBar src={src} dimensions={dimensions} byteLength={byteLength} />
+    </div>
+  )
+}
+
+function AudioPreview({ repo, hash, path, worktreeScope }: { repo: string; hash: string; path: string; worktreeScope?: 'unstaged' | 'staged' }) {
+  const t = useT()
+  const { src, loading, failed: blobFailed, byteLength } = useGitBlobSource({ repo, hash, path, scope: worktreeScope })
+  const [mediaFailed, setMediaFailed] = useState(false)
+
+  useEffect(() => {
+    setMediaFailed(false)
+  }, [src])
+
+  if (blobFailed || mediaFailed) {
+    return (
+      <EmptyState
+        density="panel"
+        className="flex-1 h-full min-h-0"
+        icon={<LuMusic className="size-8 stroke-[1.5] text-ink-soft/40" aria-hidden="true" />}
+        title={t('git.preview.cannotPreview')}
+        message={fileBaseName(path)}
+      />
+    )
+  }
+
+  if (loading || !src) {
+    return <MediaLoadingSpinner />
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto p-6">
+      <div className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-line bg-paper p-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] text-ink-soft">
+            <LuMusic className="size-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink" title={path}>
+            {fileBaseName(path)}
+          </span>
+        </div>
+        <audio src={src} controls preload="metadata" aria-label={path} className="w-full" onError={() => setMediaFailed(true)} />
+      </div>
+      <MediaMetaBar src={src} byteLength={byteLength} />
+    </div>
+  )
+}
+
+function PdfPreview({ repo, hash, path, worktreeScope }: { repo: string; hash: string; path: string; worktreeScope?: 'unstaged' | 'staged' }) {
+  const t = useT()
+  const { src, loading, failed, byteLength } = useGitBlobSource({ repo, hash, path, scope: worktreeScope })
+
+  if (failed) {
+    return (
+      <EmptyState
+        density="panel"
+        className="flex-1 h-full min-h-0"
+        icon={<LuFileText className="size-8 stroke-[1.5] text-ink-soft/40" aria-hidden="true" />}
+        title={t('git.preview.cannotPreview')}
+        message={fileBaseName(path)}
+      />
+    )
+  }
+
+  if (loading || !src) {
+    return <MediaLoadingSpinner />
+  }
+
+  const sizeText = formatByteSize(byteLength)
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5 text-[11px] text-ink-soft">
+        <span className="min-w-0 truncate font-mono" title={path}>
+          {fileBaseName(path)}
+          {sizeText ? ` · ${sizeText}` : ''}
+        </span>
+        <a
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-ink-soft transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink"
+          title={t('git.project.openInNewTab')}
+        >
+          <LuExternalLink className="size-3" aria-hidden="true" />
+          <span>{t('git.project.openInNewTab')}</span>
+        </a>
+      </div>
+      <iframe title={path} src={src} className="min-h-0 w-full flex-1 border-0 bg-paper" />
+    </div>
+  )
+}
+
+function MarkdownPreview({ content, repo, hash, path, worktreeScope }: { content: string; repo: string; hash: string; path: string; worktreeScope?: 'unstaged' | 'staged' }) {
   const theme = useThemeMode()
   const containerRef = useRef<HTMLDivElement>(null)
   const { frontmatter, body } = useMemo(() => splitMarkdownFrontmatter(content), [content])
@@ -158,7 +392,7 @@ function MarkdownPreview({ content, repo, hash, path }: { content: string; repo:
     }
   }, [body, theme])
 
-  const resolvedHtml = useMemo(() => rewriteRelativeMarkdownImages(html, repo, hash, path), [html, repo, hash, path])
+  const resolvedHtml = useResolvedMarkdownHtml({ html, repo, hash, filePath: path, scope: worktreeScope })
 
   useLayoutEffect(() => {
     if (!containerRef.current) return
@@ -178,6 +412,7 @@ export function GitFilePreview({
   repo,
   hash,
   path,
+  worktreeScope,
   content,
   missing,
   binary,
@@ -205,19 +440,19 @@ export function GitFilePreview({
   }
 
   if (kind === 'image') {
-    return <ImagePreview repo={repo} hash={hash} path={path} />
+    return <ImagePreview repo={repo} hash={hash} path={path} worktreeScope={worktreeScope} />
   }
 
-  if (kind === 'binary') {
-    return (
-      <EmptyState
-        density="panel"
-        className="flex-1 h-full min-h-0"
-        icon={<LuFileCode className="size-8 stroke-[1.5] text-ink-soft/40" aria-hidden="true" />}
-        title={t('git.preview.cannotPreview')}
-        message={t('git.preview.binary')}
-      />
-    )
+  if (kind === 'video') {
+    return <VideoPreview repo={repo} hash={hash} path={path} worktreeScope={worktreeScope} />
+  }
+
+  if (kind === 'audio') {
+    return <AudioPreview repo={repo} hash={hash} path={path} worktreeScope={worktreeScope} />
+  }
+
+  if (kind === 'pdf') {
+    return <PdfPreview repo={repo} hash={hash} path={path} worktreeScope={worktreeScope} />
   }
 
   if (kind === 'svg' || kind === 'markdown') {
@@ -226,9 +461,9 @@ export function GitFilePreview({
       <ScrollArea className="min-h-0 flex-1" indicator="both" reserveGutter={false}>
         {pane === 'preview' ? (
           kind === 'svg' ? (
-            <SvgPreview content={source || undefined} repo={repo} hash={hash} path={path} />
+            <SvgPreview content={source || undefined} truncated={truncated} repo={repo} hash={hash} path={path} worktreeScope={worktreeScope} />
           ) : (
-            <MarkdownPreview content={source} repo={repo} hash={hash} path={path} />
+            <MarkdownPreview content={source} repo={repo} hash={hash} path={path} worktreeScope={worktreeScope} />
           )
         ) : (
           <GitHighlightedCode
@@ -253,7 +488,7 @@ export function GitFilePreview({
     )
   }
 
-  if (binary) {
+  if (kind === 'binary' || binary) {
     return (
       <EmptyState
         density="panel"

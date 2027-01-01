@@ -80,6 +80,7 @@ export class Marked {
     html = html.replace(/^#\s+(.+)$/gm, '<h1>$1</h1>')
     html = html.replace(/^##\s+(.+)$/gm, '<h2>$1</h2>')
     html = html.replace(/^###\s+(.+)$/gm, '<h3>$1</h3>')
+    html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img alt="$1" src="$2" />')
 
     const bqRegex = /(?:^|\n)((?:>[^\n]*(?:\n|$))+)/g
     let bqMatch

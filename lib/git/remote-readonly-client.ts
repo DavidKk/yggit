@@ -1,8 +1,10 @@
 'use client'
 
+import { mimeTypeFromPath } from '@/components/git/fileKind'
+import type { ReadBlobBytesResult } from '@/lib/git/driver/types'
 import { getStoredEdgeGitCredential } from '@/lib/git/edge-auth'
 import { readEdgeAuthIndex } from '@/lib/git/edge-platform-auth'
-import type { GitCommitChanges, GitLogView } from '@/lib/git/types'
+import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitLogView } from '@/lib/git/types'
 import { forwardEdgeAuthenticatedTeamRequest, getEdgeTeamBindingStatus } from '@/lib/team/edge-client-binding'
 
 export interface RemoteHostCapability {
@@ -198,9 +200,45 @@ export async function tryFetchAllowlistedRemoteCommit(
   return (await canUseAllowlistedRemote(resolvedRepo)) ? fetchAllowlistedRemoteCommit(resolvedRepo, options) : null
 }
 
+function decodeBase64Bytes(base64: string): Uint8Array {
+  if (!base64) return new Uint8Array(0)
+  if (typeof Buffer !== 'undefined') {
+    return new Uint8Array(Buffer.from(base64, 'base64'))
+  }
+  const binaryString = atob(base64)
+  const out = new Uint8Array(binaryString.length)
+  for (let i = 0; i < binaryString.length; i += 1) {
+    out[i] = binaryString.charCodeAt(i)
+  }
+  return out
+}
+
+export async function fetchAllowlistedRemoteBlobBytes(repoUrl: string, options: { hash: string; path: string; signal?: AbortSignal }): Promise<ReadBlobBytesResult> {
+  const data = await callRemoteReadApi<{ content: string; binary: boolean; base64?: string; contentType?: string }>(
+    {
+      action: 'blob',
+      hash: options.hash,
+      path: options.path,
+      encoding: 'base64',
+    },
+    repoUrl,
+    options.signal
+  )
+  const fallbackMime = mimeTypeFromPath(options.path)
+  const mimeType = fallbackMime !== 'application/octet-stream' ? fallbackMime : data.contentType || fallbackMime
+  const bytes = typeof data.base64 === 'string' ? decodeBase64Bytes(data.base64) : new TextEncoder().encode(data.content || '')
+  return { bytes, mimeType }
+}
+
 export async function tryFetchAllowlistedRemoteBlob(
   resolvedRepo: string,
   options: { hash: string; path: string; signal?: AbortSignal }
 ): Promise<{ content: string; binary: boolean } | null> {
+  if (options.hash === GIT_WORKTREE_HASH) return null
   return (await canUseAllowlistedRemote(resolvedRepo)) ? fetchAllowlistedRemoteBlob(resolvedRepo, options) : null
+}
+
+export async function tryFetchAllowlistedRemoteBlobBytes(resolvedRepo: string, options: { hash: string; path: string; signal?: AbortSignal }): Promise<ReadBlobBytesResult | null> {
+  if (options.hash === GIT_WORKTREE_HASH) return null
+  return (await canUseAllowlistedRemote(resolvedRepo)) ? fetchAllowlistedRemoteBlobBytes(resolvedRepo, options) : null
 }

@@ -11,18 +11,39 @@ import { parseGitHubRepo, readRemoteBlobData } from './remote-provider'
 
 const execFileAsync = promisify(execFile)
 const HASH = /^[0-9a-f]{7,64}$/i
-const BINARY_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|avif|pdf|zip|gz|tar|wasm|woff2?|ttf|eot|mp3|mp4|mov|webm)$/i
+const BINARY_EXT =
+  /\.(png|jpe?g|jfif|pjp(?:eg)?|gif|webp|bmp|ico|cur|avif|apng|pdf|zip|gz|tar|wasm|woff2?|ttf|otf|eot|mp3|wav|ogg|oga|flac|aac|m4a|opus|weba|mp4|m4v|mov|webm|ogv)$/i
 
 const MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
+  pjpeg: 'image/jpeg',
+  pjp: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
   bmp: 'image/bmp',
   ico: 'image/x-icon',
+  cur: 'image/x-icon',
   avif: 'image/avif',
+  apng: 'image/apng',
   svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  weba: 'audio/webm',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+  m4a: 'audio/mp4',
   md: 'text/markdown; charset=utf-8',
   markdown: 'text/markdown; charset=utf-8',
   mdx: 'text/markdown; charset=utf-8',
@@ -84,16 +105,34 @@ export function mimeFromPath(path: string): string {
   return MIME[ext] || 'application/octet-stream'
 }
 
-export async function readGitBlob(input: { repo?: string; hash: string; path: string }): Promise<{ buffer: Buffer; contentType: string; path: string; binary: boolean }> {
+export async function readGitBlob(input: {
+  repo?: string
+  hash: string
+  path: string
+  scope?: 'unstaged' | 'staged'
+}): Promise<{ buffer: Buffer; contentType: string; path: string; binary: boolean }> {
   const revision = input.hash.trim()
   const filePath = assertFilePath(input.path)
-  if (input.repo && parseGitHubRepo(input.repo)) {
+  if (input.repo && parseGitHubRepo(input.repo) && revision !== GIT_WORKTREE_HASH) {
     const blob = await readRemoteBlobData(input.repo, revision, filePath)
     const buffer = Buffer.from(blob.bytes)
     return { buffer, ...resolveBlobMeta(filePath, buffer), path: filePath }
   }
   const repo = await resolveGitRepo(input.repo)
   if (revision === GIT_WORKTREE_HASH) {
+    if (input.scope === 'staged') {
+      try {
+        const { stdout } = await execFileAsync('git', ['-C', repo, 'show', `:${filePath}`], {
+          encoding: 'buffer',
+          maxBuffer: 32 * 1024 * 1024,
+          timeout: 20000,
+        })
+        const buffer = stdout as Buffer
+        return { buffer, ...resolveBlobMeta(filePath, buffer), path: filePath }
+      } catch {
+        // Fall back to disk file when untracked or not in Git index
+      }
+    }
     try {
       const buffer = await readFile(path.join(repo, filePath))
       return { buffer, ...resolveBlobMeta(filePath, buffer), path: filePath }
@@ -105,7 +144,7 @@ export async function readGitBlob(input: { repo?: string; hash: string; path: st
   try {
     const { stdout } = await execFileAsync('git', ['-C', repo, 'show', `${revision}:${filePath}`], {
       encoding: 'buffer',
-      maxBuffer: 12 * 1024 * 1024,
+      maxBuffer: 32 * 1024 * 1024,
       timeout: 20000,
     })
     const buffer = stdout as Buffer

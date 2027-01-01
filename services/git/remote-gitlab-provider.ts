@@ -10,6 +10,7 @@ const MAX_REDIRECTS = 3
 const UPSTREAM_TIMEOUT_MS = 15_000
 const MAX_DIFF_CHARS = 250_000
 const MAX_BLOB_BYTES = 2 * 1024 * 1024
+const MAX_BINARY_MEDIA_BLOB_BYTES = 24 * 1024 * 1024
 
 export interface ParsedGitLabRepoUrl {
   origin: string
@@ -424,7 +425,9 @@ async function readResponseBytesWithLimit(res: Response, maxBytes: number): Prom
 }
 
 /** Read a raw file blob at a specific commit/ref from an allowlisted GitLab instance. */
-export async function readGitLabRemoteBlobData(params: GitLabRemoteReadParams & { hash: string; path: string }): Promise<{ content: string; binary: boolean }> {
+export async function readGitLabRemoteBlobData(
+  params: GitLabRemoteReadParams & { hash: string; path: string; includeBase64?: boolean }
+): Promise<{ content: string; binary: boolean; base64?: string; contentType?: string }> {
   const parsed = parseGitLabRepoUrl(params.repoUrl)
   if (!parsed) throw new GitProxyValidationError('Invalid GitLab repository URL', 400)
   const cleanPath = params.path.replace(/^\/+/, '')
@@ -440,13 +443,23 @@ export async function readGitLabRemoteBlobData(params: GitLabRemoteReadParams & 
     signal: params.signal,
   })
 
-  const bytes = await readResponseBytesWithLimit(res, MAX_BLOB_BYTES)
+  const maxBytes = params.includeBase64 ? MAX_BINARY_MEDIA_BLOB_BYTES : MAX_BLOB_BYTES
+  const bytes = await readResponseBytesWithLimit(res, maxBytes)
+  const contentType = res.headers.get('content-type') || undefined
   const probeLen = Math.min(bytes.length, 8192)
   let binary = false
   for (let i = 0; i < probeLen; i++) {
     if (bytes[i] === 0) {
       binary = true
       break
+    }
+  }
+  if (params.includeBase64) {
+    return {
+      content: binary ? '' : new TextDecoder('utf-8', { fatal: false }).decode(bytes),
+      binary,
+      base64: Buffer.from(bytes).toString('base64'),
+      contentType,
     }
   }
   if (binary) return { content: '', binary: true }

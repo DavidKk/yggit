@@ -1,4 +1,4 @@
-import { gitFileKind } from '@/components/git/fileKind'
+import { gitFileKind, isPreviewableFileKind } from '@/components/git/fileKind'
 import type { sidebarToolSource } from '@/components/git/sidebar/webmcp-tools'
 import type { MergeConflictRecord } from '@/lib/git/conflict-cache'
 import { getGitDriver, type GitDriverMode } from '@/lib/git/driver'
@@ -91,7 +91,7 @@ export function buildGitFileViewerTools(source: ReturnType<typeof sidebarToolSou
             ? 'conflict'
             : fileDetailTab !== 'diff'
               ? fileDetailTab
-              : (fileViewMode ?? (kind === 'image' || kind === 'svg' || kind === 'markdown' ? 'file' : 'diff'))
+              : (fileViewMode ?? (kind && isPreviewableFileKind(kind) ? 'file' : 'diff'))
         return {
           repo: view.displayPath || view.repo,
           commitPanelOpen: Boolean(selected),

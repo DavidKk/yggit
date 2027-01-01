@@ -10,10 +10,12 @@ export const runtime = 'nodejs'
 export const GET = defineApiRoute('get:/api/git/blob', async ({ request }) => {
   const url = new URL(request.url)
   try {
+    const rawScope = url.searchParams.get('scope')
     const { buffer, contentType, binary } = await readGitBlob({
       repo: url.searchParams.get('repo') || undefined,
       hash: url.searchParams.get('hash') || '',
       path: url.searchParams.get('path') || '',
+      scope: rawScope === 'staged' ? 'staged' : rawScope === 'unstaged' ? 'unstaged' : undefined,
     })
     const startParam = url.searchParams.get('startLine')
     if (startParam !== null) {

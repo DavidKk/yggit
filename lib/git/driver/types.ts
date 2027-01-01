@@ -44,6 +44,13 @@ export interface ReadBlobOptions {
   repo: string
   hash: string
   path: string
+  scope?: 'unstaged' | 'staged'
+  signal?: AbortSignal
+}
+
+export interface ReadBlobBytesResult {
+  bytes: Uint8Array
+  mimeType: string
 }
 
 export interface ReadBlobSegmentOptions extends ReadBlobOptions {
@@ -174,6 +181,7 @@ export interface IGitDriver {
    * Read single file blob content at a specific commit hash
    */
   readBlob(options: ReadBlobOptions): Promise<{ content: string; binary: boolean }>
+  readBlobBytes?(options: ReadBlobOptions): Promise<ReadBlobBytesResult>
   readBlobSegment?(options: ReadBlobSegmentOptions): Promise<GitBlobSegment>
 
   /**

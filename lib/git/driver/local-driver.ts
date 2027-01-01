@@ -1,11 +1,19 @@
 import { readApiErrorMessage } from '@/lib/api-error'
-import { DEFAULT_CONTENT_SEGMENT_LINES, type GitBlobSegment } from '@/lib/git/content-segments'
+import type { GitBlobSegment } from '@/lib/git/content-segments'
 import { executeWithLocalRecovery } from '@/lib/git/local-action-recovery'
 import { buildLocalDriverError } from '@/lib/git/recovery-types'
 import { GIT_WORKTREE_HASH, type GitCommit, type GitCommitChanges, type GitLogView, type GitProjectCatalog, type GitProjectView, type GitRemoteSource } from '@/lib/git/types'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
 
-import { postLocalCatalogAction, postLocalCommitAction, postLocalSyncAction, postLocalWorktreeAction } from './local-driver-http'
+import {
+  fetchLocalBlob,
+  fetchLocalBlobBytes,
+  fetchLocalBlobSegment,
+  postLocalCatalogAction,
+  postLocalCommitAction,
+  postLocalSyncAction,
+  postLocalWorktreeAction,
+} from './local-driver-http'
 import {
   type AddProjectPayload,
   type AddRemoteProjectOptions,
@@ -19,6 +27,7 @@ import {
   type GitPushOptions,
   type GitStashOptions,
   type IGitDriver,
+  type ReadBlobBytesResult,
   type ReadBlobOptions,
   type ReadBlobSegmentOptions,
   type ReadCommitDiffOptions,
@@ -139,46 +148,15 @@ export class LocalGitDriver implements IGitDriver {
   }
 
   async readBlob(options: ReadBlobOptions): Promise<{ content: string; binary: boolean }> {
-    const params = new URLSearchParams()
-    if (options.repo) params.set('repo', options.repo)
-    if (options.hash) params.set('hash', options.hash)
-    if (options.path) params.set('path', options.path)
+    return fetchLocalBlob(options)
+  }
 
-    const res = await fetch(`/api/git/blob?${params.toString()}`)
-    if (!res.ok) {
-      const text = await res.text()
-      throw new Error(text || `Failed to read blob (${res.status})`)
-    }
-
-    const binaryHeader = res.headers?.get('x-git-binary')
-    const contentType = res.headers?.get('content-type') || ''
-    const isBinary =
-      binaryHeader === '1'
-        ? true
-        : binaryHeader === '0'
-          ? false
-          : Boolean(contentType) && !contentType.startsWith('text/') && !contentType.includes('json') && !contentType.includes('javascript') && !contentType.includes('xml')
-    const text = await res.text()
-    return {
-      content: text,
-      binary: isBinary,
-    }
+  async readBlobBytes(options: ReadBlobOptions): Promise<ReadBlobBytesResult> {
+    return fetchLocalBlobBytes(options)
   }
 
   async readBlobSegment(options: ReadBlobSegmentOptions): Promise<GitBlobSegment> {
-    const params = new URLSearchParams()
-    if (options.repo) params.set('repo', options.repo)
-    if (options.hash) params.set('hash', options.hash)
-    if (options.path) params.set('path', options.path)
-    params.set('startLine', String(Math.max(1, options.startLine)))
-    params.set('maxLines', String(options.maxLines ?? DEFAULT_CONTENT_SEGMENT_LINES))
-
-    const res = await fetch(`/api/git/blob?${params.toString()}`)
-    if (!res.ok) {
-      const text = await res.text()
-      throw new Error(text || `Failed to read blob segment (${res.status})`)
-    }
-    return (await res.json()) as GitBlobSegment
+    return fetchLocalBlobSegment(options)
   }
 
   async readBlame(options: { repo: string; path: string; hash?: string }): Promise<Record<number, GitBlameLine>> {

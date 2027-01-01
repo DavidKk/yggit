@@ -24,14 +24,15 @@ import {
 } from '@/lib/git/indexeddb-handles'
 import { remoteIdentity, uniqueLocalProject } from '@/lib/git/project-access'
 import { listRemoteGroup } from '@/lib/git/remote-groups'
-import { tryFetchAllowlistedRemoteBlob, tryFetchAllowlistedRemoteCommit, tryFetchAllowlistedRemoteLog } from '@/lib/git/remote-readonly-client'
+import { tryFetchAllowlistedRemoteCommit, tryFetchAllowlistedRemoteLog } from '@/lib/git/remote-readonly-client'
 import { parseRemoteUrl } from '@/lib/git/temporary-store'
-import type { GitCommit, GitCommitChanges, GitLogView, GitProjectCatalog, GitProjectHost, GitProjectView, GitRemoteSource } from '@/lib/git/types'
+import { type GitCommit, type GitCommitChanges, type GitLogView, type GitProjectCatalog, type GitProjectHost, type GitProjectView, type GitRemoteSource } from '@/lib/git/types'
 import { logWarn } from '@/lib/logger'
 import { runWithForegroundPriority } from '@/lib/workdesk/scheduler'
-import { parseGitHubRepo, readRemoteBlobData, readRemoteCommitChanges, readRemoteGitLog } from '@/services/git/remote-provider'
+import { parseGitHubRepo, readRemoteCommitChanges, readRemoteGitLog } from '@/services/git/remote-provider'
 
 import { computeEdgeBlame } from './edge-blame'
+import { readEdgeDriverBlob, readEdgeDriverBlobBytes } from './edge-blob-reader'
 import { type EdgeBranchAuditRefsResult, readEdgeBranchAuditRefs } from './edge-branch-audit'
 import { buildEdgeRemergeDiff, detectEdgeMergeConflict } from './edge-conflicts'
 import { readClientLogFallback } from './edge-fallback-log'
@@ -69,6 +70,7 @@ import {
   type GitWriteSnapshot,
   type GitWriteTarget,
   type IGitDriver,
+  type ReadBlobBytesResult,
   type ReadBlobOptions,
   type ReadBlobSegmentOptions,
   type ReadCommitDiffOptions,
@@ -276,20 +278,11 @@ export class EdgeGitDriver implements IGitDriver {
   }
 
   async readBlob(options: ReadBlobOptions): Promise<{ content: string; binary: boolean }> {
-    return runWithForegroundPriority(async () => {
-      const { hash, path } = options
-      const resolvedRepo = await this.resolveRepo(options.repo)
-      const gh = parseGitHubRepo(resolvedRepo)
-      if (gh && !resolvedRepo.startsWith('edge_')) {
-        const blob = await readRemoteBlobData(resolvedRepo, hash, path)
-        const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
-        return { content: binary ? '' : new TextDecoder().decode(blob.bytes), binary }
-      }
-      const remoteBlob = await tryFetchAllowlistedRemoteBlob(resolvedRepo, { hash, path })
-      if (remoteBlob) return remoteBlob
+    return runWithForegroundPriority(async () => readEdgeDriverBlob(await this.resolveRepo(options.repo), options, (r) => this.repository(r)))
+  }
 
-      return (await this.repository(resolvedRepo)).readBlob(hash, path)
-    })
+  async readBlobBytes(options: ReadBlobOptions): Promise<ReadBlobBytesResult> {
+    return runWithForegroundPriority(async () => readEdgeDriverBlobBytes(await this.resolveRepo(options.repo), options, (r) => this.repository(r)))
   }
 
   async readBlobSegment(options: ReadBlobSegmentOptions): Promise<GitBlobSegment> {

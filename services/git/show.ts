@@ -16,7 +16,7 @@ const execFileAsync = promisify(execFile)
 const HASH = /^[0-9a-f]{7,64}$/i
 const PATCH_LIMIT = DEFAULT_CONTENT_SEGMENT_BYTES
 const LOCAL_MAX_BUFFER = 32 * 1024 * 1024
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i
+const IMAGE_EXT = /\.(png|jpe?g|jfif|pjp(?:eg)?|gif|webp|bmp|ico|cur|avif|apng|pdf|mp4|m4v|webm|ogv|mov|mp3|wav|ogg|oga|flac|aac|m4a|opus|weba)$/i
 
 function gitFailure(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error && (error as { code?: string }).code === 'ENOENT') return '未找到 git'

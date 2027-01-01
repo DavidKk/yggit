@@ -29,7 +29,7 @@ import { useGitDiffFind } from '@/components/git/diff/useGitDiffFind'
 import { useGitFileChanges } from '@/components/git/diff/useGitFileChanges'
 import { useWorktreePartialActions } from '@/components/git/diff/useWorktreePartialActions'
 import { WorktreeScopeBanner } from '@/components/git/diff/WorktreeDiffActions'
-import { gitFileKind } from '@/components/git/fileKind'
+import { gitFileKind, isDualPanePreviewKind, isMediaBinaryKind, isPreviewableFileKind } from '@/components/git/fileKind'
 import { GitFileBlameView } from '@/components/git/GitFileBlameView'
 import { GitFileHistoryView } from '@/components/git/GitFileHistoryView'
 import { type GitFilePane, GitFilePreview } from '@/components/git/GitFilePreview'
@@ -149,7 +149,7 @@ export function GitFileDiff({
   }, [initialTab])
 
   const kind = gitFileKind(path)
-  const previewable = kind === 'image' || kind === 'svg' || kind === 'markdown'
+  const previewable = isPreviewableFileKind(kind)
   const [modeState, setModeState] = useState<{ key: string; value: Mode }>()
   const modeKey = `${hash}:${path}:${previewable}`
   const mode: Mode = initialFileMode ?? (modeState?.key === modeKey ? modeState.value : previewable ? 'file' : 'diff')
@@ -317,8 +317,7 @@ export function GitFileDiff({
     [t]
   )
   const resolvedKind = gitFileKind(path, changes?.contentBinary === true)
-  const showDiffViewports = resolvedKind === 'text' || resolvedKind === 'markdown' || resolvedKind === 'svg'
-  const showFilePane = currentView === 'file' && (resolvedKind === 'svg' || resolvedKind === 'markdown')
+  const showDiffViewports = resolvedKind === 'text' || isDualPanePreviewKind(resolvedKind)
 
   const partial = useWorktreePartialActions({
     repo,
@@ -332,6 +331,8 @@ export function GitFileDiff({
     onExternalScopeChange: onWorktreeScopeChange,
   })
   const activeHunks = partial.displayHunks
+  const effectiveWorktreeScope = partial.enabled ? partial.scope : worktreeScope
+  const showFilePane = isDualPanePreviewKind(resolvedKind) && (currentView === 'file' || (currentView === 'diff' && viewport === 'group' && activeHunks.length === 0))
   useEffect(() => {
     if (!loading && partial.enabled && (partial.unstagedCount > 0 || partial.stagedCount > 0) && worktreeScope && worktreeScope !== partial.scope) {
       onWorktreeScopeChange?.(partial.scope)
@@ -660,6 +661,7 @@ export function GitFileDiff({
             repo={repo}
             hash={hash}
             path={path}
+            worktreeScope={effectiveWorktreeScope}
             content={displayContent}
             missing={displayContentMissing}
             binary={changes?.contentBinary === true}
@@ -673,10 +675,10 @@ export function GitFileDiff({
             mrReview={fileMrReview}
           />
         </div>
-      ) : resolvedKind === 'image' ? (
+      ) : isMediaBinaryKind(resolvedKind) ? (
         <div id="git-diff-view" role="tabpanel" aria-label={t('git.diff.diffView')} className="flex min-h-0 flex-1 flex-col">
-          {!changes?.contentMissing && <p className="m-0 border-b border-line px-3 py-2 text-xs text-ink-soft">{t('git.diff.imagePreviewNote')}</p>}
-          <GitFilePreview kind="image" repo={repo} hash={hash} path={path} missing={changes?.contentMissing === true} binary />
+          {!displayContentMissing && <p className="m-0 border-b border-line px-3 py-2 text-xs text-ink-soft">{t('git.diff.imagePreviewNote')}</p>}
+          <GitFilePreview kind={resolvedKind} repo={repo} hash={hash} path={path} worktreeScope={effectiveWorktreeScope} missing={displayContentMissing} binary />
         </div>
       ) : changes?.contentBinary && resolvedKind === 'binary' ? (
         <EmptyState density="panel" className="flex-1 h-full min-h-0" title={t('git.diff.cannotPreview')} message={t('git.diff.binary')} />
@@ -688,12 +690,14 @@ export function GitFileDiff({
             repo={repo}
             hash={hash}
             path={path}
+            worktreeScope={effectiveWorktreeScope}
             content={displayContent}
             missing={displayContentMissing}
             binary={changes?.contentBinary}
             truncated={!useStagedContent && changes?.contentTruncated}
             loadingMore={loadingMore}
             onLoadMore={() => void loadMoreContent()}
+            pane={pane}
             searchNeedle={needle}
             activeLineIndex={activeLineIndex}
             mrReview={fileMrReview}

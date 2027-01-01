@@ -4,6 +4,7 @@ import git from 'isomorphic-git'
 import { detectCaseIssuesInFileChanges } from '@/lib/git/case-sensitivity'
 import { GIT_WORKTREE_HASH, type GitCommitChanges, type GitFileChange, type GitLogView, type GitWorktree, type GitWorktreeEntry } from '@/lib/git/types'
 
+import { isKnownMediaBinaryPath, mapStatusMatrixRows, readEdgeRawBlob, resolveEdgeCommitOid, setBoundedPromiseCache } from './edge-blob-reader'
 import { blobsEqual, diffEdgeChangedPaths, loadEdgePreviewChanges, normalizeEdgeCaseRenames } from './edge-branch-compare'
 import type { EdgeRefsSnapshot } from './edge-git-refs'
 import { computeBranchAheadBehind, type MultiBranchLogSession } from './edge-log-walker'
@@ -44,32 +45,7 @@ export interface EdgeObserverChangeEvent {
   metadataChanged: boolean
 }
 
-function setBoundedPromiseCache<T>(cache: Map<string, Promise<T>>, key: string, value: Promise<T>, maxSize: number): Promise<T> {
-  cache.set(key, value)
-  if (cache.size > maxSize) {
-    const oldest = cache.keys().next().value
-    if (oldest !== undefined) cache.delete(oldest)
-  }
-  void value.catch(() => {
-    if (cache.get(key) === value) cache.delete(key)
-  })
-  return value
-}
-
 const IGNORED_WORKTREE_TOP_DIRS = new Set(['.git', ...PRUNED_WORKTREE_DIRS])
-
-function mapStatusMatrixRows(matrix: Array<[string, number, number, number]>): GitFileChange[] {
-  return matrix
-    .filter(([, head, disk, stage]) => head !== disk || head !== stage)
-    .map(([path, head, disk, stage]) => ({
-      path,
-      status: (!head ? 'A' : !disk ? 'D' : 'M') as GitFileChange['status'],
-      oldPath: '',
-      staged: stage !== head,
-      unstaged: disk !== stage,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path))
-}
 
 /** Share pack indexes and immutable reads across clicks, with bounded result caches. */
 export class EdgeRepositoryReader {
@@ -308,7 +284,7 @@ export class EdgeRepositoryReader {
     if (cached) return cached
 
     const resolveEntry = async (): Promise<EdgeCommitEntryResult | null> => {
-      let oid = hash
+      let oid = OID_PATTERN.test(hash) ? hash : await resolveEdgeCommitOid(this.fs, this.cache, hash)
       const parts = path.split('/').filter(Boolean)
       if (parts.length === 0) return null
       for (let index = 0; index < parts.length; index++) {
@@ -664,10 +640,21 @@ export class EdgeRepositoryReader {
     }
   }
 
-  async readBlob(hash: string, path: string): Promise<{ content: string; binary: boolean }> {
-    const blob = hash === GIT_WORKTREE_HASH ? await this.diskBlob(path) : await this.blob(hash, path)
-    if (!blob) throw new Error(`File not found at commit ${hash}: ${path}`)
-    const binary = blob.subarray(0, 8000).includes(0)
+  async readRawBlob(hash: string, path: string, scope?: 'unstaged' | 'staged'): Promise<Uint8Array> {
+    return readEdgeRawBlob({
+      fs: this.fs,
+      cache: this.cache,
+      hash,
+      path,
+      scope,
+      diskBlob: (p) => this.diskBlob(p),
+      commitBlob: (oid, p) => this.blob(oid, p),
+    })
+  }
+
+  async readBlob(hash: string, path: string, scope?: 'unstaged' | 'staged'): Promise<{ content: string; binary: boolean }> {
+    const blob = await this.readRawBlob(hash, path, scope)
+    const binary = isKnownMediaBinaryPath(path) || blob.subarray(0, 8000).includes(0)
     return { content: binary ? '' : new TextDecoder().decode(blob), binary }
   }
 
@@ -696,14 +683,7 @@ export class EdgeRepositoryReader {
       const caseIssues = detectCaseIssuesInFileChanges(files)
       return { hash, files, patch: '', truncated: false, ...(caseIssues.length > 0 ? { caseIssues } : {}) }
     }
-    // Defensive normalization: resolve symbolic `ref: refs/...` strings (e.g. from cached worktree entries).
-    const resolvedOid = worktree
-      ? ''
-      : /^ref:\s*/i.test(hash)
-        ? await git.resolveRef({ fs, dir: '/', ref: hash.replace(/^ref:\s*/i, '').trim() })
-        : /^[0-9a-f]{40,64}$/i.test(hash)
-          ? hash
-          : await git.resolveRef({ fs, dir: '/', ref: hash })
+    const resolvedOid = worktree ? '' : await resolveEdgeCommitOid(fs, cache, hash)
     const commitParents = worktree ? [] : (await git.readCommit({ fs, dir: '/', oid: resolvedOid, cache })).commit.parent
     const isTwoParent = commitParents.length >= 2 && !worktree
     let compareFromRef: string | undefined = worktree ? await this.head() : commitParents[0]
@@ -747,7 +727,7 @@ export class EdgeRepositoryReader {
         }
       }
       if (!before && !after) throw new Error(`File not found at commit ${hash}: ${file}`)
-      const binary = [before, after].some((blob) => blob?.subarray(0, 8000).includes(0))
+      const binary = isKnownMediaBinaryPath(file) || [before, after].some((blob) => blob?.subarray(0, 8000).includes(0))
       const contentTruncated = Boolean(after && after.byteLength > CONTENT_LIMIT)
       const oversized = contentTruncated || Boolean(before && before.byteLength > CONTENT_LIMIT)
       const content = after && !binary ? new TextDecoder().decode(after.subarray(0, CONTENT_LIMIT)) : undefined

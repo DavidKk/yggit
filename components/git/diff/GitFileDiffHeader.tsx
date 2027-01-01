@@ -7,6 +7,7 @@ import { MarkedLinesToolbarPill } from '@/components/git/diff/CodeSelectionMarkB
 import { ConflictDiagnosticBanner } from '@/components/git/diff/ConflictDiagnosticBanner'
 import { type ChangeCounts, CountMarks, type Viewport } from '@/components/git/diff/DiffViewHelpers'
 import { WorktreeScopeControl } from '@/components/git/diff/WorktreeDiffActions'
+import { type GitFileKind, isMediaBinaryKind } from '@/components/git/fileKind'
 import { type GitFilePane } from '@/components/git/GitFilePreview'
 import { MrViewTabs } from '@/components/git/mr/MrViewTabs'
 import { useT } from '@/components/i18n/LocaleProvider'
@@ -207,7 +208,7 @@ export function GitFileDiffHeader({
           <>
             <SegmentedNav aria-label={t('git.diff.contentMode')} size="mini" value={currentView} onChange={onViewChange} items={modeItems} />
 
-            {currentView !== 'mr' ? (
+            {currentView !== 'mr' && !((currentView === 'file' || currentView === 'diff') && isMediaBinaryKind(resolvedKind as GitFileKind)) ? (
               <SegmentedNav
                 aria-label={t('git.diff.wrapMode')}
                 size="mini"
@@ -227,7 +228,7 @@ export function GitFileDiffHeader({
               />
             ) : null}
             {headerPerspectiveBar}
-            {currentView === 'diff' ? (
+            {currentView === 'diff' || currentView === 'file' ? (
               <WorktreeScopeControl
                 enabled={partialEnabled}
                 scope={partialScope}

@@ -25,6 +25,7 @@ interface RemoteReadBody {
   file?: string
   tree?: boolean
   path?: string
+  encoding?: 'utf8' | 'base64'
   authType?: 'pat' | 'oauth'
 }
 
@@ -70,7 +71,18 @@ export async function POST(req: NextRequest) {
       if (action === 'blob') {
         if (!body.hash || !body.path) return NextResponse.json({ error: 'hash and path are required' }, { status: 400 })
         const blob = await readRemoteBlobData(repoUrl, body.hash, body.path, token)
-        const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video)\//.test(blob.contentType)
+        const binary = blob.bytes.slice(0, 8000).includes(0) || /^(image|audio|video|application\/pdf)/.test(blob.contentType)
+        if (body.encoding === 'base64') {
+          return NextResponse.json(
+            {
+              content: '',
+              binary,
+              base64: Buffer.from(blob.bytes).toString('base64'),
+              contentType: blob.contentType,
+            },
+            { headers: { 'Cache-Control': 'private, no-store' } }
+          )
+        }
         const content = binary ? '' : new TextDecoder().decode(blob.bytes)
         return NextResponse.json({ content, binary }, { headers: { 'Cache-Control': 'private, no-store' } })
       }
@@ -117,6 +129,7 @@ export async function POST(req: NextRequest) {
         repoUrl,
         hash: body.hash,
         path: body.path,
+        includeBase64: body.encoding === 'base64',
         token,
         authType,
         incomingHost,
